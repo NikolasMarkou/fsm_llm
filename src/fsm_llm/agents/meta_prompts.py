@@ -162,6 +162,7 @@ _TYPE_EXAMPLES: dict[ArtifactType, str] = {
         "ops, comma separated words for in, anything for exists, which only waits for "
         "the key to be given). A transition with no when is always taken, so leave it "
         "off only where nothing is collected, and at most one per state. "
+        "The last state, where the conversation ends, has no transitions out of it. "
         "The first state is the initial state.\n"
         "Example:\n"
         '{"name":"SignupBot","description":"Signs a user up for a newsletter",'

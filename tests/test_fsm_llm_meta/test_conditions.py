@@ -18,7 +18,11 @@ from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.agents.meta_builder.conditions import ConditionError, compile_when
 from fsm_llm.agents.meta_builders import FSMArtifactBuilder
 from fsm_llm.agents.meta_builders.fsm import check_context_key
-from fsm_llm.agents.meta_prompts import _TYPE_EXAMPLES, artifact_schema
+from fsm_llm.agents.meta_prompts import (
+    _TYPE_EXAMPLES,
+    artifact_schema,
+    build_artifact_prompt,
+)
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.expressions import evaluate_logic
 
@@ -364,6 +368,19 @@ class TestAssemblyOfGatedEdges:
         assert (outcome, errors) == ("valid", [])
         (edge,) = builder.to_dict()["states"]["ask_email"]["transitions"]
         assert edge["conditions"][0]["requires_context_keys"] == ["email"]
+
+    def test_the_prompt_says_the_closing_state_has_no_edge_out(self):
+        # Live (plan 276ef57a step 1.1): without this sentence 27b gave the closing
+        # state a self-loop on every build and the loader refused all of them.
+        sentence = (
+            "The last state, where the conversation ends, has no transitions out of it."
+        )
+        hint = _TYPE_EXAMPLES[ArtifactType.FSM].split("Example:\n", 1)[0]
+        assert sentence in hint
+        # and it reaches the build request the model reads
+        prompt = build_artifact_prompt(ArtifactType.FSM, "a signup bot")
+        assert sentence in prompt
+        assert sentence not in build_artifact_prompt(ArtifactType.AGENT, "a bot")
 
     def test_the_schema_asks_for_the_richer_state_fields(self):
         items = artifact_schema(ArtifactType.FSM)["properties"]["states"]["items"]
