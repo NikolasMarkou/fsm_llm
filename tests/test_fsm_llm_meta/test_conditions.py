@@ -139,6 +139,49 @@ class TestCompileWhen:
         with pytest.raises(ConditionError, match=f"op '{op}' needs a value"):
             compile_when({"key": "a", "op": op, "value": value})
 
+    @pytest.mark.parametrize("op", ["==", "!=", ">", ">=", "<", "<="])
+    def test_a_missing_value_says_exists_needs_none_and_the_default_edge_is_ungated(
+        self, op
+    ):
+        with pytest.raises(ConditionError) as raised:
+            compile_when({"key": "a", "op": op, "value": ""})
+        text = str(raised.value)
+        assert "exists takes no value" in text
+        assert "an edge with no when (the default, tried last)" in text
+
+    @pytest.mark.parametrize("value", ["", " , ,", None])
+    def test_in_without_members_says_value_is_a_comma_list(self, value):
+        with pytest.raises(ConditionError) as raised:
+            compile_when({"key": "a", "op": "in", "value": value})
+        assert "comma separated list of the allowed values" in str(raised.value)
+
+    def test_an_empty_key_says_a_state_must_collect_it(self):
+        with pytest.raises(BuilderError) as raised:
+            compile_when({"key": "", "op": "exists", "value": ""})
+        assert "a state collects in its required_context_keys" in str(raised.value)
+
+    def test_the_repair_text_of_a_build_lists_an_equal_assembly_error_once(self):
+        error = "Transition 'a' -> 'b': Condition op 'in' needs a value"
+        data = {
+            "validation_errors": [error, error, "other"],
+            "build_outcome": "malformed",
+        }
+        assert MetaBuilderAgent._repair_text(data).splitlines() == [error, "other"]
+
+    @pytest.mark.parametrize("outcome", ["malformed", "invalid"])
+    def test_the_assembly_loader_errors_of_a_build_get_the_orphan_fix_too(
+        self, outcome
+    ):
+        # Live (step 3.1 probe): the orphan line of a repair came from the assembly's own
+        # errors ("Value error, Orphaned states detected: ['done']"), not from check_fsm.
+        data = {
+            "validation_errors": ["Value error, Orphaned states detected: ['done']"],
+            "build_outcome": outcome,
+            "artifact": {"name": "x"},
+        }
+        text = MetaBuilderAgent._repair_text(data)
+        assert "every state except the first must be the target of some edge" in text
+
     @pytest.mark.parametrize("op", [">", ">=", "<", "<="])
     @pytest.mark.parametrize(
         "value", ["many", "1e3", "inf", "nan", "1_000", "5 6", "--1", "٣", "0x10"]
@@ -368,6 +411,14 @@ class TestAssemblyOfGatedEdges:
         assert (outcome, errors) == ("valid", [])
         (edge,) = builder.to_dict()["states"]["ask_email"]["transitions"]
         assert edge["conditions"][0]["requires_context_keys"] == ["email"]
+
+    def test_the_prompt_names_the_ungated_edge_as_the_other_branch(self):
+        # Live (plan 276ef57a step 3.1): a 9b wrote a gate for every branch of a decision.
+        hint = _TYPE_EXAMPLES[ArtifactType.FSM].split("Example:\n", 1)[0]
+        assert (
+            "the other branch of a decision is that one edge with no when, tried last"
+            in " ".join(hint.split())
+        )
 
     def test_the_prompt_says_the_closing_state_has_no_edge_out(self):
         # Live (plan 276ef57a step 1.1): without this sentence 27b gave the closing

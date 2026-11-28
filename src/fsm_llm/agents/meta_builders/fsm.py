@@ -36,7 +36,9 @@ def check_context_key(key: object) -> str:
     """
     if not isinstance(key, str) or not key.strip():
         raise BuilderError(
-            f"Context key {key!r} must be a non-empty name", action="check_context_key"
+            f"Context key {key!r} must be a non-empty name: a when gate needs a key "
+            "that a state collects in its required_context_keys",
+            action="check_context_key",
         )
     name = key.strip()
     if len(name) > MetaDefaults.MAX_KEY_CHARS or not _KEY_NAME.match(name):

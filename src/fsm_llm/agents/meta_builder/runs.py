@@ -22,7 +22,7 @@ from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult
 from fsm_llm.agents.exceptions import BuilderError, MetaValidationError
 from fsm_llm.agents.meta_prompts import repair_message
 from fsm_llm.core.definitions import LLMResponseError
-from fsm_llm.core.verify.check import check_fsm
+from fsm_llm.core.verify.check import check_fsm, with_fix
 from fsm_llm.handlers import HandlerExecutionError
 from fsm_llm.logging import logger
 
@@ -171,15 +171,15 @@ class RunMixin(_MetaBuilderSurface):
         The assembly's own errors when it found any (the checks would only add the cascade of
         a dropped item, as the judge does), else the check's lines of the assembled FSM.
         """
-        errors = list(data.get(_K.VALIDATION_ERRORS) or [])
+        errors = list(dict.fromkeys(data.get(_K.VALIDATION_ERRORS) or []))
         artifact = data.get(_K.ARTIFACT)
         if data.get(_K.BUILD_OUTCOME) == MetaBuildOutcome.MALFORMED or not isinstance(
             artifact, dict
         ):
-            return "\n".join(errors)
+            return "\n".join(map(with_fix, errors))
         report = check_fsm(artifact)
         own = [e for e in errors if e not in {*report.errors, *report.warnings}]
-        return "\n".join(own) if own else report.repair_text()
+        return "\n".join(map(with_fix, own)) if own else report.repair_text()
 
     def _keep_build(
         self,

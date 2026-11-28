@@ -351,6 +351,57 @@ class TestRepairText:
         assert report.repair_text() == "silent-state [b]: quiet"
 
 
+class TestRepairScope:
+    """Step 3.1: the key-gate warning is shown and not repaired; repair lines are unique and
+    a core message that names no fix gets one."""
+
+    def _two_keys_one_gate(self) -> dict[str, Any]:
+        return _fsm(
+            _state("ask", keys=("name", "size"), edges=[_edge("done", "size")]),
+            _state("done"),
+        )
+
+    def test_a_required_key_no_edge_gates_on_is_a_warning_and_asks_no_repair(self):
+        report = check_fsm(self._two_keys_one_gate())
+        assert [f.code for f in report.findings] == ["ungated-key"]
+        assert report.is_valid and report.warnings
+        assert not report.needs_repair
+        assert report.repair_text() == ""
+
+    def test_the_ungated_key_warning_stays_in_the_validator_json_shape(self):
+        data = self._two_keys_one_gate()
+        assert check_fsm(data).as_dict() == FSMValidator(data).validate().as_dict()
+
+    def test_another_repairable_warning_still_asks_for_repair(self):
+        fsm = self._two_keys_one_gate()
+        fsm["states"]["done"]["response_instructions"] = ""
+        report = check_fsm(fsm)
+        assert {f.code for f in report.findings} == {"ungated-key", "silent-state"}
+        assert report.needs_repair
+        assert report.repair_text().startswith("silent-state [done]")
+
+    def test_an_equal_finding_is_listed_once(self):
+        twice = CheckFinding("error", "structure", "", "Transition a to b: gone")
+        report = CheckReport("n", (twice, twice, CheckFinding("error", "x", "", "y")))
+        assert report.repair_text().splitlines() == [
+            "structure []: Transition a to b: gone",
+            "x []: y",
+        ]
+
+    def test_an_orphan_error_says_every_state_but_the_first_needs_an_edge_in(self):
+        report = check_fsm(
+            _fsm(
+                _state("a", keys=("k",), edges=[_edge("done", "k")]),
+                _state("done"),
+                _state("lost"),
+            )
+        )
+        text = report.repair_text()
+        assert "Orphaned states detected" in text and "lost" in text
+        assert "every state except the first must be the target of some edge" in text
+        assert not any("must be the target" in e for e in report.errors)  # text only
+
+
 def _example_fsms() -> list[Path]:
     found = []
     for path in sorted((REPO / "examples").rglob("*.json")):
@@ -379,6 +430,7 @@ class TestAgainstTheShippedFsms:
             "schema",
             "structure",
             "validator-warning",
+            "ungated-key",
         }
         if not extras:
             assert report.as_dict() == verdict.as_dict()

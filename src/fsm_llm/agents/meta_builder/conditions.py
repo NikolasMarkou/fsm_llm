@@ -22,9 +22,25 @@ _NUMBER = re.compile(r"[+-]?[0-9]+(\.[0-9]+)?")
 
 _ORDERED = frozenset({">", ">=", "<", "<="})
 
+# The fix each refusal teaches, in the words of the ``when`` grammar (the model reads them in
+# the repair turn). A 9b given only "needs a value" kept the same gate two rounds running.
+_IN_HINT = "write value as a comma separated list of the allowed values, such as low,medium,high"
+_VALUE_HINT = (
+    "exists takes no value, and the other branch of a decision is an edge with no when "
+    "(the default, tried last)"
+)
+
 
 class ConditionError(BuilderError):
     """A ``when`` gate that cannot be compiled: an op outside the list or a bad value."""
+
+
+def _needs_value(op: str) -> ConditionError:
+    """The refusal of a blank or missing ``value`` for ``op``, with its fix."""
+    hint = _IN_HINT if op == "in" else _VALUE_HINT
+    return ConditionError(
+        f"Condition op '{op}' needs a value: {hint}", action="compile_when"
+    )
 
 
 def _number(value: str, op: str) -> int | float:
@@ -42,7 +58,8 @@ def _members(value: str) -> list[str]:
     members = [part.strip() for part in value.split(",") if part.strip()]
     if not members:
         raise ConditionError(
-            "Condition op 'in' needs at least one value", action="compile_when"
+            f"Condition op 'in' needs at least one value: {_IN_HINT}",
+            action="compile_when",
         )
     return members
 
@@ -80,14 +97,10 @@ def compile_when(when: Mapping[str, Any]) -> dict[str, Any]:
         return {"description": f"{key} is given", "requires_context_keys": [key]}
     raw = when.get("value")
     if isinstance(raw, bool) or not isinstance(raw, (str, int, float)):
-        raise ConditionError(
-            f"Condition op '{op}' needs a value", action="compile_when"
-        )
+        raise _needs_value(op)
     value = str(raw).strip()
     if not value:
-        raise ConditionError(
-            f"Condition op '{op}' needs a value", action="compile_when"
-        )
+        raise _needs_value(op)
     if len(value) > MetaDefaults.MAX_WHEN_VALUE_CHARS:
         raise ConditionError(
             f"Condition value is over {MetaDefaults.MAX_WHEN_VALUE_CHARS} characters",

@@ -34,11 +34,31 @@ _FLOW_ERRORS = frozenset(
         "permanent-tie",
     }
 )
-# A warning that is shown and never asked of the model again (a long path is a design note).
-_NOT_REPAIRED = frozenset({"path-exceeds-budget"})
+# A warning that is shown and never asked of the model again (a long path is a design note;
+# a required key that no edge gates on is not a defect: the engine extracts the keys of the
+# outgoing edges, and a model keeps its design, so a round on it is spent for nothing).
+_NOT_REPAIRED = frozenset({"path-exceeds-budget", "ungated-key"})
+_UNGATED_KEY = "that no transition condition gates on"
+# What a repair line adds for a core message that names the defect and not the fix.
+_FIXES = (
+    (
+        "Orphaned states detected",
+        "every state except the first must be the target of some edge",
+    ),
+)
 _STATE_IN_MESSAGE = re.compile(r"[Ss]tate '([^']*)'")
 # The validator's own wording of the hollow shape (structure.py); `hollow-state` replaces it.
 _VALIDATOR_HOLLOW = "no transitions with conditions requiring these keys"
+
+
+def with_fix(message: str) -> str:
+    """``message`` plus, for a core message that names the defect and not the fix, how to fix
+    it in parentheses; any other message unchanged. Used by ``CheckReport.repair_text`` and by
+    the meta-builder for the loader errors of its own assembly. Never raises."""
+    for needle, fix in _FIXES:
+        if needle in message:
+            return f"{message} ({fix})"
+    return message
 
 
 @dataclass(frozen=True)
@@ -103,8 +123,13 @@ class CheckReport:
         shown = self._repairable()
         lines: list[str] = []
         used = 0
+        seen: set[str] = set()
         for i, f in enumerate(shown):
-            line = f"{safe_text(f.code)} [{safe_text(f.state)}]: {safe_text(f.message)}"
+            fixed = safe_text(with_fix(f.message))
+            line = f"{safe_text(f.code)} [{safe_text(f.state)}]: {fixed}"
+            if line in seen:
+                continue  # the same finding, said twice
+            seen.add(line)
             if used + len(line) + 1 > cap - 30:  # room for the "and K more" line
                 lines.append(f"and {len(shown) - i} more")
                 break
@@ -213,6 +238,8 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
             if message.startswith("Schema")
             else "structure"
             if severity == "error"
+            else "ungated-key"
+            if _UNGATED_KEY in message
             else "validator-warning"
         )
         findings.append(CheckFinding(severity, code, state, message))  # type: ignore[arg-type]
