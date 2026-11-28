@@ -188,7 +188,11 @@ class HandlersMixin(_MetaBuilderSurface):
         artifact_type = ArtifactType(context[_K.ARTIFACT_TYPE])
         requirement = "\n".join(context.get(_K.REQUIREMENTS) or [])
         text = reply.get("text")
-        builder = cls._create_builder(artifact_type, context.get(_K.AGENT_TYPES) or ())
+        builder = cls._create_builder(
+            artifact_type,
+            context.get(_K.AGENT_TYPES) or (),
+            context.get(_K.AGENT_MODEL),
+        )
         outcome, errors = cls._assemble_reply(
             builder, artifact_type, text if isinstance(text, str) else "", requirement
         )

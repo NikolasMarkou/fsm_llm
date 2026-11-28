@@ -11,9 +11,10 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
+from fsm_llm.agents.constants import META_SPEC_NOTE
 from fsm_llm.logging import logger
 
-from .definitions import MetaBuilderResult
+from .definitions import ArtifactType, MetaBuilderResult
 from .exceptions import OutputError
 
 
@@ -67,6 +68,39 @@ def save_artifact(artifact: dict[str, Any], path: str | Path) -> Path:
                 os.unlink(tmp)
 
 
+def is_runnable(result: MetaBuilderResult) -> bool:
+    """True for a valid FSM, the one artifact type the framework runs today.
+
+    A workflow or agent artifact is a spec whatever its validity (D-009 of plan 276ef57a).
+    """
+    return result.is_valid and result.artifact_type == ArtifactType.FSM
+
+
+def build_report(
+    result: MetaBuilderResult, *, model: str | None, saved_to: str | None
+) -> dict[str, Any]:
+    """The ``--json`` object of ``fsm-llm-meta``: one dict, no prose.
+
+    Keys: ``artifact_type``, ``is_valid``, ``runnable`` (``is_runnable``),
+    ``validation_errors``, ``validation_warnings``, ``artifact``, ``saved_to`` (the path or
+    ``None``), ``model`` (the model the run used, ``None`` when unknown),
+    ``repair_rounds_used`` and ``note`` (``META_SPEC_NOTE`` for a workflow or agent, else
+    ``None``).
+    """
+    return {
+        "artifact_type": result.artifact_type.value,
+        "is_valid": result.is_valid,
+        "runnable": is_runnable(result),
+        "validation_errors": result.validation_errors,
+        "validation_warnings": result.validation_warnings,
+        "artifact": result.artifact,
+        "saved_to": saved_to,
+        "model": model,
+        "repair_rounds_used": result.repair_rounds_used,
+        "note": None if result.artifact_type == ArtifactType.FSM else META_SPEC_NOTE,
+    }
+
+
 def format_summary(result: MetaBuilderResult) -> str:
     """Format a human-readable summary of a build result.
 
@@ -79,6 +113,10 @@ def format_summary(result: MetaBuilderResult) -> str:
     name = result.artifact.get("name", "unnamed")
     parts.append(f"Name: {name}")
     parts.append(f"Valid: {'yes' if result.is_valid else 'no'}")
+    if result.artifact_type == ArtifactType.FSM:
+        parts.append(f"Runnable: {'yes' if is_runnable(result) else 'no'}")
+    else:
+        parts.append(f"Runnable: no ({META_SPEC_NOTE})")
     parts.append(f"Conversation turns: {result.conversation_turns}")
 
     if result.validation_errors:

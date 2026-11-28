@@ -21,6 +21,7 @@ from fsm_llm.agents.constants import (
     META_SWITCH_WORDS,
 )
 from fsm_llm.agents.definitions import ArtifactType
+from fsm_llm.llm import PLACEHOLDER_MODEL
 
 from .names import _K
 from .surface import _MetaBuilderSurface
@@ -178,4 +179,7 @@ class HintsMixin(_MetaBuilderSurface):
         }
         if self._agent_types:
             hints[_K.AGENT_TYPES] = list(self._agent_types)
+        model = self.meta_config.model
+        if model and model != PLACEHOLDER_MODEL:  # an injected interface may name none
+            hints[_K.AGENT_MODEL] = model
         return hints

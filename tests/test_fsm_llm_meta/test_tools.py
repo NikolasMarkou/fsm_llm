@@ -532,7 +532,7 @@ class TestToolReplyText:
             (
                 "get_summary",
                 {},
-                "=== Agent Builder Status ===\nName: (not set)\nDescription: (not set)\nAgent type: (not set)\nConfig: model=gpt-4o-mini, max_iter=10, temp=0.5\nTools (0):\n\nStill missing:\n  - Agent type\n  - Agent name\n  - At least one tool",
+                "=== Agent Builder Status ===\nName: (not set)\nDescription: (not set)\nAgent type: (not set)\nConfig: model=(not set), max_iter=10, temp=0.5\nTools (0):\n\nStill missing:\n  - Agent type\n  - Agent name\n  - At least one tool",
             ),
             (
                 "set_overview",

@@ -724,16 +724,15 @@ class TestMetaBuildersPackageLayout:
         with pytest.raises(TypeError, match="abstract"):
             ArtifactBuilder()  # type: ignore[abstract]
 
-    def test_the_template_model_and_its_anchor_stay_in_the_agent_module(self):
+    def test_the_model_rule_and_its_anchors_stay_in_the_agent_module(self):
         from pathlib import Path
 
         import fsm_llm.agents.meta_builders.agent as agent_module
-        from fsm_llm.agents.constants import MetaDefaults
 
-        assert AgentArtifactBuilder().config["model"] == MetaDefaults.AGENT_MODEL
+        assert "model" not in AgentArtifactBuilder().config
         text = Path(agent_module.__file__).read_text(encoding="utf-8")
-        assert "MetaDefaults.AGENT_MODEL" in text
-        assert "Do NOT switch" in text
+        assert "276ef57a/D-009" in text
+        assert "Do NOT seed a fixed cloud model name" in text
         # the anchor of the call-time refusals sits in the FSM module, the lazy
         # warnings anchor in the base, the workflow load-check anchor in the workflow
         for module, token in (
@@ -783,12 +782,12 @@ class TestSerializationAndProgressEdges:
         fsm.to_dict()["states"]["zzz"] = {}
         wf.to_dict()["steps"]["zzz"] = {}
         agent.to_dict()["tools"].append({"name": "zzz"})
-        agent.to_dict()["config"]["model"] = "zzz"
+        agent.to_dict()["config"]["max_iterations"] = 12345
 
         assert list(fsm.states) == ["a"]
         assert list(wf.steps) == ["a"]
         assert [t["name"] for t in agent.tools] == ["t"]
-        assert agent.config["model"] != "zzz"
+        assert agent.config["max_iterations"] != 12345
 
     def test_progress_never_reports_a_negative_completed_count(self):
         b = FSMArtifactBuilder()

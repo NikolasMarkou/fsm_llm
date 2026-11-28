@@ -1379,6 +1379,11 @@
       "delta": 2,
       "reason": "plan 276ef57a D-018: two anchor tokens in core/fsm_library.py (exclusive create, refusal rule)",
       "token": "plan-2026-11-28T175224-276ef57a/D-018"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 276ef57a D-009: the agent artifact model is the run's model or absent (anchor and the supersede note on the 0068b055 D-011 comment in meta_builders/agent.py)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-009"
     }
   ]
 }

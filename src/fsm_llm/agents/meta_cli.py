@@ -2,19 +2,29 @@
 CLI entry point for the meta-builder agent.
 
 Usage:
-    fsm-llm-meta --model gpt-4o-mini --output my_fsm.json
+    fsm-llm-meta --model ollama_chat/<name> --output my_fsm.json
+    fsm-llm-meta --request "a bot that books a doctor visit" --type fsm --json \\
+        --library ./library --name appointment
+
+Exit codes: 0 when the artifact built is valid (and, with ``--library``, was saved); 1 for an
+invalid build, a failed save, a ``--library`` request for a workflow or agent spec, or a session
+that ended before any build; 2 for a usage error. With ``--json`` stdout holds exactly one JSON
+object (``meta_output.build_report``) and the prose goes to stderr; an error prints no object.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import json
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from pydantic import ValidationError
 
-from fsm_llm.agents.constants import MetaDefaults
+from fsm_llm.agents.constants import META_SPEC_NOTE, MetaDefaults
 from fsm_llm.cli_support import (
     add_env_file,
     apply_env_file,
@@ -28,11 +38,13 @@ from fsm_llm.constants import (
     ENV_LLM_MODEL,
 )
 from fsm_llm.core.definitions import ModelNotConfiguredError
+from fsm_llm.core.fsm_library import LibraryError, fsm_path, save_fsm
+from fsm_llm.llm import PLACEHOLDER_MODEL
 
-from .definitions import MetaBuilderConfig
+from .definitions import ArtifactType, MetaBuilderConfig, MetaBuilderResult
 from .exceptions import MetaBuilderError
 from .meta_builder import MetaBuilderAgent
-from .meta_output import format_summary, save_artifact
+from .meta_output import build_report, format_summary, is_runnable, save_artifact
 
 if TYPE_CHECKING:
     from fsm_llm.engine.executables import Executable
@@ -43,7 +55,8 @@ _PROG = "fsm-llm-meta"
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=_PROG,
-        description="Interactively build FSMs, Workflows, and Agents",
+        description="Build an FSM (runnable) or a workflow or agent spec (not runnable "
+        "yet), interactively or from one --request",
     )
     parser.add_argument(
         "--model",
@@ -78,8 +91,42 @@ def _build_parser() -> argparse.ArgumentParser:
         "agent type beside the built-in ones (a file named like a built-in is refused; "
         "the files are read as operator input, not as model output)",
     )
+    parser.add_argument(
+        "--request",
+        metavar="TEXT",
+        help="build once from this text, no prompts and no terminal needed ('-' reads stdin)",
+    )
+    parser.add_argument(
+        "--type",
+        choices=[t.value for t in ArtifactType],
+        help="with --request: the artifact type, so the builder does not choose",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print one JSON object on stdout and all prose on stderr",
+    )
+    parser.add_argument(
+        "--library",
+        metavar="DIR",
+        help="save a valid FSM into this library as --name (an FSM only; run it with "
+        "fsm-llm --library DIR --name NAME)",
+    )
+    parser.add_argument("--name", help="with --library: the name of the saved FSM")
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="with --library: replace an FSM of that name (default: refuse)",
+    )
+    parser.add_argument(
+        "--repair-rounds",
+        type=int,
+        metavar="N",
+        help="extra build calls to fix a faulty FSM "
+        f"(default: {MetaDefaults.MAX_REPAIR_ROUNDS}, 0 turns repair off)",
+    )
     add_env_file(parser)
-    parser.set_defaults(func=_run)
+    parser.set_defaults(func=_run, parser=parser)
     return parser
 
 
@@ -105,11 +152,81 @@ def _user_agent_types(directory: Path | None) -> list[str]:
     return [e.id for e in registry.list(kind="pattern") if e.id not in known]
 
 
+def _check_flags(args: argparse.Namespace) -> None:
+    """Usage errors (exit 2): flags that only make sense together."""
+    parser: argparse.ArgumentParser = args.parser
+    if args.type and args.request is None:
+        parser.error("--type needs --request")
+    if bool(args.library) != bool(args.name):
+        parser.error("--library and --name go together")
+    if args.overwrite and not args.library:
+        parser.error("--overwrite needs --library")
+    if args.library and args.output:
+        parser.error("--library and --output are two ways to save; give one")
+
+
+def _preflight(args: argparse.Namespace) -> None:
+    """Refuse before the first model call what the save would refuse after it.
+
+    ``LibraryError`` for a name the library refuses, an existing name without ``--overwrite``,
+    or a ``--type`` that is not an FSM (the library holds FSMs only).
+    """
+    if not args.library:
+        return
+    if args.type and args.type != ArtifactType.FSM.value:
+        raise LibraryError(
+            f"--library saves FSMs only; a {args.type} artifact is a {META_SPEC_NOTE}",
+            code="invalid",
+        )
+    path = fsm_path(args.library, args.name)
+    if path.exists() and not args.overwrite:
+        raise LibraryError(
+            f"{args.name!r} already exists in the library (--overwrite replaces it)",
+            code="exists",
+        )
+
+
+def _build(args: argparse.Namespace, agent: MetaBuilderAgent) -> MetaBuilderResult:
+    """The result of one build: from ``--request`` (``-`` is stdin), else a chat on stdin."""
+    if args.request is None:
+        return agent.run_interactive()
+    task = sys.stdin.read() if args.request == "-" else args.request
+    if not task.strip():
+        raise MetaBuilderError("the request is empty")
+    return agent.run(task, artifact_type=args.type)
+
+
+def _save(args: argparse.Namespace, result: MetaBuilderResult) -> str | None:
+    """Write the artifact where ``--output`` or ``--library`` says; the path, or ``None``.
+
+    Raises ``LibraryError`` when the library refuses (a workflow or agent spec included).
+    """
+    if not result.artifact_json or not result.is_valid:
+        return None
+    if args.library:
+        if result.artifact_type != ArtifactType.FSM:
+            raise LibraryError(
+                f"--library saves FSMs only; the {result.artifact_type.value} artifact is "
+                f"a {META_SPEC_NOTE}",
+                code="invalid",
+            )
+        saved = save_fsm(
+            args.library, args.name, result.artifact, overwrite=args.overwrite
+        )
+        return str(saved.path)
+    if args.output:
+        return str(save_artifact(result.artifact, args.output))
+    return None
+
+
 def _run(args: argparse.Namespace) -> int:
-    """The session and its report: summary and artifact to stdout, the rest to stderr."""
+    """The session and its report: summary and artifact to stdout (with ``--json``: one object
+    on stdout and everything else on stderr), problems to stderr."""
+    _check_flags(args)
     apply_env_file(
         args
     )  # before the model is resolved (a missing file: OSError, exit 1)
+    _preflight(args)
     config_kwargs: dict = {}
     if args.model:
         config_kwargs["model"] = args.model
@@ -117,28 +234,61 @@ def _run(args: argparse.Namespace) -> int:
         config_kwargs["temperature"] = args.temperature
     if args.max_turns is not None:
         config_kwargs["max_turns"] = args.max_turns
+    if args.repair_rounds is not None:
+        config_kwargs["max_repair_rounds"] = args.repair_rounds
 
+    config = MetaBuilderConfig(**config_kwargs)
     agent_types = _user_agent_types(args.executables)
     agent = MetaBuilderAgent(
-        config=MetaBuilderConfig(**config_kwargs),
+        config=config,
         **({"agent_types": agent_types} if agent_types else {}),
     )
-    result = agent.run_interactive()
+    # --json: whatever the build prints (the chat prompts included) goes to stderr.
+    with (
+        contextlib.redirect_stdout(sys.stderr)
+        if args.json
+        else contextlib.nullcontext()
+    ):
+        result = _build(args, agent)
+    out = sys.stderr if args.json else sys.stdout
 
-    print("\n" + "=" * 60)
-    print(format_summary(result))
-    print("=" * 60)
+    saved_to: str | None = None
+    problem: str | None = None
+    if not result.artifact and not result.is_valid:
+        problem = (
+            "the session ended before a build: say 'build it' to build "
+            "(or give the whole task with --request TEXT)"
+        )
+    else:
+        try:
+            saved_to = _save(args, result)
+        except (LibraryError, OSError, MetaBuilderError) as exc:
+            problem = f"the artifact was not saved: {exc}"
+    model = config.model if config.model != PLACEHOLDER_MODEL else None
 
+    print("\n" + "=" * 60, file=out)
+    print(format_summary(result), file=out)
+    print("=" * 60, file=out)
+    if args.json:
+        print(json.dumps(build_report(result, model=model, saved_to=saved_to)))
+    elif saved_to:
+        print(f"\nArtifact saved to: {saved_to}")
+    elif result.artifact_json and result.is_valid:
+        print("\nGenerated artifact JSON:")
+        print(result.artifact_json)
+    if result.artifact and not is_runnable(result) and result.is_valid:
+        print(
+            f"\nNote: the {result.artifact_type.value} artifact is a {META_SPEC_NOTE}.",
+            file=out,
+        )
+    for warning in result.validation_warnings:
+        report_error(_PROG, f"warning: {warning}")
+    if problem:
+        report_error(_PROG, problem)
+        return CLI_EXIT_FAILURE
     if not result.is_valid:
         report_error(_PROG, "artifact has validation errors; fix them and try again")
         return CLI_EXIT_FAILURE
-    if result.artifact_json:
-        if args.output:
-            path = save_artifact(result.artifact, args.output)
-            print(f"\nArtifact saved to: {path}")
-        else:
-            print("\nGenerated artifact JSON:")
-            print(result.artifact_json)
     return CLI_EXIT_OK
 
 
@@ -155,7 +305,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         _build_parser(),
         argv,
         prog=_PROG,
-        errors=(MetaBuilderError, ModelNotConfiguredError, ValidationError),
+        errors=(
+            MetaBuilderError,
+            ModelNotConfiguredError,
+            ValidationError,
+            LibraryError,
+        ),
     )
 
 

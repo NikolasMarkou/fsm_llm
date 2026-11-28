@@ -204,7 +204,7 @@ class TestAgentBuilderConfigValidation:
 
     def test_defaults_use_constants(self):
         b = AgentArtifactBuilder()
-        assert b.config["model"] == MetaDefaults.AGENT_MODEL
+        assert "model" not in b.config
         assert b.config["max_iterations"] == MetaDefaults.AGENT_MAX_ITERATIONS
         assert b.config["timeout_seconds"] == MetaDefaults.AGENT_TIMEOUT_SECONDS
         assert b.config["temperature"] == MetaDefaults.AGENT_TEMPERATURE

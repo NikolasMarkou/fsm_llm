@@ -64,7 +64,9 @@ class _MetaBuilderSurface:
 
         @staticmethod
         def _create_builder(
-            artifact_type: ArtifactType, agent_types: Iterable[str] = ()
+            artifact_type: ArtifactType,
+            agent_types: Iterable[str] = (),
+            model: str | None = None,
         ) -> FSMArtifactBuilder | WorkflowArtifactBuilder | AgentArtifactBuilder: ...
 
         # RunMixin (runs.py)

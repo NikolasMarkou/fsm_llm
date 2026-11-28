@@ -18,6 +18,7 @@ from typing import Any
 from fsm_llm.agents.constants import (
     META_AGENT_PATTERN_INTENTS,
     META_BUILD_PROMPT,
+    META_SPEC_NOTE,
     META_WHEN_OPS,
     MetaContextKeys,
     MetaDefaults,
@@ -343,9 +344,13 @@ def build_review_presentation(
     else:
         parts.append("\nValidation: passed (no errors)")
 
+    # The session ends here (`done` is terminal and nothing reads another message), so the
+    # text says what is true: to change the artifact, build again with the changes in the request.
+    if artifact_type != ArtifactType.FSM:
+        parts.append(f"\nThe {artifact_type.value} above is a {META_SPEC_NOTE}.")
     parts.append(
-        "\nWould you like to approve this artifact, or describe what "
-        "changes you'd like me to make?"
+        "\nThe session ends with this build. To change the artifact, start a new "
+        "build and put the changes in the request."
     )
 
     return "\n".join(parts)

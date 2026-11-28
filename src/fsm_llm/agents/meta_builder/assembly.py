@@ -273,12 +273,14 @@ class AssemblyMixin(_MetaBuilderSurface):
 
     @staticmethod
     def _create_builder(
-        artifact_type: ArtifactType, agent_types: Iterable[str] = ()
+        artifact_type: ArtifactType,
+        agent_types: Iterable[str] = (),
+        model: str | None = None,
     ) -> FSMArtifactBuilder | WorkflowArtifactBuilder | AgentArtifactBuilder:
         if artifact_type == ArtifactType.FSM:
             return FSMArtifactBuilder()
         if artifact_type == ArtifactType.WORKFLOW:
             return WorkflowArtifactBuilder()
         if artifact_type == ArtifactType.AGENT:
-            return AgentArtifactBuilder(agent_types)
+            return AgentArtifactBuilder(agent_types, model=model)
         raise MetaBuilderError(f"Unknown artifact type: {artifact_type}")

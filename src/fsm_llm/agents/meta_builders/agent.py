@@ -1,6 +1,6 @@
 """``AgentArtifactBuilder``: incrementally builds an agent configuration (plan d454fd62 step 89; the
-class body is the old ``agents/meta_builders.py`` one). The ``MetaDefaults.AGENT_MODEL`` template value
-it seeds the config with and the anchor that says not to switch it stay in this one module."""
+class body is the old ``agents/meta_builders.py`` one). The config carries the model the run used or
+none (D-009 of plan 276ef57a); the anchors of that rule stay in this one module."""
 
 from __future__ import annotations
 
@@ -38,15 +38,23 @@ class AgentArtifactBuilder(ArtifactBuilder):
         "adapt",
     }
 
-    def __init__(self, agent_types: Iterable[str] = ()) -> None:
+    def __init__(
+        self, agent_types: Iterable[str] = (), *, model: str | None = None
+    ) -> None:
+        """``model``: the model the run used, written to ``config``; ``None`` leaves ``config``
+        with no ``model`` key (a spec names no model of its own; never a built-in cloud name)."""
         super().__init__()
         # the built-in set plus the ids of ``--executables DIR`` (instance state, never the class set)
         self.valid_agent_types = frozenset({*self.VALID_AGENT_TYPES, *agent_types})
         self.agent_type: str | None = None
         self.name: str | None = None
         self.description: str | None = None
+        # DECISION plan-2026-11-28T175224-276ef57a/D-009: the config's model is the one the run
+        # used, or absent. Do NOT seed a fixed cloud model name here (the old template value
+        # sent a local-only user a file naming gpt-4o-mini); do NOT resolve LLM_MODEL here,
+        # the driver passes the model it resolved.
         self.config: dict[str, Any] = {
-            "model": MetaDefaults.AGENT_MODEL,
+            **({"model": model} if model else {}),
             "max_iterations": MetaDefaults.AGENT_MAX_ITERATIONS,
             "timeout_seconds": MetaDefaults.AGENT_TIMEOUT_SECONDS,
             "temperature": MetaDefaults.AGENT_TEMPERATURE,
@@ -129,10 +137,9 @@ class AgentArtifactBuilder(ArtifactBuilder):
         # ``AgentConfig`` (the agent this artifact describes), NOT through
         # ``MetaBuilderConfig``: that class refuses fields the meta-builder
         # never reads (step 9) and would reject keys that are valid data about
-        # the generated agent. Do NOT copy the ranges here. Do NOT switch
-        # ``MetaDefaults.AGENT_MODEL`` in this change: it is a fixed template
-        # value, not the runtime default (``resolve_agent_model()``), and the
-        # change is carried for the owner.
+        # the generated agent. Do NOT copy the ranges here.
+        # [SUPERSEDED BY plan-2026-11-28T175224-276ef57a/D-009 for the model: the template
+        # value ``MetaDefaults.AGENT_MODEL`` is gone, the config has the run's model or none.]
         # DECISION plan-2026-11-12T073150-d454fd62/D-005: a config without a
         # ``model`` and no ``LLM_MODEL`` makes ``AgentConfig``'s default
         # factory raise ``ModelNotConfiguredError``, not a ``ValidationError``.
@@ -160,8 +167,7 @@ class AgentArtifactBuilder(ArtifactBuilder):
         """Update agent config fields.
 
         A value of the wrong type or outside the ``AgentConfig`` range logs a
-        warning and is skipped (the config keeps its previous value). The
-        default ``model`` is a fixed template value, not the runtime default.
+        warning and is skipped (the config keeps its previous value).
         """
         warnings: list[str] = []
         for key, value in kwargs.items():
@@ -276,6 +282,8 @@ class AgentArtifactBuilder(ArtifactBuilder):
             if not t.get("description"):
                 errors.append(f"Tool '{t.get('name', '?')}' needs a description")
         for key, reason in self._config_problems(self.config).items():
+            if key == "model" and "model" not in self.config:
+                continue  # a spec with no model is complete (D-009 of plan 276ef57a)
             errors.append(f"Config '{key}' is invalid: {reason}")
         return errors
 
@@ -325,7 +333,7 @@ class AgentArtifactBuilder(ArtifactBuilder):
         parts.append(f"Description: {self.description or '(not set)'}")
         parts.append(f"Agent type: {self.agent_type or '(not set)'}")
         parts.append(
-            f"Config: model={self.config.get('model')}, "
+            f"Config: model={self.config.get('model', '(not set)')}, "
             f"max_iter={self.config.get('max_iterations')}, "
             f"temp={self.config.get('temperature')}"
         )

@@ -36,8 +36,7 @@ class MetaDefaults:
     # Artifact-type classification (the ``classify`` state of the meta FSM)
     TYPE_CONFIDENCE_THRESHOLD = 0.4
 
-    # Agent builder defaults (for the agent artifact being built)
-    AGENT_MODEL = "gpt-4o-mini"
+    # Agent builder defaults (for the agent artifact being built; no model: D-009 of plan 276ef57a)
     AGENT_MAX_ITERATIONS = Defaults.MAX_ITERATIONS
     AGENT_TIMEOUT_SECONDS = Defaults.TIMEOUT_SECONDS
     AGENT_TEMPERATURE = Defaults.TEMPERATURE
@@ -79,6 +78,9 @@ class MetaContextKeys:
     BUILD_RESPONSE_FORMAT = "_build_response_format"
     # Extra agent pattern ids of ``--executables DIR`` (internal, driver hint, absent when none).
     AGENT_TYPES = "_agent_types"
+    # The model the run used, seeded into an agent artifact's config (internal, driver hint,
+    # absent when the interface was injected and names none).
+    AGENT_MODEL = "_agent_model"
     BUILD_REPLY = "build_reply"
     BUILD_OUTCOME = "build_outcome"
     ARTIFACT = "artifact"
@@ -126,6 +128,11 @@ META_BUILD_CALL_FAILED = "call_failed"
 # when the model dropped it (``MetaBuilderAgent``, D-024). It carries a phrase
 # the driver's build trigger accepts ("build it").
 META_BUILD_PROMPT = "Say 'build it' when you're ready."
+
+
+# What a workflow or agent artifact is today (D-009 of plan 276ef57a): every surface that shows
+# one (the summary, the review text, the CLI, the JSON ``note``) says it in these words.
+META_SPEC_NOTE = "spec, not runnable by the framework yet"
 
 
 # Keyword hints the meta-builder driver computes from each user message

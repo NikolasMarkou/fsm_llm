@@ -1174,7 +1174,7 @@ fsm_llm.agents.ADaPTAgent class(BaseAgent)
   def __init__(self, tools: ToolRegistry | None = None, config: AgentConfig | None = None, max_depth: int = 3, **api_kwargs: Any) -> None
   def run(self, task: str, initial_context: dict[str, Any] | None = None, _depth: int = 0, _start_time: float | None = None) -> AgentResult
 fsm_llm.agents.AgentArtifactBuilder class(ArtifactBuilder)
-  def __init__(self, agent_types: Iterable[str] = ()) -> None
+  def __init__(self, agent_types: Iterable[str] = (), *, model: str | None = None) -> None
   def add_tool(self, name: str, description: str, parameter_schema: dict[str, Any] | None = None) -> AgentArtifactBuilder
   property artifact_type
   def get_missing_fields(self) -> list[str]
