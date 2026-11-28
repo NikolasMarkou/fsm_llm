@@ -543,3 +543,169 @@ class TestThroughCore:
         assert api.get_current_state(conv) == S.COLLECT
         assert api.get_data(conv)[K.BUILD_REQUESTED] is False
         assert all(r.call_type == "classification" for r in llm.requests)
+
+
+# ---------------------------------------------------------------------------
+# The judge runs the real check (plan 276ef57a, step 2)
+# ---------------------------------------------------------------------------
+
+
+def _fsm_reply(*states: tuple[str, tuple[str, ...], bool], edges: list[dict]) -> str:
+    """A build reply: ``(state_id, keys, speaks)`` per state, then the edges."""
+    return json.dumps(
+        {
+            "name": "Bot",
+            "description": "A bot",
+            "states": [
+                {
+                    "state_id": sid,
+                    "description": f"{sid} state",
+                    "purpose": f"{sid} purpose",
+                    "extraction_instructions": (
+                        f"Extract {', '.join(keys)}" if keys else ""
+                    ),
+                    "response_instructions": f"Reply in {sid}" if speaks else "",
+                    "required_context_keys": list(keys),
+                }
+                for sid, keys, speaks in states
+            ],
+            "transitions": edges,
+        }
+    )
+
+
+def _go(a: str, b: str, key: str = "") -> dict[str, Any]:
+    edge: dict[str, Any] = {"from_state": a, "target_state": b, "description": "go"}
+    if key:
+        edge["when"] = {"key": key, "op": "exists", "value": ""}
+    return edge
+
+
+def _judged(reply: str, artifact_type: str = "fsm") -> dict[str, Any]:
+    from fsm_llm.agents.meta_builder import MetaBuilderAgent
+
+    return MetaBuilderAgent._judge_build_reply(
+        {
+            K.BUILD_REPLY: {"kind": "final", "text": reply},
+            K.ARTIFACT_TYPE: artifact_type,
+            K.REQUIREMENTS: ["a bot"],
+        }
+    )
+
+
+class TestJudgeRunsTheRealCheck:
+    def test_a_hollow_and_silent_build_is_valid_with_warnings_that_name_them(self):
+        out = _judged(
+            _fsm_reply(
+                ("ask", ("size",), True),
+                ("done", (), False),
+                edges=[_go("ask", "done")],
+            )
+        )
+        assert out[K.BUILD_OUTCOME] == MetaBuildOutcome.VALID
+        assert out[K.VALIDATION_ERRORS] == []
+        text = " ".join(out[K.BUILD_PROGRESS]["warnings"])
+        assert "state 'ask' declares required_context_keys" in text
+        assert "state 'done' has no response_instructions" in text
+        assert out[K.REVIEW_PRESENTATION]  # a warning does not stop the review
+
+    def test_a_gated_build_with_every_state_speaking_has_no_warning(self):
+        out = _judged(
+            _fsm_reply(
+                ("ask", ("size",), True),
+                ("done", (), True),
+                edges=[_go("ask", "done", "size")],
+            )
+        )
+        assert out[K.BUILD_OUTCOME] == MetaBuildOutcome.VALID
+        assert out[K.BUILD_PROGRESS]["warnings"] == []
+        assert "no outgoing transitions" not in json.dumps(
+            out
+        )  # the false terminal note
+
+    def test_a_flow_error_of_the_check_makes_the_build_invalid(self):
+        # b and c loop and never reach `end`: the assembly accepts it, the check does not
+        out = _judged(
+            _fsm_reply(
+                ("a", ("x",), True),
+                ("b", (), True),
+                ("c", (), True),
+                ("end", (), True),
+                edges=[
+                    _go("a", "b", "x"),
+                    _go("a", "end"),
+                    _go("b", "c"),
+                    _go("c", "b"),
+                ],
+            )
+        )
+        assert out[K.BUILD_OUTCOME] == MetaBuildOutcome.INVALID
+        assert any(
+            "loop and can never reach a terminal" in e for e in out[K.VALIDATION_ERRORS]
+        )
+        assert out[K.REVIEW_PRESENTATION] is None
+
+    def test_an_assembly_error_is_reported_alone_not_with_its_flow_cascade(self):
+        # b and c would be a trap, but the dropped edge is the one thing to fix first
+        out = _judged(
+            _fsm_reply(
+                ("a", ("x",), True),
+                ("b", (), True),
+                ("c", (), True),
+                ("end", (), True),
+                edges=[
+                    _go("a", "gone", "x"),
+                    _go("a", "end", "x"),
+                    _go("a", "b"),
+                    _go("b", "c"),
+                    _go("c", "b"),
+                ],
+            )
+        )
+        assert out[K.BUILD_OUTCOME] == MetaBuildOutcome.INVALID
+        assert len(out[K.VALIDATION_ERRORS]) == 1
+        assert out[K.VALIDATION_ERRORS][0].startswith("Transition 'a' -> 'gone'")
+
+    def test_a_malformed_reply_runs_no_check(self):
+        out = _judged('{"type": "object", "properties": {}}')
+        assert out[K.BUILD_OUTCOME] == MetaBuildOutcome.MALFORMED
+        # nothing was assembled: only the builder's own partial notes, no check line
+        assert not any(
+            "response_instructions" in w for w in out[K.BUILD_PROGRESS]["warnings"]
+        )
+
+    def test_only_an_fsm_is_checked(self):
+        reply = json.dumps(
+            {
+                "name": "W",
+                "description": "d",
+                "workflow_id": "w",
+                "steps": [
+                    {"step_id": "s1", "step_type": "auto_transition", "name": "n"}
+                ],
+            }
+        )
+        # the FSM check is not run on a workflow (its builder's own note is all there is)
+        out = _judged(reply, "workflow")
+        assert out[K.BUILD_OUTCOME] == MetaBuildOutcome.VALID
+        warnings = out[K.BUILD_PROGRESS]["warnings"]
+        assert not any("response_instructions" in w for w in warnings)
+
+    def test_the_warnings_reach_the_result_of_a_run(self):
+        llm = ScriptedMetaLLM(
+            intents=["fsm"],
+            builds=[
+                _fsm_reply(
+                    ("ask", ("size",), True),
+                    ("done", (), False),
+                    edges=[_go("ask", "done")],
+                )
+            ],
+        )
+        from fsm_llm.agents.meta_builder import MetaBuilderAgent
+
+        result = MetaBuilderAgent(llm_interface=llm).run("a bot with two states")
+        assert result.is_valid is True
+        assert [w.split("'")[1] for w in result.validation_warnings] == ["ask", "done"]
+        assert result.final_context["validation_warnings"] == result.validation_warnings
+        assert result.validation_warnings[0].startswith("state 'ask' declares")

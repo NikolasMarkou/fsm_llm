@@ -1,0 +1,219 @@
+"""``check_fsm``: the one real check of an FSM definition, composed from the parts that exist.
+
+Layer ``core`` (plan 276ef57a, step 2). Three consumers need the same answer to "is this FSM
+sound": the meta-builder judge and its repair loop, the library save and the monitor validate
+route. The answer composes the loader (``FSMDefinition``), ``FSMValidator``, the data-flow and
+liveness analyses of ``flow`` and two model-free rules of this module. ``FSMValidator.validate()``
+stays what it was (never stricter than the loader) and ``fsm-llm-validate`` is unchanged.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from fsm_llm.core.definitions import FSMDefinition, State, Transition
+from fsm_llm.core.state_kinds import kind_of
+from fsm_llm.text import safe_text
+
+from .flow import analyze_data_flow, analyze_liveness
+from .validator import FSMValidator
+
+# Flow defects that make an FSM wrong (an edge that cannot fire, a loop with no way out, a
+# gate on a key nothing collects). The other flow codes are warnings.
+_FLOW_ERRORS = frozenset(
+    {
+        "undeclared-read",
+        "undeclared-input",
+        "unresolvable-read",
+        "trap",
+        "cycle-no-exit",
+        "shadowed-edge",
+        "permanent-tie",
+    }
+)
+# A warning that is shown and never asked of the model again (a long path is a design note).
+_NOT_REPAIRED = frozenset({"path-exceeds-budget"})
+_STATE_IN_MESSAGE = re.compile(r"[Ss]tate '([^']*)'")
+# The validator's own wording of the hollow shape (structure.py); `hollow-state` replaces it.
+_VALIDATOR_HOLLOW = "no transitions with conditions requiring these keys"
+
+
+@dataclass(frozen=True)
+class CheckFinding:
+    """One defect: ``severity`` is ``error`` or ``warning``, ``code`` the defect,
+    ``state`` the state id it sits at (``""`` for the document), ``message`` one sentence.
+    ``state`` and ``message`` may quote model-authored text: ``CheckReport.repair_text`` is
+    the only way they should reach a prompt."""
+
+    severity: Literal["error", "warning"]
+    code: str
+    state: str
+    message: str
+
+
+@dataclass(frozen=True)
+class CheckReport:
+    """The verdict of ``check_fsm``: ``findings`` in order (validator, flow, rules), the
+    validator's ``info`` lines and the FSM name."""
+
+    fsm_name: str
+    findings: tuple[CheckFinding, ...] = ()
+    info: tuple[str, ...] = ()
+
+    @property
+    def errors(self) -> list[str]:
+        return [f.message for f in self.findings if f.severity == "error"]
+
+    @property
+    def warnings(self) -> list[str]:
+        return [f.message for f in self.findings if f.severity == "warning"]
+
+    @property
+    def is_valid(self) -> bool:
+        """No error: warnings never make an FSM invalid."""
+        return not self.errors
+
+    @property
+    def needs_repair(self) -> bool:
+        """An error or a warning worth asking the model to fix (not a path-length note)."""
+        return bool(self._repairable())
+
+    def as_dict(self) -> dict[str, Any]:
+        """The ``fsm-llm-validate`` JSON shape: ``fsm_name, is_valid, errors, warnings, info``.
+        Equal to the validator's own ``as_dict()`` when no flow or rule finding is added."""
+        return {
+            "fsm_name": self.fsm_name,
+            "is_valid": self.is_valid,
+            "errors": self.errors,
+            "warnings": self.warnings,
+            "info": list(self.info),
+        }
+
+    def _repairable(self) -> list[CheckFinding]:
+        return [f for f in self.findings if f.code not in _NOT_REPAIRED]
+
+    def repair_text(self, cap: int = 2000) -> str:
+        """The repairable findings as text for a repair turn: one line each,
+        ``CODE [state]: message``, at most ``cap`` characters, then ``and K more``.
+        Control-stripped, one line each, ``[ ] < >`` defanged, so a quoted model-authored
+        name cannot spell a fence or tag. Never raises."""
+        shown = self._repairable()
+        lines: list[str] = []
+        used = 0
+        for i, f in enumerate(shown):
+            line = f"{safe_text(f.code)} [{safe_text(f.state)}]: {safe_text(f.message)}"
+            if used + len(line) + 1 > cap - 30:  # room for the "and K more" line
+                lines.append(f"and {len(shown) - i} more")
+                break
+            lines.append(line)
+            used += len(line) + 1
+        return "\n".join(lines)[:cap]
+
+
+def _gated(edge: Transition) -> bool:
+    """True when a condition of ``edge`` reads a key (a gate); a bare description is no gate."""
+    return any(
+        c.logic is not None or c.requires_context_keys for c in edge.conditions or []
+    )
+
+
+def _rules(states: dict[str, State]) -> list[CheckFinding]:
+    """The two model-free rules, over conversation states only (the other kinds do not reply
+    or extract the way these rules assume)."""
+    found: list[CheckFinding] = []
+    for sid, state in states.items():
+        if kind_of(state).name != "conversation":
+            continue
+        edges = state.transitions or []
+        if state.required_context_keys and edges and not any(map(_gated, edges)):
+            found.append(
+                CheckFinding(
+                    "warning",
+                    "hollow-state",
+                    sid,
+                    f"state '{sid}' declares required_context_keys but every edge out of "
+                    "it is unconditional: it moves on without the data",
+                )
+            )
+        if not (state.response_instructions or "").strip():
+            found.append(
+                CheckFinding(
+                    "warning",
+                    "silent-state",
+                    sid,
+                    f"state '{sid}' has no response_instructions: the bot says nothing there",
+                )
+            )
+    return found
+
+
+def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
+    """Check the FSM definition ``data`` (a dict as loaded from JSON) as a whole.
+
+    Interface contract (callers: the meta-builder judge, the library save, the monitor
+    validate route):
+        data: any value, never mutated. ``inputs``: key names the driver provides at the
+        initial state. Returns a ``CheckReport``. Errors: a loader or validator error, an
+        FSM that does not load, a flow defect of ``_FLOW_ERRORS`` (data-flow and liveness).
+        Warnings: validator warnings, ``bulk-extraction``, ``path-exceeds-budget`` and the
+        rules ``hollow-state`` (a state declares required_context_keys and every edge out of
+        it is unconditional) and ``silent-state`` (no response_instructions). A gate on
+        ``exists`` is a gate. The flow and rule findings run only on a definition that
+        loads. Never raises.
+    """
+    if not isinstance(data, dict):
+        error = CheckFinding(
+            "error", "not-an-object", "", "the FSM must be a JSON object"
+        )
+        return CheckReport("Unnamed FSM", (error,))
+    findings: list[CheckFinding] = []
+    try:
+        verdict = FSMValidator(data).validate()
+        name, info = verdict.fsm_name, tuple(verdict.info)
+        raw = [("error", m) for m in verdict.errors]
+        raw += [("warning", m) for m in verdict.warnings]
+    except Exception as e:  # a hostile shape: the validator reports it, never raises
+        name, info = str(data.get("name", "Unnamed FSM")), ()
+        raw = [("error", f"Error validating FSM: {e!s}")]
+    try:
+        definition: FSMDefinition | None = FSMDefinition(**data)
+    except (
+        Exception
+    ):  # ValidationError, TypeError, RecursionError: the loader's refusal
+        definition = None
+        if not any(severity == "error" for severity, _ in raw):
+            raw.append(("error", "the definition does not load as an FSMDefinition"))
+    extra: list[CheckFinding] = []
+    if definition is not None:
+        flow = [
+            *analyze_data_flow(definition, inputs=inputs),
+            *analyze_liveness(definition, inputs=inputs),
+        ]
+        extra = [
+            CheckFinding(
+                "error" if f.code in _FLOW_ERRORS else "warning",
+                f.code,
+                f.state,
+                f.message,
+            )
+            for f in flow
+        ]
+        extra += _rules(definition.states)
+    hollow = {f.state for f in extra if f.code == "hollow-state"}
+    for severity, message in raw:
+        match = _STATE_IN_MESSAGE.search(message)
+        state = match.group(1) if match else ""
+        if state in hollow and _VALIDATOR_HOLLOW in message:
+            continue  # the same defect, said once by `hollow-state`
+        code = (
+            "schema"
+            if message.startswith("Schema")
+            else "structure"
+            if severity == "error"
+            else "validator-warning"
+        )
+        findings.append(CheckFinding(severity, code, state, message))  # type: ignore[arg-type]
+    return CheckReport(name, (*findings, *extra), info)

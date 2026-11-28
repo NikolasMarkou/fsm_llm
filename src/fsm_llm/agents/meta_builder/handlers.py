@@ -25,6 +25,7 @@ from fsm_llm.agents.meta_prompts import (
     build_review_presentation,
 )
 from fsm_llm.context import clear_keys_delta
+from fsm_llm.core.verify.check import check_fsm
 from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.logging import logger
 
@@ -183,6 +184,17 @@ class HandlersMixin(_MetaBuilderSurface):
         outcome, errors = cls._assemble_reply(
             builder, artifact_type, text if isinstance(text, str) else "", requirement
         )
+        warnings: list[str] = []
+        if artifact_type == ArtifactType.FSM and outcome != MetaBuildOutcome.MALFORMED:
+            # The real check (loader, validator, data flow, liveness, hollow and silent
+            # states) over the assembled FSM. Its errors join the verdict only when the
+            # assembly found none: the builder's own load already named a loader failure, and
+            # an edge it dropped makes the flow findings a cascade. Its warnings never
+            # invalidate a build. `check_fsm` never raises, as this handler must not.
+            report = check_fsm(builder.to_dict())
+            warnings = report.warnings
+            if outcome == MetaBuildOutcome.VALID and not report.is_valid:
+                outcome, errors = MetaBuildOutcome.INVALID, [*errors, *report.errors]
         progress = builder.get_progress()
         valid = outcome == MetaBuildOutcome.VALID
         return {
@@ -197,7 +209,7 @@ class HandlersMixin(_MetaBuilderSurface):
                 "completed": progress.completed,
                 "total_required": progress.total_required,
                 "missing": builder.get_missing_fields(),
-                "warnings": progress.warnings,
+                "warnings": [*progress.warnings, *warnings],
             },
             _K.BUILD_SUMMARY: builder.get_summary(detail_level="standard"),
         }

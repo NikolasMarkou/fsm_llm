@@ -660,4 +660,11 @@ class MetaBuilderResult(AgentResult):
         ),
     )
     validation_errors: list[str] = Field(default_factory=list)
+    validation_warnings: list[str] = Field(
+        default_factory=list,
+        description=(
+            "For fsm artifacts: the warnings of the real check (a state that does not wait "
+            "for its data, a state that says nothing, ...). They do not make the build invalid."
+        ),
+    )
     conversation_turns: int = 0

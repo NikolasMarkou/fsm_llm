@@ -113,6 +113,12 @@ class ResultsMixin(_MetaBuilderSurface):
                 final_context={},
             )
         errors = list(data.get(_K.VALIDATION_ERRORS) or [])
+        # The judge writes the warnings of the check into ``build_progress`` (a public
+        # handler-only key): an internal-prefixed key never reaches ``get_data``.
+        progress = data.get(_K.BUILD_PROGRESS)
+        warnings = (
+            list(progress.get("warnings") or []) if isinstance(progress, dict) else []
+        )
         valid = data.get(_K.BUILD_OUTCOME) == MetaBuildOutcome.VALID
         artifact_json = format_artifact_json(artifact)
         return MetaBuilderResult(
@@ -123,11 +129,13 @@ class ResultsMixin(_MetaBuilderSurface):
             artifact_json=artifact_json,
             is_valid=valid,
             validation_errors=errors,
+            validation_warnings=warnings,
             conversation_turns=self._turn_count,
             final_context={
                 "artifact_json": artifact,
                 "artifact_type": artifact_type.value,
                 "is_valid": valid,
                 "validation_errors": errors,
+                "validation_warnings": warnings,
             },
         )

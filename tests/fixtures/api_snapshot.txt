@@ -1433,6 +1433,7 @@ fsm_llm.agents.MetaBuilderResult class(AgentResult)
   field artifact_json: str = ''
   field is_valid: bool = True
   field validation_errors: list[str] = factory
+  field validation_warnings: list[str] = factory
   field conversation_turns: int = 0
 fsm_llm.agents.MetaValidationError class(MetaBuilderError)
   def __init__(self, message: str, errors: list[str] | None = None, **kwargs: Any)

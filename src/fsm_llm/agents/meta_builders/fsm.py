@@ -309,14 +309,6 @@ class FSMArtifactBuilder(ArtifactBuilder):
         if self.initial_state and self.initial_state not in self.states:
             warnings.append(f"Initial state '{self.initial_state}' does not exist")
 
-        # Check for states without transitions (potential dead ends)
-        for sid, state in self.states.items():
-            if not state["transitions"]:
-                # Terminal states are ok, just note them
-                warnings.append(
-                    f"State '{sid}' has no outgoing transitions (terminal?)"
-                )
-
         return warnings
 
     def validate_complete(self) -> list[str]:
