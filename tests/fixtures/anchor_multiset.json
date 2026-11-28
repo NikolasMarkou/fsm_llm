@@ -1374,6 +1374,11 @@
       "delta": 1,
       "reason": "plan 276ef57a step 3: the repair loop of an FSM build is the existing build_failed -> build edge, D-016 anchor in runs.py",
       "token": "plan-2026-11-28T175224-276ef57a/D-016"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 276ef57a D-018: two anchor tokens in core/fsm_library.py (exclusive create, refusal rule)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-018"
     }
   ]
 }

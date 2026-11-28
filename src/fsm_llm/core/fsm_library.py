@@ -1,0 +1,235 @@
+"""A small human-named store of FSM definitions: ``<root>/fsms/<name>.json``.
+
+Layer ``core`` (plan 276ef57a, step 4). The CLI (``fsm-llm --library``), the meta-builder and
+the monitor share it. It is not the synthesis ``FSMLibrary`` (digest-named, model-written
+procedures, a subpackage the others must not import): this one holds FSMs a person named.
+
+Interface contract (every function takes ``root`` as a path; it is expanded and resolved on
+each call, and nothing is created until the first save):
+    - ``safe_name(name)`` -> the library name. Surrounding space is cut, letters are lowercased
+      and runs of whitespace become ``-``; the result must fully match ``[a-z0-9][a-z0-9_-]{0,63}``,
+      else ``LibraryError(code="bad_name")``. Nothing else is rewritten: a path separator, a dot,
+      ``..``, a NUL, a drive letter, punctuation, a non-ASCII letter or a longer name is refused.
+    - ``fsm_path(root, name)`` -> the resolved path, confined to the root. A symlink anywhere on
+      it (``fsms/`` or the file) is ``unsafe_path`` (the resolved path must equal the plain one).
+    - ``save_fsm(root, name, data, *, overwrite=False)`` -> ``SaveResult(path, name, warnings)``.
+      Refused with ``invalid`` (nothing written) only when the loader or ``FSMValidator`` finds
+      an error; every other finding of ``check_fsm`` comes back in ``warnings``, because the
+      flow analysis flags hand-written FSMs that run. ``overwrite=False`` creates exclusively:
+      of several concurrent creators exactly one wins and the rest get ``exists``.
+    - ``list_fsms(root)`` -> ``[{name, states, valid, mtime, description}]`` sorted by name,
+      ``[]`` for a root with no ``fsms/``. ``valid`` is "loads and passes the validator". A file
+      that is not a JSON object is listed with ``valid: False`` and ``states: 0``; a symlink, a
+      directory or a file whose stem is no library name is skipped.
+    - ``load_fsm(root, name)`` -> the JSON object as stored (not validated); ``not_found``,
+      or ``invalid`` for a file that is not a JSON object.
+    - ``LibraryError(message, *, code, details=None)``: ``code`` is one of ``LIBRARY_CODES``.
+Residual: a symlink swapped in between the check and the open still wins (a hostile local
+process is out of scope, as for ``resolve_within``); the directory entry is not fsynced; a
+create needs a file system with hard links (else ``io``).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fsm_llm.core.definitions import FSMError
+from fsm_llm.security import resolve_within
+from fsm_llm.text import safe_text
+
+from .verify.check import check_fsm
+
+LIBRARY_CODES = ("bad_name", "exists", "not_found", "invalid", "io", "unsafe_path")
+MAX_FSM_BYTES = 2 * 2**20  # a larger file is not an FSM of ours
+_SUBDIR = "fsms"
+_NAME_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+_DESCRIPTION_CHARS = 200
+
+
+class LibraryError(FSMError, ValueError):
+    """A library call refused or failed; ``code`` is one of ``LIBRARY_CODES``."""
+
+    def __init__(
+        self, message: str, *, code: str = "io", details: dict[str, Any] | None = None
+    ):
+        if code not in LIBRARY_CODES:
+            raise ValueError(f"unknown library error code: {code!r}")
+        super().__init__(message, details)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class SaveResult:
+    """What ``save_fsm`` stored: the file ``path``, the library ``name`` and ``warnings``
+    (the non-fatal findings of ``check_fsm``, one message each)."""
+
+    path: Path
+    name: str
+    warnings: list[str]
+
+
+def safe_name(name: str) -> str:
+    """The library name for ``name`` (see the module contract); ``LibraryError`` ``bad_name``."""
+    text = re.sub(r"\s+", "-", name.strip().lower()) if isinstance(name, str) else ""
+    if not _NAME_RE.fullmatch(text):
+        raise LibraryError(
+            "a library name is 1 to 64 letters, digits, '-' or '_' and starts with a "
+            "letter or digit",
+            code="bad_name",
+        )
+    return text
+
+
+def _confined(root: str | os.PathLike[str], rel: str) -> Path:
+    base = Path(os.path.expanduser(os.fspath(root))).resolve()
+    try:
+        found = resolve_within(base, rel)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise LibraryError(
+            f"cannot resolve {rel}: {type(exc).__name__}", code="unsafe_path"
+        ) from exc
+    # The plain path must be the resolved one: a symlink in the chain, even one that stays
+    # inside the root, makes them differ.
+    if found is None or found != base / rel:
+        raise LibraryError(
+            f"the library refuses a link or escape: {rel}", code="unsafe_path"
+        )
+    return found
+
+
+def fsm_path(root: str | os.PathLike[str], name: str) -> Path:
+    """The confined path ``<root>/fsms/<safe_name(name)>.json`` (it need not exist)."""
+    return _confined(root, f"{_SUBDIR}/{safe_name(name)}.json")
+
+
+def _read_object(path: Path) -> dict[str, Any]:
+    """The JSON object in ``path``: ``not_found``, ``io`` or ``invalid``."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(MAX_FSM_BYTES + 1)
+    except FileNotFoundError as exc:
+        raise LibraryError(f"no FSM named {path.stem}", code="not_found") from exc
+    except OSError as exc:
+        raise LibraryError(f"cannot read {path.name}: {exc}", code="io") from exc
+    try:
+        data = json.loads(raw) if len(raw) <= MAX_FSM_BYTES else None
+    except ValueError:  # JSONDecodeError and UnicodeDecodeError
+        data = None
+    if not isinstance(data, dict):
+        raise LibraryError(f"{path.name} is not a JSON object", code="invalid")
+    return data
+
+
+def load_fsm(root: str | os.PathLike[str], name: str) -> dict[str, Any]:
+    """The stored definition as a dict (not validated); see the module contract."""
+    return _read_object(fsm_path(root, name))
+
+
+# DECISION plan-2026-11-28T175224-276ef57a/D-018
+# A create publishes with `os.link` (it fails when the name exists, so exactly one of several
+# concurrent creators wins), NOT `os.replace` after an `exists()` check (a race: the last
+# writer silently replaced the first) and NOT `tempfile.mkstemp` (it forces mode 0600; the
+# file follows the umask like any file the user writes). Only `overwrite=True` replaces.
+def _create(path: Path, text: str, overwrite: bool) -> None:
+    """Write ``text`` to a temp file beside ``path``, fsync it and publish it: ``os.replace``
+    when ``overwrite``, else ``os.link`` (it fails when ``path`` exists, so exactly one
+    concurrent creator wins). The temp file is made with the umask, never forced to 0600."""
+    tmp = path.parent / f".{path.stem}.{uuid.uuid4().hex}.tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(tmp, flags, 0o666)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        if overwrite:
+            os.replace(tmp, path)
+        else:
+            os.link(tmp, path)
+    except FileExistsError as exc:
+        raise LibraryError(f"an FSM named {path.stem} exists", code="exists") from exc
+    except OSError as exc:
+        raise LibraryError(f"cannot write {path.name}: {exc}", code="io") from exc
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def save_fsm(
+    root: str | os.PathLike[str],
+    name: str,
+    data: Any,
+    *,
+    overwrite: bool = False,
+) -> SaveResult:
+    """Validate ``data`` and store it under ``name``; see the module contract."""
+    path = fsm_path(root, name)
+    report = check_fsm(data)
+    # DECISION plan-2026-11-28T175224-276ef57a/D-018
+    # Refuse ONLY what the loader or the validator calls an error; the flow errors and every
+    # warning of `check_fsm` are returned as `warnings`. Do NOT refuse on `report.is_valid`:
+    # the flow analysis flags 10 of the 14 shipped example FSMs (handler-written keys,
+    # designed classifier ties), and a hand-written FSM that runs must be storable.
+    if hard := report.load_errors:
+        raise LibraryError(
+            f"the FSM does not load: {safe_text(hard[0], 300)}"
+            + (f" (and {len(hard) - 1} more)" if len(hard) > 1 else ""),
+            code="invalid",
+            details={"errors": hard},
+        )
+    try:
+        text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    except (TypeError, ValueError) as exc:
+        raise LibraryError(f"the FSM is not JSON: {exc}", code="invalid") from exc
+    _create(path, text, overwrite)
+    warnings = [m for m in report.errors if m not in hard] + report.warnings
+    return SaveResult(path, path.stem, warnings)
+
+
+def _row(path: Path) -> dict[str, Any]:
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:  # removed since the listing
+        mtime = 0.0
+    row: dict[str, Any] = {
+        "name": path.stem,
+        "states": 0,
+        "valid": False,
+        "mtime": mtime,
+        "description": "",
+    }
+    try:
+        data = _read_object(path)
+    except LibraryError:
+        return row
+    states = data.get("states")
+    row["states"] = len(states) if isinstance(states, dict) else 0
+    row["valid"] = not check_fsm(data).load_errors
+    if isinstance(data.get("description"), str):
+        row["description"] = safe_text(data["description"], _DESCRIPTION_CHARS)
+    return row
+
+
+def list_fsms(root: str | os.PathLike[str]) -> list[dict[str, Any]]:
+    """The stored FSMs, sorted by name; see the module contract."""
+    folder = _confined(root, _SUBDIR)
+    try:
+        entries = sorted(folder.iterdir())
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        raise LibraryError(f"cannot list the library: {exc}", code="io") from exc
+    return [
+        _row(p)
+        for p in entries
+        if p.suffix == ".json"
+        and _NAME_RE.fullmatch(p.stem)
+        and not p.is_symlink()
+        and p.is_file()
+    ]

@@ -23,7 +23,7 @@ CLI synopsis
 
    usage: python -m fsm_llm [-h]
                             [--mode {run,validate,visualize}]
-                            --fsm FILE
+                            (--fsm FILE | --library DIR (--list | --name NAME))
                             [--style {full,compact,minimal}]
                             [--history-size N] [--message-length L]
                             [--model NAME] [--env-file PATH]
@@ -38,6 +38,13 @@ Positional / required arguments
 
 Optional switches
 ^^^^^^^^^^^^^^^^^
+
+``--library DIR`` with ``--list`` or ``--name NAME``
+    Use a library of named FSMs (``DIR/fsms/<name>.json``, ``fsm_llm.core.fsm_library``)
+    instead of ``--fsm``: ``--list`` prints a JSON array of ``{name, states, valid, mtime,
+    description}`` on stdout, ``--name`` runs that FSM in the chosen mode. A wrong name, an
+    FSM that does not load, or ``--list`` / ``--name`` without ``--library`` is one stderr
+    line and exit 1.
 
 ``--mode`` *(default: ``run``)*
     • ``run`` - chat with the FSM using the model and environment settings
@@ -73,6 +80,7 @@ Optional switches
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 
 from .__version__ import __version__
@@ -84,12 +92,46 @@ from .cli_support import add_env_file
 from .constants import (
     CLI_EXIT_FAILURE,
     CLI_EXIT_INTERRUPTED,
+    CLI_EXIT_OK,
     DEFAULT_MAX_HISTORY_SIZE,
     DEFAULT_MAX_MESSAGE_LENGTH,
 )
 from .core.definitions import ModelNotConfiguredError
 
 # --------------------------------------------------------------
+
+
+def _use_library(parser: argparse.ArgumentParser, args: argparse.Namespace):
+    """Serve ``--library``: print the list and return an exit code, or set ``args.fsm`` to the
+    named file and return ``None`` so the chosen mode runs on it. A combination that makes no
+    sense is a usage error (exit 2); a missing ``--library``, a wrong name or an FSM that does
+    not load is one ``Error:`` line on stderr and exit 1."""
+    from .core.fsm_library import LibraryError, fsm_path, list_fsms, load_fsm
+    from .core.verify.check import check_fsm
+
+    if args.fsm and (args.list or args.name):
+        parser.error("--fsm cannot be combined with --list or --name")
+    if args.list and args.name:
+        parser.error("--list cannot be combined with --name")
+    if args.library and not (args.list or args.name):
+        parser.error("--library needs --list or --name NAME")
+    if not args.library:
+        print("Error: --list and --name need --library DIR", file=sys.stderr)
+        return CLI_EXIT_FAILURE
+    try:
+        if args.list:
+            print(json.dumps(list_fsms(args.library)))
+            return CLI_EXIT_OK
+        if bad := check_fsm(load_fsm(args.library, args.name)).load_errors:
+            raise LibraryError(
+                f"the FSM {args.name!r} does not load: {' '.join(bad[0].split())[:200]}",
+                code="invalid",
+            )
+        args.fsm = str(fsm_path(args.library, args.name))
+    except LibraryError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return CLI_EXIT_FAILURE
+    return None
 
 
 def main_cli():
@@ -112,6 +154,13 @@ def main_cli():
     parser.add_argument(
         "--fsm", "-f", type=str, help="Path to FSM definition JSON file"
     )
+    parser.add_argument(
+        "--library", type=str, help="Directory of a library of named FSMs"
+    )
+    parser.add_argument(
+        "--list", action="store_true", help="With --library: print its FSMs as JSON"
+    )
+    parser.add_argument("--name", type=str, help="With --library: the FSM to use")
     parser.add_argument(
         "--style",
         "-s",
@@ -147,6 +196,10 @@ def main_cli():
     )
     args = parser.parse_args()
 
+    if args.library or args.list or args.name:
+        code = _use_library(parser, args)
+        if code is not None:
+            return code
     if not args.fsm:
         parser.error("the following arguments are required: --fsm/-f")
 

@@ -92,6 +92,16 @@ class CheckReport:
         return [f.message for f in self.findings if f.severity == "warning"]
 
     @property
+    def load_errors(self) -> list[str]:
+        """The errors of the loader and the validator only, not the flow defects: what a
+        hand-written FSM must clear to be stored (``core.fsm_library``)."""
+        return [
+            f.message
+            for f in self.findings
+            if f.severity == "error" and f.code not in _FLOW_ERRORS
+        ]
+
+    @property
     def is_valid(self) -> bool:
         """No error: warnings never make an FSM invalid."""
         return not self.errors

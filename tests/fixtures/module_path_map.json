@@ -1071,6 +1071,7 @@
     "fsm_llm.core.definitions.executable_workflow",
     "fsm_llm.core.definitions.patch",
     "fsm_llm.core.expressions",
+    "fsm_llm.core.fsm_library",
     "fsm_llm.core.kind_call",
     "fsm_llm.core.kind_completion",
     "fsm_llm.core.names",
