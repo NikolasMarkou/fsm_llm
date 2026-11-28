@@ -18,6 +18,7 @@ from typing import Any
 from fsm_llm.agents.constants import (
     META_AGENT_PATTERN_INTENTS,
     META_BUILD_PROMPT,
+    META_WHEN_OPS,
     MetaContextKeys,
 )
 
@@ -49,8 +50,21 @@ _FSM_SCHEMA: dict[str, Any] = {
                     "state_id": {"type": "string"},
                     "description": {"type": "string"},
                     "purpose": {"type": "string"},
+                    "extraction_instructions": {"type": "string"},
+                    "response_instructions": {"type": "string"},
+                    "required_context_keys": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                    },
                 },
-                "required": ["state_id", "description", "purpose"],
+                "required": [
+                    "state_id",
+                    "description",
+                    "purpose",
+                    "extraction_instructions",
+                    "response_instructions",
+                    "required_context_keys",
+                ],
             },
         },
         "transitions": {
@@ -61,6 +75,15 @@ _FSM_SCHEMA: dict[str, Any] = {
                     "from_state": {"type": "string"},
                     "target_state": {"type": "string"},
                     "description": {"type": "string"},
+                    "when": {
+                        "type": "object",
+                        "properties": {
+                            "key": {"type": "string"},
+                            "op": {"type": "string", "enum": list(META_WHEN_OPS)},
+                            "value": {"type": "string"},
+                        },
+                        "required": ["key", "op", "value"],
+                    },
                 },
                 "required": ["from_state", "target_state", "description"],
             },
@@ -130,12 +153,29 @@ _ARTIFACT_SCHEMAS: dict[ArtifactType, dict[str, Any]] = {
 _TYPE_EXAMPLES: dict[ArtifactType, str] = {
     ArtifactType.FSM: (
         "Create states with unique state_ids, descriptions, and purposes. "
-        "Add transitions between states. The first state is the initial state.\n"
+        "A state that must learn something from the user lists the context keys it "
+        "collects in required_context_keys (lower_snake_case names), says in "
+        "extraction_instructions what to take from the user's message, and every state "
+        "says in response_instructions what the bot replies. A transition out of such a "
+        "state carries a when gate {key, op, value}: op is one of "
+        f"{', '.join(META_WHEN_OPS)}; value is plain text (a number for the ordering "
+        "ops, comma separated words for in, anything for exists, which only waits for "
+        "the key to be given). A transition with no when is always taken, so leave it "
+        "off only where nothing is collected, and at most one per state. "
+        "The first state is the initial state.\n"
         "Example:\n"
-        '{"name":"MyBot","description":"A bot","persona":"friendly",'
-        '"states":[{"state_id":"start","description":"Welcome","purpose":"Greet user"},'
-        '{"state_id":"end","description":"Goodbye","purpose":"Close the conversation"}],'
-        '"transitions":[{"from_state":"start","target_state":"end","description":"Done"}]}'
+        '{"name":"SignupBot","description":"Signs a user up for a newsletter",'
+        '"persona":"friendly",'
+        '"states":[{"state_id":"ask_email","description":"Ask for the email",'
+        '"purpose":"Learn the email address",'
+        '"extraction_instructions":"Extract the email address as email",'
+        '"response_instructions":"Ask for the email address",'
+        '"required_context_keys":["email"]},'
+        '{"state_id":"done","description":"Signed up","purpose":"Close the conversation",'
+        '"extraction_instructions":"","response_instructions":"Confirm the signup and say goodbye",'
+        '"required_context_keys":[]}],'
+        '"transitions":[{"from_state":"ask_email","target_state":"done",'
+        '"description":"Email given","when":{"key":"email","op":"exists","value":""}}]}'
     ),
     ArtifactType.WORKFLOW: (
         "Create steps with unique step_ids, step types (auto_transition, "

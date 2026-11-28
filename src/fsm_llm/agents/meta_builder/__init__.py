@@ -34,6 +34,7 @@ Package layout (plan d454fd62 step 90; the old ``agents/meta_builder.py``, same 
 - ``session`` - ``SessionMixin``: the turn-by-turn session and the build prompt
 - ``results`` - ``ResultsMixin``: completion, the result, the monitor's state, ``run_interactive``
 - ``specs`` - the typed specs of a build reply (module level)
+- ``conditions`` - ``compile_when``: a model-written ``{key, op, value}`` gate compiled to a loader-valid condition
 - ``names`` - the three aliases every module reads (``_S``, ``_K``, ``_TYPE_VALUES``)
 - ``surface`` - ``_MetaBuilderSurface``, the declarations the mixins share (mypy only)
 

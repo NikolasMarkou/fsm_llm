@@ -1359,6 +1359,16 @@
       "delta": 3,
       "reason": "plan 8525c797 step 9: three D-007 anchors on the iterative walks _models_in (core/definitions/schema.py), _string_literals (core/verify/structure.py) and substitute_variables (core/definitions/executable_instance.py); three anchor tokens gained",
       "token": "plan-2026-11-28T050702-8525c797/D-007"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a step 1: two anchors, D-002 on compile_when (agents/meta_builder/conditions.py) and D-003 on _assemble_fsm (agents/meta_builder/assembly.py); two anchor tokens gained",
+      "token": "plan-2026-11-28T175224-276ef57a/D-002"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a step 1: two anchors, D-002 on compile_when (agents/meta_builder/conditions.py) and D-003 on _assemble_fsm (agents/meta_builder/assembly.py); two anchor tokens gained",
+      "token": "plan-2026-11-28T175224-276ef57a/D-003"
     }
   ]
 }

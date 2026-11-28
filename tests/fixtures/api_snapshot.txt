@@ -1345,7 +1345,7 @@ fsm_llm.agents.EvaluatorOptimizerAgent class(PatternAgent)
   def __init__(self, evaluation_fn: Callable[[str, dict[str, Any]], EvaluationResult], config: AgentConfig | None = None, max_refinements: int = 3, **api_kwargs: Any) -> None
 fsm_llm.agents.FSMArtifactBuilder class(ArtifactBuilder)
   def __init__(self) -> None
-  def add_state(self, state_id: str, description: str, purpose: str, extraction_instructions: str | None = None, response_instructions: str | None = None) -> FSMArtifactBuilder
+  def add_state(self, state_id: str, description: str, purpose: str, extraction_instructions: str | None = None, response_instructions: str | None = None, required_context_keys: list[str] | None = None) -> FSMArtifactBuilder
   def add_transition(self, from_state: str, target_state: str, description: str, priority: int = 100, conditions: list[dict[str, Any]] | None = None) -> FSMArtifactBuilder
   property artifact_type
   def get_missing_fields(self) -> list[str]

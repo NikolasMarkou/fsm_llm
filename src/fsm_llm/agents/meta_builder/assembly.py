@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from fsm_llm.agents.constants import MetaBuildOutcome
+from fsm_llm.agents.constants import MetaBuildOutcome, MetaDefaults
 from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.exceptions import BuilderError, MetaBuilderError
 from fsm_llm.agents.meta_builders import (
@@ -22,9 +22,11 @@ from fsm_llm.agents.meta_builders import (
     FSMArtifactBuilder,
     WorkflowArtifactBuilder,
 )
+from fsm_llm.agents.meta_builders.fsm import check_context_key
 from fsm_llm.llm.json_extraction import extract_json_from_text
 from fsm_llm.logging import logger
 
+from .conditions import compile_when
 from .specs import (
     _SPEC_MODELS,
     _AgentSpec,
@@ -50,7 +52,8 @@ class AssemblyMixin(_MetaBuilderSurface):
         """Assemble one build reply on ``builder``; ``(outcome, errors)``.
 
         ``malformed`` (nothing assembled) for a JSON-schema echo or a
-        wrong-typed field; else ``valid``/``invalid`` from the builder's own
+        wrong-typed field; else ``valid``/``invalid``: ``errors`` are the items the
+        assembly refused (each named, none dropped silently) then the builder's own
         validation. An empty or unparseable reply assembles nothing and is
         ``invalid`` (the model answered with no artifact).
         """
@@ -72,27 +75,48 @@ class AssemblyMixin(_MetaBuilderSurface):
             spec = _SPEC_MODELS[artifact_type].model_validate(raw)
         except ValidationError as e:
             return MetaBuildOutcome.MALFORMED, _shape_errors(e)
+        assembly_errors: list[str] = []
         if isinstance(spec, _FSMSpec) and isinstance(builder, FSMArtifactBuilder):
-            cls._assemble_fsm(spec, builder)
+            assembly_errors = cls._assemble_fsm(spec, builder)
         elif isinstance(spec, _WorkflowSpec) and isinstance(
             builder, WorkflowArtifactBuilder
         ):
-            cls._assemble_workflow(spec, builder)
+            assembly_errors = cls._assemble_workflow(spec, builder)
         elif isinstance(spec, _AgentSpec) and isinstance(builder, AgentArtifactBuilder):
-            cls._assemble_agent(spec, builder, requirement)
-        errors = builder.validate_complete()
+            assembly_errors = cls._assemble_agent(spec, builder, requirement)
+        errors = [*assembly_errors, *builder.validate_complete()]
         return (MetaBuildOutcome.INVALID if errors else MetaBuildOutcome.VALID), errors
 
     @staticmethod
-    def _assemble_fsm(spec: _FSMSpec, builder: FSMArtifactBuilder) -> None:
-        """FSM assembly: overview, states in order (the first is initial), edges."""
+    def _assemble_fsm(spec: _FSMSpec, builder: FSMArtifactBuilder) -> list[str]:
+        """FSM assembly: overview, states in order (the first is initial), gated edges.
+
+        Returns one error per item the builder refused (a duplicate or empty state id, a bad
+        key, an unknown edge end, a gate that does not compile, two edges with no gate);
+        the item is skipped and the error is part of the verdict.
+        """
+        # DECISION plan-2026-11-28T175224-276ef57a/D-003
+        # Every per-item failure below is RETURNED and becomes a validation error of the
+        # build. Do NOT go back to logging a WARNING and dropping the item: a reply with
+        # a dropped edge was reported valid, which is how a hollow FSM looked good (an
+        # unknown edge target vanished with only a log line). A reply the model must
+        # repair is the point; the repair loop reads these lines.
+        errors: list[str] = []
         builder.set_overview(
             name=spec.name, description=spec.description, persona=spec.persona
         )
         state_ids: list[str] = []
         for i, state in enumerate(spec.states):
             sid = _given(state, "state_id", f"state_{i}")
-            state_ids.append(sid)
+            if sid.strip() in state_ids:
+                errors.append(f"State '{sid.strip()}' is defined twice")
+                continue
+            keys: list[str] = []
+            for key in state.required_context_keys:
+                try:
+                    keys.append(check_context_key(key))
+                except BuilderError as e:
+                    errors.append(f"State '{sid}' required_context_keys: {e}")
             try:
                 builder.add_state(
                     state_id=sid,
@@ -100,29 +124,64 @@ class AssemblyMixin(_MetaBuilderSurface):
                     purpose=_given(state, "purpose", sid),
                     extraction_instructions=state.extraction_instructions,
                     response_instructions=state.response_instructions,
+                    required_context_keys=keys,
                 )
             except BuilderError as e:
-                logger.warning(f"Failed to add state '{sid}': {e}")
+                errors.append(f"State #{i} '{sid}': {e}")
+                continue
+            state_ids.append(sid.strip())
         if state_ids:
             try:
                 builder.set_initial_state(state_ids[0])
             except BuilderError as e:
-                logger.warning(f"set_initial_state failed for '{state_ids[0]}': {e}")
+                errors.append(f"Initial state '{state_ids[0]}': {e}")
+        gated: dict[str, int] = {}
+        fallbacks: dict[str, set[str]] = {}
         for trans in spec.transitions:
+            label = f"Transition '{trans.from_state}' -> '{trans.target_state}'"
             try:
+                condition = (
+                    None
+                    if trans.when is None or trans.when.is_blank
+                    else compile_when(trans.when.model_dump())
+                )
+                priority = (
+                    MetaDefaults.FALLBACK_PRIORITY
+                    if condition is None
+                    else (gated.get(trans.from_state, 0) + 1)
+                    * MetaDefaults.GATED_PRIORITY_STEP
+                )
                 builder.add_transition(
                     from_state=trans.from_state,
                     target_state=trans.target_state,
                     description=trans.description,
+                    priority=priority,
+                    conditions=None if condition is None else [condition],
                 )
             except BuilderError as e:
-                logger.warning(f"Failed to add transition: {e}")
+                errors.append(f"{label}: {e}")
+                continue
+            if condition is None:
+                fallbacks.setdefault(trans.from_state, set()).add(trans.target_state)
+            else:
+                gated[trans.from_state] = gated.get(trans.from_state, 0) + 1
+        for source, targets in fallbacks.items():
+            if len(targets) > 1:
+                errors.append(
+                    f"State '{source}' has edges with no 'when' gate to "
+                    f"{', '.join(sorted(targets))}; give every edge but one a 'when' gate"
+                )
+        return errors
 
     @staticmethod
     def _assemble_workflow(
         spec: _WorkflowSpec, builder: WorkflowArtifactBuilder
-    ) -> None:
-        """Workflow assembly: steps chained in reply order, the first initial."""
+    ) -> list[str]:
+        """Workflow assembly: steps chained in reply order, the first initial.
+
+        Returns one error per step or link the builder refused (D-003 of plan 276ef57a).
+        """
+        errors: list[str] = []
         builder.set_overview(
             workflow_id=spec.workflow_id, name=spec.name, description=spec.description
         )
@@ -138,23 +197,28 @@ class AssemblyMixin(_MetaBuilderSurface):
                 )
                 step_ids.append(sid)
             except BuilderError as e:
-                logger.warning(f"Failed to add step '{sid}': {e}")
+                errors.append(f"Step #{i} '{sid}': {e}")
         for current, following in pairwise(step_ids):
             try:
                 builder.set_step_transition(current, following)
             except BuilderError as e:
-                logger.warning(f"Failed to set transition: {e}")
+                errors.append(f"Link '{current}' -> '{following}': {e}")
         if step_ids:
             try:
                 builder.set_initial_step(step_ids[0])
             except BuilderError as e:
-                logger.warning(f"set_initial_step failed for '{step_ids[0]}': {e}")
+                errors.append(f"Initial step '{step_ids[0]}': {e}")
+        return errors
 
     @classmethod
     def _assemble_agent(
         cls, spec: _AgentSpec, builder: AgentArtifactBuilder, requirement: str
-    ) -> None:
-        """Agent assembly: overview, pattern, tools (first of each name kept)."""
+    ) -> list[str]:
+        """Agent assembly: overview, pattern, tools (first of each name kept).
+
+        Returns one error per tool the builder refused (D-003 of plan 276ef57a).
+        """
+        errors: list[str] = []
         if spec.name or spec.description:
             builder.set_overview(
                 name=spec.name or "Unnamed Agent", description=spec.description
@@ -168,7 +232,8 @@ class AssemblyMixin(_MetaBuilderSurface):
                 builder.add_tool(name=tool_spec.name, description=tool_spec.description)
                 seen.add(tool_spec.name)
             except BuilderError as e:
-                logger.warning(f"Failed to add tool: {e}")
+                errors.append(f"Tool '{tool_spec.name}': {e}")
+        return errors
 
     @staticmethod
     def _set_agent_type(

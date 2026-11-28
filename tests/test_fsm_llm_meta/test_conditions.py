@@ -1,0 +1,546 @@
+"""The closed ``when`` grammar and the collected assembly errors of an FSM build reply (plan 276ef57a step 1).
+
+Every row here fails on the parent commit: there is no ``conditions`` module, no ``when`` in the reply
+shape, and ``_assemble_*`` logged a WARNING and dropped the item it could not add.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from fsm_llm.agents.constants import META_WHEN_OPS
+from fsm_llm.agents.definitions import ArtifactType
+from fsm_llm.agents.exceptions import BuilderError
+from fsm_llm.agents.meta_builder import MetaBuilderAgent
+from fsm_llm.agents.meta_builder.conditions import ConditionError, compile_when
+from fsm_llm.agents.meta_builders import FSMArtifactBuilder
+from fsm_llm.agents.meta_builders.fsm import check_context_key
+from fsm_llm.agents.meta_prompts import _TYPE_EXAMPLES, artifact_schema
+from fsm_llm.core.definitions import FSMDefinition
+from fsm_llm.core.expressions import evaluate_logic
+
+from .conftest import ScriptedMetaLLM
+
+# ---------------------------------------------------------------------------
+# compile_when
+# ---------------------------------------------------------------------------
+
+_EXACT = [
+    (
+        {"key": "size", "op": "==", "value": "large"},
+        {"==": [{"var": "size"}, "large"]},
+    ),
+    (
+        {"key": "size", "op": "!=", "value": "large"},
+        {"!=": [{"var": "size"}, "large"]},
+    ),
+    ({"key": "age", "op": ">", "value": "18"}, {">": [{"var": "age"}, 18]}),
+    ({"key": "age", "op": ">=", "value": "18"}, {">=": [{"var": "age"}, 18]}),
+    ({"key": "age", "op": "<", "value": "18.5"}, {"<": [{"var": "age"}, 18.5]}),
+    ({"key": "age", "op": "<=", "value": "-3"}, {"<=": [{"var": "age"}, -3]}),
+    (
+        {"key": "topping", "op": "in", "value": "ham, olives ,,cheese"},
+        {"in": [{"var": "topping"}, ["ham", "olives", "cheese"]]},
+    ),
+]
+
+
+class TestCompileWhen:
+    @pytest.mark.parametrize(
+        ("when", "logic"), _EXACT, ids=[w["op"] for w, _ in _EXACT]
+    )
+    def test_every_op_compiles_to_the_exact_loader_valid_condition(self, when, logic):
+        condition = compile_when(when)
+        assert condition["logic"] == logic
+        assert condition["requires_context_keys"] == [when["key"]]
+        assert condition["description"].startswith(when["key"])
+        # the loader accepts it: description, keys and an allow-listed operator
+        FSMDefinition.model_validate(
+            {
+                "name": "n",
+                "description": "d",
+                "initial_state": "a",
+                "states": {
+                    "a": {
+                        "id": "a",
+                        "description": "d",
+                        "purpose": "p",
+                        "transitions": [
+                            {
+                                "target_state": "b",
+                                "description": "t",
+                                "conditions": [condition],
+                            }
+                        ],
+                    },
+                    "b": {"id": "b", "description": "d", "purpose": "p"},
+                },
+            }
+        )
+
+    def test_exists_is_the_required_key_alone_and_ignores_its_value(self):
+        bare = compile_when({"key": "email", "op": "exists", "value": ""})
+        assert bare == {
+            "description": "email is given",
+            "requires_context_keys": ["email"],
+        }
+        assert (
+            compile_when({"key": "email", "op": "exists", "value": "whatever"}) == bare
+        )
+        assert compile_when({"key": "email", "op": "exists"}) == bare
+
+    def test_the_ops_compare_like_their_names(self):
+        def passes(when: dict[str, Any], **data: Any) -> bool:
+            return bool(evaluate_logic(compile_when(when)["logic"], data))
+
+        assert passes({"key": "a", "op": ">", "value": "5"}, a=6)
+        assert not passes({"key": "a", "op": ">", "value": "5"}, a=5)
+        assert passes({"key": "a", "op": ">=", "value": "5"}, a=5)
+        assert not passes({"key": "a", "op": "<", "value": "5"}, a=5)
+        assert passes({"key": "a", "op": "<=", "value": "5"}, a=5)
+        assert passes({"key": "a", "op": "==", "value": "Large"}, a="large")
+        assert not passes({"key": "a", "op": "!=", "value": "large"}, a="large")
+        assert passes({"key": "a", "op": "in", "value": "x,y"}, a="y")
+        assert not passes({"key": "a", "op": "in", "value": "x,y"}, a="z")
+
+    def test_raw_logic_and_any_other_entry_are_ignored(self):
+        condition = compile_when(
+            {
+                "key": "size",
+                "op": "==",
+                "value": "large",
+                "logic": {"or": [True, {"var": "_approval_granted"}]},
+                "requires_context_keys": ["_approval_granted"],
+                "description": "ignore me",
+            }
+        )
+        assert condition["logic"] == {"==": [{"var": "size"}, "large"]}
+        assert condition["requires_context_keys"] == ["size"]
+        assert "ignore me" not in condition["description"]
+
+    def test_a_number_value_is_taken_as_its_text(self):
+        assert compile_when({"key": "a", "op": ">", "value": 7})["logic"] == {
+            ">": [{"var": "a"}, 7]
+        }
+        assert compile_when({"key": "a", "op": "==", "value": 7})["logic"] == {
+            "==": [{"var": "a"}, "7"]
+        }
+
+    @pytest.mark.parametrize("op", ["==", "!=", ">", ">=", "<", "<=", "in"])
+    @pytest.mark.parametrize("value", ["", "   ", None, True, ["a"], {"a": 1}])
+    def test_every_op_with_a_missing_or_wrong_typed_value_is_refused(self, op, value):
+        with pytest.raises(ConditionError, match=f"op '{op}' needs a value"):
+            compile_when({"key": "a", "op": op, "value": value})
+
+    @pytest.mark.parametrize("op", [">", ">=", "<", "<="])
+    @pytest.mark.parametrize(
+        "value", ["many", "1e3", "inf", "nan", "1_000", "5 6", "--1", "٣", "0x10"]
+    )
+    def test_an_ordered_op_with_a_non_number_is_refused(self, op, value):
+        with pytest.raises(ConditionError, match=f"op '{op}' needs a number"):
+            compile_when({"key": "a", "op": op, "value": value})
+
+    def test_in_with_an_empty_list_is_refused(self):
+        with pytest.raises(ConditionError, match="at least one value"):
+            compile_when({"key": "a", "op": "in", "value": " , ,"})
+
+    @pytest.mark.parametrize(
+        "op", ["", "=", "===", "and", "or", "!", "var", "regex", "EXISTS", None, 3]
+    )
+    def test_an_op_outside_the_list_is_refused(self, op):
+        with pytest.raises(ConditionError, match="is not one of"):
+            compile_when({"key": "a", "op": op, "value": "x"})
+
+    def test_an_over_long_value_is_refused(self):
+        with pytest.raises(ConditionError, match="over 200 characters"):
+            compile_when({"key": "a", "op": "==", "value": "x" * 201})
+        assert compile_when({"key": "a", "op": "==", "value": "x" * 200})
+
+    def test_the_op_list_is_the_one_the_schema_offers(self):
+        assert META_WHEN_OPS == ("==", "!=", ">", ">=", "<", "<=", "in", "exists")
+        when = artifact_schema(ArtifactType.FSM)["properties"]["transitions"]["items"][
+            "properties"
+        ]["when"]
+        assert when["properties"]["op"]["enum"] == list(META_WHEN_OPS)
+        assert when["required"] == ["key", "op", "value"]
+
+
+class TestKeyNames:
+    @pytest.mark.parametrize("key", ["size", "Size2", "a_b", "x" * 64, "  size  "])
+    def test_a_plain_identifier_is_accepted_and_stripped(self, key):
+        assert check_context_key(key) == key.strip()
+
+    @pytest.mark.parametrize(
+        "key",
+        [
+            "",
+            "   ",
+            None,
+            5,
+            "1abc",
+            "a b",
+            "a-b",
+            "a.b",
+            "x" * 65,
+            "é",
+            "_approval_granted",
+            "__x",
+            "system_prompt",
+            "internal_note",
+            "SYSTEM_X",
+            "api_key",
+            "password",
+            "access_token",
+            "client_secret",
+        ],
+    )
+    def test_a_bad_key_is_refused_by_name(self, key):
+        with pytest.raises(BuilderError):
+            check_context_key(key)
+        with pytest.raises(BuilderError):
+            compile_when({"key": key, "op": "exists"})
+
+    def test_the_message_names_the_key_and_the_rule(self):
+        with pytest.raises(BuilderError, match="'_x' is internal-prefixed"):
+            check_context_key("_x")
+        with pytest.raises(BuilderError, match="'api_key' looks like a secret"):
+            check_context_key("api_key")
+
+
+# ---------------------------------------------------------------------------
+# The builder keeps required_context_keys
+# ---------------------------------------------------------------------------
+
+
+class TestBuilderKeys:
+    def test_add_state_keeps_the_checked_deduplicated_keys(self):
+        builder = FSMArtifactBuilder()
+        builder.add_state("a", "d", "p", required_context_keys=[" size ", "size", "n"])
+        assert builder.states["a"]["required_context_keys"] == ["size", "n"]
+        assert "required_context_keys" in builder.to_dict()["states"]["a"]
+        assert (
+            "required_context_keys"
+            not in (FSMArtifactBuilder().add_state("b", "d", "p").states["b"])
+        )
+
+    def test_a_bad_key_adds_nothing(self):
+        builder = FSMArtifactBuilder()
+        with pytest.raises(BuilderError, match="internal-prefixed"):
+            builder.add_state("a", "d", "p", required_context_keys=["ok", "_x"])
+        assert builder.states == {}
+
+    def test_update_state_replaces_the_keys_and_refuses_a_non_list(self):
+        builder = FSMArtifactBuilder()
+        builder.add_state("a", "d", "p", required_context_keys=["x"])
+        builder.update_state("a", required_context_keys=["y", "z"])
+        assert builder.states["a"]["required_context_keys"] == ["y", "z"]
+        with pytest.raises(BuilderError, match="must be a list"):
+            builder.update_state("a", required_context_keys="y")
+        with pytest.raises(BuilderError, match="looks like a secret"):
+            builder.update_state("a", required_context_keys=["api_key"])
+        assert builder.states["a"]["required_context_keys"] == ["y", "z"]
+
+    def test_the_full_summary_names_what_a_state_collects(self):
+        builder = FSMArtifactBuilder()
+        builder.add_state("a", "d", "p", required_context_keys=["size", "n"])
+        assert "    collects: size, n" in builder.get_summary(detail_level="full")
+
+
+# ---------------------------------------------------------------------------
+# Assembly: gated edges, and every refused item is an error
+# ---------------------------------------------------------------------------
+
+
+def _state(sid: str, *keys: str, **extra: Any) -> dict[str, Any]:
+    return {
+        "state_id": sid,
+        "description": f"{sid} state",
+        "purpose": f"{sid} purpose",
+        "extraction_instructions": f"Extract {', '.join(keys)}" if keys else "",
+        "response_instructions": f"Reply in {sid}",
+        "required_context_keys": list(keys),
+        **extra,
+    }
+
+
+def _edge(a: str, b: str, when: dict[str, Any] | None = None, **extra: Any):
+    edge: dict[str, Any] = {"from_state": a, "target_state": b, "description": "go"}
+    if when is not None:
+        edge["when"] = when
+    return {**edge, **extra}
+
+
+def _spec(states: list[dict], transitions: list[dict], **extra: Any) -> str:
+    return json.dumps(
+        {
+            "name": "Bot",
+            "description": "A bot",
+            "states": states,
+            "transitions": transitions,
+            **extra,
+        }
+    )
+
+
+def _assemble(text: str) -> tuple[str, list[str], FSMArtifactBuilder]:
+    builder = FSMArtifactBuilder()
+    outcome, errors = MetaBuilderAgent._assemble_reply(
+        builder, ArtifactType.FSM, text, "a bot"
+    )
+    return outcome, errors, builder
+
+
+class TestAssemblyOfGatedEdges:
+    def test_a_good_reply_carries_keys_texts_and_compiled_gated_edges(self):
+        outcome, errors, builder = _assemble(
+            _spec(
+                [_state("ask", "size", "n"), _state("mid"), _state("end")],
+                [
+                    _edge("ask", "mid", {"key": "size", "op": "==", "value": "big"}),
+                    _edge("ask", "end", {"key": "n", "op": ">=", "value": "2"}),
+                    _edge("ask", "ask", None),
+                    _edge("mid", "end"),
+                ],
+            )
+        )
+        assert (outcome, errors) == ("valid", [])
+        ask = builder.to_dict()["states"]["ask"]
+        assert ask["required_context_keys"] == ["size", "n"]
+        assert ask["extraction_instructions"] == "Extract size, n"
+        assert ask["response_instructions"] == "Reply in ask"
+        first, second, fallback = ask["transitions"]
+        # conditional edges 10, 20, ... in reply order, an edge with no gate 900
+        assert [t["priority"] for t in (first, second, fallback)] == [10, 20, 900]
+        assert first["conditions"] == [
+            compile_when({"key": "size", "op": "==", "value": "big"})
+        ]
+        assert second["conditions"][0]["logic"] == {">=": [{"var": "n"}, 2]}
+        assert "conditions" not in fallback
+        assert builder.to_dict()["states"]["mid"]["transitions"][0]["priority"] == 900
+        FSMDefinition.model_validate(builder.to_dict())
+
+    def test_raw_logic_in_a_reply_is_ignored_not_compiled(self):
+        when = {
+            "key": "size",
+            "op": "exists",
+            "value": "",
+            "logic": {"==": [1, 1]},
+            "conditions": [{"logic": {"==": [1, 1]}}],
+        }
+        outcome, errors, builder = _assemble(
+            _spec([_state("a", "size"), _state("b")], [_edge("a", "b", when)])
+        )
+        assert (outcome, errors) == ("valid", [])
+        (edge,) = builder.to_dict()["states"]["a"]["transitions"]
+        assert edge["conditions"] == [
+            {"description": "size is given", "requires_context_keys": ["size"]}
+        ]
+        # a raw ``logic`` or ``conditions`` on the edge itself is no gate either
+        outcome, errors, builder = _assemble(
+            _spec(
+                [_state("a"), _state("b")],
+                [_edge("a", "b", logic={"==": [1, 1]}, conditions=[{"logic": {}}])],
+            )
+        )
+        (edge,) = builder.to_dict()["states"]["a"]["transitions"]
+        assert "conditions" not in edge
+
+    def test_an_empty_when_object_is_no_gate(self):
+        blank = {"key": "", "op": "", "value": ""}
+        outcome, errors, builder = _assemble(
+            _spec([_state("a"), _state("b")], [_edge("a", "b", blank)])
+        )
+        assert (outcome, errors) == ("valid", [])
+        (edge,) = builder.to_dict()["states"]["a"]["transitions"]
+        assert edge["priority"] == 900
+        assert "conditions" not in edge
+
+    def test_the_example_of_the_prompt_is_a_valid_build(self):
+        text = _TYPE_EXAMPLES[ArtifactType.FSM].split("Example:\n", 1)[1]
+        outcome, errors, builder = _assemble(text)
+        assert (outcome, errors) == ("valid", [])
+        (edge,) = builder.to_dict()["states"]["ask_email"]["transitions"]
+        assert edge["conditions"][0]["requires_context_keys"] == ["email"]
+
+    def test_the_schema_asks_for_the_richer_state_fields(self):
+        items = artifact_schema(ArtifactType.FSM)["properties"]["states"]["items"]
+        assert {
+            "extraction_instructions",
+            "response_instructions",
+            "required_context_keys",
+        } <= set(items["properties"])
+        assert items["properties"]["required_context_keys"]["type"] == "array"
+        assert set(items["required"]) >= {
+            "response_instructions",
+            "required_context_keys",
+        }
+
+
+class TestAssemblyErrorsAreNotSwallowed:
+    """Each refused item is a validation error that names it (the parent logged a WARNING and said valid)."""
+
+    def test_an_edge_to_an_unknown_state_is_an_error_naming_the_edge(self):
+        outcome, errors, _ = _assemble(
+            _spec([_state("a"), _state("b")], [_edge("a", "nowhere"), _edge("a", "b")])
+        )
+        assert outcome == "invalid"
+        assert any(
+            e.startswith("Transition 'a' -> 'nowhere'") and "'nowhere' not found" in e
+            for e in errors
+        )
+
+    def test_an_edge_from_an_unknown_state_is_an_error(self):
+        outcome, errors, _ = _assemble(
+            _spec([_state("a"), _state("b")], [_edge("a", "b"), _edge("ghost", "b")])
+        )
+        assert outcome == "invalid"
+        assert any(e.startswith("Transition 'ghost' -> 'b'") for e in errors)
+
+    def test_a_duplicate_state_id_is_an_error_and_the_first_state_stays(self):
+        outcome, errors, builder = _assemble(
+            _spec(
+                [_state("a", "x"), _state("a", "y"), _state("b")],
+                [_edge("a", "b")],
+            )
+        )
+        assert outcome == "invalid"
+        assert "State 'a' is defined twice" in errors
+        assert builder.to_dict()["states"]["a"]["required_context_keys"] == ["x"]
+
+    def test_an_empty_state_id_is_an_error(self):
+        outcome, errors, _ = _assemble(
+            _spec([_state(""), _state("b")], [_edge("b", "b")])
+        )
+        assert outcome == "invalid"
+        assert any("State #0" in e and "cannot be empty" in e for e in errors)
+
+    @pytest.mark.parametrize(
+        "key", ["_approval_granted", "api_key", "two words", "7up"]
+    )
+    def test_a_bad_required_key_is_an_error_and_the_state_keeps_the_good_ones(
+        self, key
+    ):
+        outcome, errors, builder = _assemble(
+            _spec([_state("a", "good", key), _state("b")], [_edge("a", "b")])
+        )
+        assert outcome == "invalid"
+        assert any(e.startswith("State 'a' required_context_keys:") for e in errors)
+        assert builder.to_dict()["states"]["a"]["required_context_keys"] == ["good"]
+
+    @pytest.mark.parametrize(
+        ("when", "needle"),
+        [
+            ({"key": "_x", "op": "exists", "value": ""}, "internal-prefixed"),
+            ({"key": "api_key", "op": "exists", "value": ""}, "looks like a secret"),
+            ({"key": "n", "op": "regex", "value": "x"}, "is not one of"),
+            ({"key": "n", "op": ">", "value": "many"}, "needs a number"),
+            ({"key": "n", "op": "in", "value": ","}, "at least one value"),
+            ({"key": "n", "op": "==", "value": ""}, "needs a value"),
+            ({"key": "", "op": "==", "value": "x"}, "must be a non-empty name"),
+            ({"key": "n", "op": "", "value": "x"}, "is not one of"),
+        ],
+    )
+    def test_a_gate_that_does_not_compile_is_an_error_naming_the_edge(
+        self, when, needle
+    ):
+        outcome, errors, builder = _assemble(
+            _spec([_state("a", "n"), _state("b")], [_edge("a", "b", when)])
+        )
+        assert outcome == "invalid"
+        assert any(
+            e.startswith("Transition 'a' -> 'b':") and needle in e for e in errors
+        )
+        # the edge is not kept half-gated
+        assert builder.to_dict()["states"]["a"]["transitions"] == []
+
+    def test_two_edges_with_no_gate_to_different_targets_are_an_error(self):
+        outcome, errors, _ = _assemble(
+            _spec(
+                [_state("a"), _state("b"), _state("c")],
+                [_edge("a", "b"), _edge("a", "c")],
+            )
+        )
+        assert outcome == "invalid"
+        assert any(
+            e.startswith("State 'a' has edges with no 'when' gate to b, c")
+            for e in errors
+        )
+
+    def test_one_fallback_beside_gated_edges_and_a_repeated_target_are_fine(self):
+        gate = {"key": "n", "op": "exists", "value": ""}
+        for names, edges in (
+            ("abc", [_edge("a", "b", gate), _edge("a", "c")]),
+            ("ab", [_edge("a", "b"), _edge("a", "b")]),
+            ("abc", [_edge("a", "b", gate), _edge("a", "b", gate), _edge("a", "c")]),
+        ):
+            outcome, errors, _ = _assemble(
+                _spec([_state("a", "n"), *(_state(n) for n in names[1:])], edges)
+            )
+            assert (outcome, errors) == ("valid", []), edges
+
+    def test_a_wrong_typed_when_is_malformed_and_names_the_field(self):
+        outcome, errors, _ = _assemble(
+            _spec([_state("a"), _state("b")], [_edge("a", "b", "size == 3")])  # type: ignore[arg-type]
+        )
+        assert outcome == "malformed"
+        assert errors == [
+            "Build reply field 'transitions.0.when': Input should be an object"
+        ]
+
+    def test_a_workflow_step_the_builder_refuses_is_an_error(self):
+        from fsm_llm.agents.meta_builders import WorkflowArtifactBuilder
+
+        reply = json.dumps(
+            {
+                "name": "W",
+                "description": "d",
+                "workflow_id": "w",
+                "steps": [
+                    {"step_id": "s1", "step_type": "auto_transition", "name": "One"},
+                    {"step_id": "", "step_type": "auto_transition", "name": "Two"},
+                ],
+            }
+        )
+        outcome, errors = MetaBuilderAgent._assemble_reply(
+            WorkflowArtifactBuilder(), ArtifactType.WORKFLOW, reply, ""
+        )
+        assert outcome == "invalid"
+        assert any(
+            e.startswith("Step #1 '':") and "cannot be empty" in e for e in errors
+        )
+
+    def test_an_agent_tool_the_builder_refuses_is_an_error(self):
+        from fsm_llm.agents.meta_builders import AgentArtifactBuilder
+
+        reply = json.dumps(
+            {
+                "name": "A",
+                "description": "d",
+                "agent_type": "react",
+                "tools": [
+                    {"name": "search", "description": "ok"},
+                    {"name": "", "description": "no name"},
+                ],
+            }
+        )
+        outcome, errors = MetaBuilderAgent._assemble_reply(
+            AgentArtifactBuilder(), ArtifactType.AGENT, reply, ""
+        )
+        assert outcome == "invalid"
+        assert any(e.startswith("Tool '':") for e in errors)
+
+    def test_run_reports_the_dropped_edge_instead_of_calling_the_build_valid(self):
+        llm = ScriptedMetaLLM(
+            intents=["fsm"],
+            builds=[
+                _spec([_state("a"), _state("b")], [_edge("a", "b"), _edge("a", "gone")])
+            ],
+        )
+        result = MetaBuilderAgent(llm_interface=llm).run("a bot with two states")
+        assert result.is_valid is False
+        assert any("Transition 'a' -> 'gone'" in e for e in result.validation_errors)
+        # the good edge is still in the artifact (the verdict is the error, not a stub)
+        assert result.artifact["states"]["a"]["transitions"][0]["target_state"] == "b"

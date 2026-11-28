@@ -1026,6 +1026,7 @@
     "fsm_llm.agents.memory_persistence",
     "fsm_llm.agents.memory_tools",
     "fsm_llm.agents.meta_builder.assembly",
+    "fsm_llm.agents.meta_builder.conditions",
     "fsm_llm.agents.meta_builder.handlers",
     "fsm_llm.agents.meta_builder.results",
     "fsm_llm.agents.meta_builder.runs",

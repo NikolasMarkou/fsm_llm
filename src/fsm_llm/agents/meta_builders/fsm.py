@@ -3,6 +3,7 @@ class body is the old ``agents/meta_builders.py`` one)."""
 
 from __future__ import annotations
 
+import re
 from typing import Any, ClassVar
 
 from pydantic import ValidationError
@@ -10,10 +11,61 @@ from pydantic import ValidationError
 from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.exceptions import BuilderError
-from fsm_llm.core.definitions import FSMDefinition, reachable_from
+from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
+from fsm_llm.core.definitions import (
+    ASCII_IDENTIFIER_PATTERN,
+    FSMDefinition,
+    reachable_from,
+)
 from fsm_llm.logging import logger
 
 from .base import ArtifactBuilder
+
+_KEY_NAME = re.compile(ASCII_IDENTIFIER_PATTERN)
+
+
+def check_context_key(key: object) -> str:
+    """Return ``key`` stripped when it is a context key name a model may use, else raise.
+
+    Contract: ``key`` is any object; the result is the stripped name (an ASCII
+    identifier of at most ``MetaDefaults.MAX_KEY_CHARS`` characters, not
+    internal-prefixed, not secret-looking by name); a failure is a
+    ``BuilderError`` whose message names the key and the rule. The one rule for
+    a model-written key: ``required_context_keys`` of a state and the ``key`` of
+    a ``when`` gate (``meta_builder/conditions.py``) both go through it.
+    """
+    if not isinstance(key, str) or not key.strip():
+        raise BuilderError(
+            f"Context key {key!r} must be a non-empty name", action="check_context_key"
+        )
+    name = key.strip()
+    if len(name) > MetaDefaults.MAX_KEY_CHARS or not _KEY_NAME.match(name):
+        raise BuilderError(
+            f"Context key {name[: MetaDefaults.MAX_KEY_CHARS]!r} is not an identifier "
+            f"of at most {MetaDefaults.MAX_KEY_CHARS} letters, digits and underscores",
+            action="check_context_key",
+        )
+    if has_internal_prefix(name):
+        raise BuilderError(
+            f"Context key '{name}' is internal-prefixed and reserved",
+            action="check_context_key",
+        )
+    if is_forbidden_context_entry(name):
+        raise BuilderError(
+            f"Context key '{name}' looks like a secret and is refused",
+            action="check_context_key",
+        )
+    return name
+
+
+def _context_keys(keys: object) -> list[str]:
+    """``keys`` (a list or tuple of names) checked one by one and de-duplicated in order."""
+    if not isinstance(keys, (list, tuple)):
+        raise BuilderError(
+            "required_context_keys must be a list of key names",
+            action="check_context_key",
+        )
+    return list(dict.fromkeys(check_context_key(k) for k in keys))
 
 
 class FSMArtifactBuilder(ArtifactBuilder):
@@ -59,8 +111,14 @@ class FSMArtifactBuilder(ArtifactBuilder):
         purpose: str,
         extraction_instructions: str | None = None,
         response_instructions: str | None = None,
+        required_context_keys: list[str] | None = None,
     ) -> FSMArtifactBuilder:
-        """Add a state. Warnings go to ``take_warnings()``; returns self."""
+        """Add a state. Warnings go to ``take_warnings()``; returns self.
+
+        ``required_context_keys`` are the names Pass 1 extracts in this state; each
+        goes through ``check_context_key`` (a bad one raises ``BuilderError`` and
+        adds nothing).
+        """
         warnings: list[str] = []
         state_id = state_id.strip()
 
@@ -72,6 +130,7 @@ class FSMArtifactBuilder(ArtifactBuilder):
             # per-call feedback, and a bad model reply must skip one item, not
             # abort the whole artifact.
             raise BuilderError("State ID cannot be empty", action="add_state")
+        keys = _context_keys(required_context_keys or [])
         if state_id in self.states:
             warnings.append(f"State '{state_id}' already exists; overwriting")
 
@@ -89,6 +148,8 @@ class FSMArtifactBuilder(ArtifactBuilder):
             self.states[state_id]["response_instructions"] = (
                 response_instructions.strip()
             )
+        if keys:
+            self.states[state_id]["required_context_keys"] = keys
 
         # Auto-set initial state if this is the first state
         if len(self.states) == 1 and self.initial_state is None:
@@ -135,6 +196,7 @@ class FSMArtifactBuilder(ArtifactBuilder):
             "purpose",
             "extraction_instructions",
             "response_instructions",
+            "required_context_keys",
         }
 
         for key, value in fields.items():
@@ -143,6 +205,9 @@ class FSMArtifactBuilder(ArtifactBuilder):
                 continue
             if value is None:
                 warnings.append(f"Ignoring None value for '{key}'")
+                continue
+            if key == "required_context_keys":
+                self.states[state_id][key] = _context_keys(value)
                 continue
             if not isinstance(value, str):
                 warnings.append(
@@ -407,6 +472,10 @@ class FSMArtifactBuilder(ArtifactBuilder):
             if state.get("response_instructions"):
                 parts.append(
                     f"    response: {state['response_instructions'][: MetaDefaults.SUMMARY_TRUNCATE_WIDTH]}..."
+                )
+            if state.get("required_context_keys"):
+                parts.append(
+                    f"    collects: {', '.join(state['required_context_keys'])}"
                 )
 
             for t in state["transitions"]:

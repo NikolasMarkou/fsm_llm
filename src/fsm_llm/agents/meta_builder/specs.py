@@ -10,7 +10,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+    ValidationError,
+)
 
 from fsm_llm.agents.definitions import ArtifactType
 
@@ -27,12 +35,27 @@ class _FSMStateSpec(_ReplySpec):
     purpose: StrictStr = ""
     extraction_instructions: StrictStr | None = None
     response_instructions: StrictStr | None = None
+    required_context_keys: list[StrictStr] = Field(default_factory=list)
+
+
+class _WhenSpec(_ReplySpec):
+    """The gate of a transition (``conditions.compile_when``); a raw ``logic`` key is ignored."""
+
+    key: StrictStr = ""
+    op: StrictStr = ""
+    value: StrictStr | StrictInt | StrictFloat = ""
+
+    @property
+    def is_blank(self) -> bool:
+        """A gate the model left empty (the schema asked for the object): no gate at all."""
+        return not (self.key.strip() or self.op.strip() or str(self.value).strip())
 
 
 class _FSMTransitionSpec(_ReplySpec):
     from_state: StrictStr = ""
     target_state: StrictStr = ""
     description: StrictStr = ""
+    when: _WhenSpec | None = None
 
 
 class _FSMSpec(_ReplySpec):

@@ -17,6 +17,14 @@ class MetaDefaults:
     SUMMARY_TRUNCATE_WIDTH = 80
     SUMMARY_LINE_WIDTH = 40  # the description beside a name in a standard summary
 
+    # FSM build reply: the priorities code gives the edges (lower wins) and the caps of a
+    # model-written key name and gate value. A gated edge i of a state gets i * STEP, an edge
+    # with no gate FALLBACK_PRIORITY, so two passing edges never tie.
+    GATED_PRIORITY_STEP = 10
+    FALLBACK_PRIORITY = 900
+    MAX_KEY_CHARS = 64
+    MAX_WHEN_VALUE_CHARS = 200
+
     # Artifact-type classification (the ``classify`` state of the meta FSM)
     TYPE_CONFIDENCE_THRESHOLD = 0.4
 
@@ -180,6 +188,11 @@ META_UNKNOWN_ARTIFACT_TYPE_DESCRIPTION = (
     "The message does not say which kind of artifact it is: a detail, an "
     "edit, a question or a vague idea"
 )
+
+
+# The closed list of comparison words a ``when`` gate of an FSM build reply may use
+# (``meta_builder/conditions.py`` compiles them, the build schema offers them as an enum).
+META_WHEN_OPS: tuple[str, ...] = ("==", "!=", ">", ">=", "<", "<=", "in", "exists")
 
 
 class MetaHandlerNames:
