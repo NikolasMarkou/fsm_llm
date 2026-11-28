@@ -96,9 +96,11 @@ class HandlersMixin(_MetaBuilderSurface):
 
     @staticmethod
     def _resolve_artifact_type(context: dict[str, Any]) -> dict[str, Any]:
-        """``classify`` exit: the classified type, else the previous, else keyword.
+        """``classify`` exit: the fixed type, else the classified, else the previous, else keyword.
 
-        A classified ``fsm``/``workflow``/``agent`` wins. Otherwise (the
+        A type the caller fixed (``run(artifact_type=)``) wins over the classification,
+        which core still makes on every turn of ``classify``. A classified ``fsm``/``workflow``/``agent``
+        wins next. Otherwise (the
         ``unknown`` fallback, an unrecognised reply, a discarded
         low-confidence intent, or a provider failure) the type stashed on
         entry is kept; with none (the first classification) the driver's
@@ -114,7 +116,10 @@ class HandlersMixin(_MetaBuilderSurface):
         # falls back (`unknown`, D-035), is below the threshold, or fails
         # keeps the previous type (stashed on entry). See decisions.md D-023.
         classified = context.get(_K.ARTIFACT_TYPE)
-        if classified in _TYPE_VALUES:
+        fixed = context.get(_K.FIXED_TYPE)
+        if fixed in _TYPE_VALUES:
+            resolved = fixed
+        elif classified in _TYPE_VALUES:
             resolved = classified
         else:
             previous = context.get(_K.PREVIOUS_ARTIFACT_TYPE)
@@ -135,7 +140,9 @@ class HandlersMixin(_MetaBuilderSurface):
 
         Clearing ``build_reply`` on every entry makes a retry after a failed
         build call the model again: core skips a completion state whose
-        result key is set.
+        result key is set. The transcript is the build prompt, then the repair history of
+        the driver (the model's earlier replies and the repair messages, empty on a build a
+        user asked for).
         """
         artifact_type = ArtifactType(context[_K.ARTIFACT_TYPE])
         requirement = "\n".join(context.get(_K.REQUIREMENTS) or [])
@@ -148,7 +155,8 @@ class HandlersMixin(_MetaBuilderSurface):
                 {
                     "role": "user",
                     "content": build_artifact_prompt(artifact_type, requirement),
-                }
+                },
+                *(context.get(_K.REPAIR_HISTORY) or []),
             ],
             _K.BUILD_RESPONSE_FORMAT: build_response_format(
                 artifact_type, context.get(_K.AGENT_TYPES) or ()
@@ -195,6 +203,14 @@ class HandlersMixin(_MetaBuilderSurface):
             warnings = report.warnings
             if outcome == MetaBuildOutcome.VALID and not report.is_valid:
                 outcome, errors = MetaBuildOutcome.INVALID, [*errors, *report.errors]
+            elif (
+                outcome == MetaBuildOutcome.VALID
+                and report.needs_repair
+                and context.get(_K.REPAIR_OPEN)
+            ):
+                # A warning is worth a round only while the driver has one to spend:
+                # REPAIR takes the same failure edge as INVALID (D-016 of plan 276ef57a).
+                outcome = MetaBuildOutcome.REPAIR
         progress = builder.get_progress()
         valid = outcome == MetaBuildOutcome.VALID
         return {

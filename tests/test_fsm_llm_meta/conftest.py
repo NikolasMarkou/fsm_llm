@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.agents.definitions import MetaBuilderConfig
 from fsm_llm.agents.meta_builders import (
     AgentArtifactBuilder,
@@ -103,6 +104,14 @@ def _offline_network(
 
 def _offline_completion(*args, **kwargs):
     raise RuntimeError("offline")
+
+
+@pytest.fixture(autouse=True)
+def _single_build_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rows written for one build call keep their single call: a config that does not set
+    ``max_repair_rounds`` has none here (the product default is 2). The rows of the repair
+    loop set it explicitly (plan 276ef57a, step 3)."""
+    monkeypatch.setattr(MetaDefaults, "MAX_REPAIR_ROUNDS", 0)
 
 
 @pytest.fixture

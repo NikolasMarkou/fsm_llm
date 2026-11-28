@@ -173,6 +173,8 @@ class HintsMixin(_MetaBuilderSurface):
             _K.BUILD_REQUESTED: build_requested,
             _K.TYPE_SWITCH: self._is_type_switch(normalized),
             _K.KEYWORD_TYPE: self._detect_type_fallback(message).value,
+            # Every user turn starts a build with no repair history (D-016 of plan 276ef57a).
+            _K.REPAIR_HISTORY: [],
         }
         if self._agent_types:
             hints[_K.AGENT_TYPES] = list(self._agent_types)

@@ -1,24 +1,36 @@
 """The single-shot API of the meta-builder agent: ``run`` and the build step (plan d454fd62 step 90; the old ``agents/meta_builder.py``, same dotted path).
 
-``run`` is one type classification and one build call; ``_advance_build`` runs the ``build`` state's step
-and maps a provider outage or a failed assembly handler to ``BuilderError`` (D-006). The turn-by-turn
-build turn calls ``_advance_build`` too. ``RunMixin`` holds them.
+``run`` is one type classification (none for a fixed ``artifact_type``) and the build call;
+``_advance_build`` runs the ``build`` state's step and maps a provider outage or a failed assembly
+handler to ``BuilderError`` (D-006). ``_build_loop`` is the bounded repair loop around it, shared by ``run``
+and the turn-by-turn build turn. ``RunMixin`` holds them.
 """
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.agents.constants import MetaBuildOutcome, MetaLogMessages
-from fsm_llm.agents.definitions import MetaBuilderResult
+from fsm_llm.agents.constants import (
+    META_BUILD_OUTPUT_KEYS,
+    MetaBuildOutcome,
+    MetaDefaults,
+    MetaLogMessages,
+)
+from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult
 from fsm_llm.agents.exceptions import BuilderError, MetaValidationError
+from fsm_llm.agents.meta_prompts import repair_message
 from fsm_llm.core.definitions import LLMResponseError
+from fsm_llm.core.verify.check import check_fsm
 from fsm_llm.handlers import HandlerExecutionError
 from fsm_llm.logging import logger
 
 from .names import _K
 from .surface import _MetaBuilderSurface
+
+# The clock of the repair loop's seconds bound (a module name so a test can replace it).
+_clock = time.monotonic
 
 
 class RunMixin(_MetaBuilderSurface):
@@ -28,29 +40,37 @@ class RunMixin(_MetaBuilderSurface):
         self,
         task: str,
         initial_context: dict[str, Any] | None = None,
+        *,
+        artifact_type: ArtifactType | str | None = None,
     ) -> MetaBuilderResult:
         """Build an artifact from ``task`` in one go.
 
-        One type classification and one build call. ``initial_context`` is
+        One type classification and the
+        build call (``artifact_type`` fixes the type the classification cannot change: core
+        classifies every turn of ``classify``, so the call is made and its answer unused); an FSM build the checks fault is repaired for up to
+        ``max_repair_rounds`` more calls (``_build_loop``). ``initial_context`` is
         accepted for the agent call shape and not used. The run is complete
         afterwards, valid or not.
 
         Raises:
+            ValueError: ``artifact_type`` names no artifact type (nothing was sent).
             BuilderError: the build call failed (chained from core's
                 ``LLMResponseError``), or its reply could not be assembled.
             MetaValidationError: the model returned no artifact of the
                 schema: a JSON schema, or a field of the wrong type
                 (``errors`` lists each problem).
         """
+        fixed = None if artifact_type is None else ArtifactType(artifact_type)
         logger.info(MetaLogMessages.META_STARTED.format(model=self.meta_config.model))
         api = self._create_api()
         try:
-            conversation_id, _ = api.start_conversation(
-                initial_context=self._turn_hints(task, [task], build_requested=True)
-            )
+            hints = self._turn_hints(task, [task], build_requested=True)
+            if fixed is not None:
+                hints[_K.FIXED_TYPE] = fixed.value
+            conversation_id, _ = api.start_conversation(initial_context=hints)
             # classify -> build (entry writes the request), then the build call.
             api.converse(task, conversation_id)
-            self._advance_build(api, conversation_id)
+            self._build_loop(api, conversation_id)
             data = api.get_data(conversation_id)
         finally:
             api.close()
@@ -59,6 +79,122 @@ class RunMixin(_MetaBuilderSurface):
             raise MetaValidationError("; ".join(errors), errors=errors)
         self._result = self._result_from(data)
         return self._result
+
+    def _build_loop(self, api: API, conversation_id: str) -> None:
+        """The build call of the ``build`` state, then repair rounds while the checks fault an FSM.
+
+        A round writes the model's last reply and ``repair_message`` of the findings into the
+        repair history, sets the build trigger and takes ``build_failed -> build`` (one step), and the
+        next ``_advance_build`` makes the call. Another round follows only when the rounds
+        and the seconds allow it, which the loop decides BEFORE each call (and tells the
+        judge through ``REPAIR_OPEN``, so a warning-only reply takes the failure edge too).
+        An outage in a round ends the loop with the last build kept. The rounds and seconds used go
+        to ``build_progress``. Raises ``BuilderError`` when the FIRST call fails.
+        """
+        # DECISION plan-2026-11-28T175224-276ef57a/D-016: the repair is the existing
+        # `build_failed -> build -> call` edge, driven from here and bounded by rounds and
+        # seconds. Do NOT add a state or an edge to the meta FSM (the kind-equality
+        # baseline and the anchors D-011, D-023, D-035 of plan 944e2692 pin it), do NOT make a
+        # second call path (every repair is core's build step), do NOT keep a round counter or
+        # a history on the agent (it lives in the context, and the history is reset by every
+        # user turn in `_turn_hints`), and do NOT retry an outage (one failed call ends the
+        # loop). See decisions.md D-016.
+        config = self.meta_config
+        is_fsm = api.get_data(conversation_id).get(_K.ARTIFACT_TYPE) == "fsm"
+        started, last_call = _clock(), 0.0
+        history: list[dict[str, str]] = []
+        previous: dict[str, Any] | None = None
+        while True:
+            rounds = len(history) // 2
+            more = (
+                is_fsm
+                and rounds < config.max_repair_rounds
+                and _clock() - started + last_call < config.max_repair_seconds
+            )
+            api.update_context(conversation_id, {_K.REPAIR_OPEN: more})
+            called = _clock()
+            try:
+                self._advance_build(api, conversation_id)
+            except BuilderError as e:
+                if previous is None:
+                    raise
+                logger.warning(f"Repair round {rounds} ended the build loop: {e}")
+                self._keep_build(api, conversation_id, previous, e)
+                break
+            last_call = _clock() - called
+            data = api.get_data(conversation_id)
+            if not more or data.get(_K.BUILD_OUTCOME) == MetaBuildOutcome.VALID:
+                break
+            reply = data.get(_K.BUILD_REPLY)
+            text = reply.get("text") if isinstance(reply, dict) else None
+            echoed = text if isinstance(text, str) else ""
+            history = [
+                *history,
+                {
+                    "role": "assistant",
+                    "content": echoed[: MetaDefaults.REPAIR_REPLY_CHARS]
+                    or "(no reply)",
+                },
+                {"role": "user", "content": repair_message(self._repair_text(data))},
+            ]
+            # Not a user turn: no type switch, and the trigger the failure edge reads.
+            api.update_context(
+                conversation_id,
+                {
+                    _K.REPAIR_HISTORY: history,
+                    _K.BUILD_REQUESTED: True,
+                    _K.TYPE_SWITCH: False,
+                },
+            )
+            api.advance(
+                conversation_id
+            )  # build_failed -> build: the entry writes the request
+            previous = data
+        data = api.get_data(conversation_id)
+        progress = data.get(_K.BUILD_PROGRESS)
+        if isinstance(progress, dict):
+            api.update_context(
+                conversation_id,
+                {
+                    _K.BUILD_PROGRESS: {
+                        **progress,
+                        "repair_rounds_used": len(history) // 2,
+                        "repair_seconds": round(_clock() - started, 1),
+                    }
+                },
+            )
+
+    @staticmethod
+    def _repair_text(data: dict[str, Any]) -> str:
+        """The findings of the judged build ``data``, one per line, for ``repair_message``.
+
+        The assembly's own errors when it found any (the checks would only add the cascade of
+        a dropped item, as the judge does), else the check's lines of the assembled FSM.
+        """
+        errors = list(data.get(_K.VALIDATION_ERRORS) or [])
+        artifact = data.get(_K.ARTIFACT)
+        if data.get(_K.BUILD_OUTCOME) == MetaBuildOutcome.MALFORMED or not isinstance(
+            artifact, dict
+        ):
+            return "\n".join(errors)
+        report = check_fsm(artifact)
+        own = [e for e in errors if e not in {*report.errors, *report.warnings}]
+        return "\n".join(own) if own else report.repair_text()
+
+    def _keep_build(
+        self,
+        api: API,
+        conversation_id: str,
+        previous: dict[str, Any],
+        error: BuilderError,
+    ) -> None:
+        """After a failed repair round: the failed step is recorded (``build_failed``) and
+        the outputs of the build before it are written back, so the last result stands."""
+        self._record_failed_build(api, conversation_id, error)
+        api.update_context(
+            conversation_id,
+            {k: previous.get(k) for k in META_BUILD_OUTPUT_KEYS if k != _K.BUILD_REPLY},
+        )
 
     @staticmethod
     def _advance_build(api: API, conversation_id: str) -> None:

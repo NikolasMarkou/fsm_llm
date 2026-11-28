@@ -25,6 +25,14 @@ class MetaDefaults:
     MAX_KEY_CHARS = 64
     MAX_WHEN_VALUE_CHARS = 200
 
+    # The repair loop of an FSM build (D-016 of plan 276ef57a): rounds after the first build
+    # call, the seconds a build may spend on them, the characters of the findings one repair
+    # message carries and of the model's earlier reply it echoes.
+    MAX_REPAIR_ROUNDS = 2
+    MAX_REPAIR_SECONDS = 300.0
+    REPAIR_REPORT_CHARS = 2000
+    REPAIR_REPLY_CHARS = 8000
+
     # Artifact-type classification (the ``classify`` state of the meta FSM)
     TYPE_CONFIDENCE_THRESHOLD = 0.4
 
@@ -79,6 +87,14 @@ class MetaContextKeys:
     # The assembled builder's progress record and summary (monitor view).
     BUILD_PROGRESS = "build_progress"
     BUILD_SUMMARY = "build_summary"
+    # The repair loop (internal, driver-written): the transcript after the build prompt (the
+    # earlier replies and repair messages; reset by every user turn) and whether another
+    # round may follow the build call about to be made.
+    REPAIR_HISTORY = "_repair_history"
+    REPAIR_OPEN = "_repair_open"
+    # The type a caller fixed for ``run(artifact_type=)``: the ``classify`` exit prefers it
+    # to the classified one (internal, driver hint, absent when none).
+    FIXED_TYPE = "_fixed_artifact_type"
 
 
 class MetaBuildOutcome:
@@ -86,10 +102,14 @@ class MetaBuildOutcome:
 
     ``INVALID``: the reply was assembled and failed validation. ``MALFORMED``:
     the reply is not an artifact of the requested schema (a JSON-schema echo,
-    or a field of the wrong type); nothing was assembled from it.
+    or a field of the wrong type); nothing was assembled from it. ``REPAIR``:
+    an FSM with no error but warnings worth a repair round, written only while the
+    driver left a round open (``REPAIR_OPEN``); it takes the failure edge like
+    ``INVALID`` and counts as valid in a result.
     """
 
     VALID = "valid"
+    REPAIR = "repair"
     INVALID = "invalid"
     MALFORMED = "malformed"
 

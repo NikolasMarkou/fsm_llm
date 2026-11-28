@@ -1369,6 +1369,11 @@
       "delta": 1,
       "reason": "plan 276ef57a step 1: two anchors, D-002 on compile_when (agents/meta_builder/conditions.py) and D-003 on _assemble_fsm (agents/meta_builder/assembly.py); two anchor tokens gained",
       "token": "plan-2026-11-28T175224-276ef57a/D-003"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a step 3: the repair loop of an FSM build is the existing build_failed -> build edge, D-016 anchor in runs.py",
+      "token": "plan-2026-11-28T175224-276ef57a/D-016"
     }
   ]
 }

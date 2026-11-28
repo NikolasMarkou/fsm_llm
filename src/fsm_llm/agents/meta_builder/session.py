@@ -146,7 +146,7 @@ class SessionMixin(_MetaBuilderSurface):
     def _build_turn(self, api: API, conversation_id: str) -> str:
         """The build step of a ``send``; the reply reports its outcome."""
         try:
-            self._advance_build(api, conversation_id)
+            self._build_loop(api, conversation_id)
         except BuilderError as e:
             logger.error(f"Build execution failed: {e}")
             self._record_failed_build(api, conversation_id, e)

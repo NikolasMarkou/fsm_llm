@@ -587,6 +587,12 @@ class MetaBuilderConfig(AgentConfig):
     temperature: float = MetaDefaults.TEMPERATURE
     max_tokens: int = MetaDefaults.MAX_TOKENS
     max_turns: int = MetaDefaults.MAX_TURNS
+    # The repair loop of an FSM build: at most this many further build calls after the first,
+    # none after ``max_repair_seconds`` is spent (0 rounds: one call, as before).
+    max_repair_rounds: int = Field(
+        default_factory=lambda: MetaDefaults.MAX_REPAIR_ROUNDS, ge=0
+    )
+    max_repair_seconds: float = Field(default=MetaDefaults.MAX_REPAIR_SECONDS, gt=0)
 
     @classmethod
     def from_agent_config(cls, config: AgentConfig) -> MetaBuilderConfig:
@@ -666,5 +672,12 @@ class MetaBuilderResult(AgentResult):
             "For fsm artifacts: the warnings of the real check (a state that does not wait "
             "for its data, a state that says nothing, ...). They do not make the build invalid."
         ),
+    )
+    repair_rounds_used: int = Field(
+        default=0,
+        description="The repair rounds (extra build calls) the build spent; 0 for no repair.",
+    )
+    repair_seconds: float = Field(
+        default=0.0, description="Seconds the build call and its repair rounds took."
     )
     conversation_turns: int = 0

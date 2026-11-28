@@ -698,6 +698,8 @@ class TestInternalStateForTheMonitor:
             "total_required",
             "missing",
             "warnings",
+            "repair_rounds_used",
+            "repair_seconds",
         }
         assert progress["percentage"] < 100
         assert progress["missing"]
@@ -1420,3 +1422,90 @@ class TestNegationGovernsOnlyItsBuildPhrase:
         agent.send("It's not perfect but build it")
         assert len(llm.build_requests()) == 1
         assert agent.is_complete()
+
+
+# ---------------------------------------------------------------------------
+# The repair loop in a session (plan 276ef57a, step 3, D-016)
+# ---------------------------------------------------------------------------
+
+from .test_meta_fsm import _bad, _clean, _hollow
+
+
+def _repairing(llm: ScriptedMetaLLM, rounds: int = 2) -> MetaBuilderAgent:
+    return MetaBuilderAgent(
+        MetaBuilderConfig(model="m", max_repair_rounds=rounds), llm_interface=llm
+    )
+
+
+class TestRepairInTheSession:
+    def test_a_build_turn_repairs_and_completes(self):
+        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_bad(1), _clean()])
+        agent = _repairing(llm)
+        agent.start("a bot that asks a size")
+        assert agent.send("build it").startswith("Build complete!")
+        assert _state(agent) == S.DONE
+        assert len(llm.build_requests()) == 2 and len(llm.classifier_requests()) == 1
+        result = agent.get_result()
+        assert result.is_valid and result.repair_rounds_used == 1
+        assert result.repair_seconds >= 0.0
+        assert [m["role"] for m in llm.build_requests()[1].messages] == [
+            "user",
+            "assistant",
+            "user",
+        ]
+
+    def test_a_user_build_after_a_repaired_one_starts_with_no_history(self):
+        llm = ScriptedMetaLLM(
+            intents=["fsm"], builds=[_bad(1), _bad(2), _bad(3), _clean()]
+        )
+        agent = _repairing(llm)
+        agent.start("a bot that asks a size")
+        failed = agent.send("build it")
+        assert failed.startswith("I couldn't complete the build yet:")
+        assert "gone3" in failed and _state(agent) == S.BUILD_FAILED
+        assert len(llm.build_requests()) == 3  # the call and its two rounds
+        assert agent.send("build it").startswith("Build complete!")
+        fourth = llm.build_requests()[3]
+        assert [m["role"] for m in fourth.messages] == ["user"]  # nothing carried over
+        assert agent.get_result().repair_rounds_used == 0
+
+    def test_an_outage_in_a_round_leaves_the_session_in_build_failed_with_the_last_build(
+        self,
+    ):
+        llm = ScriptedMetaLLM(
+            intents=["fsm"], builds=[_bad(1), LLMResponseError("down"), _clean()]
+        )
+        agent = _repairing(llm)
+        agent.start("a bot that asks a size")
+        failed = agent.send("build it")
+        assert failed.startswith("I couldn't complete the build yet:")
+        assert "gone1" in failed  # the last build's errors, not the outage
+        assert _state(agent) == S.BUILD_FAILED and not agent.is_complete()
+        assert len(llm.build_requests()) == 2
+        assert agent.send("build it").startswith("Build complete!")  # still usable
+
+    def test_a_first_call_outage_is_recorded_as_before(self):
+        llm = ScriptedMetaLLM(
+            intents=["fsm"], builds=[LLMResponseError("down"), _clean()]
+        )
+        agent = _repairing(llm)
+        agent.start("a bot that asks a size")
+        assert "The build call failed" in agent.send("build it")
+        assert _state(agent) == S.BUILD_FAILED
+        assert agent.send("build it").startswith("Build complete!")
+
+    def test_warnings_repaired_in_the_session_end_in_done(self):
+        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow(), _clean()])
+        agent = _repairing(llm)
+        agent.start("a bot that asks a size")
+        assert agent.send("build it").startswith("Build complete!")
+        assert agent.get_result().validation_warnings == []
+
+    def test_the_monitor_view_reports_a_repaired_build_as_valid(self):
+        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow(), _hollow(), _hollow()])
+        agent = _repairing(llm)
+        agent.start("a bot that asks a size")
+        agent.send("build it")
+        state = agent.get_internal_state()
+        assert state["is_valid"] and state["phase"] == "complete"
+        assert state["builder_progress"]["repair_rounds_used"] == 2

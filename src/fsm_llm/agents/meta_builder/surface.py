@@ -18,6 +18,7 @@ if TYPE_CHECKING:
         MetaBuilderConfig,
         MetaBuilderResult,
     )
+    from fsm_llm.agents.exceptions import BuilderError
     from fsm_llm.agents.meta_builders import (
         AgentArtifactBuilder,
         ArtifactBuilder,
@@ -70,12 +71,19 @@ class _MetaBuilderSurface:
         @staticmethod
         def _advance_build(api: API, conversation_id: str) -> None: ...
 
+        def _build_loop(self, api: API, conversation_id: str) -> None: ...
+
         # SessionMixin (session.py)
         def start(self, initial_message: str = "") -> str: ...
 
         def send(self, message: str) -> str: ...
 
         def _session_data(self) -> dict[str, Any]: ...
+
+        @staticmethod
+        def _record_failed_build(
+            api: API, conversation_id: str, error: BuilderError
+        ) -> None: ...
 
         # ResultsMixin (results.py)
         def is_complete(self) -> bool: ...

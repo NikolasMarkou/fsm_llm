@@ -18,6 +18,9 @@ from fsm_llm.core.codes import Status
 from .names import _K, _S, _TYPE_VALUES
 from .surface import _MetaBuilderSurface
 
+# A REPAIR build has no error: it ended valid with warnings (no round was left to repair them).
+_ACCEPTED = (MetaBuildOutcome.VALID, MetaBuildOutcome.REPAIR)
+
 
 class ResultsMixin(_MetaBuilderSurface):
     """Completion, the build result, the monitor's session state and the interactive session."""
@@ -66,7 +69,7 @@ class ResultsMixin(_MetaBuilderSurface):
         result["validation_errors"] = (
             list(data.get(_K.VALIDATION_ERRORS) or []) if built else []
         )
-        result["is_valid"] = data.get(_K.BUILD_OUTCOME) == MetaBuildOutcome.VALID
+        result["is_valid"] = data.get(_K.BUILD_OUTCOME) in _ACCEPTED
         return result
 
     def run_interactive(self) -> MetaBuilderResult:
@@ -116,10 +119,9 @@ class ResultsMixin(_MetaBuilderSurface):
         # The judge writes the warnings of the check into ``build_progress`` (a public
         # handler-only key): an internal-prefixed key never reaches ``get_data``.
         progress = data.get(_K.BUILD_PROGRESS)
-        warnings = (
-            list(progress.get("warnings") or []) if isinstance(progress, dict) else []
-        )
-        valid = data.get(_K.BUILD_OUTCOME) == MetaBuildOutcome.VALID
+        progress = progress if isinstance(progress, dict) else {}
+        warnings = list(progress.get("warnings") or [])
+        valid = data.get(_K.BUILD_OUTCOME) in _ACCEPTED
         artifact_json = format_artifact_json(artifact)
         return MetaBuilderResult(
             answer=artifact_json,
@@ -130,6 +132,8 @@ class ResultsMixin(_MetaBuilderSurface):
             is_valid=valid,
             validation_errors=errors,
             validation_warnings=warnings,
+            repair_rounds_used=int(progress.get("repair_rounds_used", 0)),
+            repair_seconds=float(progress.get("repair_seconds", 0.0)),
             conversation_turns=self._turn_count,
             final_context={
                 "artifact_json": artifact,

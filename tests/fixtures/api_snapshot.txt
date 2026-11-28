@@ -1396,7 +1396,7 @@ fsm_llm.agents.MetaBuilderAgent class
   def get_internal_state(self) -> dict[str, Any]
   def get_result(self) -> MetaBuilderResult
   def is_complete(self) -> bool
-  def run(self, task: str, initial_context: dict[str, Any] | None = None) -> MetaBuilderResult
+  def run(self, task: str, initial_context: dict[str, Any] | None = None, *, artifact_type: ArtifactType | str | None = None) -> MetaBuilderResult
   def run_interactive(self) -> MetaBuilderResult
   def send(self, message: str) -> str
   def start(self, initial_message: str = '') -> str
@@ -1416,6 +1416,8 @@ fsm_llm.agents.MetaBuilderConfig class(AgentConfig)
   field force_final_tool: str | None = None
   field instructions: str | None = None
   field max_turns: int = 50
+  field max_repair_rounds: int = factory
+  field max_repair_seconds: float = 300.0
   classmethod def from_agent_config(cls, config: AgentConfig) -> MetaBuilderConfig
   def refuse_unread_agent_fields(self) -> MetaBuilderConfig
   classmethod def validate_max_turns(cls, v: int) -> int
@@ -1434,6 +1436,8 @@ fsm_llm.agents.MetaBuilderResult class(AgentResult)
   field is_valid: bool = True
   field validation_errors: list[str] = factory
   field validation_warnings: list[str] = factory
+  field repair_rounds_used: int = 0
+  field repair_seconds: float = 0.0
   field conversation_turns: int = 0
 fsm_llm.agents.MetaValidationError class(MetaBuilderError)
   def __init__(self, message: str, errors: list[str] | None = None, **kwargs: Any)
