@@ -8,6 +8,7 @@ for programmatic artifact construction outside of MetaBuilderAgent.
 
 from __future__ import annotations
 
+import json
 import threading
 import weakref
 from typing import Any
@@ -258,92 +259,46 @@ def create_fsm_tools(builder: FSMArtifactBuilder) -> ToolRegistry:
 
 
 def create_workflow_tools(builder: WorkflowArtifactBuilder) -> ToolRegistry:
-    """Create tools for building a workflow definition."""
+    """Create tools for building a workflow document."""
     registry = ToolRegistry()
 
     @tool
-    def set_overview(workflow_id: str, name: str, description: str) -> str:
-        """Set the workflow ID, name, and description. Call this first."""
+    def set_overview(name: str, description: str) -> str:
+        """Set the workflow name and description. Call this first."""
 
         def body() -> str:
-            builder.set_overview(
-                workflow_id=workflow_id,
-                name=name,
-                description=description,
-            )
+            builder.set_overview(name=name, description=description)
             return _fmt(f"Overview set: name='{name}'", builder.take_warnings())
 
         return _call(builder, body)
 
     @tool
-    def add_step(
-        step_id: str,
-        step_type: str,
-        name: str,
-        description: str = "",
-    ) -> str:
-        """Add a workflow step. Valid step types: auto_transition, api_call, condition, llm_processing, wait_for_event, timer, parallel, conversation. The first step added automatically becomes the initial step."""
+    def add_step(step_id: str, run: str, reads: str = "input") -> str:
+        """Add a step that runs one allowed executable. `reads` is `input` (the workflow's own input) or the id of an EARLIER step whose answer this step takes. Steps run in the order added."""
         return _call(
             builder,
             lambda: _fmt(
-                f"Added step '{step_id}' ({step_type})",
-                builder.add_step(
-                    step_id=step_id,
-                    step_type=step_type,
-                    name=name,
-                    description=description,
-                ).take_warnings(),
+                f"Added step '{step_id}' (runs {run}, reads {reads})",
+                builder.add_step(step_id=step_id, run=run, reads=reads).take_warnings(),
             ),
         )
 
     @tool
     def remove_step(step_id: str) -> str:
-        """Remove a workflow step."""
+        """Remove a workflow step and every step after it that reads it."""
 
         def body() -> str:
-            if step_id not in builder.steps:
+            if not any(s["id"] == step_id for s in builder.steps):
                 return f"Step '{step_id}' not found"
             builder.remove_step(step_id)
             return f"Removed step '{step_id}'"
 
         return _call(builder, body)
 
-    @tool
-    def set_step_transition(
-        from_step: str,
-        to_step: str,
-        condition: str = "",
-    ) -> str:
-        """Connect two workflow steps with an optional condition."""
-        return _call(
-            builder,
-            lambda: _fmt(
-                f"Connected '{from_step}' -> '{to_step}'",
-                builder.set_step_transition(
-                    from_step=from_step,
-                    to_step=to_step,
-                    condition=condition or None,
-                ).take_warnings(),
-            ),
-        )
-
-    @tool
-    def set_initial_step(step_id: str) -> str:
-        """Set which step the workflow starts at."""
-        return _call(
-            builder,
-            lambda: _fmt(
-                f"Initial step set to '{step_id}'",
-                builder.set_initial_step(step_id).take_warnings(),
-            ),
-        )
-
     for fn in [
         set_overview,
         add_step,
         remove_step,
-        set_step_transition,
-        set_initial_step,
         _make_validate_tool(builder),
         _make_summary_tool(builder),
     ]:
@@ -358,7 +313,7 @@ def create_workflow_tools(builder: WorkflowArtifactBuilder) -> ToolRegistry:
 
 
 def create_agent_tools(builder: AgentArtifactBuilder) -> ToolRegistry:
-    """Create tools for building an agent configuration."""
+    """Create tools for building an agent preset (a prompt over one allowed base pattern)."""
     registry = ToolRegistry()
 
     @tool
@@ -372,80 +327,68 @@ def create_agent_tools(builder: AgentArtifactBuilder) -> ToolRegistry:
         return _call(builder, body)
 
     @tool
-    def set_agent_type(agent_type: str) -> str:
-        """Set the agent pattern type. Valid types: react, plan_execute, reflexion, rewoo, evaluator_optimizer, maker_checker, prompt_chain, self_consistency, debate, orchestrator, adapt."""
+    def set_base(extends: str) -> str:
+        """Set the allowed pattern the agent extends (today: plan_execute)."""
         return _call(
             builder,
             lambda: _fmt(
-                f"Agent type set to '{agent_type}'",
-                builder.set_agent_type(agent_type).take_warnings(),
+                f"Pattern set to '{extends}'",
+                builder.set_base(extends).take_warnings(),
             ),
         )
 
     @tool
-    def add_tool(name: str, description: str) -> str:
-        """Add a tool definition to the agent."""
+    def set_task(task_template: str) -> str:
+        """Set the task text the agent follows; write {{request}} where the user's text goes."""
         return _call(
             builder,
             lambda: _fmt(
-                f"Added tool '{name}'",
-                builder.add_tool(name=name, description=description).take_warnings(),
+                "Task text set", builder.set_task(task_template).take_warnings()
             ),
         )
 
     @tool
-    def remove_tool(name: str) -> str:
-        """Remove a tool from the agent."""
+    def set_option(name: str, value: str) -> str:
+        """Set the default of one option of the pattern (a number or a word, as its default is)."""
 
         def body() -> str:
-            if not any(t["name"] == name for t in builder.tools):
-                return f"Tool '{name}' not found"
-            builder.remove_tool(name)
-            return f"Removed tool '{name}'"
+            builder.set_option(name, _option_value(value))
+            return _fmt(f"Option '{name}' set", builder.take_warnings())
 
         return _call(builder, body)
 
     @tool
-    def set_config(
-        model: str = "",
-        max_iterations: int = 0,
-        timeout_seconds: float = 0.0,
-        temperature: float = -1.0,
-        max_tokens: int = 0,
-    ) -> str:
-        """Update agent configuration fields. Only non-default values are applied."""
-        kwargs: dict[str, Any] = {}
-        if model:
-            kwargs["model"] = model
-        if max_iterations > 0:
-            kwargs["max_iterations"] = max_iterations
-        if timeout_seconds > 0:
-            kwargs["timeout_seconds"] = timeout_seconds
-        if temperature >= 0:
-            kwargs["temperature"] = temperature
-        if max_tokens > 0:
-            kwargs["max_tokens"] = max_tokens
-        if not kwargs:
-            return "No config fields to update"
+    def remove_option(name: str) -> str:
+        """Remove an option default."""
 
         def body() -> str:
-            builder.set_config(**kwargs)
-            return _fmt("Config updated", builder.take_warnings())
+            if name not in builder.options:
+                return f"Option '{name}' not found"
+            builder.remove_option(name)
+            return f"Removed option '{name}'"
 
         return _call(builder, body)
 
     for fn in [
         set_overview,
-        set_agent_type,
-        add_tool,
-        remove_tool,
-        set_config,
+        set_base,
+        set_task,
+        set_option,
+        remove_option,
         _make_validate_tool(builder),
         _make_summary_tool(builder),
     ]:
         registry.register(fn._tool_definition)
 
     return registry
+
+
+def _option_value(text: str) -> Any:
+    """``text`` as the JSON value it spells (a number, a bool), else the text itself."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text
 
 
 # ------------------------------------------------------------------

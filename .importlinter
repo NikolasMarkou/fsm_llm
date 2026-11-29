@@ -615,13 +615,16 @@ forbidden_modules =
     fsm_llm.agents.verified_react
 
 # The three builders sit side by side on the abstract `ArtifactBuilder` (`base.py`): none imports
-# another, and `base` imports none of them.
+# another, and `base` imports none of them. `executables.py` (the compiler and the allow-lists of a
+# workflow or agent build, plan 276ef57a step 14) is read by the workflow and agent builders and imports
+# none of the builders.
 [importlinter:contract:agents-meta-builders-modules-are-independent]
 name = no builder module of fsm_llm.agents.meta_builders imports another builder module, and base imports none
 type = forbidden
 source_modules =
     fsm_llm.agents.meta_builders.agent
     fsm_llm.agents.meta_builders.base
+    fsm_llm.agents.meta_builders.executables
     fsm_llm.agents.meta_builders.fsm
     fsm_llm.agents.meta_builders.workflow
 forbidden_modules =

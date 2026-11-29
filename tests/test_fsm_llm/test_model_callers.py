@@ -151,18 +151,21 @@ class TestInjectedInterfaceNeedsNoAgentModel:
             create_agent("react", [_noop])
 
 
-class TestMetaConfigProblemsNeverRaises:
-    def test_a_config_without_a_model_is_a_problem(self, unset):
-        problems = AgentArtifactBuilder._config_problems({"max_iterations": 3})
-        assert "model" in problems
-        assert "LLM_MODEL" in problems["model"]
+class TestMetaDocumentsNameNoModel:
+    """The agent artifact is a preset document: it has no model field to leave unset."""
 
-    def test_a_valid_config_has_no_problem(self, unset):
-        assert AgentArtifactBuilder._config_problems({"model": "m/x"}) == {}
+    def test_an_agent_document_is_built_and_checked_with_no_model(self, unset):
+        from fsm_llm.agents.meta_builders.executables import compile_agent
 
-    def test_another_invalid_key_is_still_reported_beside_the_model(self, unset):
-        problems = AgentArtifactBuilder._config_problems({"max_iterations": 0})
-        assert "max_iterations" in problems
+        doc = compile_agent("A", "d", "plan_execute", "go {{request}}", {})
+        assert "model" not in str(doc)
+
+    def test_the_builder_needs_no_model_to_validate(self, unset):
+        builder = AgentArtifactBuilder().set_overview("A", "d")
+        assert (
+            builder.validate_complete()
+        )  # a name, a pattern, a task text: no model line
+        assert not any("model" in e.lower() for e in builder.validate_complete())
 
 
 class TestOtherEntryPoints:

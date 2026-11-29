@@ -20,10 +20,16 @@ from fsm_llm.agents.exceptions import (
 )
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.agents.meta_builder.hints import _normalize_message
+from fsm_llm.agents.meta_builders.executables import agent_bases, workflow_targets
 from fsm_llm.agents.meta_prompts import artifact_schema
 from fsm_llm.core.definitions import AgentError, CompletionResponse, LLMResponseError
 
-from .conftest import ScriptedMetaLLM
+from .conftest import (
+    ScriptedMetaLLM,
+    agent_reply,
+    meta_registry,
+    workflow_reply,
+)
 
 
 class TestOfflineNetworkGuard:
@@ -437,42 +443,25 @@ class TestLlmCallProviderFailure:
         assert not agent.is_complete()
 
 
-class TestWorkflowStepTypeEnum:
-    """DECISION plan-2026-09-24T091842-c1d5bfbc/D-010: the workflow extraction
-    schema constrains ``step_type`` to ``WorkflowArtifactBuilder.VALID_STEP_TYPES`` at
-    extraction time, and the enum survives into the ``response_format`` that
-    is actually sent (and into Ollama's ``format`` grammar)."""
+class TestWorkflowRunEnum:
+    """DECISION plan-2026-09-24T091842-c1d5bfbc/D-010: the response format constrains ``run`` to the
+    ids of the allow-list (the grammar that steers a small model off an id that is not allowed),
+    and the enum survives into the ``response_format`` that is actually sent (and into Ollama's
+    ``format`` grammar)."""
 
     @staticmethod
-    def _step_type_prop(schema: dict) -> dict:
-        return schema["properties"]["steps"]["items"]["properties"]["step_type"]
+    def _run_prop(schema: dict) -> dict:
+        return schema["properties"]["steps"]["items"]["properties"]["run"]
 
-    def test_schema_step_type_is_the_valid_set(self):
-        from fsm_llm.agents.meta_builders import WorkflowArtifactBuilder
-
-        prop = self._step_type_prop(artifact_schema(ArtifactType.WORKFLOW))
-        assert prop["type"] == "string"
-        assert prop["enum"] == sorted(WorkflowArtifactBuilder.VALID_STEP_TYPES)
+    def test_the_schema_has_a_free_run_until_targets_are_given(self):
+        prop = self._run_prop(artifact_schema(ArtifactType.WORKFLOW))
+        assert prop == {"type": "string"}
 
     def test_enum_reaches_response_format_and_ollama_format(self, monkeypatch):
         from litellm.llms.ollama.chat.transformation import OllamaChatConfig
 
-        from fsm_llm.agents.meta_builders import WorkflowArtifactBuilder
-
         sent: list[dict] = []
-        spec = {
-            "name": "Flow",
-            "description": "A flow",
-            "workflow_id": "wf1",
-            "steps": [
-                {
-                    "step_id": "s1",
-                    "step_type": "auto_transition",
-                    "name": "Start",
-                    "description": "Begin",
-                }
-            ],
-        }
+        spec = json.loads(workflow_reply(("s1", "reasoning.analytical", "input")))
 
         class _Msg:
             content = json.dumps(spec)
@@ -495,6 +484,7 @@ class TestWorkflowStepTypeEnum:
         )
         result = agent.run("build a flow")
         assert result.artifact_type == ArtifactType.WORKFLOW
+        assert result.is_valid
 
         builds = [
             kw
@@ -504,8 +494,8 @@ class TestWorkflowStepTypeEnum:
         assert len(builds) == 1
         response_format = builds[0]["response_format"]
         schema = response_format["json_schema"]["schema"]
-        expected = sorted(WorkflowArtifactBuilder.VALID_STEP_TYPES)
-        assert self._step_type_prop(schema)["enum"] == expected
+        expected = [t.id for t in workflow_targets(meta_registry())]
+        assert self._run_prop(schema)["enum"] == expected
 
         mapped = OllamaChatConfig().map_openai_params(
             {"response_format": response_format},
@@ -513,7 +503,7 @@ class TestWorkflowStepTypeEnum:
             "qwen3.5:4b",
             False,
         )
-        assert self._step_type_prop(mapped["format"])["enum"] == expected
+        assert self._run_prop(mapped["format"])["enum"] == expected
 
 
 _FSM_SPEC = json.dumps(
@@ -752,8 +742,8 @@ _AGENT_MODULE_OF = {
 }
 _METHODS_OF = {
     "hints": ["_is_build_trigger", "_is_type_switch", "_detect_type_fallback", "_turn_hints"],
-    "handlers": ["_create_api", "_enter_classify", "_resolve_artifact_type", "_write_build_request", "_judge_build_reply"],
-    "assembly": ["_assemble_reply", "_assemble_fsm", "_assemble_workflow", "_assemble_agent", "_set_agent_type", "_is_schema_echo", "_create_builder"],
+    "handlers": ["_create_api", "_targets_for", "_lookup", "_enter_classify", "_resolve_artifact_type", "_write_build_request", "_judge_build_reply"],
+    "assembly": ["_assemble_reply", "_assemble_fsm", "_assemble_workflow", "_assemble_agent", "_is_schema_echo", "_create_builder"],
     "runs": ["run", "_advance_build", "_build_loop", "_repair_text", "_keep_build"],
     "session": ["start", "send", "_session", "_session_data", "_turn", "_build_turn", "_record_failed_build", "_collect_fallback"],
     "results": ["is_complete", "get_result", "get_internal_state", "run_interactive", "_result_from"],
@@ -862,7 +852,6 @@ class TestMetaBuilderAgentPackageLayout:
                 MetaBuilderAgent._create_builder(ArtifactType.FSM),
                 ArtifactType.FSM,
                 "no json at all",
-                "",
             )
         finally:
             logger.remove(sink)
@@ -919,38 +908,40 @@ class TestHandlersAndAssemblyOnContexts:
         assert resolve(both)["_previous_artifact_type"] is None
         assert resolve({})["_previous_artifact_type"] is None
 
-    def test_a_duplicate_tool_name_is_added_once_and_the_first_description_wins(self):
-        builder = MetaBuilderAgent._create_builder(ArtifactType.AGENT)
-        spec = {
-            "name": "A",
-            "description": "d",
-            "agent_type": "react",
-            "tools": [
-                {"name": "web", "description": "first"},
-                {"name": "web", "description": "second"},
-                {"name": "read", "description": "third"},
-            ],
-        }
-        outcome, errors = MetaBuilderAgent._assemble_reply(
-            builder, ArtifactType.AGENT, json.dumps(spec), ""
+    def test_a_repeated_step_id_is_an_error_and_the_first_step_stays(self):
+        builder = MetaBuilderAgent._create_builder(
+            ArtifactType.WORKFLOW, workflow_targets(meta_registry())
         )
-        assert [t["name"] for t in builder.to_dict()["tools"]] == ["web", "read"]
-        assert builder.to_dict()["tools"][0]["description"] == "first"
-        assert errors == []
-        assert outcome == "valid"
+        reply = workflow_reply(
+            ("web", "reasoning.analytical", "input"),
+            ("web", "reasoning.critical", "input"),
+            ("read", "reasoning.creative", "web"),
+        )
+        outcome, errors = MetaBuilderAgent._assemble_reply(
+            builder, ArtifactType.WORKFLOW, reply
+        )
+        assert [s["id"] for s in builder.steps] == ["web", "read"]
+        assert builder.steps[0]["run"] == "reasoning.analytical"
+        assert len(errors) == 1 and errors[0].startswith("Step #1 'web':")
+        assert outcome == "invalid"
 
-    def test_without_a_reply_pattern_the_first_pattern_in_alphabetical_order_named_wins(
-        self,
-    ):
-        builder = MetaBuilderAgent._create_builder(ArtifactType.AGENT)
-        MetaBuilderAgent._set_agent_type(builder, None, "a react agent or a debate")
-        assert builder.to_dict()["agent_type"] == "debate"
-        MetaBuilderAgent._set_agent_type(builder, None, "use the plan execute pattern")
-        assert builder.to_dict()["agent_type"] == "plan_execute"
-        # a bad pattern in the reply falls back to the requirement
-        builder = MetaBuilderAgent._create_builder(ArtifactType.AGENT)
-        MetaBuilderAgent._set_agent_type(builder, "nonsense", "a reflexion agent")
-        assert builder.to_dict()["agent_type"] == "reflexion"
+    def test_the_agent_base_is_the_replys_and_never_guessed_from_the_request(self):
+        builder = MetaBuilderAgent._create_builder(
+            ArtifactType.AGENT, agent_bases(meta_registry())
+        )
+        reply = agent_reply("nonsense")
+        outcome, errors = MetaBuilderAgent._assemble_reply(
+            builder, ArtifactType.AGENT, reply
+        )
+        assert outcome == "invalid" and builder.extends is None
+        assert any("Unknown pattern 'nonsense'" in e for e in errors)
+
+    def test_an_agent_spec_with_an_extends_is_never_a_schema_echo(self):
+        echo = MetaBuilderAgent._is_schema_echo
+        assert echo({"type": "object", "properties": {}, "required": ["name"]})
+        # a real spec that happens to carry a `properties` key still holds content
+        assert not echo({"extends": "plan_execute", "properties": {}})
+        assert not echo({"steps": [{"id": "a"}], "properties": {}})
 
     def test_a_session_with_an_api_and_no_conversation_id_is_refused(self):
         agent = MetaBuilderAgent(llm_interface=ScriptedMetaLLM())
@@ -965,13 +956,12 @@ class TestHandlersAndAssemblyOnContexts:
             builder,
             ArtifactType.FSM,
             json.dumps({"name": "Bot", "states": [{"state_id": 5}]}),
-            "",
         )
         assert outcome == "malformed"
         assert errors == [
             "Build reply field 'states.0.state_id': Input should be a valid string"
         ]
         outcome, errors = MetaBuilderAgent._assemble_reply(
-            builder, ArtifactType.FSM, json.dumps({"states": ["x"]}), ""
+            builder, ArtifactType.FSM, json.dumps({"states": ["x"]})
         )
         assert errors == ["Build reply field 'states.0': Input should be an object"]

@@ -12,6 +12,7 @@ from fsm_llm.agents.meta_builders import (
     WorkflowArtifactBuilder,
 )
 from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
+from tests.test_fsm_llm_meta.conftest import new_agent_builder, new_workflow_builder
 
 # ===================================================================
 # FSMArtifactBuilder Tests
@@ -259,78 +260,85 @@ class TestWorkflowBuilder:
         assert workflow_builder.artifact_type == ArtifactType.WORKFLOW
 
     def test_set_overview(self, workflow_builder: WorkflowArtifactBuilder):
-        workflow_builder.set_overview(
-            "order_flow", "Order Processing", "Handles orders"
-        )
-        assert workflow_builder.workflow_id == "order_flow"
+        workflow_builder.set_overview("Order Processing", "Handles orders")
         assert workflow_builder.name == "Order Processing"
+        assert workflow_builder.description == "Handles orders"
 
     def test_add_step(self, workflow_builder: WorkflowArtifactBuilder):
-        workflow_builder.add_step(
-            "validate", "condition", "Validate Order", "Check order validity"
-        )
-        assert "validate" in workflow_builder.steps
-        # Auto-set initial step
-        assert workflow_builder.initial_step_id == "validate"
+        workflow_builder.add_step("think", "reasoning.analytical", "input")
+        workflow_builder.add_step("judge", "reasoning.critical", "think")
+        assert [s["id"] for s in workflow_builder.steps] == ["think", "judge"]
 
-    def test_add_step_invalid_type_warns(
+    def test_the_closing_step_id_is_reserved(
         self, workflow_builder: WorkflowArtifactBuilder
     ):
-        warnings = workflow_builder.add_step(
-            "s1", "invalid_type", "Step 1"
-        ).take_warnings()
-        assert any("Unknown step type" in w for w in warnings)
+        with pytest.raises(BuilderError, match="reserved for the closing step"):
+            workflow_builder.add_step("done", "reasoning.analytical")
 
-    def test_remove_step(self, workflow_builder: WorkflowArtifactBuilder):
-        workflow_builder.add_step("s1", "auto_transition", "S1")
-        workflow_builder.remove_step("s1")
-        assert "s1" not in workflow_builder.steps
+    def test_a_repeated_id_raises(self, workflow_builder: WorkflowArtifactBuilder):
+        workflow_builder.add_step("s1", "reasoning.analytical")
+        with pytest.raises(BuilderError, match="used twice"):
+            workflow_builder.add_step("s1", "reasoning.critical")
 
-    def test_set_step_transition(self, workflow_builder: WorkflowArtifactBuilder):
-        workflow_builder.add_step("s1", "auto_transition", "S1")
-        workflow_builder.add_step("s2", "auto_transition", "S2")
-        workflow_builder.set_step_transition("s1", "s2", condition="order.valid")
-        assert len(workflow_builder.steps["s1"]["transitions"]) == 1
+    def test_an_empty_id_or_run_raises(self, workflow_builder: WorkflowArtifactBuilder):
+        with pytest.raises(BuilderError, match="empty"):
+            workflow_builder.add_step(" ", "reasoning.analytical")
+        with pytest.raises(BuilderError, match="names no executable"):
+            workflow_builder.add_step("s1", "")
 
-    def test_set_step_transition_missing_raises(
+    def test_reads_must_name_input_or_an_earlier_step(
         self, workflow_builder: WorkflowArtifactBuilder
     ):
-        workflow_builder.add_step("s1", "auto_transition", "S1")
-        with pytest.raises(BuilderError):
-            workflow_builder.set_step_transition("s1", "missing", None)
+        workflow_builder.add_step("s1", "reasoning.analytical")
+        with pytest.raises(BuilderError, match="reads 'later'"):
+            workflow_builder.add_step("s2", "reasoning.critical", "later")
+        assert [s["id"] for s in workflow_builder.steps] == ["s1"]
 
-    def test_to_dict(self, workflow_builder: WorkflowArtifactBuilder):
-        workflow_builder.set_overview("wf1", "My Workflow", "Does stuff")
-        workflow_builder.add_step("s1", "auto_transition", "Step 1")
+    def test_remove_step_drops_the_readers_of_it(
+        self, workflow_builder: WorkflowArtifactBuilder
+    ):
+        workflow_builder.add_step("a", "reasoning.analytical")
+        workflow_builder.add_step("b", "reasoning.critical", "a")
+        workflow_builder.add_step("c", "reasoning.creative", "input")
+        workflow_builder.remove_step("a")
+        assert [s["id"] for s in workflow_builder.steps] == ["c"]
+        assert workflow_builder.remove_step("missing") is workflow_builder
+
+    def test_to_dict_is_the_executable_document(
+        self, workflow_builder: WorkflowArtifactBuilder
+    ):
+        workflow_builder.set_overview("My Workflow", "Does stuff")
+        workflow_builder.add_step("s1", "reasoning.analytical")
         d = workflow_builder.to_dict()
-        assert d["workflow_id"] == "wf1"
-        assert d["name"] == "My Workflow"
-        assert "s1" in d["steps"]
+        assert d["kind"] == "workflow" and d["schema"] == "fsm-llm/executable"
+        assert d["id"] == "my_workflow"
+        assert "s1" in d["body"]["steps"]
 
     def test_validate_complete_empty(self, workflow_builder: WorkflowArtifactBuilder):
-        errors = workflow_builder.validate_complete()
-        assert len(errors) > 0
+        assert workflow_builder.validate_complete() == [
+            "Workflow name is required",
+            "At least one step is required",
+        ]
 
     def test_validate_complete_valid(self, workflow_builder: WorkflowArtifactBuilder):
-        workflow_builder.set_overview("wf1", "Flow", "Description")
-        workflow_builder.add_step("s1", "auto_transition", "Step 1")
-        errors = workflow_builder.validate_complete()
-        assert errors == []
+        workflow_builder.set_overview("Flow", "Description")
+        workflow_builder.add_step("s1", "reasoning.analytical")
+        assert workflow_builder.validate_complete() == []
 
-    def test_validate_complete_unknown_step_type_is_error(
+    def test_an_executable_off_the_allow_list_is_an_error(
         self, workflow_builder: WorkflowArtifactBuilder
     ):
-        workflow_builder.set_overview("wf1", "Flow", "Description")
-        workflow_builder.add_step("s1", "invalid_type", "Step 1")
+        workflow_builder.set_overview("Flow", "Description")
+        workflow_builder.add_step("s1", "no_such_executable")
         errors = workflow_builder.validate_complete()
-        assert any("s1" in e and "invalid_type" in e for e in errors)
+        assert any("no_such_executable" in e and "allow-list" in e for e in errors)
 
     def test_get_summary(self, workflow_builder: WorkflowArtifactBuilder):
-        workflow_builder.set_overview("wf1", "Flow", "Description")
-        workflow_builder.add_step("s1", "auto_transition", "Step 1")
+        workflow_builder.set_overview("Flow", "Description")
+        workflow_builder.add_step("s1", "reasoning.analytical")
         summary = workflow_builder.get_summary()
         assert "Workflow Builder Status" in summary
-        assert "wf1" in summary
+        assert "s1: runs reasoning.analytical, reads input" in summary
 
 
 # ===================================================================
@@ -342,86 +350,74 @@ class TestAgentBuilder:
     def test_artifact_type(self, agent_builder: AgentArtifactBuilder):
         assert agent_builder.artifact_type == ArtifactType.AGENT
 
-    def test_set_agent_type(self, agent_builder: AgentArtifactBuilder):
-        warnings = agent_builder.set_agent_type("react").take_warnings()
-        assert warnings == []
-        assert agent_builder.agent_type == "react"
+    def test_set_base(self, agent_builder: AgentArtifactBuilder):
+        assert agent_builder.set_base("plan_execute").take_warnings() == []
+        assert agent_builder.extends == "plan_execute"
 
-    def test_set_agent_type_invalid_raises(self, agent_builder: AgentArtifactBuilder):
-        with pytest.raises(BuilderError, match="Unknown agent type"):
-            agent_builder.set_agent_type("unknown_type")
+    def test_set_base_off_the_list_raises(self, agent_builder: AgentArtifactBuilder):
+        with pytest.raises(BuilderError, match="Unknown pattern 'react'"):
+            agent_builder.set_base("react")
 
     def test_set_overview(self, agent_builder: AgentArtifactBuilder):
         agent_builder.set_overview("SearchAgent", "Searches the web")
         assert agent_builder.name == "SearchAgent"
 
-    def test_add_tool(self, agent_builder: AgentArtifactBuilder):
-        warnings = agent_builder.add_tool("search", "Search the web").take_warnings()
-        assert warnings == []
-        assert len(agent_builder.tools) == 1
-        assert agent_builder.tools[0]["name"] == "search"
-
-    def test_add_tool_duplicate_warns(self, agent_builder: AgentArtifactBuilder):
-        agent_builder.add_tool("search", "V1")
-        warnings = agent_builder.add_tool("search", "V2").take_warnings()
-        assert any("already exists" in w for w in warnings)
-        assert len(agent_builder.tools) == 1
-        assert agent_builder.tools[0]["description"] == "V2"
-
-    def test_add_tool_empty_name_raises(self, agent_builder: AgentArtifactBuilder):
+    def test_set_option_and_remove_option(self, agent_builder: AgentArtifactBuilder):
+        agent_builder.set_option("max_replans", 2)
+        assert agent_builder.options == {"max_replans": 2}
+        agent_builder.remove_option("max_replans")
+        assert agent_builder.options == {}
+        assert agent_builder.remove_option("nope") is agent_builder
         with pytest.raises(BuilderError, match="empty"):
-            agent_builder.add_tool("", "desc")
+            agent_builder.set_option(" ", 1)
 
-    def test_add_tool_with_schema(self, agent_builder: AgentArtifactBuilder):
-        schema = {"type": "object", "properties": {"query": {"type": "string"}}}
-        agent_builder.add_tool("search", "Search", parameter_schema=schema)
-        assert agent_builder.tools[0]["parameter_schema"] == schema
-
-    def test_remove_tool(self, agent_builder: AgentArtifactBuilder):
-        agent_builder.add_tool("search", "desc")
-        agent_builder.remove_tool("search")
-        assert len(agent_builder.tools) == 0
-
-    def test_remove_nonexistent_tool(self, agent_builder: AgentArtifactBuilder):
-        assert agent_builder.remove_tool("nope") is agent_builder
-        assert agent_builder.tools == []
-
-    def test_set_config(self, agent_builder: AgentArtifactBuilder):
-        agent_builder.set_config(model="gpt-4o", max_iterations=20)
-        assert agent_builder.config["model"] == "gpt-4o"
-        assert agent_builder.config["max_iterations"] == 20
-
-    def test_set_config_unknown_warns(self, agent_builder: AgentArtifactBuilder):
-        warnings = agent_builder.set_config(unknown_field="value").take_warnings()
-        assert any("Ignoring" in w for w in warnings)
-
-    def test_to_dict(self, agent_builder: AgentArtifactBuilder):
-        agent_builder.set_agent_type("react")
+    def test_to_dict_is_the_preset_document(self, agent_builder: AgentArtifactBuilder):
         agent_builder.set_overview("Bot", "My bot")
-        agent_builder.add_tool("search", "Search")
+        agent_builder.set_base("plan_execute")
+        agent_builder.set_task("Plan: {{request}}")
+        agent_builder.set_option("max_replans", 1)
         d = agent_builder.to_dict()
-        assert d["agent_type"] == "react"
-        assert d["name"] == "Bot"
-        assert len(d["tools"]) == 1
+        assert d["kind"] == "pattern" and d["id"] == "bot"
+        assert d["body"] == {"extends": "plan_execute", "options": {"max_replans": 1}}
+        assert d["contract"]["input_templates"] == {"task": "Plan: {{request}}"}
+        assert "requires" not in d and "lifecycle" not in d
 
     def test_validate_complete_empty(self, agent_builder: AgentArtifactBuilder):
-        errors = agent_builder.validate_complete()
-        assert len(errors) > 0
+        assert agent_builder.validate_complete() == [
+            "Agent name is required",
+            "The pattern to extend is required",
+            "The task text is required",
+        ]
 
     def test_validate_complete_valid(self, agent_builder: AgentArtifactBuilder):
-        agent_builder.set_agent_type("react")
         agent_builder.set_overview("Bot", "My bot")
-        agent_builder.add_tool("search", "Search the web")
-        errors = agent_builder.validate_complete()
-        assert errors == []
+        agent_builder.set_base("plan_execute")
+        agent_builder.set_task("Plan: {{request}}")
+        assert agent_builder.validate_complete() == []
+
+    def test_a_task_without_the_placeholder_is_an_error(
+        self, agent_builder: AgentArtifactBuilder
+    ):
+        agent_builder.set_overview("Bot", "My bot").set_base("plan_execute")
+        agent_builder.set_task("Debate something")
+        (error,) = agent_builder.validate_complete()
+        assert "{{request}}" in error
+
+    def test_an_undeclared_option_is_an_error(
+        self, agent_builder: AgentArtifactBuilder
+    ):
+        agent_builder.set_overview("Bot", "My bot").set_base("plan_execute")
+        agent_builder.set_task("Plan: {{request}}").set_option("temperature", 0.2)
+        (error,) = agent_builder.validate_complete()
+        assert "undeclared options" in error and "temperature" in error
 
     def test_get_summary(self, agent_builder: AgentArtifactBuilder):
-        agent_builder.set_agent_type("react")
-        agent_builder.add_tool("search", "Search")
+        agent_builder.set_base("plan_execute")
+        agent_builder.set_task("Plan: {{request}}")
         summary = agent_builder.get_summary()
         assert "Agent Builder Status" in summary
-        assert "react" in summary
-        assert "search" in summary
+        assert "plan_execute" in summary
+        assert "Plan: {{request}}" in summary
 
 
 # ===================================================================
@@ -475,30 +471,30 @@ class TestFSMBuilderTieredSummary:
 
 class TestWorkflowBuilderTieredSummary:
     def test_minimal_compact(self, workflow_builder: WorkflowArtifactBuilder):
-        workflow_builder.set_overview("wf1", "Flow", "A flow")
-        workflow_builder.add_step("step1", "auto_transition", "First", "First step")
+        workflow_builder.set_overview("Flow", "A flow")
+        workflow_builder.add_step("step1", "reasoning.analytical", "input")
         minimal = workflow_builder.get_summary("minimal")
         full = workflow_builder.get_summary("full")
         assert len(minimal) < len(full)
         assert "step1" in minimal
 
     def test_full_matches_default(self, workflow_builder: WorkflowArtifactBuilder):
-        workflow_builder.set_overview("wf1", "Flow", "A flow")
+        workflow_builder.set_overview("Flow", "A flow")
         assert workflow_builder.get_summary() == workflow_builder.get_summary("full")
 
 
 class TestAgentBuilderTieredSummary:
     def test_minimal_compact(self, agent_builder: AgentArtifactBuilder):
-        agent_builder.set_agent_type("react")
+        agent_builder.set_base("plan_execute")
         agent_builder.set_overview("Bot", "A bot")
-        agent_builder.add_tool("search", "Search the web")
+        agent_builder.set_task("Plan the work: {{request}}")
         minimal = agent_builder.get_summary("minimal")
         full = agent_builder.get_summary("full")
         assert len(minimal) < len(full)
-        assert "search" in minimal
+        assert "plan_execute" in minimal
 
     def test_full_matches_default(self, agent_builder: AgentArtifactBuilder):
-        agent_builder.set_agent_type("react")
+        agent_builder.set_base("plan_execute")
         assert agent_builder.get_summary() == agent_builder.get_summary("full")
 
 
@@ -519,20 +515,19 @@ def _complete_fsm() -> FSMArtifactBuilder:
 
 def _complete_workflow() -> WorkflowArtifactBuilder:
     return (
-        WorkflowArtifactBuilder()
-        .set_overview("wf", "Flow", "A flow")
-        .add_step("s1", "auto_transition", "One")
-        .add_step("s2", "auto_transition", "Two")
-        .set_step_transition("s1", "s2")
+        new_workflow_builder()
+        .set_overview("Flow", "A flow")
+        .add_step("s1", "reasoning.analytical")
+        .add_step("s2", "reasoning.critical", "s1")
     )
 
 
 def _complete_agent() -> AgentArtifactBuilder:
     return (
-        AgentArtifactBuilder()
+        new_agent_builder()
         .set_overview("Ag", "An agent")
-        .set_agent_type("react")
-        .add_tool("search", "Search")
+        .set_base("plan_execute")
+        .set_task("Plan: {{request}}")
     )
 
 
@@ -550,23 +545,21 @@ class TestFluentMutators:
         assert b.remove_state("missing") is b
 
     def test_workflow_mutators_return_same_builder(self):
-        b = WorkflowArtifactBuilder()
-        assert b.set_overview("w", "n", "d") is b
-        assert b.add_step("s1", "timer", "One") is b
-        assert b.add_step("s2", "timer", "Two") is b
-        assert b.set_step_transition("s1", "s2") is b
-        assert b.set_initial_step("s2") is b
+        b = new_workflow_builder()
+        assert b.set_overview("n", "d") is b
+        assert b.add_step("s1", "reasoning.analytical") is b
+        assert b.add_step("s2", "reasoning.critical", "s1") is b
         assert b.remove_step("s2") is b
         assert b.remove_step("missing") is b
 
     def test_agent_mutators_return_same_builder(self):
-        b = AgentArtifactBuilder()
+        b = new_agent_builder()
         assert b.set_overview("n", "d") is b
-        assert b.set_agent_type("react") is b
-        assert b.set_config(model="m") is b
-        assert b.add_tool("t", "d") is b
-        assert b.remove_tool("t") is b
-        assert b.remove_tool("missing") is b
+        assert b.set_base("plan_execute") is b
+        assert b.set_task("t {{request}}") is b
+        assert b.set_option("max_replans", 2) is b
+        assert b.remove_option("max_replans") is b
+        assert b.remove_option("missing") is b
 
     def test_take_warnings_returns_then_clears(self):
         b = FSMArtifactBuilder()
@@ -636,8 +629,8 @@ class TestStrictBuild:
     def test_workflow_build_isolated_from_nested_steps(self):
         builder = _complete_workflow()
         product = builder.build()
-        builder.set_step_transition("s2", "s1")
-        assert product["steps"]["s2"]["transitions"] == []
+        builder.add_step("s3", "reasoning.creative", "s2")
+        assert "s3" not in product["body"]["steps"]
 
 
 class TestBuilderErrorHierarchy:
@@ -724,22 +717,22 @@ class TestMetaBuildersPackageLayout:
         with pytest.raises(TypeError, match="abstract"):
             ArtifactBuilder()  # type: ignore[abstract]
 
-    def test_the_model_rule_and_its_anchors_stay_in_the_agent_module(self):
+    def test_an_agent_document_names_no_model_and_the_anchors_stay_in_their_modules(
+        self,
+    ):
         from pathlib import Path
 
         import fsm_llm.agents.meta_builders.agent as agent_module
 
-        assert "model" not in AgentArtifactBuilder().config
-        text = Path(agent_module.__file__).read_text(encoding="utf-8")
-        assert "276ef57a/D-009" in text
-        assert "Do NOT seed a fixed cloud model name" in text
+        # D-009 of plan 276ef57a (no built-in model in an agent artifact) holds by construction:
+        # the document is a preset over a base pattern, which has no model field at all
+        assert "model" not in str(AgentArtifactBuilder().to_dict())
         # the anchor of the call-time refusals sits in the FSM module, the lazy
-        # warnings anchor in the base, the workflow load-check anchor in the workflow
+        # warnings anchor in the base, the compile anchor in the compiler module
         for module, token in (
             ("fsm", "89b03f61/D-005"),
             ("base", "042b086f/D-012"),
-            ("workflow", "3e4eb3e5/D-004"),
-            ("agent", "0068b055/D-011"),
+            ("executables", "276ef57a/D-039"),
         ):
             source = Path(agent_module.__file__).with_name(f"{module}.py")
             assert token in source.read_text(encoding="utf-8"), (module, token)
@@ -774,20 +767,18 @@ class TestSerializationAndProgressEdges:
     def test_to_dict_returns_copies_of_the_top_level_containers(self):
         fsm = FSMArtifactBuilder().set_overview("Bot", "d")
         fsm.add_state("a", "d", "p")
-        wf = WorkflowArtifactBuilder().set_overview("wf", "W", "d")
-        wf.add_step("a", "timer", "A")
-        agent = AgentArtifactBuilder().set_overview("A", "d")
-        agent.add_tool("t", "d")
+        wf = new_workflow_builder().set_overview("W", "d")
+        wf.add_step("a", "reasoning.analytical")
+        agent = new_agent_builder().set_overview("A", "d").set_base("plan_execute")
+        agent.set_option("max_replans", 2)
 
         fsm.to_dict()["states"]["zzz"] = {}
-        wf.to_dict()["steps"]["zzz"] = {}
-        agent.to_dict()["tools"].append({"name": "zzz"})
-        agent.to_dict()["config"]["max_iterations"] = 12345
+        wf.to_dict()["body"]["steps"]["zzz"] = {}
+        agent.to_dict()["body"]["options"]["max_replans"] = 12345
 
         assert list(fsm.states) == ["a"]
-        assert list(wf.steps) == ["a"]
-        assert [t["name"] for t in agent.tools] == ["t"]
-        assert agent.config["max_iterations"] != 12345
+        assert [s["id"] for s in wf.steps] == ["a"]
+        assert agent.options == {"max_replans": 2}
 
     def test_progress_never_reports_a_negative_completed_count(self):
         b = FSMArtifactBuilder()
@@ -814,12 +805,12 @@ class TestBuilderEdgesOnlyTheDifferentialSaw:
         fsm.add_transition("a", "b", "x").add_transition("a", "c", "y")
         assert "Transitions: 2 defined" in fsm.get_summary("minimal").splitlines()
 
-        wf = WorkflowArtifactBuilder().set_overview("wf", "W", "d")
-        for sid in ("a", "b", "c"):
-            wf.add_step(sid, "timer", sid)
-        wf.set_step_transition("a", "b").set_step_transition("b", "c")
-        wf.set_step_transition("a", "c")
-        assert "Connections: 3 defined" in wf.get_summary("minimal").splitlines()
+        wf = new_workflow_builder().set_overview("W", "d")
+        wf.add_step("a", "reasoning.analytical").add_step(
+            "b", "reasoning.critical", "a"
+        )
+        wf.add_step("c", "reasoning.creative", "b")
+        assert "Steps (3): a -> b -> c" in wf.get_summary("minimal").splitlines()
 
     def test_update_state_strips_the_value(self):
         b = FSMArtifactBuilder()
@@ -849,47 +840,11 @@ class TestBuilderEdgesOnlyTheDifferentialSaw:
         b.remove_transition("a", "b")
         assert [t["target_state"] for t in b.states["a"]["transitions"]] == ["c"]
 
-    def test_the_standard_workflow_summary_cuts_a_step_name(self):
+    def test_the_standard_workflow_summary_cuts_an_executable_id(self):
         from fsm_llm.agents.constants import MetaDefaults
 
         width = MetaDefaults.SUMMARY_LINE_WIDTH
-        wf = WorkflowArtifactBuilder().set_overview("wf", "W", "d")
-        wf.add_step("a", "timer", "n" * (width + 25))
+        wf = new_workflow_builder().set_overview("W", "d")
+        wf.steps.append({"id": "a", "run": "r" * (width + 25), "reads": "input"})
         line = next(ln for ln in wf.get_summary("standard").splitlines() if "- a" in ln)
-        assert line.endswith(": " + "n" * width)
-
-    @pytest.mark.parametrize(
-        ("alias", "canonical"),
-        [
-            ("react_agent", "react"),
-            ("reactagent", "react"),
-            ("plan_and_execute", "plan_execute"),
-            ("plan_execute_agent", "plan_execute"),
-            ("planexecute", "plan_execute"),
-            ("self_consistent", "self_consistency"),
-            ("eval_opt", "evaluator_optimizer"),
-            ("eval_optimize", "evaluator_optimizer"),
-            ("maker_check", "maker_checker"),
-            ("reflexion_agent", "reflexion"),
-            ("debate_agent", "debate"),
-            ("orchestrate", "orchestrator"),
-            ("adapt_agent", "adapt"),
-            ("prompt_chaining", "prompt_chain"),
-            ("rewoo_agent", "rewoo"),
-        ],
-    )
-    def test_every_agent_type_alias_resolves_to_its_pattern(self, alias, canonical):
-        b = AgentArtifactBuilder().set_agent_type(f"  {alias.upper()} ")
-        assert b.agent_type == canonical
-
-    def test_a_config_without_a_model_still_reports_the_other_keys(self, monkeypatch):
-        monkeypatch.delenv("LLM_MODEL", raising=False)
-        problems = AgentArtifactBuilder._config_problems({"max_iterations": 0})
-        assert set(problems) == {"model", "max_iterations"}
-        assert "No LLM model is set" in problems["model"]
-        assert problems["max_iterations"] == "max_iterations must be at least 1"
-
-    def test_a_validator_reason_loses_the_pydantic_prefix(self):
-        config = {"model": "m", "temperature": float("nan")}
-        reason = AgentArtifactBuilder._config_problems(config)["temperature"]
-        assert not reason.startswith("Value error")
+        assert line == f"  - a: runs {'r' * width}, reads input"

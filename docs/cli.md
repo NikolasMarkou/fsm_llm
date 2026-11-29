@@ -131,7 +131,7 @@ the model must be named (`--model`, `LLM_MODEL` or `--env-file`; there is no bui
 
 ```bash
 fsm-llm-meta [--model M] [--env-file PATH] [--output FILE] [--temperature T] [--max-turns N]
-             [--executables DIR]
+             [--executables DIR] [--allow-executable ID ...]
              [--request TEXT|-] [--type fsm|workflow|agent] [--json]
              [--library DIR --name NAME [--overwrite]] [--repair-rounds N]
 ```
@@ -145,28 +145,40 @@ fsm-llm-meta [--model M] [--env-file PATH] [--output FILE] [--temperature T] [--
   object.
 - `--library DIR --name NAME` saves a valid FSM as `DIR/fsms/NAME.json` (the two go together).
   A name that is already in the library is refused before the first model call unless
-  `--overwrite` is given. Only an FSM can be saved: with `--type workflow` or `--type agent`, or
-  when the builder produced one, the command says so and exits 1. `--library` and `--output` are
+  `--overwrite` is given. Only an FSM can be saved here: with `--type workflow` or `--type agent`, or
+  when the builder produced one, the command says so (write the document with `--output`) and
+  exits 1. `--library` and `--output` are
   two ways to save and cannot be combined.
 - `--repair-rounds N` sets how many extra build calls the builder may spend on fixing an FSM that
   the real checks fault (default 2, 0 turns the repair off). See
   [the check and the repair loop](api_reference.md#check-an-fsm-check_fsm).
 - The warnings of the check are printed on stderr, one `warning:` line each; they never fail the
   command.
-- A workflow or agent artifact is labelled `spec, not runnable by the framework yet` in the
-  summary, in a final note and in the JSON (`runnable: false`, `note`). Only an FSM is
-  runnable today. The agent artifact names the model the run used, or no model when none was
-  named, never a built-in one.
+- A workflow or agent build is an [executable](executables.md) document, and the verdict is the
+  executable check (`check_executable`: the load sequence V1 to V7 at origin `model` and the
+  data-flow rule), repaired by the model like an FSM. The model writes a compact spec and the
+  program writes the document: a workflow is `steps` of `{id, run, reads}` (`run` is one id of the
+  allow-list, `reads` is `input` or an earlier step id) and an agent is a preset over the one
+  allowed base pattern, `plan_execute`, with a `task_template` (`{{request}}` marks where the
+  user's text goes) and option defaults for options the base declares. The id, the keys, the
+  contract and the requirements are the program's. A valid build has `runnable: true` and a
+  `note`: a workflow is a checked document that is not proven to give a good answer, and an agent
+  is a prompt over a fixed pattern, not a tool-using agent, whose success on a small model is
+  flaky. The agent document names no model.
 
 Exit codes: 0 only for a valid build (and, with `--library`, a successful save); 1 for an invalid
 build, a failed save, a model that is not named, or a piped session that ended before any build
 (the line says to say "build it" or to use `--request`); 2 for a usage error such as `--library`
 without `--name`; Ctrl-C is as in the common rules.
 
-`--executables DIR` reads the pattern documents (`*.json`, any case of the suffix, a BOM accepted)
-of a directory, and the `id` of each becomes a valid `agent_type` beside the built-in ones: it is
-listed in the enum of the build schema the model answers, and a reply naming an id that is neither
-built in nor in the directory is rejected as before. A file that cannot be read or is not a valid
+`--executables DIR` reads the executable documents (`*.json`, any case of the suffix, a BOM accepted)
+of a directory beside the built-in ones. A document that needs no callables and takes one text input
+(an `fsm` envelope with one input, a strategy, a pattern) is a step a workflow may run; both are
+listed to the model with their input and a line of description, and their ids are the enum of the
+build schema (the base of an agent is always `plan_execute`: a pattern whose file declares text
+variables only its own class fills cannot be the base of a preset that runs). `--allow-executable
+ID` (repeat it) narrows the steps a workflow may run to the named ids (an id that does not qualify
+is an `error:` line and exit 1). A file that cannot be read or is not a valid
 document is one `warning:` line on stderr and is skipped; a file whose id is a built-in one is
 refused the same way and never replaces it (the three shipped presets `code-review`, `summarize` and `data-extraction` count as built in, and a user preset may extend one of them); a directory that does not exist is an `error:` line
 and exit 1. The files are read as operator input, not as model output: the checks for a document a
@@ -301,8 +313,9 @@ is claimed.
 
 Limits you will meet:
 
-- A workflow or agent build is a spec, not a runnable object; only an FSM is saved to the
-  library and launched by name.
+- A workflow or agent build is a checked document, but only an FSM is saved to the library and
+  launched by name today; write the document with `--output` and load it with an executable
+  registry.
 - An FSM with a `synthesize` or `call` state cannot be launched from the monitor (it has no
   executor for those kinds); run it from Python. A built FSM has neither.
 - The model sometimes invents a second key that holds the same value as a declared one

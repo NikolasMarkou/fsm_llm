@@ -7,7 +7,9 @@ workflow definition. The meta-agent guides the user through designing
 a multi-step workflow with conditional branching.
 
 Unlike build_fsm which creates FSMs, this example targets workflow
-artifacts with step definitions, transitions, and context mappings.
+artifacts: an executable document whose steps each run one allowed
+executable (a strategy, a pattern or a saved FSM) on the input or on the
+answer of an earlier step.
 
 Run:
     export LLM_MODEL=ollama_chat/<your-model>
@@ -53,8 +55,8 @@ def main():
 
     print(
         "\nThis will guide you through building a workflow definition.\n"
-        "Tell the agent you want to build a 'workflow' for an order\n"
-        "processing pipeline with validation, payment, and fulfillment steps.\n"
+        "Tell the agent you want to build a 'workflow' that analyses a\n"
+        "problem with a reasoning strategy and then criticises the analysis.\n"
     )
 
     try:
@@ -84,7 +86,7 @@ def main():
     # ── Verification ──
     artifact = result.artifact if hasattr(result, "artifact") else {}
     has_steps = isinstance(artifact, dict) and bool(
-        artifact.get("steps") or artifact.get("states")
+        artifact.get("body", {}).get("steps")
     )
     print("\n" + "=" * 60)
     print("VERIFICATION")

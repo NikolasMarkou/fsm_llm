@@ -335,14 +335,6 @@ class TestAgentConfigIntegerBound:
                 MetaBuilderConfig(**{field: 10**5000})
         assert repr(MetaBuilderConfig(max_tokens=Defaults.MAX_INT_LIMIT))
 
-    def test_the_artifact_builder_reports_the_same_reason(self):
-        from fsm_llm.agents.meta_builders import AgentArtifactBuilder
-
-        builder = AgentArtifactBuilder().set_config(max_tokens=10**5000)
-        warnings = builder.take_warnings()
-        assert any("must be at most" in w and "max_tokens" in w for w in warnings)
-        assert builder.config["max_tokens"] != 10**5000
-
 
 class TestAgentResult:
     """Tests for AgentResult model."""

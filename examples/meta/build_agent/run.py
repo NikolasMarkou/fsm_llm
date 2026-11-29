@@ -3,11 +3,11 @@ Meta-Agent Example: Build an Agent Configuration
 =================================================
 
 Demonstrates using the MetaBuilderAgent to interactively design an
-agent configuration, including pattern selection, tool definitions,
-and behavioral parameters.
+agent: a preset over an allowed base pattern (plan_execute or debate)
+with a task text and option defaults, written as an executable document.
 
-The meta-agent helps users understand which agent pattern best fits
-their use case and generates the configuration needed to instantiate it.
+The meta-agent helps users understand which base pattern fits their use
+case. The agent it builds is a prompt over a fixed pattern, not a tool user.
 
 Run:
     export LLM_MODEL=ollama_chat/<your-model>
@@ -32,7 +32,7 @@ def main():
 
     print(f"Using model: {model}")
     print("=" * 60)
-    print("Meta-Agent: Build an Agent Configuration")
+    print("Meta-Agent: Build an Agent Preset")
     print("=" * 60)
 
     try:
@@ -55,7 +55,7 @@ def main():
         "\nThis will guide you through building an agent configuration.\n"
         "Tell the agent you want to build an 'agent' — for example,\n"
         "a research assistant that can search the web, summarize articles,\n"
-        "and generate reports using the ReAct pattern with tools.\n"
+        "and write reports, as a plan-and-execute agent that uses no tools.\n"
     )
 
     try:
@@ -85,7 +85,7 @@ def main():
     # ── Verification ──
     artifact = result.artifact if hasattr(result, "artifact") else {}
     has_tools = isinstance(artifact, dict) and bool(
-        artifact.get("tools") or artifact.get("agent_type")
+        artifact.get("body", {}).get("extends")
     )
     print("\n" + "=" * 60)
     print("VERIFICATION")
@@ -96,7 +96,7 @@ def main():
         "artifact_type": result.artifact_type.value
         if hasattr(result.artifact_type, "value")
         else str(result.artifact_type),
-        "has_tools_or_type": has_tools,
+        "has_base_pattern": has_tools,
         "conversation_turns": result.conversation_turns,
     }
     extracted = 0

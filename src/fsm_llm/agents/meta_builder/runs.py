@@ -82,7 +82,7 @@ class RunMixin(_MetaBuilderSurface):
         return self._result
 
     def _build_loop(self, api: API, conversation_id: str) -> None:
-        """The build call of the ``build`` state, then repair rounds while the checks fault an FSM.
+        """The build call of the ``build`` state, then repair rounds while the checks fault the artifact.
 
         A round writes the model's last reply and ``repair_message`` of the findings into the
         repair history, sets the build trigger and takes ``build_failed -> build`` (one step), and the
@@ -103,7 +103,6 @@ class RunMixin(_MetaBuilderSurface):
         # user turn in `_turn_hints`), and do NOT retry an outage (one failed call ends the
         # loop). See decisions.md D-016.
         config = self.meta_config
-        is_fsm = api.get_data(conversation_id).get(_K.ARTIFACT_TYPE) == "fsm"
         started, last_call = _clock(), 0.0
         history: list[dict[str, str]] = []
         previous: dict[str, Any] | None = None
@@ -111,8 +110,7 @@ class RunMixin(_MetaBuilderSurface):
         while True:
             rounds = len(history) // 2
             more = (
-                is_fsm
-                and rounds < config.max_repair_rounds
+                rounds < config.max_repair_rounds
                 and _clock() - started + last_call < config.max_repair_seconds
             )
             api.update_context(conversation_id, {_K.REPAIR_OPEN: more})
@@ -179,12 +177,16 @@ class RunMixin(_MetaBuilderSurface):
         """The findings of the judged build ``data``, one per line, for ``repair_message``.
 
         The assembly's own errors when it found any (the checks would only add the cascade of
-        a dropped item, as the judge does), else the check's lines of the assembled FSM.
+        a dropped item, as the judge does), else the check's lines of the assembled FSM. A
+        workflow or agent has only errors: the judge's verdict already holds the check of the
+        document (``validate_complete``), so its lines are the report.
         """
         errors = list(dict.fromkeys(data.get(_K.VALIDATION_ERRORS) or []))
         artifact = data.get(_K.ARTIFACT)
-        if data.get(_K.BUILD_OUTCOME) == MetaBuildOutcome.MALFORMED or not isinstance(
-            artifact, dict
+        if (
+            data.get(_K.BUILD_OUTCOME) == MetaBuildOutcome.MALFORMED
+            or not isinstance(artifact, dict)
+            or data.get(_K.ARTIFACT_TYPE) != "fsm"
         ):
             return "\n".join(map(with_fix, errors))
         report = check_fsm(artifact)

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from .core import Defaults
-
 
 class MetaDefaults:
     """Default configuration values for the meta-builder."""
@@ -25,7 +23,7 @@ class MetaDefaults:
     MAX_KEY_CHARS = 64
     MAX_WHEN_VALUE_CHARS = 200
 
-    # The repair loop of an FSM build (D-016 of plan 276ef57a): rounds after the first build
+    # The repair loop of a build (D-016 of plan 276ef57a): rounds after the first build
     # call, the seconds a build may spend on them, the characters of the findings one repair
     # message carries and of the model's earlier reply it echoes.
     MAX_REPAIR_ROUNDS = 2
@@ -35,12 +33,6 @@ class MetaDefaults:
 
     # Artifact-type classification (the ``classify`` state of the meta FSM)
     TYPE_CONFIDENCE_THRESHOLD = 0.4
-
-    # Agent builder defaults (for the agent artifact being built; no model: D-009 of plan 276ef57a)
-    AGENT_MAX_ITERATIONS = Defaults.MAX_ITERATIONS
-    AGENT_TIMEOUT_SECONDS = Defaults.TIMEOUT_SECONDS
-    AGENT_TEMPERATURE = Defaults.TEMPERATURE
-    AGENT_MAX_TOKENS = Defaults.MAX_TOKENS
 
 
 class MetaBuilderStates:
@@ -76,11 +68,6 @@ class MetaContextKeys:
     # Build state: request, raw reply and the handler-assembled outcome.
     BUILD_MESSAGES = "_build_messages"
     BUILD_RESPONSE_FORMAT = "_build_response_format"
-    # Extra agent pattern ids of ``--executables DIR`` (internal, driver hint, absent when none).
-    AGENT_TYPES = "_agent_types"
-    # The model the run used, seeded into an agent artifact's config (internal, driver hint,
-    # absent when the interface was injected and names none).
-    AGENT_MODEL = "_agent_model"
     BUILD_REPLY = "build_reply"
     BUILD_OUTCOME = "build_outcome"
     ARTIFACT = "artifact"
@@ -130,9 +117,15 @@ META_BUILD_CALL_FAILED = "call_failed"
 META_BUILD_PROMPT = "Say 'build it' when you're ready."
 
 
-# What a workflow or agent artifact is today (D-009 of plan 276ef57a): every surface that shows
-# one (the summary, the review text, the CLI, the JSON ``note``) says it in these words.
-META_SPEC_NOTE = "spec, not runnable by the framework yet"
+# What a workflow or agent artifact is (D-039 of plan 276ef57a): every surface that shows one (the
+# summary, the review text, the CLI, the JSON ``note``) says it in these words. Each is a document
+# that passed the executable rules; neither says it gives a good answer.
+META_NOTES: dict[str, str] = {
+    "workflow": "executable document checked against the executable rules, not proven to "
+    "give a good answer",
+    "agent": "prompt over a fixed pattern checked against the executable rules, not a "
+    "tool-using agent; success on a small model is flaky",
+}
 
 
 # Keyword hints the meta-builder driver computes from each user message
@@ -286,66 +279,6 @@ META_ARTIFACT_TYPE_INTENTS: tuple[tuple[str, str], ...] = (
         "An AI agent that uses tools, a ReAct agent, "
         "plan-and-execute agent, research agent, browsing "
         "agent, or any agentic pattern with tool use",
-    ),
-)
-
-
-# Agent patterns an agent artifact may use, with their descriptions (names are
-# ``AgentArtifactBuilder.VALID_AGENT_TYPES``; ``react`` is the default).
-META_AGENT_PATTERN_INTENTS: tuple[tuple[str, str], ...] = (
-    (
-        "react",
-        "A ReAct agent: think-act-observe loop, tool-using "
-        "agent, search agent, general-purpose agent. "
-        "This is the default and most common pattern.",
-    ),
-    (
-        "plan_execute",
-        "A plan-and-execute agent: first creates a plan "
-        "then executes steps sequentially, with replanning",
-    ),
-    (
-        "reflexion",
-        "A reflexion agent: attempts a task, reflects on "
-        "failures, retries with improved approach",
-    ),
-    (
-        "rewoo",
-        "A REWOO agent: plans all tool calls upfront "
-        "then executes them sequentially without interleaving",
-    ),
-    (
-        "evaluator_optimizer",
-        "An evaluator-optimizer agent: generates output, "
-        "evaluates quality, optimizes iteratively",
-    ),
-    (
-        "maker_checker",
-        "A maker-checker agent: one agent drafts, "
-        "another reviews and approves or sends back",
-    ),
-    (
-        "debate",
-        "A debate agent: multiple perspectives argue, "
-        "a judge synthesizes the best answer",
-    ),
-    (
-        "orchestrator",
-        "An orchestrator agent: delegates subtasks to "
-        "specialized worker agents and synthesizes results",
-    ),
-    (
-        "adapt",
-        "An ADaPT agent: estimates task complexity, "
-        "decomposes if too complex, adapts strategy",
-    ),
-    (
-        "prompt_chain",
-        "A prompt chain agent: sequential prompts with quality gates between each step",
-    ),
-    (
-        "self_consistency",
-        "A self-consistency agent: generates multiple samples and uses majority voting",
     ),
 )
 

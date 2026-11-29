@@ -25,6 +25,12 @@ from fsm_llm.agents.meta_prompts import (
 )
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.expressions import evaluate_logic
+from tests.test_fsm_llm_meta.conftest import (
+    agent_reply,
+    new_agent_builder,
+    new_workflow_builder,
+    workflow_reply,
+)
 
 from .conftest import ScriptedMetaLLM
 
@@ -167,6 +173,18 @@ class TestCompileWhen:
             "build_outcome": "malformed",
         }
         assert MetaBuilderAgent._repair_text(data).splitlines() == [error, "other"]
+
+    def test_a_workflow_is_never_repaired_with_the_fsm_check_lines(self):
+        doc = new_workflow_builder().set_overview("W", "d").to_dict()
+        data = {
+            "validation_errors": ["At least one step is required"],
+            "build_outcome": "invalid",
+            "artifact": doc,
+            "artifact_type": "workflow",
+        }
+        assert MetaBuilderAgent._repair_text(data) == "At least one step is required"
+        # no finding at all: the FSM check would call a workflow "not an FSM" and be read as one
+        assert MetaBuilderAgent._repair_text({**data, "validation_errors": []}) == ""
 
     @pytest.mark.parametrize("outcome", ["malformed", "invalid"])
     def test_the_assembly_loader_errors_of_a_build_get_the_orphan_fix_too(
@@ -334,9 +352,7 @@ def _spec(states: list[dict], transitions: list[dict], **extra: Any) -> str:
 
 def _assemble(text: str) -> tuple[str, list[str], FSMArtifactBuilder]:
     builder = FSMArtifactBuilder()
-    outcome, errors = MetaBuilderAgent._assemble_reply(
-        builder, ArtifactType.FSM, text, "a bot"
-    )
+    outcome, errors = MetaBuilderAgent._assemble_reply(builder, ArtifactType.FSM, text)
     return outcome, errors, builder
 
 
@@ -573,46 +589,35 @@ class TestAssemblyErrorsAreNotSwallowed:
         ]
 
     def test_a_workflow_step_the_builder_refuses_is_an_error(self):
-        from fsm_llm.agents.meta_builders import WorkflowArtifactBuilder
-
-        reply = json.dumps(
-            {
-                "name": "W",
-                "description": "d",
-                "workflow_id": "w",
-                "steps": [
-                    {"step_id": "s1", "step_type": "auto_transition", "name": "One"},
-                    {"step_id": "", "step_type": "auto_transition", "name": "Two"},
-                ],
-            }
+        reply = workflow_reply(
+            ("s1", "reasoning.analytical", "input"),
+            ("", "reasoning.critical", "s1"),
+            ("s3", "reasoning.creative", "nowhere"),
         )
         outcome, errors = MetaBuilderAgent._assemble_reply(
-            WorkflowArtifactBuilder(), ArtifactType.WORKFLOW, reply, ""
+            new_workflow_builder(), ArtifactType.WORKFLOW, reply
         )
         assert outcome == "invalid"
         assert any(
             e.startswith("Step #1 '':") and "cannot be empty" in e for e in errors
         )
+        assert any(e.startswith("Step #2 's3':") and "nowhere" in e for e in errors)
 
-    def test_an_agent_tool_the_builder_refuses_is_an_error(self):
-        from fsm_llm.agents.meta_builders import AgentArtifactBuilder
-
-        reply = json.dumps(
-            {
-                "name": "A",
-                "description": "d",
-                "agent_type": "react",
-                "tools": [
-                    {"name": "search", "description": "ok"},
-                    {"name": "", "description": "no name"},
-                ],
-            }
-        )
+    def test_an_agent_option_the_base_lacks_is_an_error(self):
+        reply = agent_reply("plan_execute", options={"temperature": 0.2})
         outcome, errors = MetaBuilderAgent._assemble_reply(
-            AgentArtifactBuilder(), ArtifactType.AGENT, reply, ""
+            new_agent_builder(), ArtifactType.AGENT, reply
         )
         assert outcome == "invalid"
-        assert any(e.startswith("Tool '':") for e in errors)
+        assert any("undeclared options" in e and "temperature" in e for e in errors)
+
+    def test_an_agent_base_the_builder_refuses_is_an_error(self):
+        reply = agent_reply("react")
+        outcome, errors = MetaBuilderAgent._assemble_reply(
+            new_agent_builder(), ArtifactType.AGENT, reply
+        )
+        assert outcome == "invalid"
+        assert any(e.startswith("Unknown pattern 'react'") for e in errors)
 
     def test_run_reports_the_dropped_edge_instead_of_calling_the_build_valid(self):
         llm = ScriptedMetaLLM(

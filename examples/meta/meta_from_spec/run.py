@@ -105,17 +105,14 @@ def main():
         result = agent.run(workflow_spec)
 
         artifact = result.artifact if hasattr(result, "artifact") else {}
-        if (
-            artifact
-            and isinstance(artifact, dict)
-            and (artifact.get("steps") or artifact.get("states"))
-        ):
-            steps = artifact.get("steps", artifact.get("states", {}))
+        steps = (
+            artifact.get("body", {}).get("steps")
+            if isinstance(artifact, dict)
+            else None
+        )
+        if result.is_valid and steps:
             print(f"  Generated: {artifact.get('name', 'unnamed')}")
-            if isinstance(steps, dict):
-                print(f"  Steps: {len(steps)} ({', '.join(list(steps.keys())[:5])})")
-            elif isinstance(steps, list):
-                print(f"  Steps: {len(steps)}")
+            print(f"  Steps: {len(steps)} ({', '.join(list(steps)[:5])})")
             build_results["workflow"] = artifact
         else:
             print(f"  Result: {str(result.answer)[:200]}")
@@ -127,10 +124,9 @@ def main():
     print("-" * 40)
 
     agent_spec = (
-        "Build an agent for customer support using ReAct pattern with tools: "
-        "search_kb (search knowledge base), create_ticket (create support ticket), "
-        "check_order (check order status), escalate (escalate to human). "
-        "Max iterations: 8. Temperature: 0.3."
+        "Build an agent for customer support that plans its answer in steps "
+        "(plan and execute pattern) and replies politely with the order status "
+        "and the next step. It uses no tools."
     )
 
     try:
@@ -138,21 +134,11 @@ def main():
         result = agent.run(agent_spec)
 
         artifact = result.artifact if hasattr(result, "artifact") else {}
-        if (
-            artifact
-            and isinstance(artifact, dict)
-            and (artifact.get("tools") or artifact.get("agent_type"))
-        ):
+        body = artifact.get("body", {}) if isinstance(artifact, dict) else {}
+        if result.is_valid and body.get("extends"):
             print(f"  Generated: {artifact.get('name', 'unnamed')}")
-            print(
-                f"  Pattern: {artifact.get('agent_type', artifact.get('pattern', 'N/A'))}"
-            )
-            tools = artifact.get("tools", [])
-            if isinstance(tools, list):
-                print(f"  Tools: {len(tools)}")
-                for t in tools[:4]:
-                    name = t.get("name", "?") if isinstance(t, dict) else str(t)
-                    print(f"    - {name}")
+            print(f"  Pattern: {body['extends']}")
+            print(f"  Options: {body.get('options', {})}")
             build_results["agent"] = artifact
         else:
             print(f"  Result: {str(result.answer)[:200]}")

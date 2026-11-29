@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import json
 from typing import Any
 
@@ -12,12 +13,19 @@ from fsm_llm.agents.meta_builders import (
     FSMArtifactBuilder,
     WorkflowArtifactBuilder,
 )
+from fsm_llm.agents.meta_builders.executables import (
+    agent_bases,
+    bases_lookup,
+    default_registry,
+    workflow_targets,
+)
 from fsm_llm.core.definitions import (
     CompletionRequest,
     CompletionResponse,
     ResponseGenerationRequest,
     ResponseGenerationResponse,
 )
+from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm import LLMInterface
 from tests.conftest import block_network
 
@@ -132,16 +140,62 @@ def fsm_builder() -> FSMArtifactBuilder:
     return FSMArtifactBuilder()
 
 
+@functools.cache
+def meta_registry() -> ExecutableRegistry:
+    """The built-in executables (patterns, presets, strategies), loaded once per process."""
+    return default_registry()
+
+
+def new_workflow_builder() -> WorkflowArtifactBuilder:
+    """A workflow builder over the built-in targets (what the agent offers by default)."""
+    return WorkflowArtifactBuilder(workflow_targets(meta_registry()))
+
+
+def new_agent_builder() -> AgentArtifactBuilder:
+    """An agent builder over the built-in base patterns."""
+    registry = meta_registry()
+    return AgentArtifactBuilder(agent_bases(registry), bases_lookup(registry))
+
+
 @pytest.fixture
 def workflow_builder() -> WorkflowArtifactBuilder:
-    """Fresh workflow builder."""
-    return WorkflowArtifactBuilder()
+    """Fresh workflow builder over the built-in targets."""
+    return new_workflow_builder()
 
 
 @pytest.fixture
 def agent_builder() -> AgentArtifactBuilder:
-    """Fresh agent builder."""
-    return AgentArtifactBuilder()
+    """Fresh agent builder over the built-in base patterns."""
+    return new_agent_builder()
+
+
+def workflow_reply(*steps: tuple[str, str, str], name: str = "Flow") -> str:
+    """A scripted workflow build reply: ``steps`` are ``(id, run, reads)``."""
+    return json.dumps(
+        {
+            "name": name,
+            "description": "d",
+            "steps": [{"id": i, "run": r, "reads": x} for i, r, x in steps],
+        }
+    )
+
+
+def agent_reply(
+    extends: str = "plan_execute",
+    task: str = "Plan this: {{request}}",
+    options: dict[str, Any] | None = None,
+    name: str = "Planner",
+) -> str:
+    """A scripted agent build reply."""
+    return json.dumps(
+        {
+            "name": name,
+            "description": "d",
+            "extends": extends,
+            "task_template": task,
+            "options": options or {},
+        }
+    )
 
 
 @pytest.fixture

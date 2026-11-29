@@ -79,6 +79,11 @@ _TOOL_TEXTS: dict[str, Callable[..., str]] = {
     "replan_steps_instructions": partial(build_plan_steps_instructions, replan=True),
 }
 _KEYS_TEXT = "context_names"
+#: The variables of a pattern file that a standalone ``PatternAgent`` fills itself. A pattern whose
+#: file declares any other variable (``debate``, ``maker_checker``, ``native_fc``, ``orchestrator``)
+#: runs only through its own class, which owns those texts: a PRESET over it raises
+#: ``InstantiationError`` at run time (read by ``meta_builders.executables.agent_bases``).
+DERIVED_VARIABLES = frozenset({*_TOOL_TEXTS, _KEYS_TEXT})
 
 
 def refuse_reserved_options(

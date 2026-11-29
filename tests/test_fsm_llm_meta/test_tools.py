@@ -19,6 +19,7 @@ from fsm_llm.agents.meta_tools import (
     create_fsm_tools,
     create_workflow_tools,
 )
+from tests.test_fsm_llm_meta.conftest import new_agent_builder, new_workflow_builder
 
 
 class TestFSMTools:
@@ -155,15 +156,13 @@ class TestWorkflowTools:
         names = [t.name for t in registry.list_tools()]
         assert "set_overview" in names
         assert "add_step" in names
-        assert "set_step_transition" in names
+        assert "remove_step" in names
         assert "validate" in names
 
     def test_set_overview(self, workflow_builder: WorkflowArtifactBuilder):
         registry = create_workflow_tools(workflow_builder)
         result = registry.execute(
-            _make_call(
-                "set_overview", workflow_id="wf1", name="Flow", description="A flow"
-            )
+            _make_call("set_overview", name="Flow", description="A flow")
         )
         assert result.success
         assert workflow_builder.name == "Flow"
@@ -171,25 +170,22 @@ class TestWorkflowTools:
     def test_add_step(self, workflow_builder: WorkflowArtifactBuilder):
         registry = create_workflow_tools(workflow_builder)
         result = registry.execute(
-            _make_call(
-                "add_step", step_id="start", step_type="auto_transition", name="Start"
-            )
+            _make_call("add_step", step_id="start", run="reasoning.analytical")
         )
         assert result.success
-        assert "start" in workflow_builder.steps
+        assert workflow_builder.steps == [
+            {"id": "start", "run": "reasoning.analytical", "reads": "input"}
+        ]
 
-    def test_set_step_transition(self, workflow_builder: WorkflowArtifactBuilder):
+    def test_a_step_that_reads_nothing_known_is_an_error_reply(
+        self, workflow_builder: WorkflowArtifactBuilder
+    ):
         registry = create_workflow_tools(workflow_builder)
-        registry.execute(
-            _make_call("add_step", step_id="a", step_type="auto_transition", name="A")
-        )
-        registry.execute(
-            _make_call("add_step", step_id="b", step_type="auto_transition", name="B")
-        )
         result = registry.execute(
-            _make_call("set_step_transition", from_step="a", to_step="b")
+            _make_call("add_step", step_id="a", run="reasoning.analytical", reads="b")
         )
-        assert result.success
+        assert result.success and result.result.startswith("Error:")
+        assert workflow_builder.steps == []
 
 
 class TestAgentTools:
@@ -197,8 +193,8 @@ class TestAgentTools:
         registry = create_agent_tools(agent_builder)
         names = [t.name for t in registry.list_tools()]
         assert "set_overview" in names
-        assert "set_agent_type" in names
-        assert "add_tool" in names
+        assert "set_base" in names
+        assert "set_task" in names
         assert "validate" in names
 
     def test_set_overview(self, agent_builder: AgentArtifactBuilder):
@@ -209,43 +205,36 @@ class TestAgentTools:
         assert result.success
         assert agent_builder.name == "MyAgent"
 
-    def test_set_agent_type(self, agent_builder: AgentArtifactBuilder):
+    def test_set_base(self, agent_builder: AgentArtifactBuilder):
         registry = create_agent_tools(agent_builder)
-        result = registry.execute(_make_call("set_agent_type", agent_type="react"))
+        result = registry.execute(_make_call("set_base", extends="plan_execute"))
         assert result.success
-        assert agent_builder.agent_type == "react"
+        assert agent_builder.extends == "plan_execute"
 
-    def test_set_agent_type_invalid_returns_error(
-        self, agent_builder: AgentArtifactBuilder
-    ):
+    def test_set_base_invalid_returns_error(self, agent_builder: AgentArtifactBuilder):
         registry = create_agent_tools(agent_builder)
-        result = registry.execute(_make_call("set_agent_type", agent_type="invalid"))
+        result = registry.execute(_make_call("set_base", extends="invalid"))
         assert result.success
         assert "Error" in result.result
 
-    def test_add_tool(self, agent_builder: AgentArtifactBuilder):
+    def test_set_task(self, agent_builder: AgentArtifactBuilder):
         registry = create_agent_tools(agent_builder)
         result = registry.execute(
-            _make_call("add_tool", name="search", description="Search the web")
+            _make_call("set_task", task_template="Do {{request}}")
         )
         assert result.success
-        assert len(agent_builder.tools) == 1
+        assert agent_builder.task_template == "Do {{request}}"
 
-    def test_remove_tool(self, agent_builder: AgentArtifactBuilder):
-        registry = create_agent_tools(agent_builder)
-        registry.execute(_make_call("add_tool", name="search", description="Search"))
-        result = registry.execute(_make_call("remove_tool", name="search"))
-        assert result.success
-        assert len(agent_builder.tools) == 0
-
-    def test_agent_tool_temperature_nine_is_rejected_not_stored(
+    def test_set_option_reads_a_json_value_and_remove_option_drops_it(
         self, agent_builder: AgentArtifactBuilder
     ):
         registry = create_agent_tools(agent_builder)
-        result = registry.execute(_make_call("set_config", temperature=9.0))
+        registry.execute(_make_call("set_option", name="max_replans", value="2"))
+        registry.execute(_make_call("set_option", name="style", value="plain words"))
+        assert agent_builder.options == {"max_replans": 2, "style": "plain words"}
+        result = registry.execute(_make_call("remove_option", name="max_replans"))
         assert result.success
-        assert "temperature" in result.result
-        assert agent_builder.config["temperature"] == 0.5
+        assert agent_builder.options == {"style": "plain words"}
 
 
 class TestCreateBuilderTools:
@@ -259,7 +248,7 @@ class TestCreateBuilderTools:
 
     def test_dispatch_agent(self, agent_builder: AgentArtifactBuilder):
         registry = create_builder_tools(agent_builder, ArtifactType.AGENT)
-        assert any(t.name == "set_agent_type" for t in registry.list_tools())
+        assert any(t.name == "set_base" for t in registry.list_tools())
 
     def test_type_mismatch_raises(self, fsm_builder: FSMArtifactBuilder):
         with pytest.raises(TypeError):
@@ -425,162 +414,115 @@ class TestToolReplyText:
         assert _replay(reg, script) == [exp for _, _, exp in script]
 
     def test_workflow_tool_replies(self) -> None:
-        reg = create_workflow_tools(WorkflowArtifactBuilder())
+        reg = create_workflow_tools(new_workflow_builder())
         script = [
-            (
-                "set_step_transition",
-                {"from_step": "s1", "to_step": "s2"},
-                "Error: Source step 's1' not found",
-            ),
-            ("set_initial_step", {"step_id": "s1"}, "Error: Step 's1' not found"),
             (
                 "validate",
                 {},
-                "ERRORS: Workflow ID is required; Workflow name is required; At least one step is required; Initial step is required",
+                "ERRORS: Workflow name is required; At least one step is required",
             ),
             (
                 "get_summary",
                 {},
-                "=== Workflow Builder Status ===\nID: (not set)\nName: (not set)\nDescription: (not set)\nInitial step: (not set)\nSteps (0):\n\nStill missing:\n  - Workflow ID\n  - Workflow name\n  - At least one step",
+                "=== Workflow Builder Status ===\nName: (not set)\nDescription: (not set)\nSteps (0, run in this order):\n\nStill missing:\n  - Workflow name\n  - At least one step",
             ),
             (
                 "set_overview",
-                {"workflow_id": "wf1", "name": "WF", "description": "d"},
+                {"name": "WF", "description": "d"},
                 "Overview set: name='WF'",
             ),
             (
                 "add_step",
-                {"step_id": "s1", "step_type": "auto_transition", "name": "S1"},
-                "Added step 's1' (auto_transition) (warnings: Auto-set initial step to 's1')",
+                {"step_id": "s1", "run": "reasoning.analytical"},
+                "Added step 's1' (runs reasoning.analytical, reads input)",
             ),
             (
                 "add_step",
-                {
-                    "step_id": "s1",
-                    "step_type": "condition",
-                    "name": "S1 again",
-                    "description": "dd",
-                },
-                "Added step 's1' (condition) (warnings: Step 's1' already exists; overwriting)",
+                {"step_id": "s1", "run": "reasoning.critical"},
+                "Error: Step id 's1' is used twice; give each step its own id",
             ),
             (
                 "add_step",
-                {"step_id": "s2", "step_type": "timer", "name": "S2"},
-                "Added step 's2' (timer)",
+                {"step_id": "s2", "run": "reasoning.critical", "reads": "zzz"},
+                "Error: Step 's2' reads 'zzz', which is not 'input' or an earlier step id (s1)",
             ),
             (
                 "add_step",
-                {"step_id": "s3", "step_type": "bogus", "name": "S3"},
-                "Added step 's3' (bogus) (warnings: Unknown step type 'bogus'. Valid: api_call, auto_transition, condition, conversation, llm_processing, parallel, timer, wait_for_event)",
+                {"step_id": "s2", "run": "nope", "reads": "s1"},
+                "Added step 's2' (runs nope, reads s1)",
             ),
-            (
-                "add_step",
-                {"step_id": "", "step_type": "timer", "name": "S3"},
-                "Error: Step ID cannot be empty",
-            ),
-            (
-                "set_step_transition",
-                {"from_step": "s1", "to_step": "s2"},
-                "Connected 's1' -> 's2'",
-            ),
-            (
-                "set_step_transition",
-                {"from_step": "s1", "to_step": "s2", "condition": "x > 1"},
-                "Connected 's1' -> 's2'",
-            ),
-            (
-                "set_step_transition",
-                {"from_step": "s1", "to_step": "missing"},
-                "Error: Target step 'missing' not found",
-            ),
-            (
-                "set_step_transition",
-                {"from_step": "nope", "to_step": "s2"},
-                "Error: Source step 'nope' not found",
-            ),
-            ("validate", {}, "ERRORS: Step 's3' has unknown step type 'bogus'"),
-            (
-                "get_summary",
-                {},
-                "=== Workflow Builder Status ===\nID: wf1\nName: WF\nDescription: d\nInitial step: s1\nSteps (3):\n  - s1 [INITIAL] (condition): S1 again\n    -> s2\n    -> s2 [if: x > 1]\n  - s2 [TERMINAL] (timer): S2\n  - s3 [TERMINAL] (bogus): S3",
-            ),
-            ("set_initial_step", {"step_id": "s2"}, "Initial step set to 's2'"),
-            ("set_initial_step", {"step_id": "nope"}, "Error: Step 'nope' not found"),
-            ("remove_step", {"step_id": "s2"}, "Removed step 's2'"),
-            ("remove_step", {"step_id": "s2"}, "Step 's2' not found"),
             (
                 "validate",
                 {},
-                "ERRORS: Initial step is required; Step 's3' has unknown step type 'bogus'",
+                "ERRORS: the body uses executables name 'nope': not on the allow-list",
             ),
+            ("remove_step", {"step_id": "s2"}, "Removed step 's2'"),
+            ("remove_step", {"step_id": "s2"}, "Step 's2' not found"),
+            (
+                "add_step",
+                {"step_id": "s2", "run": "reasoning.critical", "reads": "s1"},
+                "Added step 's2' (runs reasoning.critical, reads s1)",
+            ),
+            ("validate", {}, "Valid: no errors or warnings"),
             (
                 "get_summary",
                 {},
-                "=== Workflow Builder Status ===\nID: wf1\nName: WF\nDescription: d\nInitial step: (not set)\nSteps (2):\n  - s1 [TERMINAL] (condition): S1 again\n  - s3 [TERMINAL] (bogus): S3\n\nStill missing:\n  - Initial step",
+                "=== Workflow Builder Status ===\nName: WF\nDescription: d\nSteps (2, run in this order):\n  - s1: runs reasoning.analytical, reads input\n  - s2: runs reasoning.critical, reads s1",
             ),
         ]
         assert _replay(reg, script) == [exp for _, _, exp in script]
 
     def test_agent_tool_replies(self) -> None:
-        reg = create_agent_tools(AgentArtifactBuilder())
+        reg = create_agent_tools(new_agent_builder())
         script = [
             (
                 "validate",
                 {},
-                "ERRORS: Agent type is required; Agent name is required; At least one tool is required",
+                "ERRORS: Agent name is required; The pattern to extend is required; The task text is required",
             ),
             (
                 "get_summary",
                 {},
-                "=== Agent Builder Status ===\nName: (not set)\nDescription: (not set)\nAgent type: (not set)\nConfig: model=(not set), max_iter=10, temp=0.5\nTools (0):\n\nStill missing:\n  - Agent type\n  - Agent name\n  - At least one tool",
+                "=== Agent Builder Status ===\nName: (not set)\nDescription: (not set)\nPattern: (not set)\nOptions: none\nTask text: (not set)\n\nStill missing:\n  - Agent name\n  - Pattern\n  - Task text",
             ),
             (
                 "set_overview",
                 {"name": "Ag", "description": "An agent"},
                 "Overview set: name='Ag'",
             ),
-            ("set_agent_type", {"agent_type": "react"}, "Agent type set to 'react'"),
+            ("set_base", {"extends": "plan_execute"}, "Pattern set to 'plan_execute'"),
             (
-                "set_agent_type",
-                {"agent_type": "bogus"},
-                "Error: Unknown agent type 'bogus'. Valid: adapt, debate, evaluator_optimizer, maker_checker, orchestrator, plan_execute, prompt_chain, react, reflexion, rewoo, self_consistency",
+                "set_base",
+                {"extends": "bogus"},
+                "Error: Unknown pattern 'bogus'. Valid: plan_execute",
+            ),
+            ("set_task", {"task_template": "Plan: {{request}}"}, "Task text set"),
+            (
+                "set_option",
+                {"name": "max_replans", "value": "1"},
+                "Option 'max_replans' set",
             ),
             (
-                "add_tool",
-                {"name": "search", "description": "Search"},
-                "Added tool 'search'",
+                "set_option",
+                {"name": "temperature", "value": "0.2"},
+                "Option 'temperature' set",
             ),
             (
-                "add_tool",
-                {"name": "search", "description": "Search again"},
-                "Added tool 'search' (warnings: Tool 'search' already exists; overwriting)",
+                "validate",
+                {},
+                "ERRORS: body: options give defaults to undeclared options ['temperature']",
             ),
+            ("remove_option", {"name": "temperature"}, "Removed option 'temperature'"),
             (
-                "add_tool",
-                {"name": "", "description": "x"},
-                "Error: Tool name cannot be empty",
+                "remove_option",
+                {"name": "temperature"},
+                "Option 'temperature' not found",
             ),
-            ("remove_tool", {"name": "search"}, "Removed tool 'search'"),
-            ("remove_tool", {"name": "search"}, "Tool 'search' not found"),
-            ("add_tool", {"name": "calc", "description": "Calc"}, "Added tool 'calc'"),
-            ("set_config", {}, "No config fields to update"),
-            (
-                "set_config",
-                {
-                    "model": "gpt-x",
-                    "max_iterations": 7,
-                    "timeout_seconds": 12.5,
-                    "temperature": 0.3,
-                    "max_tokens": 99,
-                },
-                "Config updated",
-            ),
-            ("set_config", {"max_iterations": 100000}, "Config updated"),
             ("validate", {}, "Valid: no errors or warnings"),
             (
                 "get_summary",
                 {},
-                "=== Agent Builder Status ===\nName: Ag\nDescription: An agent\nAgent type: react\nConfig: model=gpt-x, max_iter=100000, temp=0.3\nTools (1):\n  - calc: Calc",
+                "=== Agent Builder Status ===\nName: Ag\nDescription: An agent\nPattern: plan_execute\nOptions: {'max_replans': 1}\nTask text: Plan: {{request}}",
             ),
         ]
         assert _replay(reg, script) == [exp for _, _, exp in script]
@@ -611,26 +553,24 @@ class TestToolReplyText:
                     "add_step",
                     "get_summary",
                     "remove_step",
-                    "set_initial_step",
                     "set_overview",
-                    "set_step_transition",
                     "validate",
                 ],
-                "ERRORS: Workflow ID is required; Workflow name is required; At least one step is required; Initial step is required",
+                "ERRORS: Workflow name is required; At least one step is required",
             ),
             (
                 ArtifactType.AGENT,
                 AgentArtifactBuilder,
                 [
-                    "add_tool",
                     "get_summary",
-                    "remove_tool",
-                    "set_agent_type",
-                    "set_config",
+                    "remove_option",
+                    "set_base",
+                    "set_option",
                     "set_overview",
+                    "set_task",
                     "validate",
                 ],
-                "ERRORS: Agent type is required; Agent name is required; At least one tool is required",
+                "ERRORS: Agent name is required; The pattern to extend is required; The task text is required",
             ),
         ],
     )

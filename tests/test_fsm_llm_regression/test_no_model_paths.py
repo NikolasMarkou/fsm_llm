@@ -409,9 +409,10 @@ def _meta_agent_starts(tmp_path: Path) -> None:
 
 def _meta_artifact_builder(tmp_path: Path) -> None:
     builder = AgentArtifactBuilder()
-    builder.set_overview("a", "an agent")
-    builder.set_config(temperature=0.3)
+    builder.set_overview("a", "an agent").set_base("plan_execute")
+    builder.set_task("plan {{request}}").set_option("max_replans", 1)
     builder.validate_partial()
+    assert "model" not in json.dumps(builder.to_dict())
 
 
 _NO_MODEL_NEEDED: dict[str, Any] = {
@@ -453,7 +454,9 @@ _NO_MODEL_NEEDED: dict[str, Any] = {
     "agents: SemanticToolRegistry(embed_fn=)": _agents_semantic_registry,
     "agents: default_llm_judge(complete_fn=)": _agents_judge_with_a_backend,
     "meta: MetaBuilderAgent(llm_interface=).start()": _meta_agent_starts,
-    "meta: AgentArtifactBuilder.set_config": _meta_artifact_builder,
+    "meta: AgentArtifactBuilder builds a document with no model": (
+        _meta_artifact_builder
+    ),
 }
 
 _PATTERNS = [

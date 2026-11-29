@@ -20,11 +20,11 @@ import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from fsm_llm.agents.constants import META_SPEC_NOTE, MetaDefaults
+from fsm_llm.agents.constants import META_NOTES, MetaDefaults
 from fsm_llm.cli_support import (
     add_env_file,
     apply_env_file,
@@ -44,10 +44,11 @@ from fsm_llm.llm import PLACEHOLDER_MODEL
 from .definitions import ArtifactType, MetaBuilderConfig, MetaBuilderResult
 from .exceptions import MetaBuilderError
 from .meta_builder import MetaBuilderAgent
-from .meta_output import build_report, format_summary, is_runnable, save_artifact
+from .meta_builders.executables import default_registry
+from .meta_output import build_report, format_summary, save_artifact
 
 if TYPE_CHECKING:
-    from fsm_llm.engine.executables import Executable
+    from fsm_llm.engine.executables import ExecutableRegistry
 
 _PROG = "fsm-llm-meta"
 
@@ -62,8 +63,8 @@ def _rounds(text: str) -> int:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=_PROG,
-        description="Build an FSM (runnable) or a workflow or agent spec (not runnable "
-        "yet), interactively or from one --request",
+        description="Build an FSM, a workflow or an agent preset, checked by the real "
+        "validators, interactively or from one --request",
     )
     parser.add_argument(
         "--model",
@@ -94,9 +95,18 @@ def _build_parser() -> argparse.ArgumentParser:
         "--executables",
         type=Path,
         metavar="DIR",
-        help="directory of pattern documents (*.json): the id of each is a valid "
-        "agent type beside the built-in ones (a file named like a built-in is refused; "
-        "the files are read as operator input, not as model output)",
+        help="directory of executable documents (*.json): each is a workflow step target "
+        "or an agent base beside the built-in ones when it qualifies (a file named like a "
+        "built-in is refused; the files are read as operator input, not as model output)",
+    )
+    parser.add_argument(
+        "--allow-executable",
+        action="append",
+        default=[],
+        metavar="ID",
+        help="a workflow step may run only the executables named by this flag (repeat it; "
+        "default: every built-in or --executables executable that needs no callables and "
+        "takes one text input)",
     )
     parser.add_argument(
         "--request",
@@ -137,26 +147,18 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _user_agent_types(directory: Path | None) -> list[str]:
-    """The ids of the pattern files of ``--executables DIR`` (none for no directory).
+def _user_registry(directory: Path | None) -> ExecutableRegistry | None:
+    """The built-in executables plus the documents of ``--executables DIR`` (none for no directory).
 
     Contract: ``FileNotFoundError`` for a directory that does not exist (one stderr line, exit 1);
     each refused file is one stderr warning (``load_directory_registry``); a built-in id is never
-    listed (the files cannot replace one).
+    replaced. The files are workflow step targets and agent bases like the built-ins.
     """
     if directory is None:
-        return []
-    from fsm_llm.agents.executables import builtin_executables, preset_executables
+        return None
     from fsm_llm.engine.executables.directory import load_directory_registry
 
-    # the shipped presets are registered too: a user preset may extend one, and a file cannot take its id
-    builtins = [*builtin_executables(), *preset_executables()]
-    # the read-only attributes of PatternExecutable satisfy the protocol (as FsmBodyExecutable does)
-    registry = load_directory_registry(
-        directory, cast("list[Executable]", builtins), prog=_PROG
-    )
-    known = {executable.id for executable in builtins}
-    return [e.id for e in registry.list(kind="pattern") if e.id not in known]
+    return load_directory_registry(directory, default_registry().list(), prog=_PROG)
 
 
 def _check_flags(args: argparse.Namespace) -> None:
@@ -176,13 +178,14 @@ def _preflight(args: argparse.Namespace) -> None:
     """Refuse before the first model call what the save would refuse after it.
 
     ``LibraryError`` for a name the library refuses, an existing name without ``--overwrite``,
-    or a ``--type`` that is not an FSM (the library holds FSMs only).
+    or a ``--type`` that is not an FSM (the library holds FSMs only here; a workflow or agent
+    document is written with ``--output``).
     """
     if not args.library:
         return
     if args.type and args.type != ArtifactType.FSM.value:
         raise LibraryError(
-            f"--library saves FSMs only; a {args.type} artifact is a {META_SPEC_NOTE}",
+            f"--library saves FSMs only; write a {args.type} document with --output",
             code="invalid",
         )
     path = fsm_path(args.library, args.name)
@@ -213,8 +216,8 @@ def _save(args: argparse.Namespace, result: MetaBuilderResult) -> str | None:
     if args.library:
         if result.artifact_type != ArtifactType.FSM:
             raise LibraryError(
-                f"--library saves FSMs only; the {result.artifact_type.value} artifact is "
-                f"a {META_SPEC_NOTE}",
+                f"--library saves FSMs only; write the {result.artifact_type.value} "
+                "document with --output",
                 code="invalid",
             )
         saved = save_fsm(
@@ -245,11 +248,13 @@ def _run(args: argparse.Namespace) -> int:
         config_kwargs["max_repair_rounds"] = args.repair_rounds
 
     config = MetaBuilderConfig(**config_kwargs)
-    agent_types = _user_agent_types(args.executables)
-    agent = MetaBuilderAgent(
-        config=config,
-        **({"agent_types": agent_types} if agent_types else {}),
-    )
+    # a flag that was not given passes no keyword at all (the agent keeps its defaults)
+    agent_kwargs: dict[str, Any] = {}
+    if (registry := _user_registry(args.executables)) is not None:
+        agent_kwargs["registry"] = registry
+    if args.allow_executable:
+        agent_kwargs["allow_executables"] = args.allow_executable
+    agent = MetaBuilderAgent(config=config, **agent_kwargs)
     # --json: whatever the build prints (the chat prompts included) goes to stderr.
     with (
         contextlib.redirect_stdout(sys.stderr)
@@ -283,11 +288,8 @@ def _run(args: argparse.Namespace) -> int:
     elif result.artifact_json and result.is_valid:
         print("\nGenerated artifact JSON:")
         print(result.artifact_json)
-    if result.artifact and not is_runnable(result) and result.is_valid:
-        print(
-            f"\nNote: the {result.artifact_type.value} artifact is a {META_SPEC_NOTE}.",
-            file=out,
-        )
+    if result.is_valid and (note := META_NOTES.get(result.artifact_type.value)):
+        print(f"\nNote: the {result.artifact_type.value} is a {note}.", file=out)
     for warning in result.validation_warnings:
         report_error(_PROG, f"warning: {warning}")
     if problem:

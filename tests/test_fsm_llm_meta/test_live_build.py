@@ -20,6 +20,14 @@ turn puts its supplied text (or the obvious value) into some context VALUE (key 
 and the conversation reaches a terminal state. A call that times out (a model still loading)
 makes the run UNVERIFIED, never a failure. Runs are strictly sequential: one ollama server.
 
+Step 14 of iteration 2 adds the path ``exec`` for the workflow and agent tasks (``EXEC_TASKS``):
+the document is built in-process by `MetaBuilderAgent` over a registry that holds the built-ins and a
+small operator pack of three one-state ``fsm`` envelopes, saved with ``save_executable``, loaded back
+through ``load_directory_registry`` and run ONCE per distinct document through the Python call
+``registry.get(id).run(inputs, context=RunContext(llm_interface, registry))``. A run that ends
+``failed`` (for example ``no_result``) still counts as run: the status is a column, not a gate. A
+build over ``GUARD_SECONDS`` is UNVERIFIED and retried once (another job may share the server).
+
 Limit of the ``cli`` path: `fsm-llm` prints the data only when the session ends, so the first
 turn is judged by a separate session of just "Hi" (data must stay empty; the state is not
 visible) and the information turns by the final data of the full session.
@@ -64,6 +72,8 @@ class Task:
     request: str
     turns: tuple[str, ...]
     expect: tuple[tuple[str, ...], ...]
+    kind: str = "fsm"
+    run_inputs: tuple[tuple[str, str], ...] = ()
 
 
 TASKS: dict[str, Task] = {
@@ -110,6 +120,150 @@ TASKS: dict[str, Task] = {
         ),
     )
 }
+
+
+GUARD_SECONDS = 100  # a build over this is UNVERIFIED (a shared server), retried once
+RUN_SECONDS = 420  # the budget of one run through the Python call
+EXEC_REPAIR_ROUNDS = 2
+
+_COMPLAINT = (
+    "Hello, my order 4417 arrived two weeks late and the box was crushed. I paid for "
+    "express shipping and nobody answered my emails. I want a refund or a replacement "
+    "by Friday."
+)
+EXEC_TASKS: dict[str, Task] = {
+    t.name: t
+    for t in (
+        Task(
+            "wf_reply",
+            "Build a workflow for customer complaints: first summarise the complaint, then "
+            "classify how urgent it is, then draft a short reply to the customer.",
+            (),
+            (),
+            "workflow",
+            (("text", _COMPLAINT),),
+        ),
+        Task(
+            "wf_analyse",
+            "Build a workflow that analyses a problem with a reasoning strategy and then "
+            "summarises the analysis in two sentences.",
+            (),
+            (),
+            "workflow",
+            (
+                (
+                    "text",
+                    "Our team ships late every sprint although the estimates look reasonable.",
+                ),
+            ),
+        ),
+        Task(
+            "wf_views",
+            "Build a workflow that looks at an idea from two different views, a critical "
+            "one and then a creative one, and then gives a verdict.",
+            (),
+            (),
+            "workflow",
+            (
+                (
+                    "text",
+                    "Replace the weekly status meeting with a shared written update.",
+                ),
+            ),
+        ),
+        Task(
+            "ag_planner",
+            "Build an agent that plans a small launch for whatever the user describes. It "
+            "writes the plan in a house style: three short numbered steps, each starting "
+            "with a verb.",
+            (),
+            (),
+            "agent",
+            (("request", "launch a newsletter for a small bakery next month"),),
+        ),
+        Task(
+            "ag_proscons",
+            "Build an agent that weighs pros and cons: given a decision it argues both "
+            "sides and ends with a one-line recommendation.",
+            (),
+            (),
+            "agent",
+            (("request", "Should a two-person startup adopt microservices?"),),
+        ),
+        Task(
+            "ag_notes",
+            "Build an agent that turns raw meeting notes into a short summary that lists "
+            "the decisions and the action items.",
+            (),
+            (),
+            "agent",
+            (
+                (
+                    "request",
+                    "Mon sync. Ana: the API freeze moves to the 14th. Raj will update the "
+                    "docs by Wednesday. We agreed to drop the legacy export. Lee to email "
+                    "the vendor about the invoice.",
+                ),
+            ),
+        ),
+    )
+}
+ALL_TASKS = {**TASKS, **EXEC_TASKS}
+
+
+def pack_documents() -> dict[str, dict[str, Any]]:
+    """The operator pack of the ``exec`` path: three one-state ``fsm`` envelopes with one input
+    (``text``), the targets a workflow of text steps can run (the step 13 live check used them)."""
+
+    def doc(doc_id: str, description: str, instruction: str) -> dict[str, Any]:
+        return {
+            "schema": "fsm-llm/executable",
+            "kind": "fsm",
+            "id": doc_id,
+            "name": doc_id,
+            "description": description,
+            "contract": {"inputs": ["text"], "outputs": []},
+            "body": {
+                "fsm": {
+                    "name": doc_id,
+                    "description": description,
+                    "initial_state": "work",
+                    "persona": "A concise assistant",
+                    "states": {
+                        "work": {
+                            "id": "work",
+                            "description": description,
+                            "purpose": description,
+                            "response_instructions": instruction,
+                        }
+                    },
+                }
+            },
+        }
+
+    return {
+        d["id"]: d
+        for d in (
+            doc(
+                "summarize_text",
+                "Summarize a text in two sentences",
+                "Summarize the text in the context key 'text' in two sentences. "
+                "Reply with the summary only.",
+            ),
+            doc(
+                "classify_urgency",
+                "Classify how urgent a text is as low, medium or high",
+                "Read the text in the context key 'text' and answer with exactly one word: "
+                "low, medium or high urgency.",
+            ),
+            doc(
+                "draft_reply",
+                "Draft a short polite reply to a customer message",
+                "Write a short polite reply draft to the customer based on the text in "
+                "the context key 'text'.",
+            ),
+        )
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -203,7 +357,8 @@ def summarize(rows: list[dict[str, Any]]) -> str:
     """A markdown table, one row per (model, path, repair) with raw counts."""
     groups: dict[tuple[str, str, Any], list[dict[str, Any]]] = {}
     for r in rows:
-        groups.setdefault((r["model"], r["path"], r["repair"]), []).append(r)
+        if r["path"] != "exec":  # the workflow and agent arm has its own table
+            groups.setdefault((r["model"], r["path"], r["repair"]), []).append(r)
     head = (
         "| model | path | repair | runs | unverified | valid | saved/listed/run | "
         "turn1 ok | info ok | terminal | 1 extra turn ends it | behaviour pass | "
@@ -700,6 +855,204 @@ def run_baseline(
 
 
 # ---------------------------------------------------------------------------
+# Path exec (workflow and agent documents: build, save, load, run through the Python call)
+# ---------------------------------------------------------------------------
+
+
+def digest_of(doc: dict[str, Any]) -> str:
+    """A short digest of a document, so repeats of one build are counted once."""
+    import hashlib
+
+    text = json.dumps(doc, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
+def summarize_exec(rows: list[dict[str, Any]]) -> str:
+    """A markdown table of the ``exec`` rows: one per (model, kind), raw counts. ``pass`` is the
+    whole script (valid, saved, loaded and run through the call); ``run ok`` is the run's own
+    status (``failed/no_result`` is a run, not a pass of the answer)."""
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for r in rows:
+        if r["path"] == "exec":
+            groups.setdefault((r["model"], r.get("kind", "?")), []).append(r)
+    lines = [
+        "| model | kind | builds | unverified | valid | repaired | saved | ran | "
+        "run ok | whole-script pass | distinct documents | distinct valid | median build s |\n"
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+    ]
+    for (model, kind), g in sorted(groups.items()):
+        live = [r for r in g if r["status"] != "unverified"]
+        n = len(live)
+
+        def cnt(key: str, rows_: list[dict[str, Any]] = live) -> int:
+            return sum(1 for r in rows_ if r.get(key))
+
+        secs = [r["build_secs"] for r in live if r.get("build_secs") is not None]
+        lines.append(
+            f"| {model} | {kind} | {len(g)} | {len(g) - n} | {cnt('valid')}/{n} "
+            f"| {sum(1 for r in live if (r.get('repair_rounds_used') or 0) > 0)}/{n} "
+            f"| {cnt('saved')}/{n} | {cnt('ran')}/{n} "
+            f"| {sum(1 for r in live if r.get('run_status') == 'ok')}/{n} "
+            f"| {sum(1 for r in live if r['status'] == 'pass')}/{n} "
+            f"| {len({r['digest'] for r in live if r.get('digest')})} "
+            f"| {len({r['digest'] for r in live if r.get('digest') and r.get('valid')})} "
+            f"| {statistics.median(secs) if secs else '-'} |"
+        )
+    return "\n".join(lines)
+
+
+def _build_exec(
+    task: Task, model: str, repair: int, registry: Any
+) -> tuple[Any, float]:
+    """One build through ``MetaBuilderAgent`` and its seconds; ``BuilderError`` propagates."""
+    from fsm_llm.agents.definitions import MetaBuilderConfig
+    from fsm_llm.agents.meta_builder import MetaBuilderAgent
+
+    config = MetaBuilderConfig(
+        model=model, max_repair_rounds=repair, timeout_seconds=900
+    )
+    t0 = time.time()
+    result = MetaBuilderAgent(config, registry=registry).run(
+        task.request, artifact_type=task.kind
+    )
+    return result, round(time.time() - t0, 1)
+
+
+def run_exec(
+    task: Task,
+    model: str,
+    repair: int,
+    run: int,
+    out: Path,
+    seen: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Build, save, load back and run one workflow or agent task (see the module docstring).
+
+    ``seen`` maps a document digest to the run fields of its first run: a repeat of the same
+    document is not run again (the result is copied and ``run_reused`` is set).
+    """
+    import fsm_llm.workflows.executable  # noqa: F401  (registers the workflow kind)
+    from fsm_llm.agents.exceptions import MetaBuilderError
+    from fsm_llm.agents.meta_builders.executables import (
+        agent_bases,
+        bases_lookup,
+        default_registry,
+        workflow_targets,
+    )
+    from fsm_llm.core.executable_library import save_executable
+    from fsm_llm.core.fsm_library import LibraryError
+    from fsm_llm.engine.context import RunContext
+    from fsm_llm.engine.executables.directory import load_directory_registry
+    from fsm_llm.engine.executables.namespaces import namespace_resolver
+    from fsm_llm.llm.providers.litellm import LiteLLMInterface
+
+    rec = _record("exec", task, model, repair, run)
+    rec["kind"] = task.kind
+    lib = out / "lib" / f"{_tag(model)}-exec-r{repair}-{task.name}-{run}"
+    (lib / "executables").mkdir(parents=True, exist_ok=True)
+    for doc_id, doc in pack_documents().items():
+        (lib / "executables" / f"{doc_id}.json").write_text(
+            json.dumps(doc, indent=1), encoding="utf-8"
+        )
+    builtins = default_registry().list()
+    registry = load_directory_registry(lib / "executables", builtins, prog="live")
+    slow: list[float] = []
+    try:
+        for _attempt in (1, 2):
+            try:
+                result, secs = _build_exec(task, model, repair, registry)
+            except MetaBuilderError as e:
+                if "timeout" in str(e).lower():
+                    raise Unverified(f"build timed out: {str(e)[:120]}") from e
+                return _fail(rec, f"{type(e).__name__}: {str(e)[:300]}")
+            if secs <= GUARD_SECONDS:
+                break
+            slow.append(secs)
+        else:
+            raise Unverified(
+                f"two builds over {GUARD_SECONDS}s: {slow} (contended server?)"
+            )
+        rec["slow_builds_before"] = slow
+        rec["build_secs"] = secs
+        doc = result.artifact
+        rec.update(
+            valid=bool(result.is_valid),
+            repair_rounds_used=result.repair_rounds_used,
+            warnings=result.validation_warnings,
+            errors=result.validation_errors,
+            artifact=doc,
+            digest=digest_of(doc),
+        )
+        if not rec["valid"]:
+            return _fail(rec, "build not valid: " + "; ".join(rec["errors"])[:300])
+        ids = [
+            t.id
+            for t in (
+                workflow_targets(registry)
+                if task.kind == "workflow"
+                else agent_bases(registry)
+            )
+        ]
+        try:
+            saved = save_executable(
+                lib,
+                task.name,
+                doc,
+                allow={"executables": ids, "callables": [], "tools": []},
+                bases=bases_lookup(registry),
+                resolver=namespace_resolver(),
+                reserved=[e.id for e in builtins],
+                overwrite=True,
+            )
+        except LibraryError as e:
+            return _fail(rec, f"save refused: {str(e)[:300]}")
+        rec["saved"] = True
+        rec["saved_to"] = str(saved.path)
+        loaded = load_directory_registry(lib / "executables", builtins, prog="live")
+        try:
+            executable = loaded.get(task.name)
+        except Exception as e:  # the file saved did not load back
+            return _fail(rec, f"saved file did not load: {type(e).__name__}: {e}")
+        rec["listed"] = True
+        if rec["digest"] in seen:
+            rec.update(seen[rec["digest"]], run_reused=True)
+        else:
+            llm = LiteLLMInterface(
+                model=model, temperature=0.3, max_tokens=1000, timeout=TURN_TIMEOUT
+            )
+            context = RunContext(
+                llm_interface=llm, registry=loaded, max_seconds=RUN_SECONDS
+            )
+            t0 = time.time()
+            res = executable.run(dict(task.run_inputs), context=context)
+            fields = {
+                "ran": True,
+                "run_status": str(getattr(res.status, "value", res.status)),
+                "run_reason": str(getattr(res.reason, "value", res.reason or "")),
+                "run_secs": round(time.time() - t0, 1),
+                # a workflow reports its answer in the declared output, an agent in `answer`
+                "answer": (
+                    res.answer or "\n---\n".join(str(v) for v in res.outputs.values())
+                )[:1500],
+                "run_outputs": {k: str(v)[:300] for k, v in res.outputs.items()},
+                "run_detail": {k: str(v)[:160] for k, v in res.detail.items()},
+                "llm_calls": llm.usage().calls,
+                "llm_tokens": llm.usage().total_tokens,
+            }
+            seen[rec["digest"]] = fields
+            rec.update(fields, run_reused=False)
+    except Unverified as e:
+        rec.update(status="unverified", reason=str(e))
+        return rec
+    except (
+        Exception
+    ) as e:  # the call itself raised: a failed row, never a crash of the matrix
+        return _fail(rec, f"run raised {type(e).__name__}: {str(e)[:300]}")
+    rec["status"] = "pass" if rec["valid"] and rec["saved"] and rec["ran"] else "fail"
+    return rec
+
+
+# ---------------------------------------------------------------------------
 # The matrix
 # ---------------------------------------------------------------------------
 
@@ -722,6 +1075,9 @@ def run_matrix(
     for model in models:
         log(f"warm {model}: {warm(model)}s")
         cells: list[tuple[str, int | None]] = []
+        seen: dict[str, dict[str, Any]] = {}
+        if "exec" in paths:
+            cells += [("exec", r) for r in repairs]
         if "baseline" in paths:
             cells.append(("baseline", None))
         if "cli" in paths:
@@ -730,9 +1086,14 @@ def run_matrix(
             cells.append(("monitor", DEFAULT_REPAIR_ROUNDS))
         for run in range(1, runs + 1):
             for name in tasks:
-                task = TASKS[name]
+                task = ALL_TASKS[name]
                 for arm, repair in cells:
-                    if arm == "cli":
+                    if (arm == "exec") != (task.kind != "fsm"):
+                        continue  # workflow and agent tasks run on `exec` only, FSM tasks never
+                    if arm == "exec":
+                        assert repair is not None
+                        rec = run_exec(task, model, repair, run, out, seen)
+                    elif arm == "cli":
                         assert repair is not None
                         rec = run_cli(task, model, repair, run, out)
                     elif arm == "monitor":
@@ -758,8 +1119,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--repair-rounds", default="0,2", help="comma list (cli path)")
-    ap.add_argument("--paths", default="cli,monitor", help="cli, monitor, baseline")
-    ap.add_argument("--tasks", default=",".join(TASKS))
+    ap.add_argument(
+        "--paths", default="cli,monitor", help="cli, monitor, baseline, exec"
+    )
+    ap.add_argument(
+        "--tasks", default=",".join(TASKS), help=f"any of: {', '.join(ALL_TASKS)}"
+    )
     ap.add_argument("--baseline-src", type=Path, help="src dir of a git archive")
     ap.add_argument(
         "--out", type=Path, default=Path(tempfile.gettempdir()) / "live_build"
@@ -773,6 +1138,8 @@ def main(argv: list[str] | None = None) -> int:
             if x
         ]
         print(summarize(rows))
+        print()
+        print(summarize_exec(rows))
         return 0
     models = args.model or [os.environ.get("LLM_MODEL", "")]
     if not all(models):
@@ -790,6 +1157,8 @@ def main(argv: list[str] | None = None) -> int:
         baseline_src=args.baseline_src,
     )
     print(summarize(records))
+    print()
+    print(summarize_exec(records))
     return 0
 
 
@@ -902,6 +1271,154 @@ class TestHarnessHelpers:
         assert (
             "| 4 | 1 | 3/3 | 3/3/3 | 3/3 | 2/3 | 3/3 | 0/3 | 3/3 | 2/3 | 20.0 |" in line
         )
+
+
+class TestExecHarness:
+    """The workflow and agent arm: its tasks, its pack, its table and one whole offline run."""
+
+    def test_every_exec_task_names_a_kind_and_its_run_inputs(self):
+        assert {t.kind for t in EXEC_TASKS.values()} == {"workflow", "agent"}
+        for task in EXEC_TASKS.values():
+            assert task.request and task.run_inputs and not task.turns
+            names = [k for k, _ in task.run_inputs]
+            assert names == (["text"] if task.kind == "workflow" else ["request"])
+        assert [t.kind for t in EXEC_TASKS.values()].count("workflow") == 3
+        assert not set(TASKS) & set(EXEC_TASKS)
+        assert set(ALL_TASKS) == set(TASKS) | set(EXEC_TASKS)
+
+    def test_the_pack_documents_load_and_are_workflow_targets(self, tmp_path):
+        from fsm_llm.agents.meta_builders.executables import (
+            default_registry,
+            workflow_targets,
+        )
+        from fsm_llm.engine.executables.directory import load_directory_registry
+
+        for doc_id, doc in pack_documents().items():
+            (tmp_path / f"{doc_id}.json").write_text(json.dumps(doc), encoding="utf-8")
+        registry = load_directory_registry(
+            tmp_path, default_registry().list(), prog="t"
+        )
+        targets = {t.id: t.takes for t in workflow_targets(registry)}
+        for doc_id in pack_documents():
+            assert targets[doc_id] == "text"
+
+    def test_the_digest_ignores_key_order_and_sees_a_change(self):
+        assert digest_of({"a": 1, "b": 2}) == digest_of({"b": 2, "a": 1})
+        assert digest_of({"a": 1}) != digest_of({"a": 2})
+
+    def test_the_exec_table_counts_distinct_documents_and_keeps_failed_runs(self):
+        base = {
+            "model": "m",
+            "path": "exec",
+            "repair": 2,
+            "kind": "agent",
+            "valid": True,
+            "saved": True,
+            "ran": True,
+            "run_status": "ok",
+            "repair_rounds_used": 0,
+            "build_secs": 10.0,
+        }
+        rows = [
+            {**base, "status": "pass", "digest": "d1"},
+            {**base, "status": "pass", "digest": "d1", "repair_rounds_used": 1},
+            {**base, "status": "pass", "digest": "d2", "run_status": "failed"},
+            {
+                **base,
+                "status": "fail",
+                "digest": "d3",
+                "valid": False,
+                "ran": False,
+                "run_status": None,
+            },
+            {**base, "status": "unverified", "build_secs": 900.0},
+            {**base, "path": "cli", "status": "pass"},  # not an exec row
+        ]
+        line = summarize_exec(rows).splitlines()[-1]
+        assert line == (
+            "| m | agent | 5 | 1 | 3/4 | 1/4 | 4/4 | 3/4 | 2/4 | 3/4 | 3 | 2 | 10.0 |"
+        )
+        assert len(summarize(rows).splitlines()) == 3  # the head and the one `cli` row
+
+    def test_a_scripted_run_builds_saves_loads_and_runs_once_per_document(
+        self, monkeypatch, tmp_path
+    ):
+        from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult
+        from fsm_llm.agents.meta_builders.executables import compile_workflow
+        from fsm_llm.testing import ScriptedLLM
+
+        steps = [
+            {"id": "sum", "run": "summarize_text", "reads": "input"},
+            {"id": "cls", "run": "classify_urgency", "reads": "sum"},
+        ]
+        doc = compile_workflow(
+            "Flow", "d", steps, {"summarize_text": "text", "classify_urgency": "text"}
+        )
+        built = MetaBuilderResult(
+            artifact_type=ArtifactType.WORKFLOW,
+            artifact=doc,
+            artifact_json="{}",
+            is_valid=True,
+            repair_rounds_used=1,
+        )
+        monkeypatch.setattr(
+            sys.modules[__name__], "_build_exec", lambda *a, **k: (built, 1.5)
+        )
+        monkeypatch.setattr(
+            "fsm_llm.llm.providers.litellm.LiteLLMInterface",
+            lambda **kw: ScriptedLLM(default_response="a scripted answer"),
+        )
+        task = EXEC_TASKS["wf_reply"]
+        seen: dict[str, dict[str, Any]] = {}
+
+        first = run_exec(task, "m/x", 2, 1, tmp_path, seen)
+        again = run_exec(task, "m/x", 2, 2, tmp_path, seen)
+
+        assert first["status"] == "pass" and first["run_status"] == "ok"
+        assert first["valid"] and first["saved"] and first["listed"] and first["ran"]
+        assert first["run_reused"] is False and again["run_reused"] is True
+        assert again["answer"] == first["answer"] == "a scripted answer"
+        assert first["digest"] == again["digest"] and len(seen) == 1
+        saved = (
+            tmp_path / "lib" / "x-exec-r2-wf_reply-1" / "executables" / "wf_reply.json"
+        )
+        assert json.loads(saved.read_text(encoding="utf-8"))["id"] == "wf_reply"
+
+    def test_an_invalid_build_is_a_failed_row_with_its_findings(
+        self, monkeypatch, tmp_path
+    ):
+        from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult
+
+        bad = MetaBuilderResult(
+            artifact_type=ArtifactType.AGENT,
+            artifact={"name": "x"},
+            artifact_json="{}",
+            is_valid=False,
+            validation_errors=["Unknown pattern 'react'"],
+        )
+        monkeypatch.setattr(
+            sys.modules[__name__], "_build_exec", lambda *a, **k: (bad, 2.0)
+        )
+        rec = run_exec(EXEC_TASKS["ag_notes"], "m/x", 2, 1, tmp_path, {})
+        assert rec["status"] == "fail" and not rec["saved"] and not rec["ran"]
+        assert "Unknown pattern 'react'" in rec["reason"]
+
+    def test_two_slow_builds_are_unverified_not_failed(self, monkeypatch, tmp_path):
+        from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult
+
+        built = MetaBuilderResult(
+            artifact_type=ArtifactType.AGENT, artifact={"name": "x"}, artifact_json="{}"
+        )
+        calls: list[int] = []
+
+        def slow(*a: Any, **k: Any) -> Any:
+            calls.append(1)
+            return built, GUARD_SECONDS + 1.0
+
+        monkeypatch.setattr(sys.modules[__name__], "_build_exec", slow)
+        rec = run_exec(EXEC_TASKS["ag_notes"], "m/x", 2, 1, tmp_path, {})
+        assert rec["status"] == "unverified" and len(calls) == 2
+        assert "contended" in rec["reason"]
 
 
 _MODEL = os.environ.get("FSM_LLM_LIVE_BUILD_MODEL", "")

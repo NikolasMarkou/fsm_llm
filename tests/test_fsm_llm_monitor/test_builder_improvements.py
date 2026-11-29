@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import fsm_llm.agents.meta_builder as meta_builder
-from fsm_llm.agents.meta_builders import AgentArtifactBuilder
+from fsm_llm.agents.meta_builders.executables import agent_bases, default_registry
 from fsm_llm.monitor.constants import (
     DEFAULT_BUILDER_MAX_TOKENS,
     MAX_AGENT_ITERATIONS,
@@ -60,14 +60,15 @@ class TestTheLaunchableAgentTypesAreOneList:
         ]
         assert (data["fsm"], data["workflows"], data["agents"]) == (True,) * 3
 
-    def test_every_type_the_builder_can_emit_is_a_registry_id(self):
-        """The Builder only offers a type that names an executable of the registry."""
+    def test_every_base_the_builder_offers_is_a_registry_id(self):
+        """The Builder only offers a base pattern that names an executable of the registry."""
         ids = {r["id"] for r in _manager().agent_types()}
-        assert AgentArtifactBuilder.VALID_AGENT_TYPES <= ids
+        assert {t.id for t in agent_bases(default_registry())} <= ids
 
-    def test_an_orchestrator_artifact_is_buildable_but_not_listed_as_launchable(self):
-        """D-058: the Builder can emit ``orchestrator``; ``agent_types`` does not offer it."""
-        assert "orchestrator" in AgentArtifactBuilder.VALID_AGENT_TYPES
+    def test_orchestrator_is_neither_a_base_nor_listed_as_launchable(self):
+        """D-058 and plan 276ef57a step 14: it needs a worker factory, so a preset cannot
+        extend it and ``agent_types`` does not offer it."""
+        assert "orchestrator" not in {t.id for t in agent_bases(default_registry())}
         configure(manager=_manager())
         listed = TestClient(app).get("/api/capabilities").json()["agent_types"]
         assert "orchestrator" not in listed

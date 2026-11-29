@@ -234,7 +234,9 @@ class TestASendToACompletedSessionIsRefused:
 
 
 class TestTheResultKeepsItsKind:
-    def test_a_workflow_artifact_is_a_spec_and_not_runnable(self, client):
+    def test_a_checked_workflow_artifact_is_runnable_and_an_invalid_one_is_not(
+        self, client
+    ):
         sid = _built(client)
         agent = routes_builder._builder_sessions[sid][0]
         agent.get_result = lambda: _RESULT.model_copy(
@@ -242,7 +244,12 @@ class TestTheResultKeepsItsKind:
         )
         body = client.get(f"/api/builder/result/{sid}").json()
         assert body["artifact_type"] == "workflow"
-        assert body["is_valid"] is True and body["runnable"] is False
+        assert body["is_valid"] is True and body["runnable"] is True
+        agent.get_result = lambda: _RESULT.model_copy(
+            update={"artifact_type": ArtifactType.WORKFLOW, "is_valid": False}
+        )
+        body = client.get(f"/api/builder/result/{sid}").json()
+        assert body["is_valid"] is False and body["runnable"] is False
 
     def test_an_invalid_fsm_is_not_runnable(self, client):
         sid = _built(client)

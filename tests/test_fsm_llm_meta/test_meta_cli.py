@@ -14,11 +14,17 @@ from typing import Any
 import pytest
 
 from fsm_llm.agents import meta_cli
+from fsm_llm.agents.constants import META_NOTES
 from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult
 from fsm_llm.agents.exceptions import MetaBuilderError
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.core.fsm_library import LibraryError, load_fsm
-from tests.test_fsm_llm_meta.conftest import ScriptedMetaLLM
+from tests.test_fsm_llm_meta.conftest import (
+    ScriptedMetaLLM,
+    agent_reply,
+    new_agent_builder,
+    workflow_reply,
+)
 
 
 def _ascii_stream() -> io.TextIOWrapper:
@@ -31,7 +37,7 @@ class TestCliSurvivesAnUnencodableStdout:
 
     def _install(self, monkeypatch, outcome):
         class _FakeAgent:
-            def __init__(self, config=None):
+            def __init__(self, config=None, **kwargs):
                 pass
 
             def run_interactive(self):
@@ -125,35 +131,13 @@ _BAD_FSM = _fsm(
         {"from_state": "ask_name", "target_state": "nowhere", "description": "lost"}
     ]
 )
-_WORKFLOW = json.dumps(
-    {
-        "workflow_id": "wf",
-        "name": "Flow",
-        "description": "d",
-        "steps": [
-            {
-                "step_id": "a",
-                "step_type": "auto_transition",
-                "name": "A",
-                "description": "a",
-            },
-            {
-                "step_id": "b",
-                "step_type": "auto_transition",
-                "name": "B",
-                "description": "b",
-            },
-        ],
-    }
+_WORKFLOW = workflow_reply(
+    ("a", "reasoning.analytical", "input"),
+    ("b", "reasoning.critical", "a"),
+    name="Flow",
 )
-_AGENT = json.dumps(
-    {
-        "name": "Researcher",
-        "description": "Searches",
-        "agent_type": "react",
-        "tools": [{"name": "web_search", "description": "Search the web"}],
-    }
-)
+
+_AGENT = agent_reply("plan_execute", "Plan the work: {{request}}", name="Researcher")
 
 
 class _Cli:
@@ -306,44 +290,47 @@ class TestNoBuildNoSuccess:
         assert code == 0 and "Generated artifact JSON:" in out
 
 
-class TestHonestSpecs:
-    def test_a_workflow_is_labelled_a_spec_everywhere(self, cli):
+class TestHonestLabels:
+    def test_a_workflow_is_labelled_a_checked_document_everywhere(self, cli):
         code, out, err = cli(ScriptedMetaLLM(builds=[_WORKFLOW]))(
             "--request", "r", "--type", "workflow", "--json"
         )
         report = json.loads(out)
         assert code == 0 and report["is_valid"] is True
-        assert report["runnable"] is False
-        assert report["note"] == "spec, not runnable by the framework yet"
-        assert "Runnable: no (spec, not runnable by the framework yet)" in err
-        assert (
-            "the workflow artifact is a spec, not runnable by the framework yet" in err
-        )
+        assert report["runnable"] is True
+        assert report["note"] == META_NOTES["workflow"]
+        assert "not proven to give a good answer" in report["note"]
+        assert "Runnable: yes" in err
+        assert f"the workflow is a {META_NOTES['workflow']}" in err
+        assert report["artifact"]["kind"] == "workflow"
 
-    def test_an_agent_is_labelled_a_spec_in_text_mode_too(self, cli):
+    def test_an_agent_is_labelled_a_prompt_over_a_pattern_in_text_mode_too(self, cli):
         code, out, _ = cli(ScriptedMetaLLM(builds=[_AGENT]))(
             "--request", "r", "--type", "agent"
         )
         assert code == 0
-        assert "Runnable: no (spec, not runnable by the framework yet)" in out
-        assert "Note: the agent artifact is a spec, not runnable" in out
+        assert "Runnable: yes" in out
+        assert "prompt over a fixed pattern" in out
+        assert "not a tool-using agent" in out and "flaky" in out
 
-    def test_the_agent_config_names_the_model_the_run_used_never_a_cloud_default(
-        self, cli
-    ):
+    def test_an_invalid_build_is_not_runnable_and_gets_no_note(self, cli):
+        bad = workflow_reply(("a", "made_up", "input"))
+        code, out, err = cli(ScriptedMetaLLM(builds=[bad]))(
+            "--request", "r", "--type", "workflow", "--json"
+        )
+        report = json.loads(out)
+        assert code == 1 and report["is_valid"] is False
+        assert report["runnable"] is False
+        assert "made_up" in " ".join(report["validation_errors"])
+        assert "Note: the workflow" not in err
+
+    def test_the_agent_document_names_no_model(self, cli):
         _, out, _ = cli(ScriptedMetaLLM(builds=[_AGENT]))(
             "--request", "r", "--type", "agent", "--json"
         )
-        config = json.loads(out)["artifact"]["config"]
-        assert config["model"] == _MODEL
+        artifact = json.loads(out)["artifact"]
+        assert artifact["kind"] == "pattern" and "model" not in json.dumps(artifact)
         assert "gpt-4o-mini" not in out
-
-    def test_with_no_known_model_the_agent_config_has_none(self, monkeypatch):
-        monkeypatch.delenv("LLM_MODEL", raising=False)
-        agent = MetaBuilderAgent(llm_interface=ScriptedMetaLLM(builds=[_AGENT]))
-        result = agent.run("an agent", artifact_type="agent")
-        assert "model" not in result.artifact["config"]
-        assert result.is_valid and "gpt-4o-mini" not in result.artifact_json
 
     def test_no_help_or_docstring_names_the_cloud_model(self, capsys):
         with pytest.raises(SystemExit):
@@ -351,15 +338,14 @@ class TestHonestSpecs:
         assert "gpt-4o-mini" not in capsys.readouterr().out
         assert "gpt-4o-mini" not in (meta_cli.__doc__ or "")
 
-    def test_the_review_text_makes_no_approval_offer_and_labels_a_spec(self):
-        from fsm_llm.agents.meta_builders import AgentArtifactBuilder
+    def test_the_review_text_makes_no_approval_offer_and_labels_the_agent(self):
         from fsm_llm.agents.meta_prompts import build_review_presentation
 
-        builder = AgentArtifactBuilder().set_overview("A", "d").set_agent_type("react")
-        builder.add_tool("t", "d")
+        builder = new_agent_builder().set_overview("A", "d").set_base("plan_execute")
+        builder.set_task("Plan: {{request}}")
         text = build_review_presentation(builder, ArtifactType.AGENT)
         assert "approve" not in text.lower()
-        assert "spec, not runnable by the framework yet" in text
+        assert META_NOTES["agent"] in text
         assert "start a new build" in text
 
 
@@ -436,7 +422,7 @@ class TestLibrarySave:
             "w",
         )
         assert (code, out) == (1, "")
-        assert "FSMs only" in err and "spec, not runnable" in err
+        assert "FSMs only" in err and "--output" in err
         assert llm.requests == [] and not (tmp_path / "fsms").exists()
 
     def test_a_classified_workflow_with_a_library_builds_then_refuses_the_save(

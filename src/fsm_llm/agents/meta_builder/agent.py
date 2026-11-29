@@ -14,10 +14,13 @@ from fsm_llm import API
 from fsm_llm.agents.base import reject_misplaced_kwargs
 from fsm_llm.agents.definitions import (
     AgentConfig,
+    ArtifactType,
     MetaBuilderConfig,
     MetaBuilderResult,
     default_agent_config,
 )
+from fsm_llm.agents.exceptions import MetaBuilderError
+from fsm_llm.engine.executables import ExecutableRegistry
 
 from .assembly import AssemblyMixin
 from .handlers import HandlersMixin
@@ -37,8 +40,8 @@ class MetaBuilderAgent(
     Python. In turn-by-turn mode, ``send()`` collects requirements until a
     build trigger ("build it"); ``start()`` never builds. A build with
     validation errors keeps the session open for another try. ``is_valid``
-    on a workflow or agent result means a structurally complete spec, not a
-    loadable object.
+    on a workflow or agent result means the compiled executable document passes
+    ``check_executable`` (it loads; it is not proven to give a good answer).
 
     ``api_kwargs`` go to the core ``API`` (``llm_interface=`` injects the
     interface every model call goes through; other names are LLM call
@@ -64,7 +67,8 @@ class MetaBuilderAgent(
         self,
         config: AgentConfig | None = None,
         *,
-        agent_types: Iterable[str] = (),
+        registry: ExecutableRegistry | None = None,
+        allow_executables: Iterable[str] = (),
         **api_kwargs: Any,
     ) -> None:
         reject_misplaced_kwargs(type(self).__name__, api_kwargs)
@@ -80,8 +84,17 @@ class MetaBuilderAgent(
             else MetaBuilderConfig.from_agent_config(config)
         )
         self._api_kwargs = api_kwargs
-        # Agent pattern ids beside ``VALID_AGENT_TYPES`` (``fsm-llm-meta --executables DIR``).
-        self._agent_types = tuple(sorted(set(agent_types)))
+        # The executables a workflow step may run and the patterns an agent may extend come from
+        # this registry (the built-ins when none is given, loaded on the first workflow or agent
+        # build); ``allow_executables`` keeps only the named ids as workflow step targets.
+        self._registry = registry
+        self._only = tuple(dict.fromkeys(allow_executables))
+        # a name that is no target fails now, not in the middle of a build
+        if self._only:
+            try:
+                self._targets_for(ArtifactType.WORKFLOW)
+            except ValueError as e:
+                raise MetaBuilderError(str(e)) from e
 
         # The turn-by-turn session (``start``) and the result of ``run``.
         self._api: API | None = None

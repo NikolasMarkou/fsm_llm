@@ -8,7 +8,7 @@ the declaration here; one that calls a method of another mixin is checked agains
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -25,6 +25,8 @@ if TYPE_CHECKING:
         FSMArtifactBuilder,
         WorkflowArtifactBuilder,
     )
+    from fsm_llm.agents.meta_builders.executables import Target
+    from fsm_llm.engine.executables import ExecutableRegistry
 
 
 class _MetaBuilderSurface:
@@ -39,7 +41,8 @@ class _MetaBuilderSurface:
         _conversation_id: str | None
         _result: MetaBuilderResult | None
         _turn_count: int
-        _agent_types: tuple[str, ...]
+        _registry: ExecutableRegistry | None
+        _only: tuple[str, ...]
 
         # HintsMixin (hints.py)
         @staticmethod
@@ -52,6 +55,10 @@ class _MetaBuilderSurface:
         # HandlersMixin (handlers.py)
         def _create_api(self) -> API: ...
 
+        def _targets_for(self, artifact_type: ArtifactType) -> tuple[Target, ...]: ...
+
+        def _lookup(self) -> Callable[[str], Any]: ...
+
         # AssemblyMixin (assembly.py)
         @classmethod
         def _assemble_reply(
@@ -59,14 +66,13 @@ class _MetaBuilderSurface:
             builder: ArtifactBuilder,
             artifact_type: ArtifactType,
             text: str,
-            requirement: str,
         ) -> tuple[str, list[str]]: ...
 
         @staticmethod
         def _create_builder(
             artifact_type: ArtifactType,
-            agent_types: Iterable[str] = (),
-            model: str | None = None,
+            targets: Iterable[Target] = (),
+            lookup: Callable[[str], Any] | None = None,
         ) -> FSMArtifactBuilder | WorkflowArtifactBuilder | AgentArtifactBuilder: ...
 
         # RunMixin (runs.py)

@@ -7,6 +7,7 @@ the critical ``build_reply`` judge (``_judge_build_reply``, D-035). ``HandlersMi
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from fsm_llm import API
@@ -19,6 +20,13 @@ from fsm_llm.agents.constants import (
 )
 from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.fsm_definitions.meta_builder import build_meta_builder_fsm
+from fsm_llm.agents.meta_builders.executables import (
+    Target,
+    agent_bases,
+    bases_lookup,
+    default_registry,
+    workflow_targets,
+)
 from fsm_llm.agents.meta_prompts import (
     build_artifact_prompt,
     build_response_format,
@@ -70,16 +78,38 @@ class HandlersMixin(_MetaBuilderSurface):
         api.register_handler(
             api.create_handler(MetaHandlerNames.BUILD_ENTRY)
             .on_state_entry(_S.BUILD)
-            .do(self._write_build_request)
+            .do(lambda ctx: self._write_build_request(ctx, self._targets_for))
         )
         api.register_handler(
             api.create_handler(MetaHandlerNames.BUILD_REPLY)
             .on_state(_S.BUILD)
             .on_context_update(_K.BUILD_REPLY)
             .critical()
-            .do(self._judge_build_reply)
+            .do(
+                lambda ctx: self._judge_build_reply(
+                    ctx, self._targets_for, self._lookup
+                )
+            )
         )
         return api
+
+    def _targets_for(self, artifact_type: ArtifactType) -> tuple[Target, ...]:
+        """The executables a build of ``artifact_type`` may name: the workflow step targets or the
+        agent base patterns of the registry (the built-ins when the agent was given none), none for
+        an FSM. Loads the built-in sources on the first call that needs them."""
+        if artifact_type == ArtifactType.FSM:
+            return ()
+        if self._registry is None:
+            self._registry = default_registry()
+        if artifact_type == ArtifactType.WORKFLOW:
+            return workflow_targets(self._registry, self._only)
+        return agent_bases(self._registry)
+
+    def _lookup(self) -> Callable[[str], Any]:
+        """``bases=`` of the check of an agent preset: the pattern envelopes of the registry."""
+        if self._registry is None:
+            self._registry = default_registry()
+        return bases_lookup(self._registry)
 
     @staticmethod
     def _enter_classify(context: dict[str, Any]) -> dict[str, Any]:
@@ -135,17 +165,22 @@ class HandlersMixin(_MetaBuilderSurface):
         return {_K.ARTIFACT_TYPE: resolved, _K.PREVIOUS_ARTIFACT_TYPE: None}
 
     @staticmethod
-    def _write_build_request(context: dict[str, Any]) -> dict[str, Any]:
+    def _write_build_request(
+        context: dict[str, Any],
+        targets_for: Callable[[ArtifactType], tuple[Target, ...]] = lambda _: (),
+    ) -> dict[str, Any]:
         """``build`` entry: the build request, and every old output cleared.
 
         Clearing ``build_reply`` on every entry makes a retry after a failed
         build call the model again: core skips a completion state whose
         result key is set. The transcript is the build prompt, then the repair history of
         the driver (the model's earlier replies and the repair messages, empty on a build a
-        user asked for).
+        user asked for). ``targets_for`` gives the executables a workflow or agent build may name
+        (shown in the prompt and the enum of the schema).
         """
         artifact_type = ArtifactType(context[_K.ARTIFACT_TYPE])
         requirement = "\n".join(context.get(_K.REQUIREMENTS) or [])
+        targets = targets_for(artifact_type)
         logger.info(
             MetaLogMessages.BUILD_STARTED.format(artifact_type=artifact_type.value)
         )
@@ -154,24 +189,31 @@ class HandlersMixin(_MetaBuilderSurface):
             _K.BUILD_MESSAGES: [
                 {
                     "role": "user",
-                    "content": build_artifact_prompt(artifact_type, requirement),
+                    "content": build_artifact_prompt(
+                        artifact_type, requirement, targets
+                    ),
                 },
                 *(context.get(_K.REPAIR_HISTORY) or []),
             ],
-            _K.BUILD_RESPONSE_FORMAT: build_response_format(
-                artifact_type, context.get(_K.AGENT_TYPES) or ()
-            ),
+            _K.BUILD_RESPONSE_FORMAT: build_response_format(artifact_type, targets),
         }
 
     @classmethod
-    def _judge_build_reply(cls, context: dict[str, Any]) -> dict[str, Any]:
+    def _judge_build_reply(
+        cls,
+        context: dict[str, Any],
+        targets_for: Callable[[ArtifactType], tuple[Target, ...]] = lambda _: (),
+        lookup: Callable[[], Callable[[str], Any]] | None = None,
+    ) -> dict[str, Any]:
         """``build_reply`` committed: parse, assemble on a fresh builder, judge.
 
         Writes ``build_outcome``, ``artifact``, ``validation_errors``,
         ``build_progress``, ``build_summary`` and, for a valid build,
         ``review_presentation``. The reply is untrusted: a JSON-schema echo
         or a wrong-typed field is a ``malformed`` outcome whose errors name
-        the problem; nothing in the reply can make this handler raise.
+        the problem; nothing in the reply can make this handler raise. A workflow or agent is
+        judged by the builder's own check of the compiled document (``validate_complete``), for
+        which ``targets_for`` and ``lookup`` give the allow-list and the base patterns.
         """
         # DECISION plan-2026-10-01T093600-944e2692/D-035: every reply is
         # assembled on a fresh builder and every output goes into context.
@@ -186,15 +228,14 @@ class HandlersMixin(_MetaBuilderSurface):
             # (``update_context`` runs CONTEXT_UPDATE handlers too).
             return {}
         artifact_type = ArtifactType(context[_K.ARTIFACT_TYPE])
-        requirement = "\n".join(context.get(_K.REQUIREMENTS) or [])
         text = reply.get("text")
         builder = cls._create_builder(
             artifact_type,
-            context.get(_K.AGENT_TYPES) or (),
-            context.get(_K.AGENT_MODEL),
+            targets_for(artifact_type),
+            lookup() if lookup and artifact_type == ArtifactType.AGENT else None,
         )
         outcome, errors = cls._assemble_reply(
-            builder, artifact_type, text if isinstance(text, str) else "", requirement
+            builder, artifact_type, text if isinstance(text, str) else ""
         )
         warnings: list[str] = []
         if artifact_type == ArtifactType.FSM and outcome != MetaBuildOutcome.MALFORMED:

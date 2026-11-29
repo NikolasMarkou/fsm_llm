@@ -152,7 +152,7 @@ fsm-llm-meta --request "a bot that books a doctor visit" --type fsm --json --lib
 fsm-llm --library ./library --name visit
 ```
 
-The FSM build is checked by the real checks (`fsm_llm.core.verify.check.check_fsm`) and repaired by the model for up to `--repair-rounds` rounds (default 2). A workflow or agent build is a spec the framework cannot run yet and says so.
+The FSM build is checked by the real checks (`fsm_llm.core.verify.check.check_fsm`) and repaired by the model for up to `--repair-rounds` rounds (default 2). A workflow or agent build is an executable document written by the program from a compact spec the model gives (a workflow is steps that each run one allowed executable, an agent is a preset over `plan_execute` with a task text), checked by `check_executable` and repaired the same way. It says what it is: a checked document that is not proven to give a good answer, and an agent is a prompt over a fixed pattern, not a tool-using one.
 
 ## Where to go next
 

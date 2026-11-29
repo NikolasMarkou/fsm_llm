@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from fsm_llm.agents.meta_builders import AgentArtifactBuilder
+from fsm_llm.agents.meta_builders.executables import agent_bases, default_registry
 from fsm_llm.monitor.server import app, configure
 from tests.test_fsm_llm_monitor.support import _manager
 from tests.test_fsm_llm_monitor.test_agent_types import LAUNCHABLE
@@ -26,12 +26,6 @@ _OLD_NAMES = re.compile(
     r"|EvaluatorOptimizer|MakerChecker|Orchestrator|ADaPT|ReasoningReact)Agent\b"
     r"|TOOL_BASED_AGENTS|AGENT_TYPE_MAP|_AGENT_CLASSES|_agentClass"
 )
-_BUILDER_NOT_LAUNCHABLE = {
-    "evaluator_optimizer",
-    "maker_checker",
-    "orchestrator",
-    "prompt_chain",
-}
 
 
 def _scripts() -> list[Path]:
@@ -135,13 +129,13 @@ class TestEveryOfferedIdAnswers:
 
 
 class TestTheBuilderEmitsRegistryIds:
-    def test_every_builder_id_launches_or_is_one_of_the_four_it_names(self):
-        """Every id of the Builder enum is a registry id; the ones the monitor cannot
-        launch are the four the Builder note (gate probe) names."""
+    def test_every_base_the_builder_offers_is_a_registry_id_that_launches(self):
+        """The base patterns of an agent build (plan 276ef57a step 14) are registry ids the
+        monitor can launch: a preset over one needs no tool the monitor lacks."""
         configure(manager=_manager())
         rows = TestClient(app).get("/api/agent/types").json()["agent_types"]
         ids = {r["id"] for r in rows}
         launchable = {r["id"] for r in rows if r["launchable"]}
-        builder = AgentArtifactBuilder.VALID_AGENT_TYPES
-        assert builder <= ids
-        assert builder - launchable == _BUILDER_NOT_LAUNCHABLE
+        bases = {t.id for t in agent_bases(default_registry())}
+        assert bases and bases <= ids
+        assert bases <= launchable

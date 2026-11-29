@@ -162,8 +162,8 @@ class TestTheKeysThePageReadsAreTheKeysTheRoutesSend:
         ).json()
         read = client.get(f"/api/builder/result/{sid}").json()
         for body in (sent, read):
-            # a valid workflow is still a spec: the page labels it from this flag
-            assert body["is_valid"] is True and body["runnable"] is False
+            # a valid workflow passed the executable check: the flag is the server's word
+            assert body["is_valid"] is True and body["runnable"] is True
             assert body["validation_warnings"] == ["w"]
             assert body["repair_rounds_used"] == 1
         for key in (

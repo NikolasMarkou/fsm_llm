@@ -14,6 +14,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StrictFloat,
     StrictInt,
     StrictStr,
@@ -67,29 +68,25 @@ class _FSMSpec(_ReplySpec):
 
 
 class _WorkflowStepSpec(_ReplySpec):
-    step_id: StrictStr = ""
-    step_type: StrictStr = "auto_transition"
-    name: StrictStr = ""
-    description: StrictStr = ""
+    id: StrictStr = ""
+    run: StrictStr = ""
+    reads: StrictStr = "input"
 
 
 class _WorkflowSpec(_ReplySpec):
-    workflow_id: StrictStr = "wf_default"
     name: StrictStr = "Unnamed Workflow"
     description: StrictStr = ""
     steps: list[_WorkflowStepSpec] = Field(default_factory=list)
 
 
-class _ToolSpec(_ReplySpec):
-    name: StrictStr = "unnamed_tool"
-    description: StrictStr = ""
-
-
 class _AgentSpec(_ReplySpec):
     name: StrictStr = ""
     description: StrictStr = ""
-    agent_type: StrictStr | None = None
-    tools: list[_ToolSpec] = Field(default_factory=list)
+    extends: StrictStr = ""
+    task_template: StrictStr = ""
+    options: dict[StrictStr, StrictStr | StrictBool | StrictInt | StrictFloat] = Field(
+        default_factory=dict
+    )
 
 
 _SPEC_MODELS: dict[ArtifactType, type[_ReplySpec]] = {

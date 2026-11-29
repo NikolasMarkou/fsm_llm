@@ -117,7 +117,7 @@ fsm-llm --library DIR (--list | --name NAME)  # List a library of named FSMs as 
 fsm-llm-visualize --fsm <path.json> [--format ascii|mermaid|dot]  # Diagram
 fsm-llm-validate --fsm <path.json> [--upgrade]  # Validate FSM definition (--upgrade validates first and reports that pre-upgrade result, then rewrites a file of any version from 4.0 up to below the default (4.0, 4.1 and 4.2 today); exit 1 if refused)
 fsm-llm-monitor [--env-file PATH] [--executables DIR] [--library DIR]     # Web dashboard at http://127.0.0.1:8420 (--executables adds pattern files as launchable agent ids; --library saves, lists, validates and launches FSMs by name)
-fsm-llm-meta [--model M] [--env-file PATH] [--request TEXT --type fsm|workflow|agent --json --library DIR --name NAME --overwrite --repair-rounds N]  # Artifact builder (fsm_llm.agents.meta_cli): a chat, or one build from --request (JSON on stdout, prose on stderr)
+fsm-llm-meta [--model M] [--env-file PATH] [--request TEXT --type fsm|workflow|agent --json --executables DIR --allow-executable ID --library DIR --name NAME --overwrite --repair-rounds N]  # Artifact builder (fsm_llm.agents.meta_cli): a chat, or one build from --request (JSON on stdout, prose on stderr); a workflow or agent build is an executable document checked by check_executable (the model writes a compact spec, code compiles it; an agent is a plan_execute preset)
 python -m fsm_llm.reasoning "problem" [--type T] [--executables DIR] [--model M] [--env-file PATH]    # Reasoning CLI (no console script)
 fsm-llm-eval examples [--category C] [--fail-under PCT] [--env-file PATH]  # Score every example 0-4
 fsm-llm-eval run <dataset.json|.jsonl> [--trials N] [--env-file PATH]     # Scripted conversation evals

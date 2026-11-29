@@ -112,271 +112,96 @@ class TestFSMBuilderEdgeCases:
         assert t["priority"] == MetaDefaults.DEFAULT_PRIORITY
 
 
-# ---- WorkflowArtifactBuilder ClassVar and Validation -------------------------
-
-
-class TestWorkflowBuilderClassVar:
-    def test_valid_step_types_is_classvar(self):
-        assert hasattr(WorkflowArtifactBuilder, "VALID_STEP_TYPES")
-        assert isinstance(WorkflowArtifactBuilder.VALID_STEP_TYPES, set)
-        assert "auto_transition" in WorkflowArtifactBuilder.VALID_STEP_TYPES
-        assert len(WorkflowArtifactBuilder.VALID_STEP_TYPES) == 8
-
-    def test_all_eight_types_present(self):
-        expected = {
-            "auto_transition",
-            "api_call",
-            "condition",
-            "llm_processing",
-            "wait_for_event",
-            "timer",
-            "parallel",
-            "conversation",
-        }
-        assert WorkflowArtifactBuilder.VALID_STEP_TYPES == expected
+# ---- Workflow and agent documents: edge cases --------------------------------
 
 
 class TestWorkflowBuilderEdgeCases:
-    def test_remove_step_cleans_transitions(
+    def test_a_blank_reads_means_the_input(
         self, workflow_builder: WorkflowArtifactBuilder
     ):
-        workflow_builder.add_step("s1", "auto_transition", "Step 1")
-        workflow_builder.add_step("s2", "auto_transition", "Step 2")
-        workflow_builder.set_step_transition("s1", "s2")
-        workflow_builder.remove_step("s2")
-        assert len(workflow_builder.steps["s1"]["transitions"]) == 0
+        workflow_builder.add_step("s1", "reasoning.analytical", "  ")
+        assert workflow_builder.steps == [
+            {"id": "s1", "run": "reasoning.analytical", "reads": "input"}
+        ]
 
-    def test_set_initial_step_explicit(self, workflow_builder: WorkflowArtifactBuilder):
-        workflow_builder.add_step("s1", "auto_transition", "Step 1")
-        workflow_builder.add_step("s2", "auto_transition", "Step 2")
-        workflow_builder.set_initial_step("s2")
-        assert workflow_builder.initial_step_id == "s2"
-
-    def test_validate_complete_checks_transition_targets(
+    def test_the_key_a_step_reads_is_the_engines_own_for_the_step_id(
         self, workflow_builder: WorkflowArtifactBuilder
     ):
-        workflow_builder.set_overview("wf1", "Workflow", "Desc")
-        workflow_builder.add_step("s1", "auto_transition", "Step 1")
-        # Manually add invalid transition
-        workflow_builder.steps["s1"]["transitions"].append({"target": "nonexistent"})
-        errors = workflow_builder.validate_complete()
-        assert any("nonexistent" in e for e in errors)
+        from fsm_llm.core.definitions.executable_workflow import executable_step_keys
 
-
-# ---- AgentArtifactBuilder Config Validation ----------------------------------
-
-
-class TestAgentBuilderConfigValidation:
-    def test_set_config_rejects_wrong_type_for_max_iterations(
-        self, agent_builder: AgentArtifactBuilder
-    ):
-        warnings = agent_builder.set_config(max_iterations="ten").take_warnings()
-        assert any("max_iterations" in w for w in warnings)
-        # Should not have changed
-        assert (
-            agent_builder.config["max_iterations"] == MetaDefaults.AGENT_MAX_ITERATIONS
-        )
-
-    def test_set_config_rejects_string_for_temperature(
-        self, agent_builder: AgentArtifactBuilder
-    ):
-        warnings = agent_builder.set_config(temperature="warm").take_warnings()
-        assert any("temperature" in w for w in warnings)
-        assert agent_builder.config["temperature"] == MetaDefaults.AGENT_TEMPERATURE
-
-    def test_set_config_accepts_int_for_temperature(
-        self, agent_builder: AgentArtifactBuilder
-    ):
-        warnings = agent_builder.set_config(temperature=0).take_warnings()
-        assert warnings == []
-        assert agent_builder.config["temperature"] == 0
-
-    def test_set_config_accepts_valid_model(self, agent_builder: AgentArtifactBuilder):
-        warnings = agent_builder.set_config(model="gpt-4o").take_warnings()
-        assert warnings == []
-        assert agent_builder.config["model"] == "gpt-4o"
-
-    def test_set_config_rejects_unknown_field(
-        self, agent_builder: AgentArtifactBuilder
-    ):
-        warnings = agent_builder.set_config(unknown_field="value").take_warnings()
-        assert any("unknown" in w.lower() for w in warnings)
-
-    def test_defaults_use_constants(self):
-        b = AgentArtifactBuilder()
-        assert "model" not in b.config
-        assert b.config["max_iterations"] == MetaDefaults.AGENT_MAX_ITERATIONS
-        assert b.config["timeout_seconds"] == MetaDefaults.AGENT_TIMEOUT_SECONDS
-        assert b.config["temperature"] == MetaDefaults.AGENT_TEMPERATURE
-        assert b.config["max_tokens"] == MetaDefaults.AGENT_MAX_TOKENS
-
-
-class TestAgentConfigValidation:
-    """F-AM-06: the artifact config is validated through ``AgentConfig``."""
-
-    @pytest.mark.parametrize(
-        "key,value",
-        [
-            ("max_iterations", -1),
-            ("temperature", 9),
-            ("timeout_seconds", -3),
-            ("max_tokens", True),
-            ("model", ""),
-            ("temperature", float("nan")),
-            ("temperature", float("inf")),
-            ("temperature", True),
-            ("timeout_seconds", float("nan")),
-            ("timeout_seconds", float("inf")),
-            ("timeout_seconds", float("-inf")),
-            ("timeout_seconds", True),
-            ("max_iterations", True),
-            pytest.param("max_iterations", 10**400, id="iter-10e400"),
-            pytest.param("max_iterations", 10**5000, id="iter-5000-digits"),
-            pytest.param("max_tokens", 10**5000, id="tokens-5000-digits"),
-        ],
-    )
-    def test_set_config_skips_each_bad_value_with_a_warning(
-        self, agent_builder: AgentArtifactBuilder, key: str, value
-    ):
-        before = dict(agent_builder.config)
-        warnings = agent_builder.set_config(**{key: value}).take_warnings()
-        assert any(key in w for w in warnings)
-        assert agent_builder.config == before
-
-    def test_set_config_keeps_the_good_keys_of_a_mixed_call(
-        self, agent_builder: AgentArtifactBuilder
-    ):
-        warnings = agent_builder.set_config(
-            max_iterations=-1, temperature=0.2, model="  "
-        ).take_warnings()
-        assert len(warnings) == 2
-        assert agent_builder.config["temperature"] == 0.2
-        assert agent_builder.config["max_iterations"] == (
-            MetaDefaults.AGENT_MAX_ITERATIONS
-        )
-
-    def test_validate_complete_rejects_a_poked_invalid_config(
-        self, agent_builder: AgentArtifactBuilder
-    ):
-        agent_builder.set_agent_type("react").set_overview("A", "d")
-        agent_builder.add_tool("t", "d")
-        assert agent_builder.validate_complete() == []
-        agent_builder.config.update(max_iterations=-1, temperature=9, model=" ")
-        errors = agent_builder.validate_complete()
-        for key in ("max_iterations", "temperature", "model"):
-            assert any(f"'{key}'" in e for e in errors)
-
-    def test_validate_complete_rejects_a_poked_bool_and_unknown_key(
-        self, agent_builder: AgentArtifactBuilder
-    ):
-        agent_builder.set_agent_type("react").set_overview("A", "d")
-        agent_builder.add_tool("t", "d")
-        agent_builder.config["max_tokens"] = True
-        agent_builder.config["bogus"] = 1
-        errors = agent_builder.validate_complete()
-        assert any("'max_tokens'" in e for e in errors)
-        assert any("'bogus'" in e for e in errors)
-
-    @pytest.mark.parametrize(
-        "key,value",
-        [
-            ("temperature", float("nan")),
-            ("temperature", True),
-            ("timeout_seconds", float("nan")),
-            ("timeout_seconds", float("inf")),
-            ("timeout_seconds", True),
-            ("max_iterations", True),
-            pytest.param("max_tokens", 10**5000, id="tokens-5000-digits"),
-        ],
-    )
-    def test_validate_complete_rejects_a_poked_value_with_a_bounded_message(
-        self, agent_builder: AgentArtifactBuilder, key: str, value
-    ):
-        agent_builder.set_agent_type("react").set_overview("A", "d")
-        agent_builder.add_tool("t", "d")
-        agent_builder.config[key] = value
-        errors = agent_builder.validate_complete()
-        assert any(f"'{key}'" in e for e in errors)
-        assert all(len(e) < 500 for e in errors)
-
-    def test_the_artifact_stays_valid_json_after_refused_values(
-        self, agent_builder: AgentArtifactBuilder
-    ):
-        """A refused NaN/inf/huge int never reaches the config, so the artifact
-        serialises with ``allow_nan=False``."""
-        import json
-
-        agent_builder.set_config(
-            temperature=float("nan"),
-            timeout_seconds=float("inf"),
-            max_iterations=10**5000,
-            max_tokens=True,
-        )
-        assert len(agent_builder.take_warnings()) == 4
-        json.dumps(agent_builder.config, allow_nan=False)
-
-    def test_in_range_values_are_unchanged(self, agent_builder: AgentArtifactBuilder):
-        warnings = agent_builder.set_config(
-            model="gpt-4o",
-            max_iterations=25,
-            timeout_seconds=30,
-            temperature=0,
-            max_tokens=2048,
-        ).take_warnings()
-        assert warnings == []
-        assert agent_builder.config == {
-            "model": "gpt-4o",
-            "max_iterations": 25,
-            "timeout_seconds": 30,
-            "temperature": 0,
-            "max_tokens": 2048,
+        workflow_builder.add_step("first", "reasoning.analytical")
+        workflow_builder.add_step("second", "reasoning.critical", "first")
+        steps = workflow_builder.to_dict()["body"]["steps"]
+        assert steps["second"]["inputs"] == {
+            "problem_statement": "executable_first_answer"
         }
-        assert AgentArtifactBuilder().set_config(temperature=2).take_warnings() == []
+        assert "executable_first_answer" in executable_step_keys("first")
+        assert steps["first"]["inputs"] == {"problem_statement": "text"}
 
-    def test_artifact_config_accepts_every_agentconfig_key(self):
-        """Step 9 interaction: the artifact builder is judged by AgentConfig only.
+    def test_the_closing_step_and_the_outputs_are_the_codes(
+        self, workflow_builder: WorkflowArtifactBuilder
+    ):
+        workflow_builder.add_step("a", "reasoning.analytical")
+        workflow_builder.add_step("b", "reasoning.critical", "a")
+        doc = workflow_builder.to_dict()
+        assert doc["body"]["steps"]["b"]["success_step_id"] == "done"
+        assert doc["body"]["steps"]["done"]["type"] == "AutoStep"
+        assert doc["contract"] == {
+            "inputs": ["text"],
+            "outputs": ["executable_b_answer"],
+        }
+        assert doc["requires"] == {
+            "tools": "none",
+            "executables": ["reasoning.analytical", "reasoning.critical"],
+        }
 
-        ``MetaBuilderConfig`` refuses unread fields such as ``enable_prompt_cache``
-        and ``max_history_size``; they are valid data about the generated agent
-        and must not be rejected here. The builder's own allow-list still decides
-        which keys ``set_config`` takes; ``validate_complete`` accepts a config
-        dict carrying them.
-        """
-        from fsm_llm.agents.definitions import AgentConfig, MetaBuilderConfig
+    def test_a_builder_with_no_targets_passes_no_step(self):
+        builder = WorkflowArtifactBuilder().set_overview("W", "d")
+        builder.add_step("s1", "reasoning.analytical")
+        assert any("allow-list" in e for e in builder.validate_complete())
 
-        with pytest.raises(ValueError):
-            MetaBuilderConfig(enable_prompt_cache=True)
-        assert AgentConfig(enable_prompt_cache=True, max_history_size=7)
-
-        b = AgentArtifactBuilder()
-        b.set_agent_type("react").set_overview("A", "d")
-        b.add_tool("t", "d")
-        b.config.update(enable_prompt_cache=True, max_history_size=7)
-        assert b.validate_complete() == []
-        b.config["max_history_size"] = 0
-        assert any("'max_history_size'" in e for e in b.validate_complete())
-
-
-class TestAgentBuilderSetType:
-    def test_all_valid_types_accepted(self, agent_builder: AgentArtifactBuilder):
-        for agent_type in AgentArtifactBuilder.VALID_AGENT_TYPES:
-            b = AgentArtifactBuilder()
-            warnings = b.set_agent_type(agent_type).take_warnings()
-            assert warnings == []
-            assert b.agent_type == agent_type
-
-    def test_invalid_type_raises(self, agent_builder: AgentArtifactBuilder):
-        with pytest.raises(BuilderError, match="Unknown agent type"):
-            agent_builder.set_agent_type("invalid")
-        # Should NOT have set the type
-        assert agent_builder.agent_type is None
-
-    def test_type_is_normalized(self, agent_builder: AgentArtifactBuilder):
-        agent_builder.set_agent_type("  REACT  ")
-        assert agent_builder.agent_type == "react"
+    def test_an_empty_workflow_still_has_a_document(self):
+        doc = WorkflowArtifactBuilder().to_dict()
+        assert doc["body"]["initial_step_id"] == "done"
+        assert doc["contract"]["outputs"] == []
 
 
-# ---- Exception Classes -----------------------------------------------
+class TestAgentBuilderEdgeCases:
+    def test_a_builder_with_no_bases_takes_any_name_and_the_check_refuses_it(self):
+        builder = AgentArtifactBuilder().set_overview("A", "d")
+        builder.set_base("plan_execute").set_task("go {{request}}")
+        assert builder.extends == "plan_execute"
+        assert builder.validate_complete()
+
+    def test_an_empty_base_raises(self, agent_builder: AgentArtifactBuilder):
+        with pytest.raises(BuilderError, match="Unknown pattern"):
+            agent_builder.set_base("  ")
+
+    def test_the_document_has_no_lifecycle_requires_or_model(
+        self, agent_builder: AgentArtifactBuilder
+    ):
+        agent_builder.set_overview("A b", "d").set_base("plan_execute").set_task(
+            "{{request}}"
+        )
+        doc = agent_builder.to_dict()
+        assert set(doc) == {
+            "schema",
+            "kind",
+            "id",
+            "name",
+            "description",
+            "contract",
+            "body",
+        }
+        assert doc["id"] == "a_b"
+
+    def test_the_options_are_shown_with_their_defaults(self):
+        from fsm_llm.agents.meta_builders.executables import agent_bases
+        from tests.test_fsm_llm_meta.conftest import meta_registry
+
+        bases = {t.id: t for t in agent_bases(meta_registry())}
+        assert bases["plan_execute"].takes == "max_replans=2"
+        assert "debate" not in bases  # its file declares variables a preset cannot fill
 
 
 class TestExceptionAttributes:

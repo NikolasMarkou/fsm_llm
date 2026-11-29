@@ -40,15 +40,18 @@ from fsm_llm.agents.exceptions import (
 )
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.agents.meta_builder.session import _with_build_prompt
-from fsm_llm.agents.meta_builders import (
-    AgentArtifactBuilder,
-    FSMArtifactBuilder,
-    WorkflowArtifactBuilder,
-)
+from fsm_llm.agents.meta_builders import FSMArtifactBuilder
+from fsm_llm.agents.meta_builders.executables import agent_bases, workflow_targets
 from fsm_llm.agents.meta_prompts import build_response_format, build_welcome_message
 from fsm_llm.core.definitions import FSMDefinition, LLMResponseError
 
-from .conftest import SCRIPTED_REPLY, ScriptedMetaLLM
+from .conftest import (
+    SCRIPTED_REPLY,
+    ScriptedMetaLLM,
+    agent_reply,
+    meta_registry,
+    workflow_reply,
+)
 
 S = MetaBuilderStates
 K = MetaContextKeys
@@ -97,39 +100,21 @@ _FSM_SPEC: dict[str, Any] = {
 }
 
 _WORKFLOW_SPEC: dict[str, Any] = {
-    "workflow_id": "csv_ingest",
-    "name": "CSV ingest",
-    "description": "Loads CSV files, summarises them and asks for approval",
+    "name": "Notes pipeline",
+    "description": "Analyses a text, criticises the analysis, then proposes ideas",
     "steps": [
-        {
-            "step_id": "load",
-            "step_type": "auto_transition",
-            "name": "Load",
-            "description": "Read the CSV files",
-        },
-        {
-            "step_id": "summarise",
-            "step_type": "llm_processing",
-            "name": "Summarise",
-            "description": "Summarise the rows",
-        },
-        {
-            "step_id": "approve",
-            "step_type": "wait_for_event",
-            "name": "Approve",
-            "description": "Wait for a reviewer",
-        },
+        {"id": "think", "run": "reasoning.analytical", "reads": "input"},
+        {"id": "critique", "run": "reasoning.critical", "reads": "think"},
+        {"id": "ideas", "run": "reasoning.creative", "reads": "critique"},
     ],
 }
 
 _AGENT_SPEC: dict[str, Any] = {
     "name": "Researcher",
-    "description": "Answers questions by searching the web and reading pages",
-    "agent_type": "react",
-    "tools": [
-        {"name": "web_search", "description": "Search the web for a query"},
-        {"name": "read_page", "description": "Fetch and read one web page"},
-    ],
+    "description": "Plans the research steps and answers the request",
+    "extends": "plan_execute",
+    "task_template": "Plan the research and answer: {{request}}",
+    "options": {"max_replans": 1},
 }
 
 
@@ -210,18 +195,25 @@ class TestInteractiveBuildPerKind:
         assert "Build complete!" in agent.send("build it")
 
         (build,) = llm.build_requests()
-        assert build.response_format == build_response_format(ArtifactType.WORKFLOW)
+        assert build.response_format == build_response_format(
+            ArtifactType.WORKFLOW, workflow_targets(meta_registry())
+        )
         assert "Design a WORKFLOW" in _build_prompt(build)
+        assert "- reasoning.analytical (reads: problem_statement)" in _build_prompt(
+            build
+        )
         result = agent.get_result()
         assert result.artifact_type == ArtifactType.WORKFLOW
         assert result.is_valid
-        steps = result.artifact["steps"]
-        assert list(steps) == ["load", "summarise", "approve"]
+        steps = result.artifact["body"]["steps"]
+        assert list(steps) == ["think", "critique", "ideas", "done"]
         # Steps are chained in reply order; the first is the initial step.
-        assert result.artifact["initial_step_id"] == "load"
-        assert steps["load"]["transitions"][0]["target"] == "summarise"
-        assert steps["summarise"]["transitions"][0]["target"] == "approve"
-        assert steps["approve"]["transitions"] == []
+        assert result.artifact["body"]["initial_step_id"] == "think"
+        assert steps["think"]["success_step_id"] == "critique"
+        assert steps["critique"]["inputs"] == {
+            "problem_statement": "executable_think_answer"
+        }
+        assert steps["ideas"]["success_step_id"] == "done"
 
     def test_agent(self):
         llm = ScriptedMetaLLM(intents=["agent"], builds=[json.dumps(_AGENT_SPEC)])
@@ -232,11 +224,13 @@ class TestInteractiveBuildPerKind:
         result = agent.get_result()
         assert result.artifact_type == ArtifactType.AGENT
         assert result.is_valid
-        assert result.artifact["agent_type"] == "react"
-        assert [t["name"] for t in result.artifact["tools"]] == [
-            "web_search",
-            "read_page",
-        ]
+        assert result.artifact["body"] == {
+            "extends": "plan_execute",
+            "options": {"max_replans": 1},
+        }
+        assert result.artifact["contract"]["input_templates"] == {
+            "task": "Plan the research and answer: {{request}}"
+        }
 
     def test_start_with_the_type_name_alone(self):
         """The monitor starts a session with the chosen type as the message."""
@@ -272,53 +266,45 @@ class TestInteractiveBuildPerKind:
 # ---------------------------------------------------------------------------
 
 
-class TestAgentPatternFromTheBuildSchema:
+class TestAgentBaseFromTheBuildSchema:
     def test_one_classifier_call_and_the_enum_in_the_request(self):
         llm = ScriptedMetaLLM(
-            intents=["agent"],
-            builds=[_spec(_AGENT_SPEC, agent_type="plan_execute")],
+            intents=["agent"], builds=[_spec(_AGENT_SPEC, options={})]
         )
         result = MetaBuilderAgent(llm_interface=llm).run(
-            "an agent that plans research steps and runs them with web search"
+            "an agent that plans research steps and answers"
         )
 
-        # Only the artifact type is classified; the pattern rides the build.
+        # Only the artifact type is classified; the base pattern rides the build.
         assert len(llm.classifier_requests()) == 1
         (build,) = llm.build_requests()
         schema = build.response_format["json_schema"]["schema"]
-        assert schema["properties"]["agent_type"]["enum"] == sorted(
-            AgentArtifactBuilder.VALID_AGENT_TYPES
-        )
-        assert "agent_type" in schema["required"]
-        assert result.artifact["agent_type"] == "plan_execute"
+        assert schema["properties"]["extends"]["enum"] == ["plan_execute"]
+        assert {"extends", "task_template"} <= set(schema["required"])
+        assert result.artifact["body"] == {"extends": "plan_execute"}
         assert result.is_valid
 
-    def test_missing_pattern_falls_back_to_the_pattern_named_in_the_request(self):
+    def test_a_missing_base_is_an_invalid_build_never_a_guess_from_the_request(self):
         llm = ScriptedMetaLLM(
-            intents=["agent"], builds=[_spec(_AGENT_SPEC, agent_type=None)]
+            intents=["agent"], builds=[_spec(_AGENT_SPEC, extends=None)]
         )
         result = MetaBuilderAgent(llm_interface=llm).run(
-            "a reflexion agent that critiques its own web answers"
+            "a debate agent for web research"
         )
-        assert result.artifact["agent_type"] == "reflexion"
-        assert result.is_valid
+        assert result.is_valid is False
+        assert result.validation_errors.count("The pattern to extend is required") == 1
+        assert not any("Unknown pattern" in e for e in result.validation_errors)
 
-    def test_unknown_pattern_falls_back_to_the_pattern_named_in_the_request(self):
+    def test_an_unknown_base_is_an_invalid_build_that_names_the_valid_ones(self):
         llm = ScriptedMetaLLM(
-            intents=["agent"], builds=[_spec(_AGENT_SPEC, agent_type="supervisor")]
-        )
-        result = MetaBuilderAgent(llm_interface=llm).run(
-            "a plan execute agent for web research"
-        )
-        assert result.artifact["agent_type"] == "plan_execute"
-
-    def test_no_pattern_anywhere_is_an_invalid_build(self):
-        llm = ScriptedMetaLLM(
-            intents=["agent"], builds=[_spec(_AGENT_SPEC, agent_type=None)]
+            intents=["agent"], builds=[_spec(_AGENT_SPEC, extends="supervisor")]
         )
         result = MetaBuilderAgent(llm_interface=llm).run("an agent for web research")
         assert result.is_valid is False
-        assert "Agent type is required" in result.validation_errors
+        assert any(
+            "Unknown pattern 'supervisor'" in e and "plan_execute" in e
+            for e in result.validation_errors
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -350,7 +336,9 @@ class TestTypeSwitch:
         assert "Build complete!" in agent.send("build it")
         (build,) = llm.build_requests()
         assert "Design a AGENT" in _build_prompt(build)
-        assert build.response_format == build_response_format(ArtifactType.AGENT)
+        assert build.response_format == build_response_format(
+            ArtifactType.AGENT, agent_bases(meta_registry())
+        )
         assert agent.get_result().artifact_type == ArtifactType.AGENT
 
     def test_a_failed_switch_classification_keeps_the_previous_type(self):
@@ -439,24 +427,22 @@ class TestBuildRetry:
 
     def test_every_build_reply_gets_a_fresh_builder(self):
         """D-029 18.3: a retry assembles the new reply alone; nothing of the
-        failed reply survives (``agent_type`` is a required field of every
-        agent build reply, D-022, so the old reason for reuse is gone)."""
+        failed reply survives."""
         llm = ScriptedMetaLLM(
             intents=["agent"],
             builds=[
-                _spec(_AGENT_SPEC, agent_type=None),
-                _spec(
-                    _AGENT_SPEC,
-                    tools=[{"name": "lookup", "description": "Look it up"}],
-                    agent_type="react",
-                ),
+                _spec(_AGENT_SPEC, extends=None, name="First"),
+                _spec(_AGENT_SPEC, options={}, name="Second"),
             ],
         )
         agent = MetaBuilderAgent(llm_interface=llm)
         agent.start("an agent for web research")
-        assert "Agent type is required" in agent.send("build it")
+        assert "The pattern to extend is required" in agent.send("build it")
         assert "Build complete!" in agent.send("build it")
-        assert [t["name"] for t in agent.get_result().artifact["tools"]] == ["lookup"]
+        artifact = agent.get_result().artifact
+        assert artifact["name"] == "Second" and artifact["body"] == {
+            "extends": "plan_execute"
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -729,21 +715,14 @@ class TestInternalStateForTheMonitor:
 # ---------------------------------------------------------------------------
 
 
-class TestWorkflowStepTypeEnumInSession:
+class TestWorkflowRunEnumInSession:
     def test_enum_reaches_the_session_build_request(self):
         llm = ScriptedMetaLLM(
             intents=["workflow"],
             builds=[
                 _spec(
                     _WORKFLOW_SPEC,
-                    steps=[
-                        {
-                            "step_id": "load",
-                            "step_type": "teleport",
-                            "name": "Load",
-                            "description": "Read the CSV files",
-                        }
-                    ],
+                    steps=[{"id": "load", "run": "teleport", "reads": "input"}],
                 )
             ],
         )
@@ -752,10 +731,10 @@ class TestWorkflowStepTypeEnumInSession:
         reply = agent.send("build it")
 
         (build,) = llm.build_requests()
-        step_type = build.response_format["json_schema"]["schema"]["properties"][
-            "steps"
-        ]["items"]["properties"]["step_type"]
-        assert step_type["enum"] == sorted(WorkflowArtifactBuilder.VALID_STEP_TYPES)
+        run = build.response_format["json_schema"]["schema"]["properties"]["steps"][
+            "items"
+        ]["properties"]["run"]
+        assert run["enum"] == [t.id for t in workflow_targets(meta_registry())]
         # A model that ignores the enum gets an invalid build, not a crash.
         assert "teleport" in reply
         assert not agent.is_complete()
@@ -875,7 +854,7 @@ _GOOD_JSON = json.dumps(_QUIZ_SPEC)
 
 def _assemble(text: str) -> tuple[str, list[str]]:
     return MetaBuilderAgent._assemble_reply(
-        FSMArtifactBuilder(), ArtifactType.FSM, text, "a quiz"
+        FSMArtifactBuilder(), ArtifactType.FSM, text
     )
 
 
@@ -965,31 +944,12 @@ _GOOD_FSM = json.dumps(
 )
 
 
-_GOOD_WORKFLOW = json.dumps(
-    {
-        "workflow_id": "ingest",
-        "name": "Ingest",
-        "description": "Loads files",
-        "steps": [
-            {
-                "step_id": "load",
-                "step_type": "auto_transition",
-                "name": "Load",
-                "description": "Read the files",
-            }
-        ],
-    }
+_GOOD_WORKFLOW = workflow_reply(
+    ("load", "reasoning.analytical", "input"), name="Ingest"
 )
 
 
-_GOOD_AGENT = json.dumps(
-    {
-        "name": "Researcher",
-        "description": "Searches the web",
-        "agent_type": "react",
-        "tools": [{"name": "web_search", "description": "Search the web"}],
-    }
-)
+_GOOD_AGENT = agent_reply("plan_execute", "Research: {{request}}", name="Researcher")
 
 
 _GOOD = {"fsm": _GOOD_FSM, "workflow": _GOOD_WORKFLOW, "agent": _GOOD_AGENT}
@@ -1019,17 +979,13 @@ _MALFORMED: list[tuple[str, dict[str, Any], str]] = [
         },
         "transitions.0.from_state",
     ),
-    ("workflow", {"name": "W", "workflow_id": "w", "steps": None}, "steps"),
+    ("workflow", {"name": "W", "steps": None}, "steps"),
     ("workflow", {"name": "W", "steps": ["load"]}, "steps.0"),
-    (
-        "workflow",
-        {"name": "W", "steps": [{"step_id": "s", "step_type": 3}]},
-        "steps.0.step_type",
-    ),
-    ("agent", {"name": "A", "agent_type": "react", "tools": None}, "tools"),
-    ("agent", {"name": "A", "agent_type": "react", "tools": ["search"]}, "tools.0"),
-    ("agent", {"name": ["A"], "agent_type": "react", "tools": []}, "name"),
-    ("agent", {"name": "A", "agent_type": 7, "tools": []}, "agent_type"),
+    ("workflow", {"name": "W", "steps": [{"id": "s", "run": 3}]}, "steps.0.run"),
+    ("agent", {"name": "A", "extends": "plan_execute", "options": None}, "options"),
+    ("agent", {"name": "A", "extends": "plan_execute", "options": ["x"]}, "options"),
+    ("agent", {"name": ["A"], "extends": "plan_execute"}, "name"),
+    ("agent", {"name": "A", "extends": 7}, "extends"),
 ]
 
 

@@ -1419,6 +1419,36 @@
       "delta": 2,
       "reason": "D-037 anchors added in core/verify/executable_workflow.py and core/executable_library.py (plan 276ef57a step 13)",
       "token": "plan-2026-11-28T175224-276ef57a/D-037"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 276ef57a iteration 2 step 14 (D-039, D-040): the workflow and agent builders are rewritten to hold the compact spec and compile an executable document; the old anchors lose their code (3e4eb3e5 D-004: the no-load-check rule of the workflow spec, 0068b055 D-011 and d454fd62 D-005: the AgentConfig validation and the placeholder model of the agent config, 276ef57a D-009 x2: the model in the agent config), none of those objects exists any more (the agent document is a preset with no config and no model), D-039 is gained with the compiler",
+      "token": "plan-2026-09-24T045559-3e4eb3e5/D-004"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 276ef57a iteration 2 step 14 (D-039, D-040): the workflow and agent builders are rewritten to hold the compact spec and compile an executable document; the old anchors lose their code (3e4eb3e5 D-004: the no-load-check rule of the workflow spec, 0068b055 D-011 and d454fd62 D-005: the AgentConfig validation and the placeholder model of the agent config, 276ef57a D-009 x2: the model in the agent config), none of those objects exists any more (the agent document is a preset with no config and no model), D-039 is gained with the compiler",
+      "token": "plan-2026-11-06T093029-0068b055/D-011"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 276ef57a iteration 2 step 14 (D-039, D-040): the workflow and agent builders are rewritten to hold the compact spec and compile an executable document; the old anchors lose their code (3e4eb3e5 D-004: the no-load-check rule of the workflow spec, 0068b055 D-011 and d454fd62 D-005: the AgentConfig validation and the placeholder model of the agent config, 276ef57a D-009 x2: the model in the agent config), none of those objects exists any more (the agent document is a preset with no config and no model), D-039 is gained with the compiler",
+      "token": "plan-2026-11-12T073150-d454fd62/D-005"
+    },
+    {
+      "delta": -2,
+      "reason": "plan 276ef57a iteration 2 step 14 (D-039, D-040): the workflow and agent builders are rewritten to hold the compact spec and compile an executable document; the old anchors lose their code (3e4eb3e5 D-004: the no-load-check rule of the workflow spec, 0068b055 D-011 and d454fd62 D-005: the AgentConfig validation and the placeholder model of the agent config, 276ef57a D-009 x2: the model in the agent config), none of those objects exists any more (the agent document is a preset with no config and no model), D-039 is gained with the compiler",
+      "token": "plan-2026-11-28T175224-276ef57a/D-009"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a iteration 2 step 14 (D-039, D-040): the workflow and agent builders are rewritten to hold the compact spec and compile an executable document; the old anchors lose their code (3e4eb3e5 D-004: the no-load-check rule of the workflow spec, 0068b055 D-011 and d454fd62 D-005: the AgentConfig validation and the placeholder model of the agent config, 276ef57a D-009 x2: the model in the agent config), none of those objects exists any more (the agent document is a preset with no config and no model), D-039 is gained with the compiler",
+      "token": "plan-2026-11-28T175224-276ef57a/D-039"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a iteration 2 step 14 (D-040): the anchor at agent_bases (a base whose variables nothing fills is not offered)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-040"
     }
   ]
 }

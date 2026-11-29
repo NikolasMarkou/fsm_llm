@@ -25,7 +25,6 @@ import pytest
 
 from fsm_llm import API
 from fsm_llm.agents.constants import (
-    META_AGENT_PATTERN_INTENTS,
     META_ARTIFACT_TYPE_INTENTS,
     META_HANDLER_ONLY_KEYS,
     META_UNKNOWN_ARTIFACT_TYPE,
@@ -37,7 +36,7 @@ from fsm_llm.agents.constants import (
 )
 from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.fsm_definitions import build_meta_builder_fsm
-from fsm_llm.agents.meta_builders import AgentArtifactBuilder, WorkflowArtifactBuilder
+from fsm_llm.agents.meta_builders.executables import agent_bases, workflow_targets
 from fsm_llm.agents.meta_prompts import (
     artifact_schema,
     build_artifact_prompt,
@@ -51,6 +50,7 @@ from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.cli import main as validate_main
 from fsm_llm.core.visualize import build_fsm_graph, to_mermaid
 from fsm_llm.handlers import HandlerTiming, create_handler
+from tests.test_fsm_llm_meta.conftest import meta_registry, workflow_reply
 
 from .conftest import ScriptedMetaLLM
 
@@ -333,34 +333,33 @@ class TestBuildState:
 
 class TestBuildRequest:
     @staticmethod
-    def _step_type(schema: dict[str, Any]) -> dict[str, Any]:
-        return schema["properties"]["steps"]["items"]["properties"]["step_type"]
+    def _run(schema: dict[str, Any]) -> dict[str, Any]:
+        return schema["properties"]["steps"]["items"]["properties"]["run"]
 
-    def test_workflow_format_keeps_the_d010_step_type_enum(self):
-        schema = build_response_format(ArtifactType.WORKFLOW)["json_schema"]["schema"]
-        prop = self._step_type(schema)
+    def test_workflow_format_enumerates_the_allowed_executables(self):
+        targets = workflow_targets(meta_registry())
+        schema = build_response_format(ArtifactType.WORKFLOW, targets)["json_schema"][
+            "schema"
+        ]
+        prop = self._run(schema)
         assert prop["type"] == "string"
-        assert prop["enum"] == sorted(WorkflowArtifactBuilder.VALID_STEP_TYPES)
+        assert prop["enum"] == [t.id for t in targets]
+        assert "reasoning.analytical" in prop["enum"]
 
-    def test_agent_format_requires_an_agent_type_enum(self):
-        schema = build_response_format(ArtifactType.AGENT)["json_schema"]["schema"]
-        prop = schema["properties"]["agent_type"]
-        assert prop["type"] == "string"
-        assert prop["enum"] == sorted(AgentArtifactBuilder.VALID_AGENT_TYPES)
-        assert "agent_type" in schema["required"]
-        for name, description in META_AGENT_PATTERN_INTENTS:
-            assert f"{name}: {description}" in prop["description"]
+    def test_agent_format_enumerates_the_allowed_bases(self):
+        bases = agent_bases(meta_registry())
+        schema = build_response_format(ArtifactType.AGENT, bases)["json_schema"][
+            "schema"
+        ]
+        assert schema["properties"]["extends"]["enum"] == ["plan_execute"]
+        assert {"extends", "task_template"} <= set(schema["required"])
 
-    def test_agent_pattern_table_names_every_valid_agent_type(self):
-        names = [name for name, _ in META_AGENT_PATTERN_INTENTS]
-        assert len(names) == len(set(names))
-        assert set(names) == AgentArtifactBuilder.VALID_AGENT_TYPES
-
-    @pytest.mark.parametrize("artifact_type", [ArtifactType.FSM, ArtifactType.WORKFLOW])
-    def test_other_formats_carry_no_agent_type(self, artifact_type):
+    @pytest.mark.parametrize("artifact_type", list(ArtifactType))
+    def test_no_targets_means_the_plain_schema(self, artifact_type):
         fmt = build_response_format(artifact_type)
         assert fmt["json_schema"]["schema"] == artifact_schema(artifact_type)
-        assert "agent_type" not in fmt["json_schema"]["schema"]["properties"]
+        if artifact_type != ArtifactType.FSM:  # the FSM schema has its own `op` enum
+            assert "enum" not in json.dumps(fmt)
 
     @pytest.mark.parametrize("artifact_type", list(ArtifactType))
     def test_format_is_a_valid_structured_request(self, artifact_type):
@@ -388,25 +387,19 @@ class TestBuildRequest:
     def test_enums_reach_ollama_format(self):
         from litellm.llms.ollama.chat.transformation import OllamaChatConfig
 
-        for artifact_type, path, expected in (
-            (
-                ArtifactType.WORKFLOW,
-                self._step_type,
-                sorted(WorkflowArtifactBuilder.VALID_STEP_TYPES),
-            ),
-            (
-                ArtifactType.AGENT,
-                lambda s: s["properties"]["agent_type"],
-                sorted(AgentArtifactBuilder.VALID_AGENT_TYPES),
-            ),
+        workflow = workflow_targets(meta_registry())
+        agent = agent_bases(meta_registry())
+        for artifact_type, targets, path in (
+            (ArtifactType.WORKFLOW, workflow, self._run),
+            (ArtifactType.AGENT, agent, lambda s: s["properties"]["extends"]),
         ):
             mapped = OllamaChatConfig().map_openai_params(
-                {"response_format": build_response_format(artifact_type)},
+                {"response_format": build_response_format(artifact_type, targets)},
                 {},
                 "qwen3.5:4b",
                 False,
             )
-            assert path(mapped["format"])["enum"] == expected
+            assert path(mapped["format"])["enum"] == [t.id for t in targets]
 
     @pytest.mark.parametrize("artifact_type", list(ArtifactType))
     def test_build_prompt(self, artifact_type):
@@ -581,16 +574,19 @@ def _go(a: str, b: str, key: str = "") -> dict[str, Any]:
     return edge
 
 
-def _judged(reply: str, artifact_type: str = "fsm") -> dict[str, Any]:
+def _judged(
+    reply: str, artifact_type: str = "fsm", targets_for: Any = None
+) -> dict[str, Any]:
     from fsm_llm.agents.meta_builder import MetaBuilderAgent
 
-    return MetaBuilderAgent._judge_build_reply(
-        {
-            K.BUILD_REPLY: {"kind": "final", "text": reply},
-            K.ARTIFACT_TYPE: artifact_type,
-            K.REQUIREMENTS: ["a bot"],
-        }
-    )
+    context = {
+        K.BUILD_REPLY: {"kind": "final", "text": reply},
+        K.ARTIFACT_TYPE: artifact_type,
+        K.REQUIREMENTS: ["a bot"],
+    }
+    if targets_for is None:
+        return MetaBuilderAgent._judge_build_reply(context)
+    return MetaBuilderAgent._judge_build_reply(context, targets_for)
 
 
 class TestJudgeRunsTheRealCheck:
@@ -674,22 +670,22 @@ class TestJudgeRunsTheRealCheck:
             "response_instructions" in w for w in out[K.BUILD_PROGRESS]["warnings"]
         )
 
-    def test_only_an_fsm_is_checked(self):
-        reply = json.dumps(
-            {
-                "name": "W",
-                "description": "d",
-                "workflow_id": "w",
-                "steps": [
-                    {"step_id": "s1", "step_type": "auto_transition", "name": "n"}
-                ],
-            }
-        )
-        # the FSM check is not run on a workflow (its builder's own note is all there is)
-        out = _judged(reply, "workflow")
+    def test_a_workflow_is_judged_by_the_executable_check_not_the_fsm_check(self):
+        good = workflow_reply(("s1", "reasoning.analytical", "input"))
+        targets = lambda _: workflow_targets(meta_registry())  # noqa: E731
+        out = _judged(good, "workflow", targets)
         assert out[K.BUILD_OUTCOME] == MetaBuildOutcome.VALID
-        warnings = out[K.BUILD_PROGRESS]["warnings"]
-        assert not any("response_instructions" in w for w in warnings)
+        assert out[K.VALIDATION_ERRORS] == []
+        assert out[K.ARTIFACT]["kind"] == "workflow"
+        assert not any(
+            "response_instructions" in w for w in out[K.BUILD_PROGRESS]["warnings"]
+        )
+        bad = workflow_reply(("s1", "made_up", "input"))
+        out = _judged(bad, "workflow", targets)
+        assert out[K.BUILD_OUTCOME] == MetaBuildOutcome.INVALID
+        assert any(
+            "made_up" in e and "allow-list" in e for e in out[K.VALIDATION_ERRORS]
+        )
 
     def test_the_warnings_reach_the_result_of_a_run(self):
         llm = ScriptedMetaLLM(
@@ -976,13 +972,15 @@ class TestRepairLoop:
         )
         assert result.is_valid and len(llm.classifier_requests()) == 1
 
-    def test_only_an_fsm_is_repaired(self):
-        spec = json.dumps(
-            {"name": "W", "description": "d", "workflow_id": "w", "steps": []}
-        )
-        llm = ScriptedMetaLLM(intents=["workflow"], builds=[spec, spec])
+    def test_a_workflow_is_repaired_too(self):
+        bad = workflow_reply(("s1", "made_up", "input"))
+        good = workflow_reply(("s1", "reasoning.analytical", "input"))
+        llm = ScriptedMetaLLM(intents=["workflow"], builds=[bad, good])
         result = _agent(llm, max_repair_rounds=2).run("a pipeline")
-        assert len(llm.build_requests()) == 1 and result.repair_rounds_used == 0
+        assert len(llm.build_requests()) == 2 and result.repair_rounds_used == 1
+        assert result.is_valid and result.artifact["kind"] == "workflow"
+        repair = llm.build_requests()[1].messages[-1]["content"]
+        assert "made_up" in repair and "allow-list" in repair
 
     def test_a_fixed_type_beats_the_classification(self):
         llm = ScriptedMetaLLM(intents=["agent"], builds=[_clean()])

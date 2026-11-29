@@ -16,6 +16,7 @@ from fsm_llm.agents.meta_builders import (
 )
 from fsm_llm.agents.meta_prompts import build_welcome_message
 from fsm_llm.agents.meta_tools import create_builder_tools
+from tests.test_fsm_llm_meta.conftest import new_workflow_builder
 
 # ---------------------------------------------------------------------------
 # Type alias matching
@@ -82,18 +83,18 @@ class TestReachabilityValidation:
 
 
 class TestWorkflowBuilderOrdering:
-    def test_sequential_transitions(self):
-        """WorkflowArtifactBuilder handles add_step + set_step_transition correctly."""
-        b = WorkflowArtifactBuilder()
-        b.set_overview(workflow_id="wf", name="Test", description="Test")
-        b.add_step("s1", "auto_transition", "Step 1")
-        b.add_step("s2", "auto_transition", "Step 2")
-        b.add_step("s3", "auto_transition", "Step 3")
-        b.set_step_transition("s1", "s2")
-        b.set_step_transition("s2", "s3")
-        assert len(b.steps["s1"]["transitions"]) == 1
-        assert b.steps["s1"]["transitions"][0]["target"] == "s2"
-        assert len(b.steps["s3"]["transitions"]) == 0
+    def test_sequential_steps_chain_in_the_order_added(self):
+        """Steps run in the order added: each success edge names the next one."""
+        b = new_workflow_builder()
+        b.set_overview(name="Test", description="Test")
+        b.add_step("s1", "reasoning.analytical", "input")
+        b.add_step("s2", "reasoning.critical", "s1")
+        b.add_step("s3", "reasoning.creative", "s2")
+        steps = b.to_dict()["body"]["steps"]
+        assert steps["s1"]["success_step_id"] == "s2"
+        assert steps["s2"]["success_step_id"] == "s3"
+        assert steps["s3"]["success_step_id"] == "done"
+        assert b.validate_complete() == []
 
 
 # ---------------------------------------------------------------------------
@@ -157,7 +158,7 @@ class TestAgenticToolSelection:
         tools = create_builder_tools(b, ArtifactType.WORKFLOW)
         names = {t.name for t in tools.list_tools()}
         assert "add_step" in names
-        assert "set_step_transition" in names
+        assert "remove_step" in names
 
     def test_builder_tools_mutate_builder(self):
         """Tools modify the builder in place — confirming closure pattern works."""

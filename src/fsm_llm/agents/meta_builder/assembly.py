@@ -7,8 +7,7 @@ artifact type. ``AssemblyMixin`` holds them.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from itertools import pairwise
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from pydantic import ValidationError
@@ -22,6 +21,7 @@ from fsm_llm.agents.meta_builders import (
     FSMArtifactBuilder,
     WorkflowArtifactBuilder,
 )
+from fsm_llm.agents.meta_builders.executables import Target
 from fsm_llm.agents.meta_builders.fsm import check_context_key
 from fsm_llm.llm.json_extraction import extract_json_from_text
 from fsm_llm.logging import logger
@@ -47,7 +47,6 @@ class AssemblyMixin(_MetaBuilderSurface):
         builder: ArtifactBuilder,
         artifact_type: ArtifactType,
         text: str,
-        requirement: str,
     ) -> tuple[str, list[str]]:
         """Assemble one build reply on ``builder``; ``(outcome, errors)``.
 
@@ -83,7 +82,7 @@ class AssemblyMixin(_MetaBuilderSurface):
         ):
             assembly_errors = cls._assemble_workflow(spec, builder)
         elif isinstance(spec, _AgentSpec) and isinstance(builder, AgentArtifactBuilder):
-            assembly_errors = cls._assemble_agent(spec, builder, requirement)
+            assembly_errors = cls._assemble_agent(spec, builder)
         errors = [*assembly_errors, *builder.validate_complete()]
         return (MetaBuildOutcome.INVALID if errors else MetaBuildOutcome.VALID), errors
 
@@ -177,96 +176,56 @@ class AssemblyMixin(_MetaBuilderSurface):
     def _assemble_workflow(
         spec: _WorkflowSpec, builder: WorkflowArtifactBuilder
     ) -> list[str]:
-        """Workflow assembly: steps chained in reply order, the first initial.
+        """Workflow assembly: the steps in reply order, each with what it runs and reads.
 
-        Returns one error per step or link the builder refused (D-003 of plan 276ef57a).
+        Returns one error per step the builder refused (D-003 of plan 276ef57a).
         """
         errors: list[str] = []
-        builder.set_overview(
-            workflow_id=spec.workflow_id, name=spec.name, description=spec.description
-        )
-        step_ids: list[str] = []
+        builder.set_overview(name=spec.name, description=spec.description)
         for i, step in enumerate(spec.steps):
-            sid = _given(step, "step_id", f"step_{i}")
+            sid = _given(step, "id", f"step_{i}")
             try:
-                builder.add_step(
-                    step_id=sid,
-                    step_type=step.step_type,
-                    name=_given(step, "name", sid),
-                    description=step.description,
-                )
-                step_ids.append(sid)
+                builder.add_step(step_id=sid, run=step.run, reads=step.reads)
             except BuilderError as e:
                 errors.append(f"Step #{i} '{sid}': {e}")
-        for current, following in pairwise(step_ids):
-            try:
-                builder.set_step_transition(current, following)
-            except BuilderError as e:
-                errors.append(f"Link '{current}' -> '{following}': {e}")
-        if step_ids:
-            try:
-                builder.set_initial_step(step_ids[0])
-            except BuilderError as e:
-                errors.append(f"Initial step '{step_ids[0]}': {e}")
-        return errors
-
-    @classmethod
-    def _assemble_agent(
-        cls, spec: _AgentSpec, builder: AgentArtifactBuilder, requirement: str
-    ) -> list[str]:
-        """Agent assembly: overview, pattern, tools (first of each name kept).
-
-        Returns one error per tool the builder refused (D-003 of plan 276ef57a).
-        """
-        errors: list[str] = []
-        if spec.name or spec.description:
-            builder.set_overview(
-                name=spec.name or "Unnamed Agent", description=spec.description
-            )
-        cls._set_agent_type(builder, spec.agent_type, requirement)
-        seen: set[str] = set()
-        for tool_spec in spec.tools:
-            if tool_spec.name in seen:
-                continue
-            try:
-                builder.add_tool(name=tool_spec.name, description=tool_spec.description)
-                seen.add(tool_spec.name)
-            except BuilderError as e:
-                errors.append(f"Tool '{tool_spec.name}': {e}")
         return errors
 
     @staticmethod
-    def _set_agent_type(
-        builder: AgentArtifactBuilder, agent_type: str | None, requirement: str
-    ) -> None:
-        """Set the pattern from the reply, else the first one named in ``requirement``.
+    def _assemble_agent(spec: _AgentSpec, builder: AgentArtifactBuilder) -> list[str]:
+        """Agent assembly: overview, base pattern, task text, option defaults.
 
-        ``agent_type`` is an enum of the build schema; a missing or unknown
-        one falls back to a pattern the requirement names (``plan_execute``
-        or "plan execute"); with none, the builder keeps no pattern.
+        Returns one error per item the builder refused (D-003 of plan 276ef57a).
         """
-        if agent_type is not None:
+        errors: list[str] = []
+        builder.set_overview(
+            name=spec.name or "Unnamed Agent", description=spec.description
+        )
+        # a reply with no `extends` is said once, by validate_complete
+        if spec.extends.strip():
             try:
-                builder.set_agent_type(agent_type)
-                return
+                builder.set_base(spec.extends)
             except BuilderError as e:
-                logger.warning(f"Build reply agent_type rejected: {e}")
-        normalized = requirement.strip().lower()
-        for pattern in sorted(builder.valid_agent_types):
-            if pattern in normalized or pattern.replace("_", " ") in normalized:
-                builder.set_agent_type(pattern)
-                return
+                errors.append(str(e))
+        builder.set_task(spec.task_template)
+        for name, value in spec.options.items():
+            try:
+                builder.set_option(name, value)
+            except BuilderError as e:
+                errors.append(f"Option '{name}': {e}")
+        return errors
 
     @staticmethod
     def _is_schema_echo(spec: dict[str, Any]) -> bool:
         """True if the LLM echoed a JSON schema instead of a concrete spec.
 
         A real artifact spec carries concrete content (``states`` / ``steps``
-        / ``tools``). A schema echo is dominated by JSON-schema markers
+        / ``extends``). A schema echo is dominated by JSON-schema markers
         (``type`` / ``properties`` / ``required``) with no such content.
         """
         keys = set(spec.keys())
-        has_content = bool(spec.get("states") or spec.get("steps") or spec.get("tools"))
+        has_content = bool(
+            spec.get("states") or spec.get("steps") or spec.get("extends")
+        )
         if has_content:
             return False
         return "properties" in keys or "$schema" in keys or {"type", "required"} <= keys
@@ -274,13 +233,15 @@ class AssemblyMixin(_MetaBuilderSurface):
     @staticmethod
     def _create_builder(
         artifact_type: ArtifactType,
-        agent_types: Iterable[str] = (),
-        model: str | None = None,
+        targets: Iterable[Target] = (),
+        lookup: Callable[[str], Any] | None = None,
     ) -> FSMArtifactBuilder | WorkflowArtifactBuilder | AgentArtifactBuilder:
+        """The builder of ``artifact_type``; ``targets`` are the executables a workflow step may run
+        or the patterns an agent may extend, ``lookup`` the envelopes of those patterns."""
         if artifact_type == ArtifactType.FSM:
             return FSMArtifactBuilder()
         if artifact_type == ArtifactType.WORKFLOW:
-            return WorkflowArtifactBuilder()
+            return WorkflowArtifactBuilder(targets)
         if artifact_type == ArtifactType.AGENT:
-            return AgentArtifactBuilder(agent_types, model=model)
+            return AgentArtifactBuilder(targets, lookup)
         raise MetaBuilderError(f"Unknown artifact type: {artifact_type}")

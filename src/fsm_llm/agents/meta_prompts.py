@@ -12,13 +12,13 @@ and the welcome message.
 from __future__ import annotations
 
 import copy
-from collections.abc import Iterable
+import json
+from collections.abc import Sequence
 from typing import Any
 
 from fsm_llm.agents.constants import (
-    META_AGENT_PATTERN_INTENTS,
     META_BUILD_PROMPT,
-    META_SPEC_NOTE,
+    META_NOTES,
     META_WHEN_OPS,
     MetaContextKeys,
     MetaDefaults,
@@ -26,11 +26,8 @@ from fsm_llm.agents.constants import (
 from fsm_llm.text import safe_text
 
 from .definitions import ArtifactType
-from .meta_builders import (
-    AgentArtifactBuilder,
-    ArtifactBuilder,
-    WorkflowArtifactBuilder,
-)
+from .meta_builders import ArtifactBuilder
+from .meta_builders.executables import DESCRIPTION_CHARS, REQUEST_PLACEHOLDER, Target
 
 # ------------------------------------------------------------------
 # Build request -- schemas, response format, prompt
@@ -100,27 +97,16 @@ _WORKFLOW_SCHEMA: dict[str, Any] = {
     "properties": {
         "name": {"type": "string"},
         "description": {"type": "string"},
-        "workflow_id": {"type": "string"},
         "steps": {
             "type": "array",
             "items": {
                 "type": "object",
                 "properties": {
-                    "step_id": {"type": "string"},
-                    # DECISION plan-2026-09-24T091842-c1d5bfbc/D-010: the
-                    # enum is the grammar that steers the model (ollama's
-                    # ``format`` is this schema verbatim). Do NOT drop it
-                    # back to a free string or hand-copy the list: a free
-                    # string lets the model invent a type that only fails
-                    # later in ``validate_complete``.
-                    "step_type": {
-                        "type": "string",
-                        "enum": sorted(WorkflowArtifactBuilder.VALID_STEP_TYPES),
-                    },
-                    "name": {"type": "string"},
-                    "description": {"type": "string"},
+                    "id": {"type": "string"},
+                    "run": {"type": "string"},
+                    "reads": {"type": "string"},
                 },
-                "required": ["step_id", "step_type", "name"],
+                "required": ["id", "run", "reads"],
             },
         },
     },
@@ -132,19 +118,11 @@ _AGENT_SCHEMA: dict[str, Any] = {
     "properties": {
         "name": {"type": "string"},
         "description": {"type": "string"},
-        "tools": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "name": {"type": "string"},
-                    "description": {"type": "string"},
-                },
-                "required": ["name", "description"],
-            },
-        },
+        "extends": {"type": "string"},
+        "task_template": {"type": "string"},
+        "options": {"type": "object"},
     },
-    "required": ["name", "description", "tools"],
+    "required": ["name", "description", "extends", "task_template"],
 }
 
 _ARTIFACT_SCHEMAS: dict[ArtifactType, dict[str, Any]] = {
@@ -183,19 +161,6 @@ _TYPE_EXAMPLES: dict[ArtifactType, str] = {
         '"transitions":[{"from_state":"ask_email","target_state":"done",'
         '"description":"Email given","when":{"key":"email","op":"exists","value":""}}]}'
     ),
-    ArtifactType.WORKFLOW: (
-        "Create steps with unique step_ids, step types (auto_transition, "
-        "llm_processing, api_call, condition), names, and descriptions.\n"
-        "Example:\n"
-        '{"name":"MyFlow","description":"A flow","workflow_id":"wf1",'
-        '"steps":[{"step_id":"s1","step_type":"auto_transition","name":"Start","description":"Begin"}]}'
-    ),
-    ArtifactType.AGENT: (
-        "Create tool definitions with clear names and descriptions.\n"
-        "Example:\n"
-        '{"name":"MyAgent","description":"An agent",'
-        '"tools":[{"name":"search","description":"Search the web"}]}'
-    ),
 }
 
 
@@ -203,55 +168,119 @@ def artifact_schema(artifact_type: ArtifactType) -> dict[str, Any]:
     """Return a fresh copy of the extraction schema for ``artifact_type``.
 
     The schema of the artifact spec the build call asks for (FSM states and
-    transitions, workflow steps with the ``step_type`` enum, agent tools).
+    transitions, workflow steps that run an executable, an agent preset over a pattern).
     Never raises for an ``ArtifactType`` member.
     """
     return copy.deepcopy(_ARTIFACT_SCHEMAS[artifact_type])
 
 
 def build_response_format(
-    artifact_type: ArtifactType, agent_types: Iterable[str] = ()
+    artifact_type: ArtifactType, targets: Sequence[Target] = ()
 ) -> dict[str, Any]:
     """Return the response format of the meta FSM's ``build`` completion state.
 
     ``{"type": "json_schema", "json_schema": {"name", "schema"}}`` around
-    :func:`artifact_schema`. For an agent the schema also requires
-    ``agent_type``, an enum of ``AgentArtifactBuilder.VALID_AGENT_TYPES`` whose
-    description lists each pattern, so the build call picks the agent pattern
-    (no second classifier call, D-011). Never raises for an ``ArtifactType``
-    member. ``agent_types`` are further pattern ids (a user directory) listed in the enum.
+    :func:`artifact_schema`. For a workflow or an agent the ids of ``targets`` become the enum of
+    ``run`` (every step) or of ``extends``, the grammar that steers a small model off an id that is
+    not on the allow-list (no enum when there are no targets). Never raises for an
+    ``ArtifactType`` member.
     """
+    # DECISION plan-2026-09-24T091842-c1d5bfbc/D-010: the enum is the grammar that steers the
+    # model (ollama's ``format`` is this schema verbatim). Do NOT drop it back to a free string:
+    # a free string lets the model invent an id that only fails later in the check.
     schema = artifact_schema(artifact_type)
-    if artifact_type == ArtifactType.AGENT:
-        patterns = "; ".join(
-            f"{name}: {description}" for name, description in META_AGENT_PATTERN_INTENTS
-        )
-        schema["properties"]["agent_type"] = {
-            "type": "string",
-            "enum": sorted({*AgentArtifactBuilder.VALID_AGENT_TYPES, *agent_types}),
-            "description": (
-                f"The agent pattern that fits the requirement best. {patterns}"
-            ),
-        }
-        schema["required"] = [*schema["required"], "agent_type"]
+    ids = [t.id for t in targets]
+    if ids and artifact_type == ArtifactType.WORKFLOW:
+        schema["properties"]["steps"]["items"]["properties"]["run"]["enum"] = ids
+    elif ids and artifact_type == ArtifactType.AGENT:
+        schema["properties"]["extends"]["enum"] = ids
     return {
         "type": "json_schema",
         "json_schema": {"name": _BUILD_SCHEMA_NAME, "schema": schema},
     }
 
 
-def build_artifact_prompt(artifact_type: ArtifactType, requirement: str) -> str:
+def _executables_block(artifact_type: ArtifactType, targets: Sequence[Target]) -> str:
+    """The allow-list shown to the model: one line per target (id, its one input or options, one
+    line of description). ``safe_text`` defangs a description a model wrote into a library file."""
+    if artifact_type == ArtifactType.FSM:
+        return ""
+    verb = "run" if artifact_type == ArtifactType.WORKFLOW else "extends"
+    lines = [
+        f"- {t.id}"
+        + (
+            f" ({'reads' if verb == 'run' else 'options'}: {t.takes})"
+            if t.takes
+            else ""
+        )
+        + (f": {safe_text(t.description, DESCRIPTION_CHARS)}" if t.description else "")
+        for t in targets
+    ]
+    return (
+        f"\n<allowed {verb}>\n"
+        + "\n".join(lines or ["- (none)"])
+        + f"\n</allowed {verb}>"
+    )
+
+
+def _type_example(artifact_type: ArtifactType, targets: Sequence[Target]) -> str:
+    """The instructions and the example of ``artifact_type``; the workflow and agent examples use
+    ids of ``targets`` so the model never copies an id that is not allowed."""
+    if artifact_type == ArtifactType.FSM:
+        return _TYPE_EXAMPLES[artifact_type]
+    first = targets[0].id if targets else "<an allowed id>"
+    last = targets[-1].id if targets else "<an allowed id>"
+    if artifact_type == ArtifactType.WORKFLOW:
+        return (
+            "A workflow is steps that run in the order given. Each step has an id (a short "
+            "lower_snake_case word you choose), run (ONE id from the allowed run list, exactly) "
+            "and reads (the word input for the workflow's own input, or the id of an EARLIER "
+            "step whose answer this step takes). Use only allowed ids and only the steps the "
+            "requirement needs.\nExample:\n"
+            + json.dumps(
+                {
+                    "name": "TwoSteps",
+                    "description": "Runs two executables in a row",
+                    "steps": [
+                        {"id": "first", "run": first, "reads": "input"},
+                        {"id": "second", "run": last, "reads": "first"},
+                    ],
+                }
+            )
+        )
+    return (
+        "An agent is a prompt over one fixed pattern, not a tool user. Choose extends (ONE id "
+        "from the allowed extends list, exactly), write task_template (the instructions the "
+        f"agent follows, with {{{{{REQUEST_PLACEHOLDER}}}}} where the user's text goes) and "
+        "options only for options the chosen pattern lists, with a value of the same kind as "
+        "its default (an empty object when none).\nExample:\n"
+        + json.dumps(
+            {
+                "name": "Helper",
+                "description": "Answers the request in a fixed style",
+                "extends": first,
+                "task_template": f"Answer briefly and politely: {{{{{REQUEST_PLACEHOLDER}}}}}",
+                "options": {},
+            }
+        )
+    )
+
+
+def build_artifact_prompt(
+    artifact_type: ArtifactType, requirement: str, targets: Sequence[Target] = ()
+) -> str:
     """Return the user turn of the build call for ``requirement``.
 
-    Names the artifact type, embeds the requirement text verbatim and gives a
-    per-type example; asks for a JSON object with actual values, not a
-    schema. Never raises for an ``ArtifactType`` member.
+    Names the artifact type, embeds the requirement text verbatim, gives a per-type example and,
+    for a workflow or agent, the allow-list of ``targets``; asks for a JSON object with actual
+    values, not a schema. Never raises for an ``ArtifactType`` member.
     """
     type_label = artifact_type.value.upper()
-    hint = _TYPE_EXAMPLES[artifact_type]
+    hint = _type_example(artifact_type, targets)
     return (
         f"<task>Design a {type_label} based on the user requirement below.</task>\n"
-        f"<requirement>{requirement}</requirement>\n"
+        f"<requirement>{requirement}</requirement>"
+        f"{_executables_block(artifact_type, targets)}\n"
         f"<instructions>{hint}\n"
         f"Output ONLY a JSON object with actual values (not a schema). "
         f"Do NOT output type definitions.</instructions>"
@@ -348,7 +377,9 @@ def build_review_presentation(
     # The session ends here (`done` is terminal and nothing reads another message), so the
     # text says what is true: to change the artifact, build again with the changes in the request.
     if artifact_type != ArtifactType.FSM:
-        parts.append(f"\nThe {artifact_type.value} above is a {META_SPEC_NOTE}.")
+        parts.append(
+            f"\nThe {artifact_type.value} above is a {META_NOTES[artifact_type.value]}."
+        )
     parts.append(
         "\nThe session ends with this build. To change the artifact, start a new "
         "build and put the changes in the request."
