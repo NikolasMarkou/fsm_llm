@@ -1,7 +1,8 @@
 """One directory of executable documents loaded beside a set of built-ins (the ``--executables DIR`` flag).
 
 Interface contract: ``load_directory_registry(directory, builtins, *, prog) -> ExecutableRegistry``.
-*directory* must be an existing directory (``FileNotFoundError`` otherwise, one line for the CLI);
+*directory* is one directory or a sequence of them (the first one wins an id they share); each must
+be an existing directory (``FileNotFoundError`` otherwise, one line for the CLI);
 *builtins* are registered FIRST, so a file whose id collides with one is refused and never replaces
 it. The file rules are the registry's (sorted ``*.json`` in any case of the suffix, a BOM accepted, a
 symbolic link or a file over ``MAX_DOCUMENT_BYTES`` skipped). Each unreadable or invalid file and each
@@ -12,7 +13,7 @@ nothing in it passes the V7 allow-list, so the directory is as trusted as the co
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from fsm_llm.cli_support import report_error
@@ -23,12 +24,14 @@ from .registry import ExecutableRegistry
 
 
 def load_directory_registry(
-    directory: Path, builtins: Iterable[Executable], *, prog: str
+    directory: Path | Sequence[Path], builtins: Iterable[Executable], *, prog: str
 ) -> ExecutableRegistry:
     """The registry of *builtins* plus the documents of *directory* (see the module docstring)."""
-    if not directory.is_dir():
-        raise FileNotFoundError(f"--executables {directory}: not an existing directory")
-    registry = ExecutableRegistry([directory])
+    directories = [directory] if isinstance(directory, Path) else list(directory)
+    for each in directories:
+        if not each.is_dir():
+            raise FileNotFoundError(f"--executables {each}: not an existing directory")
+    registry = ExecutableRegistry(directories)
     for executable in builtins:
         registry.register(executable)
     report = registry.reload()

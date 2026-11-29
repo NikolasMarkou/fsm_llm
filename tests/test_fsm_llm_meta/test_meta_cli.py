@@ -18,7 +18,11 @@ from fsm_llm.agents.constants import META_NOTES
 from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult
 from fsm_llm.agents.exceptions import MetaBuilderError
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
+from fsm_llm.agents.meta_builders.executables import default_registry
+from fsm_llm.core.executable_library import list_executables, load_executable_doc
 from fsm_llm.core.fsm_library import LibraryError, load_fsm
+from fsm_llm.engine.executables.directory import load_directory_registry
+from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_meta.conftest import (
     ScriptedMetaLLM,
     agent_reply,
@@ -412,31 +416,184 @@ class TestLibrarySave:
         )
         assert code == 1 and "library name" in err and llm.requests == []
 
-    def test_a_workflow_or_agent_with_a_library_is_one_error_line(self, cli, tmp_path):
-        llm = ScriptedMetaLLM(builds=[_WORKFLOW])
-        code, out, err = cli(llm)(
-            "--request",
-            "r",
-            "--type",
-            "workflow",
-            "--library",
-            str(tmp_path),
-            "--name",
-            "w",
-        )
-        assert (code, out) == (1, "")
-        assert "FSMs only" in err and "--output" in err
-        assert llm.requests == [] and not (tmp_path / "fsms").exists()
-
-    def test_a_classified_workflow_with_a_library_builds_then_refuses_the_save(
+    def test_a_workflow_is_saved_as_an_executable_document_and_listed(
         self, cli, tmp_path
     ):
-        code, out, err = cli(ScriptedMetaLLM(intents=["workflow"], builds=[_WORKFLOW]))(
+        code, out, _ = cli(ScriptedMetaLLM(builds=[_WORKFLOW]))(
+            "--request", "r", "--type", "workflow", "--json",
+            "--library", str(tmp_path), "--name", "flow1",
+        )  # fmt: skip
+        report = json.loads(out)
+        target = tmp_path / "executables" / "flow1.json"
+        assert code == 0 and report["saved_to"] == str(target.resolve())
+        assert not (tmp_path / "fsms").exists()
+        stored = load_executable_doc(tmp_path, "flow1")
+        assert stored["kind"] == "workflow" and stored["id"] == "flow1"
+        assert stored == {**report["artifact"], "id": "flow1"}  # the id is the NAME
+        rows = list_executables(tmp_path)
+        assert [(r["name"], r["kind"], r["valid"]) for r in rows] == [
+            ("flow1", "workflow", True)
+        ]
+
+    def test_an_agent_is_saved_as_a_preset_that_loads_back(self, cli, tmp_path):
+        code, out, _ = cli(ScriptedMetaLLM(builds=[_AGENT]))(
+            "--request", "r", "--type", "agent", "--json",
+            "--library", str(tmp_path), "--name", "researcher",
+        )  # fmt: skip
+        report = json.loads(out)
+        assert code == 0 and report["saved_to"].endswith("researcher.json")
+        stored = load_executable_doc(tmp_path, "researcher")
+        assert (
+            stored["kind"] == "pattern" and stored["body"]["extends"] == "plan_execute"
+        )
+        registry = load_directory_registry(
+            tmp_path / "executables", default_registry().list(), prog="t"
+        )
+        assert registry.get("researcher").kind == "pattern"
+
+    def test_a_classified_workflow_without_type_is_saved_after_the_build(
+        self, cli, tmp_path
+    ):
+        code, out, _ = cli(ScriptedMetaLLM(intents=["workflow"], builds=[_WORKFLOW]))(
             "--request", "r", "--library", str(tmp_path), "--name", "w", "--json"
         )
         report = json.loads(out)
+        assert code == 0 and report["saved_to"].endswith("executables/w.json")
+
+    def test_an_existing_executable_is_refused_before_the_first_call_and_overwrite_replaces(
+        self, cli, tmp_path
+    ):
+        args = ("--request", "r", "--type", "workflow", "--library", str(tmp_path))
+        cli(ScriptedMetaLLM(builds=[_WORKFLOW]))(*args, "--name", "w")
+        before = (tmp_path / "executables" / "w.json").read_text(encoding="utf-8")
+        llm = ScriptedMetaLLM(builds=[_WORKFLOW])
+        code, out, err = cli(llm)(*args, "--name", "w")
+        assert (code, out) == (1, "") and llm.requests == []
+        assert "already exists" in err and "--overwrite" in err
+        assert (tmp_path / "executables" / "w.json").read_text(
+            encoding="utf-8"
+        ) == before
+        changed = workflow_reply(("only", "reasoning.critical", "input"), name="Other")
+        code, _, _ = cli(ScriptedMetaLLM(builds=[changed]))(
+            *args, "--name", "w", "--overwrite"
+        )
+        assert code == 0 and load_executable_doc(tmp_path, "w")["name"] == "Other"
+
+    @pytest.mark.parametrize("kind", ["workflow", "agent"])
+    @pytest.mark.parametrize("name", ["react", "React", "reasoning.solve"])
+    def test_the_id_of_a_built_in_is_refused_in_any_case_before_the_first_call(
+        self, cli, tmp_path, kind, name
+    ):
+        llm = ScriptedMetaLLM(builds=[_WORKFLOW])
+        code, out, err = cli(llm)(
+            "--request", "r", "--type", kind, "--library", str(tmp_path), "--name", name
+        )
+        assert (code, out) == (1, "") and llm.requests == []
+        assert "built-in" in err or "library name" in err
+        assert not (tmp_path / "executables").exists()
+
+    def test_an_fsm_and_an_executable_of_one_name_do_not_collide(self, cli, tmp_path):
+        args = ("--request", "r", "--library", str(tmp_path), "--name", "same")
+        assert cli(ScriptedMetaLLM(builds=[_fsm()]))(*args, "--type", "fsm")[0] == 0
+        code, _, _ = cli(ScriptedMetaLLM(builds=[_WORKFLOW]))(
+            *args, "--type", "workflow"
+        )
+        assert code == 0
+        assert (tmp_path / "fsms" / "same.json").is_file()
+        assert (tmp_path / "executables" / "same.json").is_file()
+
+    def test_the_save_checks_against_the_targets_the_build_was_offered(
+        self, cli, tmp_path, monkeypatch
+    ):
+        seen: dict[str, Any] = {}
+        real = meta_cli.save_executable
+
+        def spy(root, name, doc, **kwargs):
+            seen.update(kwargs)
+            return real(root, name, doc, **kwargs)
+
+        monkeypatch.setattr(meta_cli, "save_executable", spy)
+        code, _, _ = cli(ScriptedMetaLLM(builds=[_WORKFLOW]))(
+            "--request", "r", "--type", "workflow", "--library", str(tmp_path),
+            "--name", "w", "--allow-executable", "reasoning.analytical",
+            "--allow-executable", "reasoning.critical",
+        )  # fmt: skip
+        assert code == 0
+        assert seen["allow"]["executables"] == [
+            "reasoning.analytical",
+            "reasoning.critical",
+        ]
+        assert seen["allow"]["callables"] == [] and seen["allow"]["tools"] == []
+        assert "react" in seen["reserved"] and "reasoning.solve" in seen["reserved"]
+        assert (
+            seen["bases"]("plan_execute") is not None and seen["resolver"] is not None
+        )
+        assert seen["overwrite"] is False
+
+    def test_an_agent_is_saved_against_the_bases_not_the_workflow_targets(
+        self, cli, tmp_path, monkeypatch
+    ):
+        seen: dict[str, Any] = {}
+        real = meta_cli.save_executable
+        monkeypatch.setattr(
+            meta_cli,
+            "save_executable",
+            lambda root, name, doc, **kw: (
+                seen.update(kw),
+                real(root, name, doc, **kw),
+            )[1],
+        )
+        cli(ScriptedMetaLLM(builds=[_AGENT]))(
+            "--request",
+            "r",
+            "--type",
+            "agent",
+            "--library",
+            str(tmp_path),
+            "--name",
+            "a",
+        )
+        assert seen["allow"]["executables"] == ["plan_execute"]
+
+    def test_a_refused_executable_save_is_exit_1_and_saved_to_stays_null(
+        self, cli, tmp_path, monkeypatch
+    ):
+        def boom(*a, **k):
+            raise LibraryError("disk is full", code="io")
+
+        monkeypatch.setattr(meta_cli, "save_executable", boom)
+        code, out, err = cli(ScriptedMetaLLM(builds=[_WORKFLOW]))(
+            "--request", "r", "--type", "workflow", "--json",
+            "--library", str(tmp_path), "--name", "w",
+        )  # fmt: skip
+        report = json.loads(out)
         assert code == 1 and report["saved_to"] is None and report["is_valid"] is True
-        assert "FSMs only" in err and not (tmp_path / "fsms").exists()
+        assert "not saved: disk is full" in err
+        assert not (tmp_path / "executables").exists()
+
+    def test_an_invalid_workflow_is_not_saved(self, cli, tmp_path):
+        bad = workflow_reply(("a", "no.such.executable", "input"))
+        code, _, err = cli(ScriptedMetaLLM(builds=[bad] * 4))(
+            "--request", "r", "--type", "workflow", "--library", str(tmp_path),
+            "--name", "w",
+        )  # fmt: skip
+        assert code == 1 and "validation errors" in err
+        assert not (tmp_path / "executables").exists()
+
+    def test_a_symlinked_executables_directory_is_not_written_through(
+        self, cli, tmp_path
+    ):
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        lib = tmp_path / "lib"
+        lib.mkdir()
+        symlink_or_skip(lib / "executables", outside)
+        llm = ScriptedMetaLLM(builds=[_WORKFLOW])
+        code, _, err = cli(llm)(
+            "--request", "r", "--type", "workflow", "--library", str(lib), "--name", "w"
+        )
+        assert code == 1 and "link or escape" in err
+        assert list(outside.iterdir()) == []
 
     def test_an_invalid_build_is_not_saved(self, cli, tmp_path):
         code, _, _ = cli(ScriptedMetaLLM(builds=[_BAD_FSM]))(

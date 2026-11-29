@@ -1474,6 +1474,16 @@
       "delta": 1,
       "reason": "plan 276ef57a D-050: the closing-state guideline anchor in context/layout/response.py (step 23)",
       "token": "plan-2026-11-28T175224-276ef57a/D-050"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a iteration 2 step 15: new anchors D-043 (run_cli.py DEFAULT_MAX_SECONDS, the 900 s default run budget) and D-054 (agents/meta_cli.py _save, a workflow or agent is saved against the registry of the build, never DIR/executables); no other token was added or lost",
+      "token": "plan-2026-11-28T175224-276ef57a/D-043"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a iteration 2 step 15: new anchors D-043 (run_cli.py DEFAULT_MAX_SECONDS, the 900 s default run budget) and D-054 (agents/meta_cli.py _save, a workflow or agent is saved against the registry of the build, never DIR/executables); no other token was added or lost",
+      "token": "plan-2026-11-28T175224-276ef57a/D-054"
     }
   ]
 }

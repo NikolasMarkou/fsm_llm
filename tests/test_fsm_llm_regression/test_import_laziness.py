@@ -81,6 +81,7 @@ ON_REQUEST = (
     "text",
     "frontmatter",
     "cli_support",
+    "run_cli",
     "runner",
 )
 #: Third-party packages a core import must not pull in (the extras bring them).

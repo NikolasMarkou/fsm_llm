@@ -575,6 +575,7 @@ The examples are evaluation baselines: `fsm-llm-eval examples` runs them in para
 | `fsm-llm-validate --fsm <path.json> [--upgrade]` | Check an FSM definition for problems; `--upgrade` rewrites an older schema version after validating |
 | `fsm-llm-monitor` | Web dashboard at http://127.0.0.1:8420 (`--host`, `--port`, `--no-browser`, `--api-key`, `--otel`, `--env-file`, `--executables`) |
 | `fsm-llm-meta [--model M] [--env-file PATH] [--output FILE]` | Build FSMs, workflows or agents by chatting |
+| `fsm-llm-run ID [--library DIR] [--input KEY=VALUE] [--json] [--model M]` | Run a built-in or a saved workflow, agent or strategy by id (`--list --library DIR` lists a library) |
 | `fsm-llm-okf <validate\|list\|show\|search\|export>` | Check, browse, search and export Open Knowledge Format bundles |
 | `fsm-llm-skills <validate\|list\|show> PATH...` | Check (`--strict` for API portability), list and read Agent Skills folders |
 | `fsm-llm-eval examples [--category C] [--fail-under PCT] [--env-file PATH]` | Score every example 0 to 4 |

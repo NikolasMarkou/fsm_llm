@@ -6,9 +6,12 @@ Usage:
     fsm-llm-meta --request "a bot that books a doctor visit" --type fsm --json \\
         --library ./library --name appointment
 
+With ``--library DIR --name N`` a valid FSM is saved as ``DIR/fsms/N.json`` (run it with
+``fsm-llm --library DIR --name N``), a valid workflow or agent as ``DIR/executables/N.json`` through
+``core.executable_library.save_executable`` (run it with ``fsm-llm-run N --library DIR``).
+
 Exit codes: 0 when the artifact built is valid (and, with ``--library``, was saved); 1 for an
-invalid build, a failed save, a ``--library`` request for a workflow or agent spec, or a session
-that ended before any build; 2 for a usage error. With ``--json`` stdout holds exactly one JSON
+invalid build, a failed save or a session that ended before any build; 2 for a usage error. With ``--json`` stdout holds exactly one JSON
 object (``meta_output.build_report``) and the prose goes to stderr; an error prints no object.
 """
 
@@ -38,13 +41,24 @@ from fsm_llm.constants import (
     ENV_LLM_MODEL,
 )
 from fsm_llm.core.definitions import ModelNotConfiguredError
+from fsm_llm.core.executable_library import (
+    executable_path,
+    refuse_reserved,
+    save_executable,
+)
 from fsm_llm.core.fsm_library import LibraryError, fsm_path, save_fsm
+from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.llm import PLACEHOLDER_MODEL
 
 from .definitions import ArtifactType, MetaBuilderConfig, MetaBuilderResult
 from .exceptions import MetaBuilderError
 from .meta_builder import MetaBuilderAgent
-from .meta_builders.executables import default_registry
+from .meta_builders.executables import (
+    agent_bases,
+    bases_lookup,
+    default_registry,
+    workflow_targets,
+)
 from .meta_output import build_report, format_summary, save_artifact
 
 if TYPE_CHECKING:
@@ -126,14 +140,16 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--library",
         metavar="DIR",
-        help="save a valid FSM into this library as --name (an FSM only; run it with "
-        "fsm-llm --library DIR --name NAME)",
+        help="save a valid build into this library as --name: an FSM (run it with "
+        "fsm-llm --library DIR --name NAME) or a workflow or agent (run it with "
+        "fsm-llm-run NAME --library DIR; a workflow may name your own documents only "
+        "when --executables points at DIR/executables)",
     )
-    parser.add_argument("--name", help="with --library: the name of the saved FSM")
+    parser.add_argument("--name", help="with --library: the name of the saved artifact")
     parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="with --library: replace an FSM of that name (default: refuse)",
+        help="with --library: replace an artifact of that name (default: refuse)",
     )
     parser.add_argument(
         "--repair-rounds",
@@ -177,18 +193,17 @@ def _check_flags(args: argparse.Namespace) -> None:
 def _preflight(args: argparse.Namespace) -> None:
     """Refuse before the first model call what the save would refuse after it.
 
-    ``LibraryError`` for a name the library refuses, an existing name without ``--overwrite``,
-    or a ``--type`` that is not an FSM (the library holds FSMs only here; a workflow or agent
-    document is written with ``--output``).
+    ``LibraryError`` for a name the library refuses, an existing name without ``--overwrite`` (the
+    FSM file for an FSM or a build whose type is not fixed, the executable file for a workflow or
+    agent) or the id of a built-in executable (a workflow or agent only).
     """
     if not args.library:
         return
-    if args.type and args.type != ArtifactType.FSM.value:
-        raise LibraryError(
-            f"--library saves FSMs only; write a {args.type} document with --output",
-            code="invalid",
-        )
-    path = fsm_path(args.library, args.name)
+    if args.type in (ArtifactType.WORKFLOW.value, ArtifactType.AGENT.value):
+        path = executable_path(args.library, args.name)
+        refuse_reserved(path, [e.id for e in default_registry().list()])
+    else:
+        path = fsm_path(args.library, args.name)
     if path.exists() and not args.overwrite:
         raise LibraryError(
             f"{args.name!r} already exists in the library (--overwrite replaces it)",
@@ -206,22 +221,52 @@ def _build(args: argparse.Namespace, agent: MetaBuilderAgent) -> MetaBuilderResu
     return agent.run(task, artifact_type=args.type)
 
 
-def _save(args: argparse.Namespace, result: MetaBuilderResult) -> str | None:
+# DECISION plan-2026-11-28T175224-276ef57a/D-054
+# A workflow or agent is saved against the registry the BUILD used (the built-ins, plus `--executables
+# DIR` when given), never against `DIR/executables`: `fsm-llm-run` loads that directory and this module
+# cannot (`agents` may not import `workflows`, so a saved `workflow` document has no adapter here).
+# A workflow names your own documents only when `--executables DIR/executables` is given too, which
+# is documented. Do NOT attach the library directory to the build registry, do NOT import
+# `fsm_llm.workflows` here (not even through importlib), and do NOT narrow `reserved` to the user
+# directory: a name equal to a built-in id is refused in any case.
+def _save(
+    args: argparse.Namespace,
+    result: MetaBuilderResult,
+    registry: ExecutableRegistry | None,
+) -> str | None:
     """Write the artifact where ``--output`` or ``--library`` says; the path, or ``None``.
 
-    Raises ``LibraryError`` when the library refuses (a workflow or agent spec included).
+    A workflow or agent goes through ``save_executable`` (origin ``model``: V1 to V7 and the data-flow
+    rule again, against the targets the build was offered). Raises ``LibraryError`` when the library
+    refuses.
     """
     if not result.artifact_json or not result.is_valid:
         return None
     if args.library:
-        if result.artifact_type != ArtifactType.FSM:
-            raise LibraryError(
-                f"--library saves FSMs only; write the {result.artifact_type.value} "
-                "document with --output",
-                code="invalid",
+        if result.artifact_type == ArtifactType.FSM:
+            saved = save_fsm(
+                args.library, args.name, result.artifact, overwrite=args.overwrite
             )
-        saved = save_fsm(
-            args.library, args.name, result.artifact, overwrite=args.overwrite
+            return str(saved.path)
+        registry = registry or default_registry()
+        targets = (
+            workflow_targets(registry, args.allow_executable)
+            if result.artifact_type == ArtifactType.WORKFLOW
+            else agent_bases(registry)
+        )
+        saved = save_executable(
+            args.library,
+            args.name,
+            result.artifact,
+            allow={
+                "executables": [t.id for t in targets],
+                "callables": [],
+                "tools": [],
+            },
+            bases=bases_lookup(registry),
+            resolver=namespace_resolver(),
+            reserved=[e.id for e in default_registry().list()],
+            overwrite=args.overwrite,
         )
         return str(saved.path)
     if args.output:
@@ -250,7 +295,8 @@ def _run(args: argparse.Namespace) -> int:
     config = MetaBuilderConfig(**config_kwargs)
     # a flag that was not given passes no keyword at all (the agent keeps its defaults)
     agent_kwargs: dict[str, Any] = {}
-    if (registry := _user_registry(args.executables)) is not None:
+    registry = _user_registry(args.executables)
+    if registry is not None:
         agent_kwargs["registry"] = registry
     if args.allow_executable:
         agent_kwargs["allow_executables"] = args.allow_executable
@@ -273,7 +319,7 @@ def _run(args: argparse.Namespace) -> int:
         )
     else:
         try:
-            saved_to = _save(args, result)
+            saved_to = _save(args, result, registry)
         except (LibraryError, OSError, MetaBuilderError) as exc:
             problem = f"the artifact was not saved: {exc}"
     model = config.model if config.model != PLACEHOLDER_MODEL else None

@@ -81,7 +81,7 @@ KERNEL = {
     "security",
     "text",
 }
-ENTRY = {"__main__", "runner"}
+ENTRY = {"__main__", "run_cli", "runner"}
 OUTSIDE_THE_LAYERS = {"testing"}
 IGNORED_NAMES = {"__init__", "__version__", "__pycache__"}
 # the roadmap's Section 5.2 packages that do not exist yet: optional in the layers contract

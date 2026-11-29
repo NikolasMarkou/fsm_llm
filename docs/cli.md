@@ -10,7 +10,7 @@ engine has one more entry that is run as a module. Each section gives the entry 
 ## Common rules
 
 **Model.** The model is never built in. The CLIs that call one (`fsm-llm`, `fsm-llm-eval`,
-`fsm-llm-meta`, `python -m fsm_llm.reasoning`) take `--model` (`-m` on `fsm-llm` and the
+`fsm-llm-meta`, `fsm-llm-run`, `python -m fsm_llm.reasoning`) take `--model` (`-m` on `fsm-llm` and the
 reasoning CLI), then the process environment variable `LLM_MODEL`, then the file named by
 `--env-file`. With none of the three they exit 1 with one message on stderr
 (`ModelNotConfiguredError`), `fsm-llm-eval` included. `fsm-llm-monitor` starts without a model
@@ -18,8 +18,8 @@ and answers a launch request that names none, with no `LLM_MODEL`, with HTTP 400
 that wants a default keeps `LLM_MODEL` in its own `.env` (gitignored; `make monitor` and
 `make eval-examples` pass `--env-file .env`), never in code.
 
-**`--env-file PATH`.** Importing `fsm_llm` reads no `.env` file. The five model CLIs
-(`fsm-llm`, `fsm-llm-eval`, `fsm-llm-meta`, `fsm-llm-monitor`, `python -m fsm_llm.reasoning`)
+**`--env-file PATH`.** Importing `fsm_llm` reads no `.env` file. The six model CLIs
+(`fsm-llm`, `fsm-llm-eval`, `fsm-llm-meta`, `fsm-llm-run`, `fsm-llm-monitor`, `python -m fsm_llm.reasoning`)
 take one flag, `--env-file PATH`, that loads the file into the environment first. A variable the
 process already has wins; a blank one counts as unset; a missing, unreadable or non-UTF-8 file is one
 stderr line and exit 1 (the line names the path and the class of failure, never a byte of the file). The CLIs that call no model (`fsm-llm-validate`, `fsm-llm-visualize`, `fsm-llm-okf`,
@@ -143,12 +143,16 @@ fsm-llm-meta [--model M] [--env-file PATH] [--output FILE] [--temperature T] [--
   `artifact`, `saved_to`, `model`, `repair_rounds_used` and `note`. An invalid build still prints
   its object and exits 1; an error before the build (no model, an unwritable library) prints no
   object.
-- `--library DIR --name NAME` saves a valid FSM as `DIR/fsms/NAME.json` (the two go together).
-  A name that is already in the library is refused before the first model call unless
-  `--overwrite` is given. Only an FSM can be saved here: with `--type workflow` or `--type agent`, or
-  when the builder produced one, the command says so (write the document with `--output`) and
-  exits 1. `--library` and `--output` are
-  two ways to save and cannot be combined.
+- `--library DIR --name NAME` saves a valid build in the library (the two go together): an FSM as
+  `DIR/fsms/NAME.json` (chat with it by `fsm-llm --library DIR --name NAME`), a workflow or an agent
+  as `DIR/executables/NAME.json` (run it with [`fsm-llm-run`](#fsm-llm-run) `NAME --library DIR`). A
+  name that is already in the library is refused before the first model call unless `--overwrite`
+  is given, and so is the id of a built-in executable, in any case (`React`): the registry never lets a
+  file replace one. A workflow or agent is saved through `save_executable` (the check of a model's
+  document runs again, against the same targets the build was offered, and the id of the saved
+  document is the NAME, whatever the model wrote); a build that does not pass is not saved. An FSM and
+  an executable of one name live side by side. `--library` and `--output` are two ways to save and
+  cannot be combined.
 - `--repair-rounds N` sets how many extra build calls the builder may spend on fixing an FSM that
   the real checks fault (default 2, 0 turns the repair off). See
   [the check and the repair loop](api_reference.md#check-an-fsm-check_fsm).
@@ -185,6 +189,55 @@ document is one `warning:` line on stderr and is skipped; a file whose id is a b
 refused the same way and never replaces it (the three shipped presets `code-review`, `summarize` and `data-extraction` count as built in, and a user preset may extend one of them); a directory that does not exist is an `error:` line
 and exit 1. The files are read as operator input, not as model output: the checks for a document a
 model wrote (V7) do not apply to them, so the directory is as trusted as the command line.
+A workflow can name your own documents only when they sit where `fsm-llm-run` will look: build with
+`--executables DIR/executables --library DIR`. This command cannot load a saved `workflow` document
+(it is not offered as a step either), so a library that holds one prints one `warning:` line for it
+on stderr; nothing else is affected.
+
+## fsm-llm-run
+
+Entry point: `fsm_llm.run_cli:main_cli`.
+
+Runs one executable by id: a built-in one (the agent patterns `react`, `plan_execute` and the
+others, the three presets, the strategies `reasoning.analytical`, `reasoning.solve` and the rest) or
+a document of a library, which is what `fsm-llm-meta --library` saves for a workflow or an agent.
+Needs a model, named as in the common rules.
+
+```bash
+fsm-llm-run ID [--library DIR] [--input KEY=VALUE ...] [--json] [--model M] [--env-file PATH]
+               [--max-seconds N]
+fsm-llm-run --list --library DIR
+```
+
+- `--library DIR` adds the documents of `DIR/executables` to the built-ins (a library without that
+  directory adds nothing and the directory is not created; a symlinked `executables` is refused). They
+  are read as operator input, like `--executables DIR` of the other commands, and a file whose id is a
+  built-in one is skipped with a warning on stderr, never replacing it. `ID` is matched exactly, else in
+  any case. An FSM of `DIR/fsms` is not an executable: the command says so and names
+  `fsm-llm --library DIR --name ID`, which chats with it.
+- `--list` prints the library's `executables` as one JSON array of `{name, kind, valid, mtime,
+  description}` (`valid` is "loads as a document of the registry"; a file that does not parse is listed
+  with `valid: false`). It needs no model and no `ID`.
+- `--input KEY=VALUE` (repeat it; the value may hold `=`) is DATA: text that fills a declared input, or
+  a `{{placeholder}}` of the document's `contract.input_templates` (the way an agent preset takes its
+  task: `--input request="plan a launch"`). It is never instruction text, a variable or an engine key:
+  an undeclared name or a name that starts with `_` is refused before any model call.
+- The run is the executable's own `run` under one run context: the model, the registry (so a workflow
+  step finds its targets) and the budget `--max-seconds N` (default 900, read between steps, so a step
+  in flight finishes first). A three-strategy workflow took 260 to 330 s on a 9b that nothing else was
+  using; the same workflow took 881 s on a 27b in one run and was stopped at 900 s after two of its three
+  steps in another, so raise `--max-seconds` for a workflow of several strategies on a 27b. A run that
+  spends the budget ends `aborted` with the reason `budget_spent` (exit 1), and a prompt over the
+  30000 character cap of core ends it `failed` with `prompt_too_large`.
+- Output: the status line (`id (kind): status (reason) in N s with MODEL`), then one `key: value` line
+  per declared output and the answer. With `--json` stdout is exactly one JSON object (`id`, `kind`,
+  `model`, `seconds`, then `status`, `reason`, `outputs`, `answer`, `detail`, `identity`, `handle`) and
+  the same prose goes to stderr. Text from the model is control-stripped in the prose.
+
+Exit codes: 0 only when the run ended `ok` (which says the run reached its end, not that the answer
+is right); 1 for any other status (`failed`, `aborted`), an unknown id, a refused input, a model that
+is not named or a library that cannot be read; 2 for a usage error (no `ID`, `--list` without
+`--library`, a malformed or repeated `--input`); Ctrl-C is as in the common rules.
 
 ## fsm-llm-eval
 

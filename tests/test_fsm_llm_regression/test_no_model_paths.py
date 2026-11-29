@@ -15,7 +15,7 @@ builds, runs or launches a public entry point:
   raises ``ModelNotConfiguredError``, the one message that says how to set one
   (the library entries, the eval runners without a factory, the monitor
   launches);
-- ``TestEveryCliWithoutAModel``: ``fsm-llm``, reasoning, meta, ``fsm-llm-eval``
+- ``TestEveryCliWithoutAModel``: ``fsm-llm``, reasoning, meta, ``fsm-llm-run``, ``fsm-llm-eval``
   ``run`` and ``examples`` exit 1 with that one stderr line, never a traceback;
 - ``TestMonitorRoutes``: the launch routes answer HTTP 400 with the message;
   the dashboard itself starts without a model (``test_env_file_flag.py``);
@@ -748,6 +748,10 @@ class TestEveryCliWithoutAModel:
 
     def test_meta(self, tmp_path: Path) -> None:
         proc = _child(["-m", "fsm_llm.agents.meta_cli"], tmp_path)
+        _one_line_exit_1(proc.returncode, proc.stderr)
+
+    def test_run(self, tmp_path: Path) -> None:
+        proc = _child(["-m", "fsm_llm.run_cli", "react", "-i", "task=hi"], tmp_path)
         _one_line_exit_1(proc.returncode, proc.stderr)
 
     def test_eval_run(self, tmp_path: Path, capsys: pytest.CaptureFixture) -> None:

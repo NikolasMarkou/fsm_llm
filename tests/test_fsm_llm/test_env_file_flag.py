@@ -513,6 +513,7 @@ class TestNoModelClisHaveNoFlag:
             "eval/__main__.py",
             "monitor/__main__.py",
             "reasoning/__main__.py",
+            "run_cli.py",
         ]
 
 

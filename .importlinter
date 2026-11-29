@@ -55,7 +55,7 @@ exclude_type_checking_imports = True
 #   llm                                         L1
 #   core                                        L0
 # Not in the contract: the kernel (`constants`, `logging`, `security`, `text`, `env`, `frontmatter`,
-# `memory`, `cli_support`: held by the kernel contract), the entry modules (`runner`, `__main__`) and
+# `memory`, `cli_support`: held by the kernel contract), the entry modules (`run_cli`, `runner`, `__main__`) and
 # `testing` (held by the entry and testing contracts).
 # Debts, each measured by the first run of this contract on the real tree (progress.md "Step 95"):
 # three named (D-016 a, b, c): a (`synthesis` to `eval`, retired by roadmap 6.6, plan c720601d) and
@@ -113,6 +113,7 @@ forbidden_modules =
     fsm_llm.okf
     fsm_llm.policy
     fsm_llm.reasoning
+    fsm_llm.run_cli
     fsm_llm.runner
     fsm_llm.runtime
     fsm_llm.simulation
@@ -184,6 +185,7 @@ forbidden_modules =
     fsm_llm.eval
     fsm_llm.monitor
     fsm_llm.reasoning
+    fsm_llm.run_cli
     fsm_llm.runner
     fsm_llm.synthesis
     fsm_llm.testing
@@ -199,11 +201,12 @@ forbidden_modules =
     _pytest
 
 [importlinter:contract:entry-modules-are-leaves]
-name = nothing imports the entry modules fsm_llm.runner and fsm_llm.__main__
+name = nothing imports the entry modules fsm_llm.run_cli, fsm_llm.runner and fsm_llm.__main__
 type = forbidden
 source_modules =
     fsm_llm.*
 forbidden_modules =
+    fsm_llm.run_cli
     fsm_llm.runner
     fsm_llm.__main__
 ignore_imports =
@@ -274,6 +277,7 @@ forbidden_modules =
     fsm_llm.okf
     fsm_llm.policy
     fsm_llm.reasoning
+    fsm_llm.run_cli
     fsm_llm.runner
     fsm_llm.simulation
     fsm_llm.skills

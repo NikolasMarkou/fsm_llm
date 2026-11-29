@@ -15,6 +15,12 @@ Interface contract (``root`` is a path, resolved on each call; nothing is create
       an id in ``reserved`` (the built-ins a registry serves) is ``bad_name``. Any error of
       ``check_executable`` is ``invalid`` and writes nothing; warnings are ``SaveResult.warnings``.
     - ``load_executable_doc(root, name)`` -> the stored object, not validated.
+    - ``refuse_reserved(path, reserved)`` -> ``None``, or ``LibraryError`` ``bad_name`` when the stem of
+      ``path`` equals in any case an id of ``reserved``: the one rule ``save_executable`` and a
+      caller's early check share.
+    - ``executables_dir(root)`` -> the confined ``<root>/executables`` directory, or ``None`` when
+      it does not exist (it is never created); a symlink on the way is ``unsafe_path``. The one
+      way a runner or a builder finds the files of a library.
     - ``list_executables(root, *, bases=None, resolver=None)`` -> ``[{name, kind, valid, mtime,
       description}]`` by name; ``valid`` is "loads as an operator document" (no allow-list).
 A file edited by hand after the save is operator input at load; the residuals of ``fsm_library`` hold.
@@ -44,8 +50,10 @@ from .verify.check import check_executable
 
 __all__ = [
     "executable_path",
+    "executables_dir",
     "list_executables",
     "load_executable_doc",
+    "refuse_reserved",
     "save_executable",
 ]
 
@@ -57,6 +65,21 @@ _DESCRIPTION_CHARS = 200
 def executable_path(root: str | os.PathLike[str], name: str) -> Path:
     """The confined path ``<root>/executables/<safe_name(name)>.json`` (it need not exist)."""
     return _confined(root, f"{_SUBDIR}/{safe_name(name)}.json")
+
+
+def refuse_reserved(path: Path, reserved: Iterable[str]) -> None:
+    """``LibraryError`` ``bad_name`` for a stem that is the id of a built-in; see the module contract."""
+    if path.stem.casefold() in {r.casefold() for r in reserved}:
+        raise LibraryError(
+            f"{path.stem!r} is the id of a built-in executable: a file cannot replace it",
+            code="bad_name",
+        )
+
+
+def executables_dir(root: str | os.PathLike[str]) -> Path | None:
+    """The confined ``<root>/executables`` directory, ``None`` when absent; see the module contract."""
+    folder = _confined(root, _SUBDIR)
+    return folder if folder.is_dir() else None
 
 
 def load_executable_doc(root: str | os.PathLike[str], name: str) -> dict[str, Any]:
@@ -84,11 +107,7 @@ def save_executable(
 ) -> SaveResult:
     """Check ``doc`` as a model's document and store it under ``name``; see the module contract."""
     path = executable_path(root, name)
-    if path.stem.casefold() in {r.casefold() for r in reserved}:
-        raise LibraryError(
-            f"{path.stem!r} is the id of a built-in executable: a file cannot replace it",
-            code="bad_name",
-        )
+    refuse_reserved(path, reserved)
     if not isinstance(doc, dict):
         raise LibraryError("the executable must be a JSON object", code="invalid")
     doc = {**doc, "id": path.stem}

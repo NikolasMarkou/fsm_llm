@@ -63,7 +63,7 @@ Facts the pages state that must stay in step with the code:
 - Executable envelope: `schema` is `fsm-llm/executable`, `schema_version` default `1.0` (reads `1.x`), kinds `fsm`, `strategy`, `procedure`, `pattern` and `workflow` (a preset is a `pattern` with `body.extends`; a `workflow` body is `{initial_step_id, steps}`, `variables` empty, and is run by `fsm_llm.workflows.executable`, which registers the kind on its own import), `MAX_DOCUMENT_DEPTH = 200`, `MAX_EXTENDS_DEPTH = 4`; `load_executable` tags `[schema]`, `[body]`, `[variables]`, `[inputs]`, `[contract]`, `[names]`, `[model]`.
 - Executables run: `DEFAULT_EXECUTABLE_MAX_STEPS = 100`, `MAX_RETAINED_TEMPLATES = 256`, `MAX_DOCUMENT_BYTES` 2 MiB; a run of a document that declares variables goes through `instantiate(variables=...)`, `run` on the executable fills none; the built-ins are served only for packages the process imported (no entry point is wired in `pyproject.toml`); the `ExecutableStep` FSM body takes its model from `LLM_MODEL` unless the step runs under the workflow adapter, which hands it the run's interface, event log, cancel token and registry.
 - Core step driver: `API.advance`, `advance_stream`, `run_until_terminal(conversation_id, *, max_steps, max_seconds=None, before_step=None, seconds_exempt_states=())`, `run_until_terminal_stream`, `AdvanceResult`, `RunBudgetExceededError`.
-- Console scripts (`pyproject.toml`): `fsm-llm`, `fsm-llm-visualize`, `fsm-llm-validate`, `fsm-llm-monitor`, `fsm-llm-meta`, `fsm-llm-eval`, `fsm-llm-okf`, `fsm-llm-skills`.
+- Console scripts (`pyproject.toml`): `fsm-llm`, `fsm-llm-visualize`, `fsm-llm-validate`, `fsm-llm-monitor`, `fsm-llm-meta`, `fsm-llm-run`, `fsm-llm-eval`, `fsm-llm-okf`, `fsm-llm-skills`.
 
 ## Invariants and constraints
 

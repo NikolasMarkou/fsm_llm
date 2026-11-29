@@ -1,7 +1,7 @@
 """The distribution is published as `llm-fsm` (step 113 of plan d454fd62, D-020, roadmap row 0.1).
 
 `fsm-llm` on PyPI is another project, so only the DISTRIBUTION name moves. The import package
-`fsm_llm`, the eight console scripts `fsm-llm*`, the GitHub URLs and the OKF product string
+`fsm_llm`, the nine console scripts `fsm-llm*`, the GitHub URLs and the OKF product string
 `fsm-llm/<version>` (a protocol identifier written into bundles) stay as they were.
 
 `tests/test_packaging.py` holds the build-level facts (wheel, sdist and `.dist-info` names, the
@@ -23,7 +23,7 @@ from packaging.requirements import Requirement
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SRC = REPO / "src" / "fsm_llm"
 
-#: The eight console scripts: command names, not the distribution. A rename of the
+#: The nine console scripts: command names, not the distribution. A rename of the
 #: distribution must leave this table byte-identical.
 SCRIPTS = {
     "fsm-llm": "fsm_llm.__main__:main_cli",
@@ -31,6 +31,7 @@ SCRIPTS = {
     "fsm-llm-validate": "fsm_llm.core.verify.cli:main_cli",
     "fsm-llm-monitor": "fsm_llm.monitor.__main__:main_cli",
     "fsm-llm-meta": "fsm_llm.agents.meta_cli:main_cli",
+    "fsm-llm-run": "fsm_llm.run_cli:main_cli",
     "fsm-llm-eval": "fsm_llm.eval.__main__:run",
     "fsm-llm-okf": "fsm_llm.okf.cli:main_cli",
     "fsm-llm-skills": "fsm_llm.skills.cli:main_cli",
