@@ -158,7 +158,8 @@ _TYPE_EXAMPLES: dict[ArtifactType, str] = {
         "Create states with unique state_ids, descriptions, and purposes. "
         "A state that must learn something from the user lists the context keys it "
         "collects in required_context_keys (lower_snake_case names), says in "
-        "extraction_instructions what to take from the user's message, and every state "
+        "extraction_instructions what to take from the user's message (only if the user "
+        "states it in that message, else leave it unset), and every state "
         "says in response_instructions what the bot replies. A transition out of such a "
         "state carries a when gate {key, op, value}: op is one of "
         f"{', '.join(META_WHEN_OPS)}; value is plain text (a number for the ordering "
@@ -173,7 +174,7 @@ _TYPE_EXAMPLES: dict[ArtifactType, str] = {
         '"persona":"friendly",'
         '"states":[{"state_id":"ask_email","description":"Ask for the email",'
         '"purpose":"Learn the email address",'
-        '"extraction_instructions":"Extract the email address as email",'
+        '"extraction_instructions":"Extract the email address as email, only if the user states it in this message; otherwise leave it unset",'
         '"response_instructions":"Ask for the email address",'
         '"required_context_keys":["email"]},'
         '{"state_id":"done","description":"Signed up","purpose":"Close the conversation",'

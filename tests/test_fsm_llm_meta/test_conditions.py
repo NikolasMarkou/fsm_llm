@@ -433,6 +433,20 @@ class TestAssemblyOfGatedEdges:
         assert sentence in prompt
         assert sentence not in build_artifact_prompt(ArtifactType.AGENT, "a bot")
 
+    def test_the_prompt_asks_for_extraction_only_of_what_the_message_states(self):
+        # Live (plan 276ef57a step 5.1): on a 9b the extraction after a transition filled
+        # the next state's key from the answer to the PREVIOUS question (visit_reason =
+        # "Thursday") in 3 of 5 runs, and the exists gate passed; with this wording in
+        # the extraction_instructions the model writes, 0 of 5.
+        rule = "only if the user states it in this message; otherwise leave it unset"
+        hint, example = _TYPE_EXAMPLES[ArtifactType.FSM].split("Example:\n", 1)
+        assert "only if the user states it in that message, else leave it unset" in (
+            " ".join(hint.split())
+        )
+        assert f"Extract the email address as email, {rule}" in example
+        assert rule in build_artifact_prompt(ArtifactType.FSM, "a signup bot")
+        assert rule not in build_artifact_prompt(ArtifactType.AGENT, "a bot")
+
     def test_the_schema_asks_for_the_richer_state_fields(self):
         items = artifact_schema(ArtifactType.FSM)["properties"]["states"]["items"]
         assert {
