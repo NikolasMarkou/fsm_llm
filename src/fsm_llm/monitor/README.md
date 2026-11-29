@@ -33,7 +33,7 @@ flowchart LR
 
 ## Files
 
-- `__main__.py` - the `fsm-llm-monitor` command: `--host`, `--port`, `--api-key`, `--otel`, `--no-browser`, `--executables`, `--version`, `--info`; then runs uvicorn.
+- `__main__.py` - the `fsm-llm-monitor` command: `--host`, `--port`, `--api-key`, `--otel`, `--no-browser`, `--executables`, `--library`, `--event-log`, `--version`, `--info`; then runs uvicorn.
 - `server/` - FastAPI app (a package: `application.py` holds the app, `configure` and the security checks; the route modules and `websocket.py` register on it): HTML page, REST API, WebSocket, optional API key, meta-builder chat sessions.
 - `instance_manager/` - (a package) creates, runs, queries, and destroys FSM, agent, and workflow instances; attaches the observer hooks; `attach_api` shows an `API` object you already have (its events and conversations; one at a time).
 - `collector.py` - `EventCollector` (thread-safe bounded store of events and logs, metric counters, hook callbacks) and `redact_context`.
@@ -56,6 +56,7 @@ fsm-llm-monitor                       # opens http://127.0.0.1:8420
 fsm-llm-monitor --port 9000 --no-browser
 fsm-llm-monitor --env-file .env       # launch requests find LLM_MODEL in that file
 fsm-llm-monitor --executables DIR   # your pattern files (*.json) become launchable agent ids
+fsm-llm-monitor --library DIR       # save, list, validate and launch FSMs by name (DIR/fsms/<name>.json)
 python -m fsm_llm.monitor --info
 ```
 
@@ -107,6 +108,7 @@ fsm-llm-monitor --api-key secret
 - The server only answers requests whose Host header is `localhost`, `127.0.0.1`, or `::1` by default, refuses state-changing requests from other web origins, and caps request bodies at 1 MiB. Binding to another address with `--host` adds it to the Host list (a wildcard such as `0.0.0.0` turns the Host check off); doing so without an API key prints a warning.
 - FSM presets are read from the repository's `examples/` folder (the `basic`, `intermediate`, `advanced`, `classification` and `reasoning` categories). In an installed wheel without that folder, the preset list is empty. A preset id must name an existing `.json` file there: a folder, an empty id or another file type is a 404.
 - An agent is launched by executable id. The launch and Visualizer selects list what `GET /api/agent/types` returns: the `pattern` executables whose only input is `task`, that need at most tools and are not conversational (every built-in pattern except `evaluator_optimizer`, `maker_checker`, `prompt_chain`, `swarm`, `meta_builder`, `orchestrator` and `reasoning.solve`). `fsm-llm-monitor --executables DIR` adds your own pattern files that meet the same rule. A pattern that needs tools (the form says which) needs at least one; tools are stubs that return a fixed text you type in. At most 8 agents run at once and 200 instances exist at once by default.
+- With `--library DIR` the Builder saves a valid FSM under a name (Save to library), the FSM tab of the Launch dialog lists the saved FSMs with Launch and Validate, and a saved FSM runs from a terminal with `fsm-llm --library DIR --name NAME`. The routes are `GET` and `POST /api/library`, `POST /api/fsm/validate` and `library_name` on `POST /api/fsm/launch`; without the flag they answer 404 `library not configured`. An FSM with a `synthesize` or `call` state is a 400 on launch (the monitor has no executor for it). A completed Builder session stays readable until its one hour TTL (`GET /api/builder/result/{sid}` answers 200, a further send answers 409); a workflow or agent artifact is labelled a spec that the framework cannot run yet. The dashboard pages were checked by script probes and HTTP, not in a browser.
 - Workflows are limited to the two built-in demos (`demo_linear`, `demo_branching`), which are `workflow` documents in `monitor/workflows/` read through a registry of the monitor's own. Pasted workflow JSON is rejected, a workflow file of `--executables DIR` is not offered, and workflows made in the Builder cannot be launched.
 - Cancelling an agent sets a flag, but an agent run cannot be interrupted mid-flight. Destroying it waits 1.5 seconds and then leaves the thread running.
 - Secret-looking context values are always hidden. Internal keys (prefixes `_`, `system_`, `internal_`, `__`) are hidden unless `show_internal_keys` is turned on in Settings.

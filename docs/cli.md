@@ -44,6 +44,21 @@ Other options: `--mode {run,validate,visualize}`, `--style {full,compact,minimal
 `--history-size N` (exchanges kept, default 5), `--message-length N` (default 1000) and
 `--version`.
 
+**Library.** `--library DIR` replaces `--fsm` with a library of named FSMs, the plain files
+`DIR/fsms/<name>.json` that `fsm-llm-meta --library` and `fsm-llm-monitor --library` also use
+(see [FSM library](api_reference.md#fsm-library-fsm_llmcorefsm_library)):
+
+```bash
+fsm-llm --library DIR --list             # one JSON array on stdout, no model needed
+fsm-llm --library DIR --name NAME        # run that FSM (or --mode validate|visualize)
+```
+
+`--list` prints `[{name, states, valid, mtime, description}]` sorted by name; `valid` means the
+file loads and passes the validator. A name that is not in the library, a file that does not
+load, or `--list` or `--name` without `--library` is one `Error:` line on stderr and exit 1. A
+usage error (exit 2): `--library` with neither `--list` nor `--name`, `--list` together with
+`--name`, and `--fsm` together with either.
+
 ## fsm-llm-validate
 
 Entry point: `fsm_llm.core.verify.cli:main_cli`.
@@ -85,8 +100,14 @@ mutating and sensitive routes; `--otel` exports monitor events as OpenTelemetry 
 
 ```bash
 fsm-llm-monitor [--host HOST] [--port PORT] [--no-browser] [--api-key KEY] [--otel] [--env-file PATH]
-                [--executables DIR]
+                [--executables DIR] [--library DIR]
 ```
+
+`--library DIR` serves the FSM library (`DIR/fsms/<name>.json`, the one `fsm-llm --library` and
+`fsm-llm-meta --library` use): the dashboard can save a built FSM to it, list it, validate it and
+launch it by name, and the routes are in the [API Reference](api_reference.md#monitor-fsm_llmmonitor).
+A DIR that exists and is not a directory is one stderr line and exit 1; a missing DIR is created
+by the first save. Without the flag the library routes answer 404 `library not configured`.
 
 `--executables DIR` reads the pattern documents (`*.json`) of a directory, as `fsm-llm-meta` does,
 and an agent file whose inputs are exactly `task`, whose required callables are at most `tools` and
@@ -104,13 +125,43 @@ Also `--info` and `--version`, which print and exit.
 
 Entry point: `fsm_llm.agents.meta_cli:main_cli`.
 
-An interactive builder: a conversation that produces an FSM, workflow or agent definition as a
-JSON artifact. Needs a model.
+A builder that produces an FSM, workflow or agent definition as a JSON artifact: a conversation
+(say "build it" when ready) or one build from a request, with no terminal. Needs a model, and
+the model must be named (`--model`, `LLM_MODEL` or `--env-file`; there is no built-in one).
 
 ```bash
 fsm-llm-meta [--model M] [--env-file PATH] [--output FILE] [--temperature T] [--max-turns N]
              [--executables DIR]
+             [--request TEXT|-] [--type fsm|workflow|agent] [--json]
+             [--library DIR --name NAME [--overwrite]] [--repair-rounds N]
 ```
+
+- `--request TEXT` builds once from the text with no prompts (`-` reads the text from stdin).
+  `--type` fixes the artifact type so the builder does not choose it (it needs `--request`).
+- `--json` prints exactly one JSON object on stdout and sends all prose to stderr:
+  `artifact_type`, `is_valid`, `runnable`, `validation_errors`, `validation_warnings`,
+  `artifact`, `saved_to`, `model`, `repair_rounds_used` and `note`. An invalid build still prints
+  its object and exits 1; an error before the build (no model, an unwritable library) prints no
+  object.
+- `--library DIR --name NAME` saves a valid FSM as `DIR/fsms/NAME.json` (the two go together).
+  A name that is already in the library is refused before the first model call unless
+  `--overwrite` is given. Only an FSM can be saved: with `--type workflow` or `--type agent`, or
+  when the builder produced one, the command says so and exits 1. `--library` and `--output` are
+  two ways to save and cannot be combined.
+- `--repair-rounds N` sets how many extra build calls the builder may spend on fixing an FSM that
+  the real checks fault (default 2, 0 turns the repair off). See
+  [the check and the repair loop](api_reference.md#check-an-fsm-check_fsm).
+- The warnings of the check are printed on stderr, one `warning:` line each; they never fail the
+  command.
+- A workflow or agent artifact is labelled `spec, not runnable by the framework yet` in the
+  summary, in a final note and in the JSON (`runnable: false`, `note`). Only an FSM is
+  runnable today. The agent artifact names the model the run used, or no model when none was
+  named, never a built-in one.
+
+Exit codes: 0 only for a valid build (and, with `--library`, a successful save); 1 for an invalid
+build, a failed save, a model that is not named, or a piped session that ended before any build
+(the line says to say "build it" or to use `--request`); 2 for a usage error such as `--library`
+without `--name`; Ctrl-C is as in the common rules.
 
 `--executables DIR` reads the pattern documents (`*.json`, any case of the suffix, a BOM accepted)
 of a directory, and the `id` of each becomes a valid `agent_type` beside the built-in ones: it is
@@ -191,6 +242,61 @@ interrupt exit code of the common rules above and closes the engine.
 
 Other options: `--context JSON`, `--output text|json|detailed`, `--save FILE`, `--verbose`,
 `--quiet`, `--list-types` and `--version`.
+
+## Build, save and run an FSM with a local model
+
+This path needs only a local model server such as ollama, no cloud account and no hand-written
+JSON. The model name is yours to choose (`ollama list` shows what is installed); the commands
+below use `NAME` for it.
+
+```bash
+export LLM_MODEL=ollama_chat/NAME
+
+# 1. Build one FSM from a request and save it (stdout is one JSON object, prose is on stderr)
+fsm-llm-meta --request "a bot that books a doctor visit: ask the patient's name, the day and the reason, then confirm" \
+    --type fsm --json --library ./library --name visit > build.json
+
+# 2. List the library, then talk to the saved FSM
+fsm-llm --library ./library --list
+fsm-llm --library ./library --name visit
+
+# 3. Or use the dashboard: build in the Builder, Save to library, launch from the FSM tab
+fsm-llm-monitor --library ./library
+```
+
+If the build is refused (exit 1), `validation_errors` in `build.json` and the stderr lines name
+what was wrong. A library name is lowercase letters, digits, `-` and `_` (spaces become `-`).
+
+What to expect, stated as measured and not as a guarantee. The builder asks the model for
+per-state extraction and reply instructions, the keys each state collects and a gate on each
+edge that should wait for data, compiles the gates itself from a closed form, and runs the real
+checks on the result. A fault the checks name goes back to the model for up to two repair
+rounds. In live runs on a local ollama server (bonsai-2 9b and 27b, three fixed tasks of a pizza
+order, a support ticket and an appointment, each scripted with the same user turns) every build
+was valid, saved, listed and run, a first "Hi" left the collected data empty, and every later
+turn stored what the user said (9 of 9 runs in each 9b command-line arm, 6 of 6 in the 9b
+dashboard arm, 3 of 3 in each 27b arm). The unchecked build that this replaces failed the same
+script in 9 of 9 runs. The 9b pizza order needed both repair rounds and passed the whole script
+in 3 of 3 runs after the last change (it passed in 0 of 3 before it); the 27b model needed no
+repair round in its six builds. The server is nearly deterministic, so the replicates of a task
+gave the same state graph: each arm holds three distinct builds and no confidence interval is
+claimed.
+
+Limits you will meet:
+
+- A workflow or agent build is a spec, not a runnable object; only an FSM is saved to the
+  library and launched by name.
+- An FSM with a `synthesize` or `call` state cannot be launched from the monitor (it has no
+  executor for those kinds); run it from Python. A built FSM has neither.
+- The model sometimes invents a second key that holds the same value as a declared one
+  (`pizza_size` beside `size`); the declared key is still right.
+- A closing reply can end in a question, or not say goodbye, although the state's instruction
+  asks for it.
+- A saved FSM keeps the check's warnings; the library refuses only what the loader or the
+  validator calls an error. Run `fsm-llm-validate` or the dashboard's Validate to read them.
+- The first call to a model that is not loaded can take longer than the monitor's 120 second
+  bound; the answer is a plain 504 that says to wait and retry.
+- The dashboard was checked with script probes and HTTP calls, not in a browser.
 
 ## Next steps
 
