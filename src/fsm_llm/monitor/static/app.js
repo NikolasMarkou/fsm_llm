@@ -209,6 +209,7 @@ const ACTIONS = {
     'download-builder-result': () => builder.downloadBuilderResult(),
     'edit-builder-result':   () => builder.editBuilderResult(),
     'launch-builder-result': () => builder.launchBuilderResult(),
+    'save-builder-library':  () => builder.saveBuilderToLibrary(),
 
     // Settings
     'save-settings':     () => settings.saveSettings(),
@@ -231,6 +232,8 @@ const ACTIONS = {
     'filter-presets':    (el) => launch.filterPresets(el.dataset.cat),
     'select-preset':     (el) => launch.selectPreset(el.closest('.preset-card')),
     'launch-fsm':        (el) => launch.doLaunchFSM(el),
+    'launch-library-fsm':   (el) => launch.doLaunchLibraryFSM(el),
+    'validate-library-fsm': (el) => launch.validateLibraryFSM(el),
     'launch-workflow':   (el) => launch.doLaunchWorkflow(el),
     'launch-agent':      (el) => launch.doLaunchAgent(el),
     'add-tool-from-template': () => launch.addToolFromTemplate(),

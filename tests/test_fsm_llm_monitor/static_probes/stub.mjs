@@ -38,11 +38,11 @@ Object.assign(globalThis, {
 });
 globalThis.window = globalThis;
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
-/** Answer every fetch with handler(url, opts); `{fail: 'text'}` answers a 400 with that detail. */
+/** Answer every fetch with handler(url, opts); `{fail: 'text'}` answers a 400 with that detail (`status` picks another code). */
 export function serve(handler) {
     globalThis.fetch = async (url, opts) => {
         const body = await handler(url, opts);
-        if (body && body.fail !== undefined) return { ok: false, status: 400, statusText: 'Bad', json: async () => ({ detail: body.fail }) };
+        if (body && body.fail !== undefined) return { ok: false, status: body.status ?? 400, statusText: 'Bad', json: async () => ({ detail: body.fail }) };
         return { ok: true, json: async () => body };
     };
 }

@@ -357,11 +357,25 @@
                         <button class="btn btn-sm" data-action="download-builder-result">Download</button>
                         <button class="btn btn-sm" id="builder-edit-btn" data-action="edit-builder-result" title="Edit the JSON, then launch the edited artifact (Launch validates it)">Edit JSON</button>
                         <button class="btn btn-sm btn-primary" id="builder-launch-btn" data-action="launch-builder-result">Launch</button>
+                        <button class="btn btn-sm" id="builder-new-btn" data-action="start-builder" title="This build is complete and cannot take another message: start a new one">Start a new build</button>
                     </div>
                 </div>
                 <div id="builder-result-status" class="builder-result-status"></div>
+                <div id="builder-result-notes" class="builder-result-notes"></div>
                 <div id="builder-result-summary" class="builder-result-summary"></div>
                 <div id="builder-launch-note" class="unavailable-notice" style="display:none;"></div>
+                <div id="builder-spec-note" class="unavailable-notice" style="display:none;"></div>
+                <div id="builder-save-panel" class="builder-save-panel" style="display:none;">
+                    <div id="builder-save-form" class="form-row">
+                        <label for="builder-save-name">Save to library as:</label>
+                        <input type="text" id="builder-save-name" class="flex-1" maxlength="64" autocomplete="off" spellcheck="false">
+                        <label for="builder-save-overwrite">Overwrite:</label>
+                        <input type="checkbox" id="builder-save-overwrite" title="Replace an FSM that already has this name">
+                        <button class="btn btn-sm btn-primary" id="builder-save-btn" data-action="save-builder-library">Save to library</button>
+                    </div>
+                    <div id="builder-save-note" class="unavailable-notice" style="display:none;"></div>
+                    <div id="builder-save-status" class="form-status" role="status"></div>
+                </div>
                 <div id="builder-result-graph" class="builder-result-graph" style="display:none;">
                     <svg id="builder-result-svg" class="graph-svg"></svg>
                     <div id="builder-result-graph-error" class="empty-state" style="display:none;" role="status"></div>
@@ -497,6 +511,11 @@
                         <div id="launch-fsm-json-section" style="display:none;">
                             <textarea id="launch-fsm-json" rows="8" placeholder="Paste FSM JSON definition here..." class="form-textarea-lg" spellcheck="false"></textarea>
                         </div>
+                    </div>
+                    <div class="launch-section-group">
+                        <div class="launch-library-title">Library</div>
+                        <div id="launch-library-list" class="library-list" aria-live="polite"><div class="empty-state">Loading the library...</div></div>
+                        <div id="launch-library-result" class="library-result" role="status"></div>
                     </div>
                 </div>
                 <div class="launch-actions">

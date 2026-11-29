@@ -28,6 +28,16 @@ export function showError(elementId, msg) {
     if (el) el.innerHTML = `<span class="error-message">${esc(msg)}</span>`;
 }
 
+/**
+ * Markup for a titled list of findings (validation errors or warnings): `<div>Title (N)</div><ul><li>..</li></ul>`,
+ * every text through `esc()`, at most `max` items and an `and K more` line. An empty or missing list gives ''.
+ */
+export function findingsHtml(title, items, max = 20) {
+    if (!Array.isArray(items) || !items.length) return '';
+    const more = items.length > max ? `<div>${esc(`and ${items.length - max} more`)}</div>` : '';
+    return `<div>${esc(`${title} (${items.length})`)}</div><ul>${items.slice(0, max).map(m => `<li>${esc(m)}</li>`).join('')}</ul>${more}`;
+}
+
 export function showStatus(elementId, msg, color) {
     const el = $(elementId);
     if (el) el.innerHTML = msg ? `<span class="status-msg status-${color}">${esc(msg)}</span>` : '';

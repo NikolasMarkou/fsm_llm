@@ -54,7 +54,8 @@ Every page is reachable from the sidebar. To launch something, open the Launch m
 ## Things to know
 
 - An agent whose registry row needs tools (the launch form groups them as `Needs tools`) needs at least one tool at launch. The monitor only offers stub tools that return a fixed string you type in.
-- Workflows built in the Builder cannot be launched from the monitor. The server only launches its built-in workflow presets, so the Launch button is disabled and you copy or download the definition instead.
+- A workflow or agent built in the Builder is a spec ("Spec only, not runnable by the framework yet"). A workflow cannot be launched (the server only launches its built-in workflow presets), so Launch is disabled and you download the definition; Launch on an agent starts the built-in agent of that type with stub tools, not the spec.
+- A valid FSM built in the Builder has a Save to library box when the monitor was started with `--library DIR`; without it the box says how to turn it on. A finished build takes no more messages: use Start a new build. The FSM tab of the Launch modal lists the library (name, state count, valid mark) with a Launch and a Validate button per FSM.
 - The drawer re-fetches its content every 2 seconds while it is open on the Control Center, except while a conversation is shown in it.
 - The Logs page only draws new entries while you are on it. On other pages it still updates the error badge and level counts, and it reloads the latest 500 entries from the server when you come back.
 - While logs are paused, up to 5,000 new entries are buffered and older ones are dropped. The visible stream keeps at most 1,000 entries.

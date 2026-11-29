@@ -1,8 +1,8 @@
 // FSM-LLM Monitor — Launch Modal
 
 import { state, DEFAULT_AGENT_TYPE } from '../services/state.js';
-import { fetchJson, postJson, loadAgentTypes, agentRow, toolsRequired } from '../services/api.js';
-import { $, esc, numVal, intVal, fillSelect, showError, showStatus, showToast, launchedNotStartedText, openDialog, closeDialog } from '../utils/dom.js';
+import { fetchJson, postJson, loadAgentTypes, agentRow, toolsRequired, listLibrary, validateFsm } from '../services/api.js';
+import { $, esc, numVal, intVal, fillSelect, findingsHtml, showError, showStatus, showToast, launchedNotStartedText, openDialog, closeDialog } from '../utils/dom.js';
 
 // Forward references (set by app.js)
 let _showPage, _refreshInstances, _showConversationInDrawer;
@@ -21,6 +21,7 @@ export function showLaunchModal() {
     loadLaunchAgents();
     populateToolTemplates();
     _clearLaunchStatuses();
+    loadLibrary();
 }
 
 // Bumped by every close: a launch captures it at its click and its 500 ms window acts only on the same
@@ -33,7 +34,7 @@ export function closeLaunchModal() {
 }
 
 function _clearLaunchStatuses() {
-    for (const id of ['launch-fsm-status', 'launch-wf-status', 'launch-agent-status']) {
+    for (const id of ['launch-fsm-status', 'launch-wf-status', 'launch-agent-status', 'launch-library-result']) {
         const el = $(id);
         if (el) el.innerHTML = '';
     }
@@ -204,6 +205,11 @@ export async function doLaunchFSM(btn) {
         catch { showError('launch-fsm-status', 'Invalid JSON'); _resetBtn(); return; }
     }
 
+    await _launchFsmBody(body, epoch, _resetBtn);
+}
+
+/** POST /api/fsm/launch with `body` (a preset, pasted JSON or a library name), start one conversation, then the 500 ms window. */
+async function _launchFsmBody(body, epoch, _resetBtn) {
     let data;
     try {
         data = await postJson('/api/fsm/launch', body);
@@ -226,6 +232,83 @@ export async function doLaunchFSM(btn) {
     _afterLaunch(epoch, _resetBtn, () => {
         if (startData?.conversation_id) _showConversationInDrawer?.(data.instance_id, startData.conversation_id);
     });
+}
+
+// --- Library (`fsm-llm-monitor --library DIR`) ---
+
+let _libraryLoad = 0;
+let _validateSeq = 0;
+
+function _libraryRowHtml(r) {
+    const name = esc(r.name);
+    const states = Number.isFinite(Number(r.states)) ? Number(r.states) : 0;
+    const badge = r.valid ? '<span class="badge badge-completed">valid</span>' : '<span class="badge badge-failed">invalid</span>';
+    const launchOff = r.valid ? '' : ' disabled title="The loader refuses this FSM: Validate shows why"';
+    return `<div class="library-row" title="${esc(r.description || '')}">`
+        + `<span class="library-name">${name}</span>`
+        + `<span class="library-meta">${states} states</span>${badge}`
+        + `<button class="btn btn-sm btn-primary" data-action="launch-library-fsm" data-name="${name}"${launchOff}>Launch</button>`
+        + `<button class="btn btn-sm" data-action="validate-library-fsm" data-name="${name}">Validate</button>`
+        + '</div>';
+}
+
+/** The Library list: rows with a Launch and a Validate button, or one line when no library is configured or it is empty. */
+function _libraryHtml(lib) {
+    if (!lib.configured) {
+        return '<div class="empty-state">No library configured. Start the monitor with <code>--library DIR</code> to save and reuse FSMs.</div>';
+    }
+    if (!lib.fsms.length) return '<div class="empty-state">Library is empty. Build an FSM in the Builder and save it to the library.</div>';
+    return lib.fsms.map(_libraryRowHtml).join('');
+}
+
+/** Fill the Library list from GET /api/library; a 404 (no `--library`) is an empty-state line, never an error. */
+export async function loadLibrary() {
+    const box = $('launch-library-list');
+    if (!box) return;
+    const mine = ++_libraryLoad;
+    let html;
+    try {
+        html = _libraryHtml(await listLibrary());
+    } catch (e) {
+        console.error('loadLibrary:', e);
+        html = `<div class="empty-state">${esc(`The library failed to load: ${e.message}`)}</div>`;
+    }
+    if (mine === _libraryLoad) box.innerHTML = html;  // a newer load owns the list
+}
+
+/** Launch the library FSM named on the button (`data-name`) with the model, temperature and label fields of the tab. */
+export async function doLaunchLibraryFSM(btn) {
+    const name = btn?.dataset?.name;
+    if (!name) return;
+    const _resetBtn = _resetter(btn, 'Launch');
+    const epoch = _modalEpoch;
+    btn.disabled = true;
+    btn.textContent = 'Launching...';
+    const body = { library_name: name, temperature: numVal('launch-fsm-temp', 0.5), label: $('launch-fsm-label').value || name };
+    const modelVal = $('launch-fsm-model').value.trim();
+    if (modelVal) body.model = modelVal;
+    await _launchFsmBody(body, epoch, _resetBtn);
+}
+
+/** Validate the library FSM named on the button (POST /api/fsm/validate) and list its errors and warnings. */
+export async function validateLibraryFSM(btn) {
+    const name = btn?.dataset?.name;
+    if (!name) return;
+    const mine = ++_validateSeq;
+    btn.disabled = true;
+    showStatus('launch-library-result', `Validating ${name}...`, 'info');
+    try {
+        const verdict = await validateFsm({ library_name: name });
+        if (mine !== _validateSeq) return;  // a newer Validate owns the result
+        const head = verdict.is_valid
+            ? '<span class="badge badge-completed">VALID</span>' : '<span class="badge badge-failed">INVALID</span>';
+        $('launch-library-result').innerHTML = `${head} ${esc(name)}`
+            + findingsHtml('Errors', verdict.errors) + findingsHtml('Warnings', verdict.warnings);
+    } catch (e) {
+        if (mine === _validateSeq) showError('launch-library-result', `Validate failed: ${e.message}`);
+    } finally {
+        btn.disabled = false;
+    }
 }
 
 export async function doLaunchWorkflow(btn) {

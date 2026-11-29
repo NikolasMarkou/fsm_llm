@@ -1602,3 +1602,199 @@ class TestCosmeticSourceRows:
     def test_the_builder_state_panel_has_no_requirements_branch(self):
         src = (_STATIC / "pages" / "builder.js").read_text(encoding="utf-8")
         assert "requirements" not in src and "state.context" not in src
+
+
+class TestBuilderSaveToLibrary:
+    """Plan 276ef57a step 8: Save to library beside Download, on the real module and a DOM stand-in.
+
+    Rendering is not verified in a browser (none exists here): these rows run the page code
+    and read the elements the stand-in holds.
+    """
+
+    def test_a_valid_fsm_shows_the_form_with_its_name_and_the_notes(self, probe):
+        out = probe("builder_library")["valid"]
+        assert (out["panel"], out["form"], out["noteShown"]) == ("block", "", "none")
+        assert out["name"] == "My Bot" and out["overwrite"] is False
+        assert out["libraryCalls"] == 1
+        # warnings and the repair rounds show, the warning text escaped
+        assert "Warnings (1)" in out["notes"]
+        assert "w1 &lt;b&gt;x&lt;/b&gt;" in out["notes"] and "<b>" not in out["notes"]
+        assert "2 extra rounds" in out["notes"]
+        assert out["spec"] == "none"
+
+    def test_a_finished_build_takes_no_message(self, probe):
+        out = probe("builder_library")
+        assert out["valid"]["inputArea"] == "none"
+        assert out["completed_send"] == {"sends": 0, "input": "none"}
+
+    def test_the_save_posts_the_artifact_name_and_the_overwrite_flag(self, probe):
+        out = probe("builder_library")
+        save = out["save"]
+        assert save["posts"] == 1  # a second click while the first is in flight
+        assert save["body"]["name"] == "My Bot"
+        assert save["body"]["overwrite"] is False  # sent, false, never omitted
+        assert save["body"]["fsm_json"]["initial_state"] == "a"
+        assert (save["during"], save["after"]) == (True, False)
+        assert "Saved as my-bot (fsms/my-bot.json)" in save["status"]
+        assert "Warnings (1)" in save["status"]
+        assert "State &lt;i&gt;a&lt;/i&gt; is silent" in save["status"]
+        assert out["overwrite"] == {"name": "renamed", "overwrite": True}
+
+    def test_a_409_says_to_tick_overwrite_and_a_refusal_is_escaped_text(self, probe):
+        out = probe("builder_library")
+        assert "an FSM named my-bot exists" in out["exists"]["status"]
+        assert "Tick Overwrite" in out["exists"]["status"]
+        assert "Tick Overwrite" not in out["refused"]["status"]
+        assert "&lt;script&gt;" in out["refused"]["status"]
+        assert "<script>" not in out["refused"]["status"]
+
+    def test_an_empty_name_and_an_open_editor_post_nothing(self, probe):
+        guards = probe("builder_library")["guards"]
+        assert guards["emptyName"]["posts"] == 0
+        assert "Enter a name" in guards["emptyName"]["status"]
+        assert guards["editorOpen"]["posts"] == 0
+        assert "Apply the JSON edit first" in guards["editorOpen"]["status"]
+
+    def test_no_library_is_a_note_that_says_how_to_turn_it_on_not_an_error(self, probe):
+        for key in ("no_library", "save_404"):
+            out = probe("builder_library")[key]
+            assert out["panel"] == "block", key
+            assert out["form"] == "none", key
+            assert out["noteShown"] == "block", key
+            assert "--library DIR" in out["note"], key
+        assert probe("builder_library")["no_library"]["posts"] == 0
+        # a 404 of the save paints the note and no error line
+        assert probe("builder_library")["save_404"]["status"] == ""
+
+    def test_a_failed_lookup_keeps_the_form(self, probe):
+        out = probe("builder_library")["lookup_failed"]
+        assert (out["panel"], out["form"]) == ("block", "")
+
+    def test_an_invalid_fsm_offers_no_save_and_asks_nothing(self, probe):
+        out = probe("builder_library")["invalid"]
+        assert out["panel"] == "none" and out["libraryCalls"] == 0
+
+    def test_a_reset_hides_it_and_a_late_lookup_paints_nothing(self, probe):
+        out = probe("builder_library")
+        assert out["reset"] == {"panel": "none", "notes": "", "spec": "none"}
+        assert out["late_lookup"] == {"panel": "none"}
+
+
+class TestBuilderSpecOnlyLabels:
+    """Plan 276ef57a step 8: a workflow or agent artifact is a spec, and Launch says so (from the server's flag)."""
+
+    def test_a_workflow_is_labelled_disabled_and_says_nothing_about_python(self, probe):
+        out = probe("builder_library")["workflow"]
+        assert out["specShown"] == "block"
+        assert out["spec"].startswith("Spec only, not runnable by the framework yet.")
+        assert out["launchDisabled"] is True
+        assert out["title"] == "Spec only, not runnable by the framework yet."
+        assert out["describedby"] == "builder-spec-note"
+        assert out["panel"] == "none"  # no save for a spec
+        assert out["launchNote"] == ""
+        assert (
+            "Spec only" in out["status"]
+        )  # the click on the disabled path says it too
+        for text in (out["spec"], out["title"], out["status"], out["launchNote"]):
+            assert "Python" not in text and "DSL" not in text
+
+    def test_an_agent_is_labelled_and_launch_says_what_it_starts(self, probe):
+        out = probe("builder_library")["agent"]
+        assert out["specShown"] == "block"
+        assert out["spec"].startswith("Spec only, not runnable by the framework yet.")
+        assert "built-in react agent with stub tools, not this spec" in out["spec"]
+        assert out["title"] == "Spec only, not runnable by the framework yet."
+        assert out["launchDisabled"] is False  # the built-in agent still launches
+        assert "Python" not in out["spec"] + out["launchNote"]
+
+    def test_a_server_with_no_flag_is_read_as_a_spec(self, probe):
+        assert probe("builder_library")["agent_no_flag"]["specShown"] == "block"
+
+    def test_a_runnable_fsm_carries_no_spec_label(self, probe):
+        out = probe("builder_library")["valid"]
+        assert out["spec"] == "none" and out["launchDisabled"] is False
+
+
+class TestLaunchLibraryList:
+    """Plan 276ef57a step 8: the Library list of the FSM launch tab, on the real module."""
+
+    def test_a_row_has_name_states_a_valid_mark_and_both_buttons(self, probe):
+        html = probe("launch_library")["rows"]
+        first = html.split('<div class="library-row"')[1]
+        assert ">greeter</span>" in first and "3 states" in first
+        assert 'badge-completed">valid<' in first
+        assert 'data-action="launch-library-fsm" data-name="greeter">Launch<' in first
+        assert (
+            'data-action="validate-library-fsm" data-name="greeter">Validate<' in first
+        )
+
+    def test_a_hostile_name_and_description_are_escaped(self, probe):
+        html = probe("launch_library")["rows"]
+        assert "<img" not in html and "onerror=alert(1)>" not in html.replace(
+            "&gt;", ""
+        )
+        assert (
+            html.count("&lt;img src=x onerror=alert(1)&gt;") >= 3
+        )  # title, name, two data-name
+        second = html.split('<div class="library-row"')[2]
+        assert 'badge-failed">invalid<' in second
+        assert (
+            " disabled" in second.split("Validate")[0]
+        )  # Launch is off for an FSM the loader refuses
+
+    def test_no_library_and_empty_are_lines_of_text_not_errors(self, probe):
+        out = probe("launch_library")
+        assert "No library configured" in out["not_configured"]
+        assert "--library DIR" in out["not_configured"]
+        assert "failed" not in out["not_configured"]
+        assert "Library is empty" in out["empty"]
+        assert "failed" not in out["empty"]
+
+    def test_another_failure_is_named(self, probe):
+        out = probe("launch_library")["failed"]
+        assert "The library failed to load: library operation timed out" in out
+
+    def test_the_newest_load_owns_the_list(self, probe):
+        assert probe("launch_library")["newest_wins"] is True
+
+    def test_launch_by_name_sends_library_name_and_the_tab_settings(self, probe):
+        out = probe("launch_library")["launch"]
+        (url, body), (start_url, start_body) = out["posts"]
+        assert url == "/api/fsm/launch"
+        assert body == {
+            "library_name": "greeter",
+            "temperature": 0.7,
+            "label": "greeter",
+            "model": "m1",
+        }
+        assert start_url == "/api/fsm/i1/start" and start_body == {
+            "initial_context": {}
+        }
+        # the button holds through the 500 ms window and comes back with its label
+        assert (out["during"], out["afterReturn"]) == (True, True)
+        assert out["end"] == [False, "Launch"]
+        assert "Launched: greeter" in out["status"]
+
+    def test_a_refused_launch_frees_the_button_and_says_why_escaped(self, probe):
+        out = probe("launch_library")
+        refused = out["refused"]
+        assert refused["posts"] == 1 and refused["disabled"] is False
+        assert refused["label"] == "Launch"
+        assert "Launch failed: Unknown FSM: &lt;b&gt;x&lt;/b&gt;" in refused["status"]
+        assert (
+            out["no_name"] == 1
+        )  # a button with no name sends nothing (still the one POST above)
+
+    def test_validate_lists_errors_and_warnings_escaped_and_capped(self, probe):
+        out = probe("launch_library")
+        bad = out["validate_bad"]
+        assert bad["posts"] == [["/api/fsm/validate", {"library_name": "greeter"}]]
+        assert (bad["during"], bad["after"]) == (True, False)
+        assert "INVALID" in bad["html"] and "Errors (1)" in bad["html"]
+        assert "State &lt;u&gt;a&lt;/u&gt; has no terminal" in bad["html"]
+        assert "Warnings (2)" in bad["html"] and "<li>w2</li>" in bad["html"]
+        assert ">VALID<" in out["validate_ok"] and "Errors" not in out["validate_ok"]
+        assert "Validate failed: no FSM named greeter" in out["validate_failed"]
+        many = out["validate_many"]
+        assert "<li>e19</li>" in many and "<li>e20</li>" not in many
+        assert "and 5 more" in many

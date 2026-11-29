@@ -1,7 +1,7 @@
 // FSM-LLM Monitor — Builder Page (Meta-Agent)
 
-import { fetchJson, postJson, loadAgentTypes, toolsRequired } from '../services/api.js';
-import { $, esc, intVal, jsonViewHtml, numVal, showError, showStatus, showToast, copyToClipboard, launchedNotStartedText } from '../utils/dom.js';
+import { fetchJson, postJson, loadAgentTypes, toolsRequired, listLibrary, saveToLibrary } from '../services/api.js';
+import { $, esc, findingsHtml, intVal, jsonViewHtml, numVal, showError, showStatus, showToast, copyToClipboard, launchedNotStartedText } from '../utils/dom.js';
 import { highlightJsonIn, renderJson } from '../utils/json_highlight.js';
 import { renderMarkdown } from '../utils/markdown.js';
 import { renderGraph } from '../utils/graph.js';
@@ -27,10 +27,14 @@ let _following = true;
 // session the user abandoned and are dropped.
 let _sessionToken = 0;
 let _gateToken = 0;
+// The `runnable` flag of the result (a valid FSM only): a workflow or agent artifact is a spec.
+let _runnable = false;
+// Bumped by every result and every reset: a library lookup or a save of an older artifact paints nothing.
+let _saveGate = 0;
+let _saving = false;
 
-const WORKFLOW_LAUNCH_NOTE = 'Workflows built here cannot be launched from the monitor: the server only launches '
-    + 'its built-in workflow presets, not a JSON definition. Copy or download the definition and build it with '
-    + 'the fsm_llm.workflows Python DSL.';
+const SPEC_NOTE = 'Spec only, not runnable by the framework yet.';
+const SAVE_OFF_NOTE = 'Saving to a library is off: start the monitor with --library DIR to keep FSMs between runs.';
 
 // The send in flight: its abort controller and elapsed-time timer.
 let _abort = null;
@@ -129,6 +133,7 @@ export function startBuilderSession() {
     _messages = [];
     _artifact = null;
     _artifactType = null;
+    _runnable = false;
     _sending = false;
 
     removeTypingIndicator();
@@ -136,6 +141,7 @@ export function startBuilderSession() {
     $('builder-chat').innerHTML = '';
     $('builder-result-panel').style.display = 'none';
     $('builder-input-area').style.display = 'none';
+    _clearResultExtras();
     showStatus('builder-status', 'Starting session...', 'info');
 
     postJson('/api/builder/start', { model: model || undefined, temperature: temp, max_tokens: maxTokens })
@@ -231,6 +237,7 @@ function _onComplete(data) {
         if (errLaunchBtn) errLaunchBtn.style.display = 'none';
         const errNote = $('builder-launch-note');
         if (errNote) errNote.style.display = 'none';
+        _clearResultExtras();
         $('builder-result-status').innerHTML =
             `<span class="badge badge-failed">ERROR</span> ${esc(data.error || 'Result extraction failed')}`;
         showStatus('builder-status', 'Build completed with errors', 'error');
@@ -241,6 +248,8 @@ function _onComplete(data) {
     const artifactType = data.artifact_type || 'unknown';
     _artifact = data.artifact_json || JSON.stringify(artifact, null, 2);
     _artifactType = artifactType;
+    // `runnable` is the server's word (a valid FSM only); an older server sends none.
+    _runnable = typeof data.runnable === 'boolean' ? data.runnable : (artifactType === 'fsm' && !!data.is_valid);
 
     let statusHtml = '';
     if (data.is_valid) {
@@ -250,11 +259,14 @@ function _onComplete(data) {
         if (data.validation_errors?.length) statusHtml += esc(data.validation_errors.join('; '));
     }
     $('builder-result-status').innerHTML = statusHtml;
+    _renderResultNotes(data);
     $('builder-result-summary').innerHTML = _buildResultSummary(artifact, artifactType);
 
     _setEditing(false);
     $('builder-edit-btn').style.display = '';
     _syncLaunch(artifact, artifactType);
+    _syncSpecNote(artifact, artifactType);
+    _syncSave(artifact, artifactType, !!data.is_valid);
 
     // Hide agent launch form from any previous result
     const agentForm = $('builder-agent-launch-form');
@@ -269,30 +281,124 @@ function _onComplete(data) {
     }
 
     renderJson($('builder-result-json'), _artifact || '{}');
-    showStatus('builder-status', 'Build complete!', 'success');
+    showStatus('builder-status', 'Build complete! Save it, launch it, or start a new build to change it.', 'success');
 }
 
-/** The Launch button and its note for the artifact: workflows never launch; an agent type the manager cannot run is disabled with a note. */
+/** The Launch button for the artifact: a workflow never launches (a spec); an agent type the manager cannot run is disabled with a note. */
 function _syncLaunch(artifact, artifactType) {
     const launchBtn = $('builder-launch-btn');
     const launchNote = $('builder-launch-note');
-    let note = artifactType === 'workflow' ? WORKFLOW_LAUNCH_NOTE : '';
     if (launchBtn) {
         const known = ['fsm', 'workflow', 'agent'].includes(artifactType);
         const isWorkflow = artifactType === 'workflow';
+        const spec = !_runnable && (isWorkflow || artifactType === 'agent');
         launchBtn.textContent = known ? `Launch ${artifactType.toUpperCase()}` : 'Launch';
         launchBtn.style.display = known ? '' : 'none';
         // The server rejects definition_json launches, so do not offer one.
         launchBtn.disabled = isWorkflow;
-        if (isWorkflow) launchBtn.setAttribute('aria-describedby', 'builder-launch-note');
+        if (spec) launchBtn.setAttribute('aria-describedby', 'builder-spec-note');
         else launchBtn.removeAttribute('aria-describedby');
-        launchBtn.title = isWorkflow ? 'Workflows cannot be launched from a JSON definition' : '';
+        launchBtn.title = spec ? SPEC_NOTE : '';
     }
     if (launchNote) {
-        launchNote.textContent = note;
-        launchNote.style.display = note ? 'block' : 'none';
+        launchNote.textContent = '';
+        launchNote.style.display = 'none';
     }
     if (artifactType === 'agent') _gateAgentLaunch(_agentId(artifact), _sessionToken);
+}
+
+/** The text of the spec note: what the Launch button does (or does not) for a workflow or agent artifact. */
+function _specNoteText(artifact, artifactType) {
+    if (artifactType === 'workflow') return `${SPEC_NOTE} Download it to keep it.`;
+    return `${SPEC_NOTE} Launch starts the built-in ${_agentId(artifact)} agent with stub tools, not this spec.`;
+}
+
+/** Show the spec-only note under the result of a workflow or agent artifact the server calls not runnable. */
+function _syncSpecNote(artifact, artifactType) {
+    const note = $('builder-spec-note');
+    if (!note) return;
+    const spec = !_runnable && (artifactType === 'workflow' || artifactType === 'agent');
+    note.textContent = spec ? _specNoteText(artifact, artifactType) : '';
+    note.style.display = spec ? 'block' : 'none';
+}
+
+/** Validation warnings and the repair rounds the build used, under the VALID or INVALID line (nothing when neither is present). */
+function _renderResultNotes(data) {
+    const box = $('builder-result-notes');
+    if (!box) return;
+    const rounds = Number(data.repair_rounds_used);
+    const repaired = Number.isFinite(rounds) && rounds > 0
+        ? `<div>${esc(`Repaired by the model in ${rounds} extra round${rounds === 1 ? '' : 's'}.`)}</div>` : '';
+    box.innerHTML = repaired + findingsHtml('Warnings', data.validation_warnings);
+}
+
+/** Hide the save panel and drop any library lookup or save still in flight for an older artifact. */
+function _hideSave() {
+    _saveGate++;
+    const panel = $('builder-save-panel');
+    if (panel) panel.style.display = 'none';
+}
+
+/** Hide everything a previous result left under the result line: notes, spec note, save panel. */
+function _clearResultExtras() {
+    const box = $('builder-result-notes');
+    if (box) box.innerHTML = '';
+    const spec = $('builder-spec-note');
+    if (spec) spec.style.display = 'none';
+    _hideSave();
+}
+
+/** Offer Save to library for a valid FSM: ask the server whether a library is attached, then show the form or the one-line how-to. */
+function _syncSave(artifact, artifactType, valid) {
+    _hideSave();
+    if (artifactType !== 'fsm' || !valid || !$('builder-save-panel')) return;
+    const gate = _saveGate;
+    $('builder-save-name').value = typeof artifact.name === 'string' ? artifact.name.slice(0, 64) : '';
+    $('builder-save-overwrite').checked = false;
+    showStatus('builder-save-status', '');
+    const paint = configured => { if (gate === _saveGate) _paintSavePanel(configured); };
+    listLibrary().then(lib => paint(lib.configured)).catch(() => paint(true));  // unknown: the save itself answers
+}
+
+/** The save panel with the form (a library is attached) or with the note that says how to attach one. */
+function _paintSavePanel(configured) {
+    $('builder-save-panel').style.display = 'block';
+    $('builder-save-form').style.display = configured ? '' : 'none';
+    const note = $('builder-save-note');
+    note.textContent = configured ? '' : SAVE_OFF_NOTE;
+    note.style.display = configured ? 'none' : 'block';
+}
+
+/** Save the built FSM (the applied JSON) to the library under the name field; an existing name needs the Overwrite box. */
+export async function saveBuilderToLibrary() {
+    if (_saving || _artifactType !== 'fsm' || !_artifact) return;
+    if ($('builder-result-edit').style.display === 'block') {
+        showError('builder-save-status', 'Apply the JSON edit first (the editor is open)');
+        return;
+    }
+    const name = $('builder-save-name').value.trim();
+    if (!name) { showError('builder-save-status', 'Enter a name for the FSM'); return; }
+    let parsed;
+    try { parsed = JSON.parse(_artifact); } catch { showError('builder-save-status', 'Invalid JSON'); return; }
+    const token = _sessionToken;
+    const btn = $('builder-save-btn');
+    _saving = true;
+    if (btn) btn.disabled = true;
+    showStatus('builder-save-status', 'Saving...', 'info');
+    try {
+        const saved = await saveToLibrary(name, parsed, $('builder-save-overwrite').checked === true);
+        if (token !== _sessionToken) return;
+        $('builder-save-status').innerHTML = `<span class="status-msg status-success">${esc(`Saved as ${saved.name} (${saved.path})`)}</span>`
+            + findingsHtml('Warnings', saved.warnings);
+    } catch (e) {
+        if (token !== _sessionToken) return;
+        if (e.status === 404) { _paintSavePanel(false); showStatus('builder-save-status', ''); return; }  // no library attached
+        const hint = e.status === 409 ? ' Tick Overwrite to replace it.' : '';
+        showError('builder-save-status', `Save failed: ${e.message}${hint}`);
+    } finally {
+        _saving = false;
+        if (btn) btn.disabled = false;
+    }
 }
 
 /** Disable Launch with a note when /api/capabilities does not list the agent type id (the list is the server's launchable rows). */
@@ -304,8 +410,8 @@ function _gateAgentLaunch(agentId, token) {
         const note = $('builder-launch-note');
         if (btn) { btn.disabled = true; btn.setAttribute('aria-describedby', 'builder-launch-note'); btn.title = 'The monitor cannot launch this agent type'; }
         if (note) {
-            note.textContent = `${agentId} cannot be launched from the monitor (its constructor needs arguments a form cannot supply). `
-                + 'Copy or download the definition and build it with the fsm_llm.agents Python API.';
+            note.textContent = `${agentId} cannot be launched from the monitor (it needs objects a form cannot supply). `
+                + 'The definition is a spec: copy or download it.';
             note.style.display = 'block';
         }
     }).catch(() => {});  // unknown: leave Launch enabled, the server answers 400 for a type it cannot run
@@ -490,6 +596,7 @@ export function editBuilderResult() {
     _setEditing(false);
     $('builder-result-summary').innerHTML = _buildResultSummary(edited, _artifactType);
     _syncLaunch(edited, _artifactType);
+    _syncSpecNote(edited, _artifactType);
     const agentForm = $('builder-agent-launch-form');
     if (agentForm) agentForm.style.display = 'none';
     const hasStates = _artifactType === 'fsm' && edited.states && Object.keys(edited.states).length > 0;
@@ -581,9 +688,9 @@ async function _launchBuilderFSM() {
 }
 
 function _launchBuilderWorkflow() {
-    // The server cannot launch a workflow from definition_json (only presets),
-    // so explain instead of sending a request that always fails.
-    showError('builder-status', WORKFLOW_LAUNCH_NOTE);
+    // A built workflow is a spec the framework does not run yet (the server refuses
+    // definition_json), so say so instead of sending a request that always fails.
+    showError('builder-status', `${SPEC_NOTE} Download it to keep it.`);
 }
 
 function _launchBuilderAgent() {
@@ -713,6 +820,7 @@ export function resetBuilder() {
     _messages = [];
     _artifact = null;
     _artifactType = null;
+    _runnable = false;
     _sending = false;
 
     removeTypingIndicator();
@@ -720,6 +828,7 @@ export function resetBuilder() {
     $('builder-chat').innerHTML = '';
     $('builder-result-panel').style.display = 'none';
     $('builder-input-area').style.display = 'none';
+    _clearResultExtras();
     const agentForm = $('builder-agent-launch-form');
     if (agentForm) agentForm.style.display = 'none';
     _setEditing(false);

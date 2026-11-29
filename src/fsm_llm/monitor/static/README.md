@@ -54,7 +54,7 @@ Keyboard shortcuts (the number keys and `?` work only when you are not typing in
 - If the server is started with an API key, the page asks for it once at start. The key is kept only in the browser tab's sessionStorage.
 - If the server goes away, the WebSocket keeps retrying, waiting from 3 seconds up to 30 seconds between tries.
 - The workflow graphs in `flows.json` are drawn by hand. They are not generated from the real workflow code, so they can drift from it.
-- Workflows made in the Builder cannot be launched from the monitor; only the server's built-in workflow presets can.
+- A workflow or agent made in the Builder is a spec, labelled "Spec only, not runnable by the framework yet": a workflow cannot be launched (only the server's built-in workflow presets can), and Launch on an agent starts the built-in agent of that type with stub tools. A valid FSM can be saved to the library when the monitor runs with `--library DIR`, and the FSM launch tab lists the library with Launch and Validate.
 - Agents whose registry row needs tools can only be launched with stub tools that return a fixed string you type.
 - Element ids and `data-action` names are shared between `templates/index.html`, `app.js`, and `pages/`. Renaming one side breaks the feature silently.
 - Python tests check that the files exist, ship in the package and are served, and a few node probes (`tests/test_fsm_llm_monitor/test_static_js.py`) run the Markdown renderer and five page behaviours on a DOM stand-in. Check everything else by running `fsm-llm-monitor` and using the page.
