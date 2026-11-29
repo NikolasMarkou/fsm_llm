@@ -23,6 +23,17 @@ from .base import ArtifactBuilder
 
 _KEY_NAME = re.compile(ASCII_IDENTIFIER_PATTERN)
 
+# The clause every per-key extraction ends with (D-020, D-021, D-044 of plan 276ef57a): code
+# adds it, so a reply that omits it still gets it. Without it the extraction after a
+# transition filled the next state's key from the answer to the previous question.
+FIELD_EXTRACTION_CLAUSE = (
+    "Only if the user states it in this message; otherwise leave it unset."
+)
+_CLAUSE_TAIL = re.compile(r"otherwise leave (?:it|them) unset", re.IGNORECASE)
+_FIELD_TEXT_CHARS = (
+    4000  # an entry holds at most 5000 characters (FieldExtractionConfig)
+)
+
 
 def check_context_key(key: object) -> str:
     """Return ``key`` stripped when it is a context key name a model may use, else raise.
@@ -70,6 +81,39 @@ def _context_keys(keys: object) -> list[str]:
     return list(dict.fromkeys(check_context_key(k) for k in keys))
 
 
+def _field_extractions(keys: list[str], text: str | None) -> list[dict[str, Any]]:
+    """One ``field_extractions`` entry per key of ``keys``, each carrying ``text`` and the clause.
+
+    Contract: ``keys`` are names already checked by ``check_context_key``; ``text`` is the
+    model's extraction text of the state (or ``None``). Each entry is a ``FieldExtractionConfig``
+    dict: ``field_name`` the key, ``field_type`` ``str``, ``extraction_instructions`` =
+    ``Extract the '<key>' field. <text> Only if the user states it in this message; otherwise
+    leave it unset.`` (the clause is not repeated when ``text`` already ends a sentence with
+    "otherwise leave it unset" or "them unset", ``text`` gets a full stop before the clause, and
+    it is cut at 4000 characters). Never raises.
+    """
+    base = (text or "").strip()[:_FIELD_TEXT_CHARS]
+    has_clause = _CLAUSE_TAIL.search(base) is not None
+    if base and not has_clause and base[-1] not in ".!?;:":
+        base += "."
+    return [
+        {
+            "field_name": key,
+            "field_type": "str",
+            "extraction_instructions": " ".join(
+                part
+                for part in (
+                    f"Extract the '{key}' field.",
+                    base,
+                    "" if has_clause else FIELD_EXTRACTION_CLAUSE,
+                )
+                if part
+            ),
+        }
+        for key in keys
+    ]
+
+
 class FSMArtifactBuilder(ArtifactBuilder):
     """Incrementally builds an FSMDefinition."""
 
@@ -80,6 +124,13 @@ class FSMArtifactBuilder(ArtifactBuilder):
         self.persona: str | None = None
         self.initial_state: str | None = None
         self.states: dict[str, dict[str, Any]] = {}
+
+    @property
+    def _extraction_text(self) -> dict[str, str]:
+        """The model's extraction text per state (lazy, as ``_warnings``), kept so an update
+        re-derives the entries."""
+        text: dict[str, str] = self.__dict__.setdefault("_extraction_text_by_state", {})
+        return text
 
     @property
     def artifact_type(self) -> ArtifactType:
@@ -119,7 +170,9 @@ class FSMArtifactBuilder(ArtifactBuilder):
 
         ``required_context_keys`` are the names Pass 1 extracts in this state; each
         goes through ``check_context_key`` (a bad one raises ``BuilderError`` and
-        adds nothing).
+        adds nothing). A state with keys carries ``extraction_instructions`` as one
+        ``field_extractions`` entry per key and no state-level text; a state with no key
+        keeps the text as ``extraction_instructions``.
         """
         warnings: list[str] = []
         state_id = state_id.strip()
@@ -142,16 +195,14 @@ class FSMArtifactBuilder(ArtifactBuilder):
             "purpose": purpose.strip(),
             "transitions": [],
         }
-        if extraction_instructions:
-            self.states[state_id]["extraction_instructions"] = (
-                extraction_instructions.strip()
-            )
+        self._extraction_text[state_id] = (extraction_instructions or "").strip()
         if response_instructions:
             self.states[state_id]["response_instructions"] = (
                 response_instructions.strip()
             )
         if keys:
             self.states[state_id]["required_context_keys"] = keys
+        self._apply_extraction(state_id)
 
         # Auto-set initial state if this is the first state
         if len(self.states) == 1 and self.initial_state is None:
@@ -164,18 +215,59 @@ class FSMArtifactBuilder(ArtifactBuilder):
         self._warnings.extend(warnings)
         return self
 
+    def _apply_extraction(self, state_id: str) -> None:
+        """Write the extraction text of ``state_id`` where it belongs.
+
+        # DECISION plan-2026-11-28T175224-276ef57a/D-044
+        # A state with required keys carries its text as one ``field_extractions`` entry per
+        # key and NO state-level ``extraction_instructions``: the state-level text is what
+        # starts the engine's additive bulk pass, which minted keys no state declares (15 of
+        # 15 builds) and a second copy of each value (12 of 15). Do NOT put the text back at
+        # state level, do NOT restrict the engine pass instead (D-033: the engine is not
+        # changed), and do NOT drop the clause from the entries (the extraction after a
+        # transition filled the next key from the previous answer, D-020). A state with no
+        # key takes the keys its gated edges read (D-046: the gate is the one key it must
+        # collect for the edge to pass); with no gate either it keeps the text at state level.
+        """
+        if state_id not in self._extraction_text:
+            return  # a state written into ``states`` by hand has no recorded text: untouched
+        state, text = self.states[state_id], self._extraction_text[state_id]
+        keys = state.get("required_context_keys") or self._gate_keys(state)
+        state.pop("extraction_instructions", None)
+        state.pop("field_extractions", None)
+        if keys:
+            state["field_extractions"] = _field_extractions(keys, text)
+        elif text:
+            state["extraction_instructions"] = text
+
+    @staticmethod
+    def _gate_keys(state: dict[str, Any]) -> list[str]:
+        """The context keys the edges of ``state`` are gated on (``requires_context_keys``), in
+        order, de-duplicated; a name that fails ``check_context_key`` is left out."""
+        found: list[str] = []
+        for edge in state["transitions"]:
+            for cond in edge.get("conditions") or []:
+                for key in cond.get("requires_context_keys") or []:
+                    try:
+                        found.append(check_context_key(key))
+                    except BuilderError:
+                        continue
+        return list(dict.fromkeys(found))
+
     def remove_state(self, state_id: str) -> FSMArtifactBuilder:
         """Remove a state. A missing item is a no-op; returns self."""
         if state_id not in self.states:
             return self
 
         del self.states[state_id]
+        self._extraction_text.pop(state_id, None)
 
         # Clean up transitions pointing to this state
-        for _sid, state in self.states.items():
+        for sid, state in self.states.items():
             state["transitions"] = [
                 t for t in state["transitions"] if t["target_state"] != state_id
             ]
+            self._apply_extraction(sid)
 
         # Clear initial state if it was removed
         if self.initial_state == state_id:
@@ -211,6 +303,9 @@ class FSMArtifactBuilder(ArtifactBuilder):
             if key == "required_context_keys":
                 self.states[state_id][key] = _context_keys(value)
                 continue
+            if key == "extraction_instructions":
+                self._extraction_text[state_id] = str(value).strip()
+                continue
             if not isinstance(value, str):
                 warnings.append(
                     f"Field '{key}' should be a string, "
@@ -220,6 +315,7 @@ class FSMArtifactBuilder(ArtifactBuilder):
             value = value.strip()
             self.states[state_id][key] = value
 
+        self._apply_extraction(state_id)
         self._warnings.extend(warnings)
         return self
 
@@ -253,6 +349,7 @@ class FSMArtifactBuilder(ArtifactBuilder):
             transition["conditions"] = conditions
 
         self.states[from_state]["transitions"].append(transition)
+        self._apply_extraction(from_state)
         logger.debug(f"Added transition '{from_state}' -> '{target_state}'")
         return self
 
@@ -269,6 +366,7 @@ class FSMArtifactBuilder(ArtifactBuilder):
             return self
 
         self.states[from_state]["transitions"] = filtered
+        self._apply_extraction(from_state)
         return self
 
     def set_initial_state(self, state_id: str) -> FSMArtifactBuilder:
@@ -459,9 +557,9 @@ class FSMArtifactBuilder(ArtifactBuilder):
                 f"  - {sid}{marker}: {state.get('description', '(no description)')}"
             )
 
-            if state.get("extraction_instructions"):
+            if self._extraction_text.get(sid):
                 parts.append(
-                    f"    extraction: {state['extraction_instructions'][: MetaDefaults.SUMMARY_TRUNCATE_WIDTH]}..."
+                    f"    extraction: {self._extraction_text[sid][: MetaDefaults.SUMMARY_TRUNCATE_WIDTH]}..."
                 )
             if state.get("response_instructions"):
                 parts.append(

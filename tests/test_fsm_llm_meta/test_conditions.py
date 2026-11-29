@@ -372,7 +372,14 @@ class TestAssemblyOfGatedEdges:
         assert (outcome, errors) == ("valid", [])
         ask = builder.to_dict()["states"]["ask"]
         assert ask["required_context_keys"] == ["size", "n"]
-        assert ask["extraction_instructions"] == "Extract size, n"
+        # the text rides on one entry per key; no state-level text (D-044)
+        assert "extraction_instructions" not in ask
+        assert [f["field_name"] for f in ask["field_extractions"]] == ["size", "n"]
+        assert all(
+            f["extraction_instructions"].startswith("Extract the '")
+            and "Extract size, n" in f["extraction_instructions"]
+            for f in ask["field_extractions"]
+        )
         assert ask["response_instructions"] == "Reply in ask"
         first, second, fallback = ask["transitions"]
         # conditional edges 10, 20, ... in reply order, an edge with no gate 900

@@ -320,10 +320,24 @@ Limits you will meet:
   registry.
 - An FSM with a `synthesize` or `call` state cannot be launched from the monitor (it has no
   executor for those kinds); run it from Python. A built FSM has neither.
-- The model sometimes invents a second key that holds the same value as a declared one
-  (`pizza_size` beside `size`); the declared key is still right.
+- A built FSM carries the extraction text of a state as one `field_extractions` entry per key the
+  state collects (the keys it declares, or for a state that declares none the keys its edges are
+  gated on), each ending with "Only if the user states it in this message; otherwise leave it
+  unset.", and no state-level `extraction_instructions`. That removes the engine's additive bulk
+  call, which used to add keys no state declares (`pizza_size` beside `size`, `symptoms`): in 15 of
+  15 earlier 9b builds a key no state declares was in the data, and in 12 of 15 one value was
+  stored twice; in 12 of 12 builds of the final tree neither happened (3 of 18 before the gate-key
+  rule). The cost: the bulk call was also a second chance for a key the per-key call missed, and
+  on a 9b the reason of an appointment was empty after the last turn in 2 of 20 runs of the new
+  shape against 0 of 10 of the old shape (one document, no significance claimed). An FSM you write
+  by hand keeps the bulk call.
 - A closing reply can end in a question, or not say goodbye, although the state's instruction
-  asks for it.
+  asks for it: on a 9b the appointment closing reply ended in a question in 10 of 10 runs, and one
+  sentence in the build prompt that asks the closing state for no question moved that to 9 of 10
+  (not kept). The cause is in the engine: the Pass 2 guidelines of every conversational reply say
+  "Ask follow-up questions if more information is needed", so a closing state has no reply that
+  is exempt. A check on the instruction text cannot see it (the instruction already says
+  goodbye) and flagged 13 of the 14 shipped FSM files.
 - A saved FSM keeps the check's warnings; the library refuses only what the loader or the
   validator calls an error. `fsm-llm-validate` runs the loader and the validator only and does
   not show the build check's findings (a state that passes on the first message, a state that

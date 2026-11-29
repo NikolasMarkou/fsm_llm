@@ -300,6 +300,22 @@ def invented_keys(artifact: dict[str, Any], data: dict[str, Any]) -> list[str]:
     return sorted(set(public(data)) - declared_keys(artifact))
 
 
+def duplicate_keys(data: dict[str, Any]) -> list[str]:
+    """Public keys whose non-empty value equals the value of another public key (the same
+    answer stored twice: ``size`` and ``pizza_size``). Strings compare stripped and
+    case-folded, other values by their JSON text."""
+    seen: dict[str, list[str]] = {}
+    for key, value in public(data).items():
+        norm = (
+            value.strip().lower()
+            if isinstance(value, str)
+            else json.dumps(value, sort_keys=True, default=str)
+        )
+        if norm and norm not in ("null", "[]", "{}"):
+            seen.setdefault(norm, []).append(key)
+    return sorted(k for keys in seen.values() if len(keys) > 1 for k in keys)
+
+
 def judge(
     task: Task,
     artifact: dict[str, Any],
@@ -330,6 +346,7 @@ def judge(
         "info_ok": all(by_turn),
         "terminal": bool(ended),
         "invented_keys": invented_keys(artifact, final_data),
+        "duplicate_keys": duplicate_keys(final_data),
         "behaviour_pass": turn1_ok and all(by_turn) and bool(ended),
     }
 
@@ -366,8 +383,9 @@ def summarize(rows: list[dict[str, Any]]) -> str:
     head = (
         "| model | path | repair | runs | unverified | valid | saved/listed/run | "
         "turn1 ok | info ok | terminal | 1 extra turn ends it | behaviour pass | "
-        "full pass | median build s | mean states | mean invented keys |\n"
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+        "full pass | median build s | mean states | mean invented keys | "
+        "builds with an undeclared key | builds with a duplicate pair |\n"
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
     )
     lines = [head]
     for (model, path, repair), g in sorted(groups.items(), key=lambda kv: str(kv[0])):
@@ -394,7 +412,9 @@ def summarize(rows: list[dict[str, Any]]) -> str:
             f"| {sum(1 for r in live if r['status'] == 'pass')}/{n} "
             f"| {statistics.median(secs) if secs else '-'} "
             f"| {round(statistics.mean(states), 1) if states else '-'} "
-            f"| {round(statistics.mean(inv), 1) if inv else '-'} |"
+            f"| {round(statistics.mean(inv), 1) if inv else '-'} "
+            f"| {sum(1 for r in live if r.get('valid') and r.get('invented_keys'))}/{n} "
+            f"| {sum(1 for r in live if r.get('valid') and r.get('duplicate_keys'))}/{n} |"
         )
     return "\n".join(lines)
 
@@ -1194,6 +1214,18 @@ class TestHarnessHelpers:
         art = {"states": {"a": {"required_context_keys": ["size"]}, "b": {}}}
         assert invented_keys(art, {"size": 1, "extra": 2, "_hidden": 3}) == ["extra"]
 
+    def test_duplicate_keys_are_keys_that_hold_one_value(self):
+        data = {
+            "size": "Large",
+            "pizza_size": " large ",
+            "toppings": "ham",
+            "_x": "ham",
+        }
+        assert duplicate_keys(data) == ["pizza_size", "size"]
+        assert duplicate_keys({"a": [1], "b": [1], "c": "", "d": ""}) == ["a", "b"]
+        assert duplicate_keys({"a": None, "b": None, "c": [], "d": []}) == []
+        assert duplicate_keys({"a": "x", "b": "y"}) == []
+
     def test_hollow_conversation_fails_the_information_check(self):
         task = TASKS["pizza"]
         v = judge(
@@ -1264,6 +1296,7 @@ class TestHarnessHelpers:
             "behaviour_pass": True,
             "n_states": 4,
             "invented_keys": ["x"],
+            "duplicate_keys": [],
         }
         rows = [
             {**base, "status": "pass", "build_secs": 10.0},
@@ -1275,6 +1308,9 @@ class TestHarnessHelpers:
         assert (
             "| 4 | 1 | 3/3 | 3/3/3 | 3/3 | 2/3 | 3/3 | 0/3 | 3/3 | 2/3 | 20.0 |" in line
         )
+        assert line.endswith(
+            "| 3/3 | 0/3 |"
+        )  # builds with an undeclared key, with a pair
 
 
 class TestExecHarness:
