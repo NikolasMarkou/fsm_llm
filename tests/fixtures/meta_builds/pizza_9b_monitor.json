@@ -1,0 +1,137 @@
+{
+  "name": "PizzaOrderBot",
+  "description": "A chatbot that takes a pizza order by collecting size, toppings, and address.",
+  "initial_state": "start",
+  "version": "4.3",
+  "states": {
+    "start": {
+      "id": "start",
+      "description": "Initial state to greet the user and ask for pizza size.",
+      "purpose": "Greet the user and initiate the order process.",
+      "transitions": [
+        {
+          "target_state": "ask_size",
+          "description": "User responds to the greeting.",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "size is given",
+              "requires_context_keys": [
+                "size"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": "Hello! I can help you order a pizza. What size would you like?"
+    },
+    "ask_size": {
+      "id": "ask_size",
+      "description": "Ask for the pizza size.",
+      "purpose": "Collect the pizza size from the user.",
+      "transitions": [
+        {
+          "target_state": "ask_toppings",
+          "description": "Size is collected.",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "size is given",
+              "requires_context_keys": [
+                "size"
+              ]
+            }
+          ]
+        }
+      ],
+      "extraction_instructions": "Extract the pizza size (e.g., small, medium, large) as size, only if the user states it in this message; otherwise leave it unset",
+      "response_instructions": "Please tell me the size of the pizza you want.",
+      "required_context_keys": [
+        "size"
+      ]
+    },
+    "ask_toppings": {
+      "id": "ask_toppings",
+      "description": "Ask for the pizza toppings.",
+      "purpose": "Collect the desired toppings from the user.",
+      "transitions": [
+        {
+          "target_state": "ask_address",
+          "description": "Toppings are collected.",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "toppings is given",
+              "requires_context_keys": [
+                "toppings"
+              ]
+            }
+          ]
+        }
+      ],
+      "extraction_instructions": "Extract the toppings as toppings, only if the user states them in this message; otherwise leave it unset",
+      "response_instructions": "Great! What toppings would you like on your pizza?",
+      "required_context_keys": [
+        "toppings"
+      ]
+    },
+    "ask_address": {
+      "id": "ask_address",
+      "description": "Ask for the delivery address.",
+      "purpose": "Collect the delivery address from the user.",
+      "transitions": [
+        {
+          "target_state": "confirm_order",
+          "description": "Address is collected.",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "address is given",
+              "requires_context_keys": [
+                "address"
+              ]
+            }
+          ]
+        }
+      ],
+      "extraction_instructions": "Extract the delivery address as address, only if the user states it in this message; otherwise leave it unset",
+      "response_instructions": "Perfect! Where should we deliver the pizza?",
+      "required_context_keys": [
+        "address"
+      ]
+    },
+    "confirm_order": {
+      "id": "confirm_order",
+      "description": "Confirm the collected order details.",
+      "purpose": "Summarize the order and confirm it with the user.",
+      "transitions": [
+        {
+          "target_state": "end",
+          "description": "Order confirmed and user agrees.",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "size is given",
+              "requires_context_keys": [
+                "size"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": "Your order is confirmed! Here are your details: Size: {size}, Toppings: {toppings}, Address: {address}. Is there anything else you need?",
+      "required_context_keys": [
+        "size",
+        "toppings",
+        "address"
+      ]
+    },
+    "end": {
+      "id": "end",
+      "description": "End the conversation after confirming the order.",
+      "purpose": "Close the conversation and say goodbye.",
+      "transitions": [],
+      "response_instructions": "Thank you for your order! Have a great day!"
+    }
+  }
+}

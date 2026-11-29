@@ -1,0 +1,90 @@
+{
+  "name": "PizzaOrderBot",
+  "description": "Takes a pizza order by collecting size, toppings, and delivery address, then confirms the order.",
+  "initial_state": "ask_size",
+  "version": "4.3",
+  "states": {
+    "ask_size": {
+      "id": "ask_size",
+      "description": "Ask for the pizza size",
+      "purpose": "Learn the pizza size",
+      "transitions": [
+        {
+          "target_state": "ask_toppings",
+          "description": "Size given",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "size is given",
+              "requires_context_keys": [
+                "size"
+              ]
+            }
+          ]
+        }
+      ],
+      "extraction_instructions": "Extract the pizza size as size, only if the user states it in this message; otherwise leave it unset",
+      "response_instructions": "Ask for the pizza size",
+      "required_context_keys": [
+        "size"
+      ]
+    },
+    "ask_toppings": {
+      "id": "ask_toppings",
+      "description": "Ask for the toppings",
+      "purpose": "Learn the toppings",
+      "transitions": [
+        {
+          "target_state": "ask_address",
+          "description": "Toppings given",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "toppings is given",
+              "requires_context_keys": [
+                "toppings"
+              ]
+            }
+          ]
+        }
+      ],
+      "extraction_instructions": "Extract the toppings as toppings, only if the user states them in this message; otherwise leave it unset",
+      "response_instructions": "Ask for the toppings",
+      "required_context_keys": [
+        "toppings"
+      ]
+    },
+    "ask_address": {
+      "id": "ask_address",
+      "description": "Ask for the delivery address",
+      "purpose": "Learn the delivery address",
+      "transitions": [
+        {
+          "target_state": "confirm_order",
+          "description": "Address given",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "address is given",
+              "requires_context_keys": [
+                "address"
+              ]
+            }
+          ]
+        }
+      ],
+      "extraction_instructions": "Extract the delivery address as address, only if the user states it in this message; otherwise leave it unset",
+      "response_instructions": "Ask for the delivery address",
+      "required_context_keys": [
+        "address"
+      ]
+    },
+    "confirm_order": {
+      "id": "confirm_order",
+      "description": "Confirm the order",
+      "purpose": "Confirm the order with the collected details and say goodbye",
+      "transitions": [],
+      "response_instructions": "Confirm the order with the collected details and say goodbye"
+    }
+  }
+}

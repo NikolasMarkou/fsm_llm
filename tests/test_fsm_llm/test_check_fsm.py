@@ -402,6 +402,134 @@ class TestRepairScope:
         assert not any("must be the target" in e for e in report.errors)  # text only
 
 
+META_BUILDS = REPO / "tests" / "fixtures" / "meta_builds"
+
+
+def _build(name: str) -> dict[str, Any]:
+    return json.loads((META_BUILDS / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def _pass_through(report: CheckReport) -> list[str]:
+    return [f.state for f in report.findings if f.code == "pass-through-gate"]
+
+
+class TestPassThroughGate:
+    """Step 9.1: a state whose every gate is open on entry cannot wait for the user. The
+    fixtures are FSMs bonsai-2:9b and :27b built live in step 9 (pizza failed 5 of 5 on
+    9b because of this shape; ticket and appointment passed)."""
+
+    def test_the_live_9b_pizza_is_flagged_at_the_second_size_gate(self):
+        report = check_fsm(_build("pizza_9b_cli"))
+        assert _pass_through(report) == ["ask_size"]
+        finding = next(f for f in report.findings if f.code == "pass-through-gate")
+        assert finding.severity == "warning"
+        assert finding.message == (
+            "State 'ask_size' gates on 'size', which 'start' already collects, "
+            "so it passes on the first message"
+        )
+        assert report.is_valid and report.needs_repair
+
+    def test_the_live_9b_monitor_pizza_is_flagged_twice(self):
+        assert _pass_through(check_fsm(_build("pizza_9b_monitor"))) == [
+            "ask_size",
+            "confirm_order",
+        ]
+
+    @pytest.mark.parametrize(
+        "name", ["ticket_9b_cli", "appointment_9b_cli", "pizza_27b_cli"]
+    )
+    def test_the_builds_that_passed_live_are_not_flagged(self, name):
+        assert _pass_through(check_fsm(_build(name))) == []
+
+    def test_the_repair_line_names_the_defect_and_the_fix(self):
+        line = check_fsm(_build("pizza_9b_cli")).repair_text()
+        assert (
+            "pass-through-gate (ask_size): State 'ask_size' gates on 'size', "
+            "which 'start' already collects, so it passes on the first message "
+            "(merge the two states, or gate it on a key that no earlier state "
+            "collects)"
+        ) in line.replace("[", "(").replace("]", ")")
+
+    def test_the_first_state_is_never_flagged(self):
+        fsm = _fsm(
+            _state("ask", edges=[_edge("done", "size")]),
+            _state("done"),
+        )
+        assert _pass_through(check_fsm(fsm, inputs=("size",))) == []
+
+    def _chain(self, mid_edges: list[dict[str, Any]], **mid: Any) -> dict[str, Any]:
+        return _fsm(
+            _state("start", edges=[_edge("mid", "size")]),
+            _state("mid", edges=mid_edges, **mid),
+            _state("done"),
+        )
+
+    def test_every_gate_open_on_entry_is_flagged(self):
+        report = check_fsm(self._chain([_edge("done", "size")]))
+        assert _pass_through(report) == ["mid"]
+        assert "'start' already collects" in report.findings[0].message
+
+    def test_a_key_set_by_the_driver_names_no_state(self):
+        fsm = _fsm(
+            _state("start", edges=[_edge("mid")]),
+            _state("mid", edges=[_edge("done", "size")]),
+            _state("done"),
+        )
+        report = check_fsm(fsm, inputs=("size",))
+        finding = next(f for f in report.findings if f.code == "pass-through-gate")
+        assert "is already set on entry" in finding.message
+
+    def test_one_edge_gated_on_a_key_not_yet_set_keeps_the_state_waiting(self):
+        fsm = self._chain([_edge("done", "size"), _edge("start", "toppings")])
+        assert _pass_through(check_fsm(fsm)) == []
+
+    def test_a_key_not_set_on_every_path_in_is_not_open(self):
+        fsm = _fsm(
+            _state(
+                "start",
+                edges=[_edge("a", "x", priority=1), _edge("mid", "y", priority=2)],
+            ),
+            _state("a", keys=("size",), edges=[_edge("mid", "size")]),
+            _state("mid", edges=[_edge("done", "size")]),
+            _state("done"),
+        )
+        assert _pass_through(check_fsm(fsm)) == []
+
+    def test_a_value_test_may_fail_so_the_state_may_wait(self):
+        fsm = self._chain(
+            [_edge("done", "size", logic={"==": [{"var": "size"}, "large"]})]
+        )
+        assert _pass_through(check_fsm(fsm)) == []
+
+    def test_an_unconditional_edge_is_another_rule(self):
+        assert _pass_through(check_fsm(self._chain([_edge("done")]))) == []
+
+    def test_a_state_with_no_edges_is_not_flagged(self):
+        fsm = _fsm(_state("start", edges=[_edge("mid", "size")]), _state("mid"))
+        assert check_fsm(fsm).findings == ()
+
+    def test_a_state_of_another_kind_is_not_flagged(self):
+        fsm = _fsm(
+            _state("start", edges=[_edge("mid", "size")]),
+            {
+                "id": "mid",
+                "description": "d",
+                "purpose": "p",
+                "completion": {"response_format_key": "_shape"},
+                "transitions": [_edge("done", "size")],
+            },
+            _state("done"),
+        )
+        assert check_fsm(fsm).is_valid and _pass_through(check_fsm(fsm)) == []
+
+    def test_the_json_shape_is_unchanged_and_the_message_is_a_warning(self):
+        report = check_fsm(_build("pizza_9b_cli"))
+        data = report.as_dict()
+        assert list(data) == ["fsm_name", "is_valid", "errors", "warnings", "info"]
+        assert data["is_valid"] is True and data["errors"] == []
+        assert any("passes on the first message" in w for w in data["warnings"])
+
+
 def _example_fsms() -> list[Path]:
     found = []
     for path in sorted((REPO / "examples").rglob("*.json")):

@@ -3,7 +3,7 @@
 Layer ``core`` (plan 276ef57a, step 2). Three consumers need the same answer to "is this FSM
 sound": the meta-builder judge and its repair loop, the library save and the monitor validate
 route. The answer composes the loader (``FSMDefinition``), ``FSMValidator``, the data-flow and
-liveness analyses of ``flow`` and two model-free rules of this module. ``FSMValidator.validate()``
+liveness analyses of ``flow`` and three model-free rules of this module. ``FSMValidator.validate()``
 stays what it was (never stricter than the loader) and ``fsm-llm-validate`` is unchanged.
 """
 
@@ -18,7 +18,7 @@ from fsm_llm.core.definitions import FSMDefinition, State, Transition
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.text import safe_text
 
-from .flow import analyze_data_flow, analyze_liveness
+from .flow import _arrival, analyze_data_flow, analyze_liveness
 from .validator import FSMValidator
 
 # Flow defects that make an FSM wrong (an edge that cannot fire, a loop with no way out, a
@@ -39,11 +39,16 @@ _FLOW_ERRORS = frozenset(
 # outgoing edges, and a model keeps its design, so a round on it is spent for nothing).
 _NOT_REPAIRED = frozenset({"path-exceeds-budget", "ungated-key"})
 _UNGATED_KEY = "that no transition condition gates on"
+_PASSES_FIRST = "so it passes on the first message"
 # What a repair line adds for a core message that names the defect and not the fix.
 _FIXES = (
     (
         "Orphaned states detected",
         "every state except the first must be the target of some edge",
+    ),
+    (
+        _PASSES_FIRST,
+        "merge the two states, or gate it on a key that no earlier state collects",
     ),
 )
 _STATE_IN_MESSAGE = re.compile(r"[Ss]tate '([^']*)'")
@@ -185,6 +190,56 @@ def _rules(states: dict[str, State]) -> list[CheckFinding]:
     return found
 
 
+def _waits_for(edge: Transition) -> set[str]:
+    """The keys ``edge`` waits for when every condition is a bare existence gate (keys, no
+    ``logic``); empty for an unconditional edge or one that tests a value."""
+    keys: set[str] = set()
+    for c in edge.conditions or []:
+        if c.logic is not None or not c.requires_context_keys:
+            return set()
+        keys.update(c.requires_context_keys)
+    return keys
+
+
+def _pass_through(
+    definition: FSMDefinition, inputs: Iterable[str]
+) -> list[CheckFinding]:
+    """``pass-through-gate``: a conversation state, not the first, whose every edge waits
+    only for keys that are collected on EVERY path into it (``flow``'s arrival set), so the
+    gate is open on entry and the state cannot wait for the user. Existence gates only: a
+    value test may still fail, so the state may wait; an unconditional edge is another rule."""
+    states, arrival = definition.states, _arrival(definition, inputs)
+    found: list[CheckFinding] = []
+    for sid, state in states.items():
+        if sid == definition.initial_state or sid not in arrival:
+            continue
+        waits = [_waits_for(e) for e in state.transitions or []]
+        if kind_of(state).name != "conversation" or not (waits and all(waits)):
+            continue
+        keys = {k for w in waits for k in w}
+        if not keys <= arrival[sid]:
+            continue
+        key = min(keys)
+        setter = next(
+            (
+                p
+                for p, s in states.items()
+                if p != sid and p in arrival and key in kind_of(s).minted_keys(s)
+            ),
+            None,
+        )
+        by = f"'{setter}' already collects" if setter else "is already set on entry"
+        found.append(
+            CheckFinding(
+                "warning",
+                "pass-through-gate",
+                sid,
+                f"State '{sid}' gates on '{key}', which {by}, {_PASSES_FIRST}",
+            )
+        )
+    return found
+
+
 def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
     """Check the FSM definition ``data`` (a dict as loaded from JSON) as a whole.
 
@@ -195,7 +250,9 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
         FSM that does not load, a flow defect of ``_FLOW_ERRORS`` (data-flow and liveness).
         Warnings: validator warnings, ``bulk-extraction``, ``path-exceeds-budget`` and the
         rules ``hollow-state`` (a state declares required_context_keys and every edge out of
-        it is unconditional) and ``silent-state`` (no response_instructions). A gate on
+        it is unconditional), ``silent-state`` (no response_instructions) and
+        ``pass-through-gate`` (every edge out of a non-initial state waits only for keys
+        that every path into it already collected). A gate on
         ``exists`` is a gate. The flow and rule findings run only on a definition that
         loads. Never raises.
     """
@@ -237,6 +294,7 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
             for f in flow
         ]
         extra += _rules(definition.states)
+        extra += _pass_through(definition, inputs)
     hollow = {f.state for f in extra if f.code == "hollow-state"}
     for severity, message in raw:
         match = _STATE_IN_MESSAGE.search(message)

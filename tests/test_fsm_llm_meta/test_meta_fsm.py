@@ -744,6 +744,17 @@ def _hollow() -> str:
     )
 
 
+def _pass_through() -> str:
+    """The live 9b pizza shape: the first state gates on `size`, the second collects and gates
+    on it again, so the second passes on the first message."""
+    return _fsm_reply(
+        ("start", (), True),
+        ("ask_size", ("size",), True),
+        ("done", (), True),
+        edges=[_go("start", "ask_size", "size"), _go("ask_size", "done", "size")],
+    )
+
+
 def _agent(llm: ScriptedMetaLLM, **config: Any) -> MetaBuilderAgent:
     return MetaBuilderAgent(MetaBuilderConfig(model="m", **config), llm_interface=llm)
 
@@ -789,6 +800,28 @@ class TestRepairLoop:
         assert (
             "'gone1'" in sent[2] and "Transition 'ask'" in sent[2]
         )  # it names the edge
+
+    def test_a_pass_through_gate_is_repaired_and_the_model_is_told_the_fix(self):
+        # Step 9.1 (live: the 9b pizza built this shape in 8 of 8 builds and no check named it).
+        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_pass_through(), _clean()])
+        result = _agent(llm, max_repair_rounds=2).run("a bot that asks a size")
+        assert result.is_valid and result.repair_rounds_used == 1
+        assert result.validation_warnings == []
+        sent = llm.build_requests()[1].messages[-1]["content"]
+        assert (
+            "pass-through-gate (ask_size): State 'ask_size' gates on 'size', which "
+            "'start' already collects, so it passes on the first message (merge the two "
+            "states, or gate it on a key that no earlier state collects)"
+        ) in sent
+        assert REPAIR_END in sent
+
+    def test_a_pass_through_gate_left_after_the_last_round_ships_as_a_warning(self):
+        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_pass_through()] * 3)
+        result = _agent(llm, max_repair_rounds=2).run("a bot")
+        assert result.is_valid and result.repair_rounds_used == 2
+        assert any(
+            "passes on the first message" in w for w in result.validation_warnings
+        )
 
     def test_a_third_call_sees_both_earlier_rounds(self):
         llm = ScriptedMetaLLM(intents=["fsm"], builds=[_bad(1), _bad(2), _clean()])
