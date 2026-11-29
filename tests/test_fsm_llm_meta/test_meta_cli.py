@@ -302,6 +302,9 @@ class TestHonestLabels:
         assert "not proven to give a good answer" in report["note"]
         assert "Runnable: yes" in err
         assert f"the workflow is a {META_NOTES['workflow']}" in err
+        assert (
+            "the workflow is a checked executable document" in err
+        )  # no "a executable"
         assert report["artifact"]["kind"] == "workflow"
 
     def test_an_agent_is_labelled_a_prompt_over_a_pattern_in_text_mode_too(self, cli):

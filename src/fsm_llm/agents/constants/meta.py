@@ -121,9 +121,9 @@ META_BUILD_PROMPT = "Say 'build it' when you're ready."
 # summary, the review text, the CLI, the JSON ``note``) says it in these words. Each is a document
 # that passed the executable rules; neither says it gives a good answer.
 META_NOTES: dict[str, str] = {
-    "workflow": "executable document checked against the executable rules, not proven to "
-    "give a good answer",
-    "agent": "prompt over a fixed pattern checked against the executable rules, not a "
+    "workflow": "checked executable document (it passed the executable rules), not "
+    "proven to give a good answer",
+    "agent": "checked prompt over a fixed pattern (it passed the executable rules), not a "
     "tool-using agent; success on a small model is flaky",
 }
 
