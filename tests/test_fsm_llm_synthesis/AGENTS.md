@@ -44,6 +44,7 @@ Layout: most files test one module, named `test_<module>.py`. Cross-module files
 | `test_pushed_child_result.py` | A pushed child owns its synthesis result (`inherits_result_on_push`, D-022 of plan d454fd62), on a passive executor |
 | `test_tools.py` | the tool pair through `ToolRegistry.execute`: labels, caps, codes, `max_obtains` |
 | `test_concierge.py` | end to end on a bare `API` with a `SynthesizeExecutor`, both modes (`converse` and `run_until_terminal`), plus the tool pair |
+| `test_cli.py` | `python -m fsm_llm.synthesis` (`synthesis/__main__.py`): one JSON report, the label, no model and one-line failures, the synthesis library, `--save-fsm` through `strip_abort` and `check_fsm` (a `ScriptedLLM` replaces the interface the module builds; plan 276ef57a step 17) |
 | `reference_tasks.py`, `test_reference_tasks.py` | the 16 reference tasks of the retired synthesis bench, their `hand_fsm` and `host_definition`, the scripted `User`, the grader and `drive_fsm` (arms S and H on one host, a bare `API` with a `SynthesizeExecutor`, and library); the hand arm runs every task offline with no strong call |
 | `test_traces.py` | `RunTrace.__post_init__` (value-free), `TraceRecorder` folding |
 | `test_diagnose.py` | the rule table in order, outages never a procedure fault |

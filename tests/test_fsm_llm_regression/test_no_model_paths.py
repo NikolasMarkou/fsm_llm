@@ -754,6 +754,11 @@ class TestEveryCliWithoutAModel:
         proc = _child(["-m", "fsm_llm.run_cli", "react", "-i", "task=hi"], tmp_path)
         _one_line_exit_1(proc.returncode, proc.stderr)
 
+    def test_synthesis(self, tmp_path: Path) -> None:
+        argv = ["-m", "fsm_llm.synthesis", "--goal", "g", "--return-key", "answer"]
+        proc = _child(argv, tmp_path)
+        _one_line_exit_1(proc.returncode, proc.stderr)
+
     def test_eval_run(self, tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
         code = eval_cli.main_cli(["run", str(_write_dataset(tmp_path))])
         _one_line_exit_1(

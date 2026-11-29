@@ -1208,6 +1208,7 @@
     "fsm_llm.simulation.stats",
     "fsm_llm.skills",
     "fsm_llm.synthesis",
+    "fsm_llm.synthesis.__main__",
     "fsm_llm.synthesis.__version__",
     "fsm_llm.synthesis.constants",
     "fsm_llm.synthesis.diagnose",

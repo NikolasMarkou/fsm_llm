@@ -16,7 +16,7 @@ Use it when the shape of a sub-conversation is known only at run time and you wa
 from fsm_llm.synthesis import FSMLibrary, FSMSynthesizer, SynthesizeExecutor
 ```
 
-The `synthesis` extra adds no dependency, there is no console script, and importing `fsm_llm.synthesis` also imports `fsm_llm.agents` (and through it `fsm_llm.reasoning`) and `fsm_llm.eval`. Nothing in core imports it back.
+The `synthesis` extra adds no dependency and there is no console script: the command line is `python -m fsm_llm.synthesis` (see [The command line](#the-command-line)). Importing `fsm_llm.synthesis` loads no agents, reasoning or eval module (a test pins it) and nothing in core imports it back.
 
 ## The concierge pattern
 
@@ -203,6 +203,39 @@ A record has a lifecycle: `draft`, `verified`, `trusted`, `deprecated`. A compil
 A hit is re-verified (G1 to G6a on the stored form) before it runs. A hit that fails is skipped with a warning and a compile follows.
 
 A compile after a miss may be shown a near miss: a stored procedure with the same lifecycle and tools filter and the same goal score (the reuse threshold of the same scale), refused only because its input or return key names differ. Its definition, without the abort path, goes into the compile request as one fenced block under the untrusted procedure label, as data; it is never reused or remapped, and the new compile goes through every gate and approval as any other. A library that cannot give one does not fail the compile.
+
+## The command line
+
+`python -m fsm_llm.synthesis` compiles a goal from a shell, with the gates, and prints one JSON
+object; the full option list is in [the command line page](cli.md#python-m-fsm_llmsynthesis).
+
+```bash
+export LLM_MODEL=ollama_chat/NAME
+python -m fsm_llm.synthesis --goal "ask for a full name and an email, then confirm both" \
+    --return-key full_name --return-key email \
+    --library ./synth --save-fsm contact --fsm-library ./library
+fsm-llm --library ./library --name contact      # chat with the saved plain FSM
+```
+
+`--library DIR` is the synthesis library of this page (a stored, re-verified procedure that matches
+the goal is served with no model call). `--save-fsm` writes the procedure to the core FSM library
+only as the plain FSM: the abort path is stripped, every state must be a conversation state and
+`check_fsm` must find no error; the warnings come back in the report. The CLI has no reviewer and no
+simulator, so it never approves and never runs G6b: a procedure it prints is labelled
+`verified, not approved, not proven correct`.
+
+Two live runs per goal on a local `bonsai-2:9b` and `bonsai-2:27b` (plan 276ef57a, step 17, one
+sample each, a server that other jobs share): "ask for a full name and email, then confirm both"
+compiled on the first round on both (9b in 11 s, 27b in 87 s cold and 17 s warm), and both saved FSMs
+ran under `fsm-llm`; the 9b one ends in a silent state and so never confirms (`check_fsm` says so as a
+warning), the 27b one has a confirm state whose `confirmed` boolean the 27b itself extracted as
+`false` after "yes" in 2 of 2 runs, and the FSM went back to the first state: the gates and the check
+do not see that. A triage goal with a branch (high urgency asks for a phone number, otherwise an
+email) failed on the 9b in 4 of 4 runs (a key it was asked to return was named another way,
+`edge-unfireable`, a loader error; in one run the model wrote the `!` edge with two operands and
+the `negation-operands` rule named it in round 1) and passed on the 27b, which wrote one state whose
+reply text carries the branch, so no edge tests the urgency; that FSM collected the right contact in
+both branches. A `verified` procedure is a procedure that passed the gates, not a correct one.
 
 ## Running a procedure
 

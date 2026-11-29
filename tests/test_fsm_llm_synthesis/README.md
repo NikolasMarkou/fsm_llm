@@ -32,6 +32,7 @@ The pytest suite for `fsm_llm.synthesis`, the runtime FSM synthesis package of t
 - `test_pushed_child_result.py` - a pushed child owns its synthesis result.
 - `test_tools.py` - the agent tools `obtain_procedure` and `run_procedure` through `ToolRegistry.execute`.
 - `test_concierge.py` - the whole pattern end to end, offline.
+- `test_cli.py` - `python -m fsm_llm.synthesis`: the report, the model rules, a failed compile, the library and `--save-fsm` (a scripted model in place of the one the module builds).
 - `test_traces.py` - the value-free `RunTrace` and `TraceRecorder`.
 - `test_diagnose.py` - the fixed rule table.
 - `test_diagnose_signals.py` - the diagnosis of seeded defects through real child runs, at both privacy levels.

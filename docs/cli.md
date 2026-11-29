@@ -3,24 +3,24 @@
 > Covers FSM-LLM v0.13.0
 
 The distribution installs one console script per tool, all prefixed `fsm-llm`, and the reasoning
-engine has one more entry that is run as a module. Each section gives the entry point (the
+engine and the synthesizer have one more entry each that is run as a module. Each section gives the entry point (the
 `module:function` of `[project.scripts]` in `pyproject.toml`), what it is for and its usage.
 `--help` on any of them prints every option.
 
 ## Common rules
 
 **Model.** The model is never built in. The CLIs that call one (`fsm-llm`, `fsm-llm-eval`,
-`fsm-llm-meta`, `fsm-llm-run`, `python -m fsm_llm.reasoning`) take `--model` (`-m` on `fsm-llm` and the
-reasoning CLI), then the process environment variable `LLM_MODEL`, then the file named by
+`fsm-llm-meta`, `fsm-llm-run`, `python -m fsm_llm.reasoning`, `python -m fsm_llm.synthesis`) take `--model`
+(`-m` on `fsm-llm` and the module CLIs), then the process environment variable `LLM_MODEL`, then the file named by
 `--env-file`. With none of the three they exit 1 with one message on stderr
 (`ModelNotConfiguredError`), `fsm-llm-eval` included. `fsm-llm-monitor` starts without a model
 and answers a launch request that names none, with no `LLM_MODEL`, with HTTP 400. A machine
 that wants a default keeps `LLM_MODEL` in its own `.env` (gitignored; `make monitor` and
 `make eval-examples` pass `--env-file .env`), never in code.
 
-**`--env-file PATH`.** Importing `fsm_llm` reads no `.env` file. The six model CLIs
-(`fsm-llm`, `fsm-llm-eval`, `fsm-llm-meta`, `fsm-llm-run`, `fsm-llm-monitor`, `python -m fsm_llm.reasoning`)
-take one flag, `--env-file PATH`, that loads the file into the environment first. A variable the
+**`--env-file PATH`.** Importing `fsm_llm` reads no `.env` file. The seven model CLIs
+(`fsm-llm`, `fsm-llm-eval`, `fsm-llm-meta`, `fsm-llm-run`, `fsm-llm-monitor`, `python -m fsm_llm.reasoning`,
+`python -m fsm_llm.synthesis`) take one flag, `--env-file PATH`, that loads the file into the environment first. A variable the
 process already has wins; a blank one counts as unset; a missing, unreadable or non-UTF-8 file is one
 stderr line and exit 1 (the line names the path and the class of failure, never a byte of the file). The CLIs that call no model (`fsm-llm-validate`, `fsm-llm-visualize`, `fsm-llm-okf`,
 `fsm-llm-skills`) do not take it.
@@ -309,6 +309,46 @@ interrupt exit code of the common rules above and closes the engine.
 
 Other options: `--context JSON`, `--output text|json|detailed`, `--save FILE`, `--verbose`,
 `--quiet`, `--list-types` and `--version`.
+
+## python -m fsm_llm.synthesis
+
+Entry point: `fsm_llm.synthesis.__main__` (run as a module: there is no console script).
+
+Asks a model to compile a goal into an FSM, judges it with the synthesis gates (G1 to G6a: load,
+structure, data flow, liveness, policy, dead edges), and prints one JSON object. Needs a model.
+
+```bash
+python -m fsm_llm.synthesis --goal "ask for a full name and an email, then confirm both" \
+    --return-key full_name --return-key email [--input KEY] [--model M] [--env-file PATH] \
+    [--library DIR] [--save-fsm NAME --fsm-library DIR [--overwrite]]
+```
+
+`--return-key` (repeat it) names the context keys the procedure must hand back, `--input` the keys
+the caller provides. `--library DIR` is the synthesis library (digest-named files, see
+[Runtime FSM Synthesis](synthesis.md)): a goal that matches a stored, re-verified procedure is
+served from it with no model call, and a new compile is stored there as `verified`. Without it
+nothing is stored.
+
+The JSON object holds `status`, `digest`, `lifecycle`, `label`, `source` (`compiled` or
+`library`), `rounds` (the failure codes of each repair round), `seconds`, `usage`,
+`gates_passed`, `definition`, `check`, `saved` and `refused`. `definition` is the plain FSM: the
+abort path the synthesizer injects is stripped, and `check` is what `check_fsm` says about that
+form (errors and warnings). The `label` is `verified, not approved, not proven correct`: the
+gates found no defect they know how to look for, a person approved nothing (this CLI never
+approves, so a compile that needs approval fails closed), and a `verified` procedure can still be
+wrong. A model that writes `{"!": [a, b]}` for "a is not b" is caught by the gates and shows as
+the round code `negation-operands`.
+
+`--save-fsm NAME --fsm-library DIR` also writes the plain FSM to the FSM library that
+`fsm-llm --library DIR --name NAME` reads. It saves only a plain FSM: the abort path strips off
+exactly, every state is a conversation state, and `check_fsm` finds no error (warnings are saved
+and returned in `saved.warnings`). A refusal prints the report with `refused` set, one stderr line
+and exit 1; an existing name is refused before the model is called unless `--overwrite` is given.
+
+Exit codes: 0 ok; 1 a compile that never passed its gates (one stderr line with the failure codes,
+never provider text, and the JSON with `status` `failed`), a refusal, a missing model or an
+unreadable library; 2 a usage error (a missing `--goal` or `--return-key`, one of `--save-fsm` and
+`--fsm-library` without the other).
 
 ## Build, save and run an FSM with a local model
 

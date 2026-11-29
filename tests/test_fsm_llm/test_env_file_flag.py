@@ -514,6 +514,7 @@ class TestNoModelClisHaveNoFlag:
             "monitor/__main__.py",
             "reasoning/__main__.py",
             "run_cli.py",
+            "synthesis/__main__.py",
         ]
 
 
