@@ -37,6 +37,7 @@ flowchart LR
 - `test_prompts.py` - welcome, review and collect-turn messages from `fsm_llm.agents.meta_prompts`.
 - `test_meta_output.py` - `save_artifact`: an atomic write, a failed replace keeps the old file, an unserialisable artifact creates no directory.
 - `test_meta_cli.py` - the `fsm-llm-meta` script run in process on an ASCII terminal: the artifact printed with escapes, a domain error as one stderr line and exit 1.
+- `test_live_build.py` - the live check of the FSM build path against a real local model (`real_llm`, skipped unless `FSM_LLM_LIVE_BUILD_MODEL` names a model; also a script with `--runs`, `--model`, `--repair-rounds`, `--paths cli,monitor,baseline`, `--out`, `--summarize`): three fixed tasks built by `fsm-llm-meta` or through a `fsm-llm-monitor --library` subprocess, saved, listed, run with scripted turns and judged on the context values; the judging helpers run in the default suite with no model.
 - `test_handlers.py`, `test_handlers_elaborate.py` - one import check each: `MetaBuilderAgent` imports from `fsm_llm.agents.meta_builder`. The old handlers module no longer exists.
 - `__init__.py` - empty package marker.
 
@@ -50,6 +51,6 @@ flowchart LR
 ## Things to know
 
 - Run from the repo root with the project virtualenv.
-- No test needs a live model or API key, and the autouse network guard enforces it. `TestStartSendFlow` and a test of `TestLlmCallProviderFailure` in `test_agent.py` use the `offline_llm` fixture: every LLM call raises at once, so the agent uses its keyword or canned-text fallback, which is what the assertions expect. The other agent tests use `ScriptedMetaLLM`.
+- No test needs a live model or API key, and the autouse network guard enforces it (the one exception is the opt-in `test_live_build.py`). `TestStartSendFlow` and a test of `TestLlmCallProviderFailure` in `test_agent.py` use the `offline_llm` fixture: every LLM call raises at once, so the agent uses its keyword or canned-text fallback, which is what the assertions expect. The other agent tests use `ScriptedMetaLLM`.
 - `test_enum_reaches_response_format_and_ollama_format` (`test_agent.py`) and `test_enums_reach_ollama_format` (`test_meta_fsm.py`) import `OllamaChatConfig` from `litellm.llms.ollama.chat.transformation`, so they depend on that litellm internal path.
 - `test_save_artifact*` write only under pytest's `tmp_path`.

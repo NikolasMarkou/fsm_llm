@@ -52,6 +52,7 @@ LLM isolation methods used:
 | `test_meta_cli.py` | `fsm-llm-meta` script on an unencodable stdout, domain error as one stderr line |
 | `test_meta_fsm.py` | `build_meta_builder_fsm` structure, gates, build request, run through core |
 | `test_meta_conversation.py` | Conversations by behaviour with `ScriptedMetaLLM`: each artifact kind, type switch, build retry, outages, lifecycle, monitor state, collect-reply build prompt, reply parsing, retryable start, malformed build reply, no session state beside the FSM, reclassification, `start` never builds, prompt never doubled, keyword hints, negation |
+| `test_live_build.py` | Live build check on a local model (`real_llm`, opt-in through `FSM_LLM_LIVE_BUILD_MODEL`, also a script): fixed tasks, CLI and monitor paths, a baseline arm from a `git archive`; the judging helpers are unit tested with no model |
 | `test_handlers.py`, `test_handlers_elaborate.py` | Import smoke test, one per file; the handlers module was removed, only the `fsm_llm.agents.meta_builder` import is checked |
 | `__init__.py` | Package marker, empty |
 
@@ -137,6 +138,6 @@ Agent:
 
 - Run: `.venv/bin/python -m pytest tests/test_fsm_llm_meta/ -q` from the repo root.
 - Use the conftest fixtures instead of building builders inline; for new tool tests use `_make_call` in `test_tools.py`.
-- Inject `ScriptedMetaLLM` with `llm_interface=` (or patch `fsm_llm.llm.providers.litellm.completion`); do not add tests that need a live provider.
+- Inject `ScriptedMetaLLM` with `llm_interface=` (or patch `fsm_llm.llm.providers.litellm.completion`); do not add tests that need a live provider (`test_live_build.py` is the one opt-in exception: `real_llm`, skipped unless `FSM_LLM_LIVE_BUILD_MODEL` is set).
 - Read the DECISION notes in `TestSchemaEchoRejection`, `TestLlmCallProviderFailure`, `TestWorkflowStepTypeEnum` and the D-0xx references of plan 944e2692 in `test_meta_fsm.py`, `test_meta_conversation.py` before changing the behavior they pin.
 - No document states this suite's test count; measure it with `.venv/bin/python -m pytest tests/test_fsm_llm_meta --collect-only -q | tail -1`.
