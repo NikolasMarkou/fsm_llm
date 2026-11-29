@@ -17,9 +17,9 @@ from typing import Any
 from fsm_llm.agents import AgentConfig, ToolDefinition, ToolRegistry, create_agent
 from fsm_llm.core.definitions.executable import Capability, scan_placeholders
 from fsm_llm.core.definitions.executable_instance import render_inputs
-from fsm_llm.core.executable_library import executables_path
+from fsm_llm.core.executable_library import executable_path, executables_path
 from fsm_llm.core.fsm_library import LibraryError
-from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.engine.executables import ExecutableNotFoundError, ExecutableRegistry
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
 from fsm_llm.text import capped_line
@@ -41,6 +41,7 @@ from ..definitions import (
     StubToolConfig,
 )
 from ..exceptions import (
+    LibraryNotConfiguredError,
     MonitorCapacityError,
 )
 from .handlers import _build_context_capture_handlers, _build_monitor_handlers
@@ -246,6 +247,28 @@ class AgentsMixin(_InstanceSurface):
             if self._executables is not None:
                 self._executables.reload()
             self._agent_rows = None
+
+    def library_executable(self, name: str) -> tuple[Any, ExecutableRegistry]:
+        """The executable the library file *name* serves, and the registry it comes from.
+
+        ``LibraryNotConfiguredError`` without a library, ``LibraryError`` ``bad_name`` or ``unsafe_path``
+        for a name that is not a plain library name and ``not_found`` for one the registry does not
+        serve from the library's own ``executables`` directory (a built-in or an ``--executables`` id
+        is not a library name). Reads the registry: a worker thread.
+        """
+        root = self._library
+        if root is None:
+            raise LibraryNotConfiguredError("library not configured")
+        stem = executable_path(root, name).stem
+        registry = self.executable_registry()
+        if not _served_from(registry, stem, _library_prefix(root)):
+            raise LibraryError(f"no library executable named {stem}", code="not_found")
+        try:
+            return registry.get(stem), registry
+        except ExecutableNotFoundError as exc:
+            raise LibraryError(
+                f"no library executable named {stem}", code="not_found"
+            ) from exc
 
     def library_reserved_ids(self) -> list[str]:
         """The ids a library file may not take: everything the registry serves from outside the

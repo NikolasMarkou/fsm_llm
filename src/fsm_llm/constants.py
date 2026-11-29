@@ -280,6 +280,15 @@ CLI_EXIT_FAILURE = 1
 # 128 + SIGINT, the shell convention for a Ctrl-C'd process.
 CLI_EXIT_INTERRUPTED = 130
 
+# DECISION plan-2026-11-28T175224-276ef57a/D-043
+# The default run budget of an executable run (`fsm-llm-run`, a library workflow of the monitor) is
+# 900 s, measured: one strategy step takes 110 to 130 s on a 9b that nothing else uses and a
+# three-strategy workflow 330 s, so the 600 s of the first plan text would stop a healthy run as
+# `aborted/budget_spent` (a built workflow did so at 420 s on a shared server). The budget is read
+# between steps. Do NOT lower it to look strict and do NOT make it unbounded (a run is always
+# bounded); a 27b workflow of several strategies needs the budget raised by the user.
+DEFAULT_RUN_MAX_SECONDS = 900.0
+
 # --------------------------------------------------------------
 # Validation and Safety Constants
 # --------------------------------------------------------------

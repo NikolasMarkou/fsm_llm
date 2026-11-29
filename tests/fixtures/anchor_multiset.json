@@ -1494,6 +1494,16 @@
       "delta": 4,
       "reason": "plan 276ef57a step 16.1: four new D-058 anchors (the library registry in monitor/__main__.py, the library agent row and the template render in monitor/instance_manager/agent.py, the server-side allow-list in monitor/server/routes_fsm.py)",
       "token": "plan-2026-11-28T175224-276ef57a/D-058"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a step 16.2: new anchors D-035 (monitor/instance_manager/workflow.py, the library workflow launch) and D-059 (monitor/server/routes_workflow.py, a library start does not wait); the D-043 anchor moved from run_cli.py to constants.py (DEFAULT_RUN_MAX_SECONDS), the token count is unchanged",
+      "token": "plan-2026-11-28T175224-276ef57a/D-035"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a step 16.2: new anchors D-035 (monitor/instance_manager/workflow.py, the library workflow launch) and D-059 (monitor/server/routes_workflow.py, a library start does not wait); the D-043 anchor moved from run_cli.py to constants.py (DEFAULT_RUN_MAX_SECONDS), the token count is unchanged",
+      "token": "plan-2026-11-28T175224-276ef57a/D-059"
     }
   ]
 }

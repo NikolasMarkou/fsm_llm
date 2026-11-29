@@ -88,6 +88,10 @@ class _InstanceSurface:
 
         def _check_agent_capacity(self) -> None: ...
 
+        def executable_registry(self) -> ExecutableRegistry: ...
+
+        def library_executable(self, name: str) -> tuple[Any, ExecutableRegistry]: ...
+
         # LifecycleMixin (lifecycle.py)
         def _register_instance(
             self,

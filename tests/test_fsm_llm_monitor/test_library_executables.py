@@ -7,6 +7,8 @@ library rows in ``GET /api/library`` and ``GET /api/agent/types``, a save and a 
 model-origin rules against the SERVER's allow-list, a launch by id that renders the document's
 ``contract.input_templates`` and never gives a library agent a stub tool.
 
+Step 16.2 (D-035, D-059) adds the launch of a library workflow by name (the last classes).
+
 Interface contract of the doubles: ``_Recorder`` stands in for the agent ``create_agent`` builds (it
 keeps the task it was run with); the library registry is built as ``__main__`` builds it. No model,
 no network.
@@ -14,9 +16,12 @@ no network.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
+import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 from unittest import mock
 
@@ -745,3 +750,323 @@ class TestTheRequestModels:
 
     def test_the_validate_request_defaults_to_an_fsm(self):
         assert ValidateFSMRequest(fsm_json={}).kind == "fsm"
+
+
+# ---- 16.2: a library workflow launches on the stepped engine (D-035, D-059) ----------------------
+
+
+class _Gate:
+    """A step waits on it until the test opens it (no sleep decides an outcome)."""
+
+    def __init__(self) -> None:
+        self.opened = threading.Event()
+
+    async def wait(self) -> None:
+        while not self.opened.is_set():
+            await asyncio.sleep(0.01)
+
+
+def _step_code(gate: _Gate | None = None):
+    from tests.test_fsm_llm_workflows.test_executable_step import _Code
+
+    class _Seen(_Code):
+        """A code-backed step that keeps the interface of the run context it was given."""
+
+        llms: ClassVar[list[Any]] = []
+
+        async def execute(self, inputs, objects, context, identity):
+            self.llms.append(context.llm_interface)
+            return await super().execute(inputs, objects, context, identity)
+
+    return _Seen("code", barrier=gate, outputs={}, answer="the answer")
+
+
+def _flow_doc(name: str, target: str = "code") -> dict[str, Any]:
+    doc = compile_workflow(
+        name,
+        "one step",
+        [{"id": "think", "run": target, "reads": "input"}],
+        {target: "topic"},
+    )
+    return {**doc, "id": name}
+
+
+def _put(lib: Path, name: str, doc: dict[str, Any]) -> None:
+    (lib / "executables").mkdir(parents=True, exist_ok=True)
+    (lib / "executables" / f"{name}.json").write_text(json.dumps(doc), "utf-8")
+
+
+class _Engines:
+    """Replaces ``WorkflowEngine`` of the workflow module: records how it was built and started."""
+
+    built: ClassVar[list[dict[str, Any]]] = []
+    starts: ClassVar[list[dict[str, Any]]] = []
+
+    def __new__(cls, *args, **kwargs):
+        from fsm_llm.workflows import WorkflowEngine
+
+        class _Spy(WorkflowEngine):
+            async def start(self, *a, **kw):
+                _Engines.starts.append(kw)
+                return await super().start(*a, **kw)
+
+        cls.built.append(kwargs)
+        return _Spy(*args, **kwargs)
+
+
+@pytest.fixture
+def served(lib, monkeypatch):
+    """A library with the code-backed step registered, a model double, and a client that keeps its loop."""
+    from fsm_llm.monitor.instance_manager import workflow as workflow_mod
+    from fsm_llm.testing import MockLLM2Interface
+
+    _Engines.built, _Engines.starts = [], []
+    models: list[str] = []
+    double = MockLLM2Interface()
+
+    def interface(model=None, **kwargs):
+        models.append(model)
+        return double
+
+    monkeypatch.setattr(workflow_mod, "LiteLLMInterface", interface)
+    monkeypatch.setattr(workflow_mod, "WorkflowEngine", _Engines)
+    monkeypatch.setenv("LLM_MODEL", "stub/double")
+    code = _step_code()
+    code.llms.clear()
+    registry = _registry(lib)
+    registry.register(code)
+    mgr = _manager()
+    mgr.attach_library(lib)
+    mgr.attach_executables(registry)
+    configure(manager=mgr)
+
+    def put(name: str, doc: dict[str, Any]) -> None:
+        _put(lib, name, doc)
+        mgr.reload_executables()  # what a save does
+
+    with TestClient(app) as client:
+        yield SimpleNamespace(
+            put=put,
+            client=client,
+            mgr=mgr,
+            lib=lib,
+            code=code,
+            models=models,
+            double=double,
+            registry=registry,
+        )
+
+
+def _status(client, launched) -> dict[str, Any]:
+    return client.get(
+        f"/api/workflow/{launched['instance_id']}/status",
+        params={"workflow_instance_id": launched["workflow_instance_id"]},
+    ).json()
+
+
+def _until(client, launched, wanted="completed", rounds=500) -> dict[str, Any]:
+    import time
+
+    for _ in range(rounds):
+        status = _status(client, launched)
+        if status["status"] == wanted:
+            return status
+        time.sleep(0.02)
+    raise AssertionError(f"never {wanted}: {status}")
+
+
+def _launch_workflow(client, **body):
+    return client.post("/api/workflow/launch", json=body)
+
+
+class TestALibraryWorkflowLaunches:
+    def test_it_launches_by_name_runs_its_step_and_completes(self, served):
+        served.put("flow", _flow_doc("flow"))
+        resp = _launch_workflow(
+            served.client, library_name="flow", initial_context={"text": "hello"}
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["instance_type"] == "workflow" and body["source"] == "library:flow"
+        status = _until(served.client, body)
+        assert served.code.runs[0]["inputs"] == {"topic": "hello"}
+        assert status["context"]["executable_think_answer"] == "the answer"
+
+    def test_the_run_gets_the_resolved_model_the_server_registry_and_a_budget(
+        self, served
+    ):
+        from fsm_llm.constants import DEFAULT_RUN_MAX_SECONDS
+
+        served.put("flow", _flow_doc("flow"))
+        resp = _launch_workflow(
+            served.client,
+            library_name="flow",
+            model="other/model",
+            initial_context={"text": "x"},
+        )
+        assert resp.status_code == 200
+        _until(served.client, resp.json())
+        assert served.models == ["other/model"]
+        (kwargs,) = _Engines.built
+        context = kwargs["context"]
+        assert context.llm_interface is served.double
+        assert context.registry is served.registry
+        assert context.max_seconds == DEFAULT_RUN_MAX_SECONDS == 900.0  # D-043
+        assert served.code.llms == [served.double]  # the step's child saw it
+
+    def test_the_source_names_the_file_not_the_typed_name(self, served):
+        served.put("my-flow", _flow_doc("my-flow"))
+        resp = _launch_workflow(
+            served.client, library_name="My Flow", initial_context={"text": "x"}
+        )
+        assert resp.status_code == 200
+        assert resp.json()["source"] == "library:my-flow"
+        _until(served.client, resp.json())
+
+    def test_the_model_falls_back_to_the_environment(self, served):
+        served.put("flow", _flow_doc("flow"))
+        resp = _launch_workflow(
+            served.client, library_name="flow", initial_context={"text": "x"}
+        )
+        _until(served.client, resp.json())
+        assert served.models == ["stub/double"]
+
+    def test_no_model_anywhere_is_a_400_and_registers_nothing(
+        self, served, monkeypatch
+    ):
+        monkeypatch.delenv("LLM_MODEL", raising=False)
+        served.put("flow", _flow_doc("flow"))
+        resp = _launch_workflow(served.client, library_name="flow")
+        assert resp.status_code == 400 and "LLM_MODEL" in _detail(resp)
+        assert served.mgr.list_instances(None) == []
+
+    def test_the_launch_answers_while_a_step_is_still_running(self, served):
+        gate = _Gate()
+        slow = _step_code(gate)
+        slow.id = "slow"
+        served.registry.register(slow)
+        served.put("flow", _flow_doc("flow", "slow"))
+        resp = _launch_workflow(
+            served.client, library_name="flow", initial_context={"text": "x"}
+        )
+        assert resp.status_code == 200
+        assert _status(served.client, resp.json())["status"] == "running"
+        assert _Engines.starts == [
+            {
+                "workflow_id": "flow",
+                "initial_context": {"text": "x"},
+                "instance_id": resp.json()["workflow_instance_id"],
+                "wait": False,
+            }
+        ]
+        gate.opened.set()
+        _until(served.client, resp.json())
+
+    def test_a_preset_still_runs_inside_the_request(self, served):
+        resp = _launch_workflow(served.client, preset_id="demo_linear")
+        assert resp.status_code == 200
+        assert _Engines.starts[0]["wait"] is True
+        assert _status(served.client, resp.json())["status"] == "completed"
+
+    def test_the_status_events_come_from_the_engine_hook(self, served):
+        served.put("flow", _flow_doc("flow"))
+        resp = _launch_workflow(
+            served.client, library_name="flow", initial_context={"text": "x"}
+        )
+        _until(served.client, resp.json())
+        info = served.client.get(f"/api/instances/{resp.json()['instance_id']}").json()
+        assert info["status"] == "completed"
+
+
+class TestALibraryLaunchIsNarrow:
+    def test_a_document_alone_is_still_refused_with_its_text(self, served):
+        resp = _launch_workflow(served.client, definition_json=_flow_doc("x"))
+        assert resp.status_code == 400
+        assert "Custom workflow JSON is not supported" in _detail(resp)
+        assert served.mgr.list_instances(None) == []
+
+    @pytest.mark.parametrize(
+        "other", [{"preset_id": "demo_linear"}, {"definition_json": {"a": 1}}]
+    )
+    def test_a_name_beside_another_source_is_a_400(self, served, other):
+        served.put("flow", _flow_doc("flow"))
+        resp = _launch_workflow(served.client, library_name="flow", **other)
+        assert resp.status_code == 400 and "not several" in _detail(resp)
+
+    @pytest.mark.parametrize("name", ["../x", "a/b", "..", "x.json", "/etc/passwd"])
+    def test_a_path_is_a_bad_name_and_runs_nothing(self, served, name):
+        resp = _launch_workflow(served.client, library_name=name)
+        assert resp.status_code == 400
+        assert served.mgr.list_instances(None) == []
+
+    def test_an_unknown_name_is_404(self, served):
+        assert _launch_workflow(served.client, library_name="nope").status_code == 404
+
+    @pytest.mark.parametrize("name", ["react", "debate", "plan_execute"])
+    def test_a_built_in_id_is_not_a_library_name(self, served, name):
+        resp = _launch_workflow(served.client, library_name=name)
+        assert resp.status_code == 404
+
+    def test_an_executables_directory_id_is_not_a_library_name(self, lib, tmp_path):
+        doc = pf.load_document("react")
+        doc["id"] = "own_react"
+        other = tmp_path / "own"
+        other.mkdir()
+        (other / "own_react.json").write_text(json.dumps(doc), encoding="utf-8")
+        client = _serve(lib, registry=_registry(lib, other))
+        assert _launch_workflow(client, library_name="own_react").status_code == 404
+
+    def test_a_file_dropped_between_the_check_and_the_get_is_a_404(
+        self, served, monkeypatch
+    ):
+        from fsm_llm.engine.executables import ExecutableNotFoundError
+
+        served.put("flow", _flow_doc("flow"))
+
+        def gone(ident, version=None):
+            raise ExecutableNotFoundError(ident)
+
+        monkeypatch.setattr(served.registry, "get", gone)
+        resp = _launch_workflow(served.client, library_name="flow")
+        assert resp.status_code == 404 and "flow" in _detail(resp)
+
+    def test_an_agent_is_not_a_workflow(self, served):
+        served.put("helper", {**_agent(), "id": "helper"})
+        resp = _launch_workflow(served.client, library_name="helper")
+        assert resp.status_code == 400 and "not a workflow" in _detail(resp)
+
+    def test_a_workflow_that_needs_callables_is_refused(self, served):
+        from importlib import resources
+
+        text = (
+            Path(str(resources.files("fsm_llm.monitor").joinpath("workflows")))
+            / "demo_linear.json"
+        ).read_text(encoding="utf-8")
+        served.put("needy", {**json.loads(text), "id": "needy"})
+        resp = _launch_workflow(served.client, library_name="needy")
+        assert resp.status_code == 400 and "callables" in _detail(resp)
+
+    def test_no_library_is_404(self, tmp_path):
+        mgr = _manager()
+        configure(manager=mgr)
+        resp = _launch_workflow(TestClient(app), library_name="flow")
+        assert resp.status_code == 404 and _detail(resp) == "library not configured"
+
+    def test_the_launch_needs_the_key(self, lib):
+        client = _serve(lib, api_key="k")
+        resp = _launch_workflow(client, library_name="flow")
+        assert resp.status_code == 401
+
+    def test_the_request_cannot_carry_a_callable_registry_or_path(self, served):
+        served.put("flow", _flow_doc("flow"))
+        resp = _launch_workflow(
+            served.client,
+            library_name="flow",
+            registry="x",
+            callables={"a": "b"},
+            path="/tmp/x.json",
+            initial_context={"text": "x"},
+        )
+        assert resp.status_code == 200
+        (kwargs,) = _Engines.built
+        assert set(kwargs) == {"context"}

@@ -31,7 +31,11 @@ async def api_workflow_presets() -> dict[str, list[dict[str, str]]]:
 
 @app.post("/api/workflow/launch", dependencies=_GATED)
 async def api_workflow_launch(req: LaunchWorkflowRequest) -> dict[str, Any]:
-    """Launch a workflow preset and start an instance."""
+    """Launch a workflow preset, or a workflow saved in the library (``library_name``), and start an instance.
+
+    A preset runs inside the request. A library workflow starts in the background (it runs model
+    steps, which take minutes): the answer carries its ``workflow_instance_id`` and the run is read
+    from ``/api/workflow/{id}/status`` until it ends."""
     mgr = get_manager()
     try:
         # Making room destroys finished instances (a thread join, API.close):
@@ -40,16 +44,25 @@ async def api_workflow_launch(req: LaunchWorkflowRequest) -> dict[str, Any]:
             mgr.launch_workflow,
             preset_id=req.preset_id,
             definition_json=req.definition_json,
+            library_name=req.library_name,
+            model=req.model,
             label=req.label,
         )
     except Exception as e:
         _raise_http(e, "launch workflow")
+    # DECISION plan-2026-11-28T175224-276ef57a/D-059
+    # A library workflow starts with `wait=False`: its steps run executables and one strategy step took
+    # 125 s on a 9b, over this route's bound, so a start that waits would answer 504 and the handler
+    # below would destroy a healthy run. The answer carries the run id and the dashboard reads its
+    # status. A preset has no model step and keeps `wait=True`. Do NOT make a library start wait, do
+    # NOT lengthen the route bound for it, and do NOT pass `wait` from the request.
     try:
         wf_instance_id = await asyncio.wait_for(
             mgr.start_workflow_instance(
                 managed.instance_id,
                 managed.workflow_id,
                 req.initial_context,
+                wait=req.library_name is None,
             ),
             timeout=_LLM_OPERATION_TIMEOUT,
         )

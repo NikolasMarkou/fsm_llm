@@ -48,7 +48,7 @@ from fsm_llm.cli_support import (
     positive_seconds,
     run_cli,
 )
-from fsm_llm.constants import CLI_EXIT_FAILURE, CLI_EXIT_OK
+from fsm_llm.constants import CLI_EXIT_FAILURE, CLI_EXIT_OK, DEFAULT_RUN_MAX_SECONDS
 from fsm_llm.core.definitions import ModelNotConfiguredError
 from fsm_llm.core.definitions.executable import ExecutableError
 from fsm_llm.core.executable_library import executables_dir, list_executables
@@ -62,13 +62,6 @@ from fsm_llm.llm.providers.litellm import LiteLLMInterface
 from fsm_llm.text import strip_unsafe_text
 
 _PROG = "fsm-llm-run"
-# DECISION plan-2026-11-28T175224-276ef57a/D-043
-# The default run budget is 900 s, measured: one strategy step takes 110 to 130 s on a 9b that nothing
-# else uses and a three-strategy workflow 330 s, so the 600 s of the first plan text would stop a healthy
-# run as `aborted/budget_spent` (a built workflow did so at 420 s on a shared server). The budget is read
-# between steps. Do NOT lower it to look strict and do NOT make it unbounded (a run is always bounded);
-# a 27b workflow of several strategies needs `--max-seconds` raised by the user.
-DEFAULT_MAX_SECONDS = 900.0
 
 
 def _input(text: str) -> tuple[str, str]:
@@ -115,7 +108,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-seconds",
         type=positive_seconds,
-        default=DEFAULT_MAX_SECONDS,
+        default=DEFAULT_RUN_MAX_SECONDS,
         metavar="N",
         help="wall-clock budget of the run, read between steps (default %(default)s)",
     )

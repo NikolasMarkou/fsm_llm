@@ -345,10 +345,14 @@ class LaunchAgentRequest(BaseModel):
 
 
 class LaunchWorkflowRequest(BaseModel):
-    """Request to launch a workflow."""
+    """Request to launch a workflow: a preset, or a workflow saved in the library by name."""
 
     preset_id: str | None = None
     definition_json: dict[str, Any] | None = None
+    library_name: str | None = None  # a workflow saved in the library (`--library DIR`)
+    model: str | None = (
+        None  # a library workflow only: None or blank is env LLM_MODEL, else 400
+    )
     initial_context: dict[str, Any] = Field(default_factory=dict)
     label: str = ""
 

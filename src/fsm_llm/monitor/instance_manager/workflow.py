@@ -11,9 +11,14 @@ import asyncio
 import uuid
 from typing import Any
 
+from fsm_llm import LiteLLMInterface
+from fsm_llm.constants import DEFAULT_RUN_MAX_SECONDS
+from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
 from fsm_llm.workflows import (
+    WorkflowDefinition,
     WorkflowEngine,
     WorkflowEvent,
 )
@@ -41,6 +46,38 @@ from .workflow_presets import build_preset, load_preset_registry
 def _status_str(status: Any) -> str:
     """Extract a string from a status value (may be an enum or plain string)."""
     return status.value if hasattr(status, "value") else str(status)
+
+
+# DECISION plan-2026-11-28T175224-276ef57a/D-035
+# Narrow supersession of D-011 of plan 7d9c0955: a request may name a workflow SAVED in the operator's
+# `--library` by name (never a path, never a document: `definition_json` alone is still refused), and
+# only a document the registry serves from the library's own `executables` directory. It runs on the
+# monitor's stepped engine with a model: `RunContext(llm_interface=, registry=)` (without the context
+# an `ExecutableStep` child reads `LLM_MODEL` and ignores the model the launch resolved) and the
+# bounded default budget. Do NOT take a callable, a registry, a path or a document from the request,
+# do NOT run a workflow that needs callables (the monitor binds none), do NOT drop the context, and do
+# NOT widen it to a built-in id or an `--executables` file (they are not library names).
+def _library_engine(
+    executable: Any, registry: ExecutableRegistry, model: str | None
+) -> tuple[WorkflowEngine, WorkflowDefinition]:
+    """The engine and the definition of a library workflow (see the anchor above).
+
+    ``ValueError`` when the executable is not a ``workflow`` or needs callables; the model is
+    resolved here (``ModelNotConfiguredError``, a ``ValueError``, when there is none).
+    """
+    if executable.kind != "workflow":
+        raise ValueError(f"{executable.id!r} is a {executable.kind}, not a workflow")
+    if executable.requires.callables:
+        raise ValueError(
+            f"workflow {executable.id!r} needs the callables "
+            f"{sorted(executable.requires.callables)}, which the monitor does not bind"
+        )
+    context = RunContext(
+        llm_interface=LiteLLMInterface(model=resolve_model(model)),
+        registry=registry,
+        max_seconds=DEFAULT_RUN_MAX_SECONDS,
+    )
+    return WorkflowEngine(context=context), executable.build_definition(None, registry)
 
 
 class WorkflowsMixin(_InstanceSurface):
@@ -77,43 +114,56 @@ class WorkflowsMixin(_InstanceSurface):
         preset_id: str | None = None,
         definition_json: dict[str, Any] | None = None,
         label: str = "",
+        library_name: str | None = None,
+        model: str | None = None,
     ) -> ManagedWorkflow:
-        """Launch a workflow engine seeded with a built-in preset definition.
+        """Launch a workflow engine seeded with a built-in preset or a library workflow.
 
         The returned :class:`ManagedWorkflow` has its ``engine`` populated and the
-        preset's definition registered, with ``workflow_id`` set. Callers start an
+        definition registered, with ``workflow_id`` set. Callers start an
         instance via :meth:`start_workflow_instance`.
 
-        Arbitrary ``definition_json`` is intentionally unsupported: the presets are
-        the documents of the package directory (D-011 of plan 7d9c0955).
+        ``library_name`` (a workflow saved with ``core.executable_library``) is the one source of
+        its launch: beside a preset id or a document it is a ``ValueError``; ``model`` is read only
+        then. Arbitrary ``definition_json`` is intentionally unsupported: the presets are the
+        documents of the package directory (D-011 of plan 7d9c0955) and the library is named.
         """
-        registry = self._preset_registry()
-        listed = sorted(e.id for e in registry.list(kind="workflow"))
-        available = ", ".join(listed)
-        if definition_json is not None and preset_id is None:
-            raise ValueError(
-                "Custom workflow JSON is not supported via the dashboard; "
-                "choose a built-in workflow preset instead. "
-                f"Available: {available}"
-            )
-        if preset_id is None:
-            raise ValueError(
-                f"A workflow preset_id is required. Available: {available}"
-            )
-        if preset_id not in listed:
-            raise ValueError(
-                f"Unknown workflow preset: {preset_id}. Available: {available}"
-            )
+        if library_name is not None:
+            if preset_id is not None or definition_json is not None:
+                raise ValueError(
+                    "Give one of preset_id, definition_json or library_name, not several"
+                )
+            executable, library = self.library_executable(library_name)
+            engine, definition = _library_engine(executable, library, model)
+            source = f"library:{executable.id}"
+        else:
+            registry = self._preset_registry()
+            listed = sorted(e.id for e in registry.list(kind="workflow"))
+            available = ", ".join(listed)
+            if definition_json is not None and preset_id is None:
+                raise ValueError(
+                    "Custom workflow JSON is not supported via the dashboard; "
+                    "choose a built-in workflow preset instead. "
+                    f"Available: {available}"
+                )
+            if preset_id is None:
+                raise ValueError(
+                    f"A workflow preset_id is required. Available: {available}"
+                )
+            if preset_id not in listed:
+                raise ValueError(
+                    f"Unknown workflow preset: {preset_id}. Available: {available}"
+                )
+            engine, definition = WorkflowEngine(), build_preset(registry, preset_id)
+            source = preset_id
 
         instance_id = _new_instance_id()
-        engine = WorkflowEngine()
-        definition = build_preset(registry, preset_id)
         engine.register_workflow(definition)
 
         managed = ManagedWorkflow(
             instance_id=instance_id,
             label=label or f"Workflow-{instance_id[:6]}",
-            source=preset_id,
+            source=source,
         )
         managed.engine = engine
         managed.workflow_id = definition.workflow_id
@@ -202,12 +252,16 @@ class WorkflowsMixin(_InstanceSurface):
         instance_id: str,
         workflow_id: str,
         initial_context: dict[str, Any] | None = None,
+        wait: bool = True,
     ) -> str:
         """Start a workflow run on a managed workflow engine.
 
         The run is tracked as active before it starts; the engine hook
         removes it (and emits completed/failed/cancelled) when it ends, which
         for pure auto/condition presets happens inside the engine's ``start``.
+        ``wait=False`` returns the run id at once and runs the steps in a background task of
+        this loop (a library workflow of model steps takes minutes, over the route's 120 s):
+        read its status until it ends.
         """
         inst = self._get_workflow(instance_id)
         # The engine's timers and background runs live on THIS loop. The
@@ -233,6 +287,7 @@ class WorkflowsMixin(_InstanceSurface):
                 workflow_id=workflow_id,
                 initial_context=initial_context or {},
                 instance_id=wf_instance_id,
+                wait=wait,
             )
         finally:
             # A run that failed before the engine registered it never reports

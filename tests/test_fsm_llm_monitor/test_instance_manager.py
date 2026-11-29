@@ -1897,6 +1897,7 @@ _OLD_MEMBERS = frozenset(
         "launch_fsm",
         "launch_workflow",
         "library",
+        "library_executable",
         "library_reserved_ids",
         "list_instances",
         "reload_executables",
