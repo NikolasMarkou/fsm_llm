@@ -752,3 +752,86 @@ class TestValueGateNote:
             f"{safe_text(finding.message)}"
         )
         assert GateReport((finding,)).repair_text() == old
+
+
+def _branching(second: Any) -> dict[str, Any]:
+    """The 9b branching goal ("high urgency: ask phone, else email"): the live compile
+    wrote the `else` edge as ``{"!": [{"var": "urgency"}, "high"]}`` and G6a passed it."""
+    from tests.test_fsm_llm_synthesis.conftest import good_fsm
+
+    fsm = good_fsm()
+    ask, done = fsm["states"]["ask"], fsm["states"].pop("done")
+    ask["field_extractions"][0]["field_name"] = "urgency"
+    high = {"==": [{"var": "urgency"}, "high"]}
+    ask["transitions"] = [
+        {
+            "target_state": target,
+            "description": f"to {target}",
+            "priority": priority,
+            "conditions": [
+                {
+                    "description": target,
+                    "requires_context_keys": ["urgency"],
+                    "logic": logic,
+                }
+            ],
+        }
+        for target, priority, logic in (("phone", 1, high), ("email", 2, second))
+    ]
+    fsm["states"].update({sid: {**done, "id": sid} for sid in ("phone", "email")})
+    return fsm
+
+
+_NOT_HIGH = {"!": [{"var": "urgency"}, "high"]}
+
+
+class TestNegationOperands:
+    """Step 11 (D-036): G6a refuses `!` or `!!` with more than one operand. The dry run
+    found a witness for such an edge in a falsy value (0, False) of its first operand."""
+
+    def test_the_dry_run_alone_still_passes_the_trap_which_is_why_the_rule_exists(self):
+        from fsm_llm.synthesis.dryrun import analyze_dryrun
+
+        definition = FSMDefinition(**_branching(_NOT_HIGH))
+        assert analyze_dryrun(definition) == []
+
+    def test_the_live_trap_is_refused_at_g6a_with_the_state_and_the_fix(self):
+        report = _run(_branching(_NOT_HIGH), return_keys=("urgency",))
+        found = [f for f in report.findings if f.code == "negation-operands"]
+        assert [(f.gate, f.state) for f in found] == [("G6a", "ask")]
+        assert "'ask' -> 'email'" in found[0].message
+        assert not report.passed and report.verdicts["G6a"] == "fail"
+        assert "G6a negation-operands [ask]:" in report.repair_text()
+        assert "use one operand" in report.repair_text()
+
+    def test_a_double_negation_with_two_operands_is_refused_too(self):
+        report = _run(
+            _branching({"!!": [{"var": "urgency"}, 1]}), return_keys=("urgency",)
+        )
+        assert "negation-operands" in {f.code for f in report.findings}
+
+    def test_it_is_found_inside_an_and(self):
+        report = _run(
+            _branching({"and": [{"in": [{"var": "urgency"}, ["a", "b"]]}, _NOT_HIGH]}),
+            return_keys=("urgency",),
+        )
+        assert "negation-operands" in {f.code for f in report.findings}
+
+    @pytest.mark.parametrize(
+        "second",
+        [
+            {"!=": [{"var": "urgency"}, "high"]},
+            {"!": [{"==": [{"var": "urgency"}, "high"]}]},
+            {"!": {"==": [{"var": "urgency"}, "high"]}},
+        ],
+        ids=["not-equal", "one-operand-list", "bare-operand"],
+    )
+    def test_the_correct_spellings_pass_all_gates(self, second):
+        report = _run(_branching(second), return_keys=("urgency",))
+        assert report.passed, report.repair_text()
+
+    def test_a_stored_procedure_carrying_it_is_no_longer_verified(self):
+        stored = inject_abort(_branching(_NOT_HIGH))
+        report = verify_stored(stored, POLICY, return_keys=("urgency",))
+        assert not report.passed
+        assert "negation-operands" in {f.code for f in report.findings}

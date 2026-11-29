@@ -129,6 +129,7 @@ from .transition import (
     Transition,
     TransitionCondition,
     TransitionOption,
+    logic_has_extra_negation_operands,
     logic_has_unresolvable_reads,
     logic_referenced_keys,
 )
@@ -218,6 +219,7 @@ __all__ = [
     "fsm_id_of",
     "handler_only_names",
     "is_public_result_key",
+    "logic_has_extra_negation_operands",
     "logic_has_unresolvable_reads",
     "logic_referenced_keys",
     "orphaned_states_message",

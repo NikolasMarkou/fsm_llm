@@ -362,6 +362,58 @@ def scripted(monkeypatch):
     return llm
 
 
+def _needs_a_host_key() -> dict:
+    """Loads, and reads ``color``, which only the host's ``initial_context`` can supply."""
+    data = _good()
+    data["states"]["start"]["transitions"][0]["conditions"] = [
+        {
+            "description": "red",
+            "logic": {"==": [{"var": "color"}, "red"]},
+        }
+    ]
+    return data
+
+
+class TestHostInputs:
+    """Step 11: the validate and save routes take ``inputs`` (the context keys the host
+    provides) so an FSM that reads ``initial_context`` is not called wrong."""
+
+    def test_validate_without_inputs_calls_the_host_key_an_undeclared_read(
+        self, client
+    ):
+        body = client.post("/api/fsm/validate", json={"fsm_json": _needs_a_host_key()})
+        assert body.status_code == 200
+        assert "undeclared-read" in {c["code"] for c in body.json()["check"]}
+
+    def test_validate_with_inputs_does_not(self, client):
+        resp = client.post(
+            "/api/fsm/validate",
+            json={"fsm_json": _needs_a_host_key(), "inputs": ["color"]},
+        )
+        assert resp.json()["check"] == []
+
+    def test_validate_by_library_name_takes_inputs_too(self, client):
+        client.post("/api/library", json={"name": "c", "fsm_json": _needs_a_host_key()})
+        body = {"library_name": "c", "inputs": ["color"]}
+        assert client.post("/api/fsm/validate", json=body).json()["check"] == []
+
+    def test_save_without_inputs_warns_and_with_inputs_does_not(self, client):
+        data = _needs_a_host_key()
+        bare = client.post("/api/library", json={"name": "bare", "fsm_json": data})
+        fed = client.post(
+            "/api/library", json={"name": "fed", "fsm_json": data, "inputs": ["color"]}
+        )
+        assert bare.status_code == fed.status_code == 200
+        assert bare.json()["warnings"] and fed.json()["warnings"] == []
+
+    @pytest.mark.parametrize("bad", ["color", [1], ["k"] * 101])
+    def test_a_malformed_inputs_value_is_a_422(self, client, bad):
+        resp = client.post(
+            "/api/fsm/validate", json={"fsm_json": _good(), "inputs": bad}
+        )
+        assert resp.status_code == 422
+
+
 class TestLaunchByName:
     def test_a_saved_fsm_launches_and_talks(self, client, scripted):
         _save(client)

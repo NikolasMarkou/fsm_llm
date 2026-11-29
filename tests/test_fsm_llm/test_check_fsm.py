@@ -753,3 +753,168 @@ class TestAgainstTheShippedFsms:
         }
         if not extras:
             assert report.as_dict() == verdict.as_dict()
+
+
+def _route(**extra: Any) -> dict[str, Any]:
+    """A non-terminal state with no reply text whose every edge tests a value."""
+    edges = [
+        _edge("a", logic=_COLOR_IS_RED, priority=1),
+        _edge("b", logic={"!=": [{"var": "color"}, "red"]}, priority=2),
+    ]
+    return _fsm(
+        {**_state("route", reply=None, edges=edges), **extra}, _state("a"), _state("b")
+    )
+
+
+def _silent_at(report: CheckReport) -> list[str]:
+    return [f.state for f in report.findings if f.code == "silent-state"]
+
+
+class TestRouterIsNotSilent:
+    """Review 11 of iteration 1: a state that only routes is silent by design (no Pass 2)."""
+
+    def test_a_router_state_is_not_called_silent(self):
+        report = check_fsm(_route(), inputs=("color",))
+        assert report.findings == () and report.is_valid
+
+    def test_the_shipped_approval_router_is_not_silent(self):
+        path = REPO / "tests/fixtures/executables/agents/react_approval.json"
+        body = json.loads(path.read_text(encoding="utf-8"))
+        assert "await_approval" not in _silent_at(check_fsm(body))
+
+    def test_a_terminal_state_without_a_reply_is_still_silent(self):
+        fsm = _fsm(_state("a", edges=[_edge("b")]), _state("b", reply=None))
+        assert _silent_at(check_fsm(fsm)) == ["b"]
+
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            {"extraction_instructions": "Read the colour"},
+            {"required_context_keys": ["color"]},
+            {
+                "field_extractions": [
+                    {
+                        "field_name": "color",
+                        "field_type": "str",
+                        "extraction_instructions": "The colour",
+                    }
+                ]
+            },
+            {
+                "classification_extractions": [
+                    {
+                        "field_name": "mood",
+                        "intents": [
+                            {"name": "happy", "description": "glad"},
+                            {"name": "sad", "description": "unhappy"},
+                        ],
+                        "fallback_intent": "sad",
+                    }
+                ]
+            },
+        ],
+        ids=["instructions", "required-keys", "field", "classification"],
+    )
+    def test_a_state_that_extracts_is_still_silent(self, extra):
+        assert _silent_at(check_fsm(_route(**extra), inputs=("color",))) == ["route"]
+
+    def test_one_edge_that_tests_no_value_makes_it_a_silent_state_again(self):
+        fsm = _route()
+        fsm["states"]["route"]["transitions"][1] = _edge("b", priority=2)
+        assert _silent_at(check_fsm(fsm, inputs=("color",))) == ["route"]
+
+    def test_an_edge_that_only_waits_for_a_key_tests_no_value(self):
+        fsm = _fsm(
+            _state("w", reply=None, edges=[_edge("a", "color")]),
+            _state("a"),
+        )
+        assert _silent_at(check_fsm(fsm, inputs=("color",))) == ["w"]
+
+
+def _negation(logic: Any) -> dict[str, Any]:
+    return _fsm(
+        _state(
+            "ask",
+            keys=("urgency",),
+            edges=[
+                _edge("phone", "urgency", priority=1, logic=_URGENT),
+                _edge("email", "urgency", priority=2, logic=logic),
+            ],
+        ),
+        _state("phone"),
+        _state("email"),
+    )
+
+
+_URGENT = {"==": [{"var": "urgency"}, "high"]}
+_NOT_HIGH = {"!": [{"var": "urgency"}, "high"]}  # the 9b's wrong "low or medium"
+
+
+def _negation_findings(logic: Any) -> list[CheckFinding]:
+    return [
+        f for f in check_fsm(_negation(logic)).findings if f.code == "negation-operands"
+    ]
+
+
+class TestNegationOperands:
+    """Step 11 (D-036): ``!`` reads its first operand only, so a second one never means
+    what the author wrote."""
+
+    def test_the_trap_of_the_live_9b_run_is_a_repairable_warning(self):
+        report = check_fsm(_negation(_NOT_HIGH))
+        (found,) = [f for f in report.findings if f.code == "negation-operands"]
+        assert (found.severity, found.state) == ("warning", "ask")
+        assert "'ask' -> 'email'" in found.message
+        assert report.is_valid and report.needs_repair
+        line = report.repair_text()
+        assert line.startswith("negation-operands [ask]:")
+        assert "use one operand" in line
+
+    def test_a_double_negation_with_two_operands_is_flagged(self):
+        assert _negation_findings({"!!": [{"var": "urgency"}, 1]})
+
+    @pytest.mark.parametrize(
+        "logic",
+        [
+            {"and": [_URGENT, {"!": [{"var": "urgency"}, "high"]}]},
+            {"or": [{"if": [True, {"!!": [1, 2]}, False]}]},
+        ],
+        ids=["under-and", "deeper"],
+    )
+    def test_it_is_found_below_the_top_of_the_expression(self, logic):
+        assert len(_negation_findings(logic)) == 1
+
+    @pytest.mark.parametrize(
+        "logic",
+        [
+            {"!": [{"var": "urgency"}]},
+            {"!": {"var": "urgency"}},
+            {"!!": [{"var": "urgency"}]},
+            {"in": [{"var": "urgency"}, [{"!": [1, 2]}]]},  # a data list is no logic
+        ],
+        ids=["one-operand", "bare-operand", "double-one", "data-list"],
+    )
+    def test_a_correct_negation_is_clean(self, logic):
+        assert _negation_findings(logic) == []
+
+    def test_the_warning_is_listed_in_the_validate_shape_and_never_flips_is_valid(self):
+        verdict = check_fsm(_negation(_NOT_HIGH)).as_verdict()
+        assert verdict["is_valid"] is True
+        assert {c["code"] for c in verdict["check"]} == {"negation-operands"}
+
+    def test_one_finding_per_edge(self):
+        fsm = _negation(_NOT_HIGH)
+        fsm["states"]["ask"]["transitions"][0]["conditions"][0]["logic"] = {
+            "!": [{"var": "urgency"}, "low"]
+        }
+        found = [
+            f.message for f in check_fsm(fsm).findings if f.code == "negation-operands"
+        ]
+        assert len(found) == 2 and "'phone'" in found[0] and "'email'" in found[1]
+
+    def test_no_shipped_fsm_carries_it(self):
+        for path in _example_fsms():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            assert "negation-operands" not in {
+                f.code for f in check_fsm(data).findings
+            }, path

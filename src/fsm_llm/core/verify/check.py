@@ -14,7 +14,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from fsm_llm.core.definitions import FSMDefinition, State, Transition
+from fsm_llm.core.definitions import (
+    FSMDefinition,
+    State,
+    Transition,
+    logic_has_extra_negation_operands,
+)
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.text import safe_text
 
@@ -198,8 +203,22 @@ def _gated(edge: Transition) -> bool:
     )
 
 
+def _router(state: State) -> bool:
+    """A state with no extraction whose every edge tests a value: silent by design."""
+    reads = (
+        state.extraction_instructions,
+        state.required_context_keys,
+        state.field_extractions,
+        state.classification_extractions,
+    )
+    tests = [
+        any(c.logic is not None for c in e.conditions or []) for e in state.transitions
+    ]
+    return bool(tests) and all(tests) and not any(reads)
+
+
 def _rules(states: dict[str, State]) -> list[CheckFinding]:
-    """The two model-free rules, over conversation states only (the other kinds do not reply
+    """The model-free rules, over conversation states only (the other kinds do not reply
     or extract the way these rules assume)."""
     found: list[CheckFinding] = []
     for sid, state in states.items():
@@ -216,7 +235,21 @@ def _rules(states: dict[str, State]) -> list[CheckFinding]:
                     "it is unconditional: it moves on without the data",
                 )
             )
-        if not (state.response_instructions or "").strip():
+        found += [
+            CheckFinding(
+                "warning",
+                "negation-operands",
+                sid,
+                f"edge '{sid}' -> '{e.target_state}' gives '!' or '!!' more than one "
+                "operand and only the first is read",
+                "use one operand, or combine the tests with 'and' or 'or'",
+            )
+            for e in edges
+            if any(
+                logic_has_extra_negation_operands(c.logic) for c in e.conditions or []
+            )
+        ]
+        if not (state.response_instructions or "").strip() and not _router(state):
             found.append(
                 CheckFinding(
                     "warning",
@@ -311,7 +344,9 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
         FSM that does not load, a flow defect of ``_FLOW_ERRORS`` (data-flow and liveness).
         Warnings: validator warnings, ``bulk-extraction``, ``path-exceeds-budget`` and the
         rules ``hollow-state`` (a state declares required_context_keys and every edge out of
-        it is unconditional), ``silent-state`` (no response_instructions) and
+        it is unconditional), ``silent-state`` (no response_instructions; a router that
+        extracts nothing and tests a value on every edge is exempt), ``negation-operands``
+        (``!`` or ``!!`` with more than one operand: only the first is read) and
         ``pass-through-gate`` (every edge out of a non-initial state waits only for keys
         that every path into it already collected). A gate on
         ``exists`` is a gate. The flow and rule findings run only on a definition that

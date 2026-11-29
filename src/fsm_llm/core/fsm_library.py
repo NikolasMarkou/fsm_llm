@@ -12,7 +12,8 @@ each call, and nothing is created until the first save):
       ``..``, a NUL, a drive letter, punctuation, a non-ASCII letter or a longer name is refused.
     - ``fsm_path(root, name)`` -> the resolved path, confined to the root. A symlink anywhere on
       it (``fsms/`` or the file) is ``unsafe_path`` (the resolved path must equal the plain one).
-    - ``save_fsm(root, name, data, *, overwrite=False)`` -> ``SaveResult(path, name, warnings)``.
+    - ``save_fsm(root, name, data, *, overwrite=False, inputs=())`` -> ``SaveResult(path, name,
+      warnings)``. ``inputs`` are the context key names the driver provides (``check_fsm``).
       Refused with ``invalid`` (nothing written) only when the loader or ``FSMValidator`` finds
       an error; every other finding of ``check_fsm`` comes back in ``warnings``, because the
       flow analysis flags hand-written FSMs that run. ``overwrite=False`` creates exclusively:
@@ -22,7 +23,7 @@ each call, and nothing is created until the first save):
       that is not a JSON object is listed with ``valid: False`` and ``states: 0``; a symlink, a
       directory or a file whose stem is no library name is skipped.
     - ``load_fsm(root, name)`` -> the JSON object as stored (not validated); ``not_found``,
-      or ``invalid`` for a file that is not a JSON object.
+      or ``invalid`` for a file that is not a JSON object or is over ``MAX_FSM_BYTES``.
     - ``LibraryError(message, *, code, details=None)``: ``code`` is one of ``LIBRARY_CODES``.
 Residual: a symlink swapped in between the check and the open still wins (a hostile local
 process is out of scope, as for ``resolve_within``); the directory entry is not fsynced; a
@@ -35,6 +36,7 @@ import json
 import os
 import re
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -117,8 +119,12 @@ def _read_object(path: Path) -> dict[str, Any]:
         raise LibraryError(f"no FSM named {path.stem}", code="not_found") from exc
     except OSError as exc:
         raise LibraryError(f"cannot read {path.name}: {exc}", code="io") from exc
+    if len(raw) > MAX_FSM_BYTES:
+        raise LibraryError(
+            f"{path.name} is larger than {MAX_FSM_BYTES // 2**20} MB", code="invalid"
+        )
     try:
-        data = json.loads(raw) if len(raw) <= MAX_FSM_BYTES else None
+        data = json.loads(raw)
     except ValueError:  # JSONDecodeError and UnicodeDecodeError
         data = None
     if not isinstance(data, dict):
@@ -167,10 +173,11 @@ def save_fsm(
     data: Any,
     *,
     overwrite: bool = False,
+    inputs: Iterable[str] = (),
 ) -> SaveResult:
     """Validate ``data`` and store it under ``name``; see the module contract."""
     path = fsm_path(root, name)
-    report = check_fsm(data)
+    report = check_fsm(data, inputs=inputs)
     # DECISION plan-2026-11-28T175224-276ef57a/D-018
     # Refuse ONLY what the loader or the validator calls an error; the flow errors and every
     # warning of `check_fsm` are returned as `warnings`. Do NOT refuse on `report.is_valid`:

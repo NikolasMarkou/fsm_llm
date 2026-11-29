@@ -267,6 +267,7 @@ class SaveLibraryRequest(BaseModel):
     name: str
     fsm_json: dict[str, Any]
     overwrite: bool = False
+    inputs: list[str] = Field(default_factory=list, max_length=100)  # host keys
 
 
 class ValidateFSMRequest(BaseModel):
@@ -274,6 +275,7 @@ class ValidateFSMRequest(BaseModel):
 
     fsm_json: dict[str, Any] | None = None
     library_name: str | None = None
+    inputs: list[str] = Field(default_factory=list, max_length=100)  # host keys
 
 
 class StartConversationRequest(BaseModel):

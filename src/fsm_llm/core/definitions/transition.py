@@ -194,6 +194,21 @@ def logic_has_unresolvable_reads(logic: Any) -> bool:
     )
 
 
+def logic_has_extra_negation_operands(logic: Any) -> bool:
+    """True when a `!` or `!!` node of `logic` holds two or more operands.
+
+    The evaluator reads only the first, so the second does nothing. Contract: `logic`
+    is a `TransitionCondition.logic` value; None or malformed logic is False.
+    """
+    try:
+        return any(
+            op in ("!", "!!") and isinstance(args, (list, tuple)) and len(args) > 1
+            for op, args in _walk_logic_nodes(logic)
+        )
+    except ValueError:
+        return False
+
+
 class TransitionCondition(BaseModel):
     """
     Enhanced transition condition with evaluation capabilities.

@@ -26,7 +26,7 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from fsm_llm.constants import ALLOWED_JSONLOGIC_OPERATIONS, SAFE_TEXT_CHARS
-from fsm_llm.core.definitions import FSMDefinition
+from fsm_llm.core.definitions import FSMDefinition, logic_has_extra_negation_operands
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.flow import analyze_data_flow, analyze_liveness
 from fsm_llm.okf import capped_line
@@ -233,6 +233,26 @@ def _structure(data: dict[str, Any]) -> list[GateFinding]:
     ]
 
 
+# DECISION plan-2026-11-28T175224-276ef57a/D-036
+# `{"!": [a, b]}` is `not a`, and G6a's search found a witness for such an edge in a falsy
+# value (0, False) of `a`, so a wrong edge passed (live, 9b). Refuse it by syntax: do NOT
+# teach the dry-run fragment `!` or widen it.
+def _negation_operands(definition: FSMDefinition) -> list[GateFinding]:
+    """G6a ``negation-operands``: an edge whose logic gives ``!`` or ``!!`` two operands."""
+    return [
+        GateFinding(
+            "G6a",
+            "negation-operands",
+            sid,
+            f"edge '{sid}' -> '{e.target_state}' gives '!' or '!!' more than one operand "
+            "and only the first is read: use one operand, or 'and' or 'or'",
+        )
+        for sid, state in definition.states.items()
+        for e in state.transitions or []
+        if any(logic_has_extra_negation_operands(c.logic) for c in e.conditions or [])
+    ]
+
+
 def run_gates(
     data: Any,
     policy: SynthesisPolicy,
@@ -276,6 +296,7 @@ def run_gates(
             GateFinding("G6a", f.code, f.state, f.message)
             for f in analyze_dryrun(definition, inputs=inputs)
         ]
+        findings += _negation_operands(definition)
     findings += [
         GateFinding("G5", f.code, f.state, f.message)
         for f in check_policy(data, policy)

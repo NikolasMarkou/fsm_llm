@@ -17,6 +17,7 @@ from .constants import (
     ENV_LLM_TEMPERATURE,
 )
 from .context.filtering import redacting_json_default
+from .core.definitions import MissingExecutorError
 from .core.redaction import redact_context
 from .engine.api.conversation import API
 from .llm import DEFAULT_MAX_TOKENS, resolve_model
@@ -37,6 +38,20 @@ def _report_failure(e: Exception) -> int:
     logger.exception(e)
     print(f"Error: {e}", file=sys.stderr)
     return CLI_EXIT_FAILURE
+
+
+_RUN_INSTEAD = {
+    "call": "a call hands the conversation to the child, so your next messages would "
+    "drive it; run a strategy, workflow or agent with fsm-llm-run",
+    "synthesize": "it needs a SynthesizeExecutor; run it from Python with "
+    "API(executors=...) or in fsm-llm-monitor --library",
+}
+
+
+def _refusal(e: MissingExecutorError) -> str:
+    """The one line for a state ``fsm-llm`` cannot run: kind, id, why, what to run."""
+    why = _RUN_INSTEAD.get(e.kind or "", "it has no executor here")
+    return f"this FSM has a '{e.kind}' state ('{e.state_id}') that fsm-llm cannot run: {why}"
 
 
 def main(
@@ -119,14 +134,22 @@ def main(
     )
 
     # Create the API instance using the public interface
-    fsm = API.from_file(
-        fsm_source,
-        model=llm_model,
-        temperature=temperature,
-        max_tokens=max_tokens,
-        max_history_size=max_history_size,
-        max_message_length=max_message_length,
-    )
+    try:
+        fsm = API.from_file(
+            fsm_source,
+            model=llm_model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            max_history_size=max_history_size,
+            max_message_length=max_message_length,
+        )
+    except MissingExecutorError as e:
+        # DECISION plan-2026-11-28T175224-276ef57a/D-034
+        # `fsm-llm` registers no executor and no target resolver: say so in one line, with
+        # what to run instead. Do NOT wire `targets=` here (a frame call hands the chat to
+        # the child and the user's next messages drive a strategy built for a run loop).
+        print(f"Error: {_refusal(e)}", file=sys.stderr)
+        return CLI_EXIT_FAILURE
 
     logger.info(f"Starting conversation with FSM: {fsm_source}")
     logger.info("Type 'exit' to end the conversation.")

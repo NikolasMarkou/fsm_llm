@@ -1404,6 +1404,16 @@
       "delta": 1,
       "reason": "plan 276ef57a step 10.1: anchors D-004 (check.py severity table, handlers.py judge) and D-018 (check.py load_errors) added by the review fixes",
       "token": "plan-2026-11-28T175224-276ef57a/D-018"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a iteration 2 step 11: new anchors D-034 (runner.py main, one Error line for a call or synthesize FSM) and D-036 (synthesis/gates.py, G6a refusal of ! or !! with more than one operand)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-034"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a iteration 2 step 11: new anchors D-034 (runner.py main, one Error line for a call or synthesize FSM) and D-036 (synthesis/gates.py, G6a refusal of ! or !! with more than one operand)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-036"
     }
   ]
 }

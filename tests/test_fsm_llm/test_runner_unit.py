@@ -842,3 +842,53 @@ class TestRunnerPrintsNothingForASilentReply:
             "System: Hello!",
             "System: Sure.",
         ]
+
+
+class TestRunnerRefusesAStateItCannotRunInOneLine:
+    """Step 11 (D-034): `fsm-llm` registers no executor and no target resolver, so an FSM
+    holding a `call` or a `synthesize` state used to end in a raw MissingExecutorError
+    traceback. Now one `Error:` line says the kind, the state, why, and what to run."""
+
+    @pytest.fixture(autouse=True)
+    def _isolated(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # the REPL writes logs/ in the working directory
+        monkeypatch.setenv("LLM_MODEL", "scripted")
+
+    def _run(self, monkeypatch, tmp_path, data) -> int:
+        from fsm_llm.__main__ import main_cli
+
+        path = tmp_path / "k.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        monkeypatch.setattr("sys.argv", ["fsm-llm", "--fsm", str(path)])
+        return main_cli()
+
+    @pytest.mark.parametrize(
+        ("kind", "instead"),
+        [("call", "fsm-llm-run"), ("synthesize", "SynthesizeExecutor")],
+    )
+    def test_one_error_line_and_exit_1_not_a_traceback(
+        self, monkeypatch, tmp_path, capsys, kind, instead
+    ):
+        from tests.test_fsm_llm_monitor.test_library_routes import _kind_fsm
+
+        assert self._run(monkeypatch, tmp_path, _kind_fsm(kind)) == 1
+        out, err = capsys.readouterr()
+        lines = err.strip().splitlines()
+        assert len(lines) == 1 and "Traceback" not in err and out == ""
+        assert lines[0].startswith("Error: this FSM has a ")
+        assert f"'{kind}' state ('work')" in lines[0]
+        assert instead in lines[0]
+        assert "targets=" not in lines[0] and "pass executors" not in lines[0]
+
+    def test_an_error_that_is_not_a_missing_executor_is_not_swallowed(
+        self, monkeypatch, tmp_path
+    ):
+        from fsm_llm.__main__ import main_cli
+
+        monkeypatch.setattr("sys.argv", ["fsm-llm", "--fsm", str(tmp_path / "no.json")])
+        with patch("fsm_llm.runner.setup_file_logging"):
+            assert main_cli() == 1  # `__main__` reports a missing file as one line
+        broken = {"name": "x"}  # fails to load: a ValueError, not a refusal of a kind
+        with patch("fsm_llm.runner.setup_file_logging"):
+            with pytest.raises(ValueError):
+                self._run(monkeypatch, tmp_path, broken)

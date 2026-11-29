@@ -258,6 +258,13 @@ class TestSave:
         assert result.warnings and result.warnings[0] in report.errors
         assert load_fsm(tmp_path, "flow") == data
 
+    def test_inputs_reach_the_check_so_a_host_key_is_not_an_undeclared_read(
+        self, tmp_path
+    ):
+        data = _flow_error_fsm()
+        assert save_fsm(tmp_path, "bare", data).warnings
+        assert save_fsm(tmp_path, "fed", data, inputs=("color",)).warnings == []
+
     def test_a_hollow_fsm_saves_with_its_warnings(self, tmp_path):
         data = _fsm(_state("ask", keys=("k",), edges=[_edge("done")]), _state("done"))
         result = save_fsm(tmp_path, "hollow", data)
@@ -293,6 +300,20 @@ class TestLoadAndList:
         with pytest.raises(LibraryError) as exc:
             load_fsm(tmp_path, "x")
         assert _code(exc) == "invalid"
+
+    def test_a_file_over_the_cap_says_it_is_too_large_not_that_it_is_no_object(
+        self, tmp_path
+    ):
+        from fsm_llm.core import fsm_library
+
+        (tmp_path / "fsms").mkdir()
+        big = tmp_path / "fsms" / "huge.json"
+        big.write_text('{"pad": "' + "x" * fsm_library.MAX_FSM_BYTES + '"}', "utf-8")
+        with pytest.raises(LibraryError, match="larger than 2 MB") as exc:
+            load_fsm(tmp_path, "huge")
+        assert _code(exc) == "invalid" and "not a JSON object" not in str(exc.value)
+        (row,) = list_fsms(tmp_path)  # still listed, still marked broken
+        assert (row["name"], row["valid"], row["states"]) == ("huge", False, 0)
 
     def test_an_empty_library_lists_nothing(self, tmp_path):
         assert list_fsms(tmp_path) == []
@@ -390,6 +411,14 @@ class TestCli:
         out, err = capsys.readouterr()
         assert out == "" and len(err.strip().splitlines()) == 1
         assert err.startswith("Error:") and "Traceback" not in err
+
+    def test_a_file_over_the_cap_is_one_line_that_says_so(self, monkeypatch, capsys):
+        (self.lib / "fsms").mkdir(parents=True)
+        pad = "x" * (2 * 2**20)
+        (self.lib / "fsms" / "huge.json").write_text(f'{{"p": "{pad}"}}', "utf-8")
+        assert self._run(monkeypatch, "--library", str(self.lib), "--name", "huge") == 1
+        err = capsys.readouterr().err
+        assert len(err.strip().splitlines()) == 1 and "larger than 2 MB" in err
 
     @pytest.mark.parametrize(
         "argv",

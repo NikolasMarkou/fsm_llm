@@ -130,7 +130,9 @@ async def api_library_list() -> dict[str, Any]:
 
 
 def _save(root: Path, req: SaveLibraryRequest) -> dict[str, Any]:
-    result = save_fsm(root, req.name, req.fsm_json, overwrite=req.overwrite)
+    result = save_fsm(
+        root, req.name, req.fsm_json, overwrite=req.overwrite, inputs=req.inputs
+    )
     base = Path(os.path.expanduser(os.fspath(root))).resolve()
     return {
         "name": result.name,
@@ -160,8 +162,9 @@ def _check(root: Path | None, req: ValidateFSMRequest) -> dict[str, Any]:
     if req.library_name is not None:
         if root is None:
             raise LibraryNotConfiguredError("library not configured")
-        return check_fsm(load_fsm(root, req.library_name)).as_verdict()
-    return check_fsm(req.fsm_json).as_verdict()
+        data = load_fsm(root, req.library_name)
+        return check_fsm(data, inputs=req.inputs).as_verdict()
+    return check_fsm(req.fsm_json, inputs=req.inputs).as_verdict()
 
 
 @app.post("/api/fsm/validate", dependencies=_GATED)
