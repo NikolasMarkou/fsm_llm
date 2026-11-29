@@ -414,8 +414,11 @@ Limits you will meet:
 - A workflow or agent build is a checked document, but only an FSM is saved to the library and
   launched by name today; write the document with `--output` and load it with an executable
   registry.
-- An FSM with a `synthesize` or `call` state cannot be launched from the monitor (it has no
-  executor for those kinds); run it from Python. A built FSM has neither.
+- An FSM with a `call` state cannot be launched from the monitor (a call hands the chat to the
+  child and the next messages drive it; run the target with `fsm-llm-run` or as a workflow step),
+  and one with a `synthesize` state launches only when the monitor was started with
+  `--library DIR` (its procedures are compiled and stored under `DIR/synthesis`, with no reviewer).
+  A built FSM has neither.
 - A built FSM carries the extraction text of a state as one `field_extractions` entry per key the
   state collects (the keys it declares, or for a state that declares none the keys its edges are
   gated on), each ending with "Only if the user states it in this message; otherwise leave it

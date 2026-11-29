@@ -15,6 +15,9 @@ DEFAULT_AGENT_MAX_ITERATIONS = 10
 DEFAULT_AGENT_TIMEOUT_SECONDS = 120.0
 DEFAULT_BUILDER_MAX_TOKENS = 4096  # the meta-builder default
 DEFAULT_FSM_TEMPERATURE = 0.5
+# The compile budget of a `synthesize` state, under the 120 s a route may take (the turn that
+# obtains also runs the child's greeting, D-062 of plan 276ef57a).
+SYNTHESIS_MAX_SECONDS = 90
 
 # --- Config bounds (enforced by MonitorConfig) ---
 MIN_REFRESH_INTERVAL = 0.5  # seconds

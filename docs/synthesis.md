@@ -249,6 +249,8 @@ Per conversation the engine settles these as the host runs (the `settle` step af
 
 The child gets only the declared `inputs` and runs on the host's own interface. When it ends, only the declared `return_keys` come back, and only if every one is present and the child was not aborted. The result `synthesis_result` is `{status, procedure_id, version, reason}`: `status` is `ok`, `failed`, `aborted` or `running`, and `reason` is a fixed code or `None`, never exception text. The codes are `inputs_missing`, `return_keys_missing`, `provider_error`, `library_error`, `compile_failed`, `push_failed`, `approval_required`, `approval_denied`, `reviewer_error`, `depth_refused`, `completion_unsupported`, `lifecycle_too_low`, `not_simulated`, `budget_spent` and `unexpected_error`. Branch on the code, not on any message.
 
+The monitor runs such a host too, under `fsm-llm-monitor --library DIR` only: it builds the executor in server code (the launch's model, a library at `DIR/synthesis`, the default policy with `max_synthesis_seconds` 90 so a compile ends under the 120 second bound of a route, no reviewer, no simulator), and after each message it advances a host that sits on a settled synthesize state, as the note above asks of a host. A `call` state stays refused there ([API reference](./api_reference.md), monitor section).
+
 Things to know when you run one:
 
 - The result key is skip-if-set: a state that must run again on re-entry has to clear `synthesis_result` on entry (core `clear_keys_on_entry`). A child FSM you push yourself with `API.push_fsm` does not inherit the parent's value of its own synthesize `result_key` (the child's edges, which must read it, would route on the stale result before any run wrote one); pass it in `context_to_pass` if you want it.

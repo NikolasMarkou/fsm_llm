@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import time
 import tomllib
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -229,9 +230,26 @@ class TestRun:
     def test_the_budget_stops_a_run_and_the_run_is_not_ok(
         self, tmp_path, capsys, monkeypatch
     ):
+        # A workflow run's deadline is read from `datetime.now` at start and again before each
+        # step (`workflows.engine.lifecycle` and `driver`). Those two read one fake clock that
+        # the first model call moves past the budget, so the second step is refused whatever
+        # the load of the machine (a 1 ms budget on the real clock could be spent before the
+        # FIRST step began).
+        offset = [0.0]
+        base = datetime.now(UTC)
+
+        class _Clock(datetime):
+            @classmethod
+            def now(cls, tz: Any = None) -> Any:
+                return base + timedelta(seconds=offset[0])
+
+        for module in ("lifecycle", "driver"):
+            monkeypatch.setattr(f"fsm_llm.workflows.engine.{module}.datetime", _Clock)
+
         class _Slow(ScriptedLLM):
             def generate_response(self, request: Any) -> Any:
                 time.sleep(0.2)
+                offset[0] += 10.0
                 return super().generate_response(request)
 
         slow = _Slow(default_response="s")
@@ -247,7 +265,7 @@ class TestRun:
             "--model",
             _MODEL,
             "--max-seconds",
-            "0.001",
+            "5",
             "--json",
         )
         report = json.loads(out)

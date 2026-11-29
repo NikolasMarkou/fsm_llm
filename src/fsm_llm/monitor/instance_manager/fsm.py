@@ -7,17 +7,26 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fsm_llm import API
 from fsm_llm.core.codes import MessageSource, message_source
-from fsm_llm.core.definitions import MissingExecutorError
+from fsm_llm.core.definitions import DEFAULT_SYNTHESIS_RESULT_KEY, MissingExecutorError
 from fsm_llm.core.fsm_library import load_fsm
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
+from fsm_llm.synthesis import (
+    FSMLibrary,
+    FSMSynthesizer,
+    SynthesisPolicy,
+    SynthesizeExecutor,
+)
+from fsm_llm.synthesis.constants import STATUS_ABORTED, STATUS_FAILED, STATUS_OK
 
 from ..constants import (
     DEFAULT_FSM_TEMPERATURE,
+    SYNTHESIS_MAX_SECONDS,
 )
 from ..definitions import (
     ConversationSnapshot,
@@ -31,6 +40,100 @@ from .examples import load_preset_json
 from .handlers import register_monitor_handlers
 from .managed import ManagedFSM, _new_instance_id
 from .surface import _InstanceSurface
+
+_FINAL = (STATUS_OK, STATUS_FAILED, STATUS_ABORTED)
+_MAX_STEP_ON = 3  # a router state after a failure, then the reply state
+
+
+def _refusal(e: MissingExecutorError) -> str:
+    """The 400 text for a state kind the monitor cannot run, in dashboard words.
+
+    # DECISION plan-2026-11-28T175224-276ef57a/D-022
+    # Core's message tells a Python caller to pass `executors=`/`targets=`, which a dashboard user
+    # cannot do: do NOT pass it through. A `synthesize` state runs only under `--library` (D-035,
+    # the executor built in `_build_api`); do NOT register an ExecutableTargets here.
+
+    # DECISION plan-2026-11-28T175224-276ef57a/D-034
+    # A `call` state stays refused, and the text says why: a frame call hands the conversation to
+    # the child, so the user's next messages drive a strategy built for a run loop (12 to 22 s per
+    # message on a 9b while the parent never answers), and a delegated call spends a parent step per
+    # poll. Do NOT wire `targets=` into the chat and do NOT drop the reason or the remedy
+    # (`fsm-llm-run`, or a workflow step).
+    """
+    where = f" ('{e.state_id}')" if e.state_id else ""
+    if e.kind == "call":
+        return (
+            f"this FSM has a 'call' state{where}, which the monitor cannot run: a call hands the "
+            "chat to the child and the next messages drive it, and a strategy is built for a run "
+            "loop, not a chat; run the target with fsm-llm-run or as a workflow step"
+        )
+    what = f"a '{e.kind}' state" if e.kind else "a state of a kind it cannot run"
+    return (
+        f"this FSM has {what}{where}, which the monitor cannot run (it has no executor or "
+        "target resolver for it); run it from Python instead"
+    )
+
+
+def _build_api(
+    library: Path | None, fsm_data: dict[str, Any], model: str, temperature: float
+) -> API:
+    """The ``API`` of a definition, with a ``SynthesizeExecutor`` only when a library is attached.
+
+    Contract: raises ``ValueError`` (a 400) for a state kind the monitor cannot run. The executor
+    is built here, in server code, from the launch model and the library; nothing of it comes
+    from a request.
+    """
+    executors = None
+    while True:
+        try:
+            return API.from_definition(
+                fsm_data,
+                model=model,
+                temperature=temperature,
+                executors=executors,
+            )
+        except MissingExecutorError as e:
+            # DECISION plan-2026-11-28T175224-276ef57a/D-035
+            # The narrow supersession of D-022 for `synthesize`: with `--library DIR` the
+            # monitor registers ONE `SynthesizeExecutor` built here: the launch model, an
+            # `FSMLibrary` at `DIR/synthesis`, the default policy with `max_synthesis_seconds`
+            # under the 120 s route cap, no reviewer (a compile that needs approval fails
+            # closed), no simulator. Do NOT take a reviewer, a policy, an executor, a path or a
+            # model for the synthesizer from a request, do NOT give it an approver, and do NOT
+            # register it without `--library`: the refusal below stays then.
+            if executors is None and e.kind == "synthesize" and library is not None:
+                synthesizer = FSMSynthesizer(
+                    model=model,
+                    policy=SynthesisPolicy(max_synthesis_seconds=SYNTHESIS_MAX_SECONDS),
+                    library=FSMLibrary(library / "synthesis"),
+                )
+                executors = [SynthesizeExecutor(synthesizer)]
+                continue
+            raise ValueError(_refusal(e)) from e
+
+
+def _step_on(inst: ManagedFSM, conversation_id: str, response: str) -> str:
+    """*response* followed by the replies of the host steps a settled synthesize state still owes.
+
+    The engine runs no parent turn after a child's pop (``docs/synthesis.md``), so a host whose
+    top frame sits on a synthesize state with a final result is advanced here, as the rig of
+    ``tests/test_fsm_llm_synthesis`` does, and one message goes on to the host's wrap-up. A host
+    with no synthesize state gets *response* back untouched.
+    """
+    api, replies = inst.api, [response]
+    for _ in range(_MAX_STEP_ON):
+        if (
+            not inst.synthesize_keys
+            or api.has_conversation_ended(conversation_id)
+            or api.get_stack_depth(conversation_id) != 1
+        ):
+            break
+        key = inst.synthesize_keys.get(api.get_current_state(conversation_id))
+        record = api.get_data(conversation_id).get(key) if key else None
+        if not isinstance(record, dict) or record.get("status") not in _FINAL:
+            break
+        replies.append(api.advance(conversation_id).response or "")
+    return "\n".join(r for r in replies if r) if len(replies) > 1 else response
 
 
 class FsmMixin(_InstanceSurface):
@@ -60,26 +163,7 @@ class FsmMixin(_InstanceSurface):
         if fsm_data is None:
             raise ValueError("Must provide either preset_id, fsm_json or library_name")
         instance_id = _new_instance_id()
-        try:
-            api = API.from_definition(
-                fsm_data, model=resolve_model(model), temperature=temperature
-            )
-        except MissingExecutorError as e:
-            # DECISION plan-2026-11-28T175224-276ef57a/D-022
-            # The monitor registers no executor and no target resolver, so a `synthesize` or
-            # `call` state cannot run here. Say so in dashboard words: core's message tells a
-            # Python caller to pass `executors=`/`targets=`, which a dashboard user cannot do.
-            # Do NOT pass the core text through, and do NOT register a SynthesizeExecutor or an
-            # ExecutableTargets here without a decision (a model-written FSM and delegated runs
-            # need the gates, the event log and the approval seam the monitor does not build).
-            what = (
-                f"a '{e.kind}' state" if e.kind else "a state of a kind it cannot run"
-            )
-            where = f" ('{e.state_id}')" if e.state_id else ""
-            raise ValueError(
-                f"this FSM has {what}{where}, which the monitor cannot run (it has no "
-                "executor or target resolver for it); run it from Python instead"
-            ) from e
+        api = _build_api(self._library, fsm_data, resolve_model(model), temperature)
 
         # Per-instance collector, wired next to the global one
         collector = self._new_collector()
@@ -93,6 +177,11 @@ class FsmMixin(_InstanceSurface):
             source=preset_id
             or (f"library:{library_name}" if library_name else "custom"),
         )
+        managed.synthesize_keys = {
+            sid: state["synthesize"].get("result_key", DEFAULT_SYNTHESIS_RESULT_KEY)
+            for sid, state in fsm_data["states"].items()
+            if state.get("synthesize")
+        }
         try:
             self._register_instance(managed, collector, "FSM")
         except MonitorCapacityError:
@@ -127,6 +216,7 @@ class FsmMixin(_InstanceSurface):
             inst = self._get_fsm(instance_id)
         with message_source(MessageSource.REMOTE_CLIENT):
             response = inst.api.converse(message, conversation_id)
+            response = _step_on(inst, conversation_id, response)
         current_state = inst.api.get_current_state(conversation_id)
         is_terminal = inst.api.has_conversation_ended(conversation_id)
 

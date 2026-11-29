@@ -1504,6 +1504,16 @@
       "delta": 1,
       "reason": "plan 276ef57a step 16.2: new anchors D-035 (monitor/instance_manager/workflow.py, the library workflow launch) and D-059 (monitor/server/routes_workflow.py, a library start does not wait); the D-043 anchor moved from run_cli.py to constants.py (DEFAULT_RUN_MAX_SECONDS), the token count is unchanged",
       "token": "plan-2026-11-28T175224-276ef57a/D-059"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a step 16.3: new anchors D-035 (monitor/instance_manager/fsm.py _build_api, the library synthesize launch: a second site of the D-035 supersession) and D-034 (monitor/instance_manager/fsm.py _refusal, the call refusal with its reason); the D-022 anchor moved from launch_fsm into _refusal, the token count is unchanged",
+      "token": "plan-2026-11-28T175224-276ef57a/D-034"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a step 16.3: new anchors D-035 (monitor/instance_manager/fsm.py _build_api, the library synthesize launch: a second site of the D-035 supersession) and D-034 (monitor/instance_manager/fsm.py _refusal, the call refusal with its reason); the D-022 anchor moved from launch_fsm into _refusal, the token count is unchanged",
+      "token": "plan-2026-11-28T175224-276ef57a/D-035"
     }
   ]
 }

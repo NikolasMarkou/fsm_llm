@@ -14,6 +14,7 @@ from starlette.requests import Request
 from fsm_llm.core.definitions import ConversationBusyError
 from fsm_llm.core.fsm_library import LibraryError
 from fsm_llm.logging import logger
+from fsm_llm.synthesis import LibraryError as SynthesisLibraryError
 
 from ..exceptions import (
     ConversationEndingError,
@@ -69,7 +70,8 @@ def _raise_http(e: Exception, action: str) -> NoReturn:
 
     KeyError -> 404, TypeError (wrong instance type) / ValueError -> 400 (the pydantic URL
     and input echo are stripped), LibraryError -> by its code (``_LIBRARY_STATUS``; ``io``
-    is a 500 with a generic detail), LibraryNotConfiguredError -> 404,
+    is a 500 with a generic detail), the synthesis library's own LibraryError (a launched host's
+    compile store) -> 500 ``synthesis library error``, LibraryNotConfiguredError -> 404,
     ConversationEndingError / ConversationBusyError -> 409, MonitorCapacityError -> 429,
     NotImplementedError -> 501, anything else -> 500
     with a generic detail (the exception text is logged, never returned).
@@ -88,6 +90,10 @@ def _raise_http(e: Exception, action: str) -> NoReturn:
             logger.error(f"Failed to {action}: {e}")
             raise HTTPException(status_code=500, detail="library I/O error") from e
         raise HTTPException(status_code=status, detail=_clean_detail(str(e))) from e
+    # An FSMError, never the core library's ValueError; its text names a path: logged, not returned.
+    if isinstance(e, SynthesisLibraryError):
+        logger.error(f"Failed to {action}: {e}")
+        raise HTTPException(status_code=500, detail="synthesis library error") from e
     if isinstance(e, ConversationEndingError):  # before its base class below
         raise HTTPException(
             status_code=409, detail="conversation is already being ended"

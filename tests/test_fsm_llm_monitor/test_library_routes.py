@@ -661,12 +661,14 @@ class TestSynthesizeAndCallStatesAreRefusedClearly:
         assert get_manager().list_instances(None) == []
 
     def test_the_same_refusal_from_a_library_name(self, client):
-        saved = _save(client, "synth", _kind_fsm("synthesize"))
+        # A `synthesize` FSM launches under `--library` since 16.3 (D-035: its rows are in
+        # `test_library_synthesis.py`); a `call` state stays refused by name too (D-034).
+        saved = _save(client, "caller", _kind_fsm("call"))
         assert saved.status_code == 200
         resp = client.post(
-            "/api/fsm/launch", json={"library_name": "synth", "model": "m"}
+            "/api/fsm/launch", json={"library_name": "caller", "model": "m"}
         )
-        assert resp.status_code == 400 and "'synthesize' state" in _detail(resp)
+        assert resp.status_code == 400 and "'call' state" in _detail(resp)
 
 
 class TestCliFlag:

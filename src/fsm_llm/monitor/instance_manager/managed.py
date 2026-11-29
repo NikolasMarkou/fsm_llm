@@ -65,6 +65,9 @@ class ManagedFSM(_ManagedBase):
         self.conversation_ids: list[str] = []
         self.ended_conversation_ids: set[str] = set()
         self.ending_conversation_ids: set[str] = set()  # claimed by an end in flight
+        self.synthesize_keys: dict[
+            str, str
+        ] = {}  # synthesize state id -> its result key
 
     def to_info(self) -> InstanceInfo:
         return self._info(
