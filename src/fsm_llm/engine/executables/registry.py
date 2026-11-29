@@ -22,6 +22,8 @@ Interface contract:
 - ``reload() -> ReloadReport``: re-reads the path sources. A file that fails keeps its previous
   entries (reported), a file that is gone drops out, memory entries stay, the first source in
   registration order wins a duplicate ``(id, version)`` (reported).
+- ``source_of(id) -> str | None``: the file label that serves *id* (``None`` for a registered or
+  code-backed entry, so ``None`` and a missing id are not told apart: ask ``get`` first).
 - ``get(id, version=None)`` (greatest version by integer tuple; an unparseable label only as the
   sole version of its id), ``get_by_template(identity)``, ``list(kind=None, capability=None,
   launchable=None)`` (sorted by id and version; ``launchable`` is false when ``requires.callables``
@@ -407,6 +409,15 @@ class ExecutableRegistry:
                 "retained (never loaded, or evicted and unpinned)"
             )
         return found  # type: ignore[no-any-return]
+
+    def source_of(self, id: str) -> str | None:
+        """The file that serves the greatest version of *id*; ``None`` for a registered or
+        code-backed entry and for an id the registry lacks (a reader needs no lock)."""
+        served = self._snapshot.latest.get(id)
+        for entry in self._snapshot.entries.values():
+            if entry.executable is served:
+                return None if entry.source == _MEMORY else entry.source
+        return None
 
     def list(
         self,

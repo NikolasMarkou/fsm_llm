@@ -184,10 +184,13 @@ class InstanceManager(
             return self._library
 
     def attach_library(self, root: str | Path) -> None:
-        """Serve the FSM library under *root* (``core.fsm_library``: the one store, this class
-        keeps only the path; nothing is created until the first save)."""
+        """Serve the library under *root* (``core.fsm_library`` and ``core.executable_library``: the
+        one store, this class keeps only the path; nothing is created until the first save)."""
         with self._lock:
             self._library = Path(root)
+        # the agent rows say which files are the library's; never held with `_lock`
+        with self._catalog_lock:
+            self._agent_rows = None
 
     @property
     def executables(self) -> ExecutableRegistry | None:

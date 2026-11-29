@@ -155,7 +155,7 @@ class TestSaveListAndOverwrite:
 
     def test_the_library_directory_is_created_by_the_first_save(self, client, lib):
         assert not lib.exists()
-        assert client.get("/api/library").json() == {"fsms": []}
+        assert client.get("/api/library").json() == {"fsms": [], "executables": []}
         assert not lib.exists()  # a list creates nothing
         assert _save(client).status_code == 200
         assert (lib / "fsms").is_dir()
@@ -266,7 +266,10 @@ class TestConfinement:
         symlink_or_skip(lib / "fsms" / "greeter.json", victim)
         assert _save(client, overwrite=True).status_code == 400
         assert victim.read_text(encoding="utf-8") == "keep"
-        assert client.get("/api/library").json() == {"fsms": []}  # a link is not listed
+        assert client.get("/api/library").json() == {
+            "fsms": [],
+            "executables": [],
+        }  # a link is not listed
 
 
 class TestValidate:

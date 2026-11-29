@@ -8,9 +8,9 @@ the collector, instance manager, and web dashboard.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from fsm_llm import LLMUsage
 
@@ -261,20 +261,40 @@ class LaunchFSMRequest(BaseModel):
     label: str = ""
 
 
+#: What a library document is: an FSM (``fsm_json``), or a workflow or an agent preset (an
+#: executable ``document``, checked at origin ``model`` against the operator's allow-list).
+LibraryKind = Literal["fsm", "workflow", "agent"]
+
+
 class SaveLibraryRequest(BaseModel):
-    """Request to save an FSM definition in the library under ``name``."""
+    """Request to save a document in the library under ``name``: an FSM in ``fsm_json`` (the
+    default ``kind``), or a workflow or agent in ``document``."""
 
     name: str
-    fsm_json: dict[str, Any]
+    kind: LibraryKind = "fsm"
+    fsm_json: dict[str, Any] | None = None
+    document: dict[str, Any] | None = None
     overwrite: bool = False
     inputs: list[str] = Field(default_factory=list, max_length=100)  # host keys
 
+    @model_validator(mode="after")
+    def _the_document_of_the_kind(self) -> SaveLibraryRequest:
+        own, other = (
+            ("fsm_json", "document") if self.kind == "fsm" else ("document", "fsm_json")
+        )
+        if getattr(self, own) is None or getattr(self, other) is not None:
+            raise ValueError(f"a {self.kind} is saved from {own} and takes no {other}")
+        return self
+
 
 class ValidateFSMRequest(BaseModel):
-    """Request to check an FSM: the definition itself or a library name (exactly one)."""
+    """Request to check an FSM or an executable: the definition itself (``fsm_json``), a
+    workflow or agent ``document`` (with its ``kind``) or a library name (exactly one)."""
 
     fsm_json: dict[str, Any] | None = None
+    document: dict[str, Any] | None = None
     library_name: str | None = None
+    kind: LibraryKind = "fsm"  # which library the name is in, and what ``document`` is
     inputs: list[str] = Field(default_factory=list, max_length=100)  # host keys
 
 

@@ -103,9 +103,12 @@ fsm-llm-monitor [--host HOST] [--port PORT] [--no-browser] [--api-key KEY] [--ot
                 [--executables DIR] [--library DIR]
 ```
 
-`--library DIR` serves the FSM library (`DIR/fsms/<name>.json`, the one `fsm-llm --library` and
-`fsm-llm-meta --library` use): the dashboard can save a built FSM to it, list it, validate it and
-launch it by name, and the routes are in the [API Reference](api_reference.md#monitor-fsm_llmmonitor).
+`--library DIR` serves the library (`DIR/fsms/<name>.json` and `DIR/executables/<name>.json`, the
+one `fsm-llm --library`, `fsm-llm-meta --library` and `fsm-llm-run --library` use): the dashboard can
+save a built FSM, workflow or agent to it, list it, validate it and launch an FSM or an agent by name,
+and the routes are in the [API Reference](api_reference.md#monitor-fsm_llmmonitor). A library agent is
+listed with the other agents, runs with the text of the form put into its task template, and is never
+given a stub tool.
 A DIR that exists and is not a directory is one stderr line and exit 1; a missing DIR is created
 by the first save. Without the flag the library routes answer 404 `library not configured`.
 

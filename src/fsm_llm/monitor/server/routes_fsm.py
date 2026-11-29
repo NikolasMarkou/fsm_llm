@@ -9,8 +9,20 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from fsm_llm.agents.meta_builders.executables import (
+    agent_bases,
+    bases_lookup,
+    workflow_targets,
+)
+from fsm_llm.core.executable_library import (
+    list_executables,
+    load_executable_doc,
+    save_executable,
+)
 from fsm_llm.core.fsm_library import list_fsms, load_fsm, save_fsm
-from fsm_llm.core.verify.check import check_fsm
+from fsm_llm.core.verify.check import check_executable, check_fsm
+from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.engine.executables.namespaces import namespace_resolver
 
 from ..definitions import (
     EndConversationRequest,
@@ -113,26 +125,76 @@ def _library_root() -> Path:
 _LIBRARY_TIMEOUT_DETAIL = "library operation timed out"
 
 
+def _listing(root: Path) -> dict[str, Any]:
+    registry = get_manager().executable_registry()
+    return {
+        "fsms": list_fsms(root),
+        "executables": list_executables(
+            root, bases=bases_lookup(registry), resolver=namespace_resolver()
+        ),
+    }
+
+
 @app.get("/api/library", dependencies=_GATED)
 async def api_library_list() -> dict[str, Any]:
-    """The FSMs saved in the library: ``{fsms: [{name, states, valid, mtime, description}]}``."""
+    """The library: ``{fsms: [{name, states, valid, mtime, description}], executables: [{name,
+    kind, valid, mtime, description}]}`` (the workflows and agent presets of ``executables/``)."""
     try:
         root = _library_root()
     except LibraryNotConfiguredError as e:
         _raise_http(e, "list the library")
+    return await _bounded(
+        asyncio.to_thread(_listing, root),
+        "list the library",
+        _LIBRARY_TIMEOUT_DETAIL,
+    )
+
+
+# DECISION plan-2026-11-28T175224-276ef57a/D-058
+# The allow-list, the bases and the resolver of a model's document come from the SERVER's registry
+# (`workflow_targets` or `agent_bases`, as `fsm-llm-meta --library` does), never from a request
+# field: a document must not choose its own targets (invariant 3). Do NOT read `allow`, `bases` or
+# a path from the body, do NOT save at origin `operator`, and do NOT let the request `kind` stand
+# for the document's own (`_save_executable` refuses a document of another envelope kind).
+def _policy(registry: ExecutableRegistry, kind: str) -> dict[str, Any]:
+    """``allow``, ``bases`` and ``resolver`` of a model's document of *kind*, all from the server's
+    own registry (the operator's allow-list: never a request field, D-058)."""
+    targets = (
+        workflow_targets(registry) if kind == "workflow" else agent_bases(registry)
+    )
     return {
-        "fsms": await _bounded(
-            asyncio.to_thread(list_fsms, root),
-            "list the library",
-            _LIBRARY_TIMEOUT_DETAIL,
-        )
+        "allow": {"executables": [t.id for t in targets], "callables": [], "tools": []},
+        "bases": bases_lookup(registry),
+        "resolver": namespace_resolver(),
     }
 
 
-def _save(root: Path, req: SaveLibraryRequest) -> dict[str, Any]:
-    result = save_fsm(
-        root, req.name, req.fsm_json, overwrite=req.overwrite, inputs=req.inputs
+def _save_executable(root: Path, req: SaveLibraryRequest) -> Any:
+    """``save_executable`` of ``req.document`` (origin ``model``); the registry is re-read after."""
+    mgr = get_manager()
+    registry = mgr.executable_registry()
+    wanted = "workflow" if req.kind == "workflow" else "pattern"
+    if not isinstance(req.document, dict) or req.document.get("kind") != wanted:
+        raise ValueError(f"a {req.kind} document has kind {wanted!r}")
+    result = save_executable(
+        root,
+        req.name,
+        req.document,
+        **_policy(registry, req.kind),
+        reserved=mgr.library_reserved_ids(),
+        overwrite=req.overwrite,
     )
+    mgr.reload_executables()  # the saved agent is launchable now, no stale list
+    return result
+
+
+def _save(root: Path, req: SaveLibraryRequest) -> dict[str, Any]:
+    if req.kind == "fsm":
+        result = save_fsm(
+            root, req.name, req.fsm_json, overwrite=req.overwrite, inputs=req.inputs
+        )
+    else:
+        result = _save_executable(root, req)
     base = Path(os.path.expanduser(os.fspath(root))).resolve()
     return {
         "name": result.name,
@@ -143,10 +205,12 @@ def _save(root: Path, req: SaveLibraryRequest) -> dict[str, Any]:
 
 @app.post("/api/library", dependencies=_GATED)
 async def api_library_save(req: SaveLibraryRequest) -> dict[str, Any]:
-    """Save an FSM definition under a name: ``{name, path (relative to the library), warnings}``.
+    """Save a document under a name: ``{name, path (relative to the library), warnings}``.
 
-    Refused (400) when the loader or the validator finds an error; an existing name is a
-    409 unless ``overwrite`` is true. Every other finding of the check is a warning."""
+    An FSM (``kind`` ``fsm``, in ``fsm_json``) is refused (400) when the loader or the validator
+    finds an error; a workflow or agent (``kind``, in ``document``) is checked at origin ``model``
+    against the server's allow-list (V1 to V7 and the data-flow rule); an existing name is a 409
+    unless ``overwrite`` is true. Every other finding of the check is a warning."""
     try:
         root = _library_root()
     except LibraryNotConfiguredError as e:
@@ -158,7 +222,28 @@ async def api_library_save(req: SaveLibraryRequest) -> dict[str, Any]:
     )
 
 
+def _check_executable(root: Path | None, req: ValidateFSMRequest) -> dict[str, Any]:
+    """The verdict of a saved executable (as an operator file loads) or of a model's ``document``
+    (as a save would check it)."""
+    registry = get_manager().executable_registry()
+    policy = _policy(registry, req.kind)
+    if req.library_name is not None:
+        if root is None:
+            raise LibraryNotConfiguredError("library not configured")
+        doc = load_executable_doc(root, req.library_name)
+        return check_executable(
+            doc, bases=policy["bases"], resolver=policy["resolver"], origin="operator"
+        ).as_verdict()
+    return check_executable(req.document, **policy).as_verdict()
+
+
 def _check(root: Path | None, req: ValidateFSMRequest) -> dict[str, Any]:
+    if req.kind == "fsm" and req.document is not None:
+        raise ValueError("a document is a workflow or an agent: give its kind")
+    if req.kind != "fsm":
+        if req.fsm_json is not None:
+            raise ValueError("fsm_json is for kind fsm")
+        return _check_executable(root, req)
     if req.library_name is not None:
         if root is None:
             raise LibraryNotConfiguredError("library not configured")
@@ -173,10 +258,13 @@ async def api_fsm_validate(req: ValidateFSMRequest) -> dict[str, Any]:
     validator, the same as the library list's ``valid``; ``warnings``, ``info``) for the
     definition in ``fsm_json`` or for the library FSM ``library_name`` (exactly one), with the
     build check's flow and rule findings added to ``warnings`` and listed in ``check``
-    (``{severity, code, state, message}``); they never change ``is_valid``."""
-    if (req.fsm_json is None) == (req.library_name is None):
+    (``{severity, code, state, message}``); they never change ``is_valid``. With ``kind``
+    ``workflow`` or ``agent`` the one source is a ``document`` (checked as a save would) or the
+    ``library_name`` of a saved executable (checked as the registry loads it)."""
+    if sum(x is not None for x in (req.fsm_json, req.document, req.library_name)) != 1:
         raise HTTPException(
-            status_code=400, detail="give exactly one of fsm_json or library_name"
+            status_code=400,
+            detail="give exactly one of fsm_json, document or library_name",
         )
     return await _bounded(
         asyncio.to_thread(_check, get_manager().library, req),

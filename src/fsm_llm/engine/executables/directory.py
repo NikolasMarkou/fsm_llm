@@ -1,8 +1,10 @@
 """One directory of executable documents loaded beside a set of built-ins (the ``--executables DIR`` flag).
 
-Interface contract: ``load_directory_registry(directory, builtins, *, prog) -> ExecutableRegistry``.
+Interface contract: ``load_directory_registry(directory, builtins, *, prog, lazy=()) -> ExecutableRegistry``.
 *directory* is one directory or a sequence of them (the first one wins an id they share); each must
-be an existing directory (``FileNotFoundError`` otherwise, one line for the CLI);
+be an existing directory (``FileNotFoundError`` otherwise, one line for the CLI); *lazy* are
+directories that may not exist yet (a library's ``executables`` before its first save): they come
+after *directory* and contribute nothing until they exist, then at every ``reload()``;
 *builtins* are registered FIRST, so a file whose id collides with one is refused and never replaces
 it. The file rules are the registry's (sorted ``*.json`` in any case of the suffix, a BOM accepted, a
 symbolic link or a file over ``MAX_DOCUMENT_BYTES`` skipped). Each unreadable or invalid file and each
@@ -24,14 +26,18 @@ from .registry import ExecutableRegistry
 
 
 def load_directory_registry(
-    directory: Path | Sequence[Path], builtins: Iterable[Executable], *, prog: str
+    directory: Path | Sequence[Path],
+    builtins: Iterable[Executable],
+    *,
+    prog: str,
+    lazy: Sequence[Path] = (),
 ) -> ExecutableRegistry:
     """The registry of *builtins* plus the documents of *directory* (see the module docstring)."""
     directories = [directory] if isinstance(directory, Path) else list(directory)
     for each in directories:
         if not each.is_dir():
             raise FileNotFoundError(f"--executables {each}: not an existing directory")
-    registry = ExecutableRegistry(directories)
+    registry = ExecutableRegistry([*directories, *lazy])
     for executable in builtins:
         registry.register(executable)
     report = registry.reload()

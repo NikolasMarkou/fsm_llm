@@ -33,6 +33,7 @@ Manager test pattern: `InstanceManager(config=MonitorConfig())`, then `mgr.globa
 | `test_app.py` | routes, static assets, exports, version, API-key gate, WS redaction, UI limits vs server constants | asserts `"0.13.0"` for `/api/info` `monitor_version` and `fsm_llm.monitor.__version__` |
 | `test_server_security.py` | Origin/Host, body limit, headers, gated reads, WebSocket auth, error mapping, bounds, dashboard config, builder busy guard, `validate_preset_id` | autouse `_reset_key` reconfigures with env key `""` after each test |
 | `test_instance_manager.py` | `Managed*` classes, `InstanceManager`, handlers, snapshots, workflow presets, agent types, stub tools, failed launch, terminal send, OTEL re-enable (real SDK), instance event feed, `close()` teardown | contains unmarked `async def` tests |
+| `test_library_executables.py` | plan 276ef57a 16.1 (D-058): the registry `--library` composes (a fresh process loads a library workflow, a missing directory shows the first save), the executable rows and the `kind` and `document` of the save and validate routes against the server's allow-list, the key gate on each, a library agent never given a stub tool and its `{{request}}` template rendered, the builder's registry | scripted doubles only, no model |
 | `test_collector.py` | `EventCollector` | - |
 | `test_definitions.py` | models, `normalize_message_history`, `model_to_dict` | - |
 | `test_otel.py` | `OTELExporter` | autouse `_mock_otel` fixture |

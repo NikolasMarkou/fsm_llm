@@ -1489,6 +1489,11 @@
       "delta": 1,
       "reason": "step 17 of plan 276ef57a: one new anchor token D-056 in synthesis/__main__.py (the save path of the synthesis CLI)",
       "token": "plan-2026-11-28T175224-276ef57a/D-056"
+    },
+    {
+      "delta": 4,
+      "reason": "plan 276ef57a step 16.1: four new D-058 anchors (the library registry in monitor/__main__.py, the library agent row and the template render in monitor/instance_manager/agent.py, the server-side allow-list in monitor/server/routes_fsm.py)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-058"
     }
   ]
 }

@@ -9,11 +9,16 @@ two readers of an ``AgentResult``. An agent is launched by executable id through
 from __future__ import annotations
 
 import copy
+import os
 import threading
+from pathlib import Path
 from typing import Any
 
 from fsm_llm.agents import AgentConfig, ToolDefinition, ToolRegistry, create_agent
-from fsm_llm.core.definitions.executable import Capability
+from fsm_llm.core.definitions.executable import Capability, scan_placeholders
+from fsm_llm.core.definitions.executable_instance import render_inputs
+from fsm_llm.core.executable_library import executables_path
+from fsm_llm.core.fsm_library import LibraryError
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
@@ -77,6 +82,22 @@ def _preview(executable: Any) -> dict[str, Any] | None:
         return None
 
 
+def _library_prefix(root: Path | None) -> str | None:
+    """The label prefix of the files of the library's ``executables`` directory, else ``None``."""
+    if root is None:
+        return None
+    try:
+        return str(executables_path(root)) + os.sep
+    except LibraryError:  # a symlinked directory: the registry skips it too
+        return None
+
+
+def _served_from(registry: ExecutableRegistry, ident: str, prefix: str | None) -> bool:
+    """Whether the registry serves *ident* from a file under *prefix* (the library directory)."""
+    source = registry.source_of(ident)
+    return prefix is not None and source is not None and source.startswith(prefix)
+
+
 def _tool_name_ok(name: str) -> bool:
     """Whether ``ToolDefinition`` (the one tool-name rule) takes *name*; a row naming others cannot launch."""
     try:
@@ -86,21 +107,56 @@ def _tool_name_ok(name: str) -> bool:
     return True
 
 
-def _agent_row(executable: Any) -> dict[str, Any]:
-    """One row of ``agent_types``: flags and tool names, never a text of the document."""
+# DECISION plan-2026-11-28T175224-276ef57a/D-058
+# A document served from the library's `executables` directory is launchable only when it needs no
+# tool, and its row never `takes_tools` (the form's tools are ignored, as for any row that takes none):
+# a stub tool answers every call with a canned text, so a model-written agent over a tool-using base
+# would "succeed" on invented tool results. Do NOT give a library row the stub registry, do NOT
+# decide it from the id or the name (a hand-placed file may carry any id: the registry's source
+# file is the one fact), and do NOT widen it to `--executables` files (operator pattern files keep
+# their stubs, plan 659c07c3).
+def _agent_row(executable: Any, library: bool = False) -> dict[str, Any]:
+    """One row of ``agent_types``: flags and tool names, never a text of the document.
+
+    ``library`` marks a document served from the library's ``executables`` directory: it is
+    launchable only when it needs no tool and never takes one (D-058: no stub tool is ever given
+    to a library agent).
+    """
     needs = "tools" in executable.requires.callables
     tools = executable.requires.tools
     names = list(tools) if isinstance(tools, list) else []
+    takes = needs or "tools" in getattr(executable, "optional_callables", ())
     return {
         "id": executable.id,
         "name": executable.id,
-        "launchable": _launchable(executable) and all(map(_tool_name_ok, names)),
+        "library": library,
+        "launchable": _launchable(executable)
+        and all(map(_tool_name_ok, names))
+        and not (library and (needs or names)),
         "needs_tools": needs,
-        "takes_tools": needs
-        or "tools" in getattr(executable, "optional_callables", ()),
+        "takes_tools": takes and not library,
         "tool_names": names,
         "drawable": _preview(executable) is not None,
     }
+
+
+# DECISION plan-2026-11-28T175224-276ef57a/D-058
+# The form's text goes through `contract.input_templates` (the one rendering rule, `render_inputs`)
+# when the `task` template has exactly one placeholder: it is DATA inside the template and never
+# a placeholder, an instruction or a variable of its own. Do NOT render a template of several
+# placeholders from one text (the other values would be made up), do NOT fill a placeholder the
+# template lacks, and do NOT replace `ManagedAgent.task` (the status shows what the user typed).
+def _rendered_task(executable: Any, task: str) -> str:
+    """*task* put into the one placeholder of the ``task`` input template of *executable*, else *task*.
+
+    The form has one text, so only a template with exactly one placeholder (a library agent's
+    ``{{request}}``) is rendered; the text is data inside the template, never a placeholder of its own.
+    """
+    template = executable.contract.input_templates.get("task")
+    names = scan_placeholders(template)[0] if template else set()
+    if len(names) != 1:
+        return task
+    return str(render_inputs(executable.contract, {next(iter(names)): task})["task"])
 
 
 def _tools_used(tool_calls: Any) -> list[dict[str, Any]]:
@@ -164,16 +220,41 @@ class AgentsMixin(_InstanceSurface):
                 if registry is None:
                     registry = ExecutableRegistry()
                     registry.load_sources()
+                prefix = _library_prefix(self._library)
                 latest = {e.id: e for e in registry.list(kind="pattern")}
                 # one id per casefold (`create_agent` lowercases a built-in id): the id that is
                 # its own casefold, a built-in, wins, else the first sorted
                 order = sorted(latest, key=lambda i: (i != i.casefold(), i))
                 picked = {i.casefold(): i for i in reversed(order)}
                 self._agent_rows = [
-                    _agent_row(latest[i]) for i in sorted(picked.values())
+                    _agent_row(latest[i], _served_from(registry, i, prefix))
+                    for i in sorted(picked.values())
                 ]
                 self._executables = registry
             return copy.deepcopy(self._agent_rows), registry
+
+    def executable_registry(self) -> ExecutableRegistry:
+        """The registry the agent rows and the library routes read (the attached one, else the
+        default, loaded on the first call: a worker thread, never the loop, D-007 of plan 659c07c3)."""
+        return self._agent_catalog()[1]
+
+    def reload_executables(self) -> None:
+        """Re-read the path sources of the registry after a library save and rebuild the agent rows
+        on the next read (a stale list would hide the saved agent). The reload swaps one snapshot
+        (a run in flight keeps its template); it runs under the leaf ``_catalog_lock``, never with ``_lock``."""
+        with self._catalog_lock:
+            if self._executables is not None:
+                self._executables.reload()
+            self._agent_rows = None
+
+    def library_reserved_ids(self) -> list[str]:
+        """The ids a library file may not take: everything the registry serves from outside the
+        library's own ``executables`` directory (a built-in or an ``--executables`` file wins
+        its id, so a library file of that name would load as a refused collision)."""
+        registry, prefix = self.executable_registry(), _library_prefix(self._library)
+        return [
+            e.id for e in registry.list() if not _served_from(registry, e.id, prefix)
+        ]
 
     def agent_types(self) -> list[dict[str, Any]]:
         """One row per ``pattern`` executable of the registry, sorted by id (a copy)."""
@@ -220,6 +301,7 @@ class AgentsMixin(_InstanceSurface):
                 f"{agent_type} requires at least one tool to be configured"
             )
         self._check_agent_capacity()
+        run_task = _rendered_task(executables.get(agent_type), task)
 
         instance_id = _new_instance_id()
         registry = _stub_registry(tools) if row["takes_tools"] and tools else None
@@ -253,7 +335,7 @@ class AgentsMixin(_InstanceSurface):
 
         thread = threading.Thread(
             target=self._run_agent,
-            args=(managed, config, registry, handlers, executables),
+            args=(managed, config, registry, handlers, executables, run_task),
             name=f"agent-{instance_id}",
             daemon=True,
         )
@@ -282,9 +364,12 @@ class AgentsMixin(_InstanceSurface):
         tools: ToolRegistry | None,
         handlers: list[Any],
         executables: ExecutableRegistry,
+        run_task: str,
     ) -> None:
         """Body of the agent's background thread; ``executables`` is the registry the launch
-        read its rows from (never re-read: an ``attach_executables`` in between must not change it)."""
+        read its rows from (never re-read: an ``attach_executables`` in between must not change it)
+        and ``run_task`` the task text after ``contract.input_templates`` (``managed.task`` is the
+        caller's own)."""
         try:
             if managed.cancel_event.is_set():
                 with self._lock:
@@ -299,7 +384,7 @@ class AgentsMixin(_InstanceSurface):
             if tools is not None:
                 kwargs["tools"] = tools
             agent = create_agent(managed.agent_type, **kwargs)
-            result = agent.run(managed.task)
+            result = agent.run(run_task)
 
             with self._lock:
                 # agent.run() cannot be interrupted: keep its result even

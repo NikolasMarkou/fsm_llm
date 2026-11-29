@@ -61,6 +61,7 @@ NOT_LAUNCHABLE = [
 ROW_FIELDS = {
     "id",
     "name",
+    "library",
     "launchable",
     "needs_tools",
     "takes_tools",

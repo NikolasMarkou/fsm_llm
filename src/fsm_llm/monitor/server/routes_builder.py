@@ -16,7 +16,7 @@ from fsm_llm.logging import logger
 
 from ..constants import MAX_ABANDONED_BUILDERS, MAX_BUILDER_SESSIONS
 from ..definitions import BuilderSendRequest, BuilderStartRequest
-from .application import app
+from .application import app, get_manager
 from .support import (
     _GATED,
     _LLM_OPERATION_TIMEOUT,
@@ -161,6 +161,12 @@ def _build_start_agent(req: BuilderStartRequest) -> Any:
     }
 
     config = MetaAgentConfig(**config_kwargs)
+    # With a library, a workflow or agent build is offered the targets of the server's own registry
+    # (the library's documents included); the registry is the attached one, never loaded here (this
+    # runs on the loop) and never a request field.
+    mgr = get_manager()
+    if mgr.library is not None and mgr.executables is not None:
+        return MetaAgent(config=config, registry=mgr.executables)
     return MetaAgent(config=config)
 
 

@@ -21,6 +21,8 @@ Interface contract (``root`` is a path, resolved on each call; nothing is create
     - ``executables_dir(root)`` -> the confined ``<root>/executables`` directory, or ``None`` when
       it does not exist (it is never created); a symlink on the way is ``unsafe_path``. The one
       way a runner or a builder finds the files of a library.
+    - ``executables_path(root)`` -> the same confined path whether or not it exists yet (the monitor
+      names it as a registry source before the first save creates it).
     - ``list_executables(root, *, bases=None, resolver=None)`` -> ``[{name, kind, valid, mtime,
       description}]`` by name; ``valid`` is "loads as an operator document" (no allow-list).
 A file edited by hand after the save is operator input at load; the residuals of ``fsm_library`` hold.
@@ -51,6 +53,7 @@ from .verify.check import check_executable
 __all__ = [
     "executable_path",
     "executables_dir",
+    "executables_path",
     "list_executables",
     "load_executable_doc",
     "refuse_reserved",
@@ -76,9 +79,14 @@ def refuse_reserved(path: Path, reserved: Iterable[str]) -> None:
         )
 
 
+def executables_path(root: str | os.PathLike[str]) -> Path:
+    """The confined ``<root>/executables`` path (it need not exist); see the module contract."""
+    return _confined(root, _SUBDIR)
+
+
 def executables_dir(root: str | os.PathLike[str]) -> Path | None:
     """The confined ``<root>/executables`` directory, ``None`` when absent; see the module contract."""
-    folder = _confined(root, _SUBDIR)
+    folder = executables_path(root)
     return folder if folder.is_dir() else None
 
 

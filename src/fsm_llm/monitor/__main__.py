@@ -19,6 +19,7 @@ from pathlib import Path
 
 from fsm_llm.cli_support import add_env_file, apply_env_file, report_error
 from fsm_llm.constants import CLI_EXIT_FAILURE, CLI_EXIT_INTERRUPTED, CLI_EXIT_OK
+from fsm_llm.core.fsm_library import LibraryError
 
 from .constants import DEFAULT_TRUSTED_HOSTS
 
@@ -111,9 +112,10 @@ def main_cli() -> None:
         "--library",
         metavar="DIR",
         default=None,
-        help="Serve the FSM library in DIR (fsms/<name>.json, the one `fsm-llm --library` "
-        "and `fsm-llm-meta --library` use): list, save, check and launch by name; "
-        "created on the first save",
+        help="Serve the library in DIR (fsms/<name>.json and executables/<name>.json, the one "
+        "`fsm-llm --library`, `fsm-llm-meta --library` and `fsm-llm-run --library` use): list, "
+        "save, check and launch by name; library agents and workflows launch by name; created "
+        "on the first save",
     )
     add_env_file(parser)
     args = parser.parse_args()
@@ -157,7 +159,25 @@ def main_cli() -> None:
             and not os.path.isdir(args.library)
         ):
             raise FileNotFoundError(f"--library {args.library}: not a directory")
-        if args.executables:
+        if args.library:
+            # DECISION plan-2026-11-28T175224-276ef57a/D-058
+            # One registry serves the agent rows, the library routes and the library workflow
+            # launch: the built-ins (the one default registry, as `fsm-llm-run`), then
+            # `--executables DIR`, then `<library>/executables`, a directory the first save may still
+            # have to create (`lazy=`). Importing this package already registered the `workflow`
+            # kind (the manager imports `workflows.executable`), so a library workflow loads. Do NOT
+            # build a second registry for the library.
+            from fsm_llm.agents.meta_builders.executables import default_registry
+            from fsm_llm.core.executable_library import executables_path
+            from fsm_llm.engine.executables.directory import load_directory_registry
+
+            registry = load_directory_registry(
+                [Path(args.executables)] if args.executables else [],
+                default_registry().list(),
+                prog="fsm-llm-monitor",
+                lazy=[executables_path(args.library)],
+            )
+        elif args.executables:
             from fsm_llm.agents import executables as patterns
             from fsm_llm.engine.executables.directory import load_directory_registry
 
@@ -166,7 +186,7 @@ def main_cli() -> None:
                 [*patterns.builtin_executables(), *patterns.preset_executables()],  # type: ignore[list-item]
                 prog="fsm-llm-monitor",
             )
-    except FileNotFoundError as e:
+    except (FileNotFoundError, LibraryError) as e:
         report_error("fsm-llm-monitor", f"error: {e}")
         sys.exit(CLI_EXIT_FAILURE)
 

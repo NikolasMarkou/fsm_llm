@@ -457,3 +457,96 @@ class TestAPresetIsStoredWithItsBases:
             )
 
         assert _code(exc) == "invalid" and not (tmp_path / "executables").exists()
+
+
+class TestTheMonitorRegistryRules:
+    """Plan 276ef57a step 16.1 (D-058): ``executables_path``, a lazy registry directory and
+    ``ExecutableRegistry.source_of``, the three small pieces the monitor composes its registry from."""
+
+    @staticmethod
+    def _doc(ident: str) -> dict[str, Any]:
+        from tests.test_fsm_llm.test_check_executable import (
+            TestAPresetNeedsItsBases as P,
+        )
+
+        return {**P._preset(), "id": ident}
+
+    def test_executables_path_is_the_confined_directory_whether_or_not_it_exists(
+        self, tmp_path: Path
+    ) -> None:
+        from fsm_llm.core.executable_library import executables_dir, executables_path
+
+        root = tmp_path / "lib"
+        assert executables_path(root) == (root / "executables").resolve()
+        assert not root.exists() and executables_dir(root) is None
+        (root / "executables").mkdir(parents=True)
+        assert executables_dir(root) == executables_path(root)
+
+    def test_a_symlinked_executables_path_is_unsafe(self, tmp_path: Path) -> None:
+        from fsm_llm.core.executable_library import executables_path
+
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (tmp_path / "lib").mkdir()
+        symlink_or_skip(
+            tmp_path / "lib" / "executables", outside, target_is_directory=True
+        )
+        with pytest.raises(LibraryError) as exc:
+            executables_path(tmp_path / "lib")
+        assert exc.value.code == "unsafe_path"
+
+    def test_a_lazy_directory_contributes_nothing_until_it_exists(
+        self, tmp_path: Path
+    ) -> None:
+        from fsm_llm.core.executable_library import executables_path
+        from fsm_llm.engine.executables.directory import load_directory_registry
+
+        lib = tmp_path / "lib"
+        registry = load_directory_registry(
+            [], [], prog="t", lazy=[executables_path(lib)]
+        )
+        assert registry.list() == []
+        (lib / "executables").mkdir(parents=True)
+        (lib / "executables" / "x.json").write_text(
+            json.dumps(_good(id="x")), encoding="utf-8"
+        )
+        assert registry.reload().failed == {}
+        assert [e.id for e in registry.list()] == ["x"]
+
+    def test_a_directory_that_is_not_lazy_must_exist(self, tmp_path: Path) -> None:
+        from fsm_llm.engine.executables.directory import load_directory_registry
+
+        with pytest.raises(FileNotFoundError):
+            load_directory_registry([tmp_path / "none"], [], prog="t")
+
+    def test_the_directory_comes_before_the_lazy_one_on_a_shared_id(
+        self, tmp_path: Path
+    ) -> None:
+        from fsm_llm.engine.executables.directory import load_directory_registry
+
+        first, lazy = tmp_path / "first", tmp_path / "lazy"
+        for folder, text in ((first, "from first"), (lazy, "from lazy")):
+            folder.mkdir()
+            (folder / "x.json").write_text(
+                json.dumps(_good(id="x", description=text)), encoding="utf-8"
+            )
+        registry = load_directory_registry([first], [], prog="t", lazy=[lazy])
+        assert registry.source_of("x") == str(first.resolve() / "x.json")
+
+    def test_source_of_names_the_file_and_is_none_for_a_registered_entry(
+        self, tmp_path: Path
+    ) -> None:
+        from fsm_llm.agents.meta_builders.executables import default_registry
+        from fsm_llm.engine.executables.directory import load_directory_registry
+
+        folder = tmp_path / "own"
+        folder.mkdir()
+        (folder / "mine.json").write_text(
+            json.dumps(_good(id="mine")), encoding="utf-8"
+        )
+        registry = load_directory_registry(
+            [folder], default_registry().list(), prog="t"
+        )
+        assert registry.source_of("mine") == str(folder.resolve() / "mine.json")
+        assert registry.source_of("react") is None
+        assert registry.source_of("no-such-id") is None
