@@ -132,6 +132,20 @@ class TestFindings:
         )
         assert not [f for f in check_fsm(fsm).findings if f.code == "hollow-state"]
 
+    def test_a_gated_edge_beside_an_unconditional_fallback_is_not_hollow(self):
+        # step 10.2, mutant `any -> all` of the hollow rule: the usual shape of a state that
+        # waits for its key and falls back on another edge
+        fsm = _fsm(
+            _state(
+                "a",
+                keys=("x",),
+                edges=[_edge("b", "x", priority=10), _edge("c", priority=900)],
+            ),
+            _state("b"),
+            _state("c"),
+        )
+        assert not [f for f in check_fsm(fsm).findings if f.code == "hollow-state"]
+
     def test_a_terminal_state_with_keys_and_no_edges_is_not_hollow(self):
         fsm = _fsm(
             _state("a", keys=("x",), edges=[_edge("b", "x")]),

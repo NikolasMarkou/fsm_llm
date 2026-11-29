@@ -275,12 +275,29 @@ rounds. In live runs on a local ollama server (bonsai-2 9b and 27b, three fixed 
 order, a support ticket and an appointment, each scripted with the same user turns) every build
 was valid, saved, listed and run, a first "Hi" left the collected data empty, and every later
 turn stored what the user said (9 of 9 runs in each 9b command-line arm, 6 of 6 in the 9b
-dashboard arm, 3 of 3 in each 27b arm). The unchecked build that this replaces failed the same
-script in 9 of 9 runs. The 9b pizza order needed both repair rounds and passed the whole script
-in 3 of 3 runs after the last change (it passed in 0 of 3 before it); the 27b model needed no
-repair round in its six builds. The server is nearly deterministic, so the replicates of a task
-gave the same state graph: each arm holds three distinct builds and no confidence interval is
-claimed.
+dashboard arm, 3 of 3 in each 27b arm). That is a partial measure: it leaves out the end of the
+conversation. Passing the whole script means all of that and a conversation that ends inside the
+script:
+
+| Arm | Whole script passed |
+| --- | --- |
+| The unchecked build this replaces | 0 of 9 |
+| 9b, command line, no repair round | 6 of 9 (pizza 0 of 3, ticket 3 of 3, appointment 3 of 3) |
+| 9b, command line, two repair rounds | 6 of 9 (the same split) |
+| 9b, dashboard (two repair rounds) | 4 of 6 (pizza 0 of 2) |
+| 27b, command line and dashboard | 3 of 3 each |
+
+The 9b pizza order failed in every arm above. After the last fix (a check for a state that waits
+for a key already collected when it is entered, with one repair line that says to delete the
+state) the pizza passed the whole script in 3 of 3 runs on the command line and in 3 of 3 runs on
+the dashboard, and a ticket and an appointment passed on the command line (1 of 1 each). The 27b
+model needed no repair round in its six builds. Read these with care. The server is nearly
+deterministic, so the replicates of a task gave the same state graph: every arm holds three
+distinct builds (one per task), seen three times on the 9b command line, twice on the 9b
+dashboard and once for 27b, and each group of three pizza passes is one build seen three times.
+The repair line was written and measured on that pizza, and the ticket and the appointment never
+had that finding, so nothing measured shows that it helps a different FSM. No confidence interval
+is claimed.
 
 Limits you will meet:
 
@@ -293,7 +310,11 @@ Limits you will meet:
 - A closing reply can end in a question, or not say goodbye, although the state's instruction
   asks for it.
 - A saved FSM keeps the check's warnings; the library refuses only what the loader or the
-  validator calls an error. Run `fsm-llm-validate` or the dashboard's Validate to read them.
+  validator calls an error. `fsm-llm-validate` runs the loader and the validator only and does
+  not show the build check's findings (a state that passes on the first message, a state that
+  says nothing, an edge that never fires). The dashboard's Validate lists them as warnings, and
+  `fsm-llm-meta --json` has them in `validation_warnings`. The Validate verdict itself, valid or
+  invalid, is the one of `fsm-llm-validate` and the one of the library list.
 - The first call to a model that is not loaded can take longer than the monitor's 120 second
   bound; the answer is a plain 504 that says to wait and retry.
 - The dashboard was checked with script probes and HTTP calls, not in a browser.
