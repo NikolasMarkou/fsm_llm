@@ -810,9 +810,11 @@ class TestRepairLoop:
         sent = llm.build_requests()[1].messages[-1]["content"]
         assert (
             "pass-through-gate (ask_size): State 'ask_size' gates on 'size', which "
-            "'start' already collects, so it passes on the first message (merge the two "
-            "states, or gate it on a key that no earlier state collects)"
+            "'start' already collects, so it passes on the first message (Delete state "
+            "'ask_size'. Point the edge of 'start' that leads to 'ask_size' at 'done' "
+            "instead, and move the question of 'ask_size' into 'start'.)"
         ) in sent
+        assert "gate it on" not in sent
         assert REPAIR_END in sent
 
     def test_a_pass_through_gate_left_after_the_last_round_ships_as_a_warning(self):

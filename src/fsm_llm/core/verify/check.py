@@ -46,10 +46,6 @@ _FIXES = (
         "Orphaned states detected",
         "every state except the first must be the target of some edge",
     ),
-    (
-        _PASSES_FIRST,
-        "merge the two states, or gate it on a key that no earlier state collects",
-    ),
 )
 _STATE_IN_MESSAGE = re.compile(r"[Ss]tate '([^']*)'")
 # The validator's own wording of the hollow shape (structure.py); `hollow-state` replaces it.
@@ -70,13 +66,15 @@ def with_fix(message: str) -> str:
 class CheckFinding:
     """One defect: ``severity`` is ``error`` or ``warning``, ``code`` the defect,
     ``state`` the state id it sits at (``""`` for the document), ``message`` one sentence.
-    ``state`` and ``message`` may quote model-authored text: ``CheckReport.repair_text`` is
-    the only way they should reach a prompt."""
+    ``fix`` is the repair instruction of a finding that computes its own (``""`` otherwise:
+    ``with_fix`` then adds the static one). ``state``, ``message`` and ``fix`` may quote
+    model-authored text: ``CheckReport.repair_text`` is the only way they should reach a prompt."""
 
     severity: Literal["error", "warning"]
     code: str
     state: str
     message: str
+    fix: str = ""
 
 
 @dataclass(frozen=True)
@@ -140,7 +138,9 @@ class CheckReport:
         used = 0
         seen: set[str] = set()
         for i, f in enumerate(shown):
-            fixed = safe_text(with_fix(f.message))
+            fixed = safe_text(
+                f"{f.message} ({f.fix})" if f.fix else with_fix(f.message)
+            )
             line = f"{safe_text(f.code)} [{safe_text(f.state)}]: {fixed}"
             if line in seen:
                 continue  # the same finding, said twice
@@ -201,6 +201,24 @@ def _waits_for(edge: Transition) -> set[str]:
     return keys
 
 
+def _delete_and_redirect(states: dict[str, State], sid: str) -> str:
+    """The one structural fix of a pass-through state ``sid``: delete it and redirect the edge
+    into it (a gate shifted one question ahead is not a fix, so none is offered). Names the
+    predecessor and the successor when each is unique, else the generic form."""
+    into = [p for p, s in states.items() if p != sid and _leads_to(s, sid)]
+    out = {e.target_state for e in states[sid].transitions or []} - {sid}
+    head = f"Delete state '{sid}'. Point "
+    tail = f"and move the question of '{sid}' into "
+    if len(into) == 1 and len(out) == 1:
+        (p,), (t,) = into, out
+        return f"{head}the edge of '{p}' that leads to '{sid}' at '{t}' instead, {tail}'{p}'."
+    return f"{head}every edge that leads to '{sid}' at the target of '{sid}' instead, {tail}the state before it."
+
+
+def _leads_to(state: State, target: str) -> bool:
+    return any(e.target_state == target for e in state.transitions or [])
+
+
 def _pass_through(
     definition: FSMDefinition, inputs: Iterable[str]
 ) -> list[CheckFinding]:
@@ -235,6 +253,7 @@ def _pass_through(
                 "pass-through-gate",
                 sid,
                 f"State '{sid}' gates on '{key}', which {by}, {_PASSES_FIRST}",
+                _delete_and_redirect(states, sid),
             )
         )
     return found

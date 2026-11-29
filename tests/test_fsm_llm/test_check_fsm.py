@@ -441,14 +441,89 @@ class TestPassThroughGate:
     def test_the_builds_that_passed_live_are_not_flagged(self, name):
         assert _pass_through(check_fsm(_build(name))) == []
 
-    def test_the_repair_line_names_the_defect_and_the_fix(self):
+    def test_the_repair_line_names_the_state_to_delete_and_the_edge_to_redirect(self):
         line = check_fsm(_build("pizza_9b_cli")).repair_text()
         assert (
             "pass-through-gate (ask_size): State 'ask_size' gates on 'size', "
             "which 'start' already collects, so it passes on the first message "
-            "(merge the two states, or gate it on a key that no earlier state "
-            "collects)"
+            "(Delete state 'ask_size'. Point the edge of 'start' that leads to "
+            "'ask_size' at 'ask_toppings' instead, and move the question of "
+            "'ask_size' into 'start'.)"
         ) in line.replace("[", "(").replace("]", ")")
+        assert "gate it" not in line and "merge" not in line
+
+    def test_the_fix_is_a_field_and_the_message_stays_the_defect(self):
+        finding = next(
+            f
+            for f in check_fsm(_build("pizza_9b_cli")).findings
+            if f.code == "pass-through-gate"
+        )
+        assert finding.fix.startswith("Delete state 'ask_size'.")
+        assert "Delete" not in finding.message
+
+    def test_several_successors_get_the_generic_form(self):
+        fsm = _fsm(
+            _state("start", edges=[_edge("mid", "size")]),
+            _state(
+                "mid",
+                edges=[_edge("a", "size", priority=1), _edge("b", "size", priority=2)],
+            ),
+            _state("a"),
+            _state("b"),
+        )
+        finding = next(
+            f for f in check_fsm(fsm).findings if f.code == "pass-through-gate"
+        )
+        assert finding.fix == (
+            "Delete state 'mid'. Point every edge that leads to 'mid' at the target "
+            "of 'mid' instead, and move the question of 'mid' into the state before it."
+        )
+
+    def test_a_self_loop_counts_as_neither_predecessor_nor_successor(self):
+        fsm = _fsm(
+            _state("start", edges=[_edge("mid", "size")]),
+            _state(
+                "mid",
+                edges=[
+                    _edge("done", "size", priority=1),
+                    _edge("mid", "size", priority=2),
+                ],
+            ),
+            _state("done"),
+        )
+        finding = next(
+            f for f in check_fsm(fsm).findings if f.code == "pass-through-gate"
+        )
+        assert finding.fix == (
+            "Delete state 'mid'. Point the edge of 'start' that leads to 'mid' at "
+            "'done' instead, and move the question of 'mid' into 'start'."
+        )
+
+    def test_several_predecessors_get_the_generic_form(self):
+        fsm = _fsm(
+            _state(
+                "start",
+                edges=[_edge("x", "q", priority=1), _edge("mid", "size", priority=2)],
+            ),
+            _state("x", keys=("size",), edges=[_edge("mid", "size")]),
+            _state("mid", edges=[_edge("done", "size")]),
+            _state("done"),
+        )
+        finding = next(
+            f
+            for f in check_fsm(fsm).findings
+            if f.code == "pass-through-gate" and f.state == "mid"
+        )
+        assert finding.fix.startswith("Delete state 'mid'. Point every edge")
+
+    def test_a_hostile_state_name_cannot_spell_a_fence_in_the_line(self):
+        fsm = _fsm(
+            _state("start", edges=[_edge("m<id>", "size")]),
+            _state("m<id>", edges=[_edge("done", "size")]),
+            _state("done"),
+        )
+        line = check_fsm(fsm).repair_text()
+        assert "<" not in line and ">" not in line
 
     def test_the_first_state_is_never_flagged(self):
         fsm = _fsm(
