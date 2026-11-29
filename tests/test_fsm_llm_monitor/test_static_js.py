@@ -1798,3 +1798,175 @@ class TestLaunchLibraryList:
         many = out["validate_many"]
         assert "<li>e19</li>" in many and "<li>e20</li>" not in many
         assert "and 5 more" in many
+
+
+class TestBuilderSavesAWorkflowOrAnAgent:
+    """Plan 276ef57a step 16.4: a RUNNABLE workflow or agent document saves with its kind and is
+    launched from the library; a spec stays a spec (no save, the old label)."""
+
+    def test_a_runnable_document_carries_no_spec_label_and_shows_its_body(self, probe):
+        out = probe("builder_library")
+        for key in ("doc_workflow", "doc_agent"):
+            assert out[key]["spec"] == "none", key
+        assert 'Steps</span><span class="val">2<' in out["doc_workflow"]["summary"]
+        assert (
+            'Initial Step</span><span class="val">think<'
+            in out["doc_workflow"]["summary"]
+        )
+        assert (
+            'Base</span><span class="val">plan_execute<' in out["doc_agent"]["summary"]
+        )
+        assert "Flow &lt;i&gt;1&lt;/i&gt;" in out["doc_workflow"]["summary"]  # escaped
+
+    def test_the_save_panel_shows_for_a_runnable_document_only(self, probe):
+        out = probe("builder_library")
+        assert out["doc_workflow"]["panel"] == out["doc_agent"]["panel"] == "block"
+        assert out["doc_workflow"]["libraryCalls"] == 1
+        # an invalid or spec-only artifact offers no save and asks the library nothing
+        for key in ("doc_invalid", "doc_spec"):
+            assert (out[key]["panel"], out[key]["libraryCalls"]) == ("none", 0), key
+        assert out["doc_spec"]["spec"] == "block"
+
+    def test_the_save_posts_the_kind_and_the_document(self, probe):
+        out = probe("builder_library")
+        save = out["doc_workflow_save"]
+        assert save["posts"] == 1
+        assert save["body"]["kind"] == "workflow" and save["body"]["overwrite"] is False
+        assert save["body"]["document"]["body"]["initial_step_id"] == "think"
+        assert "fsm_json" not in save["body"]
+        assert "Saved as flow (executables/flow.json)." in save["status"]
+        assert "Launch it from the Launch dialog (Library)." in save["status"]
+        assert "w &lt;b&gt;" in save["status"] and "<b>" not in save["status"]
+        agent = out["doc_agent_exists"]["body"]
+        assert (agent["kind"], agent["document"]["kind"]) == ("agent", "pattern")
+        assert "Tick Overwrite" in out["doc_agent_exists"]["status"]
+
+    def test_launch_points_at_the_library_and_posts_nothing(self, probe):
+        out = probe("builder_library")
+        note = (
+            "Save it to the library, then launch it from the Launch dialog (Library)."
+        )
+        for key in ("doc_workflow", "doc_agent"):
+            assert out[key]["launchDisabled"] is True, key
+            assert out[key]["title"] == out[key]["launchNote"] == note, key
+        assert note in out["doc_workflow_click"]
+        click = out["doc_agent_click"]
+        assert (
+            note in click["status"]
+            and click["form"] == "none"
+            and click["launches"] == 0
+        )
+
+    def test_a_spec_and_an_fsm_are_unchanged(self, probe):
+        out = probe("builder_library")
+        assert (
+            out["workflow"]["launchNote"] == ""
+            and out["agent"]["launchDisabled"] is False
+        )
+        assert out["save"]["body"]["fsm_json"]["initial_state"] == "a"
+        assert "kind" not in out["save"]["body"]  # an FSM save keeps its old body
+
+
+class TestLaunchLibraryExecutables:
+    """Plan 276ef57a step 16.4: the saved workflows and agents under the FSM rows of the Library list."""
+
+    def test_rows_carry_the_kind_an_input_box_and_both_buttons(self, probe):
+        html = probe("launch_library")["exec_rows"]
+        assert html.count('id="launch-library-input"') == 1
+        assert "Workflows and agents" in html
+        flow = html.split('<div class="library-row"')[2]
+        assert ">flow</span>" in flow and ">workflow</span>" in flow
+        assert (
+            'data-action="launch-library-executable" data-name="flow" data-kind="workflow">Launch<'
+            in flow
+        )
+        assert (
+            'data-action="validate-library-fsm" data-name="flow" data-kind="workflow">Validate<'
+            in flow
+        )
+        assert 'data-name="greeter">Launch<' in html  # the FSM row is as before
+
+    def test_a_hostile_name_and_description_are_escaped_and_an_invalid_row_cannot_launch(
+        self, probe
+    ):
+        html = probe("launch_library")["exec_rows"]
+        assert "<img" not in html
+        last = html.split('<div class="library-row"')[4]
+        assert 'badge-failed">invalid<' in last
+        assert " disabled" in last.split("Validate")[0]
+
+    def test_only_executables_is_not_empty_and_nothing_at_all_is(self, probe):
+        out = probe("launch_library")
+        assert "launch-library-executable" in out["exec_only"]
+        assert (
+            "library-row" in out["exec_only"]
+            and "Library is empty" not in out["exec_only"]
+        )
+        assert "Library is empty" in out["exec_none"]
+
+    def test_a_row_with_no_text_name_is_dropped(self, probe):
+        html = probe("launch_library")["nameless"]
+        assert "library-row" not in html and "Library is empty" in html
+
+    def test_an_agent_launches_by_id_with_its_task_and_no_tool(self, probe):
+        out = probe("launch_library")
+        assert out["agent_no_task"] == {
+            "posts": 0,
+            "disabled": False,
+            "status": '<span class="error-message">Enter a task for the agent</span>',
+        }
+        launch = out["agent_launch"]
+        assert launch["posts"] == [
+            [
+                "/api/agent/launch",
+                {
+                    "agent_type": "helper",
+                    "task": "plan <b>a</b> trip",
+                    "tools": [],
+                    "label": "helper",
+                    "model": "m1",
+                },
+            ]
+        ]
+        assert launch["during"] is True and launch["end"] == [False, "Launch"]
+        assert "Launched: helper" in launch["status"]
+
+    def test_a_workflow_launches_by_name_with_its_inputs_as_an_object(self, probe):
+        out = probe("launch_library")
+        assert out["workflow_launch"] == [
+            [
+                "/api/workflow/launch",
+                {
+                    "library_name": "flow",
+                    "initial_context": {"text": "hi"},
+                    "label": "flow",
+                    "model": "m1",
+                },
+            ]
+        ]
+        assert out["workflow_empty"][0][1]["initial_context"] == {}
+        for text, posts, status in out["workflow_bad"]:
+            assert posts == 0, text
+            assert "inputs are a JSON object" in status, text
+
+    def test_a_refused_launch_frees_the_button_and_a_bad_button_sends_nothing(
+        self, probe
+    ):
+        out = probe("launch_library")
+        refused = out["exec_refused"]
+        assert (refused["posts"], refused["disabled"], refused["label"]) == (
+            1,
+            False,
+            "Launch",
+        )
+        assert (
+            "Launch failed: no library executable named &lt;u&gt;x&lt;/u&gt;"
+            in refused["status"]
+        )
+        assert out["exec_ignored"] == 0
+
+    def test_validate_sends_the_kind_of_a_workflow_or_agent_only(self, probe):
+        assert probe("launch_library")["validate_kinds"] == [
+            ["/api/fsm/validate", {"library_name": "flow", "kind": "workflow"}],
+            ["/api/fsm/validate", {"library_name": "greeter"}],
+        ]

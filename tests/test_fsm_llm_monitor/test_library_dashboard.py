@@ -182,6 +182,7 @@ class TestMarkupAndClickTableAgree:
         "save-builder-library": ("saveBuilderToLibrary", _HTML, _BUILDER),
         "launch-library-fsm": ("doLaunchLibraryFSM", _LAUNCH, _LAUNCH),
         "validate-library-fsm": ("validateLibraryFSM", _LAUNCH, _LAUNCH),
+        "launch-library-executable": ("doLaunchLibraryExecutable", _LAUNCH, _LAUNCH),
     }
 
     @pytest.mark.parametrize("action", sorted(_ACTIONS))
@@ -248,7 +249,7 @@ class TestTheLibraryListIsEscaped:
     def test_every_server_text_goes_through_esc(self):
         row = _LAUNCH[
             _LAUNCH.index("function _libraryRowHtml") : _LAUNCH.index(
-                "function _libraryHtml"
+                "function _executableRowHtml"
             )
         ]
         interpolated = re.findall(r"\$\{([^}]*)\}", row)
@@ -260,9 +261,21 @@ class TestTheLibraryListIsEscaped:
         assert "const name = esc(r.name);" in row
         assert "states = Number.isFinite" in row
 
+    def test_a_saved_workflow_or_agent_row_escapes_its_name_kind_and_text(self):
+        row = _LAUNCH[
+            _LAUNCH.index("function _executableRowHtml") : _LAUNCH.index(
+                "const _EXECUTABLE_INPUT"
+            )
+        ]
+        for expr in re.findall(r"\$\{([^}]*)\}", row):
+            assert expr in {"name", "kind", "badge", "launchOff"} or "esc(" in expr, (
+                expr
+            )
+        assert "const name = esc(r.name), kind = esc(r.kind);" in row
+
     def test_a_status_text_is_not_set_with_the_raw_message(self):
         # the save and validate results end in esc() or findingsHtml (which escapes)
-        assert "esc(`Saved as ${saved.name} (${saved.path})`)" in _BUILDER
+        assert "esc(`Saved as ${saved.name} (${saved.path})${how}`)" in _BUILDER
         assert "findingsHtml('Warnings', saved.warnings)" in _BUILDER
         assert "findingsHtml('Errors', verdict.errors)" in _LAUNCH
         dom = _read("static", "utils", "dom.js")

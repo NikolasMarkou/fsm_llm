@@ -109,27 +109,31 @@ export function toolsRequired(id) {
 }
 
 /**
- * The FSM library of `fsm-llm-monitor --library DIR` (GET /api/library): `{configured, fsms}`, `fsms` being the
- * rows `{name, states, valid, mtime, description}`. A 404 is no error: the monitor was started with no library,
- * so the answer is `{configured: false, fsms: []}`. Any other failure throws (`.status` set).
+ * The library of `fsm-llm-monitor --library DIR` (GET /api/library): `{configured, fsms, executables}`, `fsms` being
+ * the rows `{name, states, valid, mtime, description}` and `executables` the saved workflows and agents, rows
+ * `{name, kind, valid, mtime, description}` (empty from a server that sends none). A 404 is no error: the monitor
+ * was started with no library, so the answer is `{configured: false, fsms: [], executables: []}`. Any other failure
+ * throws (`.status` set).
  */
 export async function listLibrary() {
+    const named = rows => (Array.isArray(rows) ? rows : []).filter(r => r && typeof r.name === 'string');
     try {
         const data = await fetchJson('/api/library');
-        const rows = Array.isArray(data?.fsms) ? data.fsms : [];
-        return { configured: true, fsms: rows.filter(r => r && typeof r.name === 'string') };
+        return { configured: true, fsms: named(data?.fsms), executables: named(data?.executables) };
     } catch (e) {
-        if (e.status === 404) return { configured: false, fsms: [] };
+        if (e.status === 404) return { configured: false, fsms: [], executables: [] };
         throw e;
     }
 }
 
 /**
- * Save an FSM definition under `name` (POST /api/library): `{name, path, warnings}`. An existing name is a 409
- * unless `overwrite` is true; the flag is always sent, so a save never replaces a file by omission.
+ * Save a document under `name` (POST /api/library): `{name, path, warnings}`. An FSM (`kind` `fsm`, the default) goes in
+ * `fsm_json`; a workflow or an agent goes in `document` with its `kind`. An existing name is a 409 unless `overwrite`
+ * is true; the flag is always sent, so a save never replaces a file by omission.
  */
-export function saveToLibrary(name, fsmJson, overwrite) {
-    return postJson('/api/library', { name, fsm_json: fsmJson, overwrite: overwrite === true });
+export function saveToLibrary(name, definition, overwrite, kind = 'fsm') {
+    const body = kind === 'fsm' ? { name, fsm_json: definition } : { name, kind, document: definition };
+    return postJson('/api/library', { ...body, overwrite: overwrite === true });
 }
 
 /** The verdict of POST /api/fsm/validate for `{fsm_json}` or `{library_name}` (exactly one): `{is_valid, errors, warnings, info}`. */

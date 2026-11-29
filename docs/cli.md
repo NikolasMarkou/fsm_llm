@@ -411,9 +411,10 @@ is claimed.
 
 Limits you will meet:
 
-- A workflow or agent build is a checked document, but only an FSM is saved to the library and
-  launched by name today; write the document with `--output` and load it with an executable
-  registry.
+- A workflow or agent build is a checked document: `fsm-llm-meta --library DIR` and the monitor's
+  Save to library keep it under `DIR/executables`, `fsm-llm-run --library DIR` runs it, and the
+  monitor's Launch dialog (Library list) launches it. Only an FSM is chatted with by name
+  (`fsm-llm --library DIR --name NAME`).
 - An FSM with a `call` state cannot be launched from the monitor (a call hands the chat to the
   child and the next messages drive it; run the target with `fsm-llm-run` or as a workflow step),
   and one with a `synthesize` state launches only when the monitor was started with

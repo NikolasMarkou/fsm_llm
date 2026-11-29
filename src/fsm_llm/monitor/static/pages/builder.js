@@ -35,6 +35,9 @@ let _saving = false;
 
 const SPEC_NOTE = 'Spec only, not runnable by the framework yet.';
 const SAVE_OFF_NOTE = 'Saving to a library is off: start the monitor with --library DIR to keep FSMs between runs.';
+// A valid workflow or agent is a document the framework runs, from the library (not from this panel).
+const DOC_NOTE = 'Save it to the library, then launch it from the Launch dialog (Library).';
+const SAVEABLE = ['fsm', 'workflow', 'agent'];
 
 // The send in flight: its abort controller and elapsed-time timer.
 let _abort = null;
@@ -284,27 +287,28 @@ function _onComplete(data) {
     showStatus('builder-status', 'Build complete! Save it, launch it, or start a new build to change it.', 'success');
 }
 
-/** The Launch button for the artifact: a workflow never launches (a spec); an agent type the manager cannot run is disabled with a note. */
+/** The Launch button for the artifact: a workflow never launches from here, a runnable workflow or agent document launches from the library, an agent type the manager cannot run is disabled with a note. */
 function _syncLaunch(artifact, artifactType) {
     const launchBtn = $('builder-launch-btn');
     const launchNote = $('builder-launch-note');
+    const isWorkflow = artifactType === 'workflow';
+    const doc = _runnable && (isWorkflow || artifactType === 'agent');
     if (launchBtn) {
-        const known = ['fsm', 'workflow', 'agent'].includes(artifactType);
-        const isWorkflow = artifactType === 'workflow';
+        const known = SAVEABLE.includes(artifactType);
         const spec = !_runnable && (isWorkflow || artifactType === 'agent');
         launchBtn.textContent = known ? `Launch ${artifactType.toUpperCase()}` : 'Launch';
         launchBtn.style.display = known ? '' : 'none';
         // The server rejects definition_json launches, so do not offer one.
-        launchBtn.disabled = isWorkflow;
+        launchBtn.disabled = isWorkflow || doc;
         if (spec) launchBtn.setAttribute('aria-describedby', 'builder-spec-note');
         else launchBtn.removeAttribute('aria-describedby');
-        launchBtn.title = spec ? SPEC_NOTE : '';
+        launchBtn.title = spec ? SPEC_NOTE : doc ? DOC_NOTE : '';
     }
     if (launchNote) {
-        launchNote.textContent = '';
-        launchNote.style.display = 'none';
+        launchNote.textContent = doc ? DOC_NOTE : '';
+        launchNote.style.display = doc ? 'block' : 'none';
     }
-    if (artifactType === 'agent') _gateAgentLaunch(_agentId(artifact), _sessionToken);
+    if (artifactType === 'agent' && !doc) _gateAgentLaunch(_agentId(artifact), _sessionToken);
 }
 
 /** The text of the spec note: what the Launch button does (or does not) for a workflow or agent artifact. */
@@ -348,10 +352,11 @@ function _clearResultExtras() {
     _hideSave();
 }
 
-/** Offer Save to library for a valid FSM: ask the server whether a library is attached, then show the form or the one-line how-to. */
+/** Offer Save to library for a valid FSM, or a runnable workflow or agent: ask the server whether a library is attached, then show the form or the one-line how-to. */
 function _syncSave(artifact, artifactType, valid) {
     _hideSave();
-    if (artifactType !== 'fsm' || !valid || !$('builder-save-panel')) return;
+    // A workflow or agent is saved only when the server calls it runnable (a spec has no library to run it from).
+    if (!SAVEABLE.includes(artifactType) || !valid || (artifactType !== 'fsm' && !_runnable) || !$('builder-save-panel')) return;
     const gate = _saveGate;
     $('builder-save-name').value = typeof artifact.name === 'string' ? artifact.name.slice(0, 64) : '';
     $('builder-save-overwrite').checked = false;
@@ -371,13 +376,13 @@ function _paintSavePanel(configured) {
 
 /** Save the built FSM (the applied JSON) to the library under the name field; an existing name needs the Overwrite box. */
 export async function saveBuilderToLibrary() {
-    if (_saving || _artifactType !== 'fsm' || !_artifact) return;
+    if (_saving || !SAVEABLE.includes(_artifactType) || !_artifact) return;
     if ($('builder-result-edit').style.display === 'block') {
         showError('builder-save-status', 'Apply the JSON edit first (the editor is open)');
         return;
     }
     const name = $('builder-save-name').value.trim();
-    if (!name) { showError('builder-save-status', 'Enter a name for the FSM'); return; }
+    if (!name) { showError('builder-save-status', `Enter a name for the ${_artifactType}`); return; }
     let parsed;
     try { parsed = JSON.parse(_artifact); } catch { showError('builder-save-status', 'Invalid JSON'); return; }
     const token = _sessionToken;
@@ -386,9 +391,10 @@ export async function saveBuilderToLibrary() {
     if (btn) btn.disabled = true;
     showStatus('builder-save-status', 'Saving...', 'info');
     try {
-        const saved = await saveToLibrary(name, parsed, $('builder-save-overwrite').checked === true);
+        const saved = await saveToLibrary(name, parsed, $('builder-save-overwrite').checked === true, _artifactType);
         if (token !== _sessionToken) return;
-        $('builder-save-status').innerHTML = `<span class="status-msg status-success">${esc(`Saved as ${saved.name} (${saved.path})`)}</span>`
+        const how = _artifactType === 'fsm' ? '' : '. Launch it from the Launch dialog (Library).';
+        $('builder-save-status').innerHTML = `<span class="status-msg status-success">${esc(`Saved as ${saved.name} (${saved.path})${how}`)}</span>`
             + findingsHtml('Warnings', saved.warnings);
     } catch (e) {
         if (token !== _sessionToken) return;
@@ -440,10 +446,12 @@ function _buildResultSummary(artifact, artifactType) {
         for (const sid in artifact.states) transCount += (artifact.states[sid].transitions || []).length;
         html += `<div class="builder-summary-item"><span class="key">Transitions</span><span class="val">${transCount}</span></div>`;
         if (artifact.persona) html += `<div class="builder-summary-item"><span class="key">Persona</span><span class="val">${esc(artifact.persona)}</span></div>`;
-    } else if (artifactType === 'workflow' && artifact.steps) {
-        html += `<div class="builder-summary-item"><span class="key">Steps</span><span class="val">${Object.keys(artifact.steps).length}</span></div>`;
-        if (artifact.initial_step_id) html += `<div class="builder-summary-item"><span class="key">Initial Step</span><span class="val">${esc(artifact.initial_step_id)}</span></div>`;
+    } else if (artifactType === 'workflow' && (artifact.body || artifact).steps) {
+        const body = artifact.body || artifact;  // an executable document keeps its steps under `body`
+        html += `<div class="builder-summary-item"><span class="key">Steps</span><span class="val">${Object.keys(body.steps).length}</span></div>`;
+        if (body.initial_step_id) html += `<div class="builder-summary-item"><span class="key">Initial Step</span><span class="val">${esc(body.initial_step_id)}</span></div>`;
     } else if (artifactType === 'agent') {
+        if (artifact.body?.extends) html += `<div class="builder-summary-item"><span class="key">Base</span><span class="val">${esc(artifact.body.extends)}</span></div>`;
         if (artifact.agent_type) html += `<div class="builder-summary-item"><span class="key">Agent Type</span><span class="val">${esc(artifact.agent_type)}</span></div>`;
         if (artifact.tools) {
             html += `<div class="builder-summary-item"><span class="key">Tools</span><span class="val">${artifact.tools.length}</span></div>`;
@@ -690,11 +698,12 @@ async function _launchBuilderFSM() {
 function _launchBuilderWorkflow() {
     // A built workflow is a spec the framework does not run yet (the server refuses
     // definition_json), so say so instead of sending a request that always fails.
-    showError('builder-status', `${SPEC_NOTE} Download it to keep it.`);
+    showError('builder-status', _runnable ? DOC_NOTE : `${SPEC_NOTE} Download it to keep it.`);
 }
 
 function _launchBuilderAgent() {
     if (_launching) return;
+    if (_runnable) { showError('builder-status', DOC_NOTE); return; }
     const form = $('builder-agent-launch-form');
     const launchBtn = $('builder-launch-btn');
 

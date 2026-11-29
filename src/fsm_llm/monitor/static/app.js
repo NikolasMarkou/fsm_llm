@@ -233,6 +233,7 @@ const ACTIONS = {
     'select-preset':     (el) => launch.selectPreset(el.closest('.preset-card')),
     'launch-fsm':        (el) => launch.doLaunchFSM(el),
     'launch-library-fsm':   (el) => launch.doLaunchLibraryFSM(el),
+    'launch-library-executable': (el) => launch.doLaunchLibraryExecutable(el),
     'validate-library-fsm': (el) => launch.validateLibraryFSM(el),
     'launch-workflow':   (el) => launch.doLaunchWorkflow(el),
     'launch-agent':      (el) => launch.doLaunchAgent(el),

@@ -127,4 +127,34 @@ cur = fsm; curType = 'fsm'; extra = { runnable: true }; library = { fsms: [] }; 
 builder.startBuilderSession(); await sleep(25);                           // complete, the lookup is pending
 builder.resetBuilder(); await sleep(80);
 result.late_lookup = { panel: panel.style.display };
+// Step 16.4: a RUNNABLE workflow or agent is an executable document. It shows its steps or base from `body`, carries no
+// spec label, saves with its kind and document, and says Launch is the library's (a click posts no launch).
+libDelay = 0;                                                              // the last block left a slow lookup
+const wfDoc = { schema: 'fsm-llm/executable', kind: 'workflow', id: 'flow', name: 'Flow <i>1</i>',
+    body: { initial_step_id: 'think', steps: { think: { type: 'ExecutableStep' }, done: { type: 'AutoStep' } } } };
+const agentDoc = { schema: 'fsm-llm/executable', kind: 'pattern', id: 'helper', name: 'Helper', body: { extends: 'plan_execute' } };
+const docView = () => ({ ...view(), spec: el('builder-spec-note').style.display, launchDisabled: el('builder-launch-btn').disabled,
+    title: el('builder-launch-btn').title, launchNote: el('builder-launch-note').textContent,
+    noteShown: el('builder-launch-note').style.display, summary: el('builder-result-summary').innerHTML });
+await build('workflow', wfDoc, { runnable: true });
+result.doc_workflow = docView();
+saveAnswer = { name: 'flow', path: 'executables/flow.json', warnings: ['w <b>'] };
+builder.saveBuilderToLibrary(); await sleep(30);
+result.doc_workflow_save = { posts: posts.length, body: posts[0], status: status.innerHTML };
+builder.launchBuilderResult();
+result.doc_workflow_click = el('builder-status').innerHTML;
+await build('agent', agentDoc, { runnable: true });
+result.doc_agent = docView();
+const launchesBefore = calls.filter(u => u === '/api/agent/launch' || u === '/api/workflow/launch').length;
+builder.launchBuilderResult(); await sleep(10);
+result.doc_agent_click = { status: el('builder-status').innerHTML, form: el('builder-agent-launch-form').style.display,
+    launches: calls.filter(u => u === '/api/agent/launch' || u === '/api/workflow/launch').length - launchesBefore };
+saveAnswer = { fail: 'a agent named helper exists', status: 409 };
+builder.saveBuilderToLibrary(); await sleep(30);
+result.doc_agent_exists = { body: posts.at(-1), status: status.innerHTML };
+// An invalid document offers no save even when the server calls it runnable (it never does), and a spec never saves.
+await build('workflow', wfDoc, { runnable: true, is_valid: false, validation_errors: ['bad'] });
+result.doc_invalid = view();
+await build('agent', agentDoc, { runnable: false });
+result.doc_spec = { ...view(), spec: el('builder-spec-note').style.display };
 out(result);

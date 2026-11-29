@@ -252,13 +252,33 @@ function _libraryRowHtml(r) {
         + '</div>';
 }
 
+/** A saved workflow or agent: its kind instead of a state count; Launch and Validate carry the kind (`data-kind`). */
+function _executableRowHtml(r) {
+    const name = esc(r.name), kind = esc(r.kind);
+    const badge = r.valid ? '<span class="badge badge-completed">valid</span>' : '<span class="badge badge-failed">invalid</span>';
+    const launchOff = r.valid ? '' : ' disabled title="The registry refuses this document: Validate shows why"';
+    return `<div class="library-row" title="${esc(r.description || '')}">`
+        + `<span class="library-name">${name}</span>`
+        + `<span class="library-meta">${kind}</span>${badge}`
+        + `<button class="btn btn-sm btn-primary" data-action="launch-library-executable" data-name="${name}" data-kind="${kind}"${launchOff}>Launch</button>`
+        + `<button class="btn btn-sm" data-action="validate-library-fsm" data-name="${name}" data-kind="${kind}">Validate</button>`
+        + '</div>';
+}
+
+/** The input every saved workflow or agent launches with: an agent's task, or a workflow's inputs as a JSON object. */
+const _EXECUTABLE_INPUT = '<input type="text" id="launch-library-input" class="library-input" spellcheck="false" autocomplete="off"'
+    + ' placeholder="Agent task, or a workflow\'s inputs as a JSON object" aria-label="Input of a saved workflow or agent">';
+
 /** The Library list: rows with a Launch and a Validate button, or one line when no library is configured or it is empty. */
 function _libraryHtml(lib) {
     if (!lib.configured) {
         return '<div class="empty-state">No library configured. Start the monitor with <code>--library DIR</code> to save and reuse FSMs.</div>';
     }
-    if (!lib.fsms.length) return '<div class="empty-state">Library is empty. Build an FSM in the Builder and save it to the library.</div>';
-    return lib.fsms.map(_libraryRowHtml).join('');
+    const executables = lib.executables || [];
+    if (!lib.fsms.length && !executables.length) return '<div class="empty-state">Library is empty. Build an FSM in the Builder and save it to the library.</div>';
+    const docs = executables.length
+        ? `<div class="library-subtitle">Workflows and agents</div>${_EXECUTABLE_INPUT}${executables.map(_executableRowHtml).join('')}` : '';
+    return lib.fsms.map(_libraryRowHtml).join('') + docs;
 }
 
 /** Fill the Library list from GET /api/library; a 404 (no `--library`) is an empty-state line, never an error. */
@@ -290,7 +310,47 @@ export async function doLaunchLibraryFSM(btn) {
     await _launchFsmBody(body, epoch, _resetBtn);
 }
 
-/** Validate the library FSM named on the button (POST /api/fsm/validate) and list its errors and warnings. */
+/** Launch the saved workflow or agent named on the button (`data-name`, `data-kind`): a workflow by `library_name`, an agent by id with the task of the input. */
+export async function doLaunchLibraryExecutable(btn) {
+    const name = btn?.dataset?.name, kind = btn?.dataset?.kind;
+    if (!name || !['workflow', 'agent'].includes(kind)) return;
+    const input = ($('launch-library-input')?.value || '').trim();
+    let body, url;
+    if (kind === 'agent') {
+        if (!input) { showError('launch-library-result', 'Enter a task for the agent'); return; }
+        url = '/api/agent/launch';
+        body = { agent_type: name, task: input, tools: [], label: name };
+    } else {
+        let context = {};
+        if (input) {
+            try { context = JSON.parse(input); } catch { context = null; }
+            if (!context || typeof context !== 'object' || Array.isArray(context)) {
+                showError('launch-library-result', "A workflow's inputs are a JSON object");
+                return;
+            }
+        }
+        url = '/api/workflow/launch';
+        body = { library_name: name, initial_context: context, label: name };
+    }
+    const modelVal = $('launch-fsm-model').value.trim();
+    if (modelVal) body.model = modelVal;
+    const _resetBtn = _resetter(btn, 'Launch');
+    const epoch = _modalEpoch;
+    btn.disabled = true;
+    btn.textContent = 'Launching...';
+    try {
+        const data = await postJson(url, body);
+        showStatus('launch-library-result', `Launched: ${data.label || data.instance_id}`, 'success');
+        _refreshInstances?.();
+        _afterLaunch(epoch, _resetBtn);
+        return;
+    } catch (e) {
+        showError('launch-library-result', `Launch failed: ${e.message}`);
+    }
+    _resetBtn();
+}
+
+/** Validate the library document named on the button (POST /api/fsm/validate; a workflow or agent sends its `kind`) and list its errors and warnings. */
 export async function validateLibraryFSM(btn) {
     const name = btn?.dataset?.name;
     if (!name) return;
@@ -298,7 +358,7 @@ export async function validateLibraryFSM(btn) {
     btn.disabled = true;
     showStatus('launch-library-result', `Validating ${name}...`, 'info');
     try {
-        const verdict = await validateFsm({ library_name: name });
+        const verdict = await validateFsm(btn.dataset.kind ? { library_name: name, kind: btn.dataset.kind } : { library_name: name });
         if (mine !== _validateSeq) return;  // a newer Validate owns the result
         const head = verdict.is_valid
             ? '<span class="badge badge-completed">VALID</span>' : '<span class="badge badge-failed">INVALID</span>';
