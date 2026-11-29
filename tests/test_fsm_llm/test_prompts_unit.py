@@ -1208,7 +1208,11 @@ class TestClassificationPromptWithoutUserMessage:
 
 
 def _response_prompt(user_message, *, plain=False, exchanges=None):
-    """The Pass-2 prompt of a state entered from ``review`` on this turn."""
+    """The Pass-2 prompt of a state entered from ``review`` on this turn.
+
+    The state has one outgoing edge: a state with none is a closing state and its
+    guidelines differ (step 23, ``test_closing_reply_prompt.py``), so this helper
+    stays the pin of the conversational wording of every other state."""
     builder = ResponseGenerationPromptBuilder()
     instance = _make_instance(
         current_state="report",
@@ -1219,6 +1223,9 @@ def _response_prompt(user_message, *, plain=False, exchanges=None):
         state_id="report",
         purpose="Report the result",
         response_instructions="State the total, then how it was computed.",
+        transitions=[
+            Transition(target_state="end", description="Finish", priority=100)
+        ],
     )
     return builder.build_response_prompt(
         instance,

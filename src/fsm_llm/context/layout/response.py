@@ -141,7 +141,9 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         # Guidelines
         if self.config.enable_response_guidelines:
             sections.extend(
-                self._build_response_guidelines_section(user_message=user_message)
+                self._build_response_guidelines_section(
+                    user_message=user_message, terminal=not state.transitions
+                )
             )
 
         sections.append("</response_generation>")
@@ -408,12 +410,14 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         )
 
     def _build_response_guidelines_section(
-        self, *, user_message: str | None = ""
+        self, *, user_message: str | None = "", terminal: bool = False
     ) -> list[str]:
         """Build detailed guidelines section for response generation.
 
         ``user_message=None`` (a step without a user message) gets guidelines
-        with no acknowledgement or follow-up question.
+        with no acknowledgement or follow-up question. ``terminal`` (the state
+        the reply is written for has no transitions) swaps the follow-up line
+        of the conversational guidelines for the closing line.
         """
         if user_message is None:
             return self._build_guidelines("""
@@ -423,11 +427,29 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
             - Maintain consistent persona based on the <persona>.
             - Don't mention technical system details or internal states.
             """)
-        return self._build_guidelines("""
+        # DECISION plan-2026-11-28T175224-276ef57a/D-050
+        # A state with no transitions ends the conversation, so its reply must
+        # not invite one more answer: live (a 9b), the appointment closing reply
+        # ended in a question in 10 of 10 runs because this list said "Ask
+        # follow-up questions". `terminal` is read from the state the reply is
+        # written FOR (post-transition, as the output format is): do NOT read the
+        # state before the transition, do NOT forbid questions outright (three
+        # shipped closing states tell the model to ask, the line yields to
+        # <response_instructions>), do NOT touch a non-terminal prompt or the
+        # no-message branch above (byte equal to the parent, pinned by tests).
+        follow_up = (
+            "This is the last reply: the conversation ends after it and the user "
+            "cannot answer. Confirm what was done and say goodbye. Do not ask a "
+            "question and do not offer more help, unless the <response_instructions> "
+            "tell you to."
+            if terminal
+            else "Ask follow-up questions if more information is needed."
+        )
+        return self._build_guidelines(f"""
             Response Generation Guidelines:
             - Acknowledge new information the user has provided when it's significant.
             - Guide the conversation toward the current state's purpose when appropriate.
-            - Ask follow-up questions if more information is needed.
+            - {follow_up}
             - Maintain consistent persona based on the <persona>.
             - Don't mention technical system details or internal states to users.
             """)

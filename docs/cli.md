@@ -331,13 +331,18 @@ Limits you will meet:
   on a 9b the reason of an appointment was empty after the last turn in 2 of 20 runs of the new
   shape against 0 of 10 of the old shape (one document, no significance claimed). An FSM you write
   by hand keeps the bulk call.
-- A closing reply can end in a question, or not say goodbye, although the state's instruction
-  asks for it: on a 9b the appointment closing reply ended in a question in 10 of 10 runs, and one
-  sentence in the build prompt that asks the closing state for no question moved that to 9 of 10
-  (not kept). The cause is in the engine: the Pass 2 guidelines of every conversational reply say
-  "Ask follow-up questions if more information is needed", so a closing state has no reply that
-  is exempt. A check on the instruction text cannot see it (the instruction already says
-  goodbye) and flagged 13 of the 14 shipped FSM files.
+- A closing reply no longer ends in a question by default. The Pass 2 guidelines of every
+  conversational reply used to say "Ask follow-up questions if more information is needed", so a
+  closing state (a state with no transitions) had no reply that was exempt: on a 9b the
+  appointment closing reply ended in a question in 10 of 10 runs and said goodbye in 0 of 10. For
+  a state with no transitions the engine now writes "This is the last reply: the conversation ends
+  after it and the user cannot answer. Confirm what was done and say goodbye. Do not ask a question
+  and do not offer more help, unless the <response_instructions> tell you to." in its place (the
+  prompt of every other state is unchanged byte for byte): 2 of 10 runs end in a question and 8 of
+  10 say goodbye. The wording matters: a bare "ask no question" moved it only to 9 of 10, and the
+  same line with the purpose line dropped to 8 of 10. A closing state whose instruction tells the
+  model to ask (three shipped files do) still asks. It is a model setting, not a guarantee: a 9b
+  still asked in 2 of 10 runs and wrote an invented time ("at 10 AM") in one of them.
 - A saved FSM keeps the check's warnings; the library refuses only what the loader or the
   validator calls an error. `fsm-llm-validate` runs the loader and the validator only and does
   not show the build check's findings (a state that passes on the first message, a state that

@@ -1469,6 +1469,11 @@
       "delta": 2,
       "reason": "plan-2026-11-28T175224-276ef57a/D-048 gained twice: errors.py (PromptTooLargeError, the reason of an over-cap prompt) and reasoning/strategy_files.py (the context_scope of the eight chat strategy files)",
       "token": "plan-2026-11-28T175224-276ef57a/D-048"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a D-050: the closing-state guideline anchor in context/layout/response.py (step 23)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-050"
     }
   ]
 }
