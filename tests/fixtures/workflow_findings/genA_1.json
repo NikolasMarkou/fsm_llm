@@ -1,0 +1,72 @@
+{
+ "schema": "fsm-llm/executable",
+ "kind": "workflow",
+ "id": "complaint_handler",
+ "name": "Complaint Handler",
+ "description": "Summarize complaint, classify urgency, and draft reply.",
+ "contract": {
+  "inputs": [
+   "complaint"
+  ],
+  "outputs": [
+   "executable_summarize_answer",
+   "executable_classify_urgency_answer",
+   "executable_draft_reply_answer"
+  ]
+ },
+ "requires": {
+  "tools": "none",
+  "executables": [
+   "summarize_text",
+   "classify_urgency",
+   "draft_reply"
+  ]
+ },
+ "body": {
+  "initial_step_id": "summarize",
+  "steps": {
+   "summarize": {
+    "type": "ExecutableStep",
+    "step_id": "summarize",
+    "name": "Summarize Complaint",
+    "target": "summarize_text",
+    "inputs": {
+     "text": "complaint"
+    },
+    "returns": {},
+    "success_step_id": "classify",
+    "error_step_id": null
+   },
+   "classify": {
+    "type": "ExecutableStep",
+    "step_id": "classify",
+    "name": "Classify Urgency",
+    "target": "classify_urgency",
+    "inputs": {
+     "text": "executable_summarize_answer"
+    },
+    "returns": {},
+    "success_step_id": "draft",
+    "error_step_id": null
+   },
+   "draft": {
+    "type": "ExecutableStep",
+    "step_id": "draft",
+    "name": "Draft Reply",
+    "target": "draft_reply",
+    "inputs": {
+     "text": "executable_classify_urgency_answer"
+    },
+    "returns": {},
+    "success_step_id": "done",
+    "error_step_id": null
+   },
+   "done": {
+    "type": "AutoStep",
+    "step_id": "done",
+    "name": "Done",
+    "next_step_id": ""
+   }
+  }
+ }
+}

@@ -110,13 +110,14 @@ def fsm_path(root: str | os.PathLike[str], name: str) -> Path:
     return _confined(root, f"{_SUBDIR}/{safe_name(name)}.json")
 
 
-def _read_object(path: Path) -> dict[str, Any]:
-    """The JSON object in ``path``: ``not_found``, ``io`` or ``invalid``."""
+def _read_object(path: Path, noun: str = "FSM") -> dict[str, Any]:
+    """The JSON object in ``path``: ``not_found``, ``io`` or ``invalid`` (``noun`` is the
+    thing stored, for the messages: ``core.executable_library`` shares this)."""
     try:
         with open(path, "rb") as f:
             raw = f.read(MAX_FSM_BYTES + 1)
     except FileNotFoundError as exc:
-        raise LibraryError(f"no FSM named {path.stem}", code="not_found") from exc
+        raise LibraryError(f"no {noun} named {path.stem}", code="not_found") from exc
     except OSError as exc:
         raise LibraryError(f"cannot read {path.name}: {exc}", code="io") from exc
     if len(raw) > MAX_FSM_BYTES:
@@ -142,10 +143,11 @@ def load_fsm(root: str | os.PathLike[str], name: str) -> dict[str, Any]:
 # concurrent creators wins), NOT `os.replace` after an `exists()` check (a race: the last
 # writer silently replaced the first) and NOT `tempfile.mkstemp` (it forces mode 0600; the
 # file follows the umask like any file the user writes). Only `overwrite=True` replaces.
-def _create(path: Path, text: str, overwrite: bool) -> None:
+def _create(path: Path, text: str, overwrite: bool, what: str = "an FSM") -> None:
     """Write ``text`` to a temp file beside ``path``, fsync it and publish it: ``os.replace``
     when ``overwrite``, else ``os.link`` (it fails when ``path`` exists, so exactly one
-    concurrent creator wins). The temp file is made with the umask, never forced to 0600."""
+    concurrent creator wins). The temp file is made with the umask, never forced to 0600.
+    ``what`` is the thing stored with its article, for the ``exists`` message."""
     tmp = path.parent / f".{path.stem}.{uuid.uuid4().hex}.tmp"
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     try:
@@ -160,7 +162,7 @@ def _create(path: Path, text: str, overwrite: bool) -> None:
         else:
             os.link(tmp, path)
     except FileExistsError as exc:
-        raise LibraryError(f"an FSM named {path.stem} exists", code="exists") from exc
+        raise LibraryError(f"{what} named {path.stem} exists", code="exists") from exc
     except OSError as exc:
         raise LibraryError(f"cannot write {path.name}: {exc}", code="io") from exc
     finally:
@@ -199,16 +201,19 @@ def save_fsm(
     return SaveResult(path, path.stem, warnings)
 
 
-def _row(path: Path) -> dict[str, Any]:
+def _mtime(path: Path) -> float:
     try:
-        mtime = path.stat().st_mtime
+        return path.stat().st_mtime
     except OSError:  # removed since the listing
-        mtime = 0.0
+        return 0.0
+
+
+def _row(path: Path) -> dict[str, Any]:
     row: dict[str, Any] = {
         "name": path.stem,
         "states": 0,
         "valid": False,
-        "mtime": mtime,
+        "mtime": _mtime(path),
         "description": "",
     }
     try:
@@ -223,9 +228,11 @@ def _row(path: Path) -> dict[str, Any]:
     return row
 
 
-def list_fsms(root: str | os.PathLike[str]) -> list[dict[str, Any]]:
-    """The stored FSMs, sorted by name; see the module contract."""
-    folder = _confined(root, _SUBDIR)
+def _entries(root: str | os.PathLike[str], subdir: str) -> list[Path]:
+    """The library files of ``<root>/<subdir>`` sorted by name: regular ``.json`` files with a
+    library-name stem (a symlink, a directory or any other file is skipped); ``[]`` when the
+    folder is absent. Shared with ``core.executable_library``."""
+    folder = _confined(root, subdir)
     try:
         entries = sorted(folder.iterdir())
     except FileNotFoundError:
@@ -233,10 +240,15 @@ def list_fsms(root: str | os.PathLike[str]) -> list[dict[str, Any]]:
     except OSError as exc:
         raise LibraryError(f"cannot list the library: {exc}", code="io") from exc
     return [
-        _row(p)
+        p
         for p in entries
         if p.suffix == ".json"
         and _NAME_RE.fullmatch(p.stem)
         and not p.is_symlink()
         and p.is_file()
     ]
+
+
+def list_fsms(root: str | os.PathLike[str]) -> list[dict[str, Any]]:
+    """The stored FSMs, sorted by name; see the module contract."""
+    return [_row(p) for p in _entries(root, _SUBDIR)]

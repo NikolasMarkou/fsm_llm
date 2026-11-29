@@ -8,6 +8,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from fsm_llm.core.definitions.executable_workflow import (
+    CONDITION_RESULT_KEY,
+    switch_step_keys,
+)
 from fsm_llm.logging import logger
 
 from ..models import WorkflowStepResult
@@ -82,7 +86,7 @@ class ConditionStep(WorkflowStep):
             return WorkflowStepResult.success_result(
                 next_step_id=next_step_id,
                 message=f"Condition evaluated to {result}, transitioning to {next_step_id}",
-                data={"condition_result": result},
+                data={CONDITION_RESULT_KEY: result},
             )
         except Exception as e:
             logger.error(f"Error in condition step {self.step_id}: {e!s}")
@@ -140,11 +144,9 @@ class SwitchStep(WorkflowStep):
                 message=f"Switch step '{self.step_id}' has no route for value {value_str!r}",
             )
 
+        matched_key, target_key = switch_step_keys(self.step_id)
         return WorkflowStepResult.success_result(
-            data={
-                f"switch_{self.step_id}_matched": value_str,
-                f"switch_{self.step_id}_target": target,
-            },
+            data={matched_key: value_str, target_key: target},
             next_step_id=target,
             message=f"Routed to '{target}' (key={self.key}, value={value_str!r})",
         )

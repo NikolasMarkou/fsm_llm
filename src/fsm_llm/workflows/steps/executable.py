@@ -18,6 +18,7 @@ from pydantic import Field, field_validator, model_validator
 
 from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH, has_internal_prefix
 from fsm_llm.core.codes import Status
+from fsm_llm.core.definitions.executable_workflow import executable_result_prefixes
 from fsm_llm.core.names import NameRegistry
 from fsm_llm.engine.context import RunContext
 from fsm_llm.logging import logger
@@ -171,10 +172,15 @@ class ExecutableStep(WorkflowStep):
             "instance_identity": result.identity.instance_identity,
         }
         data: dict[str, Any] = {}
-        for prefix in ("executable", f"executable_{self.step_id}"):
-            data[f"{prefix}_status"] = result.status.value
-            data[f"{prefix}_identity"] = identity
-            data[f"{prefix}_answer"] = result.answer
+        written = {
+            "status": result.status.value,
+            "identity": identity,
+            "answer": result.answer,
+        }
+        # the keys are the table of `core.definitions.executable_workflow` (the verifier reads it)
+        for prefix in executable_result_prefixes(self.step_id):
+            for field, value in written.items():
+                data[f"{prefix}_{field}"] = value
         if result.status is not Status.OK:
             reason = f" ({result.reason.value})" if result.reason is not None else ""
             ended = f"{result.status.value}{reason}"

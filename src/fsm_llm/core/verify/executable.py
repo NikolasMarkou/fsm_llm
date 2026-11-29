@@ -10,7 +10,8 @@ completion tool names against ``requires.tools``, and every required name throug
 resolver) and ``[model]`` (V7, only for ``origin="model"``). V6 (strict mode) is not built.
 
 A ``workflow`` document (plan 7d9c0955 D-006) takes its own rules, read from the BODY and never from
-a claim: names, placeholders, the host-bound fields and, for a model, a closed list of step types
+a claim: names, placeholders, the host-bound fields, the data-flow rule (V5, an ERROR: a key read that
+no earlier step writes, plan 276ef57a D-037) and, for a model, a closed list of step types
 (``core.verify.executable_workflow``); V2 for it runs in the workflows adapter.
 
 A ``pattern`` document (plan a555dcfe D-012) takes the same sequence over INSTANCES: V2 checks the

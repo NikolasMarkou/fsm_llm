@@ -22,6 +22,13 @@ Interface contract:
 - ``workflow_names(steps) -> WorkflowNames``: the names held by the fields of ``NAMED_OBJECT_FIELDS``
   (``callables``) and the ``target`` of every ``ExecutableStep`` (``executables``), each sorted and
   unique. Reads the BODY, never a claim of the header. Non-text values are ignored.
+- ``step_targets(step) -> set[str]``: the step ids a step document routes to (every non-empty text
+  value of a field whose name ends in ``_step_id``, and the values of ``cases``), through the step
+  a ``RetryStep`` wraps: ``WorkflowStep.referenced_step_ids`` read from a document.
+- ``step_writes(step) -> frozenset[str] | None``: the context keys a step document may write, or
+  ``None`` when they cannot be known without running it (an ``action``, an aggregation, any step
+  type this table does not model). ``ExecutableStep`` keys come from ``executable_step_keys``, the
+  ONE table ``workflows.steps.executable`` writes by, so the verifier and the engine cannot drift.
 - ``WorkflowBody``: V1. A ``ValueError`` (pydantic wraps it) names keys and levels, never a value of a
   step. Imports no ``executable`` module. Lazy: nothing at ``import fsm_llm`` loads it, and
   ``fsm_llm.workflows`` imports only the two tables.
@@ -30,7 +37,7 @@ Interface contract:
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Annotated, Any, NamedTuple, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -40,12 +47,18 @@ from .limits import EXECUTABLE_ID_MAX_LENGTH
 __all__ = [
     "MAX_STEP_NESTING",
     "MAX_WORKFLOW_STEPS",
+    "CONDITION_RESULT_KEY",
     "NAMED_OBJECT_FIELDS",
     "RESERVED_NAME_PREFIX",
     "STEP_CALLABLE_EXCLUDE_FIELDS",
     "WORKFLOW_FIELD_VERSIONS",
     "WorkflowBody",
     "WorkflowNames",
+    "executable_result_prefixes",
+    "executable_step_keys",
+    "step_targets",
+    "switch_step_keys",
+    "step_writes",
     "walk_steps",
     "workflow_names",
 ]
@@ -122,6 +135,88 @@ def workflow_names(steps: Mapping[str, Any]) -> WorkflowNames:
         if step.get("type") == "ExecutableStep" and isinstance(target, str):
             executables.add(target)
     return WorkflowNames(tuple(sorted(callables)), tuple(sorted(executables)))
+
+
+#: The result fields an ``ExecutableStep`` writes under each of its two prefixes.
+EXECUTABLE_RESULT_FIELDS = ("status", "identity", "answer")
+
+
+def executable_result_prefixes(step_id: str) -> tuple[str, str]:
+    """The two key prefixes an ``ExecutableStep`` writes its result under: the latest-step form
+    and the per-step form (``executable_<step_id>``)."""
+    return "executable", f"executable_{step_id}"
+
+
+def executable_step_keys(step_id: str, returns: Iterable[str] = ()) -> frozenset[str]:
+    """Every key an ``ExecutableStep`` named *step_id* may write: both prefixes times
+    ``EXECUTABLE_RESULT_FIELDS`` and the ``returns`` keys (written on success only)."""
+    keys = {
+        f"{prefix}_{field}"
+        for prefix in executable_result_prefixes(step_id)
+        for field in EXECUTABLE_RESULT_FIELDS
+    }
+    return frozenset(keys | set(returns))
+
+
+#: The key a ``ConditionStep`` writes.
+CONDITION_RESULT_KEY = "condition_result"
+
+
+def switch_step_keys(step_id: str) -> tuple[str, str]:
+    """The two keys a ``SwitchStep`` writes: the compared value and the chosen target."""
+    return f"switch_{step_id}_matched", f"switch_{step_id}_target"
+
+
+def _own_targets(step: Mapping[str, Any]) -> set[str]:
+    config = step.get("config")  # a wait step keeps its routing in `config`
+    found = {
+        v
+        for fields in (step, config if isinstance(config, Mapping) else {})
+        for k, v in fields.items()
+        if isinstance(k, str) and k.endswith("_step_id") and isinstance(v, str) and v
+    }
+    cases = step.get("cases")
+    if isinstance(cases, Mapping):
+        found.update(v for v in cases.values() if isinstance(v, str) and v)
+    return found
+
+
+def step_targets(step: Mapping[str, Any]) -> set[str]:
+    """The step ids *step* routes to, through the steps it wraps with ``step`` (a ``RetryStep``);
+    the children of a ``ParallelStep`` route nowhere (their ``next_step_id`` is ignored)."""
+    out: set[str] = set()
+    inner: Any = step
+    while isinstance(inner, Mapping):
+        out |= _own_targets(inner)
+        inner = inner.get("step")
+    return out
+
+
+def _writes_of(step: Mapping[str, Any]) -> frozenset[str] | None:
+    kind, step_id = step.get("type"), str(step.get("step_id", ""))
+    if kind == "ExecutableStep":
+        returns = step.get("returns")
+        return executable_step_keys(
+            step_id, returns if isinstance(returns, Mapping) else ()
+        )
+    if kind == "SwitchStep":
+        return frozenset(switch_step_keys(step_id))
+    if kind == "ConditionStep":
+        return frozenset({CONDITION_RESULT_KEY})
+    if kind == "AutoStep" and not step.get("action"):
+        return frozenset()
+    return None
+
+
+def step_writes(step: Mapping[str, Any]) -> frozenset[str] | None:
+    """The keys *step* may write, or ``None`` when unknown (see the module text). A ``RetryStep``
+    is its wrapped step; a ``ParallelStep`` and any unmodelled type are unknown."""
+    while step.get("type") == "RetryStep":
+        inner = step.get("step")
+        if not isinstance(inner, Mapping):
+            return None
+        step = inner
+    return _writes_of(step)
 
 
 def _shape_problems(initial_step_id: str, steps: Mapping[str, Any]) -> list[str]:

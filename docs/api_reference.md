@@ -659,6 +659,24 @@ A small human-named store of FSM definitions: `<root>/fsms/<name>.json`. It is i
 
 A hostile local process that swaps a symlink between the check and the open is out of scope, as for `resolve_within`, and a create needs a file system with hard links. The Windows behavior (`os.link`, the umask mode, the symlink checks) is proven only by the Windows CI legs.
 
+## Executable library and `check_executable` (`fsm_llm.core.executable_library`)
+
+```python
+from fsm_llm.core.executable_library import list_executables, load_executable_doc, save_executable
+from fsm_llm.core.verify.check import check_executable
+
+report = check_executable(doc, allow={"executables": ["debate"]})   # CheckReport, origin "model"
+saved = save_executable("./library", "complaint-flow", doc, allow=allow, reserved=builtin_ids)
+list_executables("./library")   # [{name, kind, valid, mtime, description}], sorted by name
+```
+
+The store of model-written executable documents (a workflow, an agent preset): `<root>/executables/<name>.json`. It shares the name rule, the confinement, the exclusive atomic create and the object reader of `core.fsm_library` (the same `LibraryError` and codes).
+
+- `save_executable` checks the document at origin `model` BEFORE the file exists (V1 to V7 and the workflow data-flow rule; `allow`, `bases` and `resolver` are the arguments of `load_executable`, and a preset needs `bases` and a resolver such as `namespace_resolver()`, which core cannot import). The directory registry that loads the file later is operator origin and never applies V7, so a save is the only place V7 can run. Any error refuses with `invalid` and writes nothing; warnings come back in `SaveResult.warnings`.
+- The document `id` is set to the library name by code (a model's own `id` is never kept), and a name equal to an id in `reserved` (the built-in ids of the registry) in any case is refused with `bad_name`: a registry never lets a file replace a built-in.
+- `list_executables` marks `valid` as "loads as an operator document" (the registry's own test). A file edited by hand after the save is operator input at load.
+- `check_executable(doc, *, allow=None, bases=None, resolver=None, origin="model") -> CheckReport` returns `load_executable`'s verdict as the finding type of `check_fsm`: `code` is the load step (`schema`, `body`, `variables`, `inputs`, `contract`, `names`, `model`), `state` is empty, and `repair_text` is the same capped, defanged text a repair loop sends a model.
+
 ## Status, reason, completion-kind, lifecycle and message-source vocabulary (`fsm_llm.core.codes`)
 
 ```python

@@ -1414,6 +1414,11 @@
       "delta": 1,
       "reason": "plan 276ef57a iteration 2 step 11: new anchors D-034 (runner.py main, one Error line for a call or synthesize FSM) and D-036 (synthesis/gates.py, G6a refusal of ! or !! with more than one operand)",
       "token": "plan-2026-11-28T175224-276ef57a/D-036"
+    },
+    {
+      "delta": 2,
+      "reason": "D-037 anchors added in core/verify/executable_workflow.py and core/executable_library.py (plan 276ef57a step 13)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-037"
     }
   ]
 }

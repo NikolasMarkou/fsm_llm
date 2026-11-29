@@ -10,7 +10,7 @@ stays what it was (never stricter than the loader) and ``fsm-llm-validate`` is u
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -408,3 +408,42 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
         )
         findings.append(CheckFinding(severity, code, state, message))  # type: ignore[arg-type]
     return CheckReport(name, (*findings, *extra), info)
+
+
+_TAG_LINE = re.compile(r"\[(\w+)\] (.*)", re.DOTALL)
+
+
+def check_executable(
+    doc: Any,
+    *,
+    allow: Mapping[str, Collection[str]] | None = None,
+    bases: Any = None,
+    resolver: Callable[[str, str], bool] | None = None,
+    origin: str = "model",
+) -> CheckReport:
+    """``load_executable`` as one ``CheckReport`` (callers: ``core.executable_library``, the repair loop).
+
+    ``allow``, ``bases``, ``resolver`` and ``origin`` are its arguments (``origin="model"`` applies
+    V7; a preset needs ``bases`` and a resolver). One finding per verdict line: ``code`` is the load
+    step (``schema``, ``body``, ``variables``, ``inputs``, ``contract``, ``names``, ``model``),
+    ``state`` is ``""``; ``repair_text`` is the text ``check_fsm`` gives. Never raises for a bad
+    document; lazy: the load sequence is imported inside the call.
+    """
+    from .executable import load_executable
+
+    _, result = load_executable(
+        doc, origin=origin, allow=allow, bases=bases, resolver=resolver
+    )
+    found = []
+    for severity, lines in (("error", result.errors), ("warning", result.warnings)):
+        for line in lines:
+            tag = _TAG_LINE.fullmatch(line)
+            found.append(
+                CheckFinding(
+                    severity,  # type: ignore[arg-type]
+                    tag[1] if tag else "schema",
+                    "",
+                    tag[2] if tag else line,
+                )
+            )
+    return CheckReport(result.fsm_name, tuple(found), tuple(result.info))

@@ -143,10 +143,10 @@ The checks of the [load sequence](#the-load-sequence) for a `workflow` read the 
 |---|---|---|
 | V3 | `[names]` | Every callable name a step holds must be in `requires.callables` and every `ExecutableStep.target` in `requires.executables`: a used name the header does not list is an error, a listed name no step uses is a warning. With a `resolver`, each name must also resolve. A named-object field that holds no text is an error, and so is a name that is blank or starts with `$run.` (the prefix of the names the run binds for itself): the document is refused whole, so a directory that holds it still serves its other files. |
 | V4 | `[variables]` | A `{{name}}` anywhere in the steps is an error: a workflow takes no variables. |
-| V5 | `[body]` | No flow analysis exists for a workflow: one info line. |
+| V5 | `[body]`, `[contract]` | One info line (the structure is the adapter's), and the data-flow rule, an ERROR for every origin: every `inputs` value of an `ExecutableStep`, every `SwitchStep.key` and every `contract.outputs` entry must be a contract input or a key a step that can run before it may write. The run starts with the contract inputs and an `ExecutableStep` writes `executable_<step_id>_status`, `_identity` and `_answer`, the same three with the bare `executable_` prefix (the latest step) and its `returns` keys; a `SwitchStep` writes `switch_<step_id>_matched` and `_target`, a `ConditionStep` `condition_result`. The line names the key, says the key of a step is named after the STEP and never the target (and gives the key to use), and lists the keys known there. The rule is conservative: a reader is not judged when a step that can run before it writes unknown keys (an `action`, a `ParallelStep`, a step type the table does not model), and a step counts as a writer only when it is reachable from `initial_step_id` and can reach the reader (a loop counts itself). The tables live in `core/definitions/executable_workflow.py`, the one place the engine and the verifier both read. |
 | V7 | `[model]` | A model-origin workflow may use only the step types `ExecutableStep`, `SwitchStep`, `AutoStep`, `ConditionStep`, `ParallelStep` and `RetryStep`, every step of a nested `ParallelStep` or `RetryStep` included (a wrapper is allowed only around allowed steps). `LLMStep`, `AgentStep`, `ConversationStep`, `APIStep`, `TimerStep`, `WaitEventStep` and an unknown or differently cased type are refused. Every callable name must be on `allow["callables"]` and every target on `allow["executables"]` (`None` is an empty list). Any `requires.handlers`, a `requires.tools` other than `"none"` or an empty list, and a lifecycle other than `draft` are refused. The claim `"none"` skips nothing: the body is judged whatever the header says. |
 
-Each line names a step id, a type tag or a capped name, never a value a step holds. V7 does not judge a key an allowed step does not declare: the step classes refuse unknown keys when the adapter loads the document. No compile target writes a model-origin workflow yet, so V7 is exercised only on hand-written documents.
+Each line names a step id, a type tag or a capped name, never a value a step holds. V7 does not judge a key an allowed step does not declare: the step classes refuse unknown keys when the adapter loads the document. No compile target writes a model-origin workflow yet, so V7 is exercised only on hand-written documents. A document that passes V1 to V7 still failed at run time when it read a key no step wrote (live: a 9b wrote three such whole-envelope documents, each naming the key after the target, `failed (inputs_missing)` at the third step): the V5 rule above is what refuses them.
 
 ## Two identities
 
@@ -205,7 +205,7 @@ It returns `(envelope or None, FSMValidationResult)`. The envelope is returned o
 | V4 (values) | `[variables]` | With `variables` given: every declared variable has a text value and no value is undeclared. The FSM body is then checked with the values filled in. With `variables=None` the body is checked as written and an info line says the variables are not filled. |
 | V2 | `[body]` | `FSMValidator` over the body. Its errors, warnings and info are copied in. |
 | V4 (text) | `[inputs]`, `[variables]` | A `{{caller input}}` in body text is an error. A `{{name}}` that is not declared, or a declared one that sits in a key (keys are left alone), is a warning. |
-| V5 | `[contract]` | The data-flow and liveness analyses against the declared inputs and outputs. These are warnings only, so a document is never refused for a finding the analysis can get wrong. |
+| V5 | `[contract]` | The data-flow and liveness analyses against the declared inputs and outputs. These are warnings only, so a document is never refused for a finding the analysis can get wrong. (A `workflow` has its own V5, an error: see [The workflow body](#the-workflow-body).) |
 | V3 | `[names]` | Completion tool names in the raw states must be listed in `requires.tools` (when it is a list). With a `resolver`, every name of `requires.tools`, `handlers`, `callables` and `executables` must resolve. With none, one info line says names were not resolved. |
 | V7 | `[model]` | Only when `origin="model"`. See below. |
 
@@ -242,7 +242,7 @@ A body key that would bind code (`handlers`, `variants`, `generator`) is refused
 ### Limits of the load sequence
 
 - `newer_envelope_fields(envelope)` lists fields newer than the declared `schema_version`, but `load_executable` does not call it. Only version `1.0` exists, so there is nothing newer to report yet.
-- The contract check (V5) warns and never refuses.
+- The contract check (V5) of an FSM-bodied document warns and never refuses; the data-flow rule of a `workflow` document is an error.
 - Claims are not authorization, as above.
 
 ## `fsm-llm-validate` and executables

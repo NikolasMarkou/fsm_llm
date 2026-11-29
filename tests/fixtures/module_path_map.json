@@ -1070,6 +1070,7 @@
     "fsm_llm.core.definitions.executable_preset",
     "fsm_llm.core.definitions.executable_workflow",
     "fsm_llm.core.definitions.patch",
+    "fsm_llm.core.executable_library",
     "fsm_llm.core.expressions",
     "fsm_llm.core.fsm_library",
     "fsm_llm.core.kind_call",
