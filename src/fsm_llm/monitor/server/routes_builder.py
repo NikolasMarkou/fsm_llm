@@ -17,7 +17,13 @@ from fsm_llm.logging import logger
 from ..constants import MAX_ABANDONED_BUILDERS, MAX_BUILDER_SESSIONS
 from ..definitions import BuilderSendRequest, BuilderStartRequest
 from .application import app
-from .support import _GATED, _LLM_OPERATION_TIMEOUT, _raise_http
+from .support import (
+    _GATED,
+    _LLM_OPERATION_TIMEOUT,
+    LLM_TIMEOUT_DETAIL,
+    _raise_http,
+    timeout_detail,
+)
 
 # Builder builds run a multi-step LLM loop — needs more time
 _BUILDER_OPERATION_TIMEOUT = 300.0
@@ -98,6 +104,28 @@ async def _cleanup_stale_builder_sessions() -> None:
             logger.debug(f"Cleaned up stale builder session: {sid}")
 
 
+# DECISION plan-2026-11-28T175224-276ef57a/D-025
+# A completed build is a session like any other: it stays in _builder_sessions with its
+# result until its TTL (or a delete), counts against the session cap, and is never in
+# _builder_busy, _builder_starting or the abandoned bound (it holds no worker). At the
+# cap a start drops the OLDEST idle completed sessions to make room, never a running one
+# (a session with a send in flight, a start in flight, an unfinished build). Do NOT pop
+# the session at completion (GET /api/builder/result answered 404 right after "build
+# it"), do NOT count a completed session as a running slot, do NOT evict a session that
+# is busy or not complete, and do NOT let a send reach a completed agent (it is a 409).
+def _evict_completed(count: int) -> None:
+    """Drop up to *count* idle completed sessions, oldest first. The caller holds the
+    session lock; an idle agent is not being mutated, so ``is_complete`` is safe."""
+    done = sorted(
+        (ts, sid)
+        for sid, (agent, ts) in _builder_sessions.items()
+        if sid not in _builder_busy and agent.is_complete() is True
+    )
+    for _, sid in done[:count]:
+        del _builder_sessions[sid]
+        logger.debug(f"Evicted completed builder session at the cap: {sid}")
+
+
 def _build_start_agent(req: BuilderStartRequest) -> Any:
     """The meta-agent a start runs: HTTP 501 without the extension, 400 with no model."""
     try:
@@ -154,13 +182,14 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
         # an executor or a thread cancel for it (a model call cannot be stopped).
         orphans = len(_builder_busy - _builder_sessions.keys())
         running = orphans + len(_builder_starting)
-        if len(_builder_sessions) + orphans + len(_builder_starting) >= (
-            MAX_BUILDER_SESSIONS
-        ):
-            raise HTTPException(
-                status_code=429,
-                detail=f"too many builder sessions (max {MAX_BUILDER_SESSIONS})",
-            )
+        held = len(_builder_sessions) + running
+        if held >= MAX_BUILDER_SESSIONS:
+            _evict_completed(held - MAX_BUILDER_SESSIONS + 1)  # D-025
+            if len(_builder_sessions) + running >= MAX_BUILDER_SESSIONS:
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"too many builder sessions (max {MAX_BUILDER_SESSIONS})",
+                )
         if running >= MAX_ABANDONED_BUILDERS:
             raise HTTPException(
                 status_code=429,
@@ -188,7 +217,7 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
         )
     except TimeoutError:
         _detach_start(token, work)
-        raise HTTPException(status_code=504, detail="LLM operation timed out") from None
+        raise HTTPException(status_code=504, detail=LLM_TIMEOUT_DETAIL) from None
     except Exception as e:
         _builder_starting.discard(token)  # the worker is over
         logger.error(f"Builder start failed: {e}")
@@ -221,18 +250,24 @@ async def api_builder_send(req: BuilderSendRequest) -> dict[str, Any]:
 
     Concurrent sends to the same session are rejected (409) — the underlying
     MetaBuilderAgent is not re-entrant and a second in-flight send would corrupt
-    its state.
+    its state. A completed build takes no more messages (409): its result stays
+    readable until the session expires, and a new build is a new start (D-025).
     """
     async with _get_builder_lock():
         entry = _builder_sessions.get(req.session_id)
         busy = entry is not None and req.session_id in _builder_busy
-        if entry is not None and not busy:
+        complete = entry is not None and not busy and entry[0].is_complete() is True
+        if entry is not None and not busy and not complete:
             _builder_busy.add(req.session_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="Builder session not found")
     if busy:
         raise HTTPException(
             status_code=409, detail="Builder session is processing another message"
+        )
+    if complete:
+        raise HTTPException(
+            status_code=409, detail="this build is complete; start a new one"
         )
     agent = entry[0]
 
@@ -261,7 +296,8 @@ async def api_builder_send(req: BuilderSendRequest) -> dict[str, Any]:
     except TimeoutError:
         work.add_done_callback(_release_when_done)
         raise HTTPException(
-            status_code=504, detail="Builder operation timed out"
+            status_code=504,
+            detail=timeout_detail(_BUILDER_OPERATION_TIMEOUT, "Builder operation"),
         ) from None
     except Exception as e:
         await _release()
@@ -282,10 +318,7 @@ async def api_builder_send(req: BuilderSendRequest) -> dict[str, Any]:
         result["internal_state"] = _get_builder_internal_state(agent)
 
         if agent.is_complete():
-            result.update(_builder_result_fields(agent))
-            # Clean up completed session
-            async with _get_builder_lock():
-                _builder_sessions.pop(req.session_id, None)
+            result.update(_builder_result_fields(agent))  # the session stays (D-025)
 
         return result
     except Exception as e:
@@ -298,13 +331,18 @@ async def api_builder_send(req: BuilderSendRequest) -> dict[str, Any]:
 def _builder_result_fields(agent: Any) -> dict[str, Any]:
     """The built artifact of a completed builder agent (no exception text)."""
     try:
+        from fsm_llm.agents.meta_output import is_runnable
+
         build_result = agent.get_result()
         return {
             "artifact": build_result.artifact,
             "artifact_json": build_result.artifact_json,
             "artifact_type": build_result.artifact_type.value,
             "is_valid": build_result.is_valid,
+            "runnable": is_runnable(build_result),
             "validation_errors": build_result.validation_errors,
+            "validation_warnings": build_result.validation_warnings,
+            "repair_rounds_used": build_result.repair_rounds_used,
         }
     except Exception as e:
         logger.error(f"Builder result extraction failed: {e}")
@@ -313,14 +351,18 @@ def _builder_result_fields(agent: Any) -> dict[str, Any]:
             "artifact_json": "{}",
             "artifact_type": "unknown",
             "is_valid": False,
+            "runnable": False,
             "validation_errors": ["Result extraction failed"],
+            "validation_warnings": [],
+            "repair_rounds_used": 0,
             "error": "Result extraction failed",
         }
 
 
 @app.get("/api/builder/result/{session_id}", dependencies=_GATED)
 async def api_builder_result(session_id: str) -> dict[str, Any]:
-    """Get the current state of a builder session.
+    """Get the current state of a builder session; a completed one also carries its
+    result (artifact, errors, warnings, repair rounds) until it expires (D-025).
 
     While a send is in flight the agent is being mutated by a worker thread,
     so only ``{"busy": true}`` is reported.

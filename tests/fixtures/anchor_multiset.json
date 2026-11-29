@@ -1389,6 +1389,11 @@
       "delta": 1,
       "reason": "step 6 of plan 276ef57a adds the D-022 anchor (monitor launch refuses synthesize and call states in plain words)",
       "token": "plan-2026-11-28T175224-276ef57a/D-022"
+    },
+    {
+      "delta": 1,
+      "reason": "step 7 of plan 276ef57a adds the D-025 anchor (a completed builder session stays until its TTL; the cap drops completed sessions first)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-025"
     }
   ]
 }

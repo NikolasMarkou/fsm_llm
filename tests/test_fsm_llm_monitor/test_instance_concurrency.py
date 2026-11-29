@@ -240,7 +240,7 @@ class TestATimedOutOrCancelledStartKeepsItsSlotUntilTheWorkerEnds:
             async with _client() as client:
                 first = await _start(client)
                 assert first.status_code == 504
-                assert _detail(first) == "LLM operation timed out"
+                assert _detail(first) == support.LLM_TIMEOUT_DETAIL
                 assert rig.entered == 1 and not rig.gate.is_set()
                 assert len(_pending()) == 1  # held until the worker ends
                 with monkeypatch.context() as cap:  # the session cap counts it

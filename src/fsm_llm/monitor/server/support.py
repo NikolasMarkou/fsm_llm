@@ -27,14 +27,19 @@ _T = TypeVar("_T")
 # Default timeout for synchronous FSM/LLM operations wrapped in asyncio.to_thread
 _LLM_OPERATION_TIMEOUT = 120.0
 
-# The 504 text of a bounded model call: the cause and the remedy (a local model that was
-# unloaded can take longer than the cap to answer its first call; the worker thread keeps
-# running, so a retry usually finds the model loaded). The prefix is what clients match.
-LLM_TIMEOUT_DETAIL = (
-    f"LLM operation timed out after {_LLM_OPERATION_TIMEOUT:g} s. The model may still be "
-    "loading (a cold local model can take longer than that on its first call); wait a "
-    "moment and retry."
-)
+
+def timeout_detail(seconds: float, what: str = "LLM operation") -> str:
+    """The 504 text of a bounded model call: the cause and the remedy (a local model that
+    was unloaded can take longer than the cap to answer its first call; the worker thread
+    keeps running, so a retry usually finds the model loaded). ``"<what> timed out"`` is
+    the prefix clients match."""
+    return (
+        f"{what} timed out after {seconds:g} s. The model may still be loading (a cold "
+        "local model can take longer than that on its first call); wait a moment and retry."
+    )
+
+
+LLM_TIMEOUT_DETAIL = timeout_detail(_LLM_OPERATION_TIMEOUT)
 
 _LIBRARY_STATUS = {
     "bad_name": 400,
