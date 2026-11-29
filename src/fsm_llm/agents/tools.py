@@ -22,6 +22,15 @@ if TYPE_CHECKING:
     from fsm_llm.tools.registry import ToolRegistry
 
 
+def has_tools(tools: ToolRegistry | None) -> bool:
+    """True when a run has at least one tool (``None`` and an empty registry have none).
+
+    The one rule of "this run is toolless": ``pattern_fsm`` selects the ``without_tools`` variant
+    by it and the Plan-and-Execute checker records a step by it (D-041 of plan 276ef57a).
+    """
+    return tools is not None and len(tools) > 0
+
+
 def normalize_tool_input(raw: Any) -> dict[str, Any]:
     """Normalize tool input to a dict.
 

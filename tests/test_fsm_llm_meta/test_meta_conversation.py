@@ -41,7 +41,11 @@ from fsm_llm.agents.exceptions import (
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.agents.meta_builder.session import _with_build_prompt
 from fsm_llm.agents.meta_builders import FSMArtifactBuilder
-from fsm_llm.agents.meta_builders.executables import agent_bases, workflow_targets
+from fsm_llm.agents.meta_builders.executables import (
+    AGENT_CLOSING,
+    agent_bases,
+    workflow_targets,
+)
 from fsm_llm.agents.meta_prompts import build_response_format, build_welcome_message
 from fsm_llm.core.definitions import FSMDefinition, LLMResponseError
 
@@ -229,7 +233,7 @@ class TestInteractiveBuildPerKind:
             "options": {"max_replans": 1},
         }
         assert result.artifact["contract"]["input_templates"] == {
-            "task": "Plan the research and answer: {{request}}"
+            "task": f"Plan the research and answer: {{{{request}}}} {AGENT_CLOSING}"
         }
 
     def test_start_with_the_type_name_alone(self):

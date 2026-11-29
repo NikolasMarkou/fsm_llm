@@ -19,6 +19,7 @@ from fsm_llm.agents.constants import (
     RESULT_DROPPED_CONTEXT_KEYS,
     ContextKeys,
     Defaults,
+    ErrorMessages,
     LogMessages,
     StopReason,
 )
@@ -527,6 +528,7 @@ class RunsMixin(_AgentSurface):
                 answer_cut_off=self._answer_was_cut_off(
                     final_context, extra_answer_keys
                 ),
+                answered=answer != ErrorMessages.NO_ANSWER,
             )
             if stop_reason in FORCED_STOP_REASONS:
                 logger.warning(

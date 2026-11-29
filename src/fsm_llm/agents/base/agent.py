@@ -274,6 +274,7 @@ class BaseAgent(HitlGateMixin, OutcomeMixin, RunsMixin, RegistrationMixin, ABC):
         execution_evidence_keys: list[str] | None = None,
         judged: bool = False,
         answer_cut_off: bool = False,
+        answered: bool = True,
     ) -> tuple[bool, StopReason]:
         """Compute ``(success, stop_reason)`` for a finished FSM run.
 
@@ -287,6 +288,8 @@ class BaseAgent(HitlGateMixin, OutcomeMixin, RunsMixin, RegistrationMixin, ABC):
             ``(False, "truncated")`` with ``answer_cut_off`` (the caller's
             ``_answer_was_cut_off``; no forced reason outranks it, so a judged
             pattern's bare limiter flag does not hide a cut);
+            ``(False, "no_result")`` in planner mode when ``answered`` is False (the run
+            said nothing: evidence of steps is not an answer, D-041 of plan 276ef57a);
             ``(False, "no_result")`` when a handler recorded
             ``StopReason.NO_RESULT`` under ``forced_stop_reason`` (the run
             ended without a result its own rule accepts: native_fc); else, in
@@ -333,7 +336,7 @@ class BaseAgent(HitlGateMixin, OutcomeMixin, RunsMixin, RegistrationMixin, ABC):
         # tool evidence / executed steps). Do NOT run ``_completion_is_real``
         # for a planner: filler must report success=False.
         if execution_evidence_keys:
-            if BaseAgent._has_execution_evidence(
+            if answered and BaseAgent._has_execution_evidence(
                 final_context, execution_evidence_keys
             ):
                 return True, StopReason.EVIDENCE

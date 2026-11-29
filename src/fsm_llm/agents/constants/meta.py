@@ -124,7 +124,8 @@ META_NOTES: dict[str, str] = {
     "workflow": "checked executable document (it passed the executable rules), not "
     "proven to give a good answer",
     "agent": "checked prompt over a fixed pattern (it passed the executable rules), not a "
-    "tool-using agent; success on a small model is flaky",
+    "tool-using agent; ok means its plan ran to the end and answered, not that the answer "
+    "is right, and a small model is flaky at it",
 }
 
 

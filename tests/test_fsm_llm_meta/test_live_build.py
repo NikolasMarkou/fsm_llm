@@ -123,7 +123,11 @@ TASKS: dict[str, Task] = {
 
 
 GUARD_SECONDS = 100  # a build over this is UNVERIFIED (a shared server), retried once
-RUN_SECONDS = 420  # the budget of one run through the Python call
+# The budget of one Python-call run, 900 s by default (D-043 of plan 276ef57a): measured on a 9b, one
+# strategy step of a workflow takes 110 to 130 s and a workflow of three strategy steps 329 s on a
+# quiet server and 517 s or more on a shared one, so the old 420 s read as `aborted/budget_spent` on a
+# workflow that was running fine. `LIVE_RUN_SECONDS` overrides it.
+RUN_SECONDS = int(os.environ.get("LIVE_RUN_SECONDS", "900"))
 EXEC_REPAIR_ROUNDS = 2
 
 _COMPLAINT = (

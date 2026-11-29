@@ -11,6 +11,7 @@ from fsm_llm.agents.meta_builders import (
     FSMArtifactBuilder,
     WorkflowArtifactBuilder,
 )
+from fsm_llm.agents.meta_builders.executables import AGENT_CLOSING
 from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
 from tests.test_fsm_llm_meta.conftest import new_agent_builder, new_workflow_builder
 
@@ -379,7 +380,9 @@ class TestAgentBuilder:
         d = agent_builder.to_dict()
         assert d["kind"] == "pattern" and d["id"] == "bot"
         assert d["body"] == {"extends": "plan_execute", "options": {"max_replans": 1}}
-        assert d["contract"]["input_templates"] == {"task": "Plan: {{request}}"}
+        assert d["contract"]["input_templates"] == {
+            "task": f"Plan: {{{{request}}}} {AGENT_CLOSING}"
+        }
         assert "requires" not in d and "lifecycle" not in d
 
     def test_validate_complete_empty(self, agent_builder: AgentArtifactBuilder):

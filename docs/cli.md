@@ -161,10 +161,12 @@ fsm-llm-meta [--model M] [--env-file PATH] [--output FILE] [--temperature T] [--
   allow-list, `reads` is `input` or an earlier step id) and an agent is a preset over the one
   allowed base pattern, `plan_execute`, with a `task_template` (`{{request}}` marks where the
   user's text goes) and option defaults for options the base declares. The id, the keys, the
-  contract and the requirements are the program's. A valid build has `runnable: true` and a
+  contract and the requirements are the program's, and so is one closing sentence it adds after the
+  task text ("Reply with the finished result itself, not with a report that steps were carried
+  out."; once, and only when it fits the 2000-character cap). A valid build has `runnable: true` and a
   `note`: a workflow is a checked document that is not proven to give a good answer, and an agent
-  is a prompt over a fixed pattern, not a tool-using agent, whose success on a small model is
-  flaky. The agent document names no model.
+  is a prompt over a fixed pattern, not a tool-using agent: `ok` means its plan ran to the end and
+  answered, not that the answer is right, and a small model is flaky at it. The agent document names no model.
 
 Exit codes: 0 only for a valid build (and, with `--library`, a successful save); 1 for an invalid
 build, a failed save, a model that is not named, or a piped session that ended before any build

@@ -17,7 +17,8 @@ Interface contract:
       keeps those ids and raises ``ValueError`` for one that does not qualify.
     - ``bases_lookup(registry)`` -> the ``bases=`` argument of ``load_executable`` (file patterns).
     - ``compile_workflow(name, description, steps, takes)`` and ``compile_agent(name, description,
-      extends, task_template, options)`` -> the document dict; never raise for any strings.
+      extends, task_template, options)`` -> the document dict; never raise for any strings. An agent's
+      task template is the model's text followed by ``AGENT_CLOSING`` (D-042 of plan 276ef57a).
     - ``check_document(doc, ids, lookup=None)`` -> ``CheckReport`` with ``allow`` set to ``ids``.
 """
 
@@ -39,6 +40,12 @@ from fsm_llm.text import safe_text
 INPUT_KEY = "text"
 REQUEST_PLACEHOLDER = "request"
 CLOSING_STEP = "done"
+# The sentence code puts after the model's task text (D-042). The Plan-and-Execute pattern ends in a
+# reply that "integrates the results of the steps", so on a 9b a plan came back as a report that the
+# steps were carried out in 4 of 5 runs; with this sentence 0 of 5. The input template cap of the
+# schema (``Contract.input_templates``) is 2000 characters: a text that would overflow is left alone.
+AGENT_CLOSING = "Reply with the finished result itself, not with a report that steps were carried out."
+MAX_TEMPLATE_CHARS = 2000
 # A model never gets these as a step target or a base: each needs host code (a worker factory, a
 # builder's own conversation).
 _DENIED = frozenset({"orchestrator", "meta_builder", "swarm"})
@@ -213,11 +220,26 @@ def compile_agent(
     """The pattern preset over ``extends``; see the module contract.
 
     ``requires`` is omitted (a preset inherits its base's claim: ``tools: "none"`` on a preset is
-    refused) and the one input is ``task``, rendered from ``task_template``.
+    refused) and the one input is ``task``, rendered from ``task_template`` followed by
+    ``AGENT_CLOSING`` (once, and only when it fits ``MAX_TEMPLATE_CHARS``).
     """
+    # DECISION plan-2026-11-28T175224-276ef57a/D-042
+    # The closing sentence is code's, appended after the model's text: a built planner answered "the
+    # plan is complete, the steps were executed" in 4 of 5 9b runs (the pattern's reply reports
+    # results), and with the sentence 0 of 5 (notes and pros-and-cons unchanged). Do NOT ask the
+    # model to write it (it never did), do NOT put it before the model's text, do NOT append it twice
+    # (a refine compiles an already closed template again) and do NOT let it push a valid text over
+    # the 2000-character cap of the schema.
+    text = task_template.rstrip()
+    if (
+        text
+        and not text.endswith(AGENT_CLOSING)
+        and len(text) + 1 + len(AGENT_CLOSING) <= MAX_TEMPLATE_CHARS
+    ):
+        text = f"{text} {AGENT_CLOSING}"
     return {
         **_header("pattern", name, description),
-        "contract": {"inputs": ["task"], "input_templates": {"task": task_template}},
+        "contract": {"inputs": ["task"], "input_templates": {"task": text}},
         "body": {"extends": extends, **({"options": dict(options)} if options else {})},
     }
 

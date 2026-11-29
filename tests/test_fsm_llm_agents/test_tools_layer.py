@@ -199,6 +199,7 @@ class TestOldPathsAreGone:
             "refuse_execute_without_gated",
             "register_agent",
             "flagged_tool_names",  # step 28.1: read by the handler factories
+            "has_tools",  # plan 276ef57a step 21: the one "this run has a tool" rule
         }
         assert not hasattr(mod, "ToolRegistry")  # annotation-only, under TYPE_CHECKING
 

@@ -1449,6 +1449,16 @@
       "delta": 1,
       "reason": "plan 276ef57a iteration 2 step 14 (D-040): the anchor at agent_bases (a base whose variables nothing fills is not offered)",
       "token": "plan-2026-11-28T175224-276ef57a/D-040"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a step 21: D-041 gained (handlers/plan_execute.py make_result_checker: a toolless Plan-and-Execute step with a recorded result is a success)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-041"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a step 21: D-042 gained (meta_builders/executables.py compile_agent: the fixed closing sentence of a built agent task)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-042"
     }
   ]
 }

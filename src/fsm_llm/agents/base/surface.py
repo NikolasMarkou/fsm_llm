@@ -43,6 +43,7 @@ class _AgentSurface:
             execution_evidence_keys: list[str] | None = None,
             judged: bool = False,
             answer_cut_off: bool = False,
+            answered: bool = True,
         ) -> tuple[bool, StopReason]: ...
 
         # HitlGateMixin (hitl_gate.py)

@@ -5,8 +5,9 @@ factory of the same name wraps in a handler (``agents.plan_step_executor``, ``ag
 and ``agents.plan_replan_counter``). ``bounded_plan(value) -> list`` is the one rule for ``plan_steps``
 the three share: a list is kept (cut to ``Defaults.MAX_PLAN_STEPS`` with a WARNING); a non-blank string
 is ONE step, never a sequence of characters; any other value is an empty plan (a WARNING unless None).
-``make_result_checker(max_replans)`` reads the ``ToolRunStatus`` the tool executor wrote on the same
-entry. Never raises.
+``make_result_checker(max_replans, *, toolless=False)`` reads the ``ToolRunStatus`` the tool executor wrote
+on the same entry; with ``toolless=True`` (the run has no tool, ``agents.tools.has_tools``) a step that recorded
+a non-empty result counts as a success, because no tool status could ever prove it. Never raises.
 """
 
 from __future__ import annotations
@@ -81,7 +82,7 @@ def make_step_tracker() -> _Body:
     return track_step
 
 
-def make_result_checker(max_replans: int) -> _Body:
+def make_result_checker(max_replans: int, *, toolless: bool = False) -> _Body:
     """The check_result entry handler: record the step and decide ``step_failed`` from the tool status."""
 
     def check_result(context: dict[str, Any]) -> dict[str, Any]:
@@ -103,12 +104,22 @@ def make_result_checker(max_replans: int) -> _Body:
         # A tool step records the tool observation, not the pre-tool note.
         observation = context.get(ContextKeys.TOOL_RESULT) if tool_ran else None
         step_result = observation or context.get(ContextKeys.STEP_RESULT)
+        # DECISION plan-2026-11-28T175224-276ef57a/D-041
+        # A run with NO tool (a built agent is a prompt over this pattern) has no tool status that
+        # could prove a step, so with the rule above every one of its steps recorded `success: false`:
+        # the run reached `synthesize` and wrote its answer and still ended `failed/no_result` (9b and
+        # 27b, 0 of 18 built-agent runs ok), and the false flags in `step_results` were read by the
+        # synthesize reply, which then told the user that the steps "failed". Without a tool, a step
+        # with a recorded result IS the execution. Do NOT drop the tool rule for a run that has tools
+        # (D-001: a narrated step must not pass), do NOT count a step with no result (an empty plan
+        # or a step the model left blank stays no evidence) and do NOT decide it from the answer text.
+        step_ok = status == ToolRunStatus.SUCCESS or (toolless and not step_failed)
         if step_result:
             step_results.append(
                 {
                     "step_index": current_index,
                     "result": str(step_result),
-                    "success": status == ToolRunStatus.SUCCESS,
+                    "success": step_ok,
                 }
             )
 

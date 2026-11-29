@@ -128,8 +128,10 @@ class PlanExecuteAgent(PatternAgent):
     def _make_step_tracker(self) -> Callable[[dict[str, Any]], dict[str, Any]]:
         return make_step_tracker()
 
-    def _make_result_checker(self) -> Callable[[dict[str, Any]], dict[str, Any]]:
-        return make_result_checker(self.max_replans)
+    def _make_result_checker(
+        self, toolless: bool = False
+    ) -> Callable[[dict[str, Any]], dict[str, Any]]:
+        return make_result_checker(self.max_replans, toolless=toolless)
 
     def _make_replan_handler(self) -> Callable[[dict[str, Any]], dict[str, Any]]:
         return make_replan_handler()

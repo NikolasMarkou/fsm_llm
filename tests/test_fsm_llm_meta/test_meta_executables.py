@@ -24,10 +24,13 @@ from fsm_llm.agents.definitions import (
 from fsm_llm.agents.exceptions import MetaBuilderError
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.agents.meta_builders.executables import (
+    AGENT_CLOSING,
     CLOSING_STEP,
+    MAX_TEMPLATE_CHARS,
     Target,
     agent_bases,
     bases_lookup,
+    check_document,
     compile_agent,
     compile_workflow,
     default_registry,
@@ -285,7 +288,7 @@ class TestTheCompiledDocuments:
         assert "requires" not in doc and "lifecycle" not in doc
         assert doc["contract"] == {
             "inputs": ["task"],
-            "input_templates": {"task": "Say {{request}}"},
+            "input_templates": {"task": f"Say {{{{request}}}} {AGENT_CLOSING}"},
         }
         with_options = compile_agent("A", "d", "plan_execute", "t", {"max_replans": 2})
         assert with_options["body"]["options"] == {"max_replans": 2}
@@ -311,6 +314,69 @@ class TestTheCompiledDocuments:
             ).namespace_resolver(),
         )
         assert report.is_valid, report.errors
+
+
+class TestTheAgentClosingSentence:
+    """D-042: code ends the task text of a built agent with one fixed sentence (a 9b answered a
+    plan with a report that the steps were carried out in 4 of 5 runs, with it in 0 of 5)."""
+
+    @staticmethod
+    def _task(text: str) -> str:
+        doc = compile_agent("A", "d", "plan_execute", text, {})
+        return doc["contract"]["input_templates"]["task"]
+
+    def test_the_sentence_is_the_one_measured_on_a_9b(self):
+        """The wording is the measured one (D-042): change it only with a new measurement."""
+        assert AGENT_CLOSING == (
+            "Reply with the finished result itself, not with a report that steps "
+            "were carried out."
+        )
+
+    def test_it_follows_the_models_text_which_is_kept_verbatim(self):
+        task = self._task("Plan {{request}} in three steps.")
+        assert task == f"Plan {{{{request}}}} in three steps. {AGENT_CLOSING}"
+        assert task.startswith("Plan {{request}} in three steps.")
+
+    def test_it_is_added_once_when_a_document_is_compiled_again(self):
+        once = self._task("Plan {{request}}.")
+        assert self._task(once) == once
+        assert once.count(AGENT_CLOSING) == 1
+
+    def test_it_is_left_out_when_it_would_push_a_valid_text_over_the_cap(self):
+        text = "{{request}} " + "x" * (MAX_TEMPLATE_CHARS - 22)
+        assert len(text) == MAX_TEMPLATE_CHARS - 10
+        assert self._task(text) == text
+        doc = compile_agent("A", "d", "plan_execute", text, {})
+        assert not check_document(
+            doc, ["plan_execute"], bases_lookup(meta_registry())
+        ).errors
+
+    def test_a_text_that_fits_exactly_gets_it(self):
+        text = "{{request}} " + "x" * (MAX_TEMPLATE_CHARS - len(AGENT_CLOSING) - 13)
+        assert len(self._task(text)) == MAX_TEMPLATE_CHARS
+
+    def test_an_empty_text_stays_empty(self):
+        assert self._task("") == ""
+
+    def test_the_run_gives_the_planner_the_sentence_in_its_task(self):
+        from fsm_llm.engine.context import RunContext
+        from fsm_llm.testing import ScriptedLLM
+
+        registry = default_registry()
+        doc = compile_agent("Closer", "d", "plan_execute", "Plan {{request}}.", {})
+        registry.add_document(doc)
+        llm = ScriptedLLM(
+            extraction_data={"plan_steps": ["one"], "step_result": "one, done"},
+            default_response="1. one",
+        )
+        registry.get(doc["id"]).run(
+            {"request": "a launch"},
+            context=RunContext(llm_interface=llm, registry=registry),
+        )
+        tasks = {
+            str((r.context or {}).get("task", "")) for r in llm.calls("extract_field")
+        }
+        assert f"Plan a launch. {AGENT_CLOSING}" in tasks
 
 
 class TestTheRequestCarriesTheAllowList:

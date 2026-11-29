@@ -494,8 +494,8 @@
  "plan_execute_empty": {
   "outcome": {
    "answer": "Answer: ok",
-   "status": "failed",
-   "stop_reason": "no_result",
+   "status": "ok",
+   "stop_reason": "evidence",
    "tools": []
   },
   "requests": [
@@ -512,12 +512,12 @@
    {
     "call": "extract_field",
     "label": "field:step_result",
-    "sha256": "eec046953c7f55dd326e9945d53365352faca8f03aa273d77e35ee2d6b107b84"
+    "sha256": "ab4db6520424bc869cecba7c6235cba396556efab30f81feffcf529f0e33b529"
    },
    {
     "call": "generate_response",
     "label": "reply",
-    "sha256": "5f35c64fd3c1859048b0ff8f4ce0267397d0c4446cb52b443ad1cb103957f712"
+    "sha256": "d0caa1d726b8b9209e0d7ef044e7abf49b61f4e461822f59f690eba44a167b56"
    }
   ]
  },

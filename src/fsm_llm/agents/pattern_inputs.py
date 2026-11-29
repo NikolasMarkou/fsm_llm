@@ -41,6 +41,7 @@ from fsm_llm.agents.prompts import (
     build_rewoo_plan_field_instructions,
     build_think_extraction_instructions,
 )
+from fsm_llm.agents.tools import has_tools
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.core.definitions.executable_instance import instantiate_body
@@ -162,7 +163,7 @@ def pattern_fsm(
         for name in body.variants
         if name != APPROVAL_VARIANT and name in declared and given.get(name) is True
     ]
-    if TOOLLESS_VARIANT in body.variants and not (tools is not None and len(tools) > 0):
+    if TOOLLESS_VARIANT in body.variants and not has_tools(tools):
         variants.append(TOOLLESS_VARIANT)
     texts: dict[str, str] = {}
     for name, build in _TOOL_TEXTS.items():

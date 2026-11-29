@@ -24,6 +24,7 @@ from fsm_llm.agents.constants import (
     MakerCheckerStates,
     PlanExecuteStates,
 )
+from fsm_llm.agents.tools import has_tools
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.tools import require_int_limit
@@ -109,7 +110,7 @@ def plan_step_checker(
         binding,
         PlanExecuteStates.CHECK_RESULT,
         HandlerPriorities.TOOL_EXECUTOR + 1,
-        make_result_checker(limit),
+        make_result_checker(limit, toolless=not has_tools(ctx.tools)),
     )
 
 
