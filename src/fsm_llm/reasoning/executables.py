@@ -29,7 +29,8 @@ Interface contract:
   ``detail`` holds ``reasoning_trace`` and ``summary``. A ``ReasoningExecutionError`` whose cause is
   a ``RunBudgetExceededError`` ends ``aborted/budget_spent`` (``detail["shared_budget"]`` names a
   spent ``RunContext.budget``), one whose cause is a ``RunCancelledError`` ends ``aborted/cancelled``,
-  one whose cause is an ``LLMResponseError`` ends ``failed/provider_error``, any other error
+  one whose cause is an ``LLMResponseError`` ends ``failed/provider_error`` (``failed/prompt_too_large``
+  for a ``PromptTooLargeError``), any other error
   propagates. The ``max_steps`` and ``max_seconds`` of the run context are the two keywords of
   ``solve_problem`` (plan baa37f40 D-032): ``None`` keeps the engine's own derived step budget and no seconds limit. The cancel token
   is checked before the run starts and between the steps of both run loops of the solve (the engine
@@ -56,6 +57,7 @@ from fsm_llm.engine.context import RunCancelledError, RunContext
 from fsm_llm.engine.executables import Executable, ExecutableRegistry
 from fsm_llm.engine.executables.adapters import FsmBodyExecutable
 from fsm_llm.engine.executables.code_backed import CodeBackedExecutable, cause_chain
+from fsm_llm.llm.failures import reason_of_llm_error
 
 from .constants import ContextKeys
 from .engine import ReasoningEngine
@@ -178,7 +180,7 @@ class SolveExecutable(CodeBackedExecutable):
                 # the type only: a provider message can carry text the log should not
                 return self.stopped(
                     Status.FAILED,
-                    Reason.PROVIDER_ERROR,
+                    reason_of_llm_error(cause),
                     identity,
                     error=type(cause).__name__,
                 )

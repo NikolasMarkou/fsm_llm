@@ -190,19 +190,19 @@
     "sha256": "f0f9e85e97a224be48ee11161aadb870b5a43e94088f885b8587ebefd65b8cd5"
   },
   "reasoning/abductive": {
-    "digest64": "b740c155f44c126f5265515248cefe985f17e8ffa679a3910b1d5e61628aff4a",
-    "fsm_id": "fsm_abductive_reasoning_b740c155",
-    "sha256": "fdc87ca4ead2f1652f9aedb26e13ede13dc92539b886307846067bbf36e73a6d"
+    "digest64": "b262fb8f2886e0c38afd49fd36838cb580738dbc7338fd74b710b3bd2aaaccff",
+    "fsm_id": "fsm_abductive_reasoning_b262fb8f",
+    "sha256": "88cffc0f689085aa458e43682e30347e4e89f00700c5c81eb31472f9e4adfe15"
   },
   "reasoning/analogical": {
-    "digest64": "180254cd26450e287d8e15a0310abcebf72e83d66a578f52a1f2c50e190de1d4",
-    "fsm_id": "fsm_analogical_reasoning_180254cd",
-    "sha256": "e26790bfab6c106a281d6fbd2928854ce97e1c1f5dc1c0d63c040dbcf3509c86"
+    "digest64": "86f8032fc3e2886d4389c3663749a23aafcb71ed967eaf79bfaf4dd28c652abc",
+    "fsm_id": "fsm_analogical_reasoning_86f8032f",
+    "sha256": "460c17cab80123a9ac4633233768d32788f3d9855225530eae194a4abcd7dd3e"
   },
   "reasoning/analytical": {
-    "digest64": "71da7084da3b371767110d1e55da061a7104c99dad6412785ba1b4318850b77e",
-    "fsm_id": "fsm_analytical_reasoning_71da7084",
-    "sha256": "13fd110501336bf248d06cc4376c1fb0798fcc84713e0fb655f2cefc154f4a20"
+    "digest64": "a97613bcab26c30d1eb18838087fd1f46582778d4cb3ff8d0d83283858b538db",
+    "fsm_id": "fsm_analytical_reasoning_a97613bc",
+    "sha256": "c440dc0cb94d0533222efff0f59ca3cd8507870ae02d498189cc17f1a1e4ae88"
   },
   "reasoning/classifier": {
     "digest64": "e2c57c42d061ff5f55a39990299cb20734644fec7a3c6ceb96662ae47e6e3c37",
@@ -210,29 +210,29 @@
     "sha256": "fe187a5446ca7564f7de07a9335169ff24c3de91b2f2ceee94818cff69bc29a5"
   },
   "reasoning/creative": {
-    "digest64": "e7935e7a3665efb961104f0ae896a141fc9f59c1553740c05e39a8639489866d",
-    "fsm_id": "fsm_creative_reasoning_e7935e7a",
-    "sha256": "3929fa9e3361b55efbef4789eaebae4e53467403f59190bf81a91ec5ccd1026c"
+    "digest64": "57a58d27290b13da5709f1bae1bf838124ebe53562a7c796a5e898c6972648b9",
+    "fsm_id": "fsm_creative_reasoning_57a58d27",
+    "sha256": "846bf70709cd60ece55405ad4341789f4ccbc7f38355de5b83cd9f7b95f6a3ab"
   },
   "reasoning/critical": {
-    "digest64": "5bbcc2263dce77b4909d338ee5f497900b0c4b144286b2faf3fd96927f5e9798",
-    "fsm_id": "fsm_critical_reasoning_5bbcc226",
-    "sha256": "6c50fac4c6ddb083cf3486ae029fa3aa5be6227e4bb364351f1c3b916fa390cc"
+    "digest64": "4b70850cd54b4a192b5bb35607d6367a1cf86bc213425c01f90218c0e48308f1",
+    "fsm_id": "fsm_critical_reasoning_4b70850c",
+    "sha256": "a49cef2db1d2b897ab9a09440bb8bbf7f8c8c1579aa7a32e86dfb06fc7d88626"
   },
   "reasoning/deductive": {
-    "digest64": "b1a1b2421b7b85c1da3789e00b8782e9c36270d067cbffed3f0624a42c0e25c1",
-    "fsm_id": "fsm_deductive_reasoning_b1a1b242",
-    "sha256": "d0d5c2cfb7978714284bbc47f3c71415c274e6a07ca15345bb8b9a0d3435174e"
+    "digest64": "371997559623c84188bc9fdb05b9edce08216f4a621a2d0056d446fe7b965bfc",
+    "fsm_id": "fsm_deductive_reasoning_37199755",
+    "sha256": "94ecc6033ef81eedca21b3ecb4e354a7cbfe8f221a9e9f20546af1f0b62f063e"
   },
   "reasoning/hybrid": {
-    "digest64": "4633dfadd7f4c9315e5988af984353f5ba80c4c420a59a1415366a93261cc2c9",
-    "fsm_id": "fsm_hybrid_reasoning_4633dfad",
-    "sha256": "08257b872ec74cf329a37e451e98cf414098212a5753e02417c7b728443774ac"
+    "digest64": "1afc5e38b722eabc0c2188917c9ce41e21b6c5aaf7a3a1f012e24fda935167c6",
+    "fsm_id": "fsm_hybrid_reasoning_1afc5e38",
+    "sha256": "5ae2afb89faab61ff762576ceaafd650a8e2f2d4712be75c8abb5ae8c3b16615"
   },
   "reasoning/inductive": {
-    "digest64": "fdcfe559e7a89b74957dfe8607a3ce0701e8159f11a9d85abe3051afb7ee8669",
-    "fsm_id": "fsm_inductive_reasoning_fdcfe559",
-    "sha256": "aedd000dba3f897707b774a8bcc2ffdf0f15a3edf7d8c831d6aa05cc2f250e72"
+    "digest64": "4707c33a63d0cdce75159ad43b8317e1df029f657bdce73de67f394d95ac5a9b",
+    "fsm_id": "fsm_inductive_reasoning_4707c33a",
+    "sha256": "55202c340bb82bccadd650a3433137104c9d144866a04c79cfc4dc105a0fb982"
   },
   "reasoning/orchestrator": {
     "digest64": "c3df9655ad8192f8c5258f51570c0f9096fb48131fa4ca266ecd4c8e7ad8c2dc",

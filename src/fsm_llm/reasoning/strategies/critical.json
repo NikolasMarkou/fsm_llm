@@ -39,7 +39,15 @@
               "target_state": "examine_evidence",
               "description": "Claims and arguments identified"
             }
-          ]
+          ],
+          "context_scope": {
+            "read_keys": [
+              "problem_statement",
+              "problem_components",
+              "constraints",
+              "problem_type"
+            ]
+          }
         },
         "examine_evidence": {
           "id": "examine_evidence",
@@ -56,7 +64,17 @@
               "target_state": "analyze_logic",
               "description": "Evidence examined"
             }
-          ]
+          ],
+          "context_scope": {
+            "read_keys": [
+              "problem_statement",
+              "problem_components",
+              "constraints",
+              "problem_type",
+              "claims",
+              "arguments"
+            ]
+          }
         },
         "analyze_logic": {
           "id": "analyze_logic",
@@ -74,7 +92,19 @@
               "target_state": "consider_alternatives",
               "description": "Logic analyzed"
             }
-          ]
+          ],
+          "context_scope": {
+            "read_keys": [
+              "problem_statement",
+              "problem_components",
+              "constraints",
+              "problem_type",
+              "claims",
+              "arguments",
+              "evidence_quality",
+              "evidence_gaps"
+            ]
+          }
         },
         "consider_alternatives": {
           "id": "consider_alternatives",
@@ -91,7 +121,20 @@
               "target_state": "form_judgment",
               "description": "Alternatives considered"
             }
-          ]
+          ],
+          "context_scope": {
+            "read_keys": [
+              "problem_statement",
+              "problem_components",
+              "constraints",
+              "problem_type",
+              "evidence_quality",
+              "evidence_gaps",
+              "logical_analysis",
+              "assumptions",
+              "fallacies"
+            ]
+          }
         },
         "form_judgment": {
           "id": "form_judgment",
@@ -103,7 +146,20 @@
           ],
           "extraction_instructions": "\n            Form a well-reasoned overall critical judgment:\n\n            - How strong and convincing are the arguments when all factors are considered?\n            - What are the most significant strengths and critical weaknesses?\n            - How much confidence should we reasonably have in the main claims?\n            - What would most significantly strengthen or weaken these arguments?\n            - What is your final, balanced assessment of the overall reasoning quality?\n\n            Provide a fair, balanced evaluation with a confidence rating from 1-10 and clear justification.\n\n            IMPORTANT: Do not ask questions or request additional input from the user. Form your critical judgment based on your complete systematic analysis.\n            ",
           "response_instructions": "Present the final result clearly. Do not ask questions or request additional input from the user.",
-          "transitions": []
+          "transitions": [],
+          "context_scope": {
+            "read_keys": [
+              "problem_statement",
+              "problem_components",
+              "constraints",
+              "problem_type",
+              "logical_analysis",
+              "assumptions",
+              "fallacies",
+              "alternative_explanations",
+              "counter_arguments"
+            ]
+          }
         }
       }
     },

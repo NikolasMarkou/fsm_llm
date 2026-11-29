@@ -108,6 +108,9 @@ class Reason(str, Enum):
     with this reason); no synthesis string names it either. ``RUN_LOST`` is the 19th: a
     delegated ``call`` whose run the host never saw (a crash, a snapshot restore, a fork
     inside the running window) ends ``failed`` with it, and nothing is re-run.
+    ``PROMPT_TOO_LARGE`` is the 20th: a run ended because a request was refused for a system
+    prompt or user message over the cap (``PromptTooLargeError``), where it used to say
+    ``provider_error``; no request was sent and no provider was involved (plan 276ef57a D-048).
     """
 
     INPUTS_MISSING = "inputs_missing"
@@ -129,6 +132,7 @@ class Reason(str, Enum):
     CANCELLED = "cancelled"
     UNKNOWN_TARGET = "unknown_target"
     RUN_LOST = "run_lost"
+    PROMPT_TOO_LARGE = "prompt_too_large"
 
     @classmethod
     def from_string(cls, value: Reason | str) -> Reason:

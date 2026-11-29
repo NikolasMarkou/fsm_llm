@@ -27,6 +27,7 @@ from fsm_llm.core.codes import Lifecycle, Reason, Status
 from fsm_llm.core.definitions import (
     FSMDefinition,
     LLMResponseError,
+    PromptTooLargeError,
     RunBudgetExceededError,
 )
 from fsm_llm.core.definitions.executable import Capability
@@ -464,6 +465,27 @@ class TestSolve:
         assert (result.status, result.reason) == (Status.FAILED, Reason.PROVIDER_ERROR)
         assert result.detail["error"] == "LLMResponseError"
         assert "secret" not in repr(result.detail)
+
+    def test_a_prompt_cap_cause_ends_failed_prompt_too_large_with_the_type_only(
+        self, spy_engine: type[_SpyEngine]
+    ) -> None:
+        """D-048 of plan 276ef57a: a request refused for an over-cap prompt is no provider
+        failure. Kills: the solve mapping that reports every ``LLMResponseError`` as
+        ``provider_error``, and one that reads the message."""
+        failure = ReasoningExecutionError("failed")
+        failure.__cause__ = PromptTooLargeError(
+            "Prompt too large: the system prompt is 34605"
+        )
+        spy_engine.outcome = failure
+        result = (
+            _registry()
+            .get(SOLVE_ID)
+            .run(_solve(), context=RunContext(llm_interface=ScriptedLLM()))
+        )
+        assert result.status is Status.FAILED
+        assert result.reason is not None and result.reason.value == "prompt_too_large"
+        assert result.detail["error"] == "PromptTooLargeError"
+        assert "34605" not in repr(result.detail)
 
     def test_a_cause_deeper_in_the_chain_is_found(
         self, spy_engine: type[_SpyEngine]

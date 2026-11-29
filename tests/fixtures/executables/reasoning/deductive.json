@@ -19,7 +19,15 @@
           "target_state": "apply_logic",
           "description": "Premises and assumptions identified"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type"
+        ]
+      }
     },
     "apply_logic": {
       "id": "apply_logic",
@@ -36,7 +44,17 @@
           "target_state": "derive_conclusion",
           "description": "Logical steps applied"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "premises",
+          "assumptions"
+        ]
+      }
     },
     "derive_conclusion": {
       "id": "derive_conclusion",
@@ -48,7 +66,19 @@
       ],
       "extraction_instructions": "\n            Derive the final conclusion and validate the reasoning:\n\n            - What specific conclusion follows from the complete logical chain?\n            - Is the reasoning logically valid (do conclusions follow necessarily)?\n            - Does the conclusion adequately address the original problem?\n            - Are there any logical gaps, errors, or invalid inferences?\n            - How certain can we be about the final conclusion?\n\n            State your conclusion clearly and provide honest assessment of the logical validity.\n\n            IMPORTANT: Do not ask questions or request additional input from the user. Derive your conclusion from the logical steps you've taken.\n            ",
       "response_instructions": "Present the final result clearly. Do not ask questions or request additional input from the user.",
-      "transitions": []
+      "transitions": [],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "premises",
+          "assumptions",
+          "logical_steps",
+          "intermediate_conclusions"
+        ]
+      }
     }
   }
 }

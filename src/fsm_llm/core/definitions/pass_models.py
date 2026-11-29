@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
 
-from .errors import LLMResponseError
+from .errors import PromptTooLargeError
 from .extraction import FieldType
 from .limits import RESPONSE_TEXT_MAX_LENGTH
 
@@ -102,13 +102,13 @@ class _PromptRequest(BaseModel):
         prompt_context: Mapping[str, Any] | None = None,
         **fields: Any,
     ) -> _PromptRequestT:
-        """Build the request; an over-cap prompt raises ``LLMResponseError``.
+        """Build the request; an over-cap prompt raises ``PromptTooLargeError``.
 
         Parameters: ``fields`` are the model's own fields (as for the
         constructor); ``prompt_context`` is the context mapping the system
         prompt was built from, read only to name its largest keys.
-        Returns the request. Raises ``LLMResponseError`` (chained from the
-        ``ValidationError``) when every validation error is an over-cap
+        Returns the request. Raises ``PromptTooLargeError`` (an ``LLMResponseError``,
+        chained from the ``ValidationError``) when every validation error is an over-cap
         ``system_prompt`` / ``user_message``; any other ``ValidationError``
         propagates unchanged.
         """
@@ -152,7 +152,9 @@ class _PromptRequest(BaseModel):
                         f"the system prompt is {length} characters but a request "
                         f"carries at most {cap}" + advice
                     )
-            raise LLMResponseError("Prompt too large: " + "; and ".join(parts)) from e
+            raise PromptTooLargeError(
+                "Prompt too large: " + "; and ".join(parts)
+            ) from e
 
 
 class BulkExtractionRequest(_PromptRequest):

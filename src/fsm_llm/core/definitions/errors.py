@@ -212,6 +212,18 @@ class LLMResponseError(FSMError):
     pass
 
 
+# DECISION plan-2026-11-28T175224-276ef57a/D-048
+# A request the engine refuses to send because its system prompt or user message is over the
+# cap is not a provider failure: no request exists, and a run that ended on it reported
+# `failed/provider_error` with only the class name kept, so a 27b strategy run looked like an
+# outage. It stays an `LLMResponseError` (every `except` and `raises` keeps working) and
+# `llm.failures.reason_of_llm_error` maps it to `Reason.PROMPT_TOO_LARGE`. Do NOT raise the
+# cap (it protects the local server context), do NOT truncate, and do NOT fold it back into
+# `provider_error`. See decisions.md D-048.
+class PromptTooLargeError(LLMResponseError):
+    """A Pass 1 or Pass 2 request was refused for an over-cap system prompt or user message."""
+
+
 class TransitionEvaluationError(FSMError):
     """Exception for transition evaluation errors."""
 

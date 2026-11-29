@@ -27,6 +27,7 @@ Each test imports from `fsm_llm.reasoning.*` and calls classes or static methods
 - `test_cli_registry.py` - tests the reasoning CLI over the registry (plan baa37f40 step 18, D-035): `--executables DIR`, `--type` checked against the registry names (exit 2), `--list-types`, one warning line per unreadable file or collision, the engine closed on every way out and Ctrl-C as 130.
 - `test_strategy_contract.py` - tests that each strategy file declares one input and no output, keeps its body byte equal, and that the registry resolves a strategy with its own output map (plan baa37f40 step 14, D-030).
 - `test_exceptions.py` - tests for `ReasoningError`, `ReasoningExecutionError`, `ReasoningClassificationError`.
+- `test_strategy_scopes.py` - the `context_scope` of the eight chat strategy files and a verbose scripted run under the prompt cap.
 - `test_golden_tables.py` - tests that pin the FSM definitions and the strategy tables by sha256.
 - `test_handlers.py` - tests for `ReasoningHandlers`, `ContextManager`, and `OutputFormatter`.
 

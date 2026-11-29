@@ -28,6 +28,7 @@ from fsm_llm.core.definitions import (
     FSMDefinition,
     FSMError,
     LLMResponseError,
+    PromptTooLargeError,
 )
 from fsm_llm.engine.api.calls import settle
 from fsm_llm.engine.kinds import CallExecutor
@@ -573,6 +574,25 @@ class TestEveryFailureHasItsReason:
         assert flow.record() == _final("failed", "provider_error")
         assert flow.depth() == 1 and _gate_is_free(flow.api, flow.cid)
         assert list(flow.api.fsm_manager.instances) == [flow.frame]
+        assert (await flow.api.aadvance(flow.cid)).state_after == "apology"
+
+    async def test_a_prompt_cap_refusal_of_the_greeting_fails_the_call_with_its_own_reason(
+        self,
+    ):
+        """A child greeting refused for an over-cap prompt (D-048 of plan 276ef57a) is the FINAL
+        record ``failed/prompt_too_large``, not ``provider_error``: no request was sent. Kills:
+        the call path that maps every ``LLMResponseError`` to ``provider_error``."""
+        llm = ScriptedLLM(default_response="r")
+        flow = await _flow(greeting="Hello.", llm=llm, steps=2)
+        with patch.object(
+            llm,
+            "generate_response",
+            side_effect=PromptTooLargeError("Prompt too large: 34605 characters"),
+        ):
+            step = await flow.api.aadvance(flow.cid)
+        assert step.state_after == "work"
+        assert flow.record() == _final("failed", "prompt_too_large")
+        assert flow.depth() == 1 and _gate_is_free(flow.api, flow.cid)
         assert (await flow.api.aadvance(flow.cid)).state_after == "apology"
 
 

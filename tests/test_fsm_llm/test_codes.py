@@ -76,14 +76,22 @@ class TestMembers:
             "abstained",
         ]
 
-    def test_reason_values_are_the_pinned_tuple_then_four_more(self):
+    def test_reason_values_are_the_pinned_tuple_then_five_more(self):
         values = [m.value for m in Reason]
-        assert len(values) == 19
+        assert len(values) == 20
         assert values[:15] == list(synth_constants.REASONS)
         assert values[15] == "needs_user_input"
         assert values[16] == "cancelled"
         assert values[17] == "unknown_target"
         assert values[18] == "run_lost"
+        assert values[19] == "prompt_too_large"
+
+    def test_prompt_too_large_is_outside_the_pinned_reasons(self):
+        # `prompt_too_large` (plan 276ef57a D-048): a request refused for an over-cap prompt, which
+        # a run used to report as `provider_error`. The 20th member; no synthesis string names it.
+        assert Reason.PROMPT_TOO_LARGE.value == "prompt_too_large"
+        assert "prompt_too_large" not in synth_constants.REASONS
+        assert Reason.from_string("prompt_too_large") is Reason.PROMPT_TOO_LARGE
 
     def test_unknown_target_is_outside_the_pinned_reasons(self):
         # `unknown_target` is the call kind's vocabulary (roadmap E3.1): the 18th member, no

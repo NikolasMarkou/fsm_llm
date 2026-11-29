@@ -19,7 +19,15 @@
           "target_state": "find_source_analogs",
           "description": "Target problem clearly defined"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type"
+        ]
+      }
     },
     "find_source_analogs": {
       "id": "find_source_analogs",
@@ -37,7 +45,17 @@
           "target_state": "map_correspondences",
           "description": "Source analogs identified"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "target_problem_description",
+          "key_features_of_target"
+        ]
+      }
     },
     "map_correspondences": {
       "id": "map_correspondences",
@@ -56,7 +74,20 @@
           "target_state": "transfer_insights",
           "description": "Correspondences systematically mapped"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "target_problem_description",
+          "key_features_of_target",
+          "potential_analogs",
+          "rationale_for_choice",
+          "similarity_criteria_used"
+        ]
+      }
     },
     "transfer_insights": {
       "id": "transfer_insights",
@@ -73,7 +104,22 @@
           "target_state": "evaluate_analogy_fit",
           "description": "Insights transferred"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "potential_analogs",
+          "rationale_for_choice",
+          "similarity_criteria_used",
+          "selected_analog",
+          "analogical_mapping",
+          "identified_similarities",
+          "identified_differences"
+        ]
+      }
     },
     "evaluate_analogy_fit": {
       "id": "evaluate_analogy_fit",
@@ -87,7 +133,21 @@
       ],
       "extraction_instructions": "\n            Critically and systematically evaluate the analogical reasoning:\n\n            - What are the strongest, most compelling aspects of this analogy?\n            - Where does the analogy break down, mislead, or have significant limitations?\n            - How should the transferred solution or insight be adapted for the target context?\n            - What level of confidence is warranted in this analogical reasoning (1-10 scale)?\n            - What would strengthen or weaken confidence in the analogical inference?\n\n            Provide balanced evaluation with adapted solution and justified confidence rating.\n\n            IMPORTANT: Do not ask questions or request additional input from the user. Complete your evaluation with the information developed through your systematic analogical process.\n            ",
       "response_instructions": "Present the final result clearly. Do not ask questions or request additional input from the user.",
-      "transitions": []
+      "transitions": [],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "selected_analog",
+          "analogical_mapping",
+          "identified_similarities",
+          "identified_differences",
+          "transferred_insights_or_solutions",
+          "potential_inferences"
+        ]
+      }
     }
   }
 }

@@ -92,6 +92,7 @@ from fsm_llm.engine.kinds.targets import (
     DelegatedTarget,
     ResolvedTarget,
 )
+from fsm_llm.llm.failures import reason_of_llm_error
 from fsm_llm.logging import logger
 from fsm_llm.runtime.signals import FrameSignals
 from fsm_llm.runtime.usage import watch_frame_signals, watch_provider_errors
@@ -662,10 +663,10 @@ async def _push_plan(
             max_steps=plan.max_steps,
             max_seconds=plan.max_seconds,
         )
-    except LLMResponseError:
+    except LLMResponseError as error:
         # the push rolled itself back (D-020): an outage of the greeting is a final `failed`
         # record, so the failure edge fires on the next turn (D-026 (6)); it is not asked again
-        await refuse(Reason.PROVIDER_ERROR)
+        await refuse(reason_of_llm_error(error))
         return True
     except (FSMError, ValueError) as error:
         logger.warning(

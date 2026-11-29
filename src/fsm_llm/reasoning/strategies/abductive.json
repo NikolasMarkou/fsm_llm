@@ -39,7 +39,15 @@
               "target_state": "generate_hypotheses",
               "description": "Key observations identified"
             }
-          ]
+          ],
+          "context_scope": {
+            "read_keys": [
+              "problem_statement",
+              "problem_components",
+              "constraints",
+              "problem_type"
+            ]
+          }
         },
         "generate_hypotheses": {
           "id": "generate_hypotheses",
@@ -56,7 +64,17 @@
               "target_state": "evaluate_hypotheses",
               "description": "Hypotheses generated"
             }
-          ]
+          ],
+          "context_scope": {
+            "read_keys": [
+              "problem_statement",
+              "problem_components",
+              "constraints",
+              "problem_type",
+              "observations",
+              "surprising_elements"
+            ]
+          }
         },
         "evaluate_hypotheses": {
           "id": "evaluate_hypotheses",
@@ -73,7 +91,19 @@
               "target_state": "select_best_explanation",
               "description": "Hypotheses evaluated"
             }
-          ]
+          ],
+          "context_scope": {
+            "read_keys": [
+              "problem_statement",
+              "problem_components",
+              "constraints",
+              "problem_type",
+              "observations",
+              "surprising_elements",
+              "potential_hypotheses",
+              "hypothesis_rationales"
+            ]
+          }
         },
         "select_best_explanation": {
           "id": "select_best_explanation",
@@ -87,7 +117,19 @@
           ],
           "extraction_instructions": "\n            Select the best explanation through careful comparative analysis:\n\n            - Which hypothesis best balances all the evaluative criteria?\n            - Why is this the most plausible and compelling explanation overall?\n            - What is your confidence level in this explanation (1-10 scale) and why?\n            - What would you need to do to further test, validate, or investigate this explanation?\n            - What are the key strengths of this explanation and what limitations or uncertainties remain?\n\n            Provide clear, detailed justification for your selection and acknowledge appropriate levels of uncertainty.\n\n            IMPORTANT: Do not ask questions or request additional input from the user. Make your selection based on your systematic evaluation process.\n            ",
           "response_instructions": "Present the final result clearly. Do not ask questions or request additional input from the user.",
-          "transitions": []
+          "transitions": [],
+          "context_scope": {
+            "read_keys": [
+              "problem_statement",
+              "problem_components",
+              "constraints",
+              "problem_type",
+              "potential_hypotheses",
+              "hypothesis_rationales",
+              "hypothesis_evaluations",
+              "evaluation_criteria"
+            ]
+          }
         }
       }
     },

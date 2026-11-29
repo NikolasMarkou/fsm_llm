@@ -86,6 +86,17 @@ def load_document(name: str) -> dict[str, Any]:
     return copy.deepcopy(_document(name))
 
 
+# DECISION plan-2026-11-28T175224-276ef57a/D-048: every state of the eight chat strategy files
+# declares ``context_scope.read_keys``: the four problem keys plus the declared keys of the two
+# states before it, never its own (they reach Pass 2 through ``<extracted_data>``, so a text is no
+# longer shown twice), and ``hybrid`` has its own windows. Without it every prompt of a seven
+# state run carried every earlier key and a 27b (2300 character answers) hit the 30000 character
+# prompt cap (34605 characters at the last state; 6 of 8 chat strategies failed a scripted run
+# at that size). Do NOT strip the scopes, do NOT add a key a state does not build on, do NOT
+# raise ``PROMPT_MAX_CHARS`` or truncate, and do NOT dedupe ``<extracted_data>`` in the engine
+# (it is the "new information" marker of every conversation). The rule moved here with the file:
+# a JSON file cannot hold the comment. Pinned by ``test_strategy_scopes.py``.
+#
 # DECISION plan-2026-10-01T093600-944e2692/D-054: the orchestrator's validation verdict,
 # retry counters, confidence and strategy choice are handler-owned (the
 # ``handler_only_keys`` of ``strategies/orchestrator.json``, written from

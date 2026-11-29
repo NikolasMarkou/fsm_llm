@@ -1464,6 +1464,11 @@
       "delta": 1,
       "reason": "plan 276ef57a step 12: D-044 anchor gained at agents/meta_builders/fsm.py (_apply_extraction), the per-key field_extractions of a built FSM",
       "token": "plan-2026-11-28T175224-276ef57a/D-044"
+    },
+    {
+      "delta": 2,
+      "reason": "plan-2026-11-28T175224-276ef57a/D-048 gained twice: errors.py (PromptTooLargeError, the reason of an over-cap prompt) and reasoning/strategy_files.py (the context_scope of the eight chat strategy files)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-048"
     }
   ]
 }

@@ -19,7 +19,15 @@
           "target_state": "generate_ideas",
           "description": "Multiple perspectives explored"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type"
+        ]
+      }
     },
     "generate_ideas": {
       "id": "generate_ideas",
@@ -36,7 +44,17 @@
           "target_state": "combine_concepts",
           "description": "Ideas generated"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "perspectives",
+          "reframings"
+        ]
+      }
     },
     "combine_concepts": {
       "id": "combine_concepts",
@@ -53,7 +71,19 @@
           "target_state": "evaluate_novelty",
           "description": "Concepts combined"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "perspectives",
+          "reframings",
+          "creative_ideas",
+          "unconventional_approaches"
+        ]
+      }
     },
     "evaluate_novelty": {
       "id": "evaluate_novelty",
@@ -65,7 +95,19 @@
       ],
       "extraction_instructions": "\n            Critically evaluate your creative solutions using convergent thinking:\n\n            - Which solutions are most genuinely novel and original?\n            - Which best balance creativity with potential feasibility?\n            - What makes each solution truly innovative or groundbreaking?\n            - Which has the greatest potential for positive impact or effectiveness?\n            - How would you rate the overall creativity and innovation level (1-10 scale)?\n\n            Select the most promising creative solution and provide a detailed innovation assessment.\n\n            IMPORTANT: Do not ask questions or request additional input from the user. Evaluate and select based on the creative solutions you've systematically developed.\n            ",
       "response_instructions": "Present the final result clearly. Do not ask questions or request additional input from the user.",
-      "transitions": []
+      "transitions": [],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "creative_ideas",
+          "unconventional_approaches",
+          "combinations",
+          "novel_solutions"
+        ]
+      }
     }
   }
 }

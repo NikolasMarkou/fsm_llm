@@ -1,6 +1,10 @@
 """Why a model call failed: the closed ``LlmFailureCode`` of an exception (roadmap row 1.15).
 
 Interface contract (callers: ``runtime.scope`` when it writes ``provider/error``, tests):
+    - ``reason_of_llm_error(error) -> Reason``: the run ``Reason`` of an ``LLMResponseError`` that
+      ended a run: ``PROMPT_TOO_LARGE`` for a ``PromptTooLargeError`` (the request was refused
+      before it was sent), ``PROVIDER_ERROR`` for any other. The one mapping of the three places
+      that end a run on such an error. Total: it reads the class only, never the message.
     - ``classify_failure(exc, *, tools_sent) -> LlmFailureCode``: the code of one exception.
       *tools_sent* says whether the failed request carried tools (a request without tools cannot
       garble a tool call). Total and never raises: whatever it cannot place is ``UNKNOWN``.
@@ -13,10 +17,11 @@ from __future__ import annotations
 
 import asyncio
 
-from fsm_llm.core.codes import LlmFailureCode
+from fsm_llm.core.codes import LlmFailureCode, Reason
+from fsm_llm.core.definitions import LLMResponseError, PromptTooLargeError
 from fsm_llm.llm.interface import is_malformed_tool_call_error
 
-__all__ = ["classify_failure"]
+__all__ = ["classify_failure", "reason_of_llm_error"]
 
 # DECISION plan-2026-11-24T193347-3f4530d3/D-010
 # The ORDER is the mapping. litellm's `Timeout` is a subclass of `APIConnectionError` and reports
@@ -85,3 +90,10 @@ def classify_failure(exc: BaseException, *, tools_sent: bool) -> LlmFailureCode:
             return code
         current = current.__cause__
     return LlmFailureCode.UNKNOWN
+
+
+def reason_of_llm_error(error: LLMResponseError) -> Reason:
+    """The ``Reason`` a run ends with when *error* stopped it (see the module docstring)."""
+    if isinstance(error, PromptTooLargeError):
+        return Reason.PROMPT_TOO_LARGE
+    return Reason.PROVIDER_ERROR

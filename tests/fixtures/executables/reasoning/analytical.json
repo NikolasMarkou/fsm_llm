@@ -20,7 +20,15 @@
           "target_state": "analyze_components",
           "description": "Decomposition complete"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type"
+        ]
+      }
     },
     "analyze_components": {
       "id": "analyze_components",
@@ -37,7 +45,18 @@
           "target_state": "identify_patterns",
           "description": "Component analysis complete"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "components",
+          "attributes",
+          "relationships"
+        ]
+      }
     },
     "identify_patterns": {
       "id": "identify_patterns",
@@ -55,7 +74,20 @@
           "target_state": "integrate_findings",
           "description": "Patterns identified"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "components",
+          "attributes",
+          "relationships",
+          "component_analysis",
+          "data_requirements"
+        ]
+      }
     },
     "integrate_findings": {
       "id": "integrate_findings",
@@ -67,7 +99,20 @@
       ],
       "extraction_instructions": "\n            Integrate all analytical findings:\n\n            - Synthesize component analysis, patterns, and relationships\n            - Create a comprehensive understanding of the problem\n            - Highlight the most important insights and discoveries\n            - Identify implications and potential solutions\n            - Summarize the analytical understanding clearly\n\n            Provide integrated analysis that brings together all analytical work into coherent understanding.\n\n            IMPORTANT: Do not ask questions or request additional input from the user. Integrate based on your complete analytical process.\n            ",
       "response_instructions": "Present the final result clearly. Do not ask questions or request additional input from the user.",
-      "transitions": []
+      "transitions": [],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "component_analysis",
+          "data_requirements",
+          "patterns",
+          "causal_links",
+          "dependencies"
+        ]
+      }
     }
   }
 }

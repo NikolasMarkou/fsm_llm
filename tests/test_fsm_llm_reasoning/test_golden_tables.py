@@ -49,14 +49,17 @@ _GOLDEN_FSMS = {
     # through the nine closed intents; `test_classifier_intents` pins the file to its derivation.
     "classifier": "fe187a5446ca7564f7de07a9335169ff24c3de91b2f2ceee94818cff69bc29a5",
     "simple_calculator": "5e74e1cb5164c203afafedc292131cc5553554c36d68fb2183f92a22bdf2f32b",
-    "analytical": "13fd110501336bf248d06cc4376c1fb0798fcc84713e0fb655f2cefc154f4a20",
-    "deductive": "d0d5c2cfb7978714284bbc47f3c71415c274e6a07ca15345bb8b9a0d3435174e",
-    "inductive": "aedd000dba3f897707b774a8bcc2ffdf0f15a3edf7d8c831d6aa05cc2f250e72",
-    "abductive": "fdc87ca4ead2f1652f9aedb26e13ede13dc92539b886307846067bbf36e73a6d",
-    "analogical": "e26790bfab6c106a281d6fbd2928854ce97e1c1f5dc1c0d63c040dbcf3509c86",
-    "creative": "3929fa9e3361b55efbef4789eaebae4e53467403f59190bf81a91ec5ccd1026c",
-    "critical": "6c50fac4c6ddb083cf3486ae029fa3aa5be6227e4bb364351f1c3b916fa390cc",
-    "hybrid": "08257b872ec74cf329a37e451e98cf414098212a5753e02417c7b728443774ac",
+    # The eight chat strategies below were re-baselined on purpose (D-048 of plan 276ef57a, step 22):
+    # every state declares a `context_scope`, so a 27b run no longer crosses the 30000 character
+    # prompt cap; `test_strategy_scopes.py` pins the rule.
+    "analytical": "c440dc0cb94d0533222efff0f59ca3cd8507870ae02d498189cc17f1a1e4ae88",
+    "deductive": "94ecc6033ef81eedca21b3ecb4e354a7cbfe8f221a9e9f20546af1f0b62f063e",
+    "inductive": "55202c340bb82bccadd650a3433137104c9d144866a04c79cfc4dc105a0fb982",
+    "abductive": "88cffc0f689085aa458e43682e30347e4e89f00700c5c81eb31472f9e4adfe15",
+    "analogical": "460c17cab80123a9ac4633233768d32788f3d9855225530eae194a4abcd7dd3e",
+    "creative": "846bf70709cd60ece55405ad4341789f4ccbc7f38355de5b83cd9f7b95f6a3ab",
+    "critical": "a49cef2db1d2b897ab9a09440bb8bbf7f8c8c1579aa7a32e86dfb06fc7d88626",
+    "hybrid": "5ae2afb89faab61ff762576ceaafd650a8e2f2d4712be75c8abb5ae8c3b16615",
 }
 _GOLDEN_TABLES = {
     "enum": "31951ae8800944462c4c7a9694df81db56fd68dddf414125bf6fef0b4353561d",

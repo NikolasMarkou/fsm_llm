@@ -30,7 +30,8 @@ Interface contract:
   step (a spent ledger adds ``detail["shared_budget"]``, plan 7efd5cb4 D-005). The run's own ``API`` is given ``targets=context.registry``, so a body holding a
   ``call`` state resolves its target like a bare ``API(targets=)`` does (and, with no registry in
   the context, is refused with ``MissingExecutorError`` when the run starts). Results: ``ok``; ``aborted/budget_spent`` (``RunBudgetExceededError``);
-  ``aborted/cancelled`` (the token); ``failed/provider_error`` (``LLMResponseError``);
+  ``aborted/cancelled`` (the token); ``failed/provider_error`` (``LLMResponseError``) or ``failed/prompt_too_large``
+  (``PromptTooLargeError``, D-048 of plan 276ef57a);
   ``failed/return_keys_missing`` (a declared output absent at the terminal state). Anything else
   propagates and an ``asyncio.CancelledError`` is never caught: the engine rolls the turn back
   and the ``finally`` ends the conversation once. ``handle`` is the conversation id.
@@ -68,6 +69,7 @@ from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.api import API
 from fsm_llm.engine.context import RunCancelledError, RunContext
+from fsm_llm.llm.failures import reason_of_llm_error
 from fsm_llm.logging import logger
 
 from .protocol import DEFAULT_EXECUTABLE_MAX_STEPS, check_input_keys
@@ -268,7 +270,7 @@ class FsmInstance:
             # the type only: a provider message can carry text the log should not
             return self._stopped(
                 Status.FAILED,
-                Reason.PROVIDER_ERROR,
+                reason_of_llm_error(error),
                 conversation_id,
                 identity,
                 error=type(error).__name__,

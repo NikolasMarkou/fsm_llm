@@ -75,6 +75,7 @@ The `fixtures/` package holds hand-written lists of context key names and values
 - `test_event_log_extraction.py` - the extraction family: `extraction`, `extraction/miss`, `intent/out_of_scope`, the key filter, shape, quiet failed writes, the fold rule, log on equal to log off.
 - `test_event_log_handlers.py` - `handler` and `executable/resolve`: one event per execution, the outcomes, the calling thread writes, a straggler writes nothing, quiet failed writes, the fold rule, log on equal to log off.
 - `test_purpose.py` - the purpose of a model call: on every `llm/*` event, scope over table, no request byte moves, `usage_by_purpose`.
+- `test_prompt_too_large.py` - `PromptTooLargeError`, `reason_of_llm_error` and the `failed/prompt_too_large` result of a run refused at the prompt cap (plan 276ef57a D-048).
 - `test_failure_codes.py` - `LlmFailureCode` from the real litellm classes, the mapper order, the recorded refusal and malformed fixtures.
 - `test_message_source.py` - `source` on `turn/start` (`user`, `simulator`, `remote_client`, `run`), record only: no approval path or prompt reads it, the scope resets.
 - `test_event_log_lanes.py` - the lane threads of the event log and the fsync outside the append guard: FIFO per tree, inline in sync mode, a cancelled await leaves the job running, `close` and `release` run behind the queued jobs, a checkpoint is acknowledged only after its fsync, a failed fsync poisons the writer; the deferred jobs of a tree (a streamed reply and an awaited push) and the order guard of an inline append.

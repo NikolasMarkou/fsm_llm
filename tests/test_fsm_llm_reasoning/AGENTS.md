@@ -36,6 +36,7 @@ Tests call static methods and model constructors directly with small context dic
 | `test_executables.py` | The nine strategies and `reasoning.solve` as executables (plan ace7a8c8 step 23.2, D-061) | The `reasoning` executable source, ids, contracts, a run on `FsmBodyExecutable`, `strategy_registry()` |
 | `test_cli_stdout.py` | The CLI's own output reaches the terminal without the logger | `main()` in-process, product output through `print()` and failures through `report_error` |
 | `test_exceptions.py` | The exception hierarchy | `details`, `reasoning_type` attributes |
+| `test_strategy_scopes.py` | The `context_scope` of the eight chat strategy files (plan 276ef57a step 22, D-048): structure (problem keys first, never an own key, only declared keys, the two-state window, the hybrid windows) and a verbose scripted model (2300 and 1800 character answers) that must finish every strategy under the prompt cap | The 2300 character row is red for six of the eight on a tree without the scopes |
 | `test_golden_tables.py` | sha256 of the canonical JSON of the FSM definitions and of the strategy tables (enum, registry keys, aliases, descriptions, the strategies' `results` maps, solution order) | Captured before the prompt sentences, state ids and tables were generated; a hash moves only on purpose |
 | `test_handlers.py` | `ReasoningHandlers`, `ContextManager`, `OutputFormatter` | Validation, trace, pruning, merge, final solution |
 | `__init__.py` | Empty package marker | |

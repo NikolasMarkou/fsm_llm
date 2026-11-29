@@ -19,7 +19,15 @@
           "target_state": "identify_commonalities",
           "description": "Observations gathered"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type"
+        ]
+      }
     },
     "identify_commonalities": {
       "id": "identify_commonalities",
@@ -36,7 +44,17 @@
           "target_state": "form_hypothesis",
           "description": "Commonalities identified"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "observations",
+          "data_points"
+        ]
+      }
     },
     "form_hypothesis": {
       "id": "form_hypothesis",
@@ -53,7 +71,19 @@
           "target_state": "test_generalization",
           "description": "Hypothesis formed"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "observations",
+          "data_points",
+          "commonalities",
+          "trends"
+        ]
+      }
     },
     "test_generalization": {
       "id": "test_generalization",
@@ -66,7 +96,19 @@
       ],
       "extraction_instructions": "\n            Rigorously test your generalization against available evidence:\n\n            - How well does it predict or explain other cases not used in forming it?\n            - What counter-examples, exceptions, or contradictory evidence exist?\n            - Under what conditions does the generalization hold or fail?\n            - How strong is the inductive support based on sample size and quality?\n            - What would strengthen or weaken confidence in this generalization?\n\n            Rate the strength of your generalization from 1-10 based on the quality and quantity of supporting evidence.\n\n            IMPORTANT: Do not ask questions or request additional input from the user. Test your generalization rigorously with all available information.\n            ",
       "response_instructions": "Present the final result clearly. Do not ask questions or request additional input from the user.",
-      "transitions": []
+      "transitions": [],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "commonalities",
+          "trends",
+          "hypothesis",
+          "supporting_evidence"
+        ]
+      }
     }
   }
 }

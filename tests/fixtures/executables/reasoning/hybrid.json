@@ -22,7 +22,16 @@
           "target_state": "apply_analytical",
           "description": "Components identified and mapped to reasoning approaches"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "evaluation_results"
+        ]
+      }
     },
     "apply_analytical": {
       "id": "apply_analytical",
@@ -39,7 +48,17 @@
           "target_state": "apply_logical",
           "description": "Analytical reasoning systematically applied"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "problem_aspects",
+          "reasoning_map"
+        ]
+      }
     },
     "apply_logical": {
       "id": "apply_logical",
@@ -56,7 +75,19 @@
           "target_state": "apply_creative",
           "description": "Logical reasoning systematically applied"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "problem_aspects",
+          "reasoning_map",
+          "analytical_breakdown",
+          "component_relationships"
+        ]
+      }
     },
     "apply_creative": {
       "id": "apply_creative",
@@ -73,7 +104,19 @@
           "target_state": "critical_evaluation",
           "description": "Creative reasoning systematically applied"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "analytical_breakdown",
+          "component_relationships",
+          "logical_conclusions",
+          "reasoning_chain"
+        ]
+      }
     },
     "critical_evaluation": {
       "id": "critical_evaluation",
@@ -151,7 +194,21 @@
             }
           ]
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "analytical_breakdown",
+          "component_relationships",
+          "logical_conclusions",
+          "reasoning_chain",
+          "creative_insights",
+          "novel_approaches"
+        ]
+      }
     },
     "integrate_solution": {
       "id": "integrate_solution",
@@ -168,7 +225,22 @@
           "target_state": "finalize_hybrid",
           "description": "Solution comprehensively integrated"
         }
-      ]
+      ],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "analytical_breakdown",
+          "component_relationships",
+          "logical_conclusions",
+          "reasoning_chain",
+          "creative_insights",
+          "novel_approaches",
+          "evaluation_results"
+        ]
+      }
     },
     "finalize_hybrid": {
       "id": "finalize_hybrid",
@@ -180,7 +252,17 @@
       ],
       "extraction_instructions": "\n            Present the final comprehensive hybrid solution with complete synthesis:\n\n            - What is your final, most comprehensive and well-reasoned solution?\n            - How did each reasoning type (analytical, logical, creative, critical) contribute uniquely?\n            - What is the particular strength and advantage of this multi-faceted reasoning approach?\n            - How confident are you in this hybrid solution and why?\n            - What would be the most logical next steps for implementation, testing, or further development?\n\n            Provide a complete synthesis that demonstrates and showcases the power of systematically combined reasoning approaches.\n\n            IMPORTANT: Do not ask questions or request additional input from the user. Present your final integrated solution based on the complete hybrid reasoning process.\n            ",
       "response_instructions": "Present the final result clearly. Do not ask questions or request additional input from the user.",
-      "transitions": []
+      "transitions": [],
+      "context_scope": {
+        "read_keys": [
+          "problem_statement",
+          "problem_components",
+          "constraints",
+          "problem_type",
+          "integrated_solution",
+          "reasoning_synthesis_notes"
+        ]
+      }
     }
   }
 }

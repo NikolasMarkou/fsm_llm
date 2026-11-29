@@ -14,6 +14,14 @@ The comparer is shown able to FAIL: ``TestTheComparerCanFail`` plants a changed 
 extra hook call, an extra event and a dropped result field in a copy of the golden, and every one
 is reported.
 
+One deliberate delta in the golden besides the hooked solve (D-048 of plan 276ef57a, step 22): the eight
+chat strategy files gained a ``context_scope`` per state, so the request bytes (``sha256``) and the
+identities (``instance_identity``, ``template_identity``, ``fsm_id``) of a run of such a strategy moved. Five
+cases run one: ``PG-reasoning`` ``analytical_ok``, ``deductive_ok``, ``retry_loop`` and ``stream_ok``, and
+``PG-adapters`` ``solve_ok``. Those 128 leaves were rewritten in place from the tree, and only those leaves
+(a script compared every other leaf of the five cases and found each equal to the base: results, events,
+errors, step numbers, hook calls); every other case is still the base's.
+
 The file also holds one class per runner (the agent, the reasoning engine) and the cross-runner
 acceptance (step 8): ``TestOneLog``, ``TestOneCancel``, ``TestOneBudget``,
 ``TestOneBudgetOverARunLoop``, ``TestThreeThreadsOneLedger`` and ``TestNoGrant`` run an agent, a
