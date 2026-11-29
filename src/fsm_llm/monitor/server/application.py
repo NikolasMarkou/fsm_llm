@@ -59,13 +59,15 @@ async def _lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         # D-055: its setup is data the caller supplied, its runtime state is gone.
         logger.warning(
             "the configured manager was closed; serving a fresh one with its "
-            "config, event log and dashboard config"
+            "config, event log, library and dashboard config"
         )
         fresh = InstanceManager(_manager.config)
         if (log := _manager.event_log) is not None:
             fresh.attach_event_log(log)
         if (registry := _manager.executables) is not None:
             fresh.attach_executables(registry)
+        if (library := _manager.library) is not None:
+            fresh.attach_library(library)
         if _manager.dashboard_config is not None:
             fresh.dashboard_config = _manager.dashboard_config
         _manager = fresh

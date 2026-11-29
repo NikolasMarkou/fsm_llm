@@ -38,6 +38,11 @@ class MonitorCapacityError(MonitorError):
     pass
 
 
+class LibraryNotConfiguredError(MonitorError):
+    """Raised when a request needs the FSM library and ``fsm-llm-monitor --library DIR`` was
+    not given (HTTP 404 ``library not configured``)."""
+
+
 class ConversationEndingError(ConversationBusyError):
     """Raised when a conversation is already being ended by another caller (HTTP 409
     ``conversation is already being ended``). A core ``ConversationBusyError`` (a turn

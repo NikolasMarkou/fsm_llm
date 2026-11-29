@@ -4,6 +4,7 @@ body reader and the API-key gate dependency."""
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Awaitable
 from typing import Any, NoReturn, TypeVar
 
@@ -11,9 +12,14 @@ from fastapi import Depends, HTTPException
 from starlette.requests import Request
 
 from fsm_llm.core.definitions import ConversationBusyError
+from fsm_llm.core.fsm_library import LibraryError
 from fsm_llm.logging import logger
 
-from ..exceptions import ConversationEndingError, MonitorCapacityError
+from ..exceptions import (
+    ConversationEndingError,
+    LibraryNotConfiguredError,
+    MonitorCapacityError,
+)
 from .application import _require_api_key
 
 _T = TypeVar("_T")
@@ -21,11 +27,44 @@ _T = TypeVar("_T")
 # Default timeout for synchronous FSM/LLM operations wrapped in asyncio.to_thread
 _LLM_OPERATION_TIMEOUT = 120.0
 
+# The 504 text of a bounded model call: the cause and the remedy (a local model that was
+# unloaded can take longer than the cap to answer its first call; the worker thread keeps
+# running, so a retry usually finds the model loaded). The prefix is what clients match.
+LLM_TIMEOUT_DETAIL = (
+    f"LLM operation timed out after {_LLM_OPERATION_TIMEOUT:g} s. The model may still be "
+    "loading (a cold local model can take longer than that on its first call); wait a "
+    "moment and retry."
+)
+
+_LIBRARY_STATUS = {
+    "bad_name": 400,
+    "invalid": 400,
+    "unsafe_path": 400,
+    "exists": 409,
+    "not_found": 404,
+}
+
+# What pydantic appends to a message: a documentation URL line and, at the end of each error
+# line, a `[type=..., input_value=..., input_type=...]` block that echoes the input (user
+# text); the block is cut to the end of its line, whatever the echo holds.
+_PYDANTIC_URL = re.compile(
+    r"\s*For further information visit https://errors\.pydantic\.dev/\S*"
+)
+_PYDANTIC_ECHO = re.compile(r" \[type=\w+(?:\]|, input_value=[^\n]*)")
+
+
+def _clean_detail(text: str) -> str:
+    """*text* without the pydantic documentation URL and the ``input_value`` echo of a
+    validation message (a 400 body names the field and the problem, never the input)."""
+    return _PYDANTIC_ECHO.sub("", _PYDANTIC_URL.sub("", text)).strip()
+
 
 def _raise_http(e: Exception, action: str) -> NoReturn:
     """Map a manager exception to an HTTP error (one mapping for all routes).
 
-    KeyError -> 404, TypeError (wrong instance type) / ValueError -> 400,
+    KeyError -> 404, TypeError (wrong instance type) / ValueError -> 400 (the pydantic URL
+    and input echo are stripped), LibraryError -> by its code (``_LIBRARY_STATUS``; ``io``
+    is a 500 with a generic detail), LibraryNotConfiguredError -> 404,
     ConversationEndingError / ConversationBusyError -> 409, MonitorCapacityError -> 429,
     NotImplementedError -> 501, anything else -> 500
     with a generic detail (the exception text is logged, never returned).
@@ -36,6 +75,14 @@ def _raise_http(e: Exception, action: str) -> NoReturn:
         raise HTTPException(status_code=404, detail="not found") from e
     if isinstance(e, FileNotFoundError):
         raise HTTPException(status_code=404, detail="not found") from e
+    if isinstance(e, LibraryNotConfiguredError):
+        raise HTTPException(status_code=404, detail="library not configured") from e
+    if isinstance(e, LibraryError):  # before ValueError, its base
+        status = _LIBRARY_STATUS.get(e.code, 500)
+        if status == 500:
+            logger.error(f"Failed to {action}: {e}")
+            raise HTTPException(status_code=500, detail="library I/O error") from e
+        raise HTTPException(status_code=status, detail=_clean_detail(str(e))) from e
     if isinstance(e, ConversationEndingError):  # before its base class below
         raise HTTPException(
             status_code=409, detail="conversation is already being ended"
@@ -49,7 +96,7 @@ def _raise_http(e: Exception, action: str) -> NoReturn:
     if isinstance(e, NotImplementedError):
         raise HTTPException(status_code=501, detail=str(e) or "not available") from e
     if isinstance(e, TypeError | ValueError):
-        raise HTTPException(status_code=400, detail=str(e)) from e
+        raise HTTPException(status_code=400, detail=_clean_detail(str(e))) from e
     logger.error(f"Failed to {action}: {e}")
     raise HTTPException(status_code=500, detail="Internal server error") from e
 

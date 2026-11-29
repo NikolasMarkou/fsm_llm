@@ -1826,6 +1826,7 @@ fsm_llm.monitor.InstanceManager class
   def attach_api(self, api: API) -> None
   def attach_event_log(self, log: EventLog) -> None
   def attach_executables(self, registry: ExecutableRegistry) -> None
+  def attach_library(self, root: str | Path) -> None
   def cancel_agent(self, instance_id: str) -> bool
   def cancel_workflow(self, instance_id: str, wf_instance_id: str, reason: str = '') -> bool
   def close(self) -> None
@@ -1854,8 +1855,9 @@ fsm_llm.monitor.InstanceManager class
   def get_workflow_status(self, instance_id: str, wf_instance_id: str) -> dict[str, Any]
   property global_collector
   def launch_agent(self, agent_type: str = 'react', task: str = '', tools_config: list[StubToolConfig] | None = None, model: str | None = None, max_iterations: int = 10, timeout_seconds: float = 120.0, label: str = '') -> ManagedAgent
-  def launch_fsm(self, preset_id: str | None = None, fsm_json: dict[str, Any] | None = None, model: str | None = None, temperature: float = 0.5, label: str = '') -> ManagedFSM
+  def launch_fsm(self, preset_id: str | None = None, fsm_json: dict[str, Any] | None = None, model: str | None = None, temperature: float = 0.5, label: str = '', library_name: str | None = None) -> ManagedFSM
   def launch_workflow(self, preset_id: str | None = None, definition_json: dict[str, Any] | None = None, label: str = '') -> ManagedWorkflow
+  property library
   def list_instances(self, type_filter: str | None = None) -> list[InstanceInfo]
   def send_message(self, instance_id: str, conversation_id: str, message: str) -> dict[str, Any]
   def send_workflow_event(self, instance_id: str, event_type: str, payload: dict[str, Any] | None = None, wf_instance_id: str | None = None) -> list[str]
@@ -1872,6 +1874,7 @@ fsm_llm.monitor.LaunchAgentRequest class(BaseModel)
 fsm_llm.monitor.LaunchFSMRequest class(BaseModel)
   field preset_id: str | None = None
   field fsm_json: dict[str, Any] | None = None
+  field library_name: str | None = None
   field model: str | None = None
   field temperature: float = 0.5
   field label: str = ''

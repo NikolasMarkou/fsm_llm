@@ -253,11 +253,27 @@ class LaunchFSMRequest(BaseModel):
 
     preset_id: str | None = None
     fsm_json: dict[str, Any] | None = None
+    library_name: str | None = None  # an FSM saved in the library (`--library DIR`)
     model: str | None = None  # None or blank: env LLM_MODEL, else HTTP 400
     temperature: float = Field(
         default=DEFAULT_FSM_TEMPERATURE, ge=MIN_TEMPERATURE, le=MAX_TEMPERATURE
     )
     label: str = ""
+
+
+class SaveLibraryRequest(BaseModel):
+    """Request to save an FSM definition in the library under ``name``."""
+
+    name: str
+    fsm_json: dict[str, Any]
+    overwrite: bool = False
+
+
+class ValidateFSMRequest(BaseModel):
+    """Request to check an FSM: the definition itself or a library name (exactly one)."""
+
+    fsm_json: dict[str, Any] | None = None
+    library_name: str | None = None
 
 
 class StartConversationRequest(BaseModel):

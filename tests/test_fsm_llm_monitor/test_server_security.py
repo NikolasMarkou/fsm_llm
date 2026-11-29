@@ -33,6 +33,7 @@ from fsm_llm.monitor.server import (
     routes_builder,
     routes_monitoring,
 )
+from fsm_llm.monitor.server.support import LLM_TIMEOUT_DETAIL
 
 
 def _client(api_key: str | None = None) -> TestClient:
@@ -246,14 +247,14 @@ class TestErrorMapping:
                 "/api/fsm/x/converse",
                 {"message": "hi", "conversation_id": "c"},
                 "send_message",
-                "LLM operation timed out",
+                LLM_TIMEOUT_DETAIL,
             ),
             (
                 "post",
                 "/api/fsm/x/start",
                 {},
                 "start_conversation",
-                "LLM operation timed out",
+                LLM_TIMEOUT_DETAIL,
             ),
         ],
     )

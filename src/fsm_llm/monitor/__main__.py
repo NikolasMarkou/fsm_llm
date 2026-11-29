@@ -107,6 +107,14 @@ def main_cli() -> None:
         help="Pattern files (*.json) in DIR are launchable agent types beside the "
         "built-in ones (a file named like a built-in is refused)",
     )
+    parser.add_argument(
+        "--library",
+        metavar="DIR",
+        default=None,
+        help="Serve the FSM library in DIR (fsms/<name>.json, the one `fsm-llm --library` "
+        "and `fsm-llm-meta --library` use): list, save, check and launch by name; "
+        "created on the first save",
+    )
     add_env_file(parser)
     args = parser.parse_args()
 
@@ -142,6 +150,13 @@ def main_cli() -> None:
         log = args.event_log
         if log and os.path.exists(log) and not os.path.isdir(log):
             raise FileNotFoundError(f"--event-log {log}: not a directory")
+        # A missing DIR is made by the first save (the library creates it lazily)
+        if (
+            args.library
+            and os.path.exists(args.library)
+            and not os.path.isdir(args.library)
+        ):
+            raise FileNotFoundError(f"--library {args.library}: not a directory")
         if args.executables:
             from fsm_llm.agents import executables as patterns
             from fsm_llm.engine.executables.directory import load_directory_registry
@@ -215,6 +230,11 @@ def main_cli() -> None:
         from .server import get_manager
 
         get_manager().attach_executables(registry)
+
+    if args.library:
+        from .server import get_manager
+
+        get_manager().attach_library(args.library)
 
     url = _browser_url(args.host, args.port)
     print(f"FSM-LLM Monitor starting at {url}")

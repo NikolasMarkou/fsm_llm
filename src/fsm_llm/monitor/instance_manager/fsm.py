@@ -11,6 +11,8 @@ from typing import Any
 
 from fsm_llm import API
 from fsm_llm.core.codes import MessageSource, message_source
+from fsm_llm.core.definitions import MissingExecutorError
+from fsm_llm.core.fsm_library import load_fsm
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
 
@@ -20,7 +22,11 @@ from ..constants import (
 from ..definitions import (
     ConversationSnapshot,
 )
-from ..exceptions import ConversationEndingError, MonitorCapacityError
+from ..exceptions import (
+    ConversationEndingError,
+    LibraryNotConfiguredError,
+    MonitorCapacityError,
+)
 from .examples import load_preset_json
 from .handlers import register_monitor_handlers
 from .managed import ManagedFSM, _new_instance_id
@@ -37,15 +43,43 @@ class FsmMixin(_InstanceSurface):
         model: str | None = None,
         temperature: float = DEFAULT_FSM_TEMPERATURE,
         label: str = "",
+        library_name: str | None = None,
     ) -> ManagedFSM:
-        """Launch a new FSM instance from preset or raw JSON."""
-        fsm_data = self._resolve_fsm_data(preset_id, fsm_json)
+        """Launch a new FSM instance from a preset, raw JSON or a library name.
+
+        ``library_name`` (an FSM saved with ``core.fsm_library``) is the one source of
+        its launch: beside a preset id or raw JSON it is a ``ValueError``; with no
+        library attached it is ``LibraryNotConfiguredError``; a bad or unknown name is
+        the library's own ``LibraryError``.
+        """
+        if library_name is not None and (preset_id is not None or fsm_json is not None):
+            raise ValueError(
+                "Give one of preset_id, fsm_json or library_name, not several"
+            )
+        fsm_data = self._resolve_fsm_data(preset_id, fsm_json, library_name)
         if fsm_data is None:
-            raise ValueError("Must provide either preset_id or fsm_json")
+            raise ValueError("Must provide either preset_id, fsm_json or library_name")
         instance_id = _new_instance_id()
-        api = API.from_definition(
-            fsm_data, model=resolve_model(model), temperature=temperature
-        )
+        try:
+            api = API.from_definition(
+                fsm_data, model=resolve_model(model), temperature=temperature
+            )
+        except MissingExecutorError as e:
+            # DECISION plan-2026-11-28T175224-276ef57a/D-022
+            # The monitor registers no executor and no target resolver, so a `synthesize` or
+            # `call` state cannot run here. Say so in dashboard words: core's message tells a
+            # Python caller to pass `executors=`/`targets=`, which a dashboard user cannot do.
+            # Do NOT pass the core text through, and do NOT register a SynthesizeExecutor or an
+            # ExecutableTargets here without a decision (a model-written FSM and delegated runs
+            # need the gates, the event log and the approval seam the monitor does not build).
+            what = (
+                f"a '{e.kind}' state" if e.kind else "a state of a kind it cannot run"
+            )
+            where = f" ('{e.state_id}')" if e.state_id else ""
+            raise ValueError(
+                f"this FSM has {what}{where}, which the monitor cannot run (it has no "
+                "executor or target resolver for it); run it from Python instead"
+            ) from e
 
         # Per-instance collector, wired next to the global one
         collector = self._new_collector()
@@ -56,7 +90,8 @@ class FsmMixin(_InstanceSurface):
             instance_id=instance_id,
             api=api,
             label=label or fsm_data.get("name", f"FSM-{instance_id[:6]}"),
-            source=preset_id or "custom",
+            source=preset_id
+            or (f"library:{library_name}" if library_name else "custom"),
         )
         try:
             self._register_instance(managed, collector, "FSM")
@@ -184,8 +219,14 @@ class FsmMixin(_InstanceSurface):
         self,
         preset_id: str | None,
         fsm_json: dict[str, Any] | None,
+        library_name: str | None = None,
     ) -> dict[str, Any] | None:
-        """Resolve FSM definition from preset ID or raw JSON."""
+        """Resolve FSM definition from a library name, raw JSON or a preset ID."""
+        if library_name is not None:
+            root = self._library
+            if root is None:
+                raise LibraryNotConfiguredError("library not configured")
+            return load_fsm(root, library_name)
         if fsm_json is not None:
             return fsm_json
         return None if preset_id is None else load_preset_json(preset_id)

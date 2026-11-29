@@ -179,6 +179,9 @@ _ROUTES = [
     ("POST", "/api/fsm/{instance_id}/converse"),
     ("POST", "/api/fsm/{instance_id}/end"),
     ("GET", "/api/fsm/{instance_id}/conversations"),
+    ("GET", "/api/library"),
+    ("POST", "/api/library"),
+    ("POST", "/api/fsm/validate"),
     ("GET", "/api/workflow/presets"),
     ("POST", "/api/workflow/launch"),
     ("POST", "/api/workflow/{instance_id}/advance"),
@@ -211,7 +214,7 @@ _ROUTE_HOMES = (
     + ["starlette"]
     + ["application"] * 3
     + ["routes_monitoring"] * 19
-    + ["routes_fsm"] * 5
+    + ["routes_fsm"] * 8
     + ["routes_workflow"] * 7
     + ["routes_agent"] * 5
     + ["routes_visualize"] * 7

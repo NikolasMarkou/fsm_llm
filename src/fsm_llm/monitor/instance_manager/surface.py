@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     import collections
     import threading
+    from pathlib import Path
 
     from fsm_llm import API, LLMUsage
     from fsm_llm.engine.executables import ExecutableRegistry
@@ -38,6 +39,7 @@ class _InstanceSurface:
         _ended_usage: LLMUsage | None
         _catalog_lock: threading.Lock
         _executables: ExecutableRegistry | None
+        _library: Path | None
         _workflow_registry: ExecutableRegistry | None
         _agent_rows: list[dict[str, Any]] | None
 

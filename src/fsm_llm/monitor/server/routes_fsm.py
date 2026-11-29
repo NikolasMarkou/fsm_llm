@@ -3,16 +3,26 @@
 from __future__ import annotations
 
 import asyncio
+import os
+from pathlib import Path
 from typing import Any
+
+from fastapi import HTTPException
+
+from fsm_llm.core.fsm_library import list_fsms, load_fsm, save_fsm
+from fsm_llm.core.verify.check import check_fsm
 
 from ..definitions import (
     EndConversationRequest,
     LaunchFSMRequest,
+    SaveLibraryRequest,
     SendMessageRequest,
     StartConversationRequest,
+    ValidateFSMRequest,
 )
+from ..exceptions import LibraryNotConfiguredError
 from .application import app, get_manager
-from .support import _GATED, _bounded, _raise_http
+from .support import _GATED, LLM_TIMEOUT_DETAIL, _bounded, _raise_http
 
 # --- REST API: FSM Launch/Control ---
 
@@ -27,6 +37,7 @@ async def api_fsm_launch(req: LaunchFSMRequest) -> dict[str, Any]:
             mgr.launch_fsm,
             preset_id=req.preset_id,
             fsm_json=req.fsm_json,
+            library_name=req.library_name,
             model=req.model,
             temperature=req.temperature,
             label=req.label,
@@ -45,7 +56,7 @@ async def api_fsm_start_conversation(
     conv_id, response = await _bounded(
         asyncio.to_thread(mgr.start_conversation, instance_id, req.initial_context),
         f"start conversation on instance {instance_id}",
-        "LLM operation timed out",
+        LLM_TIMEOUT_DETAIL,
     )
     return {"conversation_id": conv_id, "response": response}
 
@@ -59,7 +70,7 @@ async def api_fsm_converse(instance_id: str, req: SendMessageRequest) -> dict[st
             mgr.send_message, instance_id, req.conversation_id, req.message
         ),
         f"send message to instance {instance_id}",
-        "LLM operation timed out",
+        LLM_TIMEOUT_DETAIL,
     )
 
 
@@ -72,7 +83,7 @@ async def api_fsm_end_conversation(
     await _bounded(
         asyncio.to_thread(mgr.end_conversation, instance_id, req.conversation_id),
         f"end conversation on instance {instance_id}",
-        "LLM operation timed out",
+        LLM_TIMEOUT_DETAIL,
     )
     return {"status": "ok"}
 
@@ -86,3 +97,83 @@ async def api_fsm_conversations(instance_id: str) -> list[dict[str, Any]]:
         return [s.model_dump() for s in snapshots]
     except Exception as e:
         _raise_http(e, f"get conversations for instance {instance_id}")
+
+
+# --- REST API: FSM library and validation (`fsm-llm-monitor --library DIR`) ---
+
+
+def _library_root() -> Path:
+    """The attached library root, or ``LibraryNotConfiguredError`` (404)."""
+    root = get_manager().library
+    if root is None:
+        raise LibraryNotConfiguredError("library not configured")
+    return root
+
+
+_LIBRARY_TIMEOUT_DETAIL = "library operation timed out"
+
+
+@app.get("/api/library", dependencies=_GATED)
+async def api_library_list() -> dict[str, Any]:
+    """The FSMs saved in the library: ``{fsms: [{name, states, valid, mtime, description}]}``."""
+    try:
+        root = _library_root()
+    except LibraryNotConfiguredError as e:
+        _raise_http(e, "list the library")
+    return {
+        "fsms": await _bounded(
+            asyncio.to_thread(list_fsms, root),
+            "list the library",
+            _LIBRARY_TIMEOUT_DETAIL,
+        )
+    }
+
+
+def _save(root: Path, req: SaveLibraryRequest) -> dict[str, Any]:
+    result = save_fsm(root, req.name, req.fsm_json, overwrite=req.overwrite)
+    base = Path(os.path.expanduser(os.fspath(root))).resolve()
+    return {
+        "name": result.name,
+        "path": result.path.relative_to(base).as_posix(),
+        "warnings": result.warnings,
+    }
+
+
+@app.post("/api/library", dependencies=_GATED)
+async def api_library_save(req: SaveLibraryRequest) -> dict[str, Any]:
+    """Save an FSM definition under a name: ``{name, path (relative to the library), warnings}``.
+
+    Refused (400) when the loader or the validator finds an error; an existing name is a
+    409 unless ``overwrite`` is true. Every other finding of the check is a warning."""
+    try:
+        root = _library_root()
+    except LibraryNotConfiguredError as e:
+        _raise_http(e, "save to the library")
+    return await _bounded(
+        asyncio.to_thread(_save, root, req),
+        "save to the library",
+        _LIBRARY_TIMEOUT_DETAIL,
+    )
+
+
+def _check(root: Path | None, req: ValidateFSMRequest) -> dict[str, Any]:
+    if req.library_name is not None:
+        if root is None:
+            raise LibraryNotConfiguredError("library not configured")
+        return check_fsm(load_fsm(root, req.library_name)).as_dict()
+    return check_fsm(req.fsm_json).as_dict()
+
+
+@app.post("/api/fsm/validate", dependencies=_GATED)
+async def api_fsm_validate(req: ValidateFSMRequest) -> dict[str, Any]:
+    """The verdict of ``fsm-llm-validate`` (``is_valid, errors, warnings, info``) for the
+    definition in ``fsm_json`` or for the library FSM ``library_name`` (exactly one)."""
+    if (req.fsm_json is None) == (req.library_name is None):
+        raise HTTPException(
+            status_code=400, detail="give exactly one of fsm_json or library_name"
+        )
+    return await _bounded(
+        asyncio.to_thread(_check, get_manager().library, req),
+        "validate an FSM",
+        _LIBRARY_TIMEOUT_DETAIL,
+    )

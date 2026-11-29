@@ -1384,6 +1384,11 @@
       "delta": 2,
       "reason": "plan 276ef57a D-009: the agent artifact model is the run's model or absent (anchor and the supersede note on the 0068b055 D-011 comment in meta_builders/agent.py)",
       "token": "plan-2026-11-28T175224-276ef57a/D-009"
+    },
+    {
+      "delta": 1,
+      "reason": "step 6 of plan 276ef57a adds the D-022 anchor (monitor launch refuses synthesize and call states in plain words)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-022"
     }
   ]
 }

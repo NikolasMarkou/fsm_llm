@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import collections
 import threading
+from pathlib import Path
 from typing import Any, TypeVar
 
 from fsm_llm import API, LLMUsage
@@ -82,6 +83,8 @@ class InstanceManager(
         self._attached_api: API | None = None
         # A directory of event logs given by the caller (the Event log page)
         self._event_log: EventLog | None = None
+        # The FSM library root given by `--library DIR` (the files are `core.fsm_library`'s)
+        self._library: Path | None = None
         # What the interfaces of torn-down FSM instances used (see _fold_usage)
         self._ended_usage: LLMUsage | None = None
 
@@ -173,6 +176,18 @@ class InstanceManager(
         the caller keeps it and closes it)."""
         with self._lock:
             self._event_log = log
+
+    @property
+    def library(self) -> Path | None:
+        """The FSM library root attached with ``attach_library``, else None (no library)."""
+        with self._lock:
+            return self._library
+
+    def attach_library(self, root: str | Path) -> None:
+        """Serve the FSM library under *root* (``core.fsm_library``: the one store, this class
+        keeps only the path; nothing is created until the first save)."""
+        with self._lock:
+            self._library = Path(root)
 
     @property
     def executables(self) -> ExecutableRegistry | None:
