@@ -52,6 +52,13 @@ if TYPE_CHECKING:
 _PROG = "fsm-llm-meta"
 
 
+def _rounds(text: str) -> int:
+    """An integer of 0 or more, else a usage error (exit 2, not the config's pydantic text)."""
+    if not text.isdecimal():
+        raise argparse.ArgumentTypeError(f"{text!r} is not an integer of 0 or more")
+    return int(text)
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=_PROG,
@@ -120,7 +127,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--repair-rounds",
-        type=int,
+        type=_rounds,
         metavar="N",
         help="extra build calls to fix a faulty FSM "
         f"(default: {MetaDefaults.MAX_REPAIR_ROUNDS}, 0 turns repair off)",

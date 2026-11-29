@@ -1394,6 +1394,16 @@
       "delta": 1,
       "reason": "step 7 of plan 276ef57a adds the D-025 anchor (a completed builder session stays until its TTL; the cap drops completed sessions first)",
       "token": "plan-2026-11-28T175224-276ef57a/D-025"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 276ef57a step 10.1: anchors D-004 (check.py severity table, handlers.py judge) and D-018 (check.py load_errors) added by the review fixes",
+      "token": "plan-2026-11-28T175224-276ef57a/D-004"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a step 10.1: anchors D-004 (check.py severity table, handlers.py judge) and D-018 (check.py load_errors) added by the review fixes",
+      "token": "plan-2026-11-28T175224-276ef57a/D-018"
     }
   ]
 }

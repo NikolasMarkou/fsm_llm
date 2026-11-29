@@ -27,6 +27,11 @@ from .support import (
 
 # Builder builds run a multi-step LLM loop — needs more time
 _BUILDER_OPERATION_TIMEOUT = 300.0
+# The repair rounds of a build stop this long before the send route gives up: the loop's
+# seconds check is predictive and leaves out the classification calls of the same send, so a
+# bound equal to the route's would let a cold model end in a 504 while the worker finishes.
+_REPAIR_MARGIN_SECONDS = 60.0
+_MIN_REPAIR_SECONDS = 30.0
 
 # --- Builder (Meta-Agent) ---
 
@@ -150,6 +155,9 @@ def _build_start_agent(req: BuilderStartRequest) -> Any:
         "model": model,
         "temperature": req.temperature,
         "max_tokens": req.max_tokens,
+        "max_repair_seconds": max(
+            _MIN_REPAIR_SECONDS, _BUILDER_OPERATION_TIMEOUT - _REPAIR_MARGIN_SECONDS
+        ),
     }
 
     config = MetaAgentConfig(**config_kwargs)

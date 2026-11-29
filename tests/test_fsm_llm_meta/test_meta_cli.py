@@ -528,6 +528,9 @@ class TestUsageErrorsAreExit2:
             ["--overwrite"],
             ["--request", "r", "--library", "x", "--name", "n", "-o", "f.json"],
             ["--request", "r", "--type", "robot"],
+            ["--request", "r", "--repair-rounds", "-1"],
+            ["--request", "r", "--repair-rounds", "two"],
+            ["--request", "r", "--repair-rounds", "1.5"],
         ],
     )
     def test_a_flag_without_its_partner_is_a_usage_error(self, argv, capsys):
@@ -535,4 +538,6 @@ class TestUsageErrorsAreExit2:
         with pytest.raises(SystemExit) as exit_info:
             meta_cli.main(["--model", _MODEL, *argv])
         assert exit_info.value.code == 2
-        assert capsys.readouterr().out == "" and llm.requests == []
+        captured = capsys.readouterr()
+        assert captured.out == "" and llm.requests == []
+        assert "validation error" not in captured.err

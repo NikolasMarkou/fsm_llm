@@ -102,6 +102,39 @@ def _seed(sid: str, *, complete: bool, ts: float | None = None) -> _Agent:
     return agent
 
 
+class TestRepairSecondsStayUnderTheRouteBound:
+    """Review 7 of iteration 1: the repair loop's seconds bound equalled the 300 s of the
+    send route, so a cold model could end in a 504 while the build finished in the worker."""
+
+    def test_the_agent_gets_a_repair_bound_below_the_route_bound(self, client):
+        sid = client.post("/api/builder/start", json={"model": "m"}).json()[
+            "session_id"
+        ]
+        agent, _ = routes_builder._builder_sessions[sid]
+        assert agent.config.max_repair_seconds == 240.0
+        assert (
+            agent.config.max_repair_seconds < routes_builder._BUILDER_OPERATION_TIMEOUT
+        )
+
+    def test_the_bound_follows_the_route_bound_and_has_a_floor(
+        self, client, monkeypatch
+    ):
+        monkeypatch.setattr(routes_builder, "_BUILDER_OPERATION_TIMEOUT", 500.0)
+        sid = client.post("/api/builder/start", json={"model": "m"}).json()[
+            "session_id"
+        ]
+        assert (
+            routes_builder._builder_sessions[sid][0].config.max_repair_seconds == 440.0
+        )
+        monkeypatch.setattr(routes_builder, "_BUILDER_OPERATION_TIMEOUT", 70.0)
+        sid = client.post("/api/builder/start", json={"model": "m"}).json()[
+            "session_id"
+        ]
+        assert (
+            routes_builder._builder_sessions[sid][0].config.max_repair_seconds == 30.0
+        )
+
+
 class TestACompletedSessionStaysReadable:
     def test_the_result_is_readable_right_after_the_build(self, client):
         sid = _built(client)

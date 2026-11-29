@@ -203,6 +203,9 @@ class HandlersMixin(_MetaBuilderSurface):
             # assembly found none: the builder's own load already named a loader failure, and
             # an edge it dropped makes the flow findings a cascade. Its warnings never
             # invalidate a build. `check_fsm` never raises, as this handler must not.
+            # DECISION plan-2026-11-28T175224-276ef57a/D-004: `check_fsm` is the one verdict
+            # (loop, save, validate route). Do NOT run the flow analyses or `FSMValidator`
+            # beside it here, and do NOT turn a warning into an invalid build.
             report = check_fsm(builder.to_dict())
             warnings = report.warnings
             if outcome == MetaBuildOutcome.VALID and not report.is_valid:

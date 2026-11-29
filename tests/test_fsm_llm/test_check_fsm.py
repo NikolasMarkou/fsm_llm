@@ -558,6 +558,64 @@ class TestPassThroughGate:
         fsm = self._chain([_edge("done", "size"), _edge("start", "toppings")])
         assert _pass_through(check_fsm(fsm)) == []
 
+    def test_a_key_the_predecessor_only_declares_is_not_collected(self):
+        # review 1 of iteration 1: `start` lists three keys but its edge waits for one
+        fsm = _fsm(
+            _state(
+                "start",
+                keys=("size", "toppings", "address"),
+                edges=[_edge("ask_toppings", "size")],
+            ),
+            _state(
+                "ask_toppings",
+                keys=("toppings",),
+                edges=[_edge("ask_address", "toppings")],
+            ),
+            _state("ask_address", keys=("address",), edges=[_edge("done", "address")]),
+            _state("done"),
+        )
+        assert _pass_through(check_fsm(fsm)) == []
+
+    def test_an_early_answer_followed_by_a_follow_up_waits(self):
+        fsm = _fsm(
+            _state("start", keys=("name", "email"), edges=[_edge("ask_email", "name")]),
+            _state("ask_email", keys=("email",), edges=[_edge("done", "email")]),
+            _state("done"),
+        )
+        assert _pass_through(check_fsm(fsm)) == []
+
+    def test_a_hollow_predecessor_does_not_collect_what_it_declares(self):
+        fsm = _fsm(
+            _state("start", keys=("size",), edges=[_edge("ask_size")]),
+            _state("ask_size", keys=("size",), edges=[_edge("done", "size")]),
+            _state("done"),
+        )
+        report = check_fsm(fsm)
+        assert _pass_through(report) == []
+        assert "hollow-state" in {f.code for f in report.findings}
+
+    def test_a_key_gated_two_states_back_is_still_collected(self):
+        fsm = _fsm(
+            _state("start", edges=[_edge("a", "size")]),
+            _state("a", edges=[_edge("mid")]),
+            _state("mid", edges=[_edge("done", "size")]),
+            _state("done"),
+        )
+        report = check_fsm(fsm)
+        assert _pass_through(report) == ["mid"]
+        assert "'start' already collects" in report.findings[-1].message
+
+    def test_the_state_named_is_the_one_whose_edge_gated_on_the_key(self):
+        fsm = _fsm(
+            _state("start", keys=("size",), edges=[_edge("a", "q")]),
+            _state("a", edges=[_edge("mid", "size")]),
+            _state("mid", edges=[_edge("done", "size")]),
+            _state("done"),
+        )
+        report = check_fsm(fsm)
+        finding = next(f for f in report.findings if f.code == "pass-through-gate")
+        assert finding.state == "mid" and "'a' already collects" in finding.message
+
     def test_a_key_not_set_on_every_path_in_is_not_open(self):
         fsm = _fsm(
             _state(
@@ -617,6 +675,50 @@ def _example_fsms() -> list[Path]:
     return found
 
 
+class TestAsVerdict:
+    """``as_verdict``: the verdict of ``fsm-llm-validate`` with the check's own findings
+    listed beside it, never inside ``is_valid`` (step 10.1, review 3)."""
+
+    def _never_fires(self) -> dict[str, Any]:
+        # an edge after an unconditional one can never be taken: a flow error
+        return _fsm(
+            _state("a", edges=[_edge("b", priority=10), _edge("c", "k", priority=20)]),
+            _state("b"),
+            _state("c"),
+        )
+
+    def test_a_flow_error_is_a_warning_here_and_an_error_in_the_check(self):
+        report = check_fsm(self._never_fires())
+        assert not report.is_valid  # the check says wrong
+        verdict = report.as_verdict()
+        assert verdict["is_valid"] is True and verdict["errors"] == []
+        flow = [c for c in verdict["check"] if c["severity"] == "error"]
+        assert flow and flow[0]["message"] in verdict["warnings"]
+        assert set(flow[0]) == {"severity", "code", "state", "message"}
+
+    def test_errors_are_the_loader_and_validator_errors(self):
+        data = _clean()
+        data["initial_state"] = "nowhere"
+        verdict = check_fsm(data).as_verdict()
+        assert verdict["is_valid"] is False and verdict["errors"]
+        assert verdict["errors"] == check_fsm(data).load_errors
+
+    def test_the_validator_warnings_come_first_and_stay_out_of_check(self):
+        report = check_fsm(_build("pizza_9b_cli"))
+        verdict = report.as_verdict()
+        codes = {c["code"] for c in verdict["check"]}
+        assert "pass-through-gate" in codes and "ungated-key" not in codes
+        validator = [f.message for f in report.findings if f.code == "ungated-key"]
+        assert validator and verdict["warnings"][: len(validator)] == validator
+
+    def test_a_clean_fsm_has_no_check_findings_and_the_cli_keys(self):
+        verdict = check_fsm(_clean()).as_verdict()
+        assert verdict["check"] == []
+        assert {k: verdict[k] for k in verdict if k != "check"} == check_fsm(
+            _clean()
+        ).as_dict()
+
+
 class TestAgainstTheShippedFsms:
     @pytest.mark.parametrize(
         "path", _example_fsms(), ids=lambda p: str(p.relative_to(REPO))
@@ -627,7 +729,7 @@ class TestAgainstTheShippedFsms:
         report = check_fsm(data)
         assert report.errors[: len(verdict.errors)] == verdict.errors
         assert set(verdict.errors) <= set(report.errors)
-        assert report.is_valid or not verdict.is_valid or report.errors
+        assert verdict.is_valid or not report.is_valid
         assert report.info == tuple(verdict.info)
         extras = {f.code for f in report.findings} - {
             "schema",

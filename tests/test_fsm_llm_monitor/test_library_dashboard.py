@@ -21,6 +21,7 @@ from fsm_llm.agents import ArtifactType, MetaBuilderResult
 from fsm_llm.monitor.server import app, configure
 from tests.test_fsm_llm_monitor.support import _manager
 from tests.test_fsm_llm_monitor.test_builder_completion import _Agent, _reset
+from tests.test_fsm_llm_monitor.test_library_routes import _good
 
 pytestmark = pytest.mark.usefixtures("reset_app")
 
@@ -38,31 +39,6 @@ _API_JS = _read("static", "services", "api.js")
 _APP_JS = _read("static", "app.js")
 _HTML = _read("templates", "index.html")
 _JS_FILES = sorted(_STATIC.rglob("*.js"))
-
-
-def _good() -> dict:
-    return {
-        "name": "Greeter",
-        "description": "Says hello",
-        "initial_state": "start",
-        "states": {
-            "start": {
-                "id": "start",
-                "description": "d",
-                "purpose": "p",
-                "response_instructions": "Greet the user",
-                "transitions": [
-                    {"target_state": "end", "description": "go", "priority": 1}
-                ],
-            },
-            "end": {
-                "id": "end",
-                "description": "d",
-                "purpose": "p",
-                "response_instructions": "Say goodbye",
-            },
-        },
-    }
 
 
 class TestEveryRouteThePageCallsExists:

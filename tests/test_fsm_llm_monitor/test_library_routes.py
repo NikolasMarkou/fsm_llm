@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.verify.check import check_fsm
+from fsm_llm.core.verify.validator import validate_fsm_from_file
 from fsm_llm.monitor import __main__ as monitor_main
 from fsm_llm.monitor.instance_manager import fsm as fsm_mod
 from fsm_llm.monitor.server import app, configure, get_manager
@@ -27,6 +28,7 @@ from fsm_llm.monitor.server.support import LLM_TIMEOUT_DETAIL, _clean_detail
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import MockLLM2Interface
 from tests.conftest import symlink_or_skip
+from tests.test_fsm_llm.test_check_fsm import REPO, _example_fsms
 from tests.test_fsm_llm_monitor.support import _manager
 
 pytestmark = pytest.mark.usefixtures("reset_app")
@@ -286,14 +288,54 @@ class TestValidate:
 
     def test_the_answer_is_the_validate_cli_shape_of_check_fsm(self, client):
         resp = client.post("/api/fsm/validate", json={"fsm_json": _silent()})
-        assert resp.json() == check_fsm(_silent()).as_dict()
-        assert set(resp.json()) >= {"is_valid", "errors", "warnings", "info"}
+        assert resp.json() == check_fsm(_silent()).as_verdict()
+        assert set(resp.json()) >= {"is_valid", "errors", "warnings", "info", "check"}
         assert resp.json()["warnings"]
 
     def test_a_library_name_is_read_from_the_library(self, client):
         _save(client, "quiet", _silent())
         body = client.post("/api/fsm/validate", json={"library_name": "quiet"}).json()
-        assert body == check_fsm(_silent()).as_dict()
+        assert body == check_fsm(_silent()).as_verdict()
+
+    @pytest.mark.parametrize(
+        "path", _example_fsms(), ids=lambda p: str(p.relative_to(REPO))
+    )
+    def test_is_valid_equals_the_fsm_llm_validate_verdict_for_every_shipped_fsm(
+        self, client, path
+    ):
+        # review 3 of iteration 1: 10 of the 14 shipped FSMs came back invalid here while
+        # `fsm-llm-validate` accepts them and the library list says `valid`
+        data = json.loads(path.read_text(encoding="utf-8"))
+        cli = validate_fsm_from_file(str(path)).is_valid
+        body = client.post("/api/fsm/validate", json={"fsm_json": data}).json()
+        assert body["is_valid"] is cli
+        _save(client, "shipped", data)
+        listed = {
+            r["name"]: r["valid"] for r in client.get("/api/library").json()["fsms"]
+        }
+        assert listed.get("shipped", cli) is cli  # the list tells the same story
+        by_name = client.post("/api/fsm/validate", json={"library_name": "shipped"})
+        assert by_name.json()["is_valid"] is cli
+
+    def test_a_flow_defect_is_listed_as_a_warning_and_never_flips_is_valid(
+        self, client
+    ):
+        data = json.loads(
+            (REPO / "examples/basic/simple_greeting/fsm.json").read_text("utf-8")
+        )
+        assert check_fsm(data).errors  # the check calls it wrong: an edge never fires
+        body = client.post("/api/fsm/validate", json={"fsm_json": data}).json()
+        assert body["is_valid"] is True and body["errors"] == []
+        flow = [c for c in body["check"] if c["severity"] == "error"]
+        assert flow and all(c["message"] in body["warnings"] for c in flow)
+        assert {"severity", "code", "state", "message"} == set(flow[0])
+
+    def test_a_loader_error_is_still_an_error(self, client):
+        body = client.post("/api/fsm/validate", json={"fsm_json": _cycle()}).json()
+        assert body["is_valid"] is False and body["errors"]
+        assert (
+            body["check"] == []
+        )  # the flow checks run only on a definition that loads
 
     def test_an_unknown_library_name_is_404(self, client):
         resp = client.post("/api/fsm/validate", json={"library_name": "nope"})

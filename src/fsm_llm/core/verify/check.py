@@ -18,9 +18,13 @@ from fsm_llm.core.definitions import FSMDefinition, State, Transition
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.text import safe_text
 
-from .flow import _arrival, analyze_data_flow, analyze_liveness
+from .flow import _guaranteed, _proven, analyze_data_flow, analyze_liveness
 from .validator import FSMValidator
 
+# DECISION plan-2026-11-28T175224-276ef57a/D-004: the codes below are errors, every other
+# finding a warning, and `_NOT_REPAIRED` ones are shown and never sent back to the model. Do NOT
+# repair `ungated-key` (the engine extracts the keys of the outgoing edges: a round is wasted)
+# and do NOT put these checks inside `FSMValidator.validate()` (never stricter than the loader).
 # Flow defects that make an FSM wrong (an edge that cannot fire, a loop with no way out, a
 # gate on a key nothing collects). The other flow codes are warnings.
 _FLOW_ERRORS = frozenset(
@@ -39,6 +43,10 @@ _FLOW_ERRORS = frozenset(
 # outgoing edges, and a model keeps its design, so a round on it is spent for nothing).
 _NOT_REPAIRED = frozenset({"path-exceeds-budget", "ungated-key"})
 _UNGATED_KEY = "that no transition condition gates on"
+# The codes the validator itself gives (the rest are flow and rule findings of this module).
+_VALIDATOR_CODES = frozenset(
+    {"schema", "structure", "validator-warning", "ungated-key"}
+)
 _PASSES_FIRST = "so it passes on the first message"
 # What a repair line adds for a core message that names the defect and not the fix.
 _FIXES = (
@@ -98,6 +106,8 @@ class CheckReport:
     def load_errors(self) -> list[str]:
         """The errors of the loader and the validator only, not the flow defects: what a
         hand-written FSM must clear to be stored (``core.fsm_library``)."""
+        # DECISION plan-2026-11-28T175224-276ef57a/D-018: this, not `is_valid`, is the save gate, the list badge and
+        # the validate route's `is_valid`. Do NOT refuse on a flow error (10 of 14 shipped FSMs).
         return [
             f.message
             for f in self.findings
@@ -123,6 +133,34 @@ class CheckReport:
             "errors": self.errors,
             "warnings": self.warnings,
             "info": list(self.info),
+        }
+
+    def as_verdict(self) -> dict[str, Any]:
+        """The shape of ``as_dict`` with ``fsm-llm-validate``'s verdict: ``is_valid`` and
+        ``errors`` are ``load_errors``; ``warnings`` the validator's, then every flow and rule
+        finding's message (never flipping ``is_valid``); ``check`` lists those findings."""
+        extra = [f for f in self.findings if f.code not in _VALIDATOR_CODES]
+        own = [
+            f.message
+            for f in self.findings
+            if f not in extra and f.severity == "warning"
+        ]
+        errors = self.load_errors
+        return {
+            "fsm_name": self.fsm_name,
+            "is_valid": not errors,
+            "errors": errors,
+            "warnings": [*own, *(f.message for f in extra)],
+            "info": list(self.info),
+            "check": [
+                {
+                    "severity": f.severity,
+                    "code": f.code,
+                    "state": f.state,
+                    "message": f.message,
+                }
+                for f in extra
+            ],
         }
 
     def _repairable(self) -> list[CheckFinding]:
@@ -223,26 +261,30 @@ def _pass_through(
     definition: FSMDefinition, inputs: Iterable[str]
 ) -> list[CheckFinding]:
     """``pass-through-gate``: a conversation state, not the first, whose every edge waits
-    only for keys that are collected on EVERY path into it (``flow``'s arrival set), so the
-    gate is open on entry and the state cannot wait for the user. Existence gates only: a
-    value test may still fail, so the state may wait; an unconditional edge is another rule."""
-    states, arrival = definition.states, _arrival(definition, inputs)
+    only for keys that the edges into it ALREADY GATED ON along every path (``flow``'s
+    guaranteed set: a key a state merely declares in ``required_context_keys``, or one an
+    unconditional edge passed over, is not collected), so the gate is open on entry and the
+    state cannot wait for the user. Existence gates only: a value test may still fail, so the
+    state may wait; an unconditional edge is another rule."""
+    states, given = definition.states, _guaranteed(definition, frozenset(inputs))
     found: list[CheckFinding] = []
     for sid, state in states.items():
-        if sid == definition.initial_state or sid not in arrival:
+        if sid == definition.initial_state or sid not in given:
             continue
         waits = [_waits_for(e) for e in state.transitions or []]
         if kind_of(state).name != "conversation" or not (waits and all(waits)):
             continue
         keys = {k for w in waits for k in w}
-        if not keys <= arrival[sid]:
+        if not keys <= given[sid]:
             continue
         key = min(keys)
         setter = next(
             (
                 p
                 for p, s in states.items()
-                if p != sid and p in arrival and key in kind_of(s).minted_keys(s)
+                if p != sid
+                and p in given
+                and any(key in _proven(e) for e in s.transitions or [])
             ),
             None,
         )

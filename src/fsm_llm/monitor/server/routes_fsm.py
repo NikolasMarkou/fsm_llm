@@ -160,14 +160,17 @@ def _check(root: Path | None, req: ValidateFSMRequest) -> dict[str, Any]:
     if req.library_name is not None:
         if root is None:
             raise LibraryNotConfiguredError("library not configured")
-        return check_fsm(load_fsm(root, req.library_name)).as_dict()
-    return check_fsm(req.fsm_json).as_dict()
+        return check_fsm(load_fsm(root, req.library_name)).as_verdict()
+    return check_fsm(req.fsm_json).as_verdict()
 
 
 @app.post("/api/fsm/validate", dependencies=_GATED)
 async def api_fsm_validate(req: ValidateFSMRequest) -> dict[str, Any]:
-    """The verdict of ``fsm-llm-validate`` (``is_valid, errors, warnings, info``) for the
-    definition in ``fsm_json`` or for the library FSM ``library_name`` (exactly one)."""
+    """The verdict of ``fsm-llm-validate`` (``is_valid`` and ``errors``: the loader and the
+    validator, the same as the library list's ``valid``; ``warnings``, ``info``) for the
+    definition in ``fsm_json`` or for the library FSM ``library_name`` (exactly one), with the
+    build check's flow and rule findings added to ``warnings`` and listed in ``check``
+    (``{severity, code, state, message}``); they never change ``is_valid``."""
     if (req.fsm_json is None) == (req.library_name is None):
         raise HTTPException(
             status_code=400, detail="give exactly one of fsm_json or library_name"

@@ -31,6 +31,7 @@ from .surface import _MetaBuilderSurface
 
 # The clock of the repair loop's seconds bound (a module name so a test can replace it).
 _clock = time.monotonic
+_WORSE = (MetaBuildOutcome.INVALID, MetaBuildOutcome.MALFORMED)
 
 
 class RunMixin(_MetaBuilderSurface):
@@ -88,8 +89,10 @@ class RunMixin(_MetaBuilderSurface):
         next ``_advance_build`` makes the call. Another round follows only when the rounds
         and the seconds allow it, which the loop decides BEFORE each call (and tells the
         judge through ``REPAIR_OPEN``, so a warning-only reply takes the failure edge too).
-        An outage in a round ends the loop with the last build kept. The rounds and seconds used go
-        to ``build_progress``. Raises ``BuilderError`` when the FIRST call fails.
+        An outage in a round ends the loop with the last build kept, and a round that ends worse
+        (an invalid or malformed reply) than an earlier valid build leaves that build as the
+        result (``best``: the latest one judged ``repair``, valid with warnings). The rounds and
+        seconds used go to ``build_progress``. Raises ``BuilderError`` when the FIRST call fails.
         """
         # DECISION plan-2026-11-28T175224-276ef57a/D-016: the repair is the existing
         # `build_failed -> build -> call` edge, driven from here and bounded by rounds and
@@ -104,6 +107,7 @@ class RunMixin(_MetaBuilderSurface):
         started, last_call = _clock(), 0.0
         history: list[dict[str, str]] = []
         previous: dict[str, Any] | None = None
+        best: dict[str, Any] | None = None
         while True:
             rounds = len(history) // 2
             more = (
@@ -123,6 +127,8 @@ class RunMixin(_MetaBuilderSurface):
                 break
             last_call = _clock() - called
             data = api.get_data(conversation_id)
+            if data.get(_K.BUILD_OUTCOME) == MetaBuildOutcome.REPAIR:
+                best = data
             if not more or data.get(_K.BUILD_OUTCOME) == MetaBuildOutcome.VALID:
                 break
             reply = data.get(_K.BUILD_REPLY)
@@ -151,6 +157,10 @@ class RunMixin(_MetaBuilderSurface):
             )  # build_failed -> build: the entry writes the request
             previous = data
         data = api.get_data(conversation_id)
+        if best is not None and data.get(_K.BUILD_OUTCOME) in _WORSE:
+            logger.warning("The last round broke the build: the earlier one stands")
+            self._keep_build(api, conversation_id, best, None)
+            data = api.get_data(conversation_id)
         progress = data.get(_K.BUILD_PROGRESS)
         if isinstance(progress, dict):
             api.update_context(
@@ -186,11 +196,13 @@ class RunMixin(_MetaBuilderSurface):
         api: API,
         conversation_id: str,
         previous: dict[str, Any],
-        error: BuilderError,
+        error: BuilderError | None,
     ) -> None:
-        """After a failed repair round: the failed step is recorded (``build_failed``) and
-        the outputs of the build before it are written back, so the last result stands."""
-        self._record_failed_build(api, conversation_id, error)
+        """After a failed repair round: the failed step is recorded (``build_failed``, only
+        for an ``error``: a judged round already took that edge) and the outputs of the
+        build before it are written back, so the last result stands."""
+        if error is not None:
+            self._record_failed_build(api, conversation_id, error)
         api.update_context(
             conversation_id,
             {k: previous.get(k) for k in META_BUILD_OUTPUT_KEYS if k != _K.BUILD_REPLY},

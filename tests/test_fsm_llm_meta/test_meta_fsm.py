@@ -886,6 +886,52 @@ class TestRepairLoop:
         assert any("gone1" in e for e in result.validation_errors)  # the round-0 result
         assert result.artifact  # kept
 
+    def test_a_round_that_breaks_a_valid_build_leaves_the_valid_one(self):
+        # review 2 of iteration 1: a round opened for warnings must not turn a valid build
+        # into a refused one
+        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow(), _bad(1)])
+        result = _agent(llm, max_repair_rounds=1).run("a bot")
+        assert result.is_valid and result.validation_errors == []
+        assert result.repair_rounds_used == 1 and len(llm.build_requests()) == 2
+        assert "gone1" not in str(result.artifact)
+        assert len(result.validation_warnings) == 2  # the kept build's own warnings
+        assert (
+            result.artifact["states"]["ask"]["transitions"][0]["target_state"] == "done"
+        )
+
+    def test_the_first_of_two_broken_rounds_stands(self):
+        llm = ScriptedMetaLLM(
+            intents=["fsm"], builds=[_pass_through(), _bad(1), _bad(2)]
+        )
+        result = _agent(llm, max_repair_rounds=2).run("a bot")
+        assert result.is_valid and result.repair_rounds_used == 2
+        assert (
+            "gone" not in str(result.artifact)
+            and "ask_size" in result.artifact["states"]
+        )
+        assert any(
+            "passes on the first message" in w for w in result.validation_warnings
+        )
+
+    def test_a_later_good_round_still_wins_over_the_kept_build(self):
+        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow(), _bad(1), _clean()])
+        result = _agent(llm, max_repair_rounds=2).run("a bot")
+        assert result.is_valid and result.validation_warnings == []
+        assert result.repair_rounds_used == 2
+
+    def test_a_malformed_round_after_a_valid_build_does_not_raise(self):
+        echo = '{"type": "object", "properties": {}}'
+        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow(), echo])
+        result = _agent(llm, max_repair_rounds=1).run("a bot")
+        assert result.is_valid and len(result.validation_warnings) == 2
+
+    def test_an_outage_after_a_broken_round_keeps_the_valid_build_not_the_broken(self):
+        llm = ScriptedMetaLLM(
+            intents=["fsm"], builds=[_hollow(), _bad(1), LLMResponseError("down")]
+        )
+        result = _agent(llm, max_repair_rounds=2).run("a bot")
+        assert result.is_valid and "gone1" not in str(result.artifact)
+
     def test_an_outage_of_the_first_call_still_raises(self):
         llm = ScriptedMetaLLM(intents=["fsm"], builds=[LLMResponseError("down")])
         with pytest.raises(BuilderError):
