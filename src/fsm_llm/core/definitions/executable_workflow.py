@@ -29,6 +29,8 @@ Interface contract:
   ``None`` when they cannot be known without running it (an ``action``, an aggregation, any step
   type this table does not model). ``ExecutableStep`` keys come from ``executable_step_keys``, the
   ONE table ``workflows.steps.executable`` writes by, so the verifier and the engine cannot drift.
+- ``executable_step_reads(step) -> list``: the context keys an ``ExecutableStep`` document reads (its
+  ``inputs`` values and the keys of its ``input_parts``): the one reader the data-flow rule uses.
 - ``WorkflowBody``: V1. A ``ValueError`` (pydantic wraps it) names keys and levels, never a value of a
   step. Imports no ``executable`` module. Lazy: nothing at ``import fsm_llm`` loads it, and
   ``fsm_llm.workflows`` imports only the two tables.
@@ -56,6 +58,7 @@ __all__ = [
     "WorkflowNames",
     "executable_result_prefixes",
     "executable_step_keys",
+    "executable_step_reads",
     "step_targets",
     "switch_step_keys",
     "step_writes",
@@ -156,6 +159,19 @@ def executable_step_keys(step_id: str, returns: Iterable[str] = ()) -> frozenset
         for field in EXECUTABLE_RESULT_FIELDS
     }
     return frozenset(keys | set(returns))
+
+
+def executable_step_reads(step: Mapping[str, Any]) -> list[str | None]:
+    """The workflow keys an ``ExecutableStep`` document reads: its ``inputs`` values and the ``key`` of
+    every part of its ``input_parts``. Never raises; a malformed entry is read as ``None``."""
+    inputs, parts = step.get("inputs"), step.get("input_parts")
+    keys: list[Any] = list(inputs.values()) if isinstance(inputs, Mapping) else []
+    for items in parts.values() if isinstance(parts, Mapping) else ():
+        keys += [
+            p.get("key") if isinstance(p, Mapping) else None
+            for p in (items if isinstance(items, (list, tuple)) else [None])
+        ]
+    return keys
 
 
 #: The key a ``ConditionStep`` writes.

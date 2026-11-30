@@ -1544,6 +1544,11 @@
       "delta": 1,
       "reason": "plan-2026-11-28T175224-276ef57a/D-070: the FSM build prompt names when a confirmation state is built (step 19 completion fix)",
       "token": "plan-2026-11-28T175224-276ef57a/D-070"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 276ef57a step 25: D-071 anchors added at ExecutableStep.input_parts and compile_workflow (a workflow step reads several sources joined as labelled parts); the D-039 anchor of compile_workflow is kept",
+      "token": "plan-2026-11-28T175224-276ef57a/D-071"
     }
   ]
 }

@@ -13,7 +13,7 @@ model. Per step of the sequence:
   adapter binds names of its own under it), then the caller's resolver. A claim is never what decides.
 - V4: a workflow takes no variables, so a ``{{name}}`` anywhere in the steps is filled by nothing.
 - V5: one info line (structure is the adapter's) and the data-flow rule ``flow_findings``: every
-  key an ``ExecutableStep`` reads (``inputs`` values), a ``SwitchStep`` switches on (``key``) or
+  key an ``ExecutableStep`` reads (``inputs`` values and the keys of ``input_parts``), a ``SwitchStep`` switches on (``key``) or
   ``contract.outputs`` names must be a contract input or a key a step that can run before it may
   write; a document that reads a key nothing writes loads and then fails at run time.
 - Host-bound, EVERY origin: a step that sets ``registry`` or ``callables`` (they bind to the run
@@ -43,6 +43,7 @@ from fsm_llm.core.definitions.executable import (
 from fsm_llm.core.definitions.executable_workflow import (
     NAMED_OBJECT_FIELDS,
     RESERVED_NAME_PREFIX,
+    executable_step_reads,
     step_targets,
     step_writes,
     walk_steps,
@@ -157,10 +158,9 @@ def flow_findings(envelope: WorkflowEnvelope) -> list[tuple[str, str, str]]:
             if known is None:
                 break
             kind = step.get("type")
-            inputs = step.get("inputs")
             read = (
-                list(inputs.values())
-                if kind == "ExecutableStep" and isinstance(inputs, Mapping)
+                executable_step_reads(step)
+                if kind == "ExecutableStep"
                 else [step.get("key")]
                 if kind == "SwitchStep"
                 else []

@@ -70,7 +70,7 @@ class _FSMSpec(_ReplySpec):
 class _WorkflowStepSpec(_ReplySpec):
     id: StrictStr = ""
     run: StrictStr = ""
-    reads: StrictStr = "input"
+    reads: list[StrictStr] | StrictStr = "input"
 
 
 class _WorkflowSpec(_ReplySpec):

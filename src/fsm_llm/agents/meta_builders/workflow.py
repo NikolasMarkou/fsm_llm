@@ -8,7 +8,7 @@ The builder holds the compact spec (steps with an ``id``, the executable they ``
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Any, ClassVar
 
 from fsm_llm.agents.constants import MetaDefaults
@@ -30,7 +30,7 @@ class WorkflowArtifactBuilder(ArtifactBuilder):
         self.targets = {t.id: t for t in targets}
         self.name: str | None = None
         self.description: str | None = None
-        self.steps: list[dict[str, str]] = []
+        self.steps: list[dict[str, Any]] = []
 
     @property
     def artifact_type(self) -> ArtifactType:
@@ -45,14 +45,20 @@ class WorkflowArtifactBuilder(ArtifactBuilder):
         return self
 
     def add_step(
-        self, step_id: str, run: str, reads: str = "input"
+        self, step_id: str, run: str, reads: str | Sequence[str] = "input"
     ) -> WorkflowArtifactBuilder:
-        """Add a step that runs the executable ``run`` on ``reads``: ``input`` or an earlier step id.
+        """Add a step that runs the executable ``run`` on ``reads``: ``input`` and/or earlier step ids.
 
-        Steps run in the order added. Raises ``BuilderError`` for an empty or repeated id, the id of
-        the closing step, an empty ``run`` or a ``reads`` that names no earlier step.
+        ``reads`` is a list (a string is split at commas); each source becomes one labelled part of
+        the step's one input, in the order given, repeats dropped, none meaning ``input``. Steps run in
+        the order added. Raises ``BuilderError`` for an empty or repeated id, the id of the closing
+        step, an empty ``run`` or a source that is neither ``input`` nor an earlier step.
         """
-        step_id, run, reads = step_id.strip(), run.strip(), reads.strip() or "input"
+        step_id, run = step_id.strip(), run.strip()
+        sources = reads.split(",") if isinstance(reads, str) else reads
+        reads = list(dict.fromkeys(r.strip() for r in sources if r.strip())) or [
+            "input"
+        ]
         earlier = [s["id"] for s in self.steps]
         if not step_id:
             raise BuilderError("Step id cannot be empty", action="add_step")
@@ -71,12 +77,13 @@ class WorkflowArtifactBuilder(ArtifactBuilder):
             raise BuilderError(
                 f"Step '{step_id}' names no executable in 'run'", action="add_step"
             )
-        if reads != "input" and reads not in earlier:
-            raise BuilderError(
-                f"Step '{step_id}' reads '{reads}', which is not 'input' or an earlier step "
-                f"id ({', '.join(earlier) or 'no step yet'})",
-                action="add_step",
-            )
+        for source in reads:
+            if source != "input" and source not in earlier:
+                raise BuilderError(
+                    f"Step '{step_id}' reads '{source}', which is not 'input' or an earlier "
+                    f"step id ({', '.join(earlier) or 'no step yet'})",
+                    action="add_step",
+                )
         self.steps.append({"id": step_id, "run": run, "reads": reads})
         return self
 
@@ -84,9 +91,9 @@ class WorkflowArtifactBuilder(ArtifactBuilder):
         """Remove a step and every step after it that reads it (it would read nothing). A missing
         item is a no-op; returns self."""
         gone = {step_id}
-        kept: list[dict[str, str]] = []
+        kept: list[dict[str, Any]] = []
         for step in self.steps:
-            if step["id"] in gone or step["reads"] in gone:
+            if step["id"] in gone or set(step["reads"]) & gone:
                 gone.add(step["id"])
             else:
                 kept.append(step)
@@ -140,7 +147,7 @@ class WorkflowArtifactBuilder(ArtifactBuilder):
 
     def _lines(self, width: int | None = None) -> list[str]:
         return [
-            f"  - {s['id']}: runs {s['run'][:width]}, reads {s['reads']}"
+            f"  - {s['id']}: runs {s['run'][:width]}, reads {', '.join(s['reads'])}"
             for s in self.steps
         ]
 

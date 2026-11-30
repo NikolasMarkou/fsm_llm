@@ -120,6 +120,9 @@ def _serialize_step(
     # Custom steps may carry other callable fields; never emit a function.
     step_dict = {k: v for k, v in step_dict.items() if not callable(v)}
     step_dict["type"] = step.__class__.__name__
+    if not step_dict.get("input_parts", True):
+        # an ExecutableStep with no joined input writes the bytes every release wrote (D-071)
+        del step_dict["input_parts"]
     if callables is not None:
         _name_step_objects(step, step_dict, callables)
 

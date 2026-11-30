@@ -21,6 +21,7 @@ from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions.executable_workflow import (
     CONDITION_RESULT_KEY,
     executable_step_keys,
+    executable_step_reads,
     step_targets,
     step_writes,
     switch_step_keys,
@@ -539,3 +540,88 @@ class TestTheKeyTablesAreTheEnginesOwn:
         doc = _chain("nothing")
 
         assert _flow(copy.deepcopy(doc)) == _flow(doc)
+
+
+def _parts_chain(*keys: str) -> dict[str, Any]:
+    """first (reads text) -> second (one input of labelled parts, one per key) -> done."""
+    parts = {"x": [{"label": f"part {i}", "key": k} for i, k in enumerate(keys)]}
+    steps = {
+        "first": _exec("first", nxt="second", inputs={"x": "text"}),
+        "second": _exec("second", "tool.two", nxt="done", input_parts=parts),
+        "done": _auto("done"),
+    }
+    return _wf(steps)
+
+
+class TestAJoinedInputIsJudgedKeyByKey:
+    """D-071: ``input_parts`` keys are read by the same rule as ``inputs`` values."""
+
+    def test_parts_that_are_written_or_given_are_clean(self) -> None:
+        assert _flow(_parts_chain("text", "executable_first_answer")) == []
+
+    def test_a_dangling_part_key_is_refused_with_the_step_key(self) -> None:
+        (line,) = _flow(_parts_chain("text", "executable_tool.one_answer"))
+
+        assert "step 'second' reads 'executable_tool.one_answer'" in line
+        assert "use 'executable_first_answer'" in line
+
+    def test_one_dangling_among_good_parts_is_the_only_line(self) -> None:
+        lines = _flow(_parts_chain("text", "nothing", "executable_first_answer"))
+
+        assert len(lines) == 1 and "reads 'nothing'" in lines[0]
+
+    def test_the_part_key_of_a_later_step_is_refused(self) -> None:
+        lines = _flow(_parts_chain("text", "executable_done_answer"))
+
+        assert len(lines) == 1 and "'executable_done_answer'" in lines[0]
+
+    def test_a_dangling_part_key_is_refused_for_every_origin(self) -> None:
+        doc = _parts_chain("nothing")
+
+        assert len(_flow(doc, "model")) == len(_flow(doc, "operator")) == 1
+
+    def test_a_joined_input_loads_as_a_model_document(self) -> None:
+        envelope, result = load_executable(
+            _parts_chain("text", "executable_first_answer"),
+            origin="model",
+            allow=_ALLOW,
+        )
+
+        assert envelope is not None and result.errors == [], result.errors
+
+
+class TestTheReadsTable:
+    def test_inputs_values_then_part_keys(self) -> None:
+        step = {
+            "inputs": {"a": "k1"},
+            "input_parts": {"b": [{"label": "l", "key": "k2"}], "c": [{"key": "k3"}]},
+        }
+
+        assert executable_step_reads(step) == ["k1", "k2", "k3"]
+
+    @pytest.mark.parametrize(
+        "step",
+        [
+            {},
+            {"inputs": "x", "input_parts": "y"},
+            {"input_parts": ["a"]},
+            {"input_parts": {"b": "text"}},
+            {"input_parts": {"b": ["text", 3, None]}},
+            {"input_parts": {"b": [{"label": "l"}]}},
+        ],
+    )
+    def test_a_malformed_shape_never_raises_and_reads_no_text_key(
+        self, step: dict[str, Any]
+    ) -> None:
+        assert not [k for k in executable_step_reads(step) if isinstance(k, str)]
+
+    def test_the_verifier_reads_the_table_the_step_writes_by(self) -> None:
+        step = ExecutableStep(
+            step_id="s",
+            name="s",
+            target="t",
+            registry=_registry(_Code("t")),
+            input_parts={"topic": [{"label": "l", "key": "k"}]},
+        )
+
+        assert executable_step_reads(step.model_dump()) == ["k"]

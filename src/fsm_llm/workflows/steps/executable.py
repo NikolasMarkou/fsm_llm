@@ -14,7 +14,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH, has_internal_prefix
 from fsm_llm.core.codes import Status
@@ -30,13 +30,25 @@ from .base import WorkflowStep
 from .helpers import _RUN_CONTEXT, _RUN_DEPTH, _error_text
 
 
+class InputPart(BaseModel):
+    """One labelled value of a joined input (``ExecutableStep.input_parts``): a one-line ``label`` and the
+    workflow context ``key`` whose value follows it."""
+
+    model_config = ConfigDict(extra="forbid")
+    label: str = Field(min_length=1, max_length=80, pattern=r"^[^\r\n]+$")
+    key: str = Field(min_length=1)
+
+
 class ExecutableStep(WorkflowStep):
     """Run an executable (a document or a built-in) by id as a workflow step.
 
     ``registry`` is an ``fsm_llm.engine.executables.ExecutableRegistry`` (anything with ``get(id)``) and
     ``target`` the id of the executable in it. ``inputs`` maps ``{executable_input: workflow_key}`` (a workflow
     key the context lacks is omitted, and the executable judges its own contract); ``returns`` maps
-    ``{workflow_key: executable_output}`` and copies only outputs that are not ``None``. A ``returns`` entry
+    ``{workflow_key: executable_output}`` and copies only outputs that are not ``None``. ``input_parts`` maps
+    ``{executable_input: [InputPart, ...]}`` for an input that needs more than one source: the value is the
+    parts that have a value in the context, each as ``<label>:`` and its value, joined by a blank line (no
+    part, no input; an input named in ``inputs`` may not also be named here). A ``returns`` entry
     that names an internal-prefixed workflow key is refused (876e7164/D-003: the engine keeps a whitelist of
     internal keys, a step must not be able to name one). ``callables`` is the ``NameRegistry`` (namespace
     ``callables``) that supplies the host objects of a code-backed built-in through ``RunContext.callables``;
@@ -62,6 +74,15 @@ class ExecutableStep(WorkflowStep):
     """A ``NameRegistry`` of namespace ``callables``: the host objects of a code-backed executable."""
     inputs: dict[str, str] = Field(default_factory=dict)
     """INPUT mapping ``{executable_input: workflow_key}``."""
+    # DECISION plan-2026-11-28T175224-276ef57a/D-071
+    # An allowed executable takes ONE input, and a step could read only one key, so a built workflow
+    # lost the request after its first step (a 27b draft read a one-word urgency, a 9b verdict read
+    # one view). The join is DATA: labelled keys, no template language, no callable, no variable
+    # (V4 refuses a `{{name}}` in a body, a literal template in `inputs` passes nothing). Do NOT
+    # turn this into a template or an `action`, do NOT let a label carry a newline or more than 80
+    # characters, and do NOT read the keys anywhere but `executable_step_reads` (V5 judges them).
+    input_parts: dict[str, list[InputPart]] = Field(default_factory=dict)
+    """INPUT mapping ``{executable_input: [InputPart, ...]}``: one joined text per input."""
     returns: dict[str, str] = Field(default_factory=dict)
     """OUTPUT mapping ``{workflow_key: executable_output}``; non-None outputs only."""
     success_step_id: str = ""
@@ -88,6 +109,16 @@ class ExecutableStep(WorkflowStep):
                 f"callables must be a NameRegistry of namespace {CALLABLES_NAMESPACE!r}"
             )
         return v
+
+    @model_validator(mode="after")
+    def _validate_input_parts(self) -> ExecutableStep:
+        both = sorted(set(self.inputs) & set(self.input_parts))
+        empty = sorted(n for n, parts in self.input_parts.items() if not parts)
+        if both or empty:
+            raise ValueError(
+                f"input_parts: {both or empty} {'also in inputs' if both else 'has no part'}"
+            )
+        return self
 
     @field_validator("returns")
     @classmethod
@@ -146,6 +177,13 @@ class ExecutableStep(WorkflowStep):
                 for name, key in self.inputs.items()
                 if key in context
             }
+            for name, parts in self.input_parts.items():
+                if joined := "\n\n".join(
+                    f"{p.label}:\n{context[p.key]}"
+                    for p in parts
+                    if context.get(p.key) is not None
+                ):
+                    inputs[name] = joined
             steps, seconds = self.max_steps, self.max_seconds
             # a limit above the parent's makes derive raise: no clamp (O-4)
             run_context = dataclasses.replace(

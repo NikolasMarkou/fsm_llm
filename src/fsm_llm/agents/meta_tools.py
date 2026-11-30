@@ -274,7 +274,7 @@ def create_workflow_tools(builder: WorkflowArtifactBuilder) -> ToolRegistry:
 
     @tool
     def add_step(step_id: str, run: str, reads: str = "input") -> str:
-        """Add a step that runs one allowed executable. `reads` is `input` (the workflow's own input) or the id of an EARLIER step whose answer this step takes. Steps run in the order added."""
+        """Add a step that runs one allowed executable. `reads` lists, comma separated, what this step needs: `input` (the workflow's own input, the original request) and the ids of EARLIER steps whose answers it takes. Steps run in the order added."""
         return _call(
             builder,
             lambda: _fmt(

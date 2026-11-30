@@ -172,7 +172,9 @@ fsm-llm-meta [--model M] [--env-file PATH] [--output FILE] [--temperature T] [--
   executable check (`check_executable`: the load sequence V1 to V7 at origin `model` and the
   data-flow rule), repaired by the model like an FSM. The model writes a compact spec and the
   program writes the document: a workflow is `steps` of `{id, run, reads}` (`run` is one id of the
-  allow-list, `reads` is `input` or an earlier step id) and an agent is a preset over the one
+  allow-list, `reads` lists what the step needs: `input` and/or earlier step ids; a step that reads
+  more than one source gets them joined into its one input as labelled parts, `Original request:`
+  and `Result of step <id>:`, written by the program) and an agent is a preset over the one
   allowed base pattern, `plan_execute`, with a `task_template` (`{{request}}` marks where the
   user's text goes) and option defaults for options the base declares. The id, the keys, the
   contract and the requirements are the program's, and so is one closing sentence it adds after the
@@ -181,6 +183,10 @@ fsm-llm-meta [--model M] [--env-file PATH] [--output FILE] [--temperature T] [--
   `note`: a workflow is a checked document that is not proven to give a good answer, and an agent
   is a prompt over a fixed pattern, not a tool-using agent: `ok` means its plan ran to the end and
   answered, not that the answer is right, and a small model is flaky at it. The agent document names no model.
+  A step can read the request and earlier answers, but what it does with them is its executable's: over the
+  built-in strategies only, a step asked to "draft a short reply" still restates or analyses (`adapt` and
+  `reasoning.*` are not writers), so a workflow that must write prose needs a one-step FSM executable that
+  does, placed in `--executables DIR` (live, a 27b draft step of that kind wrote the reply).
 
 Exit codes: 0 only for a valid build (and, with `--library`, a successful save); 1 for an invalid
 build, a failed save, a model that is not named, or a piped session that ended before any build

@@ -121,7 +121,7 @@ class TestWorkflowBuilderEdgeCases:
     ):
         workflow_builder.add_step("s1", "reasoning.analytical", "  ")
         assert workflow_builder.steps == [
-            {"id": "s1", "run": "reasoning.analytical", "reads": "input"}
+            {"id": "s1", "run": "reasoning.analytical", "reads": ["input"]}
         ]
 
     def test_the_key_a_step_reads_is_the_engines_own_for_the_step_id(

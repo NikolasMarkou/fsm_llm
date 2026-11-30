@@ -104,7 +104,7 @@ _WORKFLOW_SCHEMA: dict[str, Any] = {
                 "properties": {
                     "id": {"type": "string"},
                     "run": {"type": "string"},
-                    "reads": {"type": "string"},
+                    "reads": {"type": "array", "items": {"type": "string"}},
                 },
                 "required": ["id", "run", "reads"],
             },
@@ -246,16 +246,17 @@ def _type_example(artifact_type: ArtifactType, targets: Sequence[Target]) -> str
         return (
             "A workflow is steps that run in the order given. Each step has an id (a short "
             "lower_snake_case word you choose), run (ONE id from the allowed run list, exactly) "
-            "and reads (the word input for the workflow's own input, or the id of an EARLIER "
-            "step whose answer this step takes). Use only allowed ids and only the steps the "
-            "requirement needs.\nExample:\n"
+            "and reads (a list of everything this step needs: the word input for the workflow's own "
+            "input, the original request, and the ids of EARLIER steps whose answers it takes; "
+            "a step that must answer the request lists input too). Use only allowed ids and only "
+            "the steps the requirement needs.\nExample:\n"
             + json.dumps(
                 {
                     "name": "TwoSteps",
                     "description": "Runs two executables in a row",
                     "steps": [
-                        {"id": "first", "run": first, "reads": "input"},
-                        {"id": "second", "run": last, "reads": "first"},
+                        {"id": "first", "run": first, "reads": ["input"]},
+                        {"id": "second", "run": last, "reads": ["input", "first"]},
                     ],
                 }
             )

@@ -73,6 +73,7 @@ def executable_step(
     max_seconds: float | None = None,
     description: str = "",
     timeout_seconds: float | None = None,
+    input_parts: dict[str, list[Any]] | None = None,
 ) -> ExecutableStep:
     """Create an ``ExecutableStep`` that runs the executable ``target`` of ``registry``.
 
@@ -91,6 +92,8 @@ def executable_step(
         max_seconds: Time budget of the one run.
         description: Step description.
         timeout_seconds: Optional time limit of the step in seconds (cancels the run).
+        input_parts: ``{executable_input: [{"label": ..., "key": ...}]}``: an input joined from
+            labelled workflow keys (an input is named here or in ``inputs``, never both).
 
     Returns:
         Configured ExecutableStep instance.
@@ -109,6 +112,7 @@ def executable_step(
         max_seconds=max_seconds,
         description=description,
         timeout_seconds=timeout_seconds,
+        input_parts=input_parts or {},
     )
 
 

@@ -16,7 +16,9 @@ Interface contract:
       conversational or on the deny list. A non-empty ``only``
       keeps those ids and raises ``ValueError`` for one that does not qualify.
     - ``bases_lookup(registry)`` -> the ``bases=`` argument of ``load_executable`` (file patterns).
-    - ``compile_workflow(name, description, steps, takes)`` and ``compile_agent(name, description,
+    - ``compile_workflow(name, description, steps, takes)`` (a step is ``{id, run, reads}``, ``reads`` a
+      list of ``input`` and/or earlier step ids: one source is a plain ``inputs`` entry, two or more
+      one ``input_parts`` input, D-071) and ``compile_agent(name, description,
       extends, task_template, options)`` -> the document dict; never raise for any strings. An agent's
       task template is the model's text followed by ``AGENT_CLOSING`` (D-042 of plan 276ef57a).
     - ``check_document(doc, ids, lookup=None)`` -> ``CheckReport`` with ``allow`` set to ``ids``.
@@ -38,6 +40,7 @@ from fsm_llm.text import safe_text
 # The workflow's own input (the one contract input of every built workflow), the placeholder of an
 # agent's task template, and the id of the closing step the code adds (a model step may not take it).
 INPUT_KEY = "text"
+REQUEST_LABEL = "Original request"
 REQUEST_PLACEHOLDER = "request"
 CLOSING_STEP = "done"
 # The sentence code puts after the model's task text (D-042). The Plan-and-Execute pattern ends in a
@@ -157,16 +160,32 @@ def _header(kind: str, name: str, description: str) -> dict[str, Any]:
     }
 
 
+def _read_parts(reads: Sequence[str]) -> list[dict[str, str]]:
+    """The ``{label, key}`` parts of the one input of a step, one per source in ``reads`` (``input``
+    or an earlier step id), in the order the model listed them."""
+    return [
+        {"label": REQUEST_LABEL, "key": INPUT_KEY}
+        if source == "input"
+        else {
+            "label": f"Result of step {safe_text(source, 40)}",
+            "key": f"{executable_result_prefixes(source)[1]}_answer",
+        }
+        for source in reads
+    ]
+
+
 def compile_workflow(
     name: str,
     description: str,
-    steps: Sequence[Mapping[str, str]],
+    steps: Sequence[Mapping[str, Any]],
     takes: Mapping[str, str],
 ) -> dict[str, Any]:
     """The workflow document of ``steps`` (``{id, run, reads}``, in order); see the module contract.
 
-    ``reads`` is ``input`` or the id of an earlier step; the key it names is the engine's own
-    (``executable_result_prefixes``), so no step reads a key nobody writes.
+    ``reads`` lists the sources of a step, ``input`` and/or ids of earlier steps (a string is one
+    source); the keys they name are the engine's own (``executable_result_prefixes``), so no step
+    reads a key nobody writes. One source is a plain ``inputs`` entry; two or more become ONE input
+    of labelled parts (``ExecutableStep.input_parts``), in the order listed.
     """
     # DECISION plan-2026-11-28T175224-276ef57a/D-039
     # Code, not the model, writes every key, id and requirement of the document: a 9b named the
@@ -174,20 +193,30 @@ def compile_workflow(
     # Do NOT let the model write `inputs`, `contract` or `requires` (the compact spec is the
     # whole point), do NOT take the document id from the model (the library name is the id),
     # and do NOT drop a step the model wrote: a bad one is a finding the repair loop reads.
+    # DECISION plan-2026-11-28T175224-276ef57a/D-071
+    # A step read ONE earlier answer and so lost the request (a 27b draft step read the one-word
+    # urgency and replied "Thank you for your message"; the new-user chain answered "Friday"; a 9b
+    # verdict read one view). The model now lists every source a step needs and CODE joins them
+    # into the one input of the allowed target, with labels that are code's words. Do NOT write
+    # instruction text into a label, do NOT take a label from the model, do NOT add a template or a
+    # callable to join (V4 and V7 refuse both), and do NOT turn a single source into parts: a step
+    # that reads one key keeps the plain `inputs` entry, so a saved document stays equal.
     order = [s["id"] for s in steps]
     body: dict[str, Any] = {}
     for i, step in enumerate(steps):
-        source = (
-            INPUT_KEY
-            if step["reads"] == "input"
-            else f"{executable_result_prefixes(step['reads'])[1]}_answer"
-        )
+        input_name = takes.get(step["run"], INPUT_KEY)
+        reads = step["reads"]
+        parts = _read_parts([reads] if isinstance(reads, str) else reads)
         body[step["id"]] = {
             "type": "ExecutableStep",
             "step_id": step["id"],
             "name": step["id"],
             "target": step["run"],
-            "inputs": {takes.get(step["run"], INPUT_KEY): source},
+            **(
+                {"inputs": {input_name: parts[0]["key"]}}
+                if len(parts) == 1
+                else {"inputs": {}, "input_parts": {input_name: parts}}
+            ),
             "returns": {},
             "success_step_id": order[i + 1] if i + 1 < len(order) else CLOSING_STEP,
             "error_step_id": None,

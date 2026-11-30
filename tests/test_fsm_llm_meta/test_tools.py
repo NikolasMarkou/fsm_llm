@@ -174,7 +174,7 @@ class TestWorkflowTools:
         )
         assert result.success
         assert workflow_builder.steps == [
-            {"id": "start", "run": "reasoning.analytical", "reads": "input"}
+            {"id": "start", "run": "reasoning.analytical", "reads": ["input"]}
         ]
 
     def test_a_step_that_reads_nothing_known_is_an_error_reply(

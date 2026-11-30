@@ -848,6 +848,6 @@ class TestBuilderEdgesOnlyTheDifferentialSaw:
 
         width = MetaDefaults.SUMMARY_LINE_WIDTH
         wf = new_workflow_builder().set_overview("W", "d")
-        wf.steps.append({"id": "a", "run": "r" * (width + 25), "reads": "input"})
+        wf.steps.append({"id": "a", "run": "r" * (width + 25), "reads": ["input"]})
         line = next(ln for ln in wf.get_summary("standard").splitlines() if "- a" in ln)
         assert line == f"  - a: runs {'r' * width}, reads input"
