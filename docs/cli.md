@@ -183,10 +183,8 @@ fsm-llm-meta [--model M] [--env-file PATH] [--output FILE] [--temperature T] [--
   `note`: a workflow is a checked document that is not proven to give a good answer, and an agent
   is a prompt over a fixed pattern, not a tool-using agent: `ok` means its plan ran to the end and
   answered, not that the answer is right, and a small model is flaky at it. The agent document names no model.
-  A step can read the request and earlier answers, but what it does with them is its executable's: over the
-  built-in strategies only, a step asked to "draft a short reply" still restates or analyses (`adapt` and
-  `reasoning.*` are not writers), so a workflow that must write prose needs a one-step FSM executable that
-  does, placed in `--executables DIR` (live, a 27b draft step of that kind wrote the reply).
+  What a step does with what it reads is its executable's, and the limits that follow are in
+  [Limits you will meet](#limits-you-will-meet).
 
 Exit codes: 0 only for a valid build (and, with `--library`, a successful save); 1 for an invalid
 build, a failed save, a model that is not named, or a piped session that ended before any build
@@ -366,105 +364,181 @@ never provider text, and the JSON with `status` `failed`), a refusal, a missing 
 unreadable library; 2 a usage error (a missing `--goal` or `--return-key`, one of `--save-fsm` and
 `--fsm-library` without the other).
 
-## Build, save and run an FSM with a local model
+## Build, save and run FSMs, workflows and agents with a local model
 
-This path needs only a local model server such as ollama, no cloud account and no hand-written
-JSON. The model name is yours to choose (`ollama list` shows what is installed); the commands
-below use `NAME` for it.
+This path needs only a local model server such as ollama: no cloud account, no hand-written JSON,
+nothing leaves the machine. The model name is yours to choose (`ollama list` shows what is
+installed); the commands below use `NAME` for it. One variable is all the configuration there is.
 
 ```bash
 export LLM_MODEL=ollama_chat/NAME
+```
 
-# 1. Build one FSM from a request and save it (stdout is one JSON object, prose is on stderr)
-fsm-llm-meta --request "a bot that books a doctor visit: ask the patient's name, the day and the reason, then confirm" \
-    --type fsm --json --library ./library --name visit > build.json
+### 1. Build and save
 
-# 2. List the library, then talk to the saved FSM
-fsm-llm --library ./library --list
-fsm-llm --library ./library --name visit
+One command builds all three kinds. A model writes a compact spec, code turns it into the artifact,
+the real checks judge it, the model repairs what they name (up to `--repair-rounds`, default 2), and
+only a build that passes is saved. Stdout carries one JSON object with `--json`; prose is on stderr.
 
-# 3. Or use the dashboard: build in the Builder, Save to library, launch from the FSM tab
+```bash
+# An FSM (a chatbot), saved as ./library/fsms/visit.json
+fsm-llm-meta --type fsm --json --library ./library --name visit \
+    --request "a bot that books a doctor visit: ask the patient's name, the day and the reason, then confirm" > build.json
+
+# A workflow (steps that run existing executables), saved as ./library/executables/complaint_flow.json
+fsm-llm-meta --type workflow --library ./library --name complaint_flow \
+    --request "take a customer complaint, summarise it, classify how urgent it is, then draft a short reply"
+
+# An agent (a task template over the plan_execute pattern), saved as ./library/executables/notes_agent.json
+fsm-llm-meta --type agent --library ./library --name notes_agent \
+    --request "turn meeting notes into a short list of decisions and action items"
+```
+
+- `--overwrite` replaces a saved name (otherwise a taken name is refused before the first model call).
+  `--strict` makes any warning of the check a failed run: exit 1, nothing saved.
+- A workflow step can run only what its allow-list offers: the built-in strategies and agent patterns,
+  plus the one-input documents of `--executables DIR`; `--allow-executable ID` narrows the list. To use
+  your own documents as steps, put them in `DIR/executables` and build with
+  `--executables DIR/executables --library DIR`, the directory `fsm-llm-run --library DIR` reads.
+- A refused build exits 1 and `validation_errors` in the JSON and the stderr lines say what was wrong.
+  A library name is lowercase letters, digits, `-` and `_` (spaces become `-`).
+
+### 2. List and validate
+
+```bash
+fsm-llm --library ./library --list             # the FSMs: name, states, valid
+fsm-llm-run --library ./library --list         # the workflows and agents: name, kind, valid
+fsm-llm-validate --fsm ./library/executables/notes_agent.json
+```
+
+`fsm-llm-validate` runs the loader and the validator, and for an executable document the load
+sequence of [Executables](executables.md): a preset whose base pattern is not loaded there is valid
+with one info line that says so. It does not show the findings of the build check (a state that
+passes on the first message, a state that says nothing, an edge that never fires); the dashboard's
+Validate and `fsm-llm-meta --json` (`validation_warnings`) do.
+
+### 3. Run
+
+```bash
+fsm-llm --library ./library --name visit                       # chat with the FSM
+fsm-llm-run complaint_flow --library ./library --max-seconds 1800 \
+    --input text="My order 4417 arrived late and damaged. I want a refund or a replacement by Friday."
+fsm-llm-run notes_agent --library ./library --input request="Ship beta on Friday. Postpone the redesign. Mia ships the beta."
+```
+
+`fsm-llm-run` has a 900 second budget by default (`--max-seconds`). A workflow of several reasoning
+strategies on a 27b took up to about 14 minutes in the measured runs, so raise it for those. It exits 0
+only when the run ended `ok`, and `ok` says the run reached its end, not that the answer is right.
+An FSM with a `call` or `synthesize` state is refused by `fsm-llm` with one `Error:` line: a `call`
+hands the chat to the child and your next messages drive it (a strategy is built for a run loop), so
+run the target with `fsm-llm-run`, or as a workflow step.
+
+### 4. Compile an FSM from a goal
+
+```bash
+python -m fsm_llm.synthesis --goal "ask for a full name and an email, then confirm both" \
+    --return-key full_name --return-key email --save-fsm contact --fsm-library ./library
+fsm-llm --library ./library --name contact
+```
+
+The gates (G1 to G6a) judge the compile and the saved FSM has the abort path stripped and passes
+`check_fsm`. A compile that fails its gates saves nothing and exits 1 with the failure codes. See
+[Runtime FSM Synthesis](synthesis.md).
+
+### 5. The dashboard
+
+```bash
 fsm-llm-monitor --library ./library
 ```
 
-If the build is refused (exit 1), `validation_errors` in `build.json` and the stderr lines name
-what was wrong. A library name is lowercase letters, digits, `-` and `_` (spaces become `-`).
+In the Builder, build, then Save to library (an FSM, or a workflow or agent the build marks
+`runnable`). Describe a change in the input under the result to refine it: the model sees its own spec
+of the build and the change, the type stays, the same repair loop runs, and the artifact is replaced
+only by a result that passes; a send while a build or a refine runs is a 409 busy. The Launch dialog
+lists the library: an FSM opens a conversation, a workflow runs in the background and is polled to its
+end, an agent runs with the text you give as its task, and each row has Validate. A host FSM with a
+`synthesize` state launches only under `--library` (its procedures are compiled and stored under
+`DIR/synthesis`, with no reviewer); an FSM with a `call` state is refused with the reason. The routes
+are in the [API Reference](api_reference.md#monitor-fsm_llmmonitor).
 
-What to expect, stated as measured and not as a guarantee. The builder asks the model for
-per-state extraction and reply instructions, the keys each state collects and a gate on each
-edge that should wait for data, compiles the gates itself from a closed form, and runs the real
-checks on the result. A fault the checks name goes back to the model for up to two repair
-rounds. In live runs on a local ollama server (bonsai-2 9b and 27b, three fixed tasks of a pizza
-order, a support ticket and an appointment, each scripted with the same user turns) every build
-was valid, saved, listed and run, a first "Hi" left the collected data empty, and every later
-turn stored what the user said (9 of 9 runs in each 9b command-line arm, 6 of 6 in the 9b
-dashboard arm, 3 of 3 in each 27b arm). That is a partial measure: it leaves out the end of the
-conversation. Passing the whole script means all of that and a conversation that ends inside the
-script:
+### What to expect
 
-| Arm | Whole script passed |
-| --- | --- |
-| The unchecked build this replaces | 0 of 9 |
-| 9b, command line, no repair round | 6 of 9 (pizza 0 of 3, ticket 3 of 3, appointment 3 of 3) |
-| 9b, command line, two repair rounds | 6 of 9 (the same split) |
-| 9b, dashboard (two repair rounds) | 4 of 6 (pizza 0 of 2) |
-| 27b, command line and dashboard | 3 of 3 each |
+Stated as measured and not as a guarantee. Live runs on a local ollama server, two models (bonsai-2 9b and
+27b), three fixed tasks per type, N=3 per task and arm, repair rounds 2, one run per distinct document and
+one model job at a time. The server is nearly deterministic, so the three runs of a task gave the same
+document: every arm holds three distinct documents (synthesis: two goals), each seen up to three times,
+and no confidence interval is claimed. Every document and transcript was read.
 
-The 9b pizza order failed in every arm above. After the last fix (a check for a state that waits
-for a key already collected when it is entered, with one repair line that says to delete the
-state) the pizza passed the whole script in 3 of 3 runs on the command line and in 3 of 3 runs on
-the dashboard, and a ticket and an appointment passed on the command line (1 of 1 each). The 27b
-model needed no repair round in its six builds. Read these with care. The server is nearly
-deterministic, so the replicates of a task gave the same state graph: every arm holds three
-distinct builds (one per task), seen three times on the 9b command line, twice on the 9b
-dashboard and once for 27b, and each group of three pizza passes is one build seen three times.
-The repair line was written and measured on that pizza, and the ticket and the appointment never
-had that finding, so nothing measured shows that it helps a different FSM. No confidence interval
-is claimed.
+The whole-script rule is per type. FSM: it was built, saved, listed and run, a first "Hi" left the data
+empty, every information turn stored its text, and the conversation ended inside the script plus one
+confirming "yes". Workflow and agent: built, saved, listed, validated, run or launched, the run ended
+`ok` and the declared outputs (workflow) or an answer (agent) were present. Synthesis: the compile
+passed the gates, was saved and validated, and the scripted conversation passed as an FSM does (the host
+FSM arm: four turns through a `synthesize` state).
 
-Limits you will meet:
+| Arm | 9b whole script | 27b whole script |
+| --- | --- | --- |
+| FSM, command line | 9 of 9 | 9 of 9 |
+| FSM, dashboard | 9 of 9 | 9 of 9 |
+| Workflow, command line | 9 of 9 | 9 of 9 |
+| Workflow, dashboard | 9 of 9 | 9 of 9 |
+| Agent, command line | 9 of 9 | 9 of 9 |
+| Agent, dashboard | 9 of 9 | 9 of 9 |
+| Synthesis, command line (2 goals) | 4 of 6 | 6 of 6 |
+| Synthesis, host FSM in the dashboard (2 goals) | 4 of 6 | 6 of 6 |
 
-- A workflow or agent build is a checked document: `fsm-llm-meta --library DIR` and the monitor's
-  Save to library keep it under `DIR/executables`, `fsm-llm-run --library DIR` runs it, and the
-  monitor's Launch dialog (Library list) launches it. Only an FSM is chatted with by name
-  (`fsm-llm --library DIR --name NAME`).
-- An FSM with a `call` state cannot be launched from the monitor (a call hands the chat to the
-  child and the next messages drive it; run the target with `fsm-llm-run` or as a workflow step),
-  and one with a `synthesize` state launches only when the monitor was started with
-  `--library DIR` (its procedures are compiled and stored under `DIR/synthesis`, with no reviewer).
-  A built FSM has neither.
-- A built FSM carries the extraction text of a state as one `field_extractions` entry per key the
-  state collects (the keys it declares, or for a state that declares none the keys its edges are
-  gated on), each ending with "Only if the user states it in this message; otherwise leave it
-  unset.", and no state-level `extraction_instructions`. That removes the engine's additive bulk
-  call, which used to add keys no state declares (`pizza_size` beside `size`, `symptoms`): in 15 of
-  15 earlier 9b builds a key no state declares was in the data, and in 12 of 15 one value was
-  stored twice; in 12 of 12 builds of the final tree neither happened (3 of 18 before the gate-key
-  rule). The cost: the bulk call was also a second chance for a key the per-key call missed, and
-  on a 9b the reason of an appointment was empty after the last turn in 2 of 20 runs of the new
-  shape against 0 of 10 of the old shape (one document, no significance claimed). An FSM you write
-  by hand keeps the bulk call.
-- A closing reply no longer ends in a question by default. The Pass 2 guidelines of every
-  conversational reply used to say "Ask follow-up questions if more information is needed", so a
-  closing state (a state with no transitions) had no reply that was exempt: on a 9b the
-  appointment closing reply ended in a question in 10 of 10 runs and said goodbye in 0 of 10. For
-  a state with no transitions the engine now writes "This is the last reply: the conversation ends
-  after it and the user cannot answer. Confirm what was done and say goodbye. Do not ask a question
-  and do not offer more help, unless the <response_instructions> tell you to." in its place (the
-  prompt of every other state is unchanged byte for byte): 2 of 10 runs end in a question and 8 of
-  10 say goodbye. The wording matters: a bare "ask no question" moved it only to 9 of 10, and the
-  same line with the purpose line dropped to 8 of 10. A closing state whose instruction tells the
-  model to ask (three shipped files do) still asks. It is a model setting, not a guarantee: a 9b
-  still asked in 2 of 10 runs and wrote an invented time ("at 10 AM") in one of them.
-- A saved FSM keeps the check's warnings; the library refuses only what the loader or the
-  validator calls an error. `fsm-llm-validate` runs the loader and the validator only and does
-  not show the build check's findings (a state that passes on the first message, a state that
-  says nothing, an edge that never fires). The dashboard's Validate lists them as warnings, and
-  `fsm-llm-meta --json` has them in `validation_warnings`. The Validate verdict itself, valid or
-  invalid, is the one of `fsm-llm-validate` and the one of the library list.
-- The first call to a model that is not loaded can take longer than the monitor's 120 second
-  bound; the answer is a plain 504 that says to wait and retry.
-- The dashboard was checked with script probes and HTTP calls, not in a browser.
+The unchecked build this replaces passed 0 of 9 of the FSM script on the same tasks, so the check still
+rejects the known-wrong build. Passing the stricter rule that the conversation ends inside the information
+turns, without the confirming turn, is lower (3 of 9 per FSM arm): a pizza order and an appointment ask the
+user to confirm, which is a reading of the task, and only the ticket ends on its own.
+
+A whole-script pass is not a verdict on the answers. Reading every document of the final run
+(38 documents: 11 FSMs, 8 workflows, 9 agents, 10 compiled FSMs of the command line):
+
+| Type | Good | Usable with flaws | Wrong |
+| --- | --- | --- | --- |
+| FSM | 8 | 3 | 0 |
+| Workflow | 3 | 2 | 3 |
+| Agent | 8 | 1 | 0 |
+| Compiled FSM | 3 | 7 | 0 |
+
+Every wrong answer ended with the status `ok`. After a workflow step was given every source it reads
+(the original request and the earlier results, joined as labelled parts of its one input), the same
+workflow tasks on both models and both surfaces, plus a chain from an empty directory, gave 3 wrong
+answers where the run before had 6 (one answer per distinct document and surface, a small sample).
+
+### Limits you will meet
+
+- A 9b workflow or agent is a checked document, not a good one. A creative strategy of a 9b
+  invents another problem, and a workflow built from built-ins only can restate where it should write
+  (`adapt` and `reasoning.*` decompose and analyse, they do not write prose): the new-user chain
+  (summarise, classify, draft with built-ins) answered wrongly in every measured run. For a step that
+  must write, add a one-state FSM document that does to `--executables DIR`; with such a pack a 27b
+  draft step wrote the reply. The allow-list is the operator's lever.
+- An agent is a prompt over the `plan_execute` pattern with no tools: `ok` means its plan ran to the end
+  and answered, and a small model is flaky at it. The agent document names no model.
+- Synthesis on a 9b: the branching goal (a different follow-up for high urgency) failed its gates in 2 of
+  3 runs, a designed refusal with the failure codes, and the one compile that passed stored a duplicate
+  key and kept asking about symptoms. `verified` means the gates found no defect they know how to look
+  for, not that the FSM is correct; 7 of the 10 compiled FSMs read were usable with flaws (a silent last
+  state that never reads the details back, a duplicate key).
+- A built FSM carries the extraction text of a state as one `field_extractions` entry per key (and no
+  state-level `extraction_instructions`), so the engine's additive bulk call does not add keys no state
+  declares: in 15 of 15 earlier 9b builds such a key was in the data and in 12 of 15 one value was stored
+  twice, against 0 of 18 on the final tree. The cost: the bulk call was also a second chance for a key the
+  per-key call missed. An FSM you write by hand keeps the bulk call.
+- A closing reply no longer ends in a question by default: a state with no transitions is told this is
+  the last reply, to confirm what was done and say goodbye (a 9b appointment closing reply ended in a
+  question in 10 of 10 runs before and 2 of 10 after; a closing state whose instruction tells the model
+  to ask still asks). A 9b still repeats a key name of the build to the user in a confirm reply ("reply
+  with 'confirmed'"), and a 27b closing reply once promised a confirmation email nothing sends.
+- A saved FSM keeps the check's warnings; the library refuses only what the loader or the validator calls
+  an error.
+- The first call to a model that is not loaded can take longer than the monitor's 120 second bound (the
+  answer is a plain 504 that says to wait and retry), and a cold 27b load can pass the model server's own
+  limit.
+- Not verified: the dashboard was checked with script probes on a stand-in DOM and HTTP calls, not in a
+  browser, and nothing was run on Windows or on any model but the two above.
 
 ## Next steps
 

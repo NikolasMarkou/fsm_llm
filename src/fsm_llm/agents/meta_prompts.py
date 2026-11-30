@@ -430,7 +430,7 @@ def build_welcome_message() -> str:
     return (
         "Welcome! I can help you build:\n"
         "  1. An FSM (Finite State Machine) for stateful conversations\n"
-        "  2. A Workflow for multi-step async processes\n"
-        "  3. An Agent for tool-using AI agents\n\n"
+        "  2. A Workflow: steps that run existing executables, one after another\n"
+        "  3. An Agent: a task prompt over a built-in agent pattern (no tools)\n\n"
         "Describe what you'd like to create."
     )

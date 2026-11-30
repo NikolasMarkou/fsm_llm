@@ -86,6 +86,7 @@ To see what happened inside a run, several files wrap agent internals: `_on_loop
 - `test_parallel_react.py` - ParallelReactAgent dispatch, concurrency, conclude needs evidence.
 - `test_plan_execute.py` - PlanExecuteAgent, its FSM, `PlanStep`, plan extraction, unplannable task.
 - `test_plan_execute_evidence.py` - step results only count as success when a tool really ran.
+- `test_plan_execute_toolless.py` - a Plan-and-Execute run with no tool reports `ok` (stop reason `evidence`) when its steps recorded results and it answered, and still fails when a step has no result or the run said nothing.
 - `test_premature_terminate_guard.py` - ReAct cannot conclude on turn 1 with no tool.
 - `test_prompt_chain.py` - PromptChainAgent, `ChainStep`, its FSM, gate checker.
 - `test_prompts.py` - prompt builder functions.

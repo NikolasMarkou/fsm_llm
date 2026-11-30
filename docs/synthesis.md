@@ -224,18 +224,23 @@ only as the plain FSM: the abort path is stripped, every state must be a convers
 simulator, so it never approves and never runs G6b: a procedure it prints is labelled
 `verified, not approved, not proven correct`.
 
-Two live runs per goal on a local `bonsai-2:9b` and `bonsai-2:27b` (plan 276ef57a, step 17, one
-sample each, a server that other jobs share): "ask for a full name and email, then confirm both"
-compiled on the first round on both (9b in 11 s, 27b in 87 s cold and 17 s warm), and both saved FSMs
-ran under `fsm-llm`; the 9b one ends in a silent state and so never confirms (`check_fsm` says so as a
-warning), the 27b one has a confirm state whose `confirmed` boolean the 27b itself extracted as
-`false` after "yes" in 2 of 2 runs, and the FSM went back to the first state: the gates and the check
-do not see that. A triage goal with a branch (high urgency asks for a phone number, otherwise an
-email) failed on the 9b in 4 of 4 runs (a key it was asked to return was named another way,
-`edge-unfireable`, a loader error; in one run the model wrote the `!` edge with two operands and
-the `negation-operands` rule named it in round 1) and passed on the 27b, which wrote one state whose
-reply text carries the branch, so no edge tests the urgency; that FSM collected the right contact in
-both branches. A `verified` procedure is a procedure that passed the gates, not a correct one.
+Live runs on a local `bonsai-2:9b` and `bonsai-2:27b` (the server is near-deterministic and shared, so
+each run is one sample and no interval is claimed). Goal "ask for a full name and email, then confirm
+both": it compiled on the first round on both models. A first run had the 27b FSM store `confirmed` as
+false after "yes" (2 of 2 runs, the FSM went back to its first state; the gates and the check do not
+see that); the cause was the reading of a yes/no field in the extraction prompt, now fixed for every
+FSM (a bool field says true on yes, false on no or "not yet", null when the message does not answer),
+and the same saved FSM then passed in 24 of 24 cells. The 9b `contact` FSMs end in a silent state that
+never reads the details back, which `check_fsm` reports as a warning. On the final tree, three compiles
+per goal per model, the CLI then a scripted `fsm-llm` conversation, and the same goals as a host FSM with
+a `synthesize` state in the monitor: the 27b passed the whole script 6 of 6 times in both arms (six
+different compiles in the CLI arm), and the 9b 4 of 6 in both. The 9b failures are all the branching
+goal (high urgency asks for a phone number, otherwise an email), which fails its gates in 2 of 3 runs
+(`return-key-not-guaranteed`, `edge-unfireable`, `negation-operands`: exit 1, the codes, nothing saved,
+and a host takes its `on_failure` edge); the one 9b compile that passed the gates had a duplicate key and
+kept asking about symptoms. The 27b wrote a phone state and an email state in all three runs and
+collected the right contact, with the same duplicate key; an earlier 27b run wrote one state whose reply
+text carries the branch, so no edge tests the urgency. A `verified` procedure is a procedure that passed the gates, not a correct one.
 
 ## Running a procedure
 

@@ -30,6 +30,7 @@ Async tests need no decorator: the repository's `pyproject.toml` sets `asyncio_m
 - `test_removed_keywords.py` - a removed keyword spelling (`error_state=`, `timeout=`, `default_state=`, `timeout_state=`, `next_state=`, `workflow_timeout=`) raises a `ValidationError` on the pydantic workflow models and the new spelling works.
 - `test_workflow_executable.py` - the adapter that runs a `workflow` document as an executable: registration, identities, the result table (sync and async), budgets, cancel, the refusal of pausing steps and the engine closed on every path.
 - `test_executable_context.py` - the run context an `ExecutableStep` inherits from the adapter (model, event log, cancel token, registry, narrowed limits) and its reset.
+- `test_input_parts.py` - `ExecutableStep.input_parts`: the join of the parts that have a value, labels as `<label>:`, a blank line between, an empty field left out of `serialize()`, the refusals (both maps, an empty list, a line break in a label, an unknown field of a part).
 - `test_serialize_golden.py`, `golden_corpus.py` - the bytes of `serialize()` and the loader round trip against a golden written before the workflow kind existed.
 - `__init__.py` - empty package marker.
 
