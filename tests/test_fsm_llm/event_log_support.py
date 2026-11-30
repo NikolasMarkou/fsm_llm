@@ -15,6 +15,12 @@ process, so a test never reads a lock file).
 reaps it on exit if it still runs; ``wait_ready(proc, ready, err)`` polls (a bounded number of
 sleeps scaled by the timing factor, never a clock read) until the child has written *ready* and
 fails the test with the tail of *err* when the child exits first.
+``own_descriptors(root)`` counts the descriptors this process holds on a file under *root*, through
+``/proc/self/fd`` (Linux; ``FileNotFoundError`` elsewhere, so a row checks for ``/proc`` first): the
+log's own two per open writer and nothing else. A descriptor of any other file, pipe or socket
+(pytest capture, an earlier test's file that a garbage collection closes during the row, another
+thread's) is not counted, so the count does not move with the load of the machine (D-084 of plan
+276ef57a: the process-wide delta of ``len(os.listdir("/proc/self/fd"))`` read 28 against 32).
 The ``log`` fixture lives in this folder's ``conftest.py``.
 """
 
@@ -141,6 +147,21 @@ def reopen_after_kill(
             if not retry or time.monotonic() >= deadline:
                 raise
             time.sleep(0.05)
+
+
+def own_descriptors(root: str | os.PathLike[str]) -> int:
+    """Open descriptors of this process on a path inside *root* (see the module contract)."""
+    prefix = str(Path(root).resolve()) + os.sep
+    count = 0
+    for name in os.listdir("/proc/self/fd"):
+        try:
+            target = os.readlink(f"/proc/self/fd/{name}")
+        except OSError:  # closed since the listing
+            continue
+        # a deleted file reads "<path> (deleted)" and still counts
+        if target.startswith(prefix):
+            count += 1
+    return count
 
 
 def tree_files(root: str | os.PathLike[str]) -> list[Path]:

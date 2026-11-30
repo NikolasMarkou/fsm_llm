@@ -13,7 +13,9 @@ The ``max_open_writers=None`` rows are the baselines (non-vacuity of the rest):
   each, one shared ``EventLog``, doubles only) hold ``DESCRIPTORS_PER_IDLE_CONVERSATION``
   descriptors each, sync and async; ending a conversation frees its two; closing the log frees
   the rest. Counted through ``/proc/self/fd`` (Linux), so the count rows skip elsewhere; the
-  writer-table rows are cross-platform.
+  writer-table rows are cross-platform. The count is ``own_descriptors(root)``, the descriptors
+  that point at a file under the log's own root, never the process-wide total (D-084: the
+  total moved with a garbage collection of an unrelated test's files).
 - ``TestExhaustionBaseline``: a child process under a low ``RLIMIT_NOFILE`` fails with
   ``LogWriteError`` (cause ``EMFILE``) inside ``EXHAUSTION_WINDOW`` conversations on the
   unbounded log.
@@ -43,6 +45,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import gc
 import json
 import os
 import subprocess
@@ -64,6 +67,7 @@ from tests.test_fsm_llm.event_log_support import (
     REPO,
     child_env,
     count_reads,
+    own_descriptors,
     reopen_after_kill,
 )
 from tests.test_fsm_llm.test_event_log_census import _chat, _llm
@@ -126,14 +130,14 @@ class TestDescriptorBaseline:
         self, tmp_path: Path, use_async: bool
     ) -> None:
         _needs_proc()
-        before = open_descriptors()
+        assert own_descriptors(tmp_path) == 0
         log = open_log(tmp_path, None)
         api = API.from_definition(
             _chat(silent=False), llm_interface=_llm(), event_log=log
         )
         try:
             ids = _converse_idle(api, IDLE_CONVERSATIONS, use_async=use_async)
-            idle = open_descriptors() - before
+            idle = own_descriptors(tmp_path)
             assert idle == DESCRIPTORS_PER_IDLE_CONVERSATION * IDLE_CONVERSATIONS, idle
             assert len(log._writers) == IDLE_CONVERSATIONS
             assert all(log.has_writer(cid) for cid in ids)
@@ -145,14 +149,14 @@ class TestDescriptorBaseline:
             half = IDLE_CONVERSATIONS // 2
             for cid in ids[:half]:
                 api.end_conversation(cid)
-            assert open_descriptors() - before == (
+            assert own_descriptors(tmp_path) == (
                 DESCRIPTORS_PER_IDLE_CONVERSATION * (IDLE_CONVERSATIONS - half)
             )
             assert len(log._writers) == IDLE_CONVERSATIONS - half
         finally:
             api.close()
             log.close()
-        assert open_descriptors() == before
+        assert own_descriptors(tmp_path) == 0
 
     @pytest.mark.parametrize("use_async", [False, True], ids=["sync", "async"])
     def test_every_idle_conversation_keeps_its_own_writer(
@@ -283,14 +287,14 @@ class TestBoundedDescriptors:
         """Kills: eviction disabled (M14), a bound ignored, a lock descriptor left open on
         eviction (the count is two per table entry, not more)."""
         _needs_proc()
-        before = open_descriptors()
+        assert own_descriptors(tmp_path) == 0
         log = open_log(tmp_path, BOUND)
         api = API.from_definition(
             _chat(silent=False), llm_interface=_llm(), event_log=log
         )
         try:
             ids = _converse_idle(api, IDLE_CONVERSATIONS, use_async=use_async)
-            idle = open_descriptors() - before
+            idle = own_descriptors(tmp_path)
             assert log.open_writer_count() <= BOUND
             assert idle == DESCRIPTORS_PER_IDLE_CONVERSATION * log.open_writer_count()
             assert idle <= DESCRIPTORS_PER_IDLE_CONVERSATION * BOUND
@@ -306,7 +310,7 @@ class TestBoundedDescriptors:
         finally:
             api.close()
             log.close()
-        assert open_descriptors() == before
+        assert own_descriptors(tmp_path) == 0
         # a fresh log folds the first conversation back (a full-scan open of an evicted id)
         with open_log(tmp_path, BOUND) as again:
             api2 = API.from_definition(
@@ -347,6 +351,109 @@ class TestBoundedDescriptors:
         assert seen["failed_at"] is None and seen["error"] is None, seen
         assert seen["writers"] <= BOUND, seen
         assert seen["descriptors"] <= CHILD_NOFILE_LIMIT // 2, seen
+
+
+class TestTheCountIsTheLogsOwn:
+    """``own_descriptors`` counts the log's files and nothing the machine does around them.
+
+    The row of ``TestBoundedDescriptors`` once read ``len(os.listdir("/proc/self/fd"))`` before
+    and after 1,000 conversations and failed once with 28 against 32 in an 8-shard run: files of
+    an unrelated test sat in a reference cycle at the first read and a garbage collection closed
+    them during the run. These rows reproduce that with a cycle made on purpose (the old read
+    moves, the own count does not) and show the own count still sees a writer that leaks.
+    """
+
+    @posix_only("counts descriptors through /proc/self/fd")
+    def test_only_a_path_inside_the_root_counts(self, tmp_path: Path) -> None:
+        _needs_proc()
+        root = tmp_path / "root"
+        root.mkdir()
+        lookalike = tmp_path / "root2"  # shares the prefix, is not inside
+        lookalike.mkdir()
+        assert own_descriptors(root) == 0
+        held = [open(root / "a", "wb"), open(root / "b", "wb")]
+        outside = [open(lookalike / "c", "wb"), open(os.devnull, "rb")]
+        read_end, write_end = os.pipe()
+        try:
+            assert own_descriptors(root) == 2
+            (
+                root / "a"
+            ).unlink()  # a deleted file is still a descriptor of the log's tree
+            assert own_descriptors(root) == 2
+            held[0].close()
+            assert own_descriptors(root) == 1
+        finally:
+            for f in held + outside:
+                f.close()
+            os.close(read_end)
+            os.close(write_end)
+        assert own_descriptors(root) == 0
+
+    @posix_only("counts descriptors through /proc/self/fd")
+    def test_a_collection_of_unrelated_files_does_not_move_it(
+        self, tmp_path: Path
+    ) -> None:
+        _needs_proc()
+
+        class Holder:
+            pass
+
+        def make_garbage(count: int) -> None:
+            holder = Holder()
+            holder.me = holder  # type: ignore[attr-defined]  # a cycle: only a collection frees it
+            holder.files = [open(os.devnull, "rb") for _ in range(count)]  # type: ignore[attr-defined]
+
+        was_enabled = gc.isenabled()
+        gc.disable()
+        try:
+            make_garbage(4)
+            wide_before = open_descriptors()
+            log = open_log(tmp_path, 4)
+            api = API.from_definition(
+                _chat(silent=False), llm_interface=_llm(), event_log=log
+            )
+            try:
+                _converse_idle(api, 12, use_async=False)
+                gc.collect()  # the four unrelated files close during the run
+                assert open_descriptors() - wide_before < 2 * log.open_writer_count()
+                assert log.open_writer_count() == 4
+                assert own_descriptors(tmp_path) == 2 * log.open_writer_count() == 8
+            finally:
+                api.close()
+                log.close()
+            assert own_descriptors(tmp_path) == 0
+        finally:
+            if was_enabled:
+                gc.enable()
+
+    @posix_only("counts descriptors through /proc/self/fd")
+    def test_a_writer_that_leaks_its_lock_descriptor_is_seen(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Non-vacuity: the pin of two per open writer fails for a leak of one per eviction."""
+        _needs_proc()
+        leaked: list[int] = []
+        monkeypatch.setattr(jsonl, "_release_lock", leaked.append)
+        log = open_log(tmp_path, 4)
+        api = API.from_definition(
+            _chat(silent=False), llm_interface=_llm(), event_log=log
+        )
+        try:
+            _converse_idle(api, 12, use_async=False)
+            assert leaked  # evictions closed writers and the patch kept their lock fds
+            assert own_descriptors(tmp_path) > 2 * log.open_writer_count()
+            assert own_descriptors(tmp_path) == 2 * log.open_writer_count() + len(
+                leaked
+            )
+        finally:
+            api.close()
+            log.close()
+            for fd in set(leaked):
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+        assert own_descriptors(tmp_path) == 0
 
 
 class Closes(list):  # type: ignore[type-arg]

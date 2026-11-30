@@ -35,7 +35,12 @@ from fsm_llm.llm.observer import OBSERVED_CALL_KEYS
 from fsm_llm.runtime import EventLog, canonical_json
 from fsm_llm.runtime.stores import fold_session, fold_stack, jsonl
 from fsm_llm.testing import ScriptedLLM
-from tests.test_fsm_llm.event_log_support import _Dead, _reply, tree_bytes
+from tests.test_fsm_llm.event_log_support import (
+    _Dead,
+    _reply,
+    own_descriptors,
+    tree_bytes,
+)
 from tests.test_fsm_llm.support import _state
 from tests.test_fsm_llm.test_event_log_producers import _CHAT, _events, _Failing
 from tests.test_fsm_llm.test_fsm_lock_order import _RecLock
@@ -55,9 +60,9 @@ def _chat(log: EventLog | None, llm: Any = None, **kwargs: Any) -> API:
     return API(copy.deepcopy(_CHAT), llm_interface=llm, event_log=log, **kwargs)
 
 
-def _open_fds() -> int | None:
-    path = Path("/proc/self/fd")
-    return len(list(path.iterdir())) if path.is_dir() else None
+def _own_fds(log: EventLog) -> int | None:
+    """The descriptors the process holds inside the log's root (None without ``/proc``)."""
+    return own_descriptors(log.root) if Path("/proc/self/fd").is_dir() else None
 
 
 class _Spied(ScriptedLLM):
@@ -259,14 +264,14 @@ class TestAFailedGreetingReleasesTheWriter:
         self, log: EventLog
     ):
         api = _chat(log, _Down(responses={"chat": "Welcome"}))
-        before = _open_fds()
+        before = _own_fds(log)
         with pytest.raises(FSMError):
             api.start_conversation()
         (cid,) = log.conversation_ids()
         assert [e["type"] for e in log.read(cid)] == ["llm/request", "provider/error"]
         assert next(iter(log.read(cid)))["call_type"] == "greeting"
         assert api.list_active_conversations() == [] and _no_writers(log)
-        assert _open_fds() == before  # no descriptor stays with an id nobody holds
+        assert _own_fds(log) == before  # no descriptor stays with an id nobody holds
         assert "PRIVATE" not in tree_bytes(log.root).decode("utf-8", "replace")
 
     def test_the_same_api_starts_again_after_a_failed_greeting(self, log: EventLog):

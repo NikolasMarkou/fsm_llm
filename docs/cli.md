@@ -520,7 +520,13 @@ answers where the run before had 6 (one answer per distinct document and surface
   (`adapt` and `reasoning.*` decompose and analyse, they do not write prose): the new-user chain
   (summarise, classify, draft with built-ins) answered wrongly in every measured run. For a step that
   must write, add a one-state FSM document that does to `--executables DIR`; with such a pack a 27b
-  draft step wrote the reply. The allow-list is the operator's lever.
+  draft step wrote the reply. The allow-list is the operator's lever. Telling the model what each
+  target gives did not move it: a build prompt that labelled every built-in target with its output
+  (strategies "analyses the input and gives findings", patterns "plans or answers a task") and said
+  "pick a step whose output kind is a written reply when the task asks to write or draft" still chose
+  `adapt` for the draft step in 5 of 5 builds of the same complaint request on a 9b, the same document
+  as before the label (a busy shared server made those builds slow, so the count is a small, loosely
+  timed sample). The label was not kept, and a built-in-only workflow still cannot be told to write.
 - An agent is a prompt over the `plan_execute` pattern with no tools: `ok` means its plan ran to the end
   and answered, and a small model is flaky at it. The agent document names no model.
 - Synthesis on a 9b: the branching goal (a different follow-up for high urgency) failed its gates in 2 of
