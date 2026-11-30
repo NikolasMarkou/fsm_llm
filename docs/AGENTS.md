@@ -1,7 +1,7 @@
 # docs
 
 Path: `docs/`
-Purpose: Markdown documentation for FSM-LLM v0.13.0 (landing page, quickstart, concepts, FSM design, executables, results and names, handlers, synthesis, testing, API reference, command line, architecture, examples), the wrapper pages of the root project files and the published roadmaps. It is also the source of the documentation site.
+Purpose: Markdown documentation for FSM-LLM v0.14.0 (landing page, quickstart, concepts, FSM design, executables, results and names, handlers, synthesis, testing, API reference, command line, architecture, examples), the wrapper pages of the root project files and the published roadmaps. It is also the source of the documentation site.
 
 ## Scope
 
@@ -16,7 +16,7 @@ The files by kind:
 
 | Group | Files | Header | Status |
 | --- | --- | --- | --- |
-| Current pages | `index.md`, `quickstart.md`, `concepts.md`, `fsm_design.md`, `executables.md`, `results_and_names.md`, `handlers.md`, `synthesis.md`, `testing.md`, `api_reference.md`, `cli.md`, `architecture.md`, `examples.md` | `> Covers FSM-LLM v0.13.0` (matches `src/fsm_llm/__version__.py`; the form `v<version>` is pinned by `tests/test_fsm_llm_regression/test_release_version.py`) | Must match the code |
+| Current pages | `index.md`, `quickstart.md`, `concepts.md`, `fsm_design.md`, `executables.md`, `results_and_names.md`, `handlers.md`, `synthesis.md`, `testing.md`, `api_reference.md`, `cli.md`, `architecture.md`, `examples.md` | `> Covers FSM-LLM v0.14.0` (matches `src/fsm_llm/__version__.py`; the form `v<version>` is pinned by `tests/test_fsm_llm_regression/test_release_version.py`) | Must match the code |
 | Wrappers | `contributing.md`, `security.md`, `evaluate.md`, `changelog.md` | none | One `include-markdown` line each of the root file; never edit the wrapper |
 | Roadmaps | `2026_roadmap.md`, and any other `*_roadmap.md` | none | Published as written: no front matter, no directive. `2026_roadmap.md` is user-owned: editable by an agent to keep a status line true or when asked, in the same published-as-written form |
 

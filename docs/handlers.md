@@ -1,6 +1,6 @@
 # Handler Development Guide
 
-> Covers FSM-LLM v0.13.0
+> Covers FSM-LLM v0.14.0
 
 Handlers extend FSM behavior with custom logic at the lifecycle points of a turn. They can validate data, call external APIs, log interactions, implement business rules, and trigger side effects.
 

@@ -113,7 +113,7 @@ def _preamble(version: str) -> list[str]:
 class TestTheVersionIsDefinedOnce:
     def test_the_pin_of_the_release(self):
         # The deliberate gate: a literal, like the pins of `test_app.py`, so a bump is a decision.
-        assert _version() == "0.13.0"
+        assert _version() == "0.14.0"
 
     def test_pyproject_and_the_version_file_agree(self):
         assert _declared_in_version_file() == _version()

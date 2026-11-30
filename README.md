@@ -3,7 +3,7 @@
     <img alt="License: Apache-2.0" src="https://img.shields.io/badge/License-Apache_2.0-blue.svg">
   </a>
   <img alt="Python Version" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-blue">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.13.0-green">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.14.0-green">
   <a href="https://github.com/NikolasMarkou/fsm_llm/actions/workflows/python-package.yml">
     <img alt="Tests" src="https://github.com/NikolasMarkou/fsm_llm/actions/workflows/python-package.yml/badge.svg">
   </a>
@@ -38,7 +38,7 @@ It is one package, `fsm_llm`, with a small core and subpackages on top: reasonin
 | A tree of agents with a manager and workers | `orchestrator`, `AgentGraph`, agents as tools of other agents | [hierarchical_orchestrator](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/agents/hierarchical_orchestrator) |
 | A tutor that reasons in the middle of a chat | A reasoning engine that picks a strategy, runs it as a child FSM through a call state and validates the answer | [math_tutor](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/reasoning/math_tutor) |
 | Long-running processes with events, timers and branches | An async workflow engine with typed steps, a Python DSL, waits and parallel steps, no model needed | [order_processing](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/workflows/order_processing) |
-| A bot you can crash, replay and fork | An opt-in write-ahead event log, `API.fork` and `API.resume` (on main, for the next release) | [Durable runs](#durable-runs-log-fork-resume) |
+| A bot you can crash, replay and fork | An opt-in write-ahead event log, `API.fork` and `API.resume` (since 0.14.0) | [Durable runs](#durable-runs-log-fork-resume) |
 | A bot you can unit test with no network | `fsm_llm.testing`: scripted models, a scripted user and state, path and context assertions | [Quick Start](#quick-start) |
 | An FSM, workflow or agent you describe in chat | The meta-builder (`fsm-llm-meta`) | [build_fsm](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/meta/build_fsm) |
 
@@ -49,16 +49,17 @@ It is one package, `fsm_llm`, with a small core and subpackages on top: reasonin
 2.  [**Why FSM-LLM?**](#why-fsm-llm): Where it fits and where it does not.
 3.  [**Installation**](#installation): `pip install llm-fsm`, extras, picking a model.
 4.  [**Quick Start**](#quick-start): A conversation, a fake model, a builder, an agent, a workflow.
-5.  [**How It Works**](#how-it-works): The two-pass turn, the state kinds, the layers.
-6.  [**In-Depth Documentation**](#in-depth-documentation): The docs site, the guides and per-package READMEs.
-7.  [**Examples and Command-Line Tools**](#examples-and-command-line-tools): The runnable examples and the CLIs.
-8.  [**Quality, CI and Release**](#quality-ci-and-release): Offline tests, import contracts, supply-chain checks.
-9.  [**Project Structure**](#project-structure): A short tour of the repository.
-10. [**Contributing**](#contributing): Where the rules live.
-11. [**Status**](#status): Maturity and things to know.
-12. [**License**](#license)
-13. [**Acknowledgments**](#acknowledgments)
-14. [**References**](#references): The work this library builds on.
+5.  [**Build FSMs, Workflows and Agents with a Local Model**](#build-fsms-workflows-and-agents-with-a-local-model): Describe it, get it, save it, run it.
+6.  [**How It Works**](#how-it-works): The two-pass turn, the state kinds, the layers.
+7.  [**In-Depth Documentation**](#in-depth-documentation): The docs site, the guides and per-package READMEs.
+8.  [**Examples and Command-Line Tools**](#examples-and-command-line-tools): The runnable examples and the CLIs.
+9.  [**Quality, CI and Release**](#quality-ci-and-release): Offline tests, import contracts, supply-chain checks.
+10. [**Project Structure**](#project-structure): A short tour of the repository.
+11. [**Contributing**](#contributing): Where the rules live.
+12. [**Status**](#status): Maturity and things to know.
+13. [**License**](#license)
+14. [**Acknowledgments**](#acknowledgments)
+15. [**References**](#references): The work this library builds on.
 
 ---
 
@@ -116,7 +117,7 @@ A turn that fails is rolled back to its snapshot. A reply cut off at `max_tokens
 
 ### Durable runs: log, fork, resume
 
-On main, for the next release. Pass `event_log=` and every turn of a conversation tree is appended to one JSONL file, with large payloads in a content-addressed blob store, fsynced before each model call. A log that cannot be written refuses the call.
+Since 0.14.0. Pass `event_log=` and every turn of a conversation tree is appended to one JSONL file, with large payloads in a content-addressed blob store, fsynced before each model call. A log that cannot be written refuses the call.
 
 ```python
 from fsm_llm import API
@@ -217,7 +218,7 @@ A plain loop of "send history, get reply" is the right tool for open-ended chat.
 | Required data | Hope the prompt makes the model ask | An edge guarded by a gate does not fire until the keys are present and the rule passes |
 | A failed model call | Half-applied state | The turn rolls back to its snapshot |
 | Risky actions | A sentence in the prompt | A grant the model cannot set, bound to one call |
-| Reproducing a bug | Re-run and hope | Fork the log at the turn that went wrong (on main) |
+| Reproducing a bug | Re-run and hope | Fork the log at the turn that went wrong (since 0.14.0) |
 | Testing | Needs a live model | A scripted model, a scripted user and path assertions |
 | Changing the flow | Edit and re-test a long prompt | Edit a JSON definition, validate it, diagram it |
 
@@ -473,6 +474,46 @@ More (handlers, streaming, sessions, every builder) is in the [Quick Start guide
 
 ---
 
+## Build FSMs, Workflows and Agents with a Local Model
+
+You can describe what you want in plain language and let a local model write the FSM, the workflow or the agent. Nothing here needs a hosted model: point `--model` at your own server (for example `ollama_chat/bonsai-2:27b`).
+
+| Tool | What it does |
+|------|--------------|
+| `fsm-llm-meta` | The builder. A chat, or one build from `--request TEXT` with `--type fsm\|workflow\|agent`; `--json` prints one JSON report on stdout. An FSM is checked and repaired against the real loader, validator and flow checks before it ships; a workflow or agent is an executable document that the model writes as a compact spec and code compiles, then verifies. `--strict` fails on any warning; `--library DIR --name NAME` saves the result |
+| `--library DIR` | A plain-file library: FSMs in `DIR/fsms/NAME.json`, workflows and agent presets in `DIR/executables/NAME.json`. The same directory works for `fsm-llm`, `fsm-llm-run`, `fsm-llm-meta` and `fsm-llm-monitor` |
+| `fsm-llm --library DIR --list` / `--name NAME` | List the saved FSMs (no model needed), or chat with one |
+| `fsm-llm-run ID --library DIR` | Run a saved workflow, agent or built-in strategy by id, with `--input KEY=VALUE` and `--json`; exit 0 only for status `ok` |
+| `fsm-llm-validate --fsm FILE` | Check a definition without a model |
+| `fsm-llm-monitor --library DIR` | The dashboard: Builder page to build, refine and save, then validate and launch saved artifacts by name |
+| `python -m fsm_llm.synthesis --goal TEXT --return-key K` | Compile a goal into a gated FSM at run time; `--save-fsm NAME --fsm-library DIR` keeps the result |
+
+```bash
+export LLM_MODEL=ollama_chat/bonsai-2:27b
+
+# 1. Build an FSM from a request and save it
+fsm-llm-meta --request "collect a name and an email, then confirm both" \
+             --type fsm --library ./lib --name signup
+
+# 2. Build a workflow, then run it by id (--input names the input the build declared; `--json` of the build shows it)
+fsm-llm-meta --request "summarize a customer complaint, then draft a reply" \
+             --type workflow --library ./lib --name complaint
+fsm-llm-run complaint --library ./lib --input text="My order 4417 arrived late and damaged. I want a refund."
+
+# 3. Build an agent preset and run it
+fsm-llm-meta --request "an agent that plans and answers questions" \
+             --type agent --library ./lib --name helper
+fsm-llm-run helper --library ./lib --input request="Explain what a finite state machine is"
+
+# 4. List and chat with what you saved
+fsm-llm --library ./lib --list
+fsm-llm --library ./lib --name signup
+```
+
+What to expect: on `bonsai-2` 9b and 27b, whole scripts like these passed 9 of 9 for each of the FSM, workflow and agent arms (small samples, a near-deterministic server, no significance claimed). A build can still be wrong while its status says `ok`, so read what it produced. Known limits: a workflow built for a drafting task can pick an analysing built-in for the drafting step, a `call` FSM is refused in the monitor and in `fsm-llm`, and only two local model sizes were measured. The how-to, the measured table and every option are on the [command-line page](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/cli.md).
+
+---
+
 ## How It Works
 
 Every user message goes through two LLM passes:
@@ -609,7 +650,7 @@ Contributions are welcome, from a typo fix to a new agent pattern. Setup, the te
 
 ## Status
 
-- Version 0.13.0. The event log, `API.fork`, `API.resume`, turn budgets and the async twins described above are on main and ship in the next release; the badge and the PyPI package are 0.13.0.
+- Version 0.14.0. The event log, `API.fork`, `API.resume`, turn budgets, the async twins and the build, library and run commands described above ship in this release.
 - Maturity: the core engine, handlers, stacking, validation and the test doubles are the settled part. Agents, reasoning and workflows are tested offline against scripted models, so live behavior depends on the model. Synthesis is experimental. The monitor is a development tool. MCP support is a client only, and human approval is enforced for `react`, `reflexion` and `reasoning_react`.
 - Most tests are offline and use a fake model, so they check logic and wiring, not model quality. Evaluation scores are a heuristic and overstate quality; the recorded runs in [EVALUATE.md](https://github.com/NikolasMarkou/fsm_llm/blob/main/EVALUATE.md) used a 4B local model.
 - The library logs nothing until you call `setup_logging()` or `enable_debug_logging()`; both also replace loguru's default handler, so a library record prints once.

@@ -1,6 +1,6 @@
 # Command line
 
-> Covers FSM-LLM v0.13.0
+> Covers FSM-LLM v0.14.0
 
 The distribution installs one console script per tool, all prefixed `fsm-llm`, and the reasoning
 engine and the synthesizer have one more entry each that is run as a module. Each section gives the entry point (the

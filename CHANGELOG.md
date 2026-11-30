@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-11-30
+
+**Highlights**
+
+This release makes the framework usable with a local model end to end, and ships the runtime work that was on main since 0.13.0. This block is the short version: the sections below list every change, and every change that breaks a caller is an entry marked BREAKING that names the old form and the new one.
+
+- Build with a local model: `fsm-llm-meta --request TEXT --type fsm|workflow|agent` builds one artifact without a terminal and prints one JSON report (`--json`). An FSM build is repaired against the real checks (loader, validator, data-flow, liveness and new rules such as `hollow-state`, `silent-state`, `pass-through-gate` and `negation-operands`); a workflow or agent build is an executable document that the model writes as a compact spec and code compiles, and `check_executable` verifies it. A finished build can be refined (`MetaBuilderAgent.refine`) and `--strict` fails on a warning. Details and measured limits are in `docs/cli.md`.
+- Libraries and running by id: `--library DIR` saves FSMs to `DIR/fsms` and workflows and agent presets to `DIR/executables` (`fsm_llm.core.fsm_library`, `fsm_llm.core.executable_library`); `fsm-llm --library DIR --name NAME` runs a saved FSM, the new console script `fsm-llm-run ID --library DIR --input K=V` runs a saved or built-in executable, and `fsm-llm-monitor --library DIR` serves, validates, saves and launches them from the dashboard and the API. `python -m fsm_llm.synthesis --goal TEXT --return-key K` is the command line of the synthesizer.
+- Local model fixes found by running it: terminal states end with a goodbye instead of a question, bool fields are extracted as bools, a workflow step can read several keys (`ExecutableStep.input_parts`), workflow steps no longer overflow the prompt of a small model (`PromptTooLargeError`, `context_scope.read_keys` on the reasoning strategies), and an agent run ends `ok` when a tool-less step answers. Measured on `ollama_chat/bonsai-2` 9b and 27b with small samples and a near-deterministic server; no significance is claimed.
+- Executables: the `workflow` kind, presets, pattern files for the built-in agent patterns, `context=` and one shared run budget on the runners, and the `call` state kind with delegated runs.
+- Event log and engine: an opt-in durable event log with `API.fork` and `API.resume`, turn budgets, usage as a projection, privacy levels, bounded writers, and the async turn surface of the core (`aconverse`, `aadvance`, run loops and their `a` twins).
+- Monitor: an Event log browser, a Builder page, JSON colouring, library workflows and agents, and the audit fixes of two reviews.
+- Install and support: the distribution is `llm-fsm` (`pip install llm-fsm`), Python 3.11 to 3.15, unchanged from 0.13.0. `fsm_llm.testing` gained more public test doubles for code built on `fsm_llm`.
+- Known limits: dashboard rendering in a browser and Windows behaviour of the new library paths were not verified here; a `call` FSM is refused in the monitor and in `fsm-llm`; a workflow built for a drafting task can still pick an analysing built-in for the drafting step; only two local model sizes were measured.
+
+Upgrading from 0.13.0: read the entries marked BREAKING, which name the old form and the new one. The list of every change follows.
+
 ### Added
 
 - `ExecutableStep.input_parts` and `executable_step(input_parts=)` (plan 276ef57a, iteration 2, step 25, D-071 to D-073): one input of an executable joined from several workflow keys, `{executable_input: [{"label": "Original request", "key": "text"}, ...]}`. The input is the parts that have a value in the context, each as `<label>:` and its value, joined by a blank line, in the order written; a label is one line of at most 80 characters, an input named in `inputs` may not be named here, an empty list is refused, and the join is data only (no template, no callable, a value is never rescanned). The data-flow rule (V5) reads the part keys with the `inputs` values through one table (`executable_step_reads` in `core/definitions/executable_workflow.py`), so a part that names a key nothing writes is refused. A step with no parts serializes exactly as before (the key is omitted), so a saved document loads and runs unchanged. An allowed executable still takes ONE input; before this a step could read only one key, so a built workflow lost the original request after its first step (a 27b draft step read a one-word urgency and answered "Thank you for your message", a 9b verdict read one view).
@@ -4510,7 +4527,8 @@ examples, signatures, and the 2-pass core contract are unchanged. New optional
 - 7 examples (basic, intermediate, advanced)
 - Comprehensive documentation
 
-[Unreleased]: https://github.com/NikolasMarkou/fsm_llm/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/NikolasMarkou/fsm_llm/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/NikolasMarkou/fsm_llm/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/NikolasMarkou/fsm_llm/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/NikolasMarkou/fsm_llm/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/NikolasMarkou/fsm_llm/compare/v0.10.0...v0.11.0
