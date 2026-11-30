@@ -102,31 +102,38 @@ _RESOLVE_PAUSE_SECONDS = 0.025
 
 def _confined(root: str | os.PathLike[str], rel: str) -> Path:
     base = Path(os.path.expanduser(os.fspath(root))).resolve()
-    found = None
+    wanted = base / rel
     for attempt in range(_RESOLVE_ATTEMPTS):
+        last = attempt + 1 == _RESOLVE_ATTEMPTS
         try:
             found = resolve_within(base, rel)
-            break
         except PermissionError as exc:
             # Windows refuses to resolve a name while another thread is creating or
             # replacing that very file (a sharing violation, gone in milliseconds): it is
             # not a link or an escape, so wait and ask again, then call it an I/O failure.
-            if attempt + 1 == _RESOLVE_ATTEMPTS:
+            if last:
                 raise LibraryError(
                     f"cannot resolve {rel}: {type(exc).__name__}", code="io"
                 ) from exc
             time.sleep(_RESOLVE_PAUSE_SECONDS)
+            continue
         except (OSError, RuntimeError, ValueError) as exc:
             raise LibraryError(
                 f"cannot resolve {rel}: {type(exc).__name__}", code="unsafe_path"
             ) from exc
-    # The plain path must be the resolved one: a symlink in the chain, even one that stays
-    # inside the root, makes them differ.
-    if found is None or found != base / rel:
-        raise LibraryError(
-            f"the library refuses a link or escape: {rel}", code="unsafe_path"
-        )
-    return found
+        # The plain path must be the resolved one: a symlink in the chain, even one that
+        # stays inside the root, makes them differ. On Windows the answer for a file that
+        # another thread is creating right now can differ for a moment too (the CI log
+        # showed the refusal with no exception behind it), so a mismatch is asked again;
+        # a real link stays different and is refused after the last try.
+        if found == wanted:
+            return found
+        if last:
+            break
+        time.sleep(_RESOLVE_PAUSE_SECONDS)
+    raise LibraryError(
+        f"the library refuses a link or escape: {rel}", code="unsafe_path"
+    )
 
 
 def fsm_path(root: str | os.PathLike[str], name: str) -> Path:

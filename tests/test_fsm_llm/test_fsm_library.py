@@ -516,3 +516,32 @@ class TestAResolveRefusedForAMoment:
         with pytest.raises(LibraryError) as exc:
             save_fsm(tmp_path, "looped", _single())
         assert _code(exc) == "unsafe_path"
+
+    def test_a_passing_mismatch_is_waited_out(self, tmp_path, monkeypatch):
+        import fsm_llm.core.fsm_library as lib
+
+        real = lib.resolve_within
+        calls = {"n": 0}
+
+        def odd(root, rel):
+            calls["n"] += 1
+            if calls["n"] <= 3:
+                return None if calls["n"] == 1 else root / "elsewhere.json"
+            return real(root, rel)
+
+        monkeypatch.setattr(lib, "resolve_within", odd)
+        monkeypatch.setattr(lib, "_RESOLVE_PAUSE_SECONDS", 0)
+        save_fsm(tmp_path, "settled", _single())
+        assert calls["n"] >= 4
+        assert (tmp_path / "fsms" / "settled.json").is_file()
+
+    def test_a_mismatch_that_never_lifts_is_still_an_unsafe_path(
+        self, tmp_path, monkeypatch
+    ):
+        import fsm_llm.core.fsm_library as lib
+
+        monkeypatch.setattr(lib, "resolve_within", lambda root, rel: None)
+        monkeypatch.setattr(lib, "_RESOLVE_PAUSE_SECONDS", 0)
+        with pytest.raises(LibraryError) as exc:
+            save_fsm(tmp_path, "stuck", _single())
+        assert _code(exc) == "unsafe_path"
