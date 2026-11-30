@@ -532,7 +532,9 @@ class TestMemoryBackend:
             logger.remove(sink)
             logger.disable("fsm_llm")
         assert result.answer == "It is 7341 KB." and result.success
-        assert warnings == []
+        # the react FSM warns once per process when it is first validated (an earlier test in the
+        # same process hides it): the rows here are about the memory path
+        assert [w for w in warnings if not w.startswith("Validation warning")] == []
         task = seen["task"]
         assert task.startswith(
             "[Relevant things you remember]\n- [untrusted OKF concept, "
