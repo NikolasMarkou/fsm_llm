@@ -467,3 +467,50 @@ class TestCli:
         )
         assert code == 0
         assert "Bot" in capsys.readouterr().out
+
+
+class TestAResolveRefusedForAMoment:
+    """Windows refuses to resolve a name while another thread creates that file (a sharing
+    violation): it is not a link, so the library waits and asks again, and a refusal that
+    never lifts is an I/O failure, not an unsafe path."""
+
+    def test_a_passing_refusal_is_waited_out(self, tmp_path, monkeypatch):
+        import fsm_llm.core.fsm_library as lib
+
+        real = lib.resolve_within
+        calls = {"n": 0}
+
+        def flaky(root, rel):
+            calls["n"] += 1
+            if calls["n"] <= 3:
+                raise PermissionError("sharing violation")
+            return real(root, rel)
+
+        monkeypatch.setattr(lib, "resolve_within", flaky)
+        monkeypatch.setattr(lib, "_RESOLVE_PAUSE_SECONDS", 0)
+        save_fsm(tmp_path, "waited", _single())
+        assert calls["n"] >= 4
+        assert (tmp_path / "fsms" / "waited.json").is_file()
+
+    def test_a_refusal_that_never_lifts_is_an_io_failure(self, tmp_path, monkeypatch):
+        import fsm_llm.core.fsm_library as lib
+
+        def always(root, rel):
+            raise PermissionError("denied")
+
+        monkeypatch.setattr(lib, "resolve_within", always)
+        monkeypatch.setattr(lib, "_RESOLVE_PAUSE_SECONDS", 0)
+        with pytest.raises(LibraryError) as exc:
+            save_fsm(tmp_path, "never", _single())
+        assert _code(exc) == "io"
+
+    def test_another_os_error_is_still_an_unsafe_path(self, tmp_path, monkeypatch):
+        import fsm_llm.core.fsm_library as lib
+
+        def loop(root, rel):
+            raise OSError("symlink loop")
+
+        monkeypatch.setattr(lib, "resolve_within", loop)
+        with pytest.raises(LibraryError) as exc:
+            save_fsm(tmp_path, "looped", _single())
+        assert _code(exc) == "unsafe_path"

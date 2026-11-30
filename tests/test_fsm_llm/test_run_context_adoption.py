@@ -22,6 +22,8 @@ cases run one: ``PG-reasoning`` ``analytical_ok``, ``deductive_ok``, ``retry_loo
 (a script compared every other leaf of the five cases and found each equal to the base: results, events,
 errors, step numbers, hook calls); every other case is still the base's.
 
+The version is part of the identity of a code-backed executable, so the three ``template_identity`` leaves of ``PG-adapters`` (``solve_ok``, ``solve_cancelled``, ``solve_budget``) were rewritten from the tree at the bump to 0.14.0, and only those three leaves move at a bump.
+
 A second deliberate delta (D-080 of plan 276ef57a, step 20.1): `analytical` gained the read key `relationships` at its last state, so 12 leaves of `PG-reasoning` `analytical_ok` moved and only those: the two identities of one event (`instance_identity`, `template_identity`), the `fsm_id` of two events (the content hash of the file), and the seven request hashes of the last state (`requests[53]` to `requests[59]`, the prompt now shows that key). A script compared every other leaf of the three cases that differ from the golden and found only the hooked-solve leaves (`hook`, `steps`) of the first delta.
 
 The file also holds one class per runner (the agent, the reasoning engine) and the cross-runner

@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -95,14 +96,30 @@ def safe_name(name: str) -> str:
     return text
 
 
+_RESOLVE_ATTEMPTS = 20
+_RESOLVE_PAUSE_SECONDS = 0.025
+
+
 def _confined(root: str | os.PathLike[str], rel: str) -> Path:
     base = Path(os.path.expanduser(os.fspath(root))).resolve()
-    try:
-        found = resolve_within(base, rel)
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise LibraryError(
-            f"cannot resolve {rel}: {type(exc).__name__}", code="unsafe_path"
-        ) from exc
+    found = None
+    for attempt in range(_RESOLVE_ATTEMPTS):
+        try:
+            found = resolve_within(base, rel)
+            break
+        except PermissionError as exc:
+            # Windows refuses to resolve a name while another thread is creating or
+            # replacing that very file (a sharing violation, gone in milliseconds): it is
+            # not a link or an escape, so wait and ask again, then call it an I/O failure.
+            if attempt + 1 == _RESOLVE_ATTEMPTS:
+                raise LibraryError(
+                    f"cannot resolve {rel}: {type(exc).__name__}", code="io"
+                ) from exc
+            time.sleep(_RESOLVE_PAUSE_SECONDS)
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise LibraryError(
+                f"cannot resolve {rel}: {type(exc).__name__}", code="unsafe_path"
+            ) from exc
     # The plain path must be the resolved one: a symlink in the chain, even one that stays
     # inside the root, makes them differ.
     if found is None or found != base / rel:

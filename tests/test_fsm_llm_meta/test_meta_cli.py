@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -575,7 +576,9 @@ class TestLibrarySave:
             "--request", "r", "--library", str(tmp_path), "--name", "w", "--json"
         )
         report = json.loads(out)
-        assert code == 0 and report["saved_to"].endswith("executables/w.json")
+        assert code == 0 and Path(report["saved_to"]).as_posix().endswith(
+            "executables/w.json"
+        )
 
     def test_an_existing_executable_is_refused_before_the_first_call_and_overwrite_replaces(
         self, cli, tmp_path

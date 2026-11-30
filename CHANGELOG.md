@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A library save or listing no longer fails as `unsafe_path` on Windows when another thread is creating the same file at that moment (a sharing violation from `resolve()`): `fsm_llm.core.fsm_library` waits and asks again, and a refusal that never lifts is `io`. The version bump to 0.14.0 moved the three `template_identity` leaves of `PG-adapters` in the run-context golden (they hold the package version); they were rewritten from the tree. Three tests compared paths with the OS separator and failed on Windows only; they compare POSIX paths now.
+
 ## [0.14.0] - 2026-11-30
 
 **Highlights**

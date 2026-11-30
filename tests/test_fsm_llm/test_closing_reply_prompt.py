@@ -116,7 +116,7 @@ def _digests(path: Path) -> dict[str, str]:
 
 
 def _golden() -> dict[str, dict[str, str]]:
-    return {str(p.relative_to(REPO)): _digests(p) for p in _fsm_files()}
+    return {p.relative_to(REPO).as_posix(): _digests(p) for p in _fsm_files()}
 
 
 def _definition(*, closing_instructions: str = "Say goodbye.") -> FSMDefinition:
@@ -164,13 +164,13 @@ class TestPromptBytesAgainstTheParent:
 
     def test_the_fixture_covers_every_fsm_file(self):
         golden = json.loads(FIXTURE.read_text(encoding="utf-8"))
-        assert sorted(golden) == [str(p.relative_to(REPO)) for p in _fsm_files()]
+        assert sorted(golden) == [p.relative_to(REPO).as_posix() for p in _fsm_files()]
         assert len(golden) >= 50
 
     @pytest.mark.parametrize("path", _fsm_files(), ids=lambda p: p.name)
     def test_every_prompt_equals_the_parent_but_the_closing_line(self, path):
         golden = json.loads(FIXTURE.read_text(encoding="utf-8"))
-        assert _digests(path) == golden[str(path.relative_to(REPO))]
+        assert _digests(path) == golden[path.relative_to(REPO).as_posix()]
 
 
 class TestClosingLine:
