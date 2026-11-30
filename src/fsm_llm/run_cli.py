@@ -14,9 +14,8 @@ Each ``--input KEY=VALUE`` is DATA, text only: it fills a declared input or a pl
 ``contract.input_templates`` entry (the one rendering path of ``Executable.run``) and is never
 instruction text, a variable or an engine key. The run is ``registry.get(ID).run(inputs, context=
 RunContext(llm_interface, registry, max_seconds))``: the model is ``--model``, else ``LLM_MODEL``, else
-``ModelNotConfiguredError`` (no built-in model), and the budget ``--max-seconds`` defaults to 900 s (a
-three-strategy workflow took 260 to 330 s on a 9b and 881 to over 960 s on a 27b: D-043 of
-plan 276ef57a). The budget is read between steps, so a step in flight finishes first.
+``ModelNotConfiguredError`` (no built-in model), and the budget ``--max-seconds`` defaults to 900 s
+(D-043 of plan 276ef57a; the measurements are in ``docs/cli.md``). The budget is read between steps, so a step in flight finishes first.
 
 Output: the status line, the declared outputs and the answer on stdout; with ``--json`` stdout is
 exactly one JSON object (``id``, ``kind``, ``model``, ``seconds``, then the ``RunResult`` fields) and

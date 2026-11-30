@@ -1175,14 +1175,13 @@ fsm_llm.core.definitions.schema.parse_version def(text: object) -> tuple[int, in
 fsm_llm.agents.ADaPTAgent class(BaseAgent)
   def __init__(self, tools: ToolRegistry | None = None, config: AgentConfig | None = None, max_depth: int = 3, **api_kwargs: Any) -> None
   def run(self, task: str, initial_context: dict[str, Any] | None = None, _depth: int = 0, _start_time: float | None = None) -> AgentResult
-fsm_llm.agents.AgentArtifactBuilder class(ArtifactBuilder)
+fsm_llm.agents.AgentArtifactBuilder class(DocumentBuilder)
   def __init__(self, bases: Iterable[Target] = (), lookup: Callable[[str], Any] | None = None) -> None
   property artifact_type
   def get_missing_fields(self) -> list[str]
   def remove_option(self, name: str) -> AgentArtifactBuilder
   def set_base(self, extends: str) -> AgentArtifactBuilder
   def set_option(self, name: str, value: Any) -> AgentArtifactBuilder
-  def set_overview(self, name: str, description: str) -> AgentArtifactBuilder
   def set_task(self, task_template: str) -> AgentArtifactBuilder
   def to_dict(self) -> dict[str, Any]
   def validate_complete(self) -> list[str]
@@ -1602,13 +1601,12 @@ fsm_llm.agents.ToolResult class(BaseModel)
 fsm_llm.agents.VerifiedReactAgent class(ReactAgent)
   def __init__(self, *args: Any, max_verify_retries: int = 1, **kwargs: Any) -> None
   def run_stream(self, task: str, initial_context: dict[str, Any] | None = None) -> Iterator[str]
-fsm_llm.agents.WorkflowArtifactBuilder class(ArtifactBuilder)
+fsm_llm.agents.WorkflowArtifactBuilder class(DocumentBuilder)
   def __init__(self, targets: Iterable[Target] = ()) -> None
   def add_step(self, step_id: str, run: str, reads: str | Sequence[str] = 'input') -> WorkflowArtifactBuilder
   property artifact_type
   def get_missing_fields(self) -> list[str]
   def remove_step(self, step_id: str) -> WorkflowArtifactBuilder
-  def set_overview(self, name: str, description: str) -> WorkflowArtifactBuilder
   def to_dict(self) -> dict[str, Any]
   def validate_complete(self) -> list[str]
   def validate_partial(self) -> list[str]

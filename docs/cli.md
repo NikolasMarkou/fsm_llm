@@ -432,8 +432,8 @@ fsm-llm-run complaint_flow --library ./library --max-seconds 1800 \
 fsm-llm-run notes_agent --library ./library --input request="Ship beta on Friday. Postpone the redesign. Mia ships the beta."
 ```
 
-`fsm-llm-run` has a 900 second budget by default (`--max-seconds`). A workflow of several reasoning
-strategies on a 27b took up to about 14 minutes in the measured runs, so raise it for those. It exits 0
+`fsm-llm-run` has a 900 second budget by default and a workflow of several strategies on a 27b needs
+more (`--max-seconds`; the measurements are under [`fsm-llm-run`](#fsm-llm-run)). It exits 0
 only when the run ended `ok`, and `ok` says the run reached its end, not that the answer is right.
 An FSM with a `call` or `synthesize` state is refused by `fsm-llm` with one `Error:` line: a `call`
 hands the chat to the child and your next messages drive it (a strategy is built for a run loop), so

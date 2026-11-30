@@ -126,10 +126,11 @@ class WorkflowsMixin(_InstanceSurface):
         instance via :meth:`start_workflow_instance`.
 
         ``library_name`` (a workflow saved with ``core.executable_library``) is the one source of
-        its launch: beside a preset id or a document it is a ``ValueError``; ``model`` and
-        ``initial_context`` are read only then (the keys of the latter must be declared inputs of the
-        document and none internal-prefixed, ``check_input_keys``, as ``fsm-llm-run --input``: a
-        ``ValueError`` before anything is built). Arbitrary ``definition_json`` is intentionally unsupported: the presets are the
+        its launch: beside a preset id or a document it is a ``ValueError``. ``model`` is read only
+        then (a non-blank one with a preset is a ``ValueError``: it has no model step), and the keys
+        of ``initial_context`` must be declared inputs of the document and none internal-prefixed
+        (``check_input_keys``, as ``fsm-llm-run --input``: a ``ValueError`` before anything is
+        built). Arbitrary ``definition_json`` is intentionally unsupported: the presets are the
         documents of the package directory (D-011 of plan 7d9c0955) and the library is named.
         """
         if library_name is not None:
@@ -144,6 +145,10 @@ class WorkflowsMixin(_InstanceSurface):
             engine, definition = _library_engine(executable, library, model)
             source = f"library:{executable.id}"
         else:
+            if model is not None and model.strip():
+                raise ValueError(
+                    "model is for a library workflow: a preset has no model step"
+                )
             registry = self._preset_registry()
             listed = sorted(e.id for e in registry.list(kind="workflow"))
             available = ", ".join(listed)

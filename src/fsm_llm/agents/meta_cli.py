@@ -171,8 +171,10 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _user_registry(directory: Path | None) -> ExecutableRegistry | None:
-    """The built-in executables plus the documents of ``--executables DIR`` (none for no directory).
+def _user_registry(
+    directory: Path | None, builtins: ExecutableRegistry
+) -> ExecutableRegistry | None:
+    """``builtins`` plus the documents of ``--executables DIR`` (none for no directory).
 
     Contract: ``FileNotFoundError`` for a directory that does not exist (one stderr line, exit 1);
     each refused file is one stderr warning (``load_directory_registry``), but a saved ``workflow``
@@ -185,7 +187,7 @@ def _user_registry(directory: Path | None) -> ExecutableRegistry | None:
     from fsm_llm.engine.executables.directory import load_directory_registry
 
     return load_directory_registry(
-        directory, default_registry().list(), prog=_PROG, skip_kinds=("workflow",)
+        directory, builtins.list(), prog=_PROG, skip_kinds=("workflow",)
     )
 
 
@@ -202,18 +204,18 @@ def _check_flags(args: argparse.Namespace) -> None:
         parser.error("--library and --output are two ways to save; give one")
 
 
-def _preflight(args: argparse.Namespace) -> None:
+def _preflight(args: argparse.Namespace, reserved: list[str]) -> None:
     """Refuse before the first model call what the save would refuse after it.
 
     ``LibraryError`` for a name the library refuses, an existing name without ``--overwrite`` (the
     FSM file for an FSM or a build whose type is not fixed, the executable file for a workflow or
-    agent) or the id of a built-in executable (a workflow or agent only).
+    agent) or the id of a built-in executable, ``reserved`` (a workflow or agent only).
     """
     if not args.library:
         return
     if args.type in (ArtifactType.WORKFLOW.value, ArtifactType.AGENT.value):
         path = executable_path(args.library, args.name)
-        refuse_reserved(path, [e.id for e in default_registry().list()])
+        refuse_reserved(path, reserved)
     else:
         path = fsm_path(args.library, args.name)
     if path.exists() and not args.overwrite:
@@ -247,7 +249,8 @@ def _build(args: argparse.Namespace, agent: MetaBuilderAgent) -> MetaBuilderResu
 def _save(
     args: argparse.Namespace,
     result: MetaBuilderResult,
-    registry: ExecutableRegistry | None,
+    registry: ExecutableRegistry,
+    reserved: list[str],
 ) -> str | None:
     """Write the artifact where ``--output`` or ``--library`` says; the path, or ``None``.
 
@@ -267,7 +270,6 @@ def _save(
                 args.library, args.name, result.artifact, overwrite=args.overwrite
             )
             return str(saved.path)
-        registry = registry or default_registry()
         targets = (
             workflow_targets(registry, args.allow_executable)
             if result.artifact_type == ArtifactType.WORKFLOW
@@ -284,7 +286,7 @@ def _save(
             },
             bases=bases_lookup(registry),
             resolver=namespace_resolver(),
-            reserved=[e.id for e in default_registry().list()],
+            reserved=reserved,
             overwrite=args.overwrite,
             adapter=adapter_problems,
         )
@@ -301,7 +303,10 @@ def _run(args: argparse.Namespace) -> int:
     apply_env_file(
         args
     )  # before the model is resolved (a missing file: OSError, exit 1)
-    _preflight(args)
+    # the built-ins, loaded once: the base of `--executables`, the agent's registry and `reserved`
+    builtins = default_registry()
+    reserved = [e.id for e in builtins.list()]
+    _preflight(args, reserved)
     config_kwargs: dict = {}
     if args.model:
         config_kwargs["model"] = args.model
@@ -313,11 +318,10 @@ def _run(args: argparse.Namespace) -> int:
         config_kwargs["max_repair_rounds"] = args.repair_rounds
 
     config = MetaBuilderConfig(**config_kwargs)
-    # a flag that was not given passes no keyword at all (the agent keeps its defaults)
+    # a flag that was not given passes no keyword (the agent keeps its defaults), but the registry
     agent_kwargs: dict[str, Any] = {}
-    registry = _user_registry(args.executables)
-    if registry is not None:
-        agent_kwargs["registry"] = registry
+    registry = _user_registry(args.executables, builtins) or builtins
+    agent_kwargs["registry"] = registry
     if args.allow_executable:
         agent_kwargs["allow_executables"] = args.allow_executable
     agent = MetaBuilderAgent(config=config, **agent_kwargs)
@@ -340,7 +344,7 @@ def _run(args: argparse.Namespace) -> int:
         )
     else:
         try:
-            saved_to = _save(args, result, registry)
+            saved_to = _save(args, result, registry, reserved)
         except (LibraryError, OSError, MetaBuilderError) as exc:
             problem = f"the artifact was not saved: {exc}"
     model = config.model if config.model != PLACEHOLDER_MODEL else None

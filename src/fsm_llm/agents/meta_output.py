@@ -68,12 +68,6 @@ def save_artifact(artifact: dict[str, Any], path: str | Path) -> Path:
                 os.unlink(tmp)
 
 
-def is_runnable(result: MetaBuilderResult) -> bool:
-    """True for a valid build of any type: an FSM loads, a workflow or agent passed the executable
-    check (it loads and runs; it is not proven to give a good answer, see ``META_NOTES``)."""
-    return result.is_valid
-
-
 def strict_failed(result: MetaBuilderResult, *, strict: bool) -> bool:
     """True when ``--strict`` is on and the build carries any warning (the one rule of the CLI's
     exit code, its save and its report; D-064 of plan 276ef57a)."""
@@ -89,7 +83,9 @@ def build_report(
 ) -> dict[str, Any]:
     """The ``--json`` object of ``fsm-llm-meta``: one dict, no prose.
 
-    Keys: ``artifact_type``, ``is_valid``, ``runnable`` (``is_runnable``),
+    Keys: ``artifact_type``, ``is_valid``, ``runnable`` (always ``is_valid``: a valid build of any
+    type loads and runs, and is not proven to give a good answer, see ``META_NOTES``; the key is
+    kept for the wire),
     ``validation_errors``, ``validation_warnings``, ``artifact``, ``saved_to`` (the path or
     ``None``), ``model`` (the model the run used, ``None`` when unknown),
     ``repair_rounds_used``, ``note`` (``META_NOTES`` for a workflow or agent, else
@@ -98,7 +94,7 @@ def build_report(
     return {
         "artifact_type": result.artifact_type.value,
         "is_valid": result.is_valid,
-        "runnable": is_runnable(result),
+        "runnable": result.is_valid,
         "validation_errors": result.validation_errors,
         "validation_warnings": result.validation_warnings,
         "artifact": result.artifact,
@@ -122,7 +118,7 @@ def format_summary(result: MetaBuilderResult) -> str:
     name = result.artifact.get("name", "unnamed")
     parts.append(f"Name: {name}")
     parts.append(f"Valid: {'yes' if result.is_valid else 'no'}")
-    parts.append(f"Runnable: {'yes' if is_runnable(result) else 'no'}")
+    parts.append(f"Runnable: {'yes' if result.is_valid else 'no'}")
     if note := META_NOTES.get(result.artifact_type.value):
         parts.append(f"Note: a {note}")
     parts.append(f"Conversation turns: {result.conversation_turns}")

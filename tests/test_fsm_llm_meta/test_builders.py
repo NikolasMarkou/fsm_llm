@@ -714,9 +714,12 @@ class TestMetaBuildersPackageLayout:
 
     def test_the_three_builders_share_the_one_abstract_base(self):
         from fsm_llm.agents.meta_builders import ArtifactBuilder
+        from fsm_llm.agents.meta_builders.base import DocumentBuilder
 
-        for cls in (FSMArtifactBuilder, WorkflowArtifactBuilder, AgentArtifactBuilder):
-            assert cls.__mro__[1] is ArtifactBuilder
+        assert FSMArtifactBuilder.__mro__[1] is ArtifactBuilder
+        assert DocumentBuilder.__mro__[1] is ArtifactBuilder
+        for cls in (WorkflowArtifactBuilder, AgentArtifactBuilder):
+            assert cls.__mro__[1] is DocumentBuilder  # the one set_overview
         with pytest.raises(TypeError, match="abstract"):
             ArtifactBuilder()  # type: ignore[abstract]
 

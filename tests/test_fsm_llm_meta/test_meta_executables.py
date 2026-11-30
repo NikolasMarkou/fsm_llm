@@ -36,7 +36,7 @@ from fsm_llm.agents.meta_builders.executables import (
     default_registry,
     workflow_targets,
 )
-from fsm_llm.agents.meta_output import build_report, format_summary, is_runnable
+from fsm_llm.agents.meta_output import build_report, format_summary
 from fsm_llm.agents.meta_prompts import build_artifact_prompt
 from fsm_llm.core.definitions.executable_workflow import executable_step_keys
 from fsm_llm.engine.executables.directory import load_directory_registry
@@ -593,8 +593,9 @@ class TestTheLabels:
 
     @pytest.mark.parametrize("kind", ["fsm", "workflow", "agent"])
     def test_runnable_is_true_only_for_a_build_that_passed_the_check(self, kind):
-        assert is_runnable(self._result(kind)) is True
-        assert is_runnable(self._result(kind, valid=False)) is False
+        report = lambda result: build_report(result, model=None, saved_to=None)  # noqa: E731
+        assert report(self._result(kind))["runnable"] is True
+        assert report(self._result(kind, valid=False))["runnable"] is False
 
     def test_the_note_says_what_each_kind_is_and_what_it_is_not(self):
         assert "not proven to give a good answer" in META_NOTES["workflow"]
@@ -646,9 +647,14 @@ class TestTheCliFlags:
     def _put(self, directory: Path, name: str, doc: Any) -> None:
         (directory / name).write_text(json.dumps(doc), encoding="utf-8")
 
-    def test_no_flag_passes_no_keyword_at_all(self):
+    def test_no_flag_passes_only_the_built_in_registry(self):
+        """The registry is the one ``_run`` loaded for ``reserved`` too (no second load by the agent)."""
         assert meta_cli.main([]) == 0
-        assert _FakeAgent.seen == [{}]
+        (seen,) = _FakeAgent.seen
+        assert list(seen) == ["registry"]
+        assert {e.id for e in seen["registry"].list()} == {
+            e.id for e in default_registry().list()
+        }
 
     def test_the_directory_reaches_the_agent_as_a_registry_with_the_built_ins(
         self, tmp_path: Path
@@ -698,7 +704,7 @@ class TestTheCliFlags:
         )
         code = (
             "import sys; from pathlib import Path; from fsm_llm.agents import meta_cli;"
-            "r = meta_cli._user_registry(Path(sys.argv[1]));"
+            "r = meta_cli._user_registry(Path(sys.argv[1]), meta_cli.default_registry());"
             "print('workflows loaded:', 'fsm_llm.workflows' in sys.modules);"
             "print(sorted(e.id for e in r.list(kind='workflow')))"
         )

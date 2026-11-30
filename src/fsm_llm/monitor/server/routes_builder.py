@@ -348,15 +348,13 @@ async def api_builder_send(req: BuilderSendRequest) -> dict[str, Any]:
 def _builder_result_fields(agent: Any) -> dict[str, Any]:
     """The built artifact of a completed builder agent (no exception text)."""
     try:
-        from fsm_llm.agents.meta_output import is_runnable
-
         build_result = agent.get_result()
         return {
             "artifact": build_result.artifact,
             "artifact_json": build_result.artifact_json,
             "artifact_type": build_result.artifact_type.value,
             "is_valid": build_result.is_valid,
-            "runnable": is_runnable(build_result),
+            "runnable": build_result.is_valid,  # always is_valid, kept for the wire
             "validation_errors": build_result.validation_errors,
             "validation_warnings": build_result.validation_warnings,
             "repair_rounds_used": build_result.repair_rounds_used,

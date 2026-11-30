@@ -1,4 +1,4 @@
-import { el, sleep, out } from './stub.mjs';
+import { el, out } from './stub.mjs';
 // Plan 9283c1fd step 8 (G7): a 4401 close that arrives after the user dismissed the key prompt does not open it again;
 // the dismissal is honoured until a key is saved (Settings). Step 9 adds the focus-trap rows below (O4, D-007):
 // Tab and Shift+Tab stay inside the open dialog or drawer. Proven over this stub DOM only: no browser ran here.

@@ -277,7 +277,7 @@ class SaveLibraryRequest(BaseModel):
     fsm_json: dict[str, Any] | None = None
     document: dict[str, Any] | None = None
     overwrite: bool = False
-    inputs: list[str] = Field(default_factory=list, max_length=100)  # host keys
+    inputs: list[str] = Field(default_factory=list, max_length=100)  # FSM host keys
 
     @model_validator(mode="after")
     def _the_document_of_the_kind(self) -> SaveLibraryRequest:
@@ -286,6 +286,10 @@ class SaveLibraryRequest(BaseModel):
         )
         if getattr(self, own) is None or getattr(self, other) is not None:
             raise ValueError(f"a {self.kind} is saved from {own} and takes no {other}")
+        if self.inputs and self.kind != "fsm":
+            raise ValueError(
+                f"inputs are host keys of an FSM: a {self.kind} takes none"
+            )
         return self
 
 
@@ -299,7 +303,7 @@ class ValidateFSMRequest(BaseModel):
     document: dict[str, Any] | None = None
     library_name: str | None = None
     kind: LibraryKind = "fsm"  # which library the name is in, and what ``document`` is
-    inputs: list[str] = Field(default_factory=list, max_length=100)  # host keys
+    inputs: list[str] = Field(default_factory=list, max_length=100)  # FSM host keys
 
 
 class StartConversationRequest(BaseModel):

@@ -18,7 +18,7 @@ from fsm_llm.core.fsm_library import LibraryError, safe_name
 from fsm_llm.core.verify.check import CheckReport
 from fsm_llm.text import safe_text
 
-from .base import ArtifactBuilder
+from .base import DocumentBuilder
 from .executables import CLOSING_STEP, Target, check_document, compile_workflow
 
 
@@ -40,7 +40,7 @@ def _is_name(text: str) -> bool:
         return False
 
 
-class WorkflowArtifactBuilder(ArtifactBuilder):
+class WorkflowArtifactBuilder(DocumentBuilder):
     """Incrementally builds a workflow document over an allow-list of ``targets``."""
 
     def __init__(self, targets: Iterable[Target] = ()) -> None:
@@ -48,8 +48,6 @@ class WorkflowArtifactBuilder(ArtifactBuilder):
         step can pass the check."""
         super().__init__()
         self.targets = {t.id: t for t in targets}
-        self.name: str | None = None
-        self.description: str | None = None
         self.steps: list[dict[str, Any]] = []
 
     @property
@@ -57,12 +55,6 @@ class WorkflowArtifactBuilder(ArtifactBuilder):
         return ArtifactType.WORKFLOW
 
     # -- Mutation methods ---------------------------------------------------
-
-    def set_overview(self, name: str, description: str) -> WorkflowArtifactBuilder:
-        """Set the workflow name and description."""
-        self.name = name.strip()
-        self.description = description.strip()
-        return self
 
     def add_step(
         self, step_id: str, run: str, reads: str | Sequence[str] = "input"

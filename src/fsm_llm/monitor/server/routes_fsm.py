@@ -246,6 +246,8 @@ def _check(root: Path | None, req: ValidateFSMRequest) -> dict[str, Any]:
     if req.kind != "fsm":
         if req.fsm_json is not None:
             raise ValueError("fsm_json is for kind fsm")
+        if req.inputs:
+            raise ValueError(f"inputs are host keys of an FSM: a {req.kind} takes none")
         return _check_executable(root, req)
     if req.library_name is not None:
         if root is None:

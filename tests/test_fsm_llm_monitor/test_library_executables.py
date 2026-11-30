@@ -200,6 +200,28 @@ class TestRegistryComposition:
         assert rows["own_react"]["library"] is False and rows["own_react"]["launchable"]
         assert rows["helper"]["library"] is True
 
+    def test_a_file_named_like_a_strategy_is_treated_the_same_with_and_without_library(
+        self, lib, tmp_path, monkeypatch, capsys
+    ):
+        """One list of the built-ins (D-058): the reserved ids do not depend on ``--library``."""
+        other = tmp_path / "own"
+        other.mkdir()
+        doc = pf.load_document("react")
+        doc["id"] = "reasoning.analytical"
+        (other / "clash.json").write_text(json.dumps(doc), encoding="utf-8")
+        seen = []
+        for extra in ([], ["--library", str(lib)]):
+            self._run(monkeypatch, "--executables", str(other), *extra)
+            warnings = [
+                line
+                for line in capsys.readouterr().err.splitlines()
+                if "reasoning.analytical" in line
+            ]
+            assert len(warnings) == 1 and "already served" in warnings[0]
+            served = get_manager().executables.get("reasoning.analytical")
+            seen.append(type(served).__name__)
+        assert seen[0] == seen[1]
+
     def test_a_symlinked_executables_directory_is_one_line_and_exit_1(
         self, lib, tmp_path, monkeypatch, capsys
     ):
@@ -406,6 +428,21 @@ class TestListAndSave:
             == 422
         )
 
+    def test_host_inputs_are_for_an_fsm_and_a_workflow_or_agent_refuses_them(
+        self, client, lib
+    ):
+        for kind, doc in (("workflow", _workflow()), ("agent", _agent())):
+            resp = client.post(
+                "/api/library",
+                json={"name": "x", "kind": kind, "document": doc, "inputs": ["a"]},
+            )
+            assert resp.status_code == 422 and "host keys of an FSM" in resp.text
+            assert not (lib / "executables" / "x.json").exists()
+        ok = client.post(
+            "/api/library", json={"name": "b", "fsm_json": _good(), "inputs": []}
+        )
+        assert ok.status_code == 200
+
     def test_the_fsm_save_is_unchanged(self, client, lib):
         resp = client.post("/api/library", json={"name": "bot", "fsm_json": _good()})
         assert resp.status_code == 200 and resp.json()["path"] == "fsms/bot.json"
@@ -414,6 +451,13 @@ class TestListAndSave:
 class TestValidate:
     def _check(self, client, **body):
         return client.post("/api/fsm/validate", json=body)
+
+    def test_host_inputs_are_refused_for_a_workflow_or_agent_check(self, client):
+        for kind, doc in (("workflow", _workflow()), ("agent", _agent())):
+            resp = self._check(client, kind=kind, document=doc, inputs=["a"])
+            assert resp.status_code == 400 and "host keys of an FSM" in _detail(resp)
+        resp = self._check(client, kind="fsm", fsm_json=_good(), inputs=["a"])
+        assert resp.status_code == 200
 
     def test_a_good_document_is_valid_with_the_servers_rules(self, client):
         for kind, doc in (("workflow", _workflow()), ("agent", _agent())):
@@ -1068,6 +1112,23 @@ class TestALibraryLaunchIsNarrow:
         )
         assert resp.status_code == 422  # refused outright (D-079), no engine built
         assert _Engines.built == []
+
+
+class TestAPresetTakesNoModel:
+    """Hygiene item 14: ``model`` is read for a library workflow only; a preset has no model step, so
+    a model sent with one is a 400 and not silently dropped (a blank one is as no model)."""
+
+    def test_a_preset_launch_with_a_model_is_refused(self, lib):
+        client = _serve(lib)
+        resp = _launch_workflow(client, preset_id="demo_linear", model="x/y")
+        assert resp.status_code == 400 and "library workflow" in _detail(resp)
+        assert get_manager().list_instances() == []
+
+    @pytest.mark.parametrize("model", [None, "", "  "])
+    def test_no_model_or_a_blank_one_launches_the_preset(self, lib, model):
+        client = _serve(lib)
+        resp = _launch_workflow(client, preset_id="demo_linear", model=model)
+        assert resp.status_code == 200, resp.text
 
 
 class TestALibraryLaunchChecksTheCallersKeys:

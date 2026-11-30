@@ -491,7 +491,7 @@ class TestLibrarySave:
         args = ("--request", "r", "--type", "fsm", "--library", str(tmp_path))
         cli(ScriptedMetaLLM(builds=[_fsm("First")]))(*args, "--name", "appt")
         before = (tmp_path / "fsms" / "appt.json").read_text(encoding="utf-8")
-        monkeypatch.setattr(meta_cli, "_preflight", lambda args: None)
+        monkeypatch.setattr(meta_cli, "_preflight", lambda args, reserved: None)
         code, out, err = cli(ScriptedMetaLLM(builds=[_fsm("Second")]))(
             *args, "--name", "appt", "--json"
         )
@@ -549,6 +549,24 @@ class TestLibrarySave:
             tmp_path / "executables", default_registry().list(), prog="t"
         )
         assert registry.get("researcher").kind == "pattern"
+
+    def test_the_built_ins_are_loaded_once_per_run(self, cli, tmp_path, monkeypatch):
+        """One ``default_registry()`` serves the preflight, the agent, ``--executables`` and the save."""
+        calls = []
+
+        def counting():
+            calls.append(1)
+            return default_registry()
+
+        monkeypatch.setattr(meta_cli, "default_registry", counting)
+        own = tmp_path / "own"
+        own.mkdir()
+        code, out, _ = cli(ScriptedMetaLLM(builds=[_AGENT]))(
+            "--request", "r", "--type", "agent", "--json", "--executables", str(own),
+            "--library", str(tmp_path / "lib"), "--name", "researcher",
+        )  # fmt: skip
+        assert code == 0 and json.loads(out)["saved_to"].endswith("researcher.json")
+        assert len(calls) == 1
 
     def test_a_classified_workflow_without_type_is_saved_after_the_build(
         self, cli, tmp_path

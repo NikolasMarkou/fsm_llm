@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import copy
 from abc import ABC, abstractmethod
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Self
 
 from fsm_llm.agents.definitions import ArtifactType, BuildProgress
 from fsm_llm.core.definitions import BuildError
@@ -154,3 +154,20 @@ class ArtifactBuilder(ABC):
             f"{noun} ({len(nodes)}): {', '.join(labels)}",
             f"{edge_noun}: {edges} defined",
         ]
+
+
+class DocumentBuilder(ArtifactBuilder):
+    """The base of the two builders of a document that is not an FSM (a workflow, an agent preset):
+    a name and a description, set once by ``set_overview`` (the FSM builder's takes other arguments).
+    A subclass calls ``super().__init__()``."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name: str | None = None
+        self.description: str | None = None
+
+    def set_overview(self, name: str, description: str) -> Self:
+        """Set the name and description (stripped)."""
+        self.name = name.strip()
+        self.description = description.strip()
+        return self

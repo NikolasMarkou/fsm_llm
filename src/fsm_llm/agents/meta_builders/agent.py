@@ -16,11 +16,11 @@ from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.exceptions import BuilderError
 from fsm_llm.core.verify.check import CheckReport
 
-from .base import ArtifactBuilder
+from .base import DocumentBuilder
 from .executables import REQUEST_PLACEHOLDER, Target, check_document, compile_agent
 
 
-class AgentArtifactBuilder(ArtifactBuilder):
+class AgentArtifactBuilder(DocumentBuilder):
     """Incrementally builds an agent preset over an allow-list of base patterns."""
 
     def __init__(
@@ -33,8 +33,6 @@ class AgentArtifactBuilder(ArtifactBuilder):
         super().__init__()
         self.bases = {t.id: t for t in bases}
         self.lookup = lookup
-        self.name: str | None = None
-        self.description: str | None = None
         self.extends: str | None = None
         self.task_template: str | None = None
         self.options: dict[str, Any] = {}
@@ -44,12 +42,6 @@ class AgentArtifactBuilder(ArtifactBuilder):
         return ArtifactType.AGENT
 
     # -- Mutation methods ---------------------------------------------------
-
-    def set_overview(self, name: str, description: str) -> AgentArtifactBuilder:
-        """Set the agent name and description."""
-        self.name = name.strip()
-        self.description = description.strip()
-        return self
 
     def set_base(self, extends: str) -> AgentArtifactBuilder:
         """Set the pattern the agent extends. Raises ``BuilderError`` for an empty id or one that is

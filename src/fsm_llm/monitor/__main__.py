@@ -159,14 +159,15 @@ def main_cli() -> None:
             and not os.path.isdir(args.library)
         ):
             raise FileNotFoundError(f"--library {args.library}: not a directory")
-        if args.library:
+        if args.library or args.executables:
             # DECISION plan-2026-11-28T175224-276ef57a/D-058
             # One registry serves the agent rows, the library routes and the library workflow
-            # launch: the built-ins (the one default registry, as `fsm-llm-run`), then
+            # launch: the built-ins (the one default registry, as `fsm-llm-run`, with or without
+            # `--library`, so a reserved id does not depend on the flag), then
             # `--executables DIR`, then `<library>/executables`, a directory the first save may still
             # have to create (`lazy=`). Importing this package already registered the `workflow`
             # kind (the manager imports `workflows.executable`), so a library workflow loads. Do NOT
-            # build a second registry for the library.
+            # build a second registry for the library or a second list of the built-ins.
             from fsm_llm.agents.meta_builders.executables import default_registry
             from fsm_llm.core.executable_library import executables_path
             from fsm_llm.engine.executables.directory import load_directory_registry
@@ -175,16 +176,7 @@ def main_cli() -> None:
                 [Path(args.executables)] if args.executables else [],
                 default_registry().list(),
                 prog="fsm-llm-monitor",
-                lazy=[executables_path(args.library)],
-            )
-        elif args.executables:
-            from fsm_llm.agents import executables as patterns
-            from fsm_llm.engine.executables.directory import load_directory_registry
-
-            registry = load_directory_registry(
-                Path(args.executables),
-                [*patterns.builtin_executables(), *patterns.preset_executables()],  # type: ignore[list-item]
-                prog="fsm-llm-monitor",
+                lazy=[executables_path(args.library)] if args.library else [],
             )
     except (FileNotFoundError, LibraryError) as e:
         report_error("fsm-llm-monitor", f"error: {e}")

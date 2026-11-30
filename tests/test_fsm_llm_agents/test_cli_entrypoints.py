@@ -36,7 +36,7 @@ def _install_fake_agent(monkeypatch, outcome) -> None:
     """
 
     class _FakeAgent:
-        def __init__(self, config=None):
+        def __init__(self, config=None, **kwargs):
             self.config = config
 
         def run_interactive(self):
