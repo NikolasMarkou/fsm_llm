@@ -1,0 +1,1398 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Finite state machines for large language models">
+      
+      
+      
+        <link rel="canonical" href="https://nikolasmarkou.github.io/fsm_llm/0.14.0/results_and_names/">
+      
+      
+        <link rel="prev" href="../executables/">
+      
+      
+        <link rel="next" href="../handlers/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+    
+    
+      
+        <title>Runs, results and names - FSM-LLM</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#runs-results-and-names" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="FSM-LLM" class="md-header__button md-logo" aria-label="FSM-LLM" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            FSM-LLM
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Runs, results and names
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/NikolasMarkou/fsm_llm" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    NikolasMarkou/fsm_llm
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="FSM-LLM" class="md-nav__button md-logo" aria-label="FSM-LLM" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    FSM-LLM
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/NikolasMarkou/fsm_llm" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    NikolasMarkou/fsm_llm
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick Start
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fsm_design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FSM Design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../executables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Executables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runs, results and names
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runs, results and names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#codes-and-the-result-envelope" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Codes and the result envelope
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#name-registries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Name registries
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#patching-a-json-document" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Patching a JSON document
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#choosing-the-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choosing the model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../synthesis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime FSM synthesis
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api_reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_5" id="__nav_5_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Roadmaps
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Roadmaps
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../2026_roadmap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2026 roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#codes-and-the-result-envelope" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Codes and the result envelope
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#name-registries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Name registries
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#patching-a-json-document" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Patching a JSON document
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#choosing-the-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choosing the model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="runs-results-and-names">Runs, results and names<a class="headerlink" href="#runs-results-and-names" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p>Covers FSM-LLM v0.14.0</p>
+</blockquote>
+<p>Four small pieces of the core that every part of the library builds on: the closed vocabularies of how a run ended, the one envelope a run reports, the one registry for names, and a generic JSON patch applier. The last section says how the model is chosen. Each is imported by name; <code>import fsm_llm</code> loads <code>core.names</code> (one small module, through the engine's state-kind table) and neither <code>core.codes</code> nor <code>core.results</code>.</p>
+<h2 id="codes-and-the-result-envelope">Codes and the result envelope<a class="headerlink" href="#codes-and-the-result-envelope" title="Permanent link">&para;</a></h2>
+<p><code>fsm_llm.core.codes</code> holds the closed vocabularies. Each is a <code>str</code> Enum with UPPER member names, the same lower case wire strings as before, and a <code>from_string</code> that raises <code>ValueError</code> for anything else:</p>
+<table>
+<thead>
+<tr>
+<th>Enum</th>
+<th>Members (values)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Status</code></td>
+<td><code>ok</code>, <code>failed</code>, <code>aborted</code>, <code>running</code>, <code>abstained</code></td>
+</tr>
+<tr>
+<td><code>Reason</code></td>
+<td><code>inputs_missing</code>, <code>return_keys_missing</code>, <code>provider_error</code>, <code>library_error</code>, <code>compile_failed</code>, <code>push_failed</code>, <code>approval_required</code>, <code>approval_denied</code>, <code>reviewer_error</code>, <code>depth_refused</code>, <code>completion_unsupported</code>, <code>lifecycle_too_low</code>, <code>not_simulated</code>, <code>budget_spent</code>, <code>unexpected_error</code>, <code>needs_user_input</code>, <code>cancelled</code>, <code>unknown_target</code>, <code>run_lost</code>, <code>prompt_too_large</code></td>
+</tr>
+<tr>
+<td><code>Lifecycle</code></td>
+<td><code>draft</code>, <code>verified</code>, <code>trusted</code>, <code>deprecated</code>, <code>builtin</code></td>
+</tr>
+<tr>
+<td><code>MessageSource</code></td>
+<td><code>user</code>, <code>run</code>, <code>remote_client</code>, <code>simulator</code></td>
+</tr>
+<tr>
+<td><code>Purpose</code></td>
+<td><code>extract</code>, <code>classify</code>, <code>tie_break</code>, <code>reply</code>, <code>complete</code>, <code>compile</code>, <code>simulate</code>, <code>judge</code>, <code>summarize</code></td>
+</tr>
+<tr>
+<td><code>LlmFailureCode</code></td>
+<td><code>timeout</code>, <code>rate_limited</code>, <code>auth</code>, <code>context_overflow</code>, <code>content_refused</code>, <code>malformed_response</code>, <code>transport</code>, <code>http_error</code>, <code>cancelled</code>, <code>unknown</code></td>
+</tr>
+<tr>
+<td><code>ToolErrorCode</code></td>
+<td><code>unknown_tool</code>, <code>invalid_args</code>, <code>execution_failed</code>, <code>timeout</code>, <code>denied</code>, <code>sandbox_violation</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>Reason.CANCELLED</code> is a run stopped from outside: its status is <code>aborted</code>. <code>Lifecycle.BUILTIN</code> marks something that ships in code. Both <code>Lifecycle</code> and <code>MessageSource</code> are claims or labels, never authorization. In a message use <code>.value</code>, not an f-string of a member, because the formatting of a <code>str</code> Enum differs between Python versions.</p>
+<p>The last three rows are the labels of the event log (see the Event Log section of the <a href="../api_reference/">API reference</a>); they are records, and no code decides on them:</p>
+<ul>
+<li><code>MessageSource</code> is written on <code>turn/start</code> of a turn that has a user message (<code>user</code> unless the caller wrapped its <code>converse</code> call in <code>fsm_llm.core.codes.message_source(...)</code>) and on <code>run/start</code>. Nothing reads it back: no prompt carries it, no approval path selects by it, and a message-free <code>advance</code> writes none.</li>
+<li><code>Purpose</code> is written on <code>llm/request</code>, <code>llm/response</code> and <code>provider/error</code>. It comes from the context manager <code>fsm_llm.llm.purpose.purpose_scope</code>, or is implied by the call type when no scope is set, and it is never a field of a request, so it changes no byte sent to a provider. <code>tie_break</code> is the classifier call that settles an AMBIGUOUS transition; the same call type through <code>classification_extractions</code> is <code>classify</code>. An embedding call is not logged and has no purpose.</li>
+<li><code>LlmFailureCode</code> is written on <code>provider/error</code> as <code>failure_code</code>, mapped from the exception class by <code>fsm_llm.llm.failures.classify_failure</code> (never from message text, except the one existing marker of a garbled tool call). <code>http_error</code> is any other HTTP status of 400 or more, and the number stays in the event's <code>status_code</code>. <code>unknown</code> is the fallback of the mapper.</li>
+<li><code>ToolErrorCode</code> is written on <code>tool/result</code> as <code>error_code</code> and carried by <code>ToolResult.error_code</code>. <code>denied</code> and <code>sandbox_violation</code> are members that no producer writes yet (a denial writes only <code>approval/outcome</code>, and <code>sandbox_violation</code> waits for the sandbox seam of roadmap rows 4.2 and 4.3).</li>
+</ul>
+<p><code>fsm_llm.core.results</code> defines what a run reports:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fsm_llm.core.codes</span><span class="w"> </span><span class="kn">import</span> <span class="n">Reason</span><span class="p">,</span> <span class="n">Status</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fsm_llm.core.results</span><span class="w"> </span><span class="kn">import</span> <span class="n">Identity</span><span class="p">,</span> <span class="n">RunResult</span>
+
+<span class="n">result</span> <span class="o">=</span> <span class="n">RunResult</span><span class="p">(</span><span class="n">status</span><span class="o">=</span><span class="n">Status</span><span class="o">.</span><span class="n">ABORTED</span><span class="p">,</span> <span class="n">reason</span><span class="o">=</span><span class="n">Reason</span><span class="o">.</span><span class="n">CANCELLED</span><span class="p">,</span> <span class="n">handle</span><span class="o">=</span><span class="s2">"conv-1"</span><span class="p">)</span>
+<span class="n">result</span><span class="o">.</span><span class="n">success</span>                      <span class="c1"># False: derived from status, never stored or passed</span>
+<span class="n">result</span><span class="o">.</span><span class="n">identity</span><span class="o">.</span><span class="n">instance_identity</span>   <span class="c1"># None: the identity is always an Identity, its digests may be None</span>
+</code></pre></div>
+<p><code>RunResult(status, reason, outputs, answer, detail, identity, handle)</code> is frozen and refuses an unknown keyword, so <code>RunResult(success=True)</code> raises. <code>status</code> and <code>reason</code> come from the vocabularies above; <code>outputs</code> holds the result values (the declared keys, for a kind that declares them); <code>answer</code> is the text, if any; <code>detail</code> carries kind-specific facts that library code never branches on; <code>handle</code> is an id to resume or inspect the run. <code>Identity(template_identity, instance_identity)</code> carries the two digests of an <a href="../executables/#two-identities">executable</a>; either may be <code>None</code>, meaning not known or not static for this run.</p>
+<p>The result types of the runners project onto the envelope:</p>
+<ul>
+<li><code>AgentResult.run_result()</code>. <code>AgentResult</code> has <code>status</code> and <code>reason</code>, and its <code>success</code> is a read-only property (<code>status is Status.OK</code>). You give a <code>stop_reason</code> and <code>status</code> and <code>reason</code> follow from it (<code>StopReason.ANSWERED</code> is <code>ok</code>; a forced stop such as <code>MAX_ITERATIONS</code> is <code>aborted</code> with <code>budget_spent</code>); <code>AgentResult(success=...)</code> is refused. <code>StopReason</code> is a <code>str</code> Enum with UPPER members and the old wire strings, so <code>StopReason.ANSWERED == "answered"</code> holds and a dump still emits <code>answered</code>.</li>
+<li><code>WorkflowInstance.run_result()</code>. A pending, running or waiting instance reads <code>running</code> (the workflow status stays in <code>detail["workflow_status"]</code>), <code>completed</code> is <code>ok</code>, <code>failed</code> is <code>failed</code> with no reason (the error text rides in <code>detail["error"]</code>), <code>cancelled</code> is <code>aborted</code> with <code>Reason.CANCELLED</code>. <code>handle</code> is the instance id and <code>outputs</code> is the public non-secret context: a copy without the top-level keys that have an internal prefix and without any entry the secret filter (<code>is_forbidden_context_entry</code>) flags, at any depth. A workflow declares no output keys, so this is not a declared-key list. A context the filter cannot walk gives empty <code>outputs</code> and <code>detail["outputs_withheld"] = "unfilterable"</code>.</li>
+<li><code>fsm_llm.synthesis.synthesis_run_result(result)</code> over the <code>synthesis_result</code> dict the synthesize executor writes. The dict stays the wire contract; the procedure id becomes the instance identity.</li>
+<li>The <code>call_result</code> a <code>call</code> state writes is the same shape of fact in a context dict, not a <code>RunResult</code>: <code>{status, state, reason, target, template_identity, instance_identity}</code> with <code>status</code> from <code>Status</code> (<code>ok</code>, <code>failed</code>, <code>aborted</code>, <code>running</code> while the child runs) and <code>reason</code> from <code>Reason</code> (<code>unknown_target</code>, <code>inputs_missing</code>, <code>depth_refused</code>, <code>push_failed</code>, <code>return_keys_missing</code>, <code>budget_spent</code>, <code>provider_error</code>), the two identities as in the envelope, and <code>state</code> the id of the call state that wrote it. See the Call state section of the <a href="../api_reference/">API Reference</a>.</li>
+</ul>
+<h2 id="name-registries">Name registries<a class="headerlink" href="#name-registries" title="Permanent link">&para;</a></h2>
+<p>An FSM definition refers to code by name only, never by object. <code>fsm_llm.core.names.NameRegistry[T](namespace, *, entry_point_group=None)</code> is the one place a name becomes an object, inside a namespace:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fsm_llm.core.names</span><span class="w"> </span><span class="kn">import</span> <span class="n">NameRegistry</span>
+
+<span class="n">kinds</span><span class="p">:</span> <span class="n">NameRegistry</span><span class="p">[</span><span class="nb">object</span><span class="p">]</span> <span class="o">=</span> <span class="n">NameRegistry</span><span class="p">(</span><span class="s2">"state_kinds"</span><span class="p">)</span>
+<span class="n">kinds</span><span class="o">.</span><span class="n">register</span><span class="p">(</span><span class="s2">"conversation"</span><span class="p">,</span> <span class="n">executor</span><span class="p">)</span>
+<span class="n">kinds</span><span class="o">.</span><span class="n">resolve</span><span class="p">(</span><span class="s2">"conversation"</span><span class="p">)</span> <span class="ow">is</span> <span class="n">executor</span>   <span class="c1"># True; a miss raises NameNotFoundError</span>
+<span class="n">kinds</span><span class="o">.</span><span class="n">name_of</span><span class="p">(</span><span class="n">executor</span><span class="p">)</span>                     <span class="c1"># "conversation" (by identity), or None</span>
+<span class="n">kinds</span><span class="o">.</span><span class="n">register</span><span class="p">(</span><span class="s2">"conversation"</span><span class="p">,</span> <span class="n">other</span><span class="p">)</span>       <span class="c1"># NameCollisionError: pass override=True to replace</span>
+<span class="n">kinds</span><span class="o">.</span><span class="n">freeze</span><span class="p">()</span>                              <span class="c1"># a later register raises RegistryFrozenError</span>
+</code></pre></div>
+<p>The rules:</p>
+<ul>
+<li>A taken name is refused with <code>NameCollisionError</code> unless <code>override=True</code>. One object under a second name is always refused, so <code>name_of</code> has one answer. A name must be a non-blank string.</li>
+<li><code>get(name, default=None)</code>, <code>resolve(name)</code>, <code>name in registry</code>, <code>list()</code> (sorted names), <code>items()</code> (name and object pairs in registration order; a replaced name keeps its first position), <code>frozen</code> and <code>namespace</code>.</li>
+<li>With <code>entry_point_group</code> set, the group is read once, on the first miss of <code>get</code>, <code>resolve</code> or <code>in</code>, or by <code>load_entry_points()</code> or <code>freeze()</code>. Each entry <code>name = module:attr</code> registers its object without overriding: an existing name wins, and a failing or colliding entry is warned and skipped. A later miss never reloads. A package installed after the process started is therefore not seen until the process restarts. The default <code>None</code> loads nothing.</li>
+<li>One leaf lock guards the tables. No loader, logger or callback runs under it, and a thread that misses while another loads waits for the load.</li>
+<li>A registry is a plain object: a module constant when global, a local when per run. There is no registry of registries.</li>
+</ul>
+<p>Today the engine's state-kind table (<code>state_kinds</code>) is a <code>NameRegistry</code> with no entry-point group; the executable kinds (<code>executable_kinds</code>), executable sources (<code>executable_sources</code>), the handler factories a pattern file binds (<code>handlers</code>) and the generators it names (<code>generators</code>) are more, each with an entry-point group (<code>fsm_llm.executable_kinds</code>, <code>fsm_llm.executable_sources</code>, <code>fsm_llm.handlers</code>, <code>fsm_llm.generators</code>) that <code>pyproject.toml</code> does not wire yet, see <a href="../executables/#the-namespaces">Executables</a>, and <code>pattern_agents</code> is the class table of <code>create_agent</code> (no entry-point group); a workflow and a run context take the host objects as a registry of the namespace <code>callables</code>; and each <code>ToolRegistry</code> holds a <code>NameRegistry</code> named <code>tools</code>. <code>ToolRegistry.register</code> refuses a name that is already taken, where it once let the last registration win: pass <code>replace=True</code> (also accepted by <code>register_function</code>, <code>register_python_tool</code> and <code>register_agent</code>) to replace on purpose; a replaced tool keeps its position, which is the order of the tool list the model sees. Some private name tables remain (the monitor's agent classes and workflow presets, and the meta-builder artifact schemas); each is named in <code>tests/test_fsm_llm/test_names.py</code> with the roadmap row that retires it, and a test fails on a new one.</p>
+<h2 id="patching-a-json-document">Patching a JSON document<a class="headerlink" href="#patching-a-json-document" title="Permanent link">&para;</a></h2>
+<p><code>fsm_llm.core.definitions.apply_json_patch(document, ops, *, max_ops, max_chars, check_path=None)</code> applies a patch of the subset of RFC 6902 that a model can safely write, to a trusted document, and returns a new dict (the argument is never changed):</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fsm_llm.core.definitions</span><span class="w"> </span><span class="kn">import</span> <span class="n">apply_json_patch</span><span class="p">,</span> <span class="n">JsonPatchError</span>
+
+<span class="n">new</span> <span class="o">=</span> <span class="n">apply_json_patch</span><span class="p">(</span>
+    <span class="p">{</span><span class="s2">"states"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"a"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"purpose"</span><span class="p">:</span> <span class="s2">"old"</span><span class="p">}}},</span>
+    <span class="p">[{</span><span class="s2">"op"</span><span class="p">:</span> <span class="s2">"test"</span><span class="p">,</span> <span class="s2">"path"</span><span class="p">:</span> <span class="s2">"/states/a/purpose"</span><span class="p">,</span> <span class="s2">"value"</span><span class="p">:</span> <span class="s2">"old"</span><span class="p">},</span>
+     <span class="p">{</span><span class="s2">"op"</span><span class="p">:</span> <span class="s2">"replace"</span><span class="p">,</span> <span class="s2">"path"</span><span class="p">:</span> <span class="s2">"/states/a/purpose"</span><span class="p">,</span> <span class="s2">"value"</span><span class="p">:</span> <span class="s2">"new"</span><span class="p">}],</span>
+    <span class="n">max_ops</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">max_chars</span><span class="o">=</span><span class="mi">2000</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<ul>
+<li>The ops are <code>add</code>, <code>remove</code>, <code>replace</code> and <code>test</code>. <code>move</code>, <code>copy</code> and any extra key are refused.</li>
+<li>A path is an RFC 6901 pointer of at most 12 tokens. <code>add</code> needs an existing parent and an index up to the list length, or <code>-</code>. The other ops need an existing target. <code>test</code> is strict equality: <code>1</code> is not <code>1.0</code> and <code>True</code> is not <code>1</code>.</li>
+<li>The bounds come first: <code>max_ops</code>, <code>max_chars</code> (an estimate taken in one iterative walk before any op is read) and a nesting depth of 16 for a value. A refusal raises <code>JsonPatchError</code> with a <code>code</code> (<code>too-many-ops</code>, <code>too-large</code>, <code>too-deep</code>, <code>bad-value</code>, <code>bad-document</code>, <code>op-shape</code>, <code>op-not-allowed</code>, <code>bad-pointer</code>, <code>bad-index</code>, <code>out-of-scope</code>, <code>no-target</code> or <code>test-failed</code>) and the index <code>op</code> of the op at fault. The message holds the code and the index only, never text of the patch, and nothing is applied.</li>
+<li><code>check_path</code> is how a caller narrows where ops may land: a function called once per op with the unescaped tokens of the path, returning whether it may be touched. A false answer refuses the patch with <code>out-of-scope</code>. Runtime synthesis uses it to confine a repair to the states.</li>
+<li>The applier does not validate the result. The caller runs its own checks on the returned document.</li>
+</ul>
+<h2 id="choosing-the-model">Choosing the model<a class="headerlink" href="#choosing-the-model" title="Permanent link">&para;</a></h2>
+<p>There is one resolver, <code>fsm_llm.llm.resolve_model(model=None)</code>: the explicit name, then the environment variable <code>LLM_MODEL</code>, and otherwise <code>ModelNotConfiguredError</code>. A blank value counts as unset. The library has no built-in model anywhere: not in the core, the agents, the reasoning engine, <code>fsm-llm-eval</code> or the monitor. A caller that injects its own <code>llm_interface</code> needs no model. How each command line takes <code>--model</code> and <code>--env-file</code>, and what a monitor launch answers, is on the <a href="../cli/">Command line</a> page; a machine that wants a default keeps <code>LLM_MODEL</code> in its own <code>.env</code>, never in code.</p>
+<h2 id="next-steps">Next steps<a class="headerlink" href="#next-steps" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="../executables/">Executables</a> for the envelope that carries the two identities.</li>
+<li><a href="../api_reference/">API Reference</a> for the signatures.</li>
+<li><a href="../architecture/">Architecture</a> for where these modules sit in the layers.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "search.suggest"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
