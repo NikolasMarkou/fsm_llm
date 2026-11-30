@@ -79,9 +79,15 @@ export function cancelBuilderSend() {
     showStatus('builder-status', 'Cancelled', 'info');
 }
 
+const BUILD_PLACEHOLDER = 'Describe what you want to build... (Enter to send)';
+const REFINE_PLACEHOLDER = 'Describe a change to this build to refine it... (Enter to send)';
+
 function _resetInputControls() {
     const input = $('builder-message-input');
-    if (input) input.disabled = false;
+    if (input) {
+        input.disabled = false;
+        input.placeholder = _complete ? REFINE_PLACEHOLDER : BUILD_PLACEHOLDER;
+    }
     const sendBtn = input?.nextElementSibling;
     if (sendBtn) sendBtn.disabled = false;
 }
@@ -169,7 +175,7 @@ export function startBuilderSession() {
 }
 
 export function sendBuilderMessage() {
-    if (_sending || _complete || !_sessionId) return;
+    if (_sending || !_sessionId) return;
 
     const input = $('builder-message-input');
     const sendBtn = input?.nextElementSibling;
@@ -189,7 +195,8 @@ export function sendBuilderMessage() {
     // Elapsed time of the build call, and a Cancel button while it runs.
     const began = Date.now();
     _abort = new AbortController();
-    const paintElapsed = () => showStatus('builder-status', `Building artifact... ${Math.round((Date.now() - began) / 1000)} s`, 'info');
+    const verb = _complete ? 'Refining artifact' : 'Building artifact';
+    const paintElapsed = () => showStatus('builder-status', `${verb}... ${Math.round((Date.now() - began) / 1000)} s`, 'info');
     paintElapsed();
     _elapsedTimer = setInterval(paintElapsed, 1000);
     const cancel = $('builder-cancel-btn');
@@ -227,7 +234,9 @@ export function sendBuilderMessage() {
 
 function _onComplete(data) {
     _complete = true;
-    $('builder-input-area').style.display = 'none';
+    // The input stays: a message to a completed build is a refine (D-064 of plan 276ef57a).
+    $('builder-input-area').style.display = 'flex';
+    _resetInputControls();
     $('builder-result-panel').style.display = 'block';
 
     if (data.error && (!data.artifact_json || data.artifact_json === '{}')) {
@@ -284,7 +293,7 @@ function _onComplete(data) {
     }
 
     renderJson($('builder-result-json'), _artifact || '{}');
-    showStatus('builder-status', 'Build complete! Save it, launch it, or start a new build to change it.', 'success');
+    showStatus('builder-status', 'Build complete! Save it, launch it, or describe a change below to refine it.', 'success');
 }
 
 /** The Launch button for the artifact: a workflow never launches from here, a runnable workflow or agent document launches from the library, an agent type the manager cannot run is disabled with a note. */

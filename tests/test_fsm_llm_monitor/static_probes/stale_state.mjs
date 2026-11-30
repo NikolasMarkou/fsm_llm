@@ -507,7 +507,7 @@ const asks = () => calls.filter(c => c.startsWith('GET /api/eventlog'));
     const afterStale = input();
     gB.open(); await flush();
     result.builder_input_superseded = { after_stale: afterStale, after_current: input() };
-    // an already finished build hides it again (the reply completes the session)
+    // an already finished build keeps it: a message to it is a refine (D-064 of plan 276ef57a)
     reset();
     route.custom = undefined;
     builder.startBuilderSession(); await flush();

@@ -117,7 +117,7 @@ async def _cleanup_stale_builder_sessions() -> None:
 # (a session with a send in flight, a start in flight, an unfinished build). Do NOT pop
 # the session at completion (GET /api/builder/result answered 404 right after "build
 # it"), do NOT count a completed session as a running slot, do NOT evict a session that
-# is busy or not complete, and do NOT let a send reach a completed agent (it is a 409).
+# is busy or not complete. A send to a completed agent is a refine since D-064 (it was a 409).
 def _evict_completed(count: int) -> None:
     """Drop up to *count* idle completed sessions, oldest first. The caller holds the
     session lock; an idle agent is not being mutated, so ``is_complete`` is safe."""
@@ -264,14 +264,14 @@ async def api_builder_send(req: BuilderSendRequest) -> dict[str, Any]:
 
     Concurrent sends to the same session are rejected (409) — the underlying
     MetaBuilderAgent is not re-entrant and a second in-flight send would corrupt
-    its state. A completed build takes no more messages (409): its result stays
-    readable until the session expires, and a new build is a new start (D-025).
+    its state. A message to a completed build is a refine: ``agent.refine`` runs
+    in the worker thread under the same slot, bound and release (D-064).
     """
     async with _get_builder_lock():
         entry = _builder_sessions.get(req.session_id)
         busy = entry is not None and req.session_id in _builder_busy
         complete = entry is not None and not busy and entry[0].is_complete() is True
-        if entry is not None and not busy and not complete:
+        if entry is not None and not busy:
             _builder_busy.add(req.session_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="Builder session not found")
@@ -279,16 +279,19 @@ async def api_builder_send(req: BuilderSendRequest) -> dict[str, Any]:
         raise HTTPException(
             status_code=409, detail="Builder session is processing another message"
         )
-    if complete:
-        raise HTTPException(
-            status_code=409, detail="this build is complete; start a new one"
-        )
     agent = entry[0]
 
     # The worker thread cannot be stopped on timeout; the session stays busy
     # until it really finishes, so a second send can never run concurrently
     # on the non-re-entrant agent.
-    work = asyncio.ensure_future(asyncio.to_thread(agent.send, req.message))
+    # DECISION plan-2026-11-28T175224-276ef57a/D-064
+    # A message to a COMPLETED build is a refine (it was a 409, D-025): the same busy slot is
+    # taken before the agent is asked, the same 300 s bound and the same release when the worker
+    # ends. Do NOT answer 409 for a completed session again, do NOT refine without the slot, and
+    # do NOT ask the agent whether it is complete while another send holds the session (`complete`
+    # is read before the slot is taken, never after).
+    step = agent.refine if complete else agent.send
+    work = asyncio.ensure_future(asyncio.to_thread(step, req.message))
 
     async def _release() -> None:
         async with _get_builder_lock():

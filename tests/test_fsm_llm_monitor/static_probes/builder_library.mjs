@@ -112,12 +112,27 @@ result.agent = { ...view(), spec: el('builder-spec-note').textContent, specShown
 await build('agent', agent, {});
 result.agent_no_flag = { specShown: el('builder-spec-note').style.display };
 
-// A finished build takes no more messages: the input is gone, and a send posts nothing.
+// A finished build takes a change (D-064 of plan 276ef57a): the input stays with a refine prompt, a send posts to the
+// same route, says it is refining while it runs, and the result is painted again.
 await build('fsm', fsm, { runnable: true });
 calls.length = 0;
+const placeholder = el('builder-message-input').placeholder;
 el('builder-message-input').value = 'more';
-builder.sendBuilderMessage(); await sleep(10);
-result.completed_send = { sends: calls.filter(u => u === '/api/builder/send').length, input: el('builder-input-area').style.display };
+builder.sendBuilderMessage();
+const refining = el('builder-status').innerHTML, whileSending = el('builder-message-input').disabled;
+await sleep(10);
+result.completed_send = { sends: calls.filter(u => u === '/api/builder/send').length, input: el('builder-input-area').style.display,
+    placeholder, refining, whileSending, after: { disabled: el('builder-message-input').disabled, value: el('builder-message-input').value, panel: panel.style.display } };
+// The refine reply repaints the result: the save name and the saved document are the refined ones.
+cur = { ...fsm, name: 'Refined Bot' };
+el('builder-message-input').value = 'rename it';
+builder.sendBuilderMessage(); await sleep(30);
+saveAnswer = { name: 'refined-bot', path: 'fsms/refined-bot.json', warnings: [] };
+posts.length = 0;
+builder.saveBuilderToLibrary(); await sleep(30);
+result.refined_save = { name: el('builder-save-name').value, saved: posts[0]?.name, document: posts[0]?.fsm_json?.name };
+builder.resetBuilder();
+result.after_reset = el('builder-message-input').placeholder;
 
 // A reset hides the panel and the notes of the old result, and a library lookup still in flight paints nothing.
 await build('fsm', fsm, { runnable: true, validation_warnings: ['w'] });

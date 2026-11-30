@@ -1398,6 +1398,7 @@ fsm_llm.agents.MetaBuilderAgent class
   def get_internal_state(self) -> dict[str, Any]
   def get_result(self) -> MetaBuilderResult
   def is_complete(self) -> bool
+  def refine(self, message: str) -> str
   def run(self, task: str, initial_context: dict[str, Any] | None = None, *, artifact_type: ArtifactType | str | None = None) -> MetaBuilderResult
   def run_interactive(self) -> MetaBuilderResult
   def send(self, message: str) -> str

@@ -136,14 +136,15 @@ the model must be named (`--model`, `LLM_MODEL` or `--env-file`; there is no bui
 fsm-llm-meta [--model M] [--env-file PATH] [--output FILE] [--temperature T] [--max-turns N]
              [--executables DIR] [--allow-executable ID ...]
              [--request TEXT|-] [--type fsm|workflow|agent] [--json]
-             [--library DIR --name NAME [--overwrite]] [--repair-rounds N]
+             [--library DIR --name NAME [--overwrite]] [--repair-rounds N] [--strict]
 ```
 
 - `--request TEXT` builds once from the text with no prompts (`-` reads the text from stdin).
   `--type` fixes the artifact type so the builder does not choose it (it needs `--request`).
 - `--json` prints exactly one JSON object on stdout and sends all prose to stderr:
   `artifact_type`, `is_valid`, `runnable`, `validation_errors`, `validation_warnings`,
-  `artifact`, `saved_to`, `model`, `repair_rounds_used` and `note`. An invalid build still prints
+  `artifact`, `saved_to`, `model`, `repair_rounds_used`, `note` and `strict` (`{enabled, failed}`).
+  An invalid build still prints
   its object and exits 1; an error before the build (no model, an unwritable library) prints no
   object.
 - `--library DIR --name NAME` saves a valid build in the library (the two go together): an FSM as
@@ -159,8 +160,14 @@ fsm-llm-meta [--model M] [--env-file PATH] [--output FILE] [--temperature T] [--
 - `--repair-rounds N` sets how many extra build calls the builder may spend on fixing an FSM that
   the real checks fault (default 2, 0 turns the repair off). See
   [the check and the repair loop](api_reference.md#check-an-fsm-check_fsm).
-- The warnings of the check are printed on stderr, one `warning:` line each; they never fail the
-  command.
+- The warnings of the check are printed on stderr, one `warning:` line each; they do not fail the
+  command unless `--strict` is given.
+- `--strict` makes any warning of the build (the check's or the verifier's, the same lines as
+  `validation_warnings`) a failed run: exit 1, nothing is saved to `--output` or `--library`, the
+  warnings show in `--json` (`strict: {enabled: true, failed: true}`) and the artifact is still
+  printed. An invalid build is still the invalid-build message. The command is one shot: it has no
+  refine, so to change a build from the CLI run it again with a changed `--request`. A chat in the
+  [monitor's Builder](api_reference.md#monitor-fsm_llmmonitor) refines a finished build instead.
 - A workflow or agent build is an [executable](executables.md) document, and the verdict is the
   executable check (`check_executable`: the load sequence V1 to V7 at origin `model` and the
   data-flow rule), repaired by the model like an FSM. The model writes a compact spec and the

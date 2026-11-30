@@ -30,6 +30,10 @@ class MetaDefaults:
     MAX_REPAIR_SECONDS = 300.0
     REPAIR_REPORT_CHARS = 2000
     REPAIR_REPLY_CHARS = 8000
+    # A refine (D-064 of plan 276ef57a): the characters of the current artifact JSON and of
+    # the change text one build prompt carries.
+    REFINE_ARTIFACT_CHARS = 16000
+    REFINE_CHANGE_CHARS = 2000
 
     # Artifact-type classification (the ``classify`` state of the meta FSM)
     TYPE_CONFIDENCE_THRESHOLD = 0.4
@@ -71,6 +75,11 @@ class MetaContextKeys:
     BUILD_REPLY = "build_reply"
     BUILD_OUTCOME = "build_outcome"
     ARTIFACT = "artifact"
+    # The JSON spec the model wrote for ``ARTIFACT`` (its own words, which a refine shows it
+    # back). Written by the judge only, public so ``get_data`` returns it, and NOT in
+    # ``META_HANDLER_ONLY_KEYS`` (that list is the shipped FSM definition, which stays unedited;
+    # no state declares an extraction, so nothing else writes a key).
+    BUILD_SPEC = "build_spec"
     VALIDATION_ERRORS = "validation_errors"
     REVIEW_PRESENTATION = "review_presentation"
     # The assembled builder's progress record and summary (monitor view).
@@ -84,6 +93,10 @@ class MetaContextKeys:
     # The type a caller fixed for ``run(artifact_type=)``: the ``classify`` exit prefers it
     # to the classified one (internal, driver hint, absent when none).
     FIXED_TYPE = "_fixed_artifact_type"
+    # A refine: the current artifact JSON text and the change text (internal, driver hints,
+    # absent for a build from scratch); the ``build`` entry puts them in the prompt.
+    REFINE_ARTIFACT = "_refine_artifact"
+    REFINE_CHANGE = "_refine_change"
 
 
 class MetaBuildOutcome:
@@ -253,6 +266,7 @@ META_BUILD_OUTPUT_KEYS: tuple[str, ...] = (
     MetaContextKeys.BUILD_REPLY,
     MetaContextKeys.BUILD_OUTCOME,
     MetaContextKeys.ARTIFACT,
+    MetaContextKeys.BUILD_SPEC,
     MetaContextKeys.VALIDATION_ERRORS,
     MetaContextKeys.REVIEW_PRESENTATION,
     MetaContextKeys.BUILD_PROGRESS,

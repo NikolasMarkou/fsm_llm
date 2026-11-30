@@ -1099,8 +1099,8 @@ class TestBuilderStartInputAndStatusTiming:
         out = probe("stale_state")["builder_input_superseded"]
         assert out == {"after_stale": "none", "after_current": "flex"}
 
-    def test_a_finished_build_still_hides_the_input(self, probe):
-        assert probe("stale_state")["builder_input_complete"] == "none"
+    def test_a_finished_build_keeps_the_input_for_a_refine(self, probe):
+        assert probe("stale_state")["builder_input_complete"] == "flex"
 
     def test_the_build_status_paints_at_once_and_the_reply_replaces_it(self, probe):
         out = probe("stale_state")["builder_status_first"]
@@ -1622,10 +1622,20 @@ class TestBuilderSaveToLibrary:
         assert "2 extra rounds" in out["notes"]
         assert out["spec"] == "none"
 
-    def test_a_finished_build_takes_no_message(self, probe):
+    def test_a_finished_build_keeps_its_input_and_a_message_is_a_refine(self, probe):
         out = probe("builder_library")
-        assert out["valid"]["inputArea"] == "none"
-        assert out["completed_send"] == {"sends": 0, "input": "none"}
+        assert out["valid"]["inputArea"] == "flex"
+        sent = out["completed_send"]
+        assert (sent["sends"], sent["input"]) == (1, "flex")
+        assert "refine" in sent["placeholder"] and "refine" not in out["after_reset"]
+        assert "Refining artifact" in sent["refining"] and sent["whileSending"] is True
+        assert sent["after"] == {"disabled": False, "value": "", "panel": "block"}
+        # the refined artifact is what the save box now holds and posts
+        assert out["refined_save"] == {
+            "name": "Refined Bot",
+            "saved": "Refined Bot",
+            "document": "Refined Bot",
+        }
 
     def test_the_save_posts_the_artifact_name_and_the_overwrite_flag(self, probe):
         out = probe("builder_library")

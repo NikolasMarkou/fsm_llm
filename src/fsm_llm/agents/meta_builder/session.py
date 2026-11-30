@@ -20,12 +20,14 @@ from fsm_llm.agents.constants import (
 )
 from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.exceptions import BuilderError, MetaBuilderError
+from fsm_llm.agents.meta_output import format_artifact_json
 from fsm_llm.agents.meta_prompts import build_welcome_message
 from fsm_llm.core.definitions import LLMResponseError
 from fsm_llm.logging import logger
 
 from .hints import _normalize_message
 from .names import _K, _S, _TYPE_VALUES
+from .results import _ACCEPTED
 from .surface import _MetaBuilderSurface
 
 # Variance a model's own copy of the sentence may carry and still count as
@@ -92,6 +94,81 @@ class SessionMixin(_MetaBuilderSurface):
                 f"Maximum turns ({self.meta_config.max_turns}) exceeded"
             )
         return self._turn(message, build_requested=None)
+
+    # DECISION plan-2026-11-28T175224-276ef57a/D-064
+    # A refine is a NEW run on a fresh API: the stored requirements, the type FIXED
+    # (`_fixed_artifact_type`), the current build as the model's OWN spec (`build_spec`; shown
+    # the compiled artifact instead, a 9b wrote its keys one state off: 3 of 6 states inconsistent
+    # against 0, see decisions) and the change as data in the build prompt,
+    # through the one `_build_loop` (its repair, seconds and outage rules). The session is swapped
+    # only when the result is accepted (valid or warning-only). Do NOT edit the meta FSM or
+    # reuse the finished conversation (`done` is terminal), do NOT put the change in the
+    # requirement text or let it pick the type, do NOT replace the artifact with a refine that
+    # failed, and do NOT skip `_build_loop` for a cheaper single call.
+    def refine(self, message: str) -> str:
+        """Change a finished build: one more build run from its stored request.
+
+        Needs a started, complete session (``MetaBuilderError`` otherwise, or for an empty change
+        or when ``max_turns`` is spent: a refine is one turn). The reply says whether the change
+        was applied. On an invalid or malformed result, a provider outage or a reply that could
+        not be assembled the session is untouched and the old artifact stands; otherwise the new
+        run replaces the session, the change joins its requirements and ``get_result`` is the
+        refined artifact.
+        """
+        self._session()
+        if not self.is_complete():
+            raise MetaBuilderError("Build is not complete; build first, then refine")
+        change = message.strip()
+        data = self._session_data()
+        artifact, kind = data.get(_K.ARTIFACT), data.get(_K.ARTIFACT_TYPE)
+        if not change or not isinstance(artifact, dict) or kind not in _TYPE_VALUES:
+            raise MetaBuilderError(
+                "Nothing to refine: give a change to a finished build"
+            )
+        self._turn_count += 1
+        if self._turn_count > self.meta_config.max_turns:
+            raise MetaBuilderError(
+                f"Maximum turns ({self.meta_config.max_turns}) exceeded"
+            )
+        requirements = list(data.get(_K.REQUIREMENTS) or [])
+        fresh = self._create_api()
+        problems: list[str] = []
+        new: dict[str, Any] = {}
+        try:
+            hints = self._turn_hints(change, requirements, build_requested=True)
+            hints[_K.FIXED_TYPE] = kind
+            hints[_K.REFINE_ARTIFACT] = data.get(_K.BUILD_SPEC) or format_artifact_json(
+                artifact
+            )
+            hints[_K.REFINE_CHANGE] = change
+            conversation_id, _ = fresh.start_conversation(initial_context=hints)
+            fresh.converse(change, conversation_id)  # classify -> build, as `run`
+            self._build_loop(fresh, conversation_id)
+            new = fresh.get_data(conversation_id)
+            if new.get(_K.BUILD_OUTCOME) not in _ACCEPTED:
+                problems = list(new.get(_K.VALIDATION_ERRORS) or ["no valid build"])
+        except (BuilderError, LLMResponseError) as e:
+            logger.warning(f"Refine ended without a new build: {e}")
+            problems = [str(e)]
+        except BaseException:
+            fresh.close()
+            raise
+        if problems:
+            fresh.close()
+            lines = "\n".join(f"  - {p}" for p in problems)
+            return f"The change was not applied; the build is unchanged:\n{lines}"
+        fresh.update_context(
+            conversation_id, {_K.REQUIREMENTS: [*requirements, change]}
+        )
+        old, self._api, self._conversation_id = self._api, fresh, conversation_id
+        self._result = self._result_from(fresh.get_data(conversation_id))
+        if old is not None:
+            old.close()
+        presentation = new.get(_K.REVIEW_PRESENTATION) or ""
+        return (
+            f"Refine complete: the change was applied.\n\n{presentation}\n\n"
+            f"The artifact JSON has been updated."
+        )
 
     def _session(self) -> tuple[API, str]:
         """The started session's API and conversation id."""

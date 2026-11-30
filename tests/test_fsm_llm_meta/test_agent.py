@@ -745,7 +745,7 @@ _METHODS_OF = {
     "handlers": ["_create_api", "_targets_for", "_lookup", "_enter_classify", "_resolve_artifact_type", "_write_build_request", "_judge_build_reply"],
     "assembly": ["_assemble_reply", "_assemble_fsm", "_assemble_workflow", "_assemble_agent", "_is_schema_echo", "_create_builder"],
     "runs": ["run", "_advance_build", "_build_loop", "_repair_text", "_keep_build"],
-    "session": ["start", "send", "_session", "_session_data", "_turn", "_build_turn", "_record_failed_build", "_collect_fallback"],
+    "session": ["start", "send", "refine", "_session", "_session_data", "_turn", "_build_turn", "_record_failed_build", "_collect_fallback"],
     "results": ["is_complete", "get_result", "get_internal_state", "run_interactive", "_result_from"],
 }  # fmt: skip
 

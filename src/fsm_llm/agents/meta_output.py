@@ -74,16 +74,26 @@ def is_runnable(result: MetaBuilderResult) -> bool:
     return result.is_valid
 
 
+def strict_failed(result: MetaBuilderResult, *, strict: bool) -> bool:
+    """True when ``--strict`` is on and the build carries any warning (the one rule of the CLI's
+    exit code, its save and its report; D-064 of plan 276ef57a)."""
+    return strict and bool(result.validation_warnings)
+
+
 def build_report(
-    result: MetaBuilderResult, *, model: str | None, saved_to: str | None
+    result: MetaBuilderResult,
+    *,
+    model: str | None,
+    saved_to: str | None,
+    strict: bool = False,
 ) -> dict[str, Any]:
     """The ``--json`` object of ``fsm-llm-meta``: one dict, no prose.
 
     Keys: ``artifact_type``, ``is_valid``, ``runnable`` (``is_runnable``),
     ``validation_errors``, ``validation_warnings``, ``artifact``, ``saved_to`` (the path or
     ``None``), ``model`` (the model the run used, ``None`` when unknown),
-    ``repair_rounds_used`` and ``note`` (``META_NOTES`` for a workflow or agent, else
-    ``None``).
+    ``repair_rounds_used``, ``note`` (``META_NOTES`` for a workflow or agent, else
+    ``None``) and ``strict`` (``{enabled, failed}``: ``failed`` is ``strict_failed``).
     """
     return {
         "artifact_type": result.artifact_type.value,
@@ -96,6 +106,7 @@ def build_report(
         "model": model,
         "repair_rounds_used": result.repair_rounds_used,
         "note": META_NOTES.get(result.artifact_type.value),
+        "strict": {"enabled": strict, "failed": strict_failed(result, strict=strict)},
     }
 
 

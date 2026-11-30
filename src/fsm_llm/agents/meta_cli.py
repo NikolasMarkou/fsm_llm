@@ -11,7 +11,8 @@ With ``--library DIR --name N`` a valid FSM is saved as ``DIR/fsms/N.json`` (run
 ``core.executable_library.save_executable`` (run it with ``fsm-llm-run N --library DIR``).
 
 Exit codes: 0 when the artifact built is valid (and, with ``--library``, was saved); 1 for an
-invalid build, a failed save or a session that ended before any build; 2 for a usage error. With ``--json`` stdout holds exactly one JSON
+invalid build, a failed save, a session that ended before any build or, with ``--strict``, a build
+with any warning (nothing is saved); 2 for a usage error. With ``--json`` stdout holds exactly one JSON
 object (``meta_output.build_report``) and the prose goes to stderr; an error prints no object.
 """
 
@@ -59,7 +60,7 @@ from .meta_builders.executables import (
     default_registry,
     workflow_targets,
 )
-from .meta_output import build_report, format_summary, save_artifact
+from .meta_output import build_report, format_summary, save_artifact, strict_failed
 
 if TYPE_CHECKING:
     from fsm_llm.engine.executables import ExecutableRegistry
@@ -152,6 +153,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="with --library: replace an artifact of that name (default: refuse)",
     )
     parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="exit 1 on any warning of the build (the verifier's or the check's), save "
+        "nothing and show them in --json (one shot: to change a build, rerun with a "
+        "changed --request)",
+    )
+    parser.add_argument(
         "--repair-rounds",
         type=_rounds,
         metavar="N",
@@ -240,7 +248,11 @@ def _save(
     rule again, against the targets the build was offered). Raises ``LibraryError`` when the library
     refuses.
     """
-    if not result.artifact_json or not result.is_valid:
+    if (
+        not result.artifact_json
+        or not result.is_valid
+        or strict_failed(result, strict=args.strict)
+    ):
         return None
     if args.library:
         if result.artifact_type == ArtifactType.FSM:
@@ -312,6 +324,7 @@ def _run(args: argparse.Namespace) -> int:
 
     saved_to: str | None = None
     problem: str | None = None
+    strict = strict_failed(result, strict=args.strict)
     if not result.artifact and not result.is_valid:
         problem = (
             "the session ended before a build: say 'build it' to build "
@@ -328,7 +341,10 @@ def _run(args: argparse.Namespace) -> int:
     print(format_summary(result), file=out)
     print("=" * 60, file=out)
     if args.json:
-        print(json.dumps(build_report(result, model=model, saved_to=saved_to)))
+        report = build_report(
+            result, model=model, saved_to=saved_to, strict=args.strict
+        )
+        print(json.dumps(report))
     elif saved_to:
         print(f"\nArtifact saved to: {saved_to}")
     elif result.artifact_json and result.is_valid:
@@ -343,6 +359,12 @@ def _run(args: argparse.Namespace) -> int:
         return CLI_EXIT_FAILURE
     if not result.is_valid:
         report_error(_PROG, "artifact has validation errors; fix them and try again")
+        return CLI_EXIT_FAILURE
+    if strict:
+        report_error(
+            _PROG,
+            f"--strict: {len(result.validation_warnings)} warning(s); nothing was saved",
+        )
         return CLI_EXIT_FAILURE
     return CLI_EXIT_OK
 

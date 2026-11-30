@@ -188,7 +188,9 @@ class TestRequestAndJson:
             "model",
             "repair_rounds_used",
             "note",
+            "strict",
         }
+        assert report["strict"] == {"enabled": False, "failed": False}
         assert report["artifact_type"] == "fsm"
         assert report["is_valid"] is True and report["runnable"] is True
         assert report["model"] == _MODEL
@@ -271,6 +273,103 @@ class TestRequestAndJson:
         assert code == 0
         assert "fsm-llm-meta: warning:" in err and "no response_instructions" in err
         assert "no response_instructions" not in out
+
+
+_SILENT_END = _fsm(
+    states=[
+        {
+            "state_id": "ask_name",
+            "description": "Ask the name",
+            "purpose": "Learn who the patient is",
+            "extraction_instructions": "Extract the patient name as 'patient'",
+            "response_instructions": "Ask for the name",
+            "required_context_keys": ["patient"],
+        },
+        {
+            "state_id": "done",
+            "description": "Confirm",
+            "purpose": "Close",
+            "response_instructions": "",
+        },
+    ]
+)
+
+
+class TestStrict:
+    """``--strict`` (plan 276ef57a step 18): any warning of the build is a failed run."""
+
+    def test_a_warning_without_strict_is_still_exit_0_and_saved(self, cli, tmp_path):
+        c = cli(ScriptedMetaLLM(builds=[_SILENT_END]))
+        code, out, err = c(
+            "--request",
+            "r",
+            "--type",
+            "fsm",
+            "--json",
+            "--library",
+            str(tmp_path),
+            "--name",
+            "bot",
+        )
+        report = json.loads(out)
+        assert code == 0 and report["validation_warnings"] and report["saved_to"]
+        assert report["strict"] == {"enabled": False, "failed": False}
+        assert "warning:" in err
+
+    def test_with_strict_a_warning_is_exit_1_nothing_is_saved_and_json_says_so(
+        self, cli, tmp_path
+    ):
+        c = cli(ScriptedMetaLLM(builds=[_SILENT_END]))
+        code, out, err = c(
+            "--request",
+            "r",
+            "--type",
+            "fsm",
+            "--json",
+            "--strict",
+            "--library",
+            str(tmp_path),
+            "--name",
+            "bot",
+        )
+        report = json.loads(out)
+        assert code == 1
+        assert report["strict"] == {"enabled": True, "failed": True}
+        assert report["is_valid"] is True and report["saved_to"] is None
+        assert report["validation_warnings"]  # shown in --json
+        assert "--strict: 1 warning(s); nothing was saved" in err
+        assert not list(tmp_path.rglob("*.json"))
+
+    def test_with_strict_the_output_file_is_not_written_either(self, cli, tmp_path):
+        target = tmp_path / "out.json"
+        c = cli(ScriptedMetaLLM(builds=[_SILENT_END]))
+        code, _, _ = c(
+            "--request", "r", "--type", "fsm", "--strict", "--output", str(target)
+        )
+        assert code == 1 and not target.exists()
+
+    def test_with_strict_a_clean_build_is_exit_0_and_saved(self, cli, tmp_path):
+        c = cli(ScriptedMetaLLM(builds=[_fsm()]))
+        code, out, _ = c(
+            "--request",
+            "r",
+            "--type",
+            "fsm",
+            "--json",
+            "--strict",
+            "--library",
+            str(tmp_path),
+            "--name",
+            "bot",
+        )
+        report = json.loads(out)
+        assert code == 0 and report["saved_to"]
+        assert report["strict"] == {"enabled": True, "failed": False}
+
+    def test_an_invalid_build_is_still_the_invalid_message_under_strict(self, cli):
+        c = cli(ScriptedMetaLLM(builds=[_BAD_FSM]))
+        code, _, err = c("--request", "r", "--type", "fsm", "--strict")
+        assert code == 1 and "validation errors" in err and "--strict:" not in err
 
 
 class TestNoBuildNoSuccess:

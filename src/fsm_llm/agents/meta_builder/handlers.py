@@ -7,6 +7,7 @@ the critical ``build_reply`` judge (``_judge_build_reply``, D-035). ``HandlersMi
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -35,10 +36,17 @@ from fsm_llm.agents.meta_prompts import (
 from fsm_llm.context import clear_keys_delta
 from fsm_llm.core.verify.check import check_fsm
 from fsm_llm.engine.api.helpers import llm_settings_for
+from fsm_llm.llm.json_extraction import extract_json_from_text
 from fsm_llm.logging import logger
 
 from .names import _K, _S, _TYPE_VALUES
 from .surface import _MetaBuilderSurface
+
+
+def _spec_text(text: object) -> str:
+    """The JSON object of a build reply as indented text (the model's own spec), ``""`` for none."""
+    spec = extract_json_from_text(text) if isinstance(text, str) else None
+    return json.dumps(spec, indent=2, ensure_ascii=False) if spec else ""
 
 
 class HandlersMixin(_MetaBuilderSurface):
@@ -181,6 +189,13 @@ class HandlersMixin(_MetaBuilderSurface):
         artifact_type = ArtifactType(context[_K.ARTIFACT_TYPE])
         requirement = "\n".join(context.get(_K.REQUIREMENTS) or [])
         targets = targets_for(artifact_type)
+        # set only by `refine` (D-064 of plan 276ef57a)
+        change = context.get(_K.REFINE_CHANGE)
+        refine = (
+            (str(context.get(_K.REFINE_ARTIFACT) or "{}"), str(change))
+            if change
+            else None
+        )
         logger.info(
             MetaLogMessages.BUILD_STARTED.format(artifact_type=artifact_type.value)
         )
@@ -190,7 +205,7 @@ class HandlersMixin(_MetaBuilderSurface):
                 {
                     "role": "user",
                     "content": build_artifact_prompt(
-                        artifact_type, requirement, targets
+                        artifact_type, requirement, targets, refine
                     ),
                 },
                 *(context.get(_K.REPAIR_HISTORY) or []),
@@ -264,6 +279,7 @@ class HandlersMixin(_MetaBuilderSurface):
         return {
             _K.BUILD_OUTCOME: outcome,
             _K.ARTIFACT: builder.to_dict(),
+            _K.BUILD_SPEC: _spec_text(text),
             _K.VALIDATION_ERRORS: errors,
             _K.REVIEW_PRESENTATION: (
                 build_review_presentation(builder, artifact_type) if valid else None

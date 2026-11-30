@@ -1514,6 +1514,11 @@
       "delta": 1,
       "reason": "plan 276ef57a step 16.3: new anchors D-035 (monitor/instance_manager/fsm.py _build_api, the library synthesize launch: a second site of the D-035 supersession) and D-034 (monitor/instance_manager/fsm.py _refusal, the call refusal with its reason); the D-022 anchor moved from launch_fsm into _refusal, the token count is unchanged",
       "token": "plan-2026-11-28T175224-276ef57a/D-035"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 276ef57a step 18 (D-064): new anchors at MetaBuilderAgent.refine (agents/meta_builder/session.py) and at the send route (monitor/server/routes_builder.py), the send of a completed session is a refine",
+      "token": "plan-2026-11-28T175224-276ef57a/D-064"
     }
   ]
 }
