@@ -48,7 +48,7 @@ from fsm_llm.core.executable_library import (
     save_executable,
 )
 from fsm_llm.core.fsm_library import LibraryError, fsm_path, save_fsm
-from fsm_llm.engine.executables.namespaces import namespace_resolver
+from fsm_llm.engine.executables.namespaces import adapter_problems, namespace_resolver
 from fsm_llm.llm import PLACEHOLDER_MODEL
 
 from .definitions import ArtifactType, MetaBuilderConfig, MetaBuilderResult
@@ -175,14 +175,18 @@ def _user_registry(directory: Path | None) -> ExecutableRegistry | None:
     """The built-in executables plus the documents of ``--executables DIR`` (none for no directory).
 
     Contract: ``FileNotFoundError`` for a directory that does not exist (one stderr line, exit 1);
-    each refused file is one stderr warning (``load_directory_registry``); a built-in id is never
-    replaced. The files are workflow step targets and agent bases like the built-ins.
+    each refused file is one stderr warning (``load_directory_registry``), but a saved ``workflow``
+    document is skipped silently (this process has no workflow adapter and a workflow is never a
+    step target, so the documented ``--executables DIR/executables`` chain stays quiet); a built-in
+    id is never replaced. The files are workflow step targets and agent bases like the built-ins.
     """
     if directory is None:
         return None
     from fsm_llm.engine.executables.directory import load_directory_registry
 
-    return load_directory_registry(directory, default_registry().list(), prog=_PROG)
+    return load_directory_registry(
+        directory, default_registry().list(), prog=_PROG, skip_kinds=("workflow",)
+    )
 
 
 def _check_flags(args: argparse.Namespace) -> None:
@@ -236,7 +240,10 @@ def _build(args: argparse.Namespace, agent: MetaBuilderAgent) -> MetaBuilderResu
 # A workflow names your own documents only when `--executables DIR/executables` is given too, which
 # is documented. Do NOT attach the library directory to the build registry, do NOT import
 # `fsm_llm.workflows` here (not even through importlib), and do NOT narrow `reserved` to the user
-# directory: a name equal to a built-in id is refused in any case.
+# directory: a name equal to a built-in id is refused in any case. `adapter_problems` is the registry's
+# own structure check of a kind whose adapter is loaded (D-078): this process does not load the
+# `workflow` adapter, so a built workflow is covered by the compile (its steps are written by code
+# and a test builds each compiled shape through the real adapter), and `fsm-llm-run --list` judges it.
 def _save(
     args: argparse.Namespace,
     result: MetaBuilderResult,
@@ -279,6 +286,7 @@ def _save(
             resolver=namespace_resolver(),
             reserved=[e.id for e in default_registry().list()],
             overwrite=args.overwrite,
+            adapter=adapter_problems,
         )
         return str(saved.path)
     if args.output:

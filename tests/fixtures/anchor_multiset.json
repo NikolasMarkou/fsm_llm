@@ -1549,6 +1549,26 @@
       "delta": 2,
       "reason": "plan 276ef57a step 25: D-071 anchors added at ExecutableStep.input_parts and compile_workflow (a workflow step reads several sources joined as labelled parts); the D-039 anchor of compile_workflow is kept",
       "token": "plan-2026-11-28T175224-276ef57a/D-071"
+    },
+    {
+      "delta": 1,
+      "reason": "step 20.1 of plan 276ef57a (D-075 to D-078): four anchors added (D-037 on check_executable, D-075 in response.py, D-076 in session.py, D-077 in workflow.py); none lost",
+      "token": "plan-2026-11-28T175224-276ef57a/D-037"
+    },
+    {
+      "delta": 1,
+      "reason": "step 20.1 of plan 276ef57a (D-075 to D-078): four anchors added (D-037 on check_executable, D-075 in response.py, D-076 in session.py, D-077 in workflow.py); none lost",
+      "token": "plan-2026-11-28T175224-276ef57a/D-075"
+    },
+    {
+      "delta": 1,
+      "reason": "step 20.1 of plan 276ef57a (D-075 to D-078): four anchors added (D-037 on check_executable, D-075 in response.py, D-076 in session.py, D-077 in workflow.py); none lost",
+      "token": "plan-2026-11-28T175224-276ef57a/D-076"
+    },
+    {
+      "delta": 1,
+      "reason": "step 20.1 of plan 276ef57a (D-075 to D-078): four anchors added (D-037 on check_executable, D-075 in response.py, D-076 in session.py, D-077 in workflow.py); none lost",
+      "token": "plan-2026-11-28T175224-276ef57a/D-077"
     }
   ]
 }

@@ -270,6 +270,8 @@ class SaveLibraryRequest(BaseModel):
     """Request to save a document in the library under ``name``: an FSM in ``fsm_json`` (the
     default ``kind``), or a workflow or agent in ``document``."""
 
+    model_config = ConfigDict(extra="forbid")  # a closed route: a stray field is a 422
+
     name: str
     kind: LibraryKind = "fsm"
     fsm_json: dict[str, Any] | None = None
@@ -290,6 +292,8 @@ class SaveLibraryRequest(BaseModel):
 class ValidateFSMRequest(BaseModel):
     """Request to check an FSM or an executable: the definition itself (``fsm_json``), a
     workflow or agent ``document`` (with its ``kind``) or a library name (exactly one)."""
+
+    model_config = ConfigDict(extra="forbid")  # a closed route: a stray field is a 422
 
     fsm_json: dict[str, Any] | None = None
     document: dict[str, Any] | None = None
@@ -346,6 +350,8 @@ class LaunchAgentRequest(BaseModel):
 
 class LaunchWorkflowRequest(BaseModel):
     """Request to launch a workflow: a preset, or a workflow saved in the library by name."""
+
+    model_config = ConfigDict(extra="forbid")  # a closed route: a stray field is a 422
 
     preset_id: str | None = None
     definition_json: dict[str, Any] | None = None

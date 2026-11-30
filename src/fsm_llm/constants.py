@@ -209,6 +209,11 @@ RESERVED_CONTEXT_KEYS: frozenset[str] = frozenset(
 METADATA_KEY_CLASSIFICATION_RESULTS = "classification_results"
 METADATA_KEY_TRANSITION_CLASSIFICATION = "transition_classification"
 
+# `context.metadata` key of a conversation that is a PUSHED frame (a `push_fsm` child, a `call` or
+# `synthesize` child, a frame rebuilt by `fork` or `resume`): its terminal reply is not the last one
+# of the conversation, because the parent goes on after the pop (D-050 of plan 276ef57a, D-075).
+METADATA_KEY_NESTED_FRAME = "nested_frame"
+
 # `context.metadata` key holding {context key: value digest} for every value the
 # pipeline itself extracted (never the values). D-015 of the pipeline.
 PROVENANCE_METADATA_KEY = "_pipeline_extracted"

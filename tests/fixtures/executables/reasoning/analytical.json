@@ -110,7 +110,8 @@
           "data_requirements",
           "patterns",
           "causal_links",
-          "dependencies"
+          "dependencies",
+          "relationships"
         ]
       }
     }

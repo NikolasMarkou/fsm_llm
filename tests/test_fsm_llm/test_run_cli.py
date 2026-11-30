@@ -318,12 +318,20 @@ class TestRun:
         assert (code, out) == (1, "") and interfaces.models == []
         assert len(err.splitlines()) == 1 and "LLM_MODEL" in err
 
-    def test_the_model_is_resolved_before_the_id_is_looked_up(
+    def test_an_unknown_id_is_named_before_the_model_is_asked_for(
         self, tmp_path, capsys, interfaces
     ):
         lib = _library(tmp_path, _echo())
-        code, _, err = _run(capsys, "no_such_id", "--library", str(lib))
-        assert code == 1 and "LLM_MODEL" in err and "no_such_id" not in err
+        code, out, err = _run(capsys, "no_such_id", "--library", str(lib))
+        assert (code, out) == (1, "") and "'no_such_id'" in err
+        assert "LLM_MODEL" not in err and interfaces.models == []
+
+    def test_a_known_id_with_no_model_still_says_the_model_is_missing(
+        self, tmp_path, capsys, interfaces
+    ):
+        lib = _library(tmp_path, _echo())
+        code, _, err = _run(capsys, "echo", "--library", str(lib))
+        assert code == 1 and "LLM_MODEL" in err and interfaces.models == []
 
     def test_the_answer_is_control_stripped_in_prose(
         self, tmp_path, capsys, monkeypatch
@@ -548,9 +556,26 @@ class TestList:
             run_cli.main(argv)
         assert exit_info.value.code == 2
 
-    def test_a_missing_library_is_one_line_exit_1(self, tmp_path, capsys):
-        code, out, err = _run(capsys, "--list", "--library", str(tmp_path / "none"))
+    def test_a_missing_library_lists_nothing_as_fsm_llm_does_and_a_run_refuses_it(
+        self, tmp_path, capsys
+    ):
+        gone = str(tmp_path / "none")
+        assert _run(capsys, "--list", "--library", gone) == (0, "[]\n", "")
+        code, out, err = _run(capsys, "echo", "--library", gone, "--model", _MODEL)
         assert (code, out) == (1, "") and "not an existing directory" in err
+        assert not (tmp_path / "none").exists()
+
+    def test_a_document_the_registry_refuses_is_listed_invalid(self, tmp_path, capsys):
+        # the step class refuses an internal key in `returns`; V1 to V7 alone call it valid
+        doc = _two_calls("leaky")
+        doc["body"]["steps"]["one"]["returns"] = {"_approval_granted": "answer"}
+        lib = _library(tmp_path, _summarize(), doc, _two_calls())
+        _, out, _ = _run(capsys, "--list", "--library", str(lib))
+        assert {r["name"]: r["valid"] for r in json.loads(out)} == {
+            "leaky": False,
+            "summarize_text": True,
+            "twice": True,
+        }
 
     def test_a_symlinked_executables_directory_is_refused(self, tmp_path, capsys):
         outside = tmp_path / "outside"

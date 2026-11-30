@@ -52,6 +52,7 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         context: dict[str, Any] | None = None,
         rejected_corrections: dict[str, Any] | None = None,
         extraction_failed: bool = False,
+        nested_frame: bool = False,
     ) -> str:
         """
         Build comprehensive system prompt for response generation.
@@ -83,6 +84,9 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
             extraction_failed: The bulk extraction call of this turn raised
                 (D-050); adds one plain line saying a restated or corrected
                 value may not have been stored. ``False`` adds nothing.
+            nested_frame: The instance is a pushed frame (its parent goes on after
+                the pop): a state with no transitions is then not the last reply
+                and keeps the follow-up line (D-050 and D-075 of plan 276ef57a).
 
         Returns:
             System prompt focused on response generation
@@ -142,7 +146,8 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         if self.config.enable_response_guidelines:
             sections.extend(
                 self._build_response_guidelines_section(
-                    user_message=user_message, terminal=not state.transitions
+                    user_message=user_message,
+                    terminal=not state.transitions and not nested_frame,
                 )
             )
 
@@ -428,8 +433,8 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
             - Don't mention technical system details or internal states.
             """)
         # DECISION plan-2026-11-28T175224-276ef57a/D-050
-        # A state with no transitions ends the conversation, so its reply must
-        # not invite one more answer: live (a 9b), the appointment closing reply
+        # A state with no transitions of the ROOT frame ends the conversation, so its reply
+        # must not invite one more answer: live (a 9b), the appointment closing reply
         # ended in a question in 10 of 10 runs because this list said "Ask
         # follow-up questions". `terminal` is read from the state the reply is
         # written FOR (post-transition, as the output format is): do NOT read the
@@ -437,6 +442,13 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         # shipped closing states tell the model to ask, the line yields to
         # <response_instructions>), do NOT touch a non-terminal prompt or the
         # no-message branch above (byte equal to the parent, pinned by tests).
+        # DECISION plan-2026-11-28T175224-276ef57a/D-075
+        # "The conversation ends after it" is true of the root frame only: a pushed frame
+        # (`push_fsm`, a `call` or `synthesize` child, a frame `fork`/`resume` rebuilt) hands
+        # the conversation back to its parent after the pop, and the user CAN answer. So
+        # `terminal` is false for a `nested_frame` and its terminal state keeps the old line,
+        # byte equal to the parent. Do NOT give the closing line to a nested frame and do NOT
+        # read the depth of the stack here (the builder knows the instance, not the stack).
         follow_up = (
             "This is the last reply: the conversation ends after it and the user "
             "cannot answer. Confirm what was done and say goodbye. Do not ask a "

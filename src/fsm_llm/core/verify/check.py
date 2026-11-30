@@ -155,7 +155,17 @@ class CheckReport:
             "fsm_name": self.fsm_name,
             "is_valid": not errors,
             "errors": errors,
-            "warnings": [*own, *(f.message for f in extra)],
+            # a load error is in `errors` once (the executable load steps `schema`, `body`, `model`
+            # and the adapter's `structure` are extra codes that ARE errors); a flow error is shown
+            # here, never as an error
+            "warnings": [
+                *own,
+                *(
+                    f.message
+                    for f in extra
+                    if f.severity == "warning" or f.code in _FLOW_ERRORS
+                ),
+            ],
             "info": list(self.info),
             "check": [
                 {
@@ -413,6 +423,13 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
 _TAG_LINE = re.compile(r"\[(\w+)\] (.*)", re.DOTALL)
 
 
+# DECISION plan-2026-11-28T175224-276ef57a/D-037
+# One check for a model's document (a save, `fsm-llm-meta`, the repair loop) and for a saved file
+# (the library list): `load_executable` as a `CheckReport`, plus V2 of a kind whose structure only
+# its adapter can build, INJECTED as `adapter=` (core cannot import `workflows`: the entry points
+# pass `engine.executables.namespaces.adapter_problems`, D-078), so `valid` means "the registry
+# loads it". Do NOT add a second validity rule beside this one, do NOT import an adapter here, and
+# do NOT drop `adapter=` at a save or a list (a document the registry refuses was listed valid).
 def check_executable(
     doc: Any,
     *,
@@ -420,18 +437,22 @@ def check_executable(
     bases: Any = None,
     resolver: Callable[[str, str], bool] | None = None,
     origin: str = "model",
+    adapter: Callable[[Any], Iterable[str]] | None = None,
 ) -> CheckReport:
     """``load_executable`` as one ``CheckReport`` (callers: ``core.executable_library``, the repair loop).
 
     ``allow``, ``bases``, ``resolver`` and ``origin`` are its arguments (``origin="model"`` applies
     V7; a preset needs ``bases`` and a resolver). One finding per verdict line: ``code`` is the load
     step (``schema``, ``body``, ``variables``, ``inputs``, ``contract``, ``names``, ``model``),
-    ``state`` is ``""``; ``repair_text`` is the text ``check_fsm`` gives. Never raises for a bad
+    ``state`` is ``""``; ``repair_text`` is the text ``check_fsm`` gives. ``adapter`` is V2 of a
+    kind whose structure only its adapter builds (a workflow's step classes; core cannot import
+    them): ``adapter(envelope)`` gives the lines the registry would refuse the loaded envelope with,
+    each one a ``structure`` error, so ``is_valid`` is "the registry loads it". Never raises for a bad
     document; lazy: the load sequence is imported inside the call.
     """
     from .executable import load_executable
 
-    _, result = load_executable(
+    envelope, result = load_executable(
         doc, origin=origin, allow=allow, bases=bases, resolver=resolver
     )
     found = []
@@ -446,4 +467,9 @@ def check_executable(
                     tag[2] if tag else line,
                 )
             )
+    if adapter is not None and envelope is not None and not result.errors:
+        found += [
+            CheckFinding("error", "structure", "", str(line)[:300])
+            for line in adapter(envelope)
+        ]
     return CheckReport(result.fsm_name, tuple(found), tuple(result.info))

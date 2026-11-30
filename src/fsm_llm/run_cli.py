@@ -56,7 +56,7 @@ from fsm_llm.core.fsm_library import LibraryError, fsm_path
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.directory import load_directory_registry
-from fsm_llm.engine.executables.namespaces import namespace_resolver
+from fsm_llm.engine.executables.namespaces import adapter_problems, namespace_resolver
 from fsm_llm.llm import resolve_model
 from fsm_llm.llm.providers.litellm import LiteLLMInterface
 from fsm_llm.text import strip_unsafe_text
@@ -140,10 +140,12 @@ def _check_flags(args: argparse.Namespace) -> dict[str, str]:
     return inputs
 
 
-def _registry(library: Path | None) -> ExecutableRegistry:
+def _registry(library: Path | None, *, must_exist: bool = True) -> ExecutableRegistry:
     """The built-in executables, plus ``<library>/executables`` when that directory exists.
 
-    Contract: a ``library`` that is not a directory is ``FileNotFoundError`` and a symlinked
+    Contract: a ``library`` that is not a directory is ``FileNotFoundError`` (``--list`` passes
+    ``must_exist=False``: an absent library lists nothing, as ``fsm-llm --library DIR --list``
+    does) and a symlinked
     ``executables`` is ``LibraryError`` (both one stderr line); a missing ``executables`` adds
     nothing and is not created; each refused file is one stderr warning and a built-in id is never
     replaced (``load_directory_registry``).
@@ -152,7 +154,9 @@ def _registry(library: Path | None) -> ExecutableRegistry:
     if library is None:
         return builtins
     if not library.is_dir():
-        raise FileNotFoundError(f"--library {library}: not an existing directory")
+        if must_exist:
+            raise FileNotFoundError(f"--library {library}: not an existing directory")
+        return builtins
     folder = executables_dir(library)
     if folder is None:
         return builtins
@@ -211,15 +215,20 @@ def _run(args: argparse.Namespace) -> int:
     inputs = _check_flags(args)
     # before the model is resolved (a missing file: OSError, exit 1)
     apply_env_file(args)
-    registry = _registry(args.library)
+    registry = _registry(args.library, must_exist=not args.list)
     if args.list:
         rows = list_executables(
-            args.library, bases=bases_lookup(registry), resolver=namespace_resolver()
+            args.library,
+            bases=bases_lookup(registry),
+            resolver=namespace_resolver(),
+            adapter=adapter_problems,
         )
         print(json.dumps(rows))
         return CLI_EXIT_OK
+    executable = _lookup(
+        registry, args.id, args.library
+    )  # an unknown id needs no model
     model = resolve_model(args.model)
-    executable = _lookup(registry, args.id, args.library)
     context = RunContext(
         llm_interface=LiteLLMInterface(model=model),
         registry=registry,

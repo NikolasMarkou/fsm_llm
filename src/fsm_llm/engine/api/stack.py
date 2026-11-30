@@ -196,6 +196,7 @@ class StackMixin(_ApiSurface):
                     "start_conversation",
                     processed_fsm_id,
                     initial_context=initial_context,
+                    nested=True,
                     **budget,
                 )
             with self._stack_lock:

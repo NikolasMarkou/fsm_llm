@@ -289,6 +289,82 @@ class TestEngineReadsTheStateTheReplyIsWrittenFor:
         assert CLOSING_LINE in prompts[0]
 
 
+def _terminal_child(instructions: str = "Say hello.") -> dict[str, Any]:
+    return {
+        "name": "Child",
+        "description": "d",
+        "initial_state": "only",
+        "states": {
+            "only": {
+                "id": "only",
+                "description": "x",
+                "purpose": "say hi",
+                "response_instructions": instructions,
+            }
+        },
+    }
+
+
+class TestAPushedFrameIsNotTheLastReply:
+    """Step 20.1 (D-075, review of iteration 2): the closing line says the conversation ends and
+    the user cannot answer. That is true of the ROOT frame only; after the pop of a pushed child
+    (``push_fsm``, a ``call`` target, a ``synthesize`` run) the parent goes on, so the child's
+    terminal reply keeps the old follow-up line, byte equal to the parent of this change."""
+
+    def _root(self) -> tuple[API, MockLLM2Interface, str]:
+        llm = MockLLM2Interface()
+        api = API.from_definition(_definition(), llm_interface=llm)
+        conversation_id, _ = api.start_conversation()
+        return api, llm, conversation_id
+
+    def test_the_greeting_of_a_pushed_terminal_child_keeps_the_old_line(self):
+        api, llm, conversation_id = self._root()
+        before = len(_pass2_prompts(llm))
+        api.push_fsm(conversation_id, _terminal_child())
+
+        prompt = _pass2_prompts(llm)[before]
+        assert OLD_LINE in prompt and CLOSING_LINE not in prompt
+
+    def test_the_turn_that_reaches_a_child_terminal_state_keeps_the_old_line(self):
+        api, llm, conversation_id = self._root()
+        child = _definition()
+        api.push_fsm(conversation_id, child)
+        llm.extraction_data = {"name": "Maria"}
+        api.converse("My name is Maria", conversation_id)  # the child reaches `done`
+
+        prompt = _pass2_prompts(llm)[-1]
+        assert "<current_state>done</current_state>" in prompt
+        assert OLD_LINE in prompt and CLOSING_LINE not in prompt
+
+    def test_the_parent_closes_again_after_the_pop(self):
+        api, llm, conversation_id = self._root()
+        api.push_fsm(conversation_id, _terminal_child())
+        api.pop_fsm(conversation_id)
+        llm.extraction_data = {"name": "Maria"}
+        api.converse("My name is Maria", conversation_id)
+
+        prompt = _pass2_prompts(llm)[-1]
+        assert "<current_state>done</current_state>" in prompt
+        assert CLOSING_LINE in prompt and OLD_LINE not in prompt
+
+    def test_a_forked_conversation_marks_its_pushed_frames_too(self, tmp_path):
+        from fsm_llm.runtime import EventLog
+
+        llm = MockLLM2Interface()
+        api = API.from_definition(
+            _definition(), llm_interface=llm, event_log=EventLog(tmp_path)
+        )
+        conversation_id, _ = api.start_conversation()
+        api.converse("hello", conversation_id)
+        api.push_fsm(conversation_id, _definition())
+        api.converse("hello again", conversation_id)
+        forked, _ = api.fork(conversation_id, at_turn=2)
+        top = api.conversation_stacks[forked][-1].conversation_id
+        assert api.fsm_manager.instances[top].context.metadata.get("nested_frame")
+        root = api.conversation_stacks[forked][0].conversation_id
+        assert "nested_frame" not in api.fsm_manager.instances[root].context.metadata
+
+
 if __name__ == "__main__":
     if "--write" not in sys.argv:
         raise SystemExit(__doc__)

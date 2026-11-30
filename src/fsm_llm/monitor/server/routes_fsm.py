@@ -22,7 +22,7 @@ from fsm_llm.core.executable_library import (
 from fsm_llm.core.fsm_library import list_fsms, load_fsm, save_fsm
 from fsm_llm.core.verify.check import check_executable, check_fsm
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import namespace_resolver
+from fsm_llm.engine.executables.namespaces import adapter_problems, namespace_resolver
 
 from ..definitions import (
     EndConversationRequest,
@@ -130,7 +130,10 @@ def _listing(root: Path) -> dict[str, Any]:
     return {
         "fsms": list_fsms(root),
         "executables": list_executables(
-            root, bases=bases_lookup(registry), resolver=namespace_resolver()
+            root,
+            bases=bases_lookup(registry),
+            resolver=namespace_resolver(),
+            adapter=adapter_problems,
         ),
     }
 
@@ -166,6 +169,7 @@ def _policy(registry: ExecutableRegistry, kind: str) -> dict[str, Any]:
         "allow": {"executables": [t.id for t in targets], "callables": [], "tools": []},
         "bases": bases_lookup(registry),
         "resolver": namespace_resolver(),
+        "adapter": adapter_problems,
     }
 
 
@@ -231,9 +235,8 @@ def _check_executable(root: Path | None, req: ValidateFSMRequest) -> dict[str, A
         if root is None:
             raise LibraryNotConfiguredError("library not configured")
         doc = load_executable_doc(root, req.library_name)
-        return check_executable(
-            doc, bases=policy["bases"], resolver=policy["resolver"], origin="operator"
-        ).as_verdict()
+        policy.pop("allow")  # a saved file loads as operator origin: no allow-list
+        return check_executable(doc, **policy, origin="operator").as_verdict()
     return check_executable(req.document, **policy).as_verdict()
 
 

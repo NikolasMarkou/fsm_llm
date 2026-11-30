@@ -895,6 +895,42 @@ class TestRepairLoop:
             result.artifact["states"]["ask"]["transitions"][0]["target_state"] == "done"
         )
 
+    def test_the_session_keeps_the_valid_build_a_broken_round_would_have_replaced(self):
+        # review of iteration 2, concern 3: the dashboard's path (`start`, then `send`) threw
+        # the valid build away and answered "Build failed" with no detail
+        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow(), _bad(1)])
+        agent = _agent(llm, max_repair_rounds=1)
+        agent.start("a bot that asks a size")
+        reply = agent.send("build it")
+
+        assert reply.startswith("Build complete!") and "Build failed" not in reply
+        assert "no response_instructions" in reply  # the warnings are shown, not hidden
+        assert agent.is_complete()
+        result = agent.get_result()
+        assert result.is_valid and result.validation_errors == []
+        assert len(result.validation_warnings) == 2 and "gone1" not in str(
+            result.artifact
+        )
+        with pytest.raises(Exception, match="already completed"):
+            agent.send("anything else")
+
+    def test_a_session_whose_repair_round_ended_in_an_outage_keeps_the_build_too(self):
+        llm = ScriptedMetaLLM(
+            intents=["fsm"], builds=[_hollow(), LLMResponseError("down")]
+        )
+        agent = _agent(llm, max_repair_rounds=1)
+        agent.start("a bot")
+        assert agent.send("build it").startswith("Build complete!")
+        assert agent.get_result().is_valid
+
+    def test_a_session_with_no_valid_build_to_keep_stays_open(self):
+        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_bad(1), _bad(2)])
+        agent = _agent(llm, max_repair_rounds=1)
+        agent.start("a bot")
+        reply = agent.send("build it")
+        assert reply.startswith("I couldn't complete the build yet:")
+        assert not agent.is_complete()
+
     def test_the_first_of_two_broken_rounds_stands(self):
         llm = ScriptedMetaLLM(
             intents=["fsm"], builds=[_pass_through(), _bad(1), _bad(2)]

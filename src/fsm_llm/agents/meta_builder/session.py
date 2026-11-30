@@ -16,6 +16,7 @@ from fsm_llm.agents.constants import (
     META_BUILD_CALL_FAILED,
     META_BUILD_PROMPT,
     MetaBuildOutcome,
+    MetaDefaults,
     MetaErrorMessages,
 )
 from fsm_llm.agents.definitions import ArtifactType
@@ -24,6 +25,7 @@ from fsm_llm.agents.meta_output import format_artifact_json
 from fsm_llm.agents.meta_prompts import build_welcome_message
 from fsm_llm.core.definitions import LLMResponseError
 from fsm_llm.logging import logger
+from fsm_llm.text import safe_text
 
 from .hints import _normalize_message
 from .names import _K, _S, _TYPE_VALUES
@@ -57,6 +59,16 @@ def _with_build_prompt(reply: str) -> str:
         return reply
     body = reply.rstrip()
     return f"{body}\n{META_BUILD_PROMPT}" if body else META_BUILD_PROMPT
+
+
+def _presentation(data: dict[str, Any]) -> str:
+    """The review text of a finished build; a build kept with warnings has none, so its warnings."""
+    text = data.get(_K.REVIEW_PRESENTATION)
+    if text:
+        return str(text)
+    warnings = (data.get(_K.BUILD_PROGRESS) or {}).get("warnings") or []
+    lines = "\n".join(f"  - {w}" for w in warnings)
+    return f"The build stands, with these warnings:\n{lines}" if warnings else ""
 
 
 class SessionMixin(_MetaBuilderSurface):
@@ -131,18 +143,21 @@ class SessionMixin(_MetaBuilderSurface):
                 f"Maximum turns ({self.meta_config.max_turns}) exceeded"
             )
         requirements = list(data.get(_K.REQUIREMENTS) or [])
+        # the classifier turn and `latest_request` get the SAME defanged, capped line as the build
+        # prompt (D-064); the stored requirement stays the user's own words, as the first request
+        line = safe_text(change, MetaDefaults.REFINE_CHANGE_CHARS)
         fresh = self._create_api()
         problems: list[str] = []
         new: dict[str, Any] = {}
         try:
-            hints = self._turn_hints(change, requirements, build_requested=True)
+            hints = self._turn_hints(line, requirements, build_requested=True)
             hints[_K.FIXED_TYPE] = kind
             hints[_K.REFINE_ARTIFACT] = data.get(_K.BUILD_SPEC) or format_artifact_json(
                 artifact
             )
             hints[_K.REFINE_CHANGE] = change
             conversation_id, _ = fresh.start_conversation(initial_context=hints)
-            fresh.converse(change, conversation_id)  # classify -> build, as `run`
+            fresh.converse(line, conversation_id)  # classify -> build, as `run`
             self._build_loop(fresh, conversation_id)
             new = fresh.get_data(conversation_id)
             if new.get(_K.BUILD_OUTCOME) not in _ACCEPTED:
@@ -164,7 +179,7 @@ class SessionMixin(_MetaBuilderSurface):
         self._result = self._result_from(fresh.get_data(conversation_id))
         if old is not None:
             old.close()
-        presentation = new.get(_K.REVIEW_PRESENTATION) or ""
+        presentation = _presentation(new)
         return (
             f"Refine complete: the change was applied.\n\n{presentation}\n\n"
             f"The artifact JSON has been updated."
@@ -228,8 +243,16 @@ class SessionMixin(_MetaBuilderSurface):
             logger.error(f"Build execution failed: {e}")
             self._record_failed_build(api, conversation_id, e)
         data = api.get_data(conversation_id)
+        # DECISION plan-2026-11-28T175224-276ef57a/D-076
+        # A repair round that broke a valid build leaves the earlier build's outputs written back
+        # (`_keep_build`) while the conversation sits in `build_failed`, not `done`. The session is
+        # complete for that build, as `run` and `refine` already treat it: do NOT judge completion
+        # by the FSM state alone (the dashboard threw the valid build away and said "Build failed"),
+        # and do NOT re-run the build to reach `done`.
+        if not self.is_complete() and data.get(_K.BUILD_OUTCOME) in _ACCEPTED:
+            self._result = self._result_from(data)
         if self.is_complete():
-            presentation = data.get(_K.REVIEW_PRESENTATION) or ""
+            presentation = _presentation(data)
             return (
                 f"Build complete!\n\n{presentation}\n\n"
                 f"The artifact JSON has been generated."

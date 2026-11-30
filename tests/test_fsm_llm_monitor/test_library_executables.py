@@ -43,7 +43,7 @@ from fsm_llm.monitor.instance_manager import agent as agent_mod
 from fsm_llm.monitor.server import app, configure, get_manager
 from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_monitor.support import _manager
-from tests.test_fsm_llm_monitor.test_library_routes import _good
+from tests.test_fsm_llm_monitor.test_library_routes import _detail, _good
 
 pytestmark = pytest.mark.usefixtures("reset_app")
 
@@ -100,10 +100,6 @@ def _save(client, name, document, kind, **extra):
         "/api/library",
         json={"name": name, "kind": kind, "document": document, **extra},
     )
-
-
-def _detail(resp) -> str:
-    return resp.json()["detail"]
 
 
 def _stored(lib: Path, name: str) -> dict[str, Any]:
@@ -319,7 +315,9 @@ class TestListAndSave:
             allow={"executables": ["hallucinated.thing"]},
             bases={"hallucinated.thing": None},
         )
-        assert resp.status_code == 400
+        assert (
+            resp.status_code == 422
+        )  # a closed route: the stray field is refused (D-079)
         assert not (lib / "executables").exists()
 
     def test_an_agent_base_off_the_list_is_refused(self, client):
@@ -1058,6 +1056,7 @@ class TestALibraryLaunchIsNarrow:
         assert resp.status_code == 401
 
     def test_the_request_cannot_carry_a_callable_registry_or_path(self, served):
+        # before D-079 these fields were ignored; the route is closed now
         served.put("flow", _flow_doc("flow"))
         resp = _launch_workflow(
             served.client,
@@ -1067,6 +1066,50 @@ class TestALibraryLaunchIsNarrow:
             path="/tmp/x.json",
             initial_context={"text": "x"},
         )
-        assert resp.status_code == 200
-        (kwargs,) = _Engines.built
-        assert set(kwargs) == {"context"}
+        assert resp.status_code == 422  # refused outright (D-079), no engine built
+        assert _Engines.built == []
+
+
+class TestALibraryLaunchChecksTheCallersKeys:
+    """Review of iteration 2, concern 4: ``fsm-llm-run --input`` refuses an undeclared or
+    internal-prefixed name before any model call; the monitor launch did not (`bogus` stayed in the
+    workflow context, a wrong key failed the run later). One validator, ``check_input_keys``."""
+
+    @pytest.mark.parametrize(
+        "context",
+        [
+            {"request": "hello"},
+            {"text": "hello", "bogus": 1},
+            {"text": "hello", "_approval_granted": True},
+        ],
+        ids=["wrong-key", "extra-key", "internal-key"],
+    )
+    def test_an_undeclared_or_internal_key_is_a_400_and_nothing_is_built(
+        self, served, context
+    ):
+        served.put("flow", _flow_doc("flow"))
+        resp = _launch_workflow(
+            served.client, library_name="flow", initial_context=context
+        )
+        assert resp.status_code == 400, resp.text
+        assert "declares no input" in resp.text or "reserved prefix" in resp.text
+        assert served.models == [] and served.mgr.list_instances() == []
+        assert served.code.runs == []
+
+    def test_the_declared_key_still_launches(self, served):
+        served.put("flow", _flow_doc("flow"))
+        resp = _launch_workflow(
+            served.client, library_name="flow", initial_context={"text": "hello"}
+        )
+        assert resp.status_code == 200, resp.text
+
+
+class TestALaunchRefusesAStrayField:
+    # verifier concern 4 (D-079): the route is closed
+    def test_a_launch_with_a_path_is_refused_and_builds_nothing(self, served):
+        served.put("flow", _flow_doc("flow"))
+        resp = _launch_workflow(
+            served.client, library_name="flow", path="/etc/passwd", label="x"
+        )
+        assert resp.status_code == 422 and "path" in resp.text
+        assert served.models == [] and served.mgr.list_instances() == []

@@ -200,9 +200,9 @@
     "sha256": "460c17cab80123a9ac4633233768d32788f3d9855225530eae194a4abcd7dd3e"
   },
   "reasoning/analytical": {
-    "digest64": "a97613bcab26c30d1eb18838087fd1f46582778d4cb3ff8d0d83283858b538db",
-    "fsm_id": "fsm_analytical_reasoning_a97613bc",
-    "sha256": "c440dc0cb94d0533222efff0f59ca3cd8507870ae02d498189cc17f1a1e4ae88"
+    "digest64": "82fb9399147e41262ace190ad5296ba9657771cf08cebe3749aa782b69233729",
+    "fsm_id": "fsm_analytical_reasoning_82fb9399",
+    "sha256": "40b99a13a5f5ce1d163db5cc8230459b33b4685b486b0676e1ce03d9dfa0c73d"
   },
   "reasoning/classifier": {
     "digest64": "e2c57c42d061ff5f55a39990299cb20734644fec7a3c6ceb96662ae47e6e3c37",
@@ -215,9 +215,9 @@
     "sha256": "846bf70709cd60ece55405ad4341789f4ccbc7f38355de5b83cd9f7b95f6a3ab"
   },
   "reasoning/critical": {
-    "digest64": "4b70850cd54b4a192b5bb35607d6367a1cf86bc213425c01f90218c0e48308f1",
-    "fsm_id": "fsm_critical_reasoning_4b70850c",
-    "sha256": "a49cef2db1d2b897ab9a09440bb8bbf7f8c8c1579aa7a32e86dfb06fc7d88626"
+    "digest64": "f8ebc96a3688fd484373586cbb0b29d1f76f35c280b9f32fabaeb29b48500822",
+    "fsm_id": "fsm_critical_reasoning_f8ebc96a",
+    "sha256": "0e47f00e8b8f4bb463dc2e2839bc649f8798f45ec585478e7b4c3397ec8b9c82"
   },
   "reasoning/deductive": {
     "digest64": "371997559623c84188bc9fdb05b9edce08216f4a621a2d0056d446fe7b965bfc",

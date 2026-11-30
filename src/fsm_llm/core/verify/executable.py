@@ -357,9 +357,11 @@ def load_executable(
                 note(
                     "schema",
                     "info",
-                    f"the base {envelope.body.extends!r} of this preset is not loaded here: only "
-                    "the document itself was checked; fsm-llm-run --list --library DIR loads "
-                    "the base and judges the whole",
+                    f"the base {envelope.body.extends!r} of this preset is not loaded here: "
+                    "checked, the envelope (schema, contract, input templates, requires); "
+                    "NOT checked, the body, placeholders, names and data flow, which come "
+                    "from the base; fsm-llm-run --list --library DIR loads the base and "
+                    "judges the whole",
                 )
                 return finish(written)
             if bases is None:

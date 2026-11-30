@@ -38,6 +38,14 @@ CHAT = (
 PROBLEM = ["problem_statement", "problem_components", "constraints", "problem_type"]
 #: how many states back a state reads, per hybrid state in file order (D-048): the refinement loop
 #: re-enters the first one, which also reads the evaluation it was sent back with.
+#: keys a state reads BEYOND its window because its own instruction text names them (D-080 of plan
+#: 276ef57a, step 20.1: "the main claims", "the arguments", "relationships"), after the window keys.
+#: A scan of the eight files by instruction text finds no other (`test_no_instruction_names_an_unread_key`).
+EXTRA_READS = {
+    ("analytical", "integrate_findings"): ["relationships"],
+    ("critical", "consider_alternatives"): ["claims", "arguments"],
+    ("critical", "form_judgment"): ["claims", "arguments"],
+}
 HYBRID_WINDOWS = {
     "identify_components": 0,
     "apply_analytical": 1,
@@ -94,9 +102,37 @@ class TestTheFiles:
             before = [
                 k for s in order[max(0, index - 2) : index] for k in _keys(states[s])
             ]
-            assert _reads(name)[state_id][len(PROBLEM) :] == before, (
+            extra = EXTRA_READS.get((name, state_id), [])
+            assert _reads(name)[state_id][len(PROBLEM) :] == before + extra, (
                 f"{name}.{state_id}"
             )
+
+    @pytest.mark.parametrize("name", CHAT)
+    def test_no_instruction_names_an_unread_key(self, name: str) -> None:
+        """A key an EARLIER state wrote and this state's own instruction text names is in its
+        read keys (review of iteration 2, concern 5: `integrate_findings` says "relationships",
+        `form_judgment` "the main claims" and "the arguments", and read none of them)."""
+        import re
+
+        states = load_fsm(name)["states"]
+        written: set[str] = set()
+        for state_id, state in states.items():
+            text = " ".join(
+                str(state.get(f) or "")
+                for f in (
+                    "description",
+                    "purpose",
+                    "extraction_instructions",
+                    "response_instructions",
+                )
+            )
+            reads = set(_reads(name)[state_id])
+            for key in sorted(written - reads):
+                pattern = r"\b" + re.escape(key).replace("_", "[_ ]") + r"\b"
+                assert not re.search(pattern, text, re.I), (
+                    f"{name}.{state_id} names {key!r} and does not read it"
+                )
+            written |= set(_keys(state))
 
     def test_hybrid_reads_the_windows_it_names(self) -> None:
         states = load_fsm("hybrid")["states"]

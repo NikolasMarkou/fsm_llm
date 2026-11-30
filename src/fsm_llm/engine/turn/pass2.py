@@ -12,7 +12,10 @@ from contextlib import aclosing
 from typing import Any
 
 from fsm_llm.aio import acall, acall_stream, run_sync
-from fsm_llm.constants import CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
+from fsm_llm.constants import (
+    CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT,
+    METADATA_KEY_NESTED_FRAME,
+)
 from fsm_llm.context import record_cut_off, was_cut_off
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
@@ -348,6 +351,7 @@ class Pass2Mixin(_PipelineSurface):
             context=context,
             rejected_corrections=rejected_corrections,
             extraction_failed=extraction_failed,
+            nested_frame=bool(instance.context.metadata.get(METADATA_KEY_NESTED_FRAME)),
         )
 
         # The greeting has no user message: the request says so with None

@@ -11,18 +11,11 @@ from pathlib import Path
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.core.codes import MessageSource, message_source
+from fsm_llm.core.codes import MessageSource, Status, message_source
 from fsm_llm.core.definitions import DEFAULT_SYNTHESIS_RESULT_KEY, MissingExecutorError
 from fsm_llm.core.fsm_library import load_fsm
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
-from fsm_llm.synthesis import (
-    FSMLibrary,
-    FSMSynthesizer,
-    SynthesisPolicy,
-    SynthesizeExecutor,
-)
-from fsm_llm.synthesis.constants import STATUS_ABORTED, STATUS_FAILED, STATUS_OK
 
 from ..constants import (
     DEFAULT_FSM_TEMPERATURE,
@@ -41,7 +34,9 @@ from .handlers import register_monitor_handlers
 from .managed import ManagedFSM, _new_instance_id
 from .surface import _InstanceSurface
 
-_FINAL = (STATUS_OK, STATUS_FAILED, STATUS_ABORTED)
+# the three final `synthesis_result` statuses (the wire strings of `core.codes.Status`; the
+# synthesis package is imported only when a synthesize state is launched, `_build_api`)
+_FINAL = (Status.OK.value, Status.FAILED.value, Status.ABORTED.value)
 _MAX_STEP_ON = 3  # a router state after a failure, then the reply state
 
 
@@ -102,6 +97,14 @@ def _build_api(
             # model for the synthesizer from a request, do NOT give it an approver, and do NOT
             # register it without `--library`: the refusal below stays then.
             if executors is None and e.kind == "synthesize" and library is not None:
+                # lazy: the monitor loads the synthesis package when it first needs it
+                from fsm_llm.synthesis import (
+                    FSMLibrary,
+                    FSMSynthesizer,
+                    SynthesisPolicy,
+                    SynthesizeExecutor,
+                )
+
                 synthesizer = FSMSynthesizer(
                     model=model,
                     policy=SynthesisPolicy(max_synthesis_seconds=SYNTHESIS_MAX_SECONDS),

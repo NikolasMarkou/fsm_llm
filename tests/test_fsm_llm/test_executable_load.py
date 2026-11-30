@@ -785,6 +785,8 @@ class TestFsmLlmValidateReadsExecutables:
         assert report["is_valid"] is True and report["errors"] == []
         (line,) = [i for i in report["info"] if "plan_execute" in i]
         assert "not loaded here" in line and "fsm-llm-run --list" in line
+        # it says exactly what ran and what did not (review of iteration 2, concern 6)
+        assert "checked, the envelope" in line and "NOT checked, the body" in line
         assert "ERROR" not in records
 
     def test_a_preset_with_another_finding_is_still_invalid(self, tmp_path, capsys):

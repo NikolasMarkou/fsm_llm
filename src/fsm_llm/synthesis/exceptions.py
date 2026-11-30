@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from fsm_llm.core.definitions import FSMError
+from fsm_llm.core.fsm_library import LibraryFailure
 
 
 class SynthesisError(FSMError):
@@ -50,8 +51,9 @@ class PatchError(SynthesisError):
         self.op = op
 
 
-class LibraryError(SynthesisError):
+class LibraryError(SynthesisError, LibraryFailure):
     """The procedure library is unreadable, corrupt, unwritable or inconsistent.
 
-    A corrupt file is never overwritten; a human fixes it.
+    A corrupt file is never overwritten; a human fixes it. Not ``fsm_llm.core.fsm_library.
+    LibraryError`` (the library of FSMs and executables): both share the root ``LibraryFailure``.
     """

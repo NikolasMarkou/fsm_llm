@@ -1,6 +1,6 @@
 """A small human-named store of executable documents: ``<root>/executables/<name>.json``.
 
-Layer ``core`` (plan 276ef57a, iteration 2, step 13). It shares the name rule, the confinement,
+Layer ``core`` (plan 276ef57a, D-037). It shares the name rule, the confinement,
 the exclusive create and the object reader of ``core.fsm_library`` (the same ``LibraryError``).
 The documents are ENVELOPES a model may write (a workflow, an agent preset). A directory registry
 loads a file as OPERATOR origin and never applies V7, so a save is where the model-origin check runs.
@@ -9,9 +9,12 @@ Interface contract (``root`` is a path, resolved on each call; nothing is create
     - ``executable_path(root, name)`` -> the confined ``<root>/executables/<safe_name>.json``;
       a symlink anywhere on it is ``unsafe_path``.
     - ``save_executable(root, name, doc, *, allow, bases=None, resolver=None, reserved=(),
-      overwrite=False)`` -> ``SaveResult``. ``allow``, ``bases`` and ``resolver`` are those of
-      ``load_executable(origin="model")`` (a preset needs ``bases`` and e.g. ``namespace_resolver()``,
-      which core cannot import). The ``id`` is set to the name by code. A name equal in any case to
+      overwrite=False, adapter=None)`` -> ``SaveResult``. ``allow``, ``bases`` and ``resolver`` are
+      those of ``load_executable(origin="model")`` (a preset needs ``bases`` and e.g.
+      ``namespace_resolver()``, which core cannot import); ``adapter`` is that of
+      ``check_executable`` (V2 of a workflow: the registry's own refusals, so a saved document is one
+      the registry loads; an entry point passes ``adapter_problems`` after importing the package that
+      registers the kind). The ``id`` is set to the name by code. A name equal in any case to
       an id in ``reserved`` (the built-ins a registry serves) is ``bad_name``. Any error of
       ``check_executable`` is ``invalid`` and writes nothing; warnings are ``SaveResult.warnings``.
     - ``load_executable_doc(root, name)`` -> the stored object, not validated.
@@ -23,8 +26,9 @@ Interface contract (``root`` is a path, resolved on each call; nothing is create
       way a runner or a builder finds the files of a library.
     - ``executables_path(root)`` -> the same confined path whether or not it exists yet (the monitor
       names it as a registry source before the first save creates it).
-    - ``list_executables(root, *, bases=None, resolver=None)`` -> ``[{name, kind, valid, mtime,
-      description}]`` by name; ``valid`` is "loads as an operator document" (no allow-list).
+    - ``list_executables(root, *, bases=None, resolver=None, adapter=None)`` -> ``[{name, kind,
+      valid, mtime, description}]`` by name; ``valid`` is "loads as an operator document" (no
+      allow-list; with ``adapter`` the registry's own structure check is part of it).
 A file edited by hand after the save is operator input at load; the residuals of ``fsm_library`` hold.
 """
 
@@ -39,6 +43,7 @@ from typing import Any
 from fsm_llm.text import safe_text
 
 from .fsm_library import (
+    _DESCRIPTION_CHARS,
     LibraryError,
     SaveResult,
     _confined,
@@ -62,7 +67,6 @@ __all__ = [
 
 _SUBDIR = "executables"
 _NOUN = "executable"
-_DESCRIPTION_CHARS = 200
 
 
 def executable_path(root: str | os.PathLike[str], name: str) -> Path:
@@ -112,6 +116,7 @@ def save_executable(
     resolver: Callable[[str, str], bool] | None = None,
     reserved: Iterable[str] = (),
     overwrite: bool = False,
+    adapter: Callable[[Any], Iterable[str]] | None = None,
 ) -> SaveResult:
     """Check ``doc`` as a model's document and store it under ``name``; see the module contract."""
     path = executable_path(root, name)
@@ -119,7 +124,9 @@ def save_executable(
     if not isinstance(doc, dict):
         raise LibraryError("the executable must be a JSON object", code="invalid")
     doc = {**doc, "id": path.stem}
-    report = check_executable(doc, allow=allow, bases=bases, resolver=resolver)
+    report = check_executable(
+        doc, allow=allow, bases=bases, resolver=resolver, adapter=adapter
+    )
     if errors := report.errors:
         raise LibraryError(
             f"the executable does not load: {safe_text(errors[0], 300)}"
@@ -138,7 +145,10 @@ def save_executable(
 
 
 def _row(
-    path: Path, bases: Any, resolver: Callable[[str, str], bool] | None
+    path: Path,
+    bases: Any,
+    resolver: Callable[[str, str], bool] | None,
+    adapter: Callable[[Any], Iterable[str]] | None,
 ) -> dict[str, Any]:
     row: dict[str, Any] = {
         "name": path.stem,
@@ -155,7 +165,9 @@ def _row(
         row["kind"] = safe_text(data["kind"], 40)
     if isinstance(data.get("description"), str):
         row["description"] = safe_text(data["description"], _DESCRIPTION_CHARS)
-    report = check_executable(data, bases=bases, resolver=resolver, origin="operator")
+    report = check_executable(
+        data, bases=bases, resolver=resolver, origin="operator", adapter=adapter
+    )
     row["valid"] = report.is_valid
     return row
 
@@ -165,6 +177,7 @@ def list_executables(
     *,
     bases: Any = None,
     resolver: Callable[[str, str], bool] | None = None,
+    adapter: Callable[[Any], Iterable[str]] | None = None,
 ) -> list[dict[str, Any]]:
     """The stored executables, sorted by name; see the module contract."""
-    return [_row(p, bases, resolver) for p in _entries(root, _SUBDIR)]
+    return [_row(p, bases, resolver, adapter) for p in _entries(root, _SUBDIR)]

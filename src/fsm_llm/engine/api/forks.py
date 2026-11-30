@@ -311,6 +311,7 @@ class ForkMixin(_ApiSurface):
                 fsm_id,
                 initial_context=public_context(state.context_data),
                 suppress_start=True,
+                nested=True,
                 **kept,
                 **budget,
             )

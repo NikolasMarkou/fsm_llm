@@ -46,6 +46,7 @@ async def api_workflow_launch(req: LaunchWorkflowRequest) -> dict[str, Any]:
             definition_json=req.definition_json,
             library_name=req.library_name,
             model=req.model,
+            initial_context=req.initial_context,
             label=req.label,
         )
     except Exception as e:

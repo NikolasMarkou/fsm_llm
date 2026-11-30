@@ -15,6 +15,7 @@ from fsm_llm import LiteLLMInterface
 from fsm_llm.constants import DEFAULT_RUN_MAX_SECONDS
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.engine.executables.protocol import check_input_keys
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
 from fsm_llm.workflows import (
@@ -116,6 +117,7 @@ class WorkflowsMixin(_InstanceSurface):
         label: str = "",
         library_name: str | None = None,
         model: str | None = None,
+        initial_context: dict[str, Any] | None = None,
     ) -> ManagedWorkflow:
         """Launch a workflow engine seeded with a built-in preset or a library workflow.
 
@@ -124,8 +126,10 @@ class WorkflowsMixin(_InstanceSurface):
         instance via :meth:`start_workflow_instance`.
 
         ``library_name`` (a workflow saved with ``core.executable_library``) is the one source of
-        its launch: beside a preset id or a document it is a ``ValueError``; ``model`` is read only
-        then. Arbitrary ``definition_json`` is intentionally unsupported: the presets are the
+        its launch: beside a preset id or a document it is a ``ValueError``; ``model`` and
+        ``initial_context`` are read only then (the keys of the latter must be declared inputs of the
+        document and none internal-prefixed, ``check_input_keys``, as ``fsm-llm-run --input``: a
+        ``ValueError`` before anything is built). Arbitrary ``definition_json`` is intentionally unsupported: the presets are the
         documents of the package directory (D-011 of plan 7d9c0955) and the library is named.
         """
         if library_name is not None:
@@ -134,6 +138,9 @@ class WorkflowsMixin(_InstanceSurface):
                     "Give one of preset_id, definition_json or library_name, not several"
                 )
             executable, library = self.library_executable(library_name)
+            check_input_keys(
+                executable.id, initial_context or {}, executable.contract.inputs
+            )
             engine, definition = _library_engine(executable, library, model)
             source = f"library:{executable.id}"
         else:

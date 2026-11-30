@@ -54,7 +54,14 @@ _NAME_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _DESCRIPTION_CHARS = 200
 
 
-class LibraryError(FSMError, ValueError):
+class LibraryFailure(FSMError):
+    """Root of the two library errors: ``LibraryError`` below (the library of FSMs and executables
+    a person named, with a ``code``) and ``fsm_llm.synthesis.LibraryError`` (the procedure library
+    of the synthesizer, no code). They are different classes with different payloads and the same
+    short name: catch this root to catch both on purpose, and never one for the other."""
+
+
+class LibraryError(LibraryFailure, ValueError):
     """A library call refused or failed; ``code`` is one of ``LIBRARY_CODES``."""
 
     def __init__(

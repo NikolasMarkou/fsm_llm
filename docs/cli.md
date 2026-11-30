@@ -69,7 +69,7 @@ report is JSON on stdout and the exit code is 0 for a valid file and 1 otherwise
 executable the report is the whole load sequence at once, each line tagged by its step, and no
 names are resolved: a `pattern` document that binds a handler or a hook, or names a generator,
 is therefore reported invalid (the command has no `handlers` or `generators` namespace to read),
-and a preset needs its base, which the command does not look up. A `workflow` document gets its body checks (shape and size, the names its steps use against `requires`, no placeholder) and an info line that the step classes and the structure are checked when a registry loads it. `--upgrade` validates first and then rewrites a definition that declares
+and a preset needs its base, which the command does not look up: it checks the preset's envelope (schema, contract, input templates, requires) and says in one info line that its body, placeholders, names and data flow were not checked, because they come from the base. A `workflow` document gets its body checks (shape and size, the names its steps use against `requires`, no placeholder) and an info line that the step classes and the structure are checked when a registry loads it. `--upgrade` validates first and then rewrites a definition that declares
 version 4.0 up to below the current one to the current version; the report is the one of the file
 as it was handed in (its version warnings stay), not of the rewritten file; it exits 1 when the upgrade is
 refused or fails, and it never rewrites an executable (it prints the report, warns and exits 1).
@@ -172,7 +172,9 @@ fsm-llm-meta [--model M] [--env-file PATH] [--output FILE] [--temperature T] [--
   executable check (`check_executable`: the load sequence V1 to V7 at origin `model` and the
   data-flow rule), repaired by the model like an FSM. The model writes a compact spec and the
   program writes the document: a workflow is `steps` of `{id, run, reads}` (`run` is one id of the
-  allow-list, `reads` lists what the step needs: `input` and/or earlier step ids; a step that reads
+  allow-list, `reads` lists what the step needs: `input` and/or earlier step ids, and a step id is an
+  identifier, not text: 1 to 64 letters, digits, `-` or `_`, lower-cased with spaces turned to `-`,
+  anything else is refused and repaired; a step that reads
   more than one source gets them joined into its one input as labelled parts, `Original request:`
   and `Result of step <id>:`, written by the program) and an agent is a preset over the one
   allowed base pattern, `plan_execute`, with a `task_template` (`{{request}}` marks where the
@@ -230,8 +232,11 @@ fsm-llm-run --list --library DIR
   any case. An FSM of `DIR/fsms` is not an executable: the command says so and names
   `fsm-llm --library DIR --name ID`, which chats with it.
 - `--list` prints the library's `executables` as one JSON array of `{name, kind, valid, mtime,
-  description}` (`valid` is "loads as a document of the registry"; a file that does not parse is listed
-  with `valid: false`). It needs no model and no `ID`.
+  description}` (`valid` is "the registry loads it as a document": V1 to V7 and, for a workflow, the
+  step classes the registry builds, so a hand-written `returns` naming an `_`-prefixed key or a label
+  with a newline is `valid: false` here and is refused at a save; a file that does not parse is listed
+  with `valid: false`). It needs no model and no `ID`, and a library that does not exist lists `[]`
+  like `fsm-llm --library DIR --list`.
 - `--input KEY=VALUE` (repeat it; the value may hold `=`) is DATA: text that fills a declared input, or
   a `{{placeholder}}` of the document's `contract.input_templates` (the way an agent preset takes its
   task: `--input request="plan a launch"`). It is never instruction text, a variable or an engine key:
@@ -249,8 +254,9 @@ fsm-llm-run --list --library DIR
   the same prose goes to stderr. Text from the model is control-stripped in the prose.
 
 Exit codes: 0 only when the run ended `ok` (which says the run reached its end, not that the answer
-is right); 1 for any other status (`failed`, `aborted`), an unknown id, a refused input, a model that
-is not named or a library that cannot be read; 2 for a usage error (no `ID`, `--list` without
+is right); 1 for any other status (`failed`, `aborted`), an unknown id (named before the model is asked
+for, so it is reported with no model set), a refused input, a model that is not named or a library
+that cannot be read (a run needs it to exist; `--list` does not); 2 for a usage error (no `ID`, `--list` without
 `--library`, a malformed or repeated `--input`); Ctrl-C is as in the common rules.
 
 ## fsm-llm-eval
@@ -413,7 +419,7 @@ fsm-llm-validate --fsm ./library/executables/notes_agent.json
 
 `fsm-llm-validate` runs the loader and the validator, and for an executable document the load
 sequence of [Executables](executables.md): a preset whose base pattern is not loaded there is valid
-with one info line that says so. It does not show the findings of the build check (a state that
+with one info line that says what was checked (its envelope) and what was not (the body, placeholders, names and data flow that the base supplies). It does not show the findings of the build check (a state that
 passes on the first message, a state that says nothing, an edge that never fires); the dashboard's
 Validate and `fsm-llm-meta --json` (`validation_warnings`) do.
 
@@ -527,8 +533,9 @@ answers where the run before had 6 (one answer per distinct document and surface
   declares: in 15 of 15 earlier 9b builds such a key was in the data and in 12 of 15 one value was stored
   twice, against 0 of 18 on the final tree. The cost: the bulk call was also a second chance for a key the
   per-key call missed. An FSM you write by hand keeps the bulk call.
-- A closing reply no longer ends in a question by default: a state with no transitions is told this is
-  the last reply, to confirm what was done and say goodbye (a 9b appointment closing reply ended in a
+- A closing reply no longer ends in a question by default: a state with no transitions of the ROOT
+  conversation is told this is the last reply (a pushed child, a `call` target or a synthesized
+  procedure keeps the old follow-up line, because its parent goes on after it), to confirm what was done and say goodbye (a 9b appointment closing reply ended in a
   question in 10 of 10 runs before and 2 of 10 after; a closing state whose instruction tells the model
   to ask still asks). A 9b still repeats a key name of the build to the user in a confirm reply ("reply
   with 'confirmed'"), and a 27b closing reply once promised a confirmation email nothing sends.

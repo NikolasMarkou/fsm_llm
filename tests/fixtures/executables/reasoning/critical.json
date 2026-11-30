@@ -112,7 +112,9 @@
           "evidence_gaps",
           "logical_analysis",
           "assumptions",
-          "fallacies"
+          "fallacies",
+          "claims",
+          "arguments"
         ]
       }
     },
@@ -137,7 +139,9 @@
           "assumptions",
           "fallacies",
           "alternative_explanations",
-          "counter_arguments"
+          "counter_arguments",
+          "claims",
+          "arguments"
         ]
       }
     }

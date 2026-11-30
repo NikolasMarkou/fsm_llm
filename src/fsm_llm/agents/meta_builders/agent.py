@@ -1,4 +1,4 @@
-"""``AgentArtifactBuilder``: incrementally builds an agent PRESET (plan 276ef57a, iteration 2, step 14).
+"""``AgentArtifactBuilder``: incrementally builds an agent PRESET (plan 276ef57a, D-039).
 
 An agent here is a ``pattern`` document that extends an allowed base pattern with a task template and
 option defaults: a prompt over a fixed pattern, never a tool-using agent (a tool is Python code nobody

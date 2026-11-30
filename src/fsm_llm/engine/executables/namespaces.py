@@ -18,6 +18,10 @@ Interface contract:
 - ``adapter_for(kind)`` returns the factory ``factory(envelope, **options) -> Executable`` of
   the kind, loading the entry-point group on a miss, or raises ``ExecutableKindError`` naming the
   kind and the known ones.
+- ``adapter_problems(envelope)`` -> the lines the kind's adapter refuses the loaded envelope with
+  (V2 of a kind whose structure only its adapter can build, e.g. a workflow), ``[]`` when it builds
+  or when no adapter is registered for the kind (core cannot import the package that registers
+  it: a caller that wants the check imports that package first). Never raises for a document.
 - ``namespace_resolver(handlers=None, generators=None)`` is the ``(category, name) -> bool`` that
   ``load_executable(resolver=)`` takes: ``handlers`` and ``generators`` are answered by the two
   namespaces, any other category (tools, callables, executables) is not judged here and answers True.
@@ -31,6 +35,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from fsm_llm.core.definitions.executable import ExecutableDocumentError
 from fsm_llm.core.names import NameNotFoundError, NameRegistry
 
 from .adapters import fsm_adapter, procedure_adapter, strategy_adapter
@@ -43,6 +48,7 @@ __all__ = [
     "HANDLERS",
     "PATTERN_AGENTS",
     "adapter_for",
+    "adapter_problems",
     "namespace_resolver",
 ]
 
@@ -94,3 +100,16 @@ def adapter_for(
         raise ExecutableKindError(
             f"no adapter for the executable kind {kind!r}; known: {registry.list()}"
         ) from None
+
+
+def adapter_problems(envelope: Any) -> list[str]:
+    """What the adapter of ``envelope.kind`` refuses it with; see the module contract."""
+    try:
+        factory = adapter_for(envelope.kind)
+    except ExecutableKindError:
+        return []
+    try:
+        factory(envelope)
+    except ExecutableDocumentError as error:
+        return list(error.problems)
+    return []

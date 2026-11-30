@@ -230,7 +230,7 @@ fsm_llm.FSMManager class
   def advance_stream(self, conversation_id: str, log: Any = None) -> Iterator[str]
   def aprocess_message(self, conversation_id: str, message: str, log: Any = None) -> str
   def aprocess_message_stream(self, conversation_id: str, message: str, log: Any = None) -> AsyncGenerator[str, None]
-  def astart_conversation(self, fsm_id: str, initial_context: dict[str, Any] | None = None, *, suppress_start: bool = False, conversation_id: str | None = None, max_steps: int | None = None, max_seconds: float | None = None) -> tuple[str, str]
+  def astart_conversation(self, fsm_id: str, initial_context: dict[str, Any] | None = None, *, suppress_start: bool = False, conversation_id: str | None = None, nested: bool = False, max_steps: int | None = None, max_seconds: float | None = None) -> tuple[str, str]
   def copy_raw_context_data(self, conversation_id: str) -> dict[str, Any] | None
   def end_conversation(self, conversation_id: str, log: Any = None) -> None
   def get_complete_conversation(self, conversation_id: str) -> dict[str, Any]
@@ -250,7 +250,7 @@ fsm_llm.FSMManager class
   def resolve_state_definition(self, instance: FSMInstance, conversation_id: str | None = None) -> State
   def seed_restored_conversation(self, conversation_id: str, *, summary: str | None, history: list[dict[str, str]], provenance: dict[str, Any] | None, working_memory: Any, internal_context: Mapping[str, Any] | None = None) -> None
   def set_conversation_state(self, conversation_id: str, state_name: str) -> None
-  def start_conversation(self, fsm_id: str, initial_context: dict[str, Any] | None = None, *, suppress_start: bool = False, conversation_id: str | None = None, max_steps: int | None = None, max_seconds: float | None = None) -> tuple[str, str]
+  def start_conversation(self, fsm_id: str, initial_context: dict[str, Any] | None = None, *, suppress_start: bool = False, conversation_id: str | None = None, nested: bool = False, max_steps: int | None = None, max_seconds: float | None = None) -> tuple[str, str]
   def turn_budget_spent(self, conversation_id: str) -> str | None
   def turn_budget_steps(self, conversation_id: str) -> int | None
   def update_conversation_context(self, conversation_id: str, context_update: dict[str, Any], log: Any = None) -> None
@@ -443,7 +443,7 @@ fsm_llm.MultiClassificationResult class(BaseModel)
 fsm_llm.OKFError class(FSMError)
 fsm_llm.ResponseGenerationPromptBuilder class(BasePromptBuilder)
   def __init__(self, config: ResponsePromptConfig | None = None)
-  def build_response_prompt(self, instance: FSMInstance, state: State, fsm_definition: FSMDefinition, extracted_data: dict[str, Any] | None = None, transition_occurred: bool = False, previous_state: str | None = None, user_message: str | None = '', plain_text_response: bool = False, context: dict[str, Any] | None = None, rejected_corrections: dict[str, Any] | None = None, extraction_failed: bool = False) -> str
+  def build_response_prompt(self, instance: FSMInstance, state: State, fsm_definition: FSMDefinition, extracted_data: dict[str, Any] | None = None, transition_occurred: bool = False, previous_state: str | None = None, user_message: str | None = '', plain_text_response: bool = False, context: dict[str, Any] | None = None, rejected_corrections: dict[str, Any] | None = None, extraction_failed: bool = False, nested_frame: bool = False) -> str
 fsm_llm.ResponseGenerationRequest class(BaseModel)
   field system_prompt: str required
   field user_message: str | None required
@@ -1858,7 +1858,7 @@ fsm_llm.monitor.InstanceManager class
   property global_collector
   def launch_agent(self, agent_type: str = 'react', task: str = '', tools_config: list[StubToolConfig] | None = None, model: str | None = None, max_iterations: int = 10, timeout_seconds: float = 120.0, label: str = '') -> ManagedAgent
   def launch_fsm(self, preset_id: str | None = None, fsm_json: dict[str, Any] | None = None, model: str | None = None, temperature: float = 0.5, label: str = '', library_name: str | None = None) -> ManagedFSM
-  def launch_workflow(self, preset_id: str | None = None, definition_json: dict[str, Any] | None = None, label: str = '', library_name: str | None = None, model: str | None = None) -> ManagedWorkflow
+  def launch_workflow(self, preset_id: str | None = None, definition_json: dict[str, Any] | None = None, label: str = '', library_name: str | None = None, model: str | None = None, initial_context: dict[str, Any] | None = None) -> ManagedWorkflow
   property library
   def library_executable(self, name: str) -> tuple[Any, ExecutableRegistry]
   def library_reserved_ids(self) -> list[str]
@@ -2131,7 +2131,7 @@ fsm_llm.synthesis.GateReport class
   property passed
   def repair_text(self, cap: int = 2000) -> str
   property verdicts
-fsm_llm.synthesis.LibraryError class(SynthesisError)
+fsm_llm.synthesis.LibraryError class(SynthesisError, LibraryFailure)
 fsm_llm.synthesis.LibraryMatch class(tuple)
 fsm_llm.synthesis.LibraryRecord class(BaseModel)
   field digest: str required

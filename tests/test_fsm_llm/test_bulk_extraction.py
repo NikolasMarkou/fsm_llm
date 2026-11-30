@@ -711,9 +711,13 @@ class TestRejectedCorrectionsReachPassTwo:
             "plain_text_response",
             "context",
         ]
-        # D-050: the signature gained a last optional parameter; the intent
-        # (positional callers unaffected) still holds
-        assert params[10:] == ["rejected_corrections", "extraction_failed"]
+        # D-050: the signature gained a last optional parameter (and `nested_frame`, D-075); the
+        # intent (positional callers unaffected) still holds
+        assert params[10:] == [
+            "rejected_corrections",
+            "extraction_failed",
+            "nested_frame",
+        ]
 
 
 class TestBackEdgeReExtraction:

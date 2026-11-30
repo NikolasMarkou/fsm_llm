@@ -12,9 +12,8 @@ from fastapi import Depends, HTTPException
 from starlette.requests import Request
 
 from fsm_llm.core.definitions import ConversationBusyError
-from fsm_llm.core.fsm_library import LibraryError
+from fsm_llm.core.fsm_library import LibraryError, LibraryFailure
 from fsm_llm.logging import logger
-from fsm_llm.synthesis import LibraryError as SynthesisLibraryError
 
 from ..exceptions import (
     ConversationEndingError,
@@ -90,8 +89,10 @@ def _raise_http(e: Exception, action: str) -> NoReturn:
             logger.error(f"Failed to {action}: {e}")
             raise HTTPException(status_code=500, detail="library I/O error") from e
         raise HTTPException(status_code=status, detail=_clean_detail(str(e))) from e
-    # An FSMError, never the core library's ValueError; its text names a path: logged, not returned.
-    if isinstance(e, SynthesisLibraryError):
+    # The other LibraryFailure is the synthesis library's (a launched host's compile store): an
+    # FSMError, never the core library's ValueError; its text names a path: logged, not returned.
+    # Tested through the shared root so the monitor never imports `fsm_llm.synthesis` at start.
+    if isinstance(e, LibraryFailure):
         logger.error(f"Failed to {action}: {e}")
         raise HTTPException(status_code=500, detail="synthesis library error") from e
     if isinstance(e, ConversationEndingError):  # before its base class below

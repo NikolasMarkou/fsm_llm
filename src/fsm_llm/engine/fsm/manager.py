@@ -30,6 +30,7 @@ from fsm_llm.constants import (
     DEFAULT_MAX_FSM_CACHE_SIZE,
     DEFAULT_MAX_HISTORY_SIZE,
     DEFAULT_MAX_MESSAGE_LENGTH,
+    METADATA_KEY_NESTED_FRAME,
 )
 from fsm_llm.context import commit_with_key_rollback
 from fsm_llm.context.layout import (
@@ -335,6 +336,7 @@ class FSMManager(TurnsMixin, SnapshotsMixin):
         *,
         suppress_start: bool = False,
         conversation_id: str | None = None,
+        nested: bool = False,
         max_steps: int | None = None,
         max_seconds: float | None = None,
     ) -> tuple[str, str]:
@@ -346,6 +348,7 @@ class FSMManager(TurnsMixin, SnapshotsMixin):
                 initial_context,
                 suppress_start=suppress_start,
                 conversation_id=conversation_id,
+                nested=nested,
                 max_steps=max_steps,
                 max_seconds=max_seconds,
             )
@@ -358,6 +361,7 @@ class FSMManager(TurnsMixin, SnapshotsMixin):
         *,
         suppress_start: bool = False,
         conversation_id: str | None = None,
+        nested: bool = False,
         max_steps: int | None = None,
         max_seconds: float | None = None,
     ) -> tuple[str, str]:
@@ -378,6 +382,10 @@ class FSMManager(TurnsMixin, SnapshotsMixin):
                 ``check_conversation_id`` (``EventPayloadError``, an ``FSMError``,
                 otherwise) and not be live in ``instances`` (``FSMError``): nothing is
                 registered when it is refused. Default ``None`` mints the id as always.
+            nested: The conversation is a pushed frame of another one (``push_fsm``, a ``call``
+                or ``synthesize`` child, a frame ``fork`` or ``resume`` rebuilds): its terminal
+                reply is not the last of the conversation, so Pass 2 does not say it is
+                (``METADATA_KEY_NESTED_FRAME``). Default False: the root.
             max_steps: Lifetime turn budget of THIS conversation id (``converse``,
                 ``advance`` and both streams each count one, a rolled-back or refused-as-
                 terminal turn included, the greeting not): turn ``max_steps + 1`` raises
@@ -393,6 +401,8 @@ class FSMManager(TurnsMixin, SnapshotsMixin):
         """
         check_turn_limits(max_steps, max_seconds)
         instance = self._create_instance(fsm_id)
+        if nested:
+            instance.context.metadata[METADATA_KEY_NESTED_FRAME] = True
         explicit_id = conversation_id is not None
         if conversation_id is None:
             conversation_id = str(uuid.uuid4())

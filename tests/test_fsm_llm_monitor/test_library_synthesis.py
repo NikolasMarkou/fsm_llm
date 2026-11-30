@@ -21,13 +21,13 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from fastapi.testclient import TestClient
 
 from fsm_llm import API
+from fsm_llm import synthesis as synthesis_pkg
 from fsm_llm.core.fsm_library import LibraryError as CoreLibraryError
 from fsm_llm.monitor.constants import SYNTHESIS_MAX_SECONDS
 from fsm_llm.monitor.instance_manager import fsm as fsm_mod
-from fsm_llm.monitor.server import app, configure, get_manager
+from fsm_llm.monitor.server import get_manager
 from fsm_llm.monitor.server.support import (
     _LLM_OPERATION_TIMEOUT,
     _raise_http,
@@ -35,8 +35,7 @@ from fsm_llm.monitor.server.support import (
 from fsm_llm.synthesis import FSMSynthesizer
 from fsm_llm.synthesis import LibraryError as SynthesisLibraryError
 from fsm_llm.testing import ScriptedLLM
-from tests.test_fsm_llm_monitor.support import _manager
-from tests.test_fsm_llm_monitor.test_library_routes import _kind_fsm
+from tests.test_fsm_llm_monitor.test_library_routes import _kind_fsm, _serve
 from tests.test_fsm_llm_synthesis.conftest import ScriptedRunnerLLM, good_fsm
 from tests.test_fsm_llm_synthesis.rig import CONTEXT, REPLIES, make_host
 
@@ -76,16 +75,10 @@ def seams(monkeypatch):
         )
 
     monkeypatch.setattr(fsm_mod.API, "from_definition", from_definition)
-    monkeypatch.setattr(fsm_mod, "FSMSynthesizer", synthesizer)
+    # `_build_api` imports the synthesis package when a host first needs it (D-079): the lookup
+    # is then the package attribute
+    monkeypatch.setattr(synthesis_pkg, "FSMSynthesizer", synthesizer)
     return seams
-
-
-def _serve(library=None) -> TestClient:
-    mgr = _manager()
-    if library is not None:
-        mgr.attach_library(library)
-    configure(manager=mgr, api_key=None)
-    return TestClient(app)
 
 
 @pytest.fixture
@@ -295,6 +288,31 @@ class TestTheSynthesisLibraryErrorIsMapped:
         assert (caught.value.status_code, caught.value.detail) == (404, "no such FSM")
         assert not issubclass(SynthesisLibraryError, CoreLibraryError)
         assert not issubclass(CoreLibraryError, SynthesisLibraryError)
+
+    def test_the_two_classes_share_one_root_and_stay_two_classes(self):
+        from fsm_llm.core.fsm_library import LibraryFailure
+
+        assert issubclass(CoreLibraryError, LibraryFailure)
+        assert issubclass(SynthesisLibraryError, LibraryFailure)
+        assert issubclass(CoreLibraryError, ValueError)
+        assert not issubclass(SynthesisLibraryError, ValueError)
+
+    def test_the_monitor_loads_no_synthesis_module_until_a_host_needs_one(self):
+        """Review of iteration 2, concern 8: `support.py` and `instance_manager/fsm.py` imported
+        the synthesis package at module level, so every monitor start loaded it. A fresh process."""
+        import subprocess
+        import sys
+
+        code = (
+            "import sys, fsm_llm.monitor.server, fsm_llm.monitor.__main__;"
+            "import fsm_llm.monitor.instance_manager;"
+            "print(sorted(m for m in sys.modules if m.startswith('fsm_llm.synthesis')))"
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, timeout=120
+        )
+        assert done.returncode == 0, done.stderr
+        assert done.stdout.strip() == "[]"
 
     def test_a_synthesis_store_that_is_a_file_is_a_500_at_launch(
         self, client, seams, tmp_path

@@ -1,4 +1,4 @@
-"""Workflow and agent builds as executable documents (plan 276ef57a, iteration 2, step 14).
+"""Workflow and agent builds as executable documents (plan 276ef57a, D-039).
 
 A model writes a COMPACT spec and code compiles the document: a workflow is steps that each run one
 executable of an allow-list and read the input or an earlier step; an agent is a preset over an

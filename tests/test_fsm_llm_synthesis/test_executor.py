@@ -156,6 +156,23 @@ class TestTheChildGreetingAndTheNextMessage:
         assert (rig.state, rig.depth) == ("solve", 1)
         assert rig.result["status"] == "ok" and rig.data["answer"] == "42"
 
+    def test_the_terminal_reply_of_the_child_is_not_a_closing_reply(self, valid_fsm):
+        """Step 20.1 (D-075): the child's last state has no transitions, but the host goes on after
+        the pop, so its Pass 2 prompt keeps the follow-up line and never says goodbye."""
+        rig = _rig(valid_fsm)
+        rig.api.converse("hello", rig.conv)
+        rig.api.converse(
+            "forty-two", rig.conv
+        )  # the child's terminal reply, then the pop
+
+        prompt = [
+            r.system_prompt
+            for name, r in rig.cheap.call_history
+            if name == "generate_response"
+        ][-1]  # the host's `solve` state is silent: the last reply is the child's
+        assert "Ask follow-up questions" in prompt
+        assert "the conversation ends after it" not in prompt
+
     def test_run_the_greeting_is_in_the_step_result_and_the_next_step_is_the_childs(
         self, valid_fsm
     ):

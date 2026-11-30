@@ -1376,3 +1376,22 @@ class TestAHandPopForgetsTheMarksSettleKept:
         assert child not in marks.ending
         api.end_conversation(cid)
         assert marks.pushed == {}
+
+
+class TestACallChildIsNotTheLastReply:
+    async def test_the_greeting_of_a_terminal_call_child_keeps_the_follow_up_line(self):
+        """Step 20.1 (D-075): the closing line says the conversation ends after the reply; the
+        parent of a call child goes on after the pop. Kills: a ``settle`` push that starts the
+        child as a root (the child's terminal greeting then says goodbye)."""
+        flow = await _flow(steps=0, greeting="Hello from the child")
+        await flow.api.aadvance(
+            flow.cid
+        )  # the request is written, settle pushes the child
+        prompts = [
+            r.system_prompt
+            for name, r in flow.llm.call_history
+            if name == "generate_response" and "Hello from the child" in r.system_prompt
+        ]
+        assert prompts, [name for name, _ in flow.llm.call_history]
+        assert all("Ask follow-up questions" in p for p in prompts)
+        assert all("the conversation ends after it" not in p for p in prompts)

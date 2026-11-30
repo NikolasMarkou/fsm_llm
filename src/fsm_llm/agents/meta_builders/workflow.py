@@ -1,5 +1,5 @@
-"""``WorkflowArtifactBuilder``: incrementally builds a workflow EXECUTABLE (plan 276ef57a, iteration 2,
-step 14; before it the artifact was a spec nothing loaded).
+"""``WorkflowArtifactBuilder``: incrementally builds a workflow EXECUTABLE (plan 276ef57a,
+D-039; before it the artifact was a spec nothing loaded).
 
 The builder holds the compact spec (steps with an ``id``, the executable they ``run`` and what they
 ``read``); ``to_dict()`` is the compiled document (``executables.compile_workflow``) and
@@ -14,10 +14,30 @@ from typing import Any, ClassVar
 from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.exceptions import BuilderError
+from fsm_llm.core.fsm_library import LibraryError, safe_name
 from fsm_llm.core.verify.check import CheckReport
+from fsm_llm.text import safe_text
 
 from .base import ArtifactBuilder
 from .executables import CLOSING_STEP, Target, check_document, compile_workflow
+
+
+def _step_name(text: str) -> str:
+    """``text`` as a step id (``safe_name``), or the stripped text when it has no such form."""
+    text = text.strip()
+    if text == "input":
+        return text
+    try:
+        return safe_name(text)
+    except LibraryError:
+        return text
+
+
+def _is_name(text: str) -> bool:
+    try:
+        return safe_name(text) == text
+    except LibraryError:
+        return False
 
 
 class WorkflowArtifactBuilder(ArtifactBuilder):
@@ -51,17 +71,31 @@ class WorkflowArtifactBuilder(ArtifactBuilder):
 
         ``reads`` is a list (a string is split at commas); each source becomes one labelled part of
         the step's one input, in the order given, repeats dropped, none meaning ``input``. Steps run in
-        the order added. Raises ``BuilderError`` for an empty or repeated id, the id of the closing
-        step, an empty ``run`` or a source that is neither ``input`` nor an earlier step.
+        the order added. A step id has the ``safe_name`` grammar (letters, digits, ``-`` and ``_``,
+        1 to 64, lower-cased, spaces become ``-``), the same for a source. Raises ``BuilderError``
+        for an empty, repeated or ungrammatical id, the id of the closing step, an empty ``run`` or
+        a source that is neither ``input`` nor an earlier step.
         """
-        step_id, run = step_id.strip(), run.strip()
+        # DECISION plan-2026-11-28T175224-276ef57a/D-077
+        # A step id reaches the label `Result of step <id>` of a LATER step's input (D-071), so it
+        # is a validated identifier, never model text: the `safe_name` grammar, here and nowhere
+        # else (a bracket, an angle or a sentence in an id was only defanged and capped before).
+        # Do NOT accept free text as an id, do NOT normalize some ids and not others (a source is
+        # read through the same rule), and do NOT label a step with the model's words.
+        raw, run = step_id.strip(), run.strip()
         sources = reads.split(",") if isinstance(reads, str) else reads
-        reads = list(dict.fromkeys(r.strip() for r in sources if r.strip())) or [
-            "input"
-        ]
+        reads = [_step_name(r) for r in sources if r.strip()]
+        reads = list(dict.fromkeys(reads)) or ["input"]
         earlier = [s["id"] for s in self.steps]
-        if not step_id:
+        if not raw:
             raise BuilderError("Step id cannot be empty", action="add_step")
+        step_id = _step_name(raw)
+        if not _is_name(step_id):
+            raise BuilderError(
+                f"Step id '{safe_text(raw, 40)}' is not an identifier: use 1 to 64 letters, "
+                "digits, '-' or '_', starting with a letter or a digit",
+                action="add_step",
+            )
         if step_id in earlier or step_id == CLOSING_STEP:
             raise BuilderError(
                 f"Step id '{step_id}' is "

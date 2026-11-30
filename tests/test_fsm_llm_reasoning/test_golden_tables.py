@@ -51,14 +51,16 @@ _GOLDEN_FSMS = {
     "simple_calculator": "5e74e1cb5164c203afafedc292131cc5553554c36d68fb2183f92a22bdf2f32b",
     # The eight chat strategies below were re-baselined on purpose (D-048 of plan 276ef57a, step 22):
     # every state declares a `context_scope`, so a 27b run no longer crosses the 30000 character
-    # prompt cap; `test_strategy_scopes.py` pins the rule.
-    "analytical": "c440dc0cb94d0533222efff0f59ca3cd8507870ae02d498189cc17f1a1e4ae88",
+    # prompt cap; `test_strategy_scopes.py` pins the rule. `analytical` and `critical` moved again
+    # on purpose (D-080 of plan 276ef57a, step 20.1): five read keys the instruction text names
+    # (`relationships`; `claims` and `arguments` twice), nothing else of the two files.
+    "analytical": "40b99a13a5f5ce1d163db5cc8230459b33b4685b486b0676e1ce03d9dfa0c73d",
     "deductive": "94ecc6033ef81eedca21b3ecb4e354a7cbfe8f221a9e9f20546af1f0b62f063e",
     "inductive": "55202c340bb82bccadd650a3433137104c9d144866a04c79cfc4dc105a0fb982",
     "abductive": "88cffc0f689085aa458e43682e30347e4e89f00700c5c81eb31472f9e4adfe15",
     "analogical": "460c17cab80123a9ac4633233768d32788f3d9855225530eae194a4abcd7dd3e",
     "creative": "846bf70709cd60ece55405ad4341789f4ccbc7f38355de5b83cd9f7b95f6a3ab",
-    "critical": "a49cef2db1d2b897ab9a09440bb8bbf7f8c8c1579aa7a32e86dfb06fc7d88626",
+    "critical": "0e47f00e8b8f4bb463dc2e2839bc649f8798f45ec585478e7b4c3397ec8b9c82",
     "hybrid": "5ae2afb89faab61ff762576ceaafd650a8e2f2d4712be75c8abb5ae8c3b16615",
 }
 _GOLDEN_TABLES = {
