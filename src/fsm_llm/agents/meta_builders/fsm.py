@@ -31,6 +31,13 @@ FIELD_EXTRACTION_CLAUSE = (
     "Only if the user states it in this message; otherwise leave it unset."
 )
 _CLAUSE_TAIL = re.compile(r"otherwise leave (?:it|them) unset", re.IGNORECASE)
+# DECISION plan-2026-11-28T175224-276ef57a/D-069
+# Every per-key entry also says that a message answering another question gives null: the engine asks
+# the next state's key what the SAME message holds, and a 9b stored the day sentence as the reason
+# (6 of 6 runs with the clause alone, 0 of 6 with this sentence added). Do NOT rely on the clause
+# alone (the model copies it into its own text, so the code adds it only when it is missing), and do
+# NOT soften the engine's extraction boilerplate for this: it serves every hand-written FSM.
+FIELD_NULL_SENTENCE = "If the message answers a different question, the value is null."
 _FIELD_TEXT_CHARS = (
     4000  # an entry holds at most 5000 characters (FieldExtractionConfig)
 )
@@ -93,14 +100,16 @@ def _field_extractions(
     ``FieldExtractionConfig`` dict: ``field_name`` the key, ``field_type`` ``bool`` for a key of
     ``bool_keys`` and ``str`` for the rest, ``extraction_instructions`` =
     ``Extract the '<key>' field. <text> Only if the user states it in this message; otherwise
-    leave it unset.`` (the clause is not repeated when ``text`` already ends a sentence with
-    "otherwise leave it unset" or "them unset", ``text`` gets a full stop before the clause, and
-    it is cut at 4000 characters). Never raises.
+    leave it unset. If the message answers a different question, the value is null.`` (the clause is
+    not repeated when ``text`` already ends a sentence with "otherwise leave it unset" or "them
+    unset", the last sentence not when ``text`` says "different question", ``text`` gets a full stop
+    before what follows, and it is cut at 4000 characters). Never raises.
     """
     base = (text or "").strip()[:_FIELD_TEXT_CHARS]
     has_clause = _CLAUSE_TAIL.search(base) is not None
-    if base and not has_clause and base[-1] not in ".!?;:":
+    if base and base[-1] not in ".!?;:":
         base += "."
+    has_null = "different question" in base.lower()
     return [
         {
             "field_name": key,
@@ -111,6 +120,7 @@ def _field_extractions(
                     f"Extract the '{key}' field.",
                     base,
                     "" if has_clause else FIELD_EXTRACTION_CLAUSE,
+                    "" if has_null else FIELD_NULL_SENTENCE,
                 )
                 if part
             ),

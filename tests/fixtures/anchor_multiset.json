@@ -1529,6 +1529,21 @@
       "delta": 1,
       "reason": "plan 276ef57a step 24 D-066 (bool field prompt hint) and D-067 (confirmation key typed bool by the FSM build): two anchors added",
       "token": "plan-2026-11-28T175224-276ef57a/D-067"
+    },
+    {
+      "delta": 1,
+      "reason": "plan-2026-11-28T175224-276ef57a/D-068: a preset with an unresolved base is valid with an INFO line in fsm-llm-validate (step 19 completion fix)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-068"
+    },
+    {
+      "delta": 1,
+      "reason": "plan-2026-11-28T175224-276ef57a/D-069: the null sentence of a built per-key extraction (step 19 completion fix)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-069"
+    },
+    {
+      "delta": 1,
+      "reason": "plan-2026-11-28T175224-276ef57a/D-070: the FSM build prompt names when a confirmation state is built (step 19 completion fix)",
+      "token": "plan-2026-11-28T175224-276ef57a/D-070"
     }
   ]
 }

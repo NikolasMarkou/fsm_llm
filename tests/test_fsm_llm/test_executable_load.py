@@ -693,6 +693,20 @@ def test_the_loader_imports_no_engine_and_calls_no_model():
     assert [m for m in imported if m.startswith((*forbidden, "litellm"))] == []
 
 
+_PRESET = {
+    "schema": "fsm-llm/executable",
+    "kind": "pattern",
+    "id": "ag_notes",
+    "name": "Notes",
+    "description": "turn notes into a summary",
+    "contract": {
+        "inputs": ["task"],
+        "input_templates": {"task": "Summarise {{request}}"},
+    },
+    "body": {"extends": "plan_execute"},
+}
+
+
 class TestFsmLlmValidateReadsExecutables:
     @pytest.fixture(autouse=True)
     def _keep_logging_state(self, monkeypatch):
@@ -748,6 +762,71 @@ class TestFsmLlmValidateReadsExecutables:
 
         assert main(str(path)) == 0
         assert json.loads(capsys.readouterr().out)["is_valid"] is True
+
+    def test_a_preset_is_valid_with_one_info_line_and_no_error_record(
+        self, tmp_path, capsys
+    ):
+        """D-068: the command loads no base, so a preset is not an error (`fsm-llm-meta --type
+        agent` saves exactly this document), and no ERROR record is printed before the verdict."""
+        from fsm_llm.core.verify.cli import main
+        from fsm_llm.logging import logger
+
+        path = self._write(tmp_path, "ag_notes.json", _PRESET)
+        records: list[str] = []
+        sink = logger.add(
+            lambda m: records.append(m.record["level"].name), level="INFO"
+        )
+        try:
+            assert main(str(path)) == 0
+        finally:
+            logger.remove(sink)
+
+        report = json.loads(capsys.readouterr().out)
+        assert report["is_valid"] is True and report["errors"] == []
+        (line,) = [i for i in report["info"] if "plan_execute" in i]
+        assert "not loaded here" in line and "fsm-llm-run --list" in line
+        assert "ERROR" not in records
+
+    def test_a_preset_with_another_finding_is_still_invalid(self, tmp_path, capsys):
+        from fsm_llm.core.verify.cli import main
+
+        bad = {**_PRESET, "lifecycle": "bogus"}
+        path = self._write(tmp_path, "bad.json", bad)
+
+        assert main(str(path)) == 1
+        report = json.loads(capsys.readouterr().out)
+        assert report["is_valid"] is False
+        assert any("lifecycle" in e for e in report["errors"])
+
+    def test_the_loader_refuses_a_preset_without_bases_unless_asked_and_trusted(self):
+        """D-068: only the operator-origin keyword softens it; a model-origin preset with no bases
+        never passes, and the keyword is refused for that origin."""
+        from fsm_llm.core.verify.executable import load_executable
+
+        for origin in ("operator", "model"):
+            envelope, report = load_executable(_PRESET, origin=origin)
+            assert envelope is None and not report.is_valid
+            assert report.errors == [
+                "[schema] a preset needs bases=: its base cannot be found"
+            ]
+        with pytest.raises(ValueError, match="operator origin only"):
+            load_executable(_PRESET, origin="model", base_unavailable=True)
+        envelope, report = load_executable(_PRESET, base_unavailable=True)
+        assert report.is_valid and report.errors == [] and len(report.info) == 1
+
+        # with the bases in hand the keyword changes nothing: the preset is flattened and checked
+        import fsm_llm.agents  # noqa: F401  registers the built-in patterns
+        from fsm_llm.engine.executables import ExecutableRegistry
+
+        registry = ExecutableRegistry()
+        registry.load_sources()
+        envelope, report = load_executable(
+            _PRESET,
+            bases=lambda ident: registry.get(ident).envelope,
+            base_unavailable=True,
+        )
+        assert not any("not loaded here" in i for i in report.info)
+        assert not any("bases=" in e for e in report.errors)
 
     def test_an_fsm_file_takes_the_old_path(self, tmp_path, capsys):
         from fsm_llm.core.verify.cli import main

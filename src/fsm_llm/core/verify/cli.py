@@ -53,7 +53,13 @@ def _validate_executable(
             f"Not upgrading '{path}': an executable document is never rewritten "
             "(--upgrade rewrites an older FSM definition file only)"
         )
-    return load_executable(data)[1], refused
+    # DECISION plan-2026-11-28T175224-276ef57a/D-068
+    # This command has no registry, so a preset's base is never loaded here: it asks for one INFO
+    # line, not the "base cannot be found" error that `fsm-llm-meta --type agent` files would get
+    # (and that would print as an ERROR record before a valid verdict). Do NOT downgrade the error
+    # afterwards, do NOT give `load_executable` a default that skips the base (a model-origin preset
+    # must not pass V7 unchecked) and do NOT import the agents package here.
+    return load_executable(data, base_unavailable=True)[1], refused
 
 
 def main(fsm_path, upgrade: bool = False):

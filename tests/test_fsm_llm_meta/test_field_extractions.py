@@ -14,12 +14,17 @@ from fsm_llm import API
 from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.agents.meta_builders import FSMArtifactBuilder
-from fsm_llm.agents.meta_builders.fsm import FIELD_EXTRACTION_CLAUSE
+from fsm_llm.agents.meta_builders.fsm import (
+    FIELD_EXTRACTION_CLAUSE,
+    FIELD_NULL_SENTENCE,
+)
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.verify.check import check_fsm
 from fsm_llm.testing import ScriptedLLM
 
 CLAUSE = "Only if the user states it in this message; otherwise leave it unset."
+NULL = "If the message answers a different question, the value is null."
+TAIL = f"{CLAUSE} {NULL}"  # what code ends every entry with
 
 
 def _state(sid: str, text: str | None, *keys: str) -> dict[str, Any]:
@@ -73,21 +78,43 @@ class TestTheEmittedShape:
         for entry in builder.to_dict()["states"]["ask"]["field_extractions"]:
             key = entry["field_name"]
             assert entry["extraction_instructions"] == (
-                f"Extract the '{key}' field. Extract the email address. {CLAUSE}"
+                f"Extract the '{key}' field. Extract the email address. {TAIL}"
             )
 
     def test_the_clause_is_added_by_code_and_never_twice(self):
         # a model that omitted it still gets it; one that wrote it is not repeated
-        assert FIELD_EXTRACTION_CLAUSE == CLAUSE
+        assert FIELD_EXTRACTION_CLAUSE == CLAUSE and FIELD_NULL_SENTENCE == NULL
         _, _, bare = _build(_two_states("Extract the email"))
         assert all(
-            e["extraction_instructions"].endswith(CLAUSE)
+            e["extraction_instructions"].endswith(TAIL)
             for e in bare.states["ask"]["field_extractions"]
         )
         written = f"Extract the email, {CLAUSE[0].lower()}{CLAUSE[1:-1]}"
         _, _, kept = _build(_two_states(written))
         for e in kept.states["ask"]["field_extractions"]:
             assert e["extraction_instructions"].lower().count("only if the user") == 1
+
+    def test_the_null_sentence_is_added_after_the_models_own_clause_and_never_twice(
+        self,
+    ):
+        """D-069: a model copies the clause into its own text (so the code skips it), and the
+        sentence still has to reach the entry, with a full stop before it."""
+        own = (
+            "Extract the reason as reason, only if the user states it in this message; "
+            "otherwise leave it unset"
+        )
+        _, _, copied = _build(_two_states(own))
+        for e in copied.states["ask"]["field_extractions"]:
+            text = e["extraction_instructions"]
+            assert text.endswith(f"leave it unset. {NULL}"), text
+            assert text.count("only if the user states it") == 1
+        for written in (NULL, NULL.replace("a different", "A Different")):
+            _, _, said = _build(_two_states(f"Extract the day. {written}"))
+            for e in said.states["ask"]["field_extractions"]:
+                assert (
+                    e["extraction_instructions"].lower().count("different question")
+                    == 1
+                )
 
     def test_a_plural_wording_of_the_clause_is_not_doubled(self):
         text = "Extract the toppings as toppings, only if the user states them in this message; otherwise leave them unset"
@@ -100,7 +127,7 @@ class TestTheEmittedShape:
         _, _, none = _build(_two_states(None))
         assert none.states["ask"]["field_extractions"][0][
             "extraction_instructions"
-        ] == (f"Extract the 'email' field. {CLAUSE}")
+        ] == (f"Extract the 'email' field. {TAIL}")
         outcome, errors, long = _build(_two_states("x" * 6000))
         assert (outcome, errors) == ("valid", [])
         assert all(
@@ -141,7 +168,7 @@ class TestAStateWithNoKeyTakesItsGateKeys:
         assert "extraction_instructions" not in start
         assert [f["field_name"] for f in start["field_extractions"]] == ["size"]
         assert start["field_extractions"][0]["extraction_instructions"] == (
-            f"Extract the 'size' field. Extract the pizza size as size. {CLAUSE}"
+            f"Extract the 'size' field. Extract the pizza size as size. {TAIL}"
         )
         assert "required_context_keys" not in start  # nothing is declared by it
 
@@ -254,7 +281,7 @@ class TestUpdatesKeepTheShape:
         state = builder.states["a"]
         assert "extraction_instructions" not in state
         assert state["field_extractions"][0]["extraction_instructions"] == (
-            f"Extract the 'k' field. new words. {CLAUSE}"
+            f"Extract the 'k' field. new words. {TAIL}"
         )
 
     def test_new_keys_get_entries_and_no_keys_move_the_text_back(self):
@@ -281,7 +308,7 @@ class TestUpdatesKeepTheShape:
         builder.add_state("a", "d", "p", required_context_keys=["k"])
         assert builder.states["a"]["field_extractions"][0][
             "extraction_instructions"
-        ] == (f"Extract the 'k' field. {CLAUSE}")
+        ] == (f"Extract the 'k' field. {TAIL}")
 
 
 class TestWhatTheEngineDoes:
@@ -402,3 +429,8 @@ class TestThePromptTeachesTheConfirmKey:
         assert "such as confirmed" in text
         assert "{key: confirmed, op: ==, value: true}" in text
         assert "never name a key yes or no" in text
+        # D-070: a confirm state is for a task that asks for approval, a result is a reply
+        assert "only when the task asks the user to approve or confirm" in text.replace(
+            "  ", " "
+        )
+        assert "not a confirmation state" in text

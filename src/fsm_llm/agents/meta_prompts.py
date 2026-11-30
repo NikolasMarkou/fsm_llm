@@ -131,6 +131,13 @@ _ARTIFACT_SCHEMAS: dict[ArtifactType, dict[str, Any]] = {
     ArtifactType.AGENT: _AGENT_SCHEMA,
 }
 
+# DECISION plan-2026-11-28T175224-276ef57a/D-070
+# The FSM text says a confirmation state is for a task that asks the user to approve something, and that
+# telling the user a result is the reply of the last state: after D-067 taught the `confirmed` key, both
+# models put a confirm state in all 36 builds, also in the ticket task, whose bot then said "opened"
+# before it asked "is this correct?" (0 of 36 ended inside the script, ticket now does). Do NOT drop
+# the second half (the first half alone read as an order to confirm everything) and do NOT move it to
+# code: no rule knows which task states a result and which asks for approval.
 _TYPE_EXAMPLES: dict[ArtifactType, str] = {
     ArtifactType.FSM: (
         "Create states with unique state_ids, descriptions, and purposes. "
@@ -147,7 +154,9 @@ _TYPE_EXAMPLES: dict[ArtifactType, str] = {
         "a decision is that one edge with no when, tried last. "
         "To ask the user to confirm, the state lists one key, such as confirmed, in "
         "required_context_keys and its gate is when {key: confirmed, op: ==, value: true}; "
-        "never name a key yes or no. "
+        "never name a key yes or no. Do this only when the task asks the user to approve or "
+        "confirm something: telling the user a result (a ticket was opened, an order was placed) "
+        "is the response_instructions of the last state, not a confirmation state. "
         "The last state, where the conversation ends, has no transitions out of it. "
         "The first state is the initial state.\n"
         "Example:\n"

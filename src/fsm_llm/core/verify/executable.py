@@ -302,14 +302,20 @@ def load_executable(
     allow: Mapping[str, Collection[str]] | None = None,
     generators: GeneratorLookup | None = None,
     bases: BaseLookup | None = None,
+    base_unavailable: bool = False,
 ) -> tuple[ExecutableEnvelope | None, FSMValidationResult]:
     """Load *data* as an executable and report every failure at once (see the module text).
 
     *generators* (``name -> generator | None``, D-019) lets V2 build the default instance of a
     pattern whose body is a generator; without it such a body is not instantiated.
+    *base_unavailable* (operator origin only, D-068) says the caller has no registry to load a
+    preset's base from (``fsm-llm-validate``): the preset gets one INFO line and is checked no
+    further, where without ``bases=`` it is an error.
     """
     if origin not in ("operator", "model"):
         raise ValueError(f"origin must be 'operator' or 'model', not {origin!r}")
+    if base_unavailable and origin != "operator":
+        raise ValueError("base_unavailable is for the operator origin only")
     doc_id = data.get("id") if isinstance(data, Mapping) else None
     result = FSMValidationResult(capped_line(doc_id, 80) or "Unnamed executable")
     notes: dict[str, list[tuple[str, str]]] = {tag: [] for tag in _TAGS}
@@ -347,6 +353,15 @@ def load_executable(
     written = envelope
     if isinstance(envelope, PatternEnvelope) and envelope.body.extends is not None:
         try:  # a preset (D-033): everything below sees the flat envelope
+            if bases is None and base_unavailable:
+                note(
+                    "schema",
+                    "info",
+                    f"the base {envelope.body.extends!r} of this preset is not loaded here: only "
+                    "the document itself was checked; fsm-llm-run --list --library DIR loads "
+                    "the base and judges the whole",
+                )
+                return finish(written)
             if bases is None:
                 raise PatternBodyError(
                     "a preset needs bases=: its base cannot be found"

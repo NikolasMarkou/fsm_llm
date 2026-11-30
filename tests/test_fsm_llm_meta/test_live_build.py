@@ -74,6 +74,7 @@ class Task:
     expect: tuple[tuple[str, ...], ...]
     kind: str = "fsm"
     run_inputs: tuple[tuple[str, str], ...] = ()
+    return_keys: tuple[str, ...] = ()
 
 
 TASKS: dict[str, Task] = {
@@ -212,7 +213,56 @@ EXEC_TASKS: dict[str, Task] = {
         ),
     )
 }
-ALL_TASKS = {**TASKS, **EXEC_TASKS}
+
+# Step 19 (iteration 2): the two synthesis goals of the step 17 check. ``request`` is the goal text,
+# ``turns``/``expect`` script the conversation with the compiled FSM (turn 0 carries no information).
+SYNTH_TASKS: dict[str, Task] = {
+    t.name: t
+    for t in (
+        Task(
+            "syn_contact",
+            "Ask the user for their full name and their email address, then read both "
+            "back and confirm them",
+            (
+                "Hi",
+                "My name is Ada Lovelace",
+                "ada.lovelace@example.com",
+            ),
+            (("ada",), ("ada.lovelace@example.com",)),
+            "synth",
+            (),
+            ("full_name", "email"),
+        ),
+        Task(
+            "syn_triage",
+            "Triage a support request: ask what the problem is and how urgent it is "
+            "(low, medium or high). If it is high, ask for a phone number, otherwise "
+            "ask for an email address. Return the urgency and the contact.",
+            (
+                "Hi",
+                "It is high urgency, the checkout page crashes for every customer",
+                "My phone number is 555 0142",
+            ),
+            (("high",), ("555 0142", "5550142")),
+            "synth",
+            (),
+            ("urgency", "contact"),
+        ),
+    )
+}
+ALL_TASKS = {**TASKS, **EXEC_TASKS, **SYNTH_TASKS}
+# which task kinds each arm takes (``exec`` is the step 14 Python-call arm)
+ARM_KINDS: dict[str, tuple[str, ...]] = {
+    "cli": ("fsm",),
+    "monitor": ("fsm",),
+    "baseline": ("fsm",),
+    "exec": ("workflow", "agent"),
+    "exec-cli": ("workflow", "agent"),
+    "exec-monitor": ("workflow", "agent"),
+    "synth-cli": ("synth",),
+    "synth-monitor": ("synth",),
+}
+STEP19_ARMS = ("exec-cli", "exec-monitor", "synth-cli", "synth-monitor")
 
 
 def pack_documents() -> dict[str, dict[str, Any]]:
@@ -374,18 +424,38 @@ def cli_extra_turns(stdout: str, turns_sent: int) -> int | None:
     return 1 if prompts == turns_sent + 1 else None
 
 
+def _passes_with_confirmation(r: dict[str, Any]) -> bool:
+    """Whether a conversation row ends by the one confirming turn of the script: the whole script of
+    step 19 is the information turns plus one confirmation (a build that asks the user to confirm is
+    not wrong for needing it), and ``full pass`` stays the iteration 1 rule (ended inside the script)."""
+    return bool(
+        r.get("valid")
+        and r.get("saved")
+        and r.get("listed")
+        and r.get("ran")
+        and r.get("turn1_ok")
+        and r.get("info_ok")
+        and r.get("extra_turns_needed") in (0, 1)
+    )
+
+
 def summarize(rows: list[dict[str, Any]]) -> str:
     """A markdown table, one row per (model, path, repair) with raw counts."""
     groups: dict[tuple[str, str, Any], list[dict[str, Any]]] = {}
     for r in rows:
-        if r["path"] != "exec":  # the workflow and agent arm has its own table
+        if r["path"] in (
+            "cli",
+            "monitor",
+            "baseline",
+        ):  # the other arms have their own table
             groups.setdefault((r["model"], r["path"], r["repair"]), []).append(r)
     head = (
         "| model | path | repair | runs | unverified | valid | saved/listed/run | "
         "turn1 ok | info ok | terminal | 1 extra turn ends it | behaviour pass | "
-        "full pass | median build s | mean states | mean invented keys | "
-        "builds with an undeclared key | builds with a duplicate pair |\n"
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+        "full pass | pass with the confirmation turn | median build s | mean states | "
+        "mean invented keys | builds with an undeclared key | "
+        "builds with a duplicate pair |\n"
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
     )
     lines = [head]
     for (model, path, repair), g in sorted(groups.items(), key=lambda kv: str(kv[0])):
@@ -410,6 +480,7 @@ def summarize(rows: list[dict[str, Any]]) -> str:
             f"| {sum(1 for r in live if r.get('extra_turns_needed') == 1)}/{n} "
             f"| {cnt('behaviour_pass')}/{n} "
             f"| {sum(1 for r in live if r['status'] == 'pass')}/{n} "
+            f"| {sum(1 for r in live if _passes_with_confirmation(r))}/{n} "
             f"| {statistics.median(secs) if secs else '-'} "
             f"| {round(statistics.mean(states), 1) if states else '-'} "
             f"| {round(statistics.mean(inv), 1) if inv else '-'} "
@@ -559,7 +630,19 @@ def run_cli(task: Task, model: str, repair: int, run: int, out: Path) -> dict[st
         )
         if not (rec["valid"] and rec["saved"] and p.returncode == 0):
             return _fail(rec, f"build not valid or not saved (exit {p.returncode})")
-        env = _env(model, run_temp=True)
+    except Unverified as e:
+        rec.update(status="unverified", reason=str(e))
+        return rec
+    return _cli_conversation(rec, task, lib, model)
+
+
+def _cli_conversation(
+    rec: dict[str, Any], task: Task, lib: Path, model: str
+) -> dict[str, Any]:
+    """List the saved FSM, run it twice under `fsm-llm` (a session of just the first turn, then the
+    whole script plus one confirming turn) and judge it. Shared by the ``cli`` and ``synth-cli`` arms."""
+    env = _env(model, run_temp=True)
+    try:
         listing = _run([_exe("fsm-llm"), "--library", str(lib), "--list"], env, 60)
         rows = json.loads(listing.stdout or "[]")
         rec["listed"] = any(r.get("name") == task.name and r.get("valid") for r in rows)
@@ -609,7 +692,7 @@ def run_cli(task: Task, model: str, repair: int, run: int, out: Path) -> dict[st
 class Monitor:
     """A `fsm-llm-monitor --library` subprocess and a tiny JSON client for it."""
 
-    def __init__(self, model: str, lib: Path, log: Path):
+    def __init__(self, model: str, lib: Path, log: Path, extra: tuple[str, ...] = ()):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
@@ -623,6 +706,7 @@ class Monitor:
                 "--port",
                 str(port),
                 "--no-browser",
+                *extra,
             ],
             env=_env(model, run_temp=True),
             stdout=self.log,
@@ -1077,8 +1161,687 @@ def run_exec(
 
 
 # ---------------------------------------------------------------------------
+# Step 19 (iteration 2): the workflow and agent arms through the CLI (`fsm-llm-meta --library`,
+# `fsm-llm-run`) and the monitor (builder routes, library routes, launch routes), and the synthesis
+# arms (`python -m fsm_llm.synthesis` then `fsm-llm`, and a monitor host FSM with a synthesize state)
+# ---------------------------------------------------------------------------
+
+POLL_SECONDS = 3.0
+
+
+def _build_guard(rec: dict[str, Any]) -> None:
+    """A build over ``GUARD_SECONDS`` is UNVERIFIED (another job may share the server): the cell
+    is re-run by the matrix, never reported."""
+    secs = rec.get("build_secs")
+    if secs is not None and secs > GUARD_SECONDS and rec["status"] != "unverified":
+        rec.update(
+            guard_status=rec["status"],
+            status="unverified",
+            reason=f"build took {secs}s, over the {GUARD_SECONDS}s guard (shared server?)",
+        )
+
+
+def _pack_into(lib: Path) -> Path:
+    """Write the operator pack of ``pack_documents`` into ``lib/executables``; returns that folder."""
+    folder = lib / "executables"
+    folder.mkdir(parents=True, exist_ok=True)
+    for doc_id, doc in pack_documents().items():
+        (folder / f"{doc_id}.json").write_text(
+            json.dumps(doc, indent=1), encoding="utf-8"
+        )
+    return folder
+
+
+def _declared_outputs(doc: dict[str, Any]) -> list[str]:
+    return [str(k) for k in ((doc.get("contract") or {}).get("outputs") or [])]
+
+
+def _exec_verdict(rec: dict[str, Any], task: Task) -> dict[str, Any]:
+    """The whole-script verdict of a workflow or agent cell: valid, saved, listed, validated, ran, a
+    run that ended ``ok`` and the declared outputs (workflow) or an answer (agent) present. The
+    agent's own ``success`` stays a column, never a gate (a 9b agent flips it)."""
+    produced = (
+        bool(rec.get("answer"))
+        if task.kind == "agent"
+        else bool(rec.get("outputs_present"))
+    )
+    ok = all(rec.get(k) for k in ("valid", "saved", "listed", "validated", "ran"))
+    ok = ok and rec.get("run_status") == "ok" and produced
+    rec["status"] = "pass" if ok else "fail"
+    if not ok:
+        rec.setdefault(
+            "reason",
+            f"script incomplete: run_status={rec.get('run_status')} produced={produced}",
+        )
+    return rec
+
+
+def run_exec_cli(
+    task: Task,
+    model: str,
+    repair: int,
+    run: int,
+    out: Path,
+    seen: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """`fsm-llm-meta --library`, `fsm-llm-validate`, `fsm-llm-run --list`, `fsm-llm-run` (one run per
+    distinct document: a repeat copies the first run's fields and sets ``run_reused``)."""
+    rec = _record("exec-cli", task, model, repair, run)
+    rec["kind"] = task.kind
+    lib = out / "lib" / f"{_tag(model)}-execcli-r{repair}-{task.name}-{run}"
+    folder = _pack_into(lib)
+    t0 = time.time()
+    try:
+        p = _run(
+            [
+                _exe("fsm-llm-meta"),
+                "--model",
+                model,
+                "--request",
+                task.request,
+                "--type",
+                task.kind,
+                "--json",
+                "--library",
+                str(lib),
+                "--name",
+                task.name,
+                "--executables",
+                str(folder),
+                "--repair-rounds",
+                str(repair),
+            ],
+            _env(model, run_temp=False),
+            BUILD_TIMEOUT,
+        )
+        rec["build_secs"] = round(time.time() - t0, 1)
+        try:
+            built = json.loads(p.stdout)
+        except ValueError:
+            return _fail(
+                rec, f"no JSON on stdout (exit {p.returncode}): {p.stderr[-300:]}"
+            )
+        doc = built.get("artifact") or {}
+        rec.update(
+            valid=bool(built.get("is_valid")),
+            repair_rounds_used=built.get("repair_rounds_used"),
+            warnings=built.get("validation_warnings") or [],
+            errors=built.get("validation_errors") or [],
+            artifact=doc,
+            digest=digest_of(doc),
+            saved=bool(built.get("saved_to")),
+        )
+        if not (rec["valid"] and rec["saved"] and p.returncode == 0):
+            return _fail(rec, f"build not valid or not saved (exit {p.returncode})")
+        env = _env(model, run_temp=True)
+        saved_file = folder / f"{task.name}.json"
+        val = _run([_exe("fsm-llm-validate"), "--fsm", str(saved_file)], env, 120)
+        rec["validated"] = val.returncode == 0
+        listing = _run([_exe("fsm-llm-run"), "--library", str(lib), "--list"], env, 120)
+        rows = json.loads(listing.stdout or "[]")
+        rec["listed"] = any(r.get("name") == task.name and r.get("valid") for r in rows)
+        if rec["digest"] in seen:
+            rec.update(seen[rec["digest"]], run_reused=True)
+            return _exec_verdict(rec, task)
+        argv = [
+            _exe("fsm-llm-run"),
+            task.name,
+            "--library",
+            str(lib),
+            "--model",
+            model,
+            "--max-seconds",
+            str(RUN_SECONDS),
+            "--json",
+        ]
+        for key, value in task.run_inputs:
+            argv += ["--input", f"{key}={value}"]
+        t1 = time.time()
+        r = _run(argv, env, RUN_SECONDS + 300)
+    except Unverified as e:
+        rec.update(status="unverified", reason=str(e))
+        return rec
+    try:
+        rep = json.loads(r.stdout)
+    except ValueError:
+        return _fail(
+            rec, f"fsm-llm-run printed no JSON (exit {r.returncode}): {r.stderr[-300:]}"
+        )
+    outputs = rep.get("outputs") or {}
+    fields = {
+        "ran": True,
+        "run_status": str(rep.get("status")),
+        "run_reason": str(rep.get("reason") or ""),
+        "run_exit": r.returncode,
+        "run_secs": round(time.time() - t1, 1),
+        "answer": str(rep.get("answer") or "\n---\n".join(map(str, outputs.values())))[
+            :1500
+        ],
+        "run_outputs": {k: str(v)[:300] for k, v in outputs.items()},
+        "outputs_present": bool(outputs)
+        and all(
+            outputs.get(k) not in (None, "") for k in _declared_outputs(rec["artifact"])
+        ),
+        "run_success": rep.get("status") == "ok",
+    }
+    seen[rec["digest"]] = fields
+    rec.update(fields, run_reused=False)
+    return _exec_verdict(rec, task)
+
+
+def _poll(
+    mon: Monitor, path: str, done: tuple[str, ...], limit: float
+) -> dict[str, Any]:
+    """GET ``path`` every ``POLL_SECONDS`` until its ``status`` is one of ``done`` (else the last
+    answer, ``status`` set to ``timeout`` after ``limit`` seconds)."""
+    end = time.time() + limit
+    last: dict[str, Any] = {}
+    while time.time() < end:
+        st, last = mon.call("GET", path, timeout=60)
+        if st == 200 and last.get("status") in done:
+            return last
+        if st not in (200, 202):
+            return {"status": f"http-{st}", "detail": last}
+        time.sleep(POLL_SECONDS)
+    return {**last, "status": "timeout"}
+
+
+def run_exec_monitor(
+    task: Task, model: str, run: int, out: Path, seen: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
+    rec = _record("exec-monitor", task, model, DEFAULT_REPAIR_ROUNDS, run)
+    rec["kind"] = task.kind
+    lib = out / "lib" / f"{_tag(model)}-execmon-{task.name}-{run}"
+    folder = _pack_into(lib)
+    mon = Monitor(
+        model,
+        lib,
+        out / f"{_tag(model)}-execmon-{task.name}-{run}.log",
+        ("--executables", str(folder)),
+    )
+    try:
+        mon.wait_ready()
+        return _exec_monitor_session(mon, task, model, rec, seen)
+    except Unverified as e:
+        rec.update(status="unverified", reason=str(e))
+        return rec
+    finally:
+        mon.close()
+
+
+def _exec_monitor_session(
+    mon: Monitor,
+    task: Task,
+    model: str,
+    rec: dict[str, Any],
+    seen: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    st, b = mon.call(
+        "POST",
+        "/api/builder/start",
+        {"artifact_type": task.kind, "model": model, "temperature": 0.7},
+    )
+    if st != 200:
+        return _fail(rec, f"builder start {st}: {str(b)[:200]}")
+    sid = b["session_id"]
+    mon.call("POST", "/api/builder/send", {"session_id": sid, "message": task.request})
+    t0 = time.time()
+    mon.call("POST", "/api/builder/send", {"session_id": sid, "message": "build it"})
+    rec["build_secs"] = round(time.time() - t0, 1)
+    st, res = mon.call("GET", f"/api/builder/result/{sid}")
+    if st != 200 or not res.get("is_complete"):
+        return _fail(rec, f"no completed build: {st} {str(res)[:200]}")
+    doc = res.get("artifact") or {}
+    rec.update(
+        valid=bool(res.get("is_valid")),
+        repair_rounds_used=res.get("repair_rounds_used"),
+        warnings=res.get("validation_warnings") or [],
+        errors=res.get("validation_errors") or [],
+        artifact=doc,
+        digest=digest_of(doc),
+        runnable=res.get("runnable"),
+    )
+    if not rec["valid"]:
+        return _fail(rec, "build not valid: " + "; ".join(rec["errors"])[:300])
+    st, saved = mon.call(
+        "POST", "/api/library", {"name": task.name, "kind": task.kind, "document": doc}
+    )
+    rec["saved"] = st == 200
+    rec["save_warnings"] = (
+        (saved or {}).get("warnings") if st == 200 else str(saved)[:200]
+    )
+    st, lst = mon.call("GET", "/api/library")
+    rec["listed"] = st == 200 and any(
+        r.get("name") == task.name
+        and r.get("valid")
+        and r.get("kind") == ("workflow" if task.kind == "workflow" else "pattern")
+        for r in lst.get("executables", [])
+    )
+    st, ver = mon.call(
+        "POST", "/api/fsm/validate", {"kind": task.kind, "library_name": task.name}
+    )
+    rec["validated"] = st == 200 and bool(ver.get("is_valid"))
+    if not (rec["saved"] and rec["listed"]):
+        return _fail(rec, f"save {saved} or listing failed")
+    if rec["digest"] in seen:
+        rec.update(seen[rec["digest"]], run_reused=True)
+        return _exec_verdict(rec, task)
+    inputs = dict(task.run_inputs)
+    t1 = time.time()
+    if task.kind == "workflow":
+        st, info = mon.call(
+            "POST",
+            "/api/workflow/launch",
+            {"library_name": task.name, "model": model, "initial_context": inputs},
+        )
+        if st != 200:
+            return _fail(rec, f"workflow launch {st}: {str(info)[:200]}")
+        iid, wid = info["instance_id"], info["workflow_instance_id"]
+        final = _poll(
+            mon,
+            f"/api/workflow/{iid}/status?workflow_instance_id={wid}",
+            ("completed", "failed", "cancelled"),
+            RUN_SECONDS + 300,
+        )
+        ctx = final.get("context") or {}
+        statuses = {k: v for k, v in ctx.items() if k.endswith("_status")}
+        outs = {k: ctx.get(k) for k in _declared_outputs(doc)}
+        fields = {
+            "ran": True,
+            "run_status": "ok"
+            if final.get("status") == "completed"
+            and statuses
+            and all(v == "ok" for v in statuses.values())
+            else str(final.get("status")),
+            "run_reason": str(statuses),
+            "run_secs": round(time.time() - t1, 1),
+            "answer": "\n---\n".join(str(v) for v in outs.values() if v)[:1500],
+            "run_outputs": {k: str(v)[:300] for k, v in outs.items()},
+            "outputs_present": bool(outs)
+            and all(v not in (None, "") for v in outs.values()),
+            "run_success": final.get("status") == "completed",
+        }
+    else:
+        st, info = mon.call(
+            "POST",
+            "/api/agent/launch",
+            {"agent_type": task.name, "task": inputs["request"], "model": model},
+        )
+        if st != 200:
+            return _fail(rec, f"agent launch {st}: {str(info)[:200]}")
+        iid = info["instance_id"]
+        final = _poll(
+            mon,
+            f"/api/agent/{iid}/status",
+            ("completed", "failed", "cancelled"),
+            RUN_SECONDS + 300,
+        )
+        _, result = mon.call("GET", f"/api/agent/{iid}/result")
+        answer = str((result or {}).get("answer") or "")
+        fields = {
+            "ran": True,
+            "run_status": "ok"
+            if final.get("status") == "completed" and answer
+            else str(final.get("status")),
+            "run_reason": str((result or {}).get("error") or ""),
+            "run_secs": round(time.time() - t1, 1),
+            "answer": answer[:1500],
+            "run_outputs": {},
+            "outputs_present": bool(answer),
+            "run_success": bool((result or {}).get("success")),
+        }
+    seen[rec["digest"]] = fields
+    rec.update(fields, run_reused=False)
+    return _exec_verdict(rec, task)
+
+
+def run_synth_cli(task: Task, model: str, run: int, out: Path) -> dict[str, Any]:
+    """`python -m fsm_llm.synthesis` (goal, gates, saved plain FSM), `fsm-llm-validate`, then the
+    scripted conversation of ``_cli_conversation`` under `fsm-llm --library --name`."""
+    from fsm_llm.core.fsm_library import fsm_path, load_fsm
+
+    rec = _record("synth-cli", task, model, "n/a", run)
+    rec["kind"] = "synth"
+    lib = out / "lib" / f"{_tag(model)}-synthcli-{task.name}-{run}"
+    argv = [
+        sys.executable,
+        "-m",
+        "fsm_llm.synthesis",
+        "--goal",
+        task.request,
+        "--model",
+        model,
+        "--library",
+        str(lib / "synthesis"),
+        "--save-fsm",
+        task.name,
+        "--fsm-library",
+        str(lib),
+    ]
+    for key in task.return_keys:
+        argv += ["--return-key", key]
+    t0 = time.time()
+    try:
+        p = _run(argv, _env(model, run_temp=False), BUILD_TIMEOUT)
+        rec["build_secs"] = round(time.time() - t0, 1)
+        try:
+            report = json.loads(p.stdout)
+        except ValueError:
+            return _fail(
+                rec, f"no JSON on stdout (exit {p.returncode}): {p.stderr[-300:]}"
+            )
+        rec.update(
+            valid=report.get("status") == "ok",
+            rounds=report.get("rounds"),
+            gates_passed=report.get("gates_passed"),
+            synth_usage=(report.get("usage") or {}).get("calls"),
+            errors=[str(report.get("error"))] if report.get("error") else [],
+        )
+        if not rec["valid"] or p.returncode != 0:
+            return _fail(
+                rec,
+                f"compile did not pass the gates (exit {p.returncode}): {p.stderr[-300:]}",
+            )
+        target = fsm_path(lib, task.name)
+        rec["saved"] = target.is_file()
+        if not rec["saved"]:
+            return _fail(rec, "the plain FSM was not saved")
+        rec["artifact"] = load_fsm(lib, task.name)
+        rec["digest"] = digest_of(rec["artifact"])
+        val = _run(
+            [_exe("fsm-llm-validate"), "--fsm", str(target)],
+            _env(model, run_temp=True),
+            120,
+        )
+        rec["validated"] = val.returncode == 0
+    except Unverified as e:
+        rec.update(status="unverified", reason=str(e))
+        return rec
+    return _cli_conversation(rec, task, lib, model)
+
+
+def synth_host(task: Task) -> dict[str, Any]:
+    """The host FSM of the monitor arm: greet, one silent ``synthesize`` state with the task's goal,
+    wrap up on ``ok`` and apologise on ``failed`` or ``aborted`` (the step 16.3 host)."""
+
+    def state(
+        sid: str, text: str, edges: list[dict[str, Any]], **extra: Any
+    ) -> dict[str, Any]:
+        out: dict[str, Any] = {"id": sid, "description": sid, "purpose": sid}
+        if text:
+            out["response_instructions"] = text
+        if edges:
+            out["transitions"] = edges
+        return {**out, **extra}
+
+    def edge(target: str, priority: int, logic: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "target_state": target,
+            "description": target,
+            "priority": priority,
+            "conditions": [
+                {
+                    "description": target,
+                    "requires_context_keys": ["synthesis_result"],
+                    "logic": logic,
+                }
+            ],
+        }
+
+    status = {"var": "synthesis_result.status"}
+    return {
+        "name": f"Host {task.name}",
+        "description": "Welcomes, runs a procedure compiled from a goal, wraps up.",
+        "persona": "A calm, brief assistant",
+        "initial_state": "welcome",
+        "states": {
+            "welcome": state(
+                "welcome",
+                "Greet the user in one short sentence.",
+                [{"target_state": "work", "description": "go"}],
+            ),
+            "work": state(
+                "work",
+                "",
+                [
+                    edge("wrapup", 1, {"==": [status, "ok"]}),
+                    edge("sorry", 2, {"in": [status, ["failed", "aborted"]]}),
+                ],
+                synthesize={
+                    "goal": task.request,
+                    "inputs": [],
+                    "return_keys": list(task.return_keys),
+                    "on_failure": "sorry",
+                },
+            ),
+            "wrapup": state(
+                "wrapup",
+                "Tell the user the details are saved and say goodbye. Do not ask a question.",
+                [],
+            ),
+            "sorry": state(
+                "sorry", "Apologise briefly: the details could not be collected.", []
+            ),
+        },
+    }
+
+
+def run_synth_monitor(task: Task, model: str, run: int, out: Path) -> dict[str, Any]:
+    rec = _record("synth-monitor", task, model, "n/a", run)
+    rec["kind"] = "synth"
+    lib = out / "lib" / f"{_tag(model)}-synthmon-{task.name}-{run}"
+    mon = Monitor(model, lib, out / f"{_tag(model)}-synthmon-{task.name}-{run}.log")
+    try:
+        mon.wait_ready()
+        return _synth_monitor_session(mon, task, model, rec)
+    except Unverified as e:
+        rec.update(status="unverified", reason=str(e))
+        return rec
+    finally:
+        mon.close()
+
+
+def _synth_monitor_session(
+    mon: Monitor, task: Task, model: str, rec: dict[str, Any]
+) -> dict[str, Any]:
+    host = synth_host(task)
+    st, info = mon.call("POST", "/api/fsm/launch", {"fsm_json": host, "model": model})
+    if st != 200:
+        return _fail(rec, f"launch {st}: {str(info)[:200]}")
+    rec.update(
+        valid=True, saved=True, listed=True, artifact=host, digest=digest_of(host)
+    )
+    iid = info["instance_id"]
+    st, conv = mon.call("POST", f"/api/fsm/{iid}/start", {"initial_context": {}})
+    if st != 200:
+        return _fail(rec, f"start {st}: {str(conv)[:200]}")
+    cid = conv["conversation_id"]
+    replies = [conv.get("response", "")]
+    states: list[str | None] = []
+    ended = False
+    secs: list[float] = []
+    messages = [
+        *task.turns,
+        CONFIRM_TURN,
+        CONFIRM_TURN,
+    ]  # two extra natural turns at most
+    turn1_data: dict[str, Any] = {}
+    for i, msg in enumerate(messages):
+        t0 = time.time()
+        st, r = mon.call(
+            "POST", f"/api/fsm/{iid}/converse", {"message": msg, "conversation_id": cid}
+        )
+        secs.append(round(time.time() - t0, 1))
+        if st != 200:
+            return _fail(rec, f"converse {st}: {str(r)[:200]}")
+        replies.append(r.get("response", ""))
+        states.append(r.get("current_state"))
+        if i == 0:  # the compile happens in this turn
+            rec["build_secs"] = secs[0]
+            _, snaps = mon.call("GET", f"/api/fsm/{iid}/conversations")
+            turn1_data = public(
+                next((s for s in snaps if s["conversation_id"] == cid), {}).get(
+                    "context_data"
+                )
+                or {}
+            )
+        if bool(r.get("is_terminal")):
+            ended = True
+            break
+    _, snaps = mon.call("GET", f"/api/fsm/{iid}/conversations")
+    snap = next((s for s in snaps if s["conversation_id"] == cid), {})
+    data = public(snap.get("context_data") or {})
+    record = data.get("synthesis_result") or {}
+    rec.update(
+        ran=True,
+        replies=replies,
+        states=states,
+        turn_secs=secs,
+        synthesis_status=record.get("status"),
+        synthesis_reason=record.get("reason"),
+        final_data={k: v for k, v in data.items() if k != "synthesis_result"},
+    )
+    turn1 = {k: v for k, v in turn1_data.items() if k != "synthesis_result"}
+    verdict = judge(
+        task, {}, final_data=rec["final_data"], ended=ended, turn1_data=turn1
+    )
+    ok = verdict["behaviour_pass"] and record.get("status") == "ok"
+    rec.update(verdict)
+    rec["status"] = "pass" if ok else "fail"
+    if not ok:
+        rec["reason"] = (
+            f"synthesis {record.get('status')}/{record.get('reason')}, "
+            f"info={verdict['info_by_turn']}, terminal={ended}"
+        )
+    return rec
+
+
+def _arm_pass(path: str, r: dict[str, Any]) -> bool:
+    """The whole-script verdict of a step 19 row. A scripted conversation of the ``synth-cli`` arm may
+    end by the one confirming turn of the script (``_passes_with_confirmation``); every other arm
+    keeps the verdict the runner wrote."""
+    if path == "synth-cli" and r["status"] == "fail":
+        return _passes_with_confirmation(r)
+    return r["status"] == "pass"
+
+
+def summarize_arms(rows: list[dict[str, Any]]) -> str:
+    """A markdown table of the step 19 arms: one row per (model, path, kind), raw counts, distinct
+    documents next to the repeats of a document (the server is near-deterministic)."""
+    groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for r in rows:
+        if r["path"] in STEP19_ARMS:
+            groups.setdefault((r["model"], r["path"], r.get("kind", "?")), []).append(r)
+    lines = [
+        "| model | path | kind | cells | unverified | valid | saved | listed | validated | "
+        "ran | run ok | whole-script pass | distinct docs | distinct valid docs | "
+        "repeats of a valid doc | median build s |\n"
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+    ]
+    for (model, path, kind), g in sorted(groups.items()):
+        live = [r for r in g if r["status"] != "unverified"]
+        n = len(live)
+
+        def cnt(key: str, rows_: list[dict[str, Any]] = live) -> int:
+            return sum(1 for r in rows_ if r.get(key))
+
+        valid_digests = [
+            r["digest"] for r in live if r.get("valid") and r.get("digest")
+        ]
+        secs = [r["build_secs"] for r in live if r.get("build_secs") is not None]
+        lines.append(
+            f"| {model} | {path} | {kind} | {len(g)} | {len(g) - n} | {cnt('valid')}/{n} "
+            f"| {cnt('saved')}/{n} | {cnt('listed')}/{n} | {cnt('validated')}/{n} "
+            f"| {cnt('ran')}/{n} "
+            f"| {sum(1 for r in live if r.get('run_status') == 'ok' or r.get('synthesis_status') == 'ok')}/{n} "
+            f"| {sum(1 for r in live if _arm_pass(path, r))}/{n} "
+            f"| {len({r['digest'] for r in live if r.get('digest')})} "
+            f"| {len(set(valid_digests))} "
+            f"| {len(valid_digests) - len(set(valid_digests))} "
+            f"| {statistics.median(secs) if secs else '-'} |"
+        )
+    return "\n".join(lines)
+
+
+def contention() -> str:
+    """One line on who else uses the machine (loaded models and GPU memory), for a guard hit."""
+    parts: list[str] = []
+    try:
+        base = os.environ.get("OLLAMA_API_BASE", "http://localhost:11434").rstrip("/")
+        with urllib.request.urlopen(base + "/api/ps", timeout=5) as r:
+            parts.append(
+                "ollama ps: "
+                + ",".join(m["name"] for m in json.loads(r.read())["models"])
+            )
+    except Exception as e:  # a missing server is itself the answer
+        parts.append(f"ollama ps failed: {type(e).__name__}")
+    try:
+        gpu = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=memory.used,utilization.gpu",
+                "--format=csv,noheader",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        parts.append("gpu: " + gpu.stdout.strip().replace("\n", " | "))
+    except Exception as e:
+        parts.append(f"nvidia-smi failed: {type(e).__name__}")
+    return "; ".join(parts)
+
+
+# ---------------------------------------------------------------------------
 # The matrix
 # ---------------------------------------------------------------------------
+
+
+def _warm_up(model: str, log: Any) -> float:
+    """Warm the model; a warm-up over 120 s is logged UNVERIFIED (a load, a swap or another job)
+    and repeated once, so the first timed cell never pays for it."""
+    first = warm(model)
+    log(f"warm {model}: {first}s")
+    if first > 120:
+        log(
+            f"warm {model}: UNVERIFIED ({first}s over 120s) {contention()}; warming again"
+        )
+        again = warm(model)
+        log(f"warm {model} again: {again}s")
+        return again
+    return first
+
+
+def _run_cell(
+    arm: str,
+    repair: int | None,
+    task: Task,
+    run: int,
+    model: str,
+    out: Path,
+    seens: dict[str, dict[str, dict[str, Any]]],
+    baseline_src: Path | None,
+) -> dict[str, Any]:
+    """One cell of the matrix: the arm's runner for one task."""
+    if arm == "exec":
+        assert repair is not None
+        return run_exec(task, model, repair, run, out, seens["exec"])
+    if arm == "exec-cli":
+        assert repair is not None
+        return run_exec_cli(task, model, repair, run, out, seens["exec-cli"])
+    if arm == "exec-monitor":
+        return run_exec_monitor(task, model, run, out, seens["exec-monitor"])
+    if arm == "synth-cli":
+        return run_synth_cli(task, model, run, out)
+    if arm == "synth-monitor":
+        return run_synth_monitor(task, model, run, out)
+    if arm == "cli":
+        assert repair is not None
+        return run_cli(task, model, repair, run, out)
+    if arm == "monitor":
+        return run_monitor(task, model, run, out)
+    assert baseline_src is not None
+    return run_baseline(task, model, run, out, baseline_src)
 
 
 def run_matrix(
@@ -1090,49 +1853,62 @@ def run_matrix(
     tasks: list[str],
     out: Path,
     baseline_src: Path | None = None,
-    log=print,
+    log=lambda line: print(line, flush=True),
 ) -> list[dict[str, Any]]:
     """Every record is appended to ``out/results.jsonl`` as it finishes. Interleaved by
-    run, then task, then cell, so a slow stretch of the server hits every arm alike."""
+    run, then task, then cell, so a slow stretch of the server hits every arm alike. A cell whose
+    build took over ``GUARD_SECONDS`` is marked UNVERIFIED and run once more."""
     out.mkdir(parents=True, exist_ok=True)
     records: list[dict[str, Any]] = []
     for model in models:
-        log(f"warm {model}: {warm(model)}s")
+        _warm_up(model, log)
         cells: list[tuple[str, int | None]] = []
-        seen: dict[str, dict[str, Any]] = {}
+        seens: dict[str, dict[str, dict[str, Any]]] = {
+            "exec": {},
+            "exec-cli": {},
+            "exec-monitor": {},
+        }
         if "exec" in paths:
             cells += [("exec", r) for r in repairs]
+        if "exec-cli" in paths:
+            cells += [("exec-cli", r) for r in repairs]
+        if "exec-monitor" in paths and DEFAULT_REPAIR_ROUNDS in repairs:
+            cells.append(("exec-monitor", DEFAULT_REPAIR_ROUNDS))
         if "baseline" in paths:
             cells.append(("baseline", None))
         if "cli" in paths:
             cells += [("cli", r) for r in repairs]
         if "monitor" in paths and DEFAULT_REPAIR_ROUNDS in repairs:
             cells.append(("monitor", DEFAULT_REPAIR_ROUNDS))
+        if "synth-cli" in paths:
+            cells.append(("synth-cli", None))
+        if "synth-monitor" in paths:
+            cells.append(("synth-monitor", None))
+
         for run in range(1, runs + 1):
             for name in tasks:
                 task = ALL_TASKS[name]
                 for arm, repair in cells:
-                    if (arm == "exec") != (task.kind != "fsm"):
-                        continue  # workflow and agent tasks run on `exec` only, FSM tasks never
-                    if arm == "exec":
-                        assert repair is not None
-                        rec = run_exec(task, model, repair, run, out, seen)
-                    elif arm == "cli":
-                        assert repair is not None
-                        rec = run_cli(task, model, repair, run, out)
-                    elif arm == "monitor":
-                        rec = run_monitor(task, model, run, out)
-                    else:
-                        assert baseline_src is not None
-                        rec = run_baseline(task, model, run, out, baseline_src)
-                    records.append(rec)
-                    with open(out / RESULTS, "a", encoding="utf-8") as fh:
-                        fh.write(json.dumps(rec, default=str) + "\n")
-                    log(
-                        f"{arm} r={rec['repair']} {model} {name}#{run}: {rec['status']} "
-                        f"valid={rec['valid']} build={rec.get('build_secs')}s "
-                        f"{rec.get('reason', '')[:100]}"
-                    )
+                    if task.kind not in ARM_KINDS[arm]:
+                        continue
+                    for attempt in (1, 2):
+                        rec = _run_cell(
+                            arm, repair, task, run, model, out, seens, baseline_src
+                        )
+                        if arm in ("cli", "monitor", *STEP19_ARMS):
+                            _build_guard(rec)
+                        rec["attempt"] = attempt
+                        records.append(rec)
+                        with open(out / RESULTS, "a", encoding="utf-8") as fh:
+                            fh.write(json.dumps(rec, default=str) + "\n")
+                        log(
+                            f"{arm} r={rec['repair']} {model} {name}#{run}.{attempt}: "
+                            f"{rec['status']} valid={rec['valid']} build={rec.get('build_secs')}s "
+                            f"{rec.get('reason', '')[:100]}"
+                        )
+                        if rec["status"] != "unverified":
+                            break
+                        log(f"  UNVERIFIED, {contention()}; one rerun")
     return records
 
 
@@ -1144,7 +1920,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--repair-rounds", default="0,2", help="comma list (cli path)")
     ap.add_argument(
-        "--paths", default="cli,monitor", help="cli, monitor, baseline, exec"
+        "--paths",
+        default="cli,monitor",
+        help="cli, monitor, baseline, exec, exec-cli, exec-monitor, synth-cli, synth-monitor",
     )
     ap.add_argument(
         "--tasks", default=",".join(TASKS), help=f"any of: {', '.join(ALL_TASKS)}"
@@ -1164,6 +1942,8 @@ def main(argv: list[str] | None = None) -> int:
         print(summarize(rows))
         print()
         print(summarize_exec(rows))
+        print()
+        print(summarize_arms(rows))
         return 0
     models = args.model or [os.environ.get("LLM_MODEL", "")]
     if not all(models):
@@ -1183,6 +1963,8 @@ def main(argv: list[str] | None = None) -> int:
     print(summarize(records))
     print()
     print(summarize_exec(records))
+    print()
+    print(summarize_arms(records))
     return 0
 
 
@@ -1294,6 +2076,7 @@ class TestHarnessHelpers:
             "info_ok": True,
             "terminal": True,
             "behaviour_pass": True,
+            "extra_turns_needed": 1,
             "n_states": 4,
             "invented_keys": ["x"],
             "duplicate_keys": [],
@@ -1306,7 +2089,8 @@ class TestHarnessHelpers:
         ]
         line = summarize(rows).splitlines()[-1]
         assert (
-            "| 4 | 1 | 3/3 | 3/3/3 | 3/3 | 2/3 | 3/3 | 0/3 | 3/3 | 2/3 | 20.0 |" in line
+            "| 4 | 1 | 3/3 | 3/3/3 | 3/3 | 2/3 | 3/3 | 3/3 | 3/3 | 2/3 | 2/3 | 20.0 |"
+            in line
         )
         assert line.endswith(
             "| 3/3 | 0/3 |"
@@ -1324,7 +2108,7 @@ class TestExecHarness:
             assert names == (["text"] if task.kind == "workflow" else ["request"])
         assert [t.kind for t in EXEC_TASKS.values()].count("workflow") == 3
         assert not set(TASKS) & set(EXEC_TASKS)
-        assert set(ALL_TASKS) == set(TASKS) | set(EXEC_TASKS)
+        assert set(ALL_TASKS) == set(TASKS) | set(EXEC_TASKS) | set(SYNTH_TASKS)
 
     def test_the_pack_documents_load_and_are_workflow_targets(self, tmp_path):
         from fsm_llm.agents.meta_builders.executables import (
@@ -1459,6 +2243,103 @@ class TestExecHarness:
         rec = run_exec(EXEC_TASKS["ag_notes"], "m/x", 2, 1, tmp_path, {})
         assert rec["status"] == "unverified" and len(calls) == 2
         assert "contended" in rec["reason"]
+
+
+class TestStep19Arms:
+    """The step 19 arms (workflow and agent through the CLI and the monitor, synthesis): the pure
+    parts, with no model and no server."""
+
+    def test_every_task_kind_has_an_arm_and_every_arm_a_runner(self):
+        kinds = {t.kind for t in ALL_TASKS.values()}
+        assert kinds == {"fsm", "workflow", "agent", "synth"}
+        assert kinds <= {k for ks in ARM_KINDS.values() for k in ks}
+        assert set(STEP19_ARMS) <= set(ARM_KINDS)
+
+    def test_synthesis_tasks_script_one_uninformative_turn_then_the_answers(self):
+        for task in SYNTH_TASKS.values():
+            assert task.return_keys and task.request
+            assert len(task.turns) == len(task.expect) + 1
+            for turn, opts in zip(task.turns[1:], task.expect, strict=True):
+                assert any(o in turn.lower() for o in opts)
+
+    def test_the_host_fsm_loads_and_carries_the_goal_and_the_keys(self):
+        from fsm_llm.core.definitions import FSMDefinition
+
+        task = SYNTH_TASKS["syn_triage"]
+        host = synth_host(task)
+        FSMDefinition(**host)
+        config = host["states"]["work"]["synthesize"]
+        assert config["goal"] == task.request
+        assert config["return_keys"] == ["urgency", "contact"]
+        assert config["on_failure"] == "sorry"
+
+    def test_a_build_over_the_guard_becomes_unverified_and_keeps_its_old_status(self):
+        rec = {"status": "pass", "build_secs": GUARD_SECONDS + 0.1}
+        _build_guard(rec)
+        assert rec["status"] == "unverified" and rec["guard_status"] == "pass"
+        quick = {"status": "pass", "build_secs": GUARD_SECONDS}
+        _build_guard(quick)
+        assert quick["status"] == "pass"
+
+    def test_a_workflow_needs_its_declared_outputs_and_an_agent_an_answer(self):
+        full = {k: True for k in ("valid", "saved", "listed", "validated", "ran")}
+        wf, ag = EXEC_TASKS["wf_reply"], EXEC_TASKS["ag_notes"]
+        ok = {**full, "run_status": "ok", "outputs_present": True, "answer": "x"}
+        assert _exec_verdict(dict(ok), wf)["status"] == "pass"
+        assert _exec_verdict({**ok, "outputs_present": False}, wf)["status"] == "fail"
+        assert _exec_verdict({**ok, "answer": ""}, ag)["status"] == "fail"
+        assert _exec_verdict({**ok, "run_status": "failed"}, ag)["status"] == "fail"
+        assert _exec_verdict({**ok, "validated": False}, wf)["status"] == "fail"
+        # an agent that answered but reports success false still passes: success is a column
+        assert _exec_verdict({**ok, "run_success": False}, ag)["status"] == "pass"
+
+    def test_the_arm_table_counts_documents_repeats_and_unverified_cells(self):
+        base = {
+            "model": "m",
+            "path": "exec-cli",
+            "kind": "workflow",
+            "repair": 2,
+            "valid": True,
+            "saved": True,
+            "listed": True,
+            "validated": True,
+            "ran": True,
+            "run_status": "ok",
+            "build_secs": 8.0,
+        }
+        rows = [
+            {**base, "status": "pass", "digest": "a"},
+            {**base, "status": "pass", "digest": "a"},
+            {**base, "status": "fail", "digest": "b", "run_status": "failed"},
+            {**base, "status": "fail", "digest": "c", "valid": False},
+            {**base, "status": "unverified", "digest": "d", "build_secs": 400.0},
+            {**base, "path": "exec", "status": "pass"},  # another arm's row
+        ]
+        line = summarize_arms(rows).splitlines()[-1]
+        assert line == (
+            "| m | exec-cli | workflow | 5 | 1 | 3/4 | 4/4 | 4/4 | 4/4 | 4/4 | 3/4 "
+            "| 2/4 | 3 | 2 | 1 | 8.0 |"
+        )
+        assert len(summarize_arms(rows).splitlines()) == 3
+
+    def test_a_synth_cli_row_that_ends_by_the_confirming_turn_passes(self):
+        row = {
+            "model": "m",
+            "path": "synth-cli",
+            "kind": "synth",
+            "status": "fail",
+            "valid": True,
+            "saved": True,
+            "listed": True,
+            "ran": True,
+            "turn1_ok": True,
+            "info_ok": True,
+            "extra_turns_needed": 1,
+            "digest": "x",
+        }
+        assert _arm_pass("synth-cli", row)
+        assert not _arm_pass("synth-cli", {**row, "extra_turns_needed": None})
+        assert not _arm_pass("synth-monitor", row)  # that arm keeps its own verdict
 
 
 _MODEL = os.environ.get("FSM_LLM_LIVE_BUILD_MODEL", "")
