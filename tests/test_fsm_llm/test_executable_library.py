@@ -105,7 +105,7 @@ class TestSave:
         assert [p.name for p in (tmp_path / "executables").iterdir()] == ["x.json"]
 
     def test_concurrent_creates_have_exactly_one_winner(self, tmp_path: Path) -> None:
-        count, outcomes = 8, []
+        count, outcomes, causes = 8, [], []
         barrier = threading.Barrier(count)
 
         def attempt(i: int) -> None:
@@ -115,6 +115,7 @@ class TestSave:
                 outcomes.append("ok")
             except LibraryError as exc:
                 outcomes.append(exc.code)
+                causes.append(f"{exc.code}: {exc!s} <- {exc.__cause__!r}")
 
         threads = [threading.Thread(target=attempt, args=(i,)) for i in range(count)]
         for t in threads:
@@ -122,7 +123,7 @@ class TestSave:
         for t in threads:
             t.join()
 
-        assert sorted(outcomes) == ["exists"] * (count - 1) + ["ok"]
+        assert sorted(outcomes) == ["exists"] * (count - 1) + ["ok"], causes
         assert [p.name for p in (tmp_path / "executables").iterdir()] == ["x.json"]
 
     @posix_only("file modes are POSIX")

@@ -198,6 +198,7 @@ class TestSave:
         count = 8
         barrier = threading.Barrier(count)
         outcomes: list[str] = []
+        causes: list[str] = []
 
         def attempt(i: int) -> None:
             barrier.wait()
@@ -206,13 +207,14 @@ class TestSave:
                 outcomes.append("won")
             except LibraryError as exc:
                 outcomes.append(exc.code)
+                causes.append(f"{exc.code}: {exc!s} <- {exc.__cause__!r}")
 
         threads = [threading.Thread(target=attempt, args=(i,)) for i in range(count)]
         for t in threads:
             t.start()
         for t in threads:
             t.join()
-        assert sorted(outcomes) == ["exists"] * (count - 1) + ["won"]
+        assert sorted(outcomes) == ["exists"] * (count - 1) + ["won"], causes
         assert [p.name for p in (tmp_path / "fsms").iterdir()] == ["race.json"]
         assert load_fsm(tmp_path, "race")["description"].startswith("writer-")
 
