@@ -1519,6 +1519,16 @@
       "delta": 2,
       "reason": "plan 276ef57a step 18 (D-064): new anchors at MetaBuilderAgent.refine (agents/meta_builder/session.py) and at the send route (monitor/server/routes_builder.py), the send of a completed session is a refine",
       "token": "plan-2026-11-28T175224-276ef57a/D-064"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a step 24 D-066 (bool field prompt hint) and D-067 (confirmation key typed bool by the FSM build): two anchors added",
+      "token": "plan-2026-11-28T175224-276ef57a/D-066"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 276ef57a step 24 D-066 (bool field prompt hint) and D-067 (confirmation key typed bool by the FSM build): two anchors added",
+      "token": "plan-2026-11-28T175224-276ef57a/D-067"
     }
   ]
 }

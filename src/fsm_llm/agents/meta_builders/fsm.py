@@ -4,6 +4,7 @@ class body is the old ``agents/meta_builders.py`` one)."""
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from typing import Any, ClassVar
 
 from pydantic import ValidationError
@@ -81,12 +82,16 @@ def _context_keys(keys: object) -> list[str]:
     return list(dict.fromkeys(check_context_key(k) for k in keys))
 
 
-def _field_extractions(keys: list[str], text: str | None) -> list[dict[str, Any]]:
+def _field_extractions(
+    keys: list[str], text: str | None, bool_keys: Collection[str] = ()
+) -> list[dict[str, Any]]:
     """One ``field_extractions`` entry per key of ``keys``, each carrying ``text`` and the clause.
 
     Contract: ``keys`` are names already checked by ``check_context_key``; ``text`` is the
-    model's extraction text of the state (or ``None``). Each entry is a ``FieldExtractionConfig``
-    dict: ``field_name`` the key, ``field_type`` ``str``, ``extraction_instructions`` =
+    model's extraction text of the state (or ``None``); ``bool_keys`` are the keys a gate of
+    the state compares with ``true`` or ``false`` (``_bool_gate_keys``). Each entry is a
+    ``FieldExtractionConfig`` dict: ``field_name`` the key, ``field_type`` ``bool`` for a key of
+    ``bool_keys`` and ``str`` for the rest, ``extraction_instructions`` =
     ``Extract the '<key>' field. <text> Only if the user states it in this message; otherwise
     leave it unset.`` (the clause is not repeated when ``text`` already ends a sentence with
     "otherwise leave it unset" or "them unset", ``text`` gets a full stop before the clause, and
@@ -99,7 +104,7 @@ def _field_extractions(keys: list[str], text: str | None) -> list[dict[str, Any]
     return [
         {
             "field_name": key,
-            "field_type": "str",
+            "field_type": "bool" if key in bool_keys else "str",
             "extraction_instructions": " ".join(
                 part
                 for part in (
@@ -236,9 +241,35 @@ class FSMArtifactBuilder(ArtifactBuilder):
         state.pop("extraction_instructions", None)
         state.pop("field_extractions", None)
         if keys:
-            state["field_extractions"] = _field_extractions(keys, text)
+            state["field_extractions"] = _field_extractions(
+                keys, text, self._bool_gate_keys(state)
+            )
         elif text:
             state["extraction_instructions"] = text
+
+    @staticmethod
+    def _bool_gate_keys(state: dict[str, Any]) -> set[str]:
+        """Keys an edge of ``state`` compares ``==`` or ``!=`` with the word true or false.
+
+        # DECISION plan-2026-11-28T175224-276ef57a/D-067
+        # A yes/no key is a ``bool`` extraction: as ``str`` the model wrote "yes please" and
+        # the gate ``== "true"`` never passed. Do NOT widen the evaluator or
+        # ``parse_bool_word`` to read "yes" as true.
+        """
+        logic = [
+            c.get("logic") or {}
+            for e in state["transitions"]
+            for c in e.get("conditions") or []
+        ]
+        return {
+            str(args[0].get("var"))
+            for lg in logic
+            for args in (lg.get("==") or lg.get("!="),)
+            if isinstance(args, list)
+            and len(args) == 2
+            and isinstance(args[0], dict)
+            and str(args[1]).lower() in ("true", "false")
+        }
 
     @staticmethod
     def _gate_keys(state: dict[str, Any]) -> list[str]:

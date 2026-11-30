@@ -274,6 +274,8 @@ class TestStrictBoolCoercion:
         "nope",
         "2",
         ".",
+        "yes please",  # step 24: not widened; the model writes true for it
+        "not yet",
     ]
 
     @staticmethod

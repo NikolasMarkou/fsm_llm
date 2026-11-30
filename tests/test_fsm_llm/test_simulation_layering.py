@@ -26,6 +26,7 @@ CONSUMERS = {
     "eval",
     "monitor",
     "reasoning",
+    "run_cli",
     "runner",
     "synthesis",
     "testing",

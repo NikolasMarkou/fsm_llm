@@ -313,3 +313,92 @@ class TestWhatTheEngineDoes:
         assert not any(
             "bulk" in w or "extraction_instructions" in w for w in report.warnings
         )
+
+
+def _confirm(gate_value: str = "true", *, op: str = "==", extra_key: str = "") -> str:
+    """A reply with an ask state and a confirm state gated on the key ``confirmed``."""
+    keys = ["confirmed", *([extra_key] if extra_key else [])]
+    return json.dumps(
+        {
+            "name": "Bot",
+            "description": "A bot",
+            "states": [
+                _state("ask", "Extract the item", "item"),
+                _state("confirm", "Whether the user agrees", *keys),
+                _state("done", ""),
+            ],
+            "transitions": [
+                {
+                    "from_state": "ask",
+                    "target_state": "confirm",
+                    "description": "item known",
+                    "when": {"key": "item", "op": "exists", "value": ""},
+                },
+                {
+                    "from_state": "confirm",
+                    "target_state": "done",
+                    "description": "agreed",
+                    "when": {"key": "confirmed", "op": op, "value": gate_value},
+                },
+            ],
+        }
+    )
+
+
+def _types(builder: FSMArtifactBuilder, state: str) -> dict[str, str]:
+    entries = builder.to_dict()["states"][state]["field_extractions"]
+    return {e["field_name"]: e["field_type"] for e in entries}
+
+
+class TestAYesNoKeyIsABool:
+    """A key an edge compares with true or false is a ``bool`` extraction (D-067).
+
+    The parent typed every key ``str``: the model then wrote "yes" or "yes please" for
+    ``confirmed`` and the gate ``== "true"`` never passed (live, a 9b build: 0 of 12).
+    """
+
+    def test_a_key_gated_on_true_is_a_bool(self):
+        outcome, errors, builder = _build(_confirm())
+        assert (outcome, errors) == ("valid", [])
+        assert _types(builder, "confirm") == {"confirmed": "bool"}
+        FSMDefinition.model_validate(builder.to_dict())
+
+    def test_false_and_a_not_equal_gate_count_too(self):
+        for value, op in (("false", "=="), ("true", "!="), ("False", "==")):
+            _, _, builder = _build(_confirm(value, op=op))
+            assert _types(builder, "confirm") == {"confirmed": "bool"}, (value, op)
+
+    def test_other_keys_and_other_words_stay_str(self):
+        _, _, builder = _build(_confirm(extra_key="note"))
+        assert _types(builder, "confirm") == {"confirmed": "bool", "note": "str"}
+        assert _types(builder, "ask") == {"item": "str"}
+        for value, op in (("yes", "=="), ("true,false", "in"), ("1", ">=")):
+            _, _, builder = _build(_confirm(value, op=op))
+            assert _types(builder, "confirm") == {"confirmed": "str"}, (value, op)
+
+    def test_the_type_follows_the_edge_when_it_is_added_or_removed(self):
+        _, _, builder = _build(_confirm())
+        builder.remove_transition("confirm", "done")
+        assert _types(builder, "confirm") == {"confirmed": "str"}
+
+    def test_a_yes_reaches_done_and_the_stored_value_is_a_boolean(self):
+        _, _, builder = _build(_confirm())
+        llm = ScriptedLLM(
+            extraction_data={"item": "pizza", "confirmed": True}, default_response="ok"
+        )
+        api = API.from_definition(builder.to_dict(), llm_interface=llm)
+        cid, _ = api.start_conversation()
+        api.converse("a pizza", cid)
+        api.converse("yes", cid)
+        assert api.get_current_state(cid) == "done"
+        assert api.get_data(cid)["confirmed"] is True
+
+
+class TestThePromptTeachesTheConfirmKey:
+    def test_the_fsm_prompt_names_the_key_and_the_gate_and_bans_yes_no_keys(self):
+        from fsm_llm.agents.meta_prompts import _TYPE_EXAMPLES
+
+        text = _TYPE_EXAMPLES[ArtifactType.FSM]
+        assert "such as confirmed" in text
+        assert "{key: confirmed, op: ==, value: true}" in text
+        assert "never name a key yes or no" in text

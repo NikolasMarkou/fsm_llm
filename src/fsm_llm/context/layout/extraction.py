@@ -74,6 +74,18 @@ class DataExtractionPromptBuilder(BasePromptBuilder):
         ]
 
 
+# DECISION plan-2026-11-28T175224-276ef57a/D-066
+# A 27b read the message that moved the conversation as a refusal and wrote
+# `confirmed = False` on arrival at the confirm state; skip-if-set then ignored the
+# user's yes. Do NOT widen `parse_bool_word`, change the gate or the skip rule, or add
+# this sentence to another type or to a turn with no user message.
+_BOOL_FIELD_HINT = (
+    "For this yes/no field answer true only when the user agrees or says yes, "
+    "and false when the user says no, declines or puts it off (such as 'not yet'). "
+    "A message that does not answer the question at all is null, never false."
+)
+
+
 @dataclass(frozen=True)
 class FieldExtractionPromptConfig(BasePromptConfig):
     """Configuration for field extraction prompts (``include_conversation_history``
@@ -290,5 +302,8 @@ class FieldExtractionPromptBuilder(BasePromptBuilder):
                 ),
             ]
         )
+
+        if field_type == "bool" and not no_message:
+            sections.append(_BOOL_FIELD_HINT)
 
         return "\n".join(sections)
