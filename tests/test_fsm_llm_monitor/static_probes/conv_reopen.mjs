@@ -1,4 +1,4 @@
-import { el, serve, sleep, out } from './stub.mjs';
+import { el, serve, out } from './stub.mjs';
 import { state } from '../static/services/state.js';
 import * as conv from '../static/pages/conversations.js';
 
