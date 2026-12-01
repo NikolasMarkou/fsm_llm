@@ -21,7 +21,7 @@ from unittest.mock import patch
 
 import pytest
 
-from fsm_llm import API
+from fsm_llm import API, FSMError
 from fsm_llm.engine.events import record_state
 from fsm_llm.runtime import EventLog, EventType, LogCorruptError, LogWriteError
 from fsm_llm.runtime import lanes as lanes_module
@@ -691,6 +691,69 @@ class TestTheLiveStackRecords:
         parent = log.get_json(pop["state_ref"])  # the child frame, not the root
         assert parent["context_data"]["merged"] == 2
         assert fold_stack(log.read(cid), log.get_json).depth == 2  # type: ignore[union-attr]
+
+
+class TestAPopOfAFrameAnotherPopAlreadyTookDown:
+    """Two pops of one child frame: the loser writes no second `stack/pop` (plan 0bcc06f1)."""
+
+    def _api(self, log: EventLog) -> tuple[API, str]:
+        api = API(copy.deepcopy(_ROOT), llm_interface=_llm(), event_log=log)
+        cid, _ = api.start_conversation()
+        api.converse("Ann", cid)
+        api.push_fsm(cid, copy.deepcopy(_KID))
+        return api, cid
+
+    def test_the_loser_of_a_concurrent_pop_raises_and_logs_no_second_pop(
+        self, log: EventLog
+    ):
+        api, cid = self._api(log)
+        real = api.fsm_manager.end_conversation
+        arrived = threading.Barrier(2, timeout=10)
+        t1_done = threading.Event()
+
+        def end(frame_id: str, *args: Any, **kwargs: Any) -> Any:
+            name = threading.current_thread().name
+            arrived.wait()  # both pops hold the same frame snapshot and have merged
+            if name == "T2":
+                assert t1_done.wait(10)  # T2 ends the child only after T1 finished
+            try:
+                return real(frame_id, *args, **kwargs)
+            finally:
+                if name == "T1":
+                    t1_done.set()
+
+        api.fsm_manager.end_conversation = end  # type: ignore[method-assign]
+        outcomes: dict[str, BaseException | None] = {}
+
+        def pop(name: str) -> None:
+            try:
+                api.pop_fsm(cid, context_to_return={name: 1})
+                outcomes[name] = None
+            except BaseException as error:
+                outcomes[name] = error
+
+        threads = [
+            threading.Thread(target=pop, args=(n,), name=n) for n in ("T1", "T2")
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(20)
+        assert outcomes["T1"] is None
+        assert isinstance(outcomes["T2"], FSMError)
+        assert len(_of(log, cid, EventType.STACK_POP)) == 1
+        assert api.get_stack_depth(cid) == 1
+        assert fold_stack(log.read(cid), log.get_json).depth == 1  # type: ignore[union-attr]
+
+    def test_a_sequential_pop_of_a_gone_frame_raises_and_logs_nothing(
+        self, log: EventLog
+    ):
+        api, cid = self._api(log)
+        api.pop_fsm(cid, context_to_return={"result": 1})
+        with pytest.raises(FSMError):
+            api.pop_fsm(cid)
+        assert len(_of(log, cid, EventType.STACK_POP)) == 1
+        assert api.get_stack_depth(cid) == 1
 
 
 class TestTheLogOffAndTheLoggedStateRead:
