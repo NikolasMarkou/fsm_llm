@@ -95,6 +95,42 @@ def _require_definition_shapes(states: Any) -> None:
                     )
 
 
+def _require_text_fields(fsm_data: dict[str, Any]) -> None:
+    """Reject a definition whose optional text fields hold something but text.
+
+    Every style of ``visualize_fsm_ascii`` reads these fields as text (a ``None``
+    or an absent one is read as empty), so a number or a list was an
+    ``AttributeError`` in the full and compact styles and was rendered in
+    ``minimal``. Called after ``_require_definition_shapes``, by the ASCII
+    renderer only: the graph exporters refuse the same input through pydantic.
+
+    Args:
+        fsm_data: the whole FSM definition; ``_require_definition_shapes`` has
+            already passed over its ``states``.
+
+    Raises:
+        ValueError: ``description``, ``purpose`` or ``persona`` of the
+            definition, ``description`` or ``purpose`` of a state, or
+            ``description`` of a transition is not text. The message names the
+            field and, for a state or a transition, the state.
+    """
+
+    def check(owner: dict[str, Any], field: str, where: str) -> None:
+        value = owner.get(field)
+        if value is not None and not isinstance(value, str):
+            raise ValueError(
+                f"{field!r} of {where} must be text, got {type(value).__name__}"
+            )
+
+    for field in ("description", "purpose", "persona"):
+        check(fsm_data, field, "the definition")
+    for state_id, state in fsm_data.get("states", {}).items():
+        for field in ("description", "purpose"):
+            check(state, field, f"state {state_id!r}")
+        for transition in _transitions_of(state):
+            check(transition, "description", f"a transition of state {state_id!r}")
+
+
 def _require_initial_state(states: dict[str, Any], initial_state: str) -> None:
     """Reject an FSM whose ``initial_state`` is not a key of ``states``.
 

@@ -37,6 +37,7 @@ from .shapes import (
     _one_line,
     _require_definition_shapes,
     _require_initial_state,
+    _require_text_fields,
     _require_valid_transition_targets,
 )
 
@@ -55,7 +56,8 @@ def visualize_fsm_ascii(fsm_data: dict[str, Any], style: str = "full") -> str:
 
     Raises:
         ValueError: if ``style`` is unknown, ``states``, a state or a transition
-            is not a mapping, a key list is not a list of strings,
+            is not a mapping, a key list is not a list of strings, a
+            ``description``, ``purpose`` or ``persona`` is not text,
             ``initial_state`` is not present in ``states``, or any transition
             names a ``target_state`` that is not a key of ``states``. Every
             style refuses the same input, so a renderer failure is never
@@ -70,6 +72,7 @@ def visualize_fsm_ascii(fsm_data: dict[str, Any], style: str = "full") -> str:
     persona = fsm_data.get("persona", None)
 
     _require_definition_shapes(states)
+    _require_text_fields(fsm_data)
     _require_initial_state(states, initial_state)
     _require_valid_transition_targets(states)
 
@@ -216,7 +219,8 @@ def build_metadata_section(
     for line in wrapped_desc[1:]:
         lines.append(_section_box_row(" " * len(_desc_label) + line))
 
-    lines.append(_section_box_row(f"Version: {fsm_data.get('version', 'N/A')}"))
+    version = fsm_data.get("version")
+    lines.append(_section_box_row(f"Version: {'N/A' if version is None else version}"))
     lines.append(_section_box_row(f"Initial State: {initial_state}"))
     lines.append(_section_box_row(f"Total States: {len(fsm_data.get('states', {}))}"))
 

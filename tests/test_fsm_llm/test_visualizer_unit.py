@@ -2114,3 +2114,105 @@ class TestBuildFsmGraphRefusesMalformedShapes:
         )
 
         assert [(node.id, node.is_terminal) for node in graph.nodes] == [("a", True)]
+
+
+class TestAsciiStylesRefuseNonTextFields:
+    """Plan 0bcc06f1 step 4: every style refuses the same non-text field."""
+
+    @staticmethod
+    def _definition(**overrides) -> dict:
+        data = {
+            "name": "n",
+            "initial_state": "a",
+            "states": {
+                "a": {
+                    "description": "first",
+                    "purpose": "start",
+                    "transitions": [{"target_state": "b", "description": "go"}],
+                },
+                "b": {"description": "last", "purpose": "end"},
+            },
+        }
+        data.update(overrides)
+        return data
+
+    @staticmethod
+    def _poisoned(where: str) -> tuple[dict, str]:
+        data = TestAsciiStylesRefuseNonTextFields._definition()
+        if where in ("description", "purpose", "persona"):
+            data[where] = 123
+            return data, f"'{where}' of the definition must be text, got int"
+        if where.startswith("state_"):
+            field = where.removeprefix("state_")
+            data["states"]["a"][field] = 123
+            return data, f"'{field}' of state 'a' must be text, got int"
+        data["states"]["a"]["transitions"][0]["description"] = 123
+        return data, "'description' of a transition of state 'a' must be text, got int"
+
+    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
+    @pytest.mark.parametrize(
+        "where",
+        [
+            "description",
+            "purpose",
+            "persona",
+            "state_description",
+            "state_purpose",
+            "transition",
+        ],
+    )
+    def test_non_text_field_is_a_value_error_naming_it(self, style, where):
+        data, message = self._poisoned(where)
+        with pytest.raises(ValueError, match=message):
+            visualize_fsm_ascii(data, style)
+
+    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
+    def test_none_and_absent_fields_still_render(self, style):
+        data = self._definition(description=None, purpose=None, persona=None)
+        data["states"]["a"]["description"] = None
+        data["states"]["a"]["purpose"] = None
+        data["states"]["a"]["transitions"][0]["description"] = None
+        del data["states"]["b"]["purpose"]
+        assert "a" in visualize_fsm_ascii(data, style)
+
+    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
+    def test_text_fields_render(self, style):
+        data = self._definition(description="d", purpose="p", persona="x")
+        assert visualize_fsm_ascii(data, style)
+
+    def test_null_version_prints_not_available(self):
+        out = visualize_fsm_ascii(self._definition(version=None))
+        assert "Version: N/A" in out
+        assert "Version: None" not in out
+
+    @pytest.mark.parametrize(
+        ("version", "printed"),
+        [
+            (4.3, "Version: 4.3"),
+            ("4.3", "Version: 4.3"),
+            (0, "Version: 0"),
+            ("0", "Version: 0"),
+        ],
+    )
+    def test_version_prints_as_before(self, version, printed):
+        assert printed in visualize_fsm_ascii(self._definition(version=version))
+
+    def test_missing_version_prints_not_available(self):
+        assert "Version: N/A" in visualize_fsm_ascii(self._definition())
+
+    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
+    def test_file_entry_point_reports_the_named_field(self, tmp_path, style):
+        data, message = self._poisoned("persona")
+        out = visualize_fsm_from_file(_write(tmp_path, data), style)
+        assert out == f"Error: {message}"
+
+    def test_cli_exits_one_with_an_error_line(self, tmp_path):
+        data, message = self._poisoned("persona")
+        with _cli_capture() as buffer:
+            with patch.object(
+                sys, "argv", ["fsm-llm-visualize", "--fsm", _write(tmp_path, data)]
+            ):
+                with pytest.raises(SystemExit) as exit_info:
+                    main_cli()
+        assert exit_info.value.code == 1
+        assert f"Error: {message}" in buffer.getvalue()
