@@ -48,7 +48,7 @@ Keyboard shortcuts (the number keys and `?` work only when you are not typing in
 
 ## Things to know
 
-- Fonts (Inter and JetBrains Mono) come from Google Fonts. Offline, the browser falls back to system fonts.
+- Fonts (Inter and JetBrains Mono) come from fonts.gstatic.com (allowed by `font-src` of the CSP; no other external host is). Offline, the browser falls back to system fonts.
 - The server sends no-cache headers for everything under `/static/`, so a normal reload picks up edits.
 - All HTML is built as strings. Every value from the server or the user is escaped before it is inserted.
 - If the server is started with an API key, the page asks for it once at start. The key is kept only in the browser tab's sessionStorage.

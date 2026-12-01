@@ -108,6 +108,7 @@ app = FastAPI(
     title="FSM-LLM Monitor",
     version=__version__,
     docs_url="/api/docs",
+    redoc_url="/redoc",
     lifespan=_lifespan,
 )
 app.add_middleware(
@@ -122,23 +123,81 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 _UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
-_SECURITY_HEADERS = {
-    "Content-Security-Policy": (
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; "
-        "base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
-    ),
+# DECISION plan-2026-12-01T144430-bae35b90/D-011
+# The dashboard CSP allows only what the page uses: its own origin, the
+# `@font-face` files of `static/style.css` on fonts.gstatic.com (`font-src`;
+# `default-src 'self'` alone blocked them) and nothing else. The two
+# FastAPI docs pages (`/api/docs`, `/redoc`) run third-party CDN scripts and
+# an inline script, so they alone get a relaxed copy built by `_csp_for`.
+# Do NOT loosen the CSP for any other path, do NOT add 'unsafe-inline' to the
+# `script-src` of the dashboard and do NOT add a CDN to the strict policy: an
+# XSS in the dashboard would then run on the page that holds the API key.
+# `frame-ancestors`, `object-src` and `base-uri` stay on every path.
+_FONT_HOST = "https://fonts.gstatic.com"
+_DOCS_CDN = "https://cdn.jsdelivr.net"
+_STRICT_CSP: dict[str, tuple[str, ...]] = {
+    "default-src": ("'self'",),
+    "script-src": ("'self'",),
+    "style-src": ("'self'", "'unsafe-inline'"),
+    "img-src": ("'self'", "data:"),
+    "font-src": ("'self'", _FONT_HOST),
+    "connect-src": ("'self'", "ws:", "wss:"),
+    "object-src": ("'none'",),
+    "base-uri": ("'self'",),
+    "form-action": ("'self'",),
+    "frame-ancestors": ("'none'",),
+}
+# Per docs path, the directives that differ from the strict policy. Swagger
+# UI: CDN script and stylesheet, one inline script, the FastAPI favicon.
+# ReDoc: CDN script, a Google Fonts stylesheet, a blob worker, no inline script.
+_DOCS_UI_CSP: dict[str, dict[str, tuple[str, ...]]] = {
+    "/api/docs": {
+        "script-src": ("'self'", _DOCS_CDN, "'unsafe-inline'"),
+        "style-src": ("'self'", _DOCS_CDN, "'unsafe-inline'"),
+        "img-src": ("'self'", "data:", "https://fastapi.tiangolo.com"),
+    },
+    "/redoc": {
+        "script-src": ("'self'", _DOCS_CDN),
+        "style-src": (
+            "'self'",
+            _DOCS_CDN,
+            "https://fonts.googleapis.com",
+            "'unsafe-inline'",
+        ),
+        "img-src": ("'self'", "data:", "https://fastapi.tiangolo.com"),
+        "worker-src": ("blob:",),
+    },
+}
+
+
+def _csp_for(path: str) -> str:
+    """The ``Content-Security-Policy`` value for a request path: the strict
+    policy, except that exactly the two docs UI pages get their own copy.
+
+    Contract: ``path`` is the URL path; returns one header value; never raises.
+    """
+    directives = {**_STRICT_CSP, **_DOCS_UI_CSP.get(path, {})}
+    return "; ".join(f"{name} {' '.join(v)}" for name, v in directives.items())
+
+
+_OTHER_SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
 }
 
 
+def _security_headers(path: str) -> dict[str, str]:
+    return {"Content-Security-Policy": _csp_for(path), **_OTHER_SECURITY_HEADERS}
+
+
 def _refusal(status_code: int, detail: str) -> JSONResponse:
     """A guard refusal: it never reaches ``call_next``, so it gets the security
-    headers here."""
+    headers here (always the strict policy: a refusal is JSON, never a docs page)."""
     return JSONResponse(
-        {"detail": detail}, status_code=status_code, headers=_SECURITY_HEADERS
+        {"detail": detail},
+        status_code=status_code,
+        headers=_security_headers(""),
     )
 
 
@@ -203,7 +262,7 @@ async def _security_guard(request: Request, call_next):
         if too_big:
             return _refusal(413, "request body too large")
     response = await call_next(request)
-    for name, value in _SECURITY_HEADERS.items():
+    for name, value in _security_headers(request.url.path).items():
         response.headers.setdefault(name, value)
     return response
 

@@ -536,7 +536,6 @@
       "_GATED": "fsm_llm.monitor.server.support",
       "_LLM_OPERATION_TIMEOUT": "fsm_llm.monitor.server.support",
       "_PRESET_CACHE_TTL": "fsm_llm.monitor.server.routes_visualize",
-      "_SECURITY_HEADERS": "fsm_llm.monitor.server.application",
       "_T": "fsm_llm.monitor.server.support",
       "_TRUSTED_HOSTS": "fsm_llm.monitor.server.application",
       "_UNSAFE_METHODS": "fsm_llm.monitor.server.application",

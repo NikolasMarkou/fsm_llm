@@ -111,7 +111,7 @@ Server endpoints the frontend relies on (defined in `server/`): `GET /api/auth`,
 ## Dependencies
 
 - Browser only: ES modules, `fetch`, `WebSocket`, `sessionStorage`, Clipboard API.
-- External: Google Fonts (`Inter` 400/500/600/700, `JetBrains Mono` 400) via `@font-face` URLs in `style.css`, `font-display: swap`, system font fallbacks.
+- External: `Inter` 400/500/600/700 and `JetBrains Mono` 400 from fonts.gstatic.com via `@font-face` URLs in `style.css` (`font-display: swap`, system font fallbacks). The CSP names that one host in `font-src`; a font, stylesheet or script URL on another host is blocked, and `test_csp.py` fails when `style.css` or `index.html` names a host the policy does not cover (add the host to `_STRICT_CSP` in `server/application.py` only with a decision, D-011 of plan bae35b90).
 - Server side: `fastapi.staticfiles.StaticFiles`, the Jinja2 template, `flows.json` read by `server/application.py`. The server accepts the key as `X-API-Key` (or `Authorization: Bearer`) and gates mutating routes; `/api/auth` is never gated.
 
 ## Failure modes

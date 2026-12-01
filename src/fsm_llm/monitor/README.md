@@ -114,4 +114,4 @@ fsm-llm-monitor --api-key secret
 - Cancelling an agent sets a flag, but an agent run cannot be interrupted mid-flight. Destroying it waits 1.5 seconds and then leaves the thread running.
 - Secret-looking context values are always hidden. Internal keys (prefixes `_`, `system_`, `internal_`, `__`) are hidden unless `show_internal_keys` is turned on in Settings.
 - The workflow graphs in `static/flows.json` are drawn by hand and can drift from the real workflow code. An agent graph is the pattern's file machine with `<name>` placeholders (`native_fc` draws five states where a default run builds three), and `swarm` and `reasoning.solve` have no graph.
-- The page loads its fonts from Google Fonts; offline, the browser falls back to system fonts.
+- The page loads its fonts (Inter, JetBrains Mono) from fonts.gstatic.com, which the Content-Security-Policy allows through `font-src`; offline, the browser falls back to system fonts. The docs pages `/api/docs` (Swagger UI) and `/redoc` load scripts from cdn.jsdelivr.net and are the only paths with a relaxed CSP (D-011 of plan bae35b90); the dashboard keeps `script-src 'self'`.

@@ -1729,6 +1729,11 @@
       "delta": 1,
       "reason": "plan bae35b90 step 9: new anchor D-010 in monitor/server/websocket.py (the /ws tick gather runs in one worker thread)",
       "token": "plan-2026-12-01T144430-bae35b90/D-010"
+    },
+    {
+      "delta": 1,
+      "reason": "plan bae35b90 step 10: new anchor D-011 in monitor/server/application.py (the CSP: font-src for the dashboard fonts, a relaxed copy for the two docs pages only)",
+      "token": "plan-2026-12-01T144430-bae35b90/D-011"
     }
   ]
 }
