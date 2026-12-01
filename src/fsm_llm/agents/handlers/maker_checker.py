@@ -36,7 +36,10 @@ __all__ = [
 # Do NOT move the count back into track_revisions or key it on
 # extraction. Entry does not clear anything (D-013 below).
 def count_revision(context: dict[str, Any]) -> dict[str, Any]:
-    """Bump ``revision_count`` on entry to ``check``."""
+    """Bump ``revision_count`` on every entry to ``check``, the first check included.
+
+    So the count is the number of checks, and ``max_revisions`` bounds checks, not revisions.
+    """
     return {ContextKeys.REVISION_COUNT: context.get(ContextKeys.REVISION_COUNT, 0) + 1}
 
 
@@ -126,6 +129,9 @@ def make_revise_handlers() -> tuple[
 # reads the flag the limiter set on this same turn.
 def force_pass_at_limit(context: dict[str, Any]) -> dict[str, Any]:
     """Force ``checker_passed`` once the budget or the revision cap is spent.
+
+    Rule in one sentence: the cap fires when the number of checks so far reaches
+    ``max_revisions``, so at most ``max_revisions - 1`` revisions run and 0 and 1 are the same.
 
     Registered on the check state only (D-007); returns ``{}`` otherwise. The cap is
     ``revision_count >= _max_revisions`` (the count is bumped on check entry, so a check turn whose

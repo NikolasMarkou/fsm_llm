@@ -837,3 +837,23 @@ class TestMakerCheckerNullExtraction:
         assert result.final_context[ContextKeys.REVISION_COUNT] == max_revisions
         assert (result.success, result.stop_reason) == (False, "forced_pass")
         assert result.answer == llm.judged[-1]
+
+    @pytest.mark.parametrize("max_revisions", [0, 1])
+    def test_zero_and_one_both_end_at_the_first_check(self, max_revisions):
+        # Pins the documented rule (plan bae35b90 D-003): max_revisions bounds the
+        # CHECKS, so 0 and 1 both end at the first check with no revision. This
+        # row passes on the parent: it pins current behaviour.
+        llm = _AlwaysRejectLLM()
+        agent = MakerCheckerAgent(
+            maker_instructions="Write",
+            checker_instructions="Check",
+            max_revisions=max_revisions,
+            config=AgentConfig(max_iterations=40),
+            llm_interface=llm,
+        )
+        result, states = _run_recording_states(agent, "Write a haiku")
+
+        assert states.count("check") == 1
+        assert "revise" not in states
+        assert result.final_context[ContextKeys.REVISION_COUNT] == 1
+        assert (result.success, result.stop_reason) == (False, "forced_pass")

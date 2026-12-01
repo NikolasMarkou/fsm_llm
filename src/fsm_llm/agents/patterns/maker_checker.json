@@ -264,12 +264,12 @@
       "properties": {
         "cap": {
           "type": "boolean",
-          "description": "Select the revision-cap variant (the check edge also fires at max_revisions)"
+          "description": "Select the revision-cap variant (the check edge also fires once the number of checks reaches max_revisions)"
         },
         "max_revisions": {
           "type": "integer",
           "minimum": 0,
-          "description": "Revision cap: the check edge fires at it (cap variant) and the force-pass handler reads it"
+          "description": "Bound on the number of checks, first check included (at most max_revisions - 1 revisions run; 0 and 1 behave the same): the check edge fires at it (cap variant) and the force-pass handler reads it"
         },
         "quality_threshold": {
           "type": "number",

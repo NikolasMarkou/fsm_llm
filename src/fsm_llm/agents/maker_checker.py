@@ -83,7 +83,10 @@ class MakerCheckerAgent(PatternAgent):
         :param maker_instructions: What the maker should produce
         :param checker_instructions: What the checker should evaluate
         :param config: Agent configuration (defaults to AgentConfig())
-        :param max_revisions: Maximum number of revision cycles
+        :param max_revisions: Bound on the number of CHECKS, not of revisions: the count is bumped on
+            every entry to ``check``, the first check of the initial draft included, and the loop
+            ends at ``count >= max_revisions``, so at most ``max_revisions - 1`` revisions run and
+            0 and 1 behave the same (the first check ends the loop)
         :param quality_threshold: Minimum quality score to pass (0.0-1.0)
         :param api_kwargs: Additional kwargs passed to fsm_llm.API
         """

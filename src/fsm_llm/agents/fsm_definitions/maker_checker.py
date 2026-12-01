@@ -37,7 +37,9 @@ def build_maker_checker_fsm(
 
     ``max_revisions`` (optional): the check -> output edge also fires once
     ``revision_count`` reaches it (the file's ``cap`` variant). The count is bumped on
-    check entry, so the cap holds when the checker's extraction is null (plan
+    every check entry, the first check of the initial draft included, so it bounds the
+    number of CHECKS: at most ``max_revisions - 1`` revisions run, and 0 and 1 behave the
+    same. It is bumped on entry, so the cap holds when the checker's extraction is null (plan
     5ed71cf2/D-009). The FSM is the pattern file ``fsm_llm/agents/patterns/maker_checker.json``
     with the two caller texts filled by ``pattern_inputs.pattern_fsm`` (plan a555dcfe step 16):
     the same dict, in the same key order, as the builder this replaced.
