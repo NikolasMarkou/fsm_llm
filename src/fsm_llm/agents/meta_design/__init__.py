@@ -20,6 +20,11 @@ Modules so far:
 - ``suggest`` - ``suggestions_from`` and ``change_for``: numbered suggestions derived by code from
   the findings, and one change text for ``fix N`` or ``fix all`` (no model call)
 
+- ``tryrun`` - ``RunReport``, ``RunPort`` and ``FsmTryPort``: run feedback of a draft, an FSM in
+  process over typed messages (``simulation.play``), never raising
+- ``run_port`` - ``SubprocessRunPort``: a workflow or an agent through ``fsm-llm-run --json`` in a
+  killable child process against a temporary library
+
 Later steps add the session, the suggestions, the run ports and the chat loop here and extend
 the static ``__all__``.
 """
@@ -34,7 +39,9 @@ from .history import (
     DraftVersion,
     VersionEntry,
 )
+from .run_port import SubprocessRunPort
 from .suggest import Suggestion, change_for, suggestions_from
+from .tryrun import FsmTryPort, RunPort, RunReport, TurnRecord
 
 __all__ = [
     "HISTORY_CAP",
@@ -45,7 +52,12 @@ __all__ = [
     "DraftHistory",
     "DraftVersion",
     "FieldChange",
+    "FsmTryPort",
+    "RunPort",
+    "RunReport",
+    "SubprocessRunPort",
     "Suggestion",
+    "TurnRecord",
     "VersionEntry",
     "change_for",
     "check_draft",
