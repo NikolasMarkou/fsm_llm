@@ -38,7 +38,7 @@ serve(async (url, opts) => {
         return typeof commandReply === 'function' ? commandReply(body) : commandReply;
     }
     if (url.startsWith('/api/builder/progress/')) { log.progress++; if (progressGate) await progressGate; return { progress: progressReply }; }
-    if (url === '/api/library') return { fsms: [{ name: 'saved <b>one</b>', states: 2, valid: true }, { name: 'ro', states: 3, valid: true, editable: false, editable_reason: 'hand logic' }], executables: [{ name: 'wf1', kind: 'workflow', valid: true }] };
+    if (url === '/api/library') return { fsms: [{ name: 'saved <b>one</b>', states: 2, valid: true }, { name: 'ro', states: 3, valid: true, editable: false, editable_reason: 'hand logic' }], executables: [{ name: 'wf1', kind: 'workflow', valid: true }, { name: 'ag1', kind: 'pattern', valid: true }] };
     if (url === '/api/builder/sessions') return { sessions: [{ name: 'draft-a', kind: 'fsm', versions: 3, saved_at: '2026-12-01' }] };
     if (url.startsWith('/api/fsm/visualize')) return { nodes: [], edges: [] };
     if (url.startsWith('/api/builder/') && opts?.method === 'DELETE') return {};
@@ -123,6 +123,22 @@ await act({ dataset: { design: 'cmd', cmd: 'try' } });
 const tryTab = tabState().selected;
 await act({ dataset: { design: 'cmd', cmd: 'ask' } });
 result.chipsNoRequest = { requests: log.commands.length, tab: tryTab, input: el('builder-message-input').value };
+
+// --- 6b. the Diff tab compares the previous with the current version when it is opened (once per version); a diff the user asked for is not repeated
+log.commands.length = 0;
+await act({ dataset: { design: 'tab', tab: 'diff' } });   // version 3 is current and a diff for it was asked in section 6: nothing is sent
+const noRepeat = log.commands.length;
+commandReply = body => ({ reply: `did ${body.command}`, design: mk({ versions: versions.map(v => ({ ...v, current: v.number === 2 })) }), ...fields() });
+await act({ dataset: { design: 'cmd', cmd: 'show' } });   // version 2 is current now, with no diff in the design
+log.commands.length = 0;
+await act({ dataset: { design: 'tab', tab: 'diff' } });
+const opened = sent();
+await act({ dataset: { design: 'tab', tab: 'checks' } });
+await act({ dataset: { design: 'tab', tab: 'diff' } });
+result.autoDiff = { noRepeat, opened, total: log.commands.length };
+commandReply = body => ({ reply: `did ${body.command}`, design: mk(), ...fields() });
+await act({ dataset: { design: 'cmd', cmd: 'show' } });
+design.onAction({ dataset: { design: 'tab', tab: 'checks' } });
 
 // --- 7. typed slash commands
 log.commands.length = 0;
@@ -260,6 +276,7 @@ builder.resetBuilder();
 design.onAction({ dataset: { design: 'open-saved', name: 'wf1', kind: 'workflow' } }); await sleep(30);
 design.onAction({ dataset: { design: 'resume', name: 'draft-a' } }); await sleep(30);
 design.onAction({ dataset: { design: 'open-saved', name: 'saved <b>one</b>', kind: 'fsm' } }); await sleep(30);
+design.onAction({ dataset: { design: 'open-saved', name: 'ag1', kind: 'agent' } }); await sleep(30);
 result.starts = log.starts.map(b => ({ ...b }));
 // opening a saved artifact on a server that answers with no design says so
 

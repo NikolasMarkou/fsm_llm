@@ -93,6 +93,7 @@ let _listGen = 0;            // the Open saved and Resume lists
 let _tryMessages = [''];
 let _tryInputs = [{ k: '', v: '' }];
 let _diffSel = { a: null, b: null };
+let _autoDiffed = -1;   // the version number the Diff tab already compared with its predecessor on opening
 let _moved = [];             // [{node, parent, next}] for the nodes mounted into the workspace
 const _sig = {};
 
@@ -179,6 +180,7 @@ export function reset() {
     _tryMessages = [''];
     _tryInputs = [{ k: '', v: '' }];
     _diffSel = { a: null, b: null };
+    _autoDiffed = -1;
     _progressGen++;
     if (_mounted) unmount();
     _design = null;
@@ -310,7 +312,18 @@ function _setTab(tab, focus = false) {
     _tab = tab;
     _renderTabs();
     if (tab === 'diagram') _host?.redrawGraph?.();  // the graph is laid out against a visible pane
+    if (tab === 'diff') _autoDiff();
     if (focus) $(`dtab-${tab}`)?.focus?.();
+}
+
+/** Opening the Diff tab with at least two versions compares the previous with the current one (no model call), once per version. */
+function _autoDiff() {
+    const versions = _list(_design?.versions);
+    const cur = versions.find(v => v && v.current);
+    if (!cur || versions.length < 2 || _design?.diff || _autoDiffed === cur.number) return;
+    if (!_host?.sessionId?.() || _host.isBusy()) return;
+    _autoDiffed = cur.number;
+    runCommand('diff', {});
 }
 
 function _renderTabs() {
@@ -791,6 +804,7 @@ export async function runCommand(command, args = {}, opts = {}) {
         return null;
     }
     if (_host.isBusy()) { showToast('A request is still running. Wait for it to finish.', 'error'); return null; }
+    if (command === 'diff') _autoDiffed = _list(_design?.versions).find(v => v && v.current)?.number ?? -1;   // a diff the user asked for is never repeated by the Diff tab
     if (opts.echo) _host.appendBubble('user', opts.echo);
     const req = _host.begin(opts.verb || VERBS[command] || 'Working');
     if (!req) return null;
@@ -958,7 +972,8 @@ export async function loadStartLists() {
         sessions = _list(r?.sessions).filter(s => s && typeof s.name === 'string');
     } catch { sessions = null; }
     if (gen !== _listGen) return;
-    const rows = [...lib.fsms.map(r => ({ ...r, kind: 'fsm' })), ...lib.executables];
+    // an executable row names the DOCUMENT kind: a `workflow` is one, every other (`pattern`) is an agent preset
+    const rows = [...lib.fsms.map(r => ({ ...r, kind: 'fsm' })), ...lib.executables.map(r => ({ ...r, kind: r.kind === 'workflow' ? 'workflow' : 'agent' }))];
     _show('builder-open-btn', lib.configured || sessions !== null);
     const saved = rows.length
         ? `<h4 class="dsection">Saved in the library</h4><ul class="dopen-list">${rows.map(_openRow).join('')}</ul>`

@@ -3147,5 +3147,7 @@ button.btn > span:only-child { vertical-align: baseline; }
 .builder-design-on #builder-diagram-slot { flex: 1; min-height: 320px; display: flex; flex-direction: column; }
 .builder-design-on .builder-result-graph { flex: 1; max-height: none; min-height: 320px; margin: 0; border-radius: var(--radius-md); }
 .builder-design-on .builder-result-graph .graph-svg { height: 100%; min-height: 300px; }
+/* the graph fits the pane (the viewBox scales it); the shared renderer's minimum width would clip a long chain of states */
+.builder-design-on .builder-result-graph .graph-svg { min-width: 0 !important; }
 .builder-open-panel #builder-open-body { max-height: 280px; overflow-y: auto; }
 .dkv-empty { color: var(--text-tertiary); font-style: italic; }

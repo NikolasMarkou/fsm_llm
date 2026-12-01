@@ -890,6 +890,16 @@ class TestBuilderDesignWorkspace:
         out = probe("builder_design")["chipsNoRequest"]
         assert out == {"requests": 0, "tab": ["try"], "input": "/ask "}
 
+    def test_the_diff_tab_compares_the_previous_version_once_when_it_is_opened(
+        self, probe
+    ):
+        """Live reading of step 17: the tab used to open on "Pick two versions" with a Compare
+        button even though the last change was one click away."""
+        out = probe("builder_design")["autoDiff"]
+        assert out["noRepeat"] == 0  # a diff the user asked for is not asked again
+        assert out["opened"] == [{"command": "diff", "args": {}, "sid": "s1"}]
+        assert out["total"] == 1  # a second visit to the tab sends nothing
+
     def test_typed_slash_commands_map_to_commands(self, probe):
         typed = probe("builder_design")["typed"]
         assert typed == [
@@ -1059,6 +1069,17 @@ class TestBuilderDesignWorkspace:
             starts[3]["library_name"] == "saved <b>one</b>"
         )  # sent as data, shown escaped
         assert "library_name" not in starts[0]  # a plain start has no new field
+
+    def test_a_saved_agent_is_listed_and_opened_as_an_agent(self, probe):
+        """Live reading of step 17: the library names an agent's document kind `pattern`, which
+        the list used to draw (and open) as an FSM."""
+        out = probe("builder_design")
+        body = out["open"]["body"]
+        assert body.count("dchip-kind-agent") == 1 and 'data-kind="agent"' in body
+        assert body.count("dchip-kind-workflow") == 1
+        assert "pattern" not in body
+        assert out["starts"][4]["library_name"] == "ag1"
+        assert out["starts"][4]["kind"] == "agent"
 
     def test_a_loaded_artifact_saves_back_over_its_own_name(self, probe):
         out = probe("builder_design")
