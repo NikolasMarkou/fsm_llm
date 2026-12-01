@@ -1160,6 +1160,54 @@ class TestBuilderDesignWorkspace:
         assert "<img" not in shown and "&lt;img" in shown
 
 
+class TestAskOnThePage:
+    """Plan 030aea07 step 19: `/ask` was parsed and chipped before the server answered it; now the
+    page shows the answer as an assistant bubble and nothing about a question changes the draft."""
+
+    def test_a_typed_question_goes_out_whole_and_the_answer_is_a_bubble(self, probe):
+        out = probe("builder_design")["askTyped"]
+        assert out["sent"] == [
+            {
+                "command": "ask",
+                "args": {"question": "what happens if the user gives an invalid size?"},
+                "sid": "s1",
+            }
+        ]
+        assert out["echo"] is True and out["reading"] is True
+        assert out["added"] >= 2
+        assert out["tab"] == ["draft"]  # a question moves no tab
+
+    def test_hostile_answer_and_question_text_stay_text(self, probe):
+        out = probe("builder_design")["askHostile"]
+        assert out["raw"] is False and out["escaped"] is True
+        assert out["sent"]["args"] == {"question": "<b>x</b> why?"}
+
+    def test_an_empty_question_is_refused_on_the_page_with_no_request(self, probe):
+        out = probe("builder_design")["askEmpty"]
+        assert out["sent"] == [] and out["error"] is True
+
+    def test_the_chip_prefills_the_input_and_sends_nothing(self, probe):
+        out = probe("builder_design")["askChip"]
+        assert out["sent"] == [] and out["value"] == "/ask "
+
+    def test_a_long_question_is_sent_as_typed_and_the_servers_refusal_is_shown(
+        self, probe
+    ):
+        out = probe("builder_design")["askLong"]
+        assert out["sent"] == 900 and out["error"] is True
+
+    def test_an_older_server_that_does_not_know_ask_gives_an_error_bubble(self, probe):
+        out = probe("builder_design")["askOld"]
+        assert out["error"] is True and out["still"] is True
+
+    def test_a_read_only_artifact_may_ask(self, probe):
+        out = probe("builder_design")["askReadonly"]
+        assert len(out["sent"]) == 1 and out["chipOff"] is False
+
+    def test_the_page_has_no_not_built_text_for_ask(self):
+        assert "not built yet" not in _DESIGN_JS
+
+
 class TestChatInputAndMarkdownBlocks:
     """Plan 51fde95b step 12.1: the two quirks plan 52ce5464 carried."""
 

@@ -69,6 +69,11 @@ COMMANDS: tuple[tuple[str, str, str], ...] = (
         "(its opinion, one model call)",
     ),
     ("apply", "/apply N", "make idea N of /suggest more one change request"),
+    (
+        "ask",
+        "/ask QUESTION",
+        "ask the model about the draft (its reading, never a change, one model call)",
+    ),
     ("fix", "/fix N [N...] | all", "have the builder fix those suggestions"),
     ("undo", "/undo", "back to the previous version"),
     ("redo", "/redo", "forward to the next version"),
@@ -126,6 +131,7 @@ class _Chat:
             "check": lambda arg: self.say(session.check()),
             "suggest": self.do_suggest,
             "apply": self.do_apply,
+            "ask": self.do_ask,
             "fix": self.do_fix,
             "undo": lambda arg: self.say(session.undo()),
             "redo": lambda arg: self.say(session.redo()),
@@ -291,6 +297,12 @@ class _Chat:
                 self.error("Usage: /apply N")
             return
         self.slow(lambda: self.session.apply_idea(found[0]))
+
+    def do_ask(self, arg: str) -> None:
+        if not arg:
+            self.error("Usage: /ask QUESTION")
+            return
+        self.slow(lambda: self.session.ask(arg))
 
     def do_fix(self, arg: str) -> None:
         words = arg.lower().split()

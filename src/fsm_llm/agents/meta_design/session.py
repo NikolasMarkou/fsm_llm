@@ -49,6 +49,9 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
   step 18 (``session_ideas``): ONE model call for ideas beyond the checker's list, labelled the
   model's opinion and filtered by code, and the idea the user chose as ONE change (source ``idea``,
   carried as code's own line, D-024); ``snapshot().ideas`` holds them for the version they are for.
+``ask(question)``
+  step 19 (``session_ask``): ONE model call that answers a question about the current draft as the
+  model's reading (labelled, never the checker's verdict, never a change, D-026); it adds no version.
 ``suggestions()``, ``fix(numbers=None, all=False)``, ``fix_run()``, ``try_run(messages=(), inputs=None)``,
 ``load(name, kind=None)``, ``library_entries()``, ``adopt_document(document)``, ``save(name=None, *, allow_invalid=False)``
   step 11, as mixins (``session_fix``, ``session_run``, ``session_library``, ``session_save``); the
@@ -101,6 +104,7 @@ from .ideas import IDEAS_NOTE
 from .ops import apply_ops
 from .reply import DesignReply, DesignSnapshot, ReplyKind
 from .save_port import SavePort
+from .session_ask import AskMixin
 from .session_ideas import IdeasMixin
 from .session_library import LibraryMixin
 from .session_run import TryMixin
@@ -169,7 +173,7 @@ def _carry(lines: Iterable[str]) -> tuple[str, ...]:
     )
 
 
-class DesignSession(IdeasMixin, TryMixin, LibraryMixin, SaveMixin):
+class DesignSession(AskMixin, IdeasMixin, TryMixin, LibraryMixin, SaveMixin):
     """A design chat over one ``MetaBuilderAgent``; see the module contract."""
 
     def __init__(

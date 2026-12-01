@@ -56,7 +56,7 @@ from typing import Any
 from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.llm.json_extraction import extract_json_from_text
 
-from .checks import plain
+from .checks import escape_markers, plain
 from .ops import STATE_FIELDS
 from .suggest import Suggestion
 
@@ -312,10 +312,7 @@ def ideas_prompt(
     listed: Sequence[Suggestion],
 ) -> str:
     """The one user turn of the ideas call; see the module contract."""
-    data = "\n".join(
-        f"\\{line}" if line.strip() in _MARKERS else line
-        for line in draft_text.splitlines()
-    )
+    data = escape_markers(draft_text, _MARKERS)
     cap = MetaDefaults.REFINE_CHANGE_CHARS
     # the line a loaded draft carries is code's placeholder, not something the user asked for
     asked = [

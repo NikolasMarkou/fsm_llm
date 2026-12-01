@@ -473,7 +473,7 @@ async def api_builder_send(req: BuilderSendRequest) -> dict[str, Any]:
 @app.post("/api/builder/command", dependencies=_GATED)
 async def api_builder_command(req: BuilderCommandRequest) -> dict[str, Any]:
     """Run one design command of a builder session: ``show``, ``diff``, ``check``, ``undo``,
-    ``redo``, ``goto``, ``fix``, ``try``, ``adopt``, ``suggest_more`` or ``apply_idea``
+    ``redo``, ``goto``, ``fix``, ``try``, ``adopt``, ``suggest_more``, ``apply_idea`` or ``ask``
     (``design_wire.COMMANDS``).
 
     Returns what a send returns (``reply``, ``reply_kind``, ``design`` and the result fields of the
@@ -481,7 +481,7 @@ async def api_builder_command(req: BuilderCommandRequest) -> dict[str, Any]:
     version, a read-only draft) is a 200 whose ``reply_kind`` is ``refused``. 400 for an unknown or
     unbuilt command, a bad argument or a session that is not a design session, 404 for an unknown
     session, 409 while a send or another command runs. Every command takes the same slot and
-    bound as a send: only ``fix``, ``suggest_more`` and ``apply_idea`` (and ``try`` of an FSM, which
+    bound as a send: only ``fix``, ``suggest_more``, ``apply_idea`` and ``ask`` (and ``try`` of an FSM, which
     chats with the draft) call a model.
     """
     call = parse_command(req.command, req.args)  # a bad request takes no slot

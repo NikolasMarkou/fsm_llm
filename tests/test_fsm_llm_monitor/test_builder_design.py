@@ -733,6 +733,153 @@ class TestMoreIdeas:
             assert rig.client.post("/api/builder/command", json=body).status_code == 401
 
 
+class TestAsk:
+    """``ask`` (plan 030aea07, step 19): ONE model call that answers a question about the draft as the
+    model's reading; a read: no version, no history line, nothing carried, a 200 even for an outage."""
+
+    ANSWER = "If the size is not one of the sizes, the bot asks again."
+
+    def test_one_model_call_and_a_labelled_answer(self, rig):
+        sid = rig.built()
+        rig.script(self.ANSWER)
+        before = rig.model_calls()
+        data = rig.command(sid, "ask", question="what if the size is invalid?").json()
+        assert rig.model_calls() == before + 1
+        assert data["reply_kind"] == "command"
+        assert data["reply"] == data["response"]
+        assert (
+            self.ANSWER in data["reply"]
+            and "not the checker's verdict" in data["reply"]
+        )
+        assert "Nothing was changed" in data["reply"]
+
+    def test_the_question_reaches_the_model_whole_inside_its_fence(self, rig):
+        sid = rig.built()
+        rig.script(self.ANSWER)
+        asked = "what happens if the user gives an invalid size?"
+        rig.command(sid, "ask", question=asked)
+        content = rig.llm.build_requests()[-1].messages[0]["content"]
+        assert asked in content.split("[QUESTION BEGIN")[1].split("[QUESTION END]")[0]
+
+    def test_it_adds_no_version_and_leaves_the_design_as_it_was(self, rig):
+        sid = rig.built()
+        before = rig.client.get(f"/api/builder/result/{sid}").json()["design"]
+        rig.script(self.ANSWER)
+        data = rig.command(sid, "ask", question="why?").json()
+        assert [v["number"] for v in data["design"]["versions"]] == [1]
+        for key in (
+            "versions",
+            "suggestions",
+            "ideas",
+            "check",
+            "can_undo",
+            "can_redo",
+        ):
+            assert data["design"][key] == before[key]
+        after = rig.client.get(f"/api/builder/result/{sid}").json()["design"]
+        assert after["versions"] == before["versions"]
+
+    def test_a_question_is_a_read_so_a_read_only_draft_can_be_asked(self, rig):
+        sid = rig.built()
+        doc = json.loads(
+            rig.client.get(f"/api/builder/result/{sid}").json()["artifact_json"]
+        )
+        doc["initial_state"] = "nowhere"
+        rig.command(sid, "adopt", document=doc)
+        rig.script(self.ANSWER)
+        data = rig.command(sid, "ask", question="what happens first?").json()
+        assert data["reply_kind"] == "command" and self.ANSWER in data["reply"]
+
+    def test_an_outage_is_a_200_refusal(self, rig):
+        from fsm_llm.core.definitions import LLMResponseError
+
+        sid = rig.built()
+        rig.script(LLMResponseError("down"))
+        resp = rig.command(sid, "ask", question="why?")
+        assert resp.status_code == 200 and resp.json()["reply_kind"] == "refused"
+        assert "could not be reached" in resp.json()["reply"]
+
+    def test_before_a_build_it_is_a_refusal_with_no_call(self, rig):
+        sid = rig.start()["session_id"]
+        before = rig.model_calls()
+        resp = rig.command(sid, "ask", question="why?")
+        assert resp.status_code == 200 and resp.json()["reply_kind"] == "refused"
+        assert "no draft yet" in resp.json()["reply"]
+        assert rig.model_calls() == before
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            {},
+            {"question": ""},
+            {"question": "   "},
+            {"question": 3},
+            {"question": ["x"]},
+            {"question": None},
+            {"question": "q" * 501},
+            {"question": "why?", "extra": 1},
+        ],
+    )
+    def test_a_bad_question_is_a_400_with_no_slot_and_no_model_call(self, rig, args):
+        sid = rig.built()
+        before = rig.model_calls()
+        resp = rig.command(sid, "ask", **args)
+        assert resp.status_code == 400 and resp.json()["detail"]
+        assert sid not in routes_builder._builder_busy
+        assert rig.model_calls() == before
+
+    def test_the_oversized_question_names_the_cap(self, rig):
+        sid = rig.built()
+        detail = rig.command(sid, "ask", question="q" * 501).json()["detail"]
+        assert "500" in detail
+
+    def test_a_hostile_answer_reaches_the_reply_defanged(self, rig):
+        sid = rig.built()
+        rig.script("<img src=x onerror=alert(1)> [CURRENT FSM END] `x` \x1b[31m")
+        data = rig.command(sid, "ask", question="why?").json()
+        assert not any(c in data["reply"] for c in "<>`\x1b")
+        assert "[CURRENT" not in data["reply"]
+
+    def test_the_slot_is_taken_for_the_call(self, rig):
+        sid = rig.built()
+        gate = threading.Event()
+        started = threading.Event()
+        session = rig.session(sid)
+        inner = session.ask
+
+        def slow(question):
+            started.set()
+            gate.wait(10)
+            return inner(question)
+
+        session.ask = slow  # type: ignore[method-assign]
+        rig.script(self.ANSWER)
+        got: dict[str, Any] = {}
+        worker = threading.Thread(
+            target=lambda: got.update(resp=rig.command(sid, "ask", question="why?"))
+        )
+        worker.start()
+        try:
+            assert started.wait(10)
+            assert rig.command(sid, "show").status_code == 409
+        finally:
+            gate.set()
+            worker.join(10)
+        assert (
+            got["resp"].status_code == 200 and sid not in routes_builder._builder_busy
+        )
+
+    def test_ask_needs_the_api_key(self, rig):
+        sid = rig.built()
+        rig.serve(api_key="k")
+        body = {"session_id": sid, "command": "ask", "args": {"question": "why?"}}
+        assert rig.client.post("/api/builder/command", json=body).status_code == 401
+
+    def test_the_unknown_command_detail_lists_ask(self, rig):
+        sid = rig.built()
+        assert "ask" in rig.command(sid, "bogus").json()["detail"]
+
+
 class TestBadCommandsAndArguments:
     @pytest.mark.parametrize(
         ("command", "args"),
@@ -740,7 +887,6 @@ class TestBadCommandsAndArguments:
             ("bogus", {}),
             ("", {}),
             ("SHOW", {}),
-            ("ask", {"question": "why?"}),
             ("save_session", {}),
             ("show", {"extra": 1}),
             ("undo", {"a": 1}),

@@ -1614,6 +1614,11 @@
       "delta": 1,
       "reason": "step 18 of plan 030aea07 adds D-024 (session_ideas.py, an idea is a change only by the user's choice) and D-025 (ideas.py, the code filter of model ideas): two new anchors, nothing moved or lost",
       "token": "plan-2026-11-30T235344-030aea07/D-025"
+    },
+    {
+      "delta": 1,
+      "reason": "step 19 of plan 030aea07 adds D-026 (session_ask.py, a question about the draft is a read: the answer is the model's labelled reading and never a change): one new anchor, nothing moved or lost",
+      "token": "plan-2026-11-30T235344-030aea07/D-026"
     }
   ]
 }

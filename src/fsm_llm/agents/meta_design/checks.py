@@ -36,6 +36,10 @@ Interface contract
 ``plain(value, cap)``
   the one defang of this package: control-stripped, ``[ ] < >`` and backticks defanged, one line,
   cut at ``cap``. Text of a document is untrusted, so every echo goes through it.
+``escape_markers(text, markers) -> str``
+  ``text`` with a backslash before every line that equals one of ``markers`` (after stripping), so
+  data shown to a model between marker lines can never spell one of them on a line of its own.
+  Pure; the one fence rule of the ideas call and the ask call.
 
 ``check_fsm`` and ``check_executable`` never raise; neither does anything here but the two
 ``ValueError`` cases above.
@@ -71,6 +75,7 @@ __all__ = [
     "DraftCheck",
     "DraftFinding",
     "check_draft",
+    "escape_markers",
     "plain",
     "save_policy",
 ]
@@ -85,6 +90,14 @@ _RESERVE = 40  # room kept for the "and K more" line
 def plain(value: object, cap: int = _TEXT_CHARS) -> str:
     """``value`` as one safe line (see the module contract); ``""`` for a non-string."""
     return safe_text(value, cap).replace("`", "'") if isinstance(value, str) else ""
+
+
+def escape_markers(text: str, markers: Iterable[str]) -> str:
+    """``text`` with every line that equals a marker escaped; see the module contract."""
+    spelled = frozenset(markers)
+    return "\n".join(
+        f"\\{line}" if line.strip() in spelled else line for line in text.splitlines()
+    )
 
 
 @functools.lru_cache(maxsize=256)

@@ -351,5 +351,38 @@ result.ideasOld = html('design-checks');
 commandReply = () => ({ reply: 'ok', ...fields(), design: mk({ ideas: [{ number: HOSTILE, text: HOSTILE, why: HOSTILE, label: HOSTILE }, 'junk', { text: '' }], ideas_note: HOSTILE }) });
 await act({ dataset: { design: 'cmd', cmd: 'show' } });
 result.ideasHostile = { raw: /<img/i.test(html('design-checks')), escaped: html('design-checks').includes('&lt;img'), html: html('design-checks') };
+// --- 20. /ask (step 19): the question goes out whole, the answer is an assistant bubble, hostile text stays text, a read-only artifact may ask, an older server's 400 is an error bubble
+await begin(); await say('build it', 60);
+const reading = 'The model\'s reading of the draft (not the checker\'s verdict, and not a change):\n\nIt asks again.\n\nNothing was changed.';
+commandReply = () => ({ reply: reading, design: mk(), ...fields() });
+log.commands.length = 0;
+const sentBubbles = el('builder-chat').html.length;
+await say('/ask what happens if the user gives an invalid size?', 40);
+result.askTyped = { sent: sent(), echo: bubbles().includes('/ask what happens if the user gives an invalid size?'), reading: bubbles().includes('It asks again.') && bubbles().includes('not the checker'), added: el('builder-chat').html.length - sentBubbles, tab: tabState().selected };
+commandReply = () => ({ reply: `<img src=x onerror=alert(1)> ${HOSTILE}`, design: mk(), ...fields() });
+await say('/ask <b>x</b> why?', 40);
+result.askHostile = { raw: /<img/i.test(bubbles()), escaped: bubbles().includes('&lt;img'), sent: sent().at(-1) };
+log.commands.length = 0;
+await say('/ask', 20); await say('/ask   ', 20);
+result.askEmpty = { sent: sent(), error: bubbles().includes('Use /ask followed by your question.') };
+// the chip prefills the input and sends nothing
+log.commands.length = 0;
+await act({ dataset: { design: 'cmd', cmd: 'ask' } });
+result.askChip = { sent: sent(), value: el('builder-message-input').value };
+// a question over the server's cap: the server's refusal is shown as an error bubble, the question is not cut on the page
+commandReply = () => ({ fail: 'ask: The question is 900 characters and a question is at most 500: make it shorter.' });
+log.commands.length = 0;
+await say('/ask ' + 'q'.repeat(900), 40);
+result.askLong = { sent: sent().at(-1).args.question.length, error: bubbles().includes('at most 500') };
+// an older server that does not know ask: its 400 detail is shown, nothing else breaks
+commandReply = () => ({ fail: 'unknown command \'ask\'; the commands are show, diff' });
+await say('/ask why?', 40);
+result.askOld = { error: bubbles().includes('unknown command'), still: shown('builder-workspace') };
+// a read-only artifact may ask (a question is a read)
+commandReply = () => ({ reply: reading, ...fields(), design: mk({ editable: false }) });
+await act({ dataset: { design: 'cmd', cmd: 'show' } });
+log.commands.length = 0;
+await say('/ask what does it do?', 40);
+result.askReadonly = { sent: sent(), chipOff: chipOff('ask') };
 out(result);
 setTimeout(() => process.exit(0), 100);
