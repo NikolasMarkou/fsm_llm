@@ -346,7 +346,7 @@ def approval_gate(
     """
     if ctx.hitl is None or ctx.approval_predicate is None:
         return []
-    check = make_hitl_checker(ctx.hitl, policy=ctx.approval_predicate)
+    check = make_hitl_checker(ctx.hitl, policy=ctx.approval_predicate, tools=ctx.tools)
     return [
         create_handler(HandlerNames.HITL_GATE)
         .with_priority(HandlerPriorities.HITL_GATE)

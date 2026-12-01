@@ -116,7 +116,12 @@ class HitlGateMixin(_AgentSurface):
         predicate = self._approval_predicate
         if hitl is None or predicate is None:
             return
-        self._register_hitl_gate(api, make_hitl_checker(hitl, policy=predicate))
+        self._register_hitl_gate(
+            api,
+            make_hitl_checker(
+                hitl, policy=predicate, tools=getattr(self, "tools", None)
+            ),
+        )
 
     def _refuse_unapprovable_flagged_tools(self) -> None:
         """Raise ``AgentError`` when flagged tools exist and nobody can decide on them.
@@ -196,7 +201,10 @@ class HitlGateMixin(_AgentSurface):
         if current_context.get(ContextKeys.APPROVAL_GRANTED) is True:
             return
 
-        tool_call = tool_call_from_context(current_context)
+        # The recovered call (D-005 of plan bae35b90): the policy, the human and the grant
+        # all see the call the executor runs. Do NOT pass no registry here.
+        tools = getattr(self, "tools", None)
+        tool_call = tool_call_from_context(current_context, tools)
         tool_name, tool_input = tool_call.tool_name, tool_call.parameters
 
         # DECISION plan-2026-09-24T091842-c1d5bfbc/D-005: ask only about a
@@ -209,7 +217,6 @@ class HitlGateMixin(_AgentSurface):
         # AgentHandlers.approval_refusal does. Do NOT pass get_data's stripped
         # view: a policy on a `_` key then never asks while the refusal blocks.
         gate = self._approval_predicate
-        tools = getattr(self, "tools", None)
         sub_id = api.get_sub_conversation_id(conversation_id)
         full = api.fsm_manager.get_complete_conversation(sub_id)["collected_data"]
         if not (tools and tool_name in tools and gate and gate(tool_call, full)):

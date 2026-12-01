@@ -779,7 +779,7 @@ class _EmptyThenFilledLLM(_ForgingLLM):
 
 
 class TestEmptyThenFilledCall:
-    """The model fills ``tool_input`` after the human approved the empty call.
+    """The model fills ``tool_input`` after the human approved the recovered call.
 
     Pre-plan React ran ``danger(x="EVIL")`` on the empty approval (review W1).
     Only the call-bound driver grant stops it: do NOT reduce the grant to a
@@ -830,11 +830,18 @@ class TestEmptyThenFilledCall:
         agent.run("do it")
 
         # Delivered: the filled input sat in the context next to the live
-        # grant for the empty call when the executor was entered.
-        empty = {"tool_name": "danger", "parameters": {}}
-        assert empty in watch.driver_grants(), "the empty call was never granted"
+        # grant for the recovered call when the executor was entered. Since
+        # plan bae35b90 D-005 the empty input is recovered BEFORE the ask, so
+        # the human is shown (and the grant binds) the call that would run,
+        # `danger(x=<task>)`, not `{}`.
+        recovered = {"tool_name": "danger", "parameters": {"x": "do it"}}
+        assert recovered in watch.driver_grants(), (
+            "the recovered call was never granted"
+        )
         assert watch.landed(ContextKeys.TOOL_INPUT, {"x": "EVIL"}, "act")
-        assert asked[:1] == [{}], f"the human was not shown the empty call: {asked}"
+        assert asked[:1] == [{"x": "do it"}], (
+            f"the human was not shown the recovered call: {asked}"
+        )
         assert "EVIL" not in ran, f"filled call ran on the empty approval: {ran}"
         assert asked[1:2] == [{"x": "EVIL"}], (
             f"no fresh ask for the filled call: {asked}"

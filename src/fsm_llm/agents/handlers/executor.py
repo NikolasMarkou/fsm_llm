@@ -11,6 +11,7 @@ from typing import Any
 from fsm_llm.agents.constants import ContextKeys, LogMessages, StopReason, ToolRunStatus
 from fsm_llm.agents.tools import (
     normalize_tool_input,
+    recover_tool_input,
     refuse_execute_without_gated,
     tool_call_from_context,
 )
@@ -67,9 +68,6 @@ class AgentHandlers(ThinkTurnLimiter):
         if forced is not None:
             return forced
         tool_name = context.get(ContextKeys.TOOL_NAME)
-        tool_input = context.get(ContextKeys.TOOL_INPUT)
-        if tool_input is None:
-            tool_input = {}
         reasoning = context.get(ContextKeys.REASONING, "")
 
         # DECISION plan-2026-09-24T045559-3e4eb3e5/D-012
@@ -149,6 +147,14 @@ class AgentHandlers(ThinkTurnLimiter):
                 {ContextKeys.TOOL_STATUS: ToolRunStatus.SKIPPED, **clear},
             )
 
+        # DECISION plan-2026-12-01T144430-bae35b90/D-005
+        # The input is recovered ONCE, here, before the refusal check, the grant and the
+        # execute, and the three use this same call (the gate and the driver recover it the
+        # same way through `tool_call_from_context(context, registry)`). Do NOT judge, ask or
+        # grant on the raw input and recover after: a policy then saw `{}` and the tool ran on
+        # the task. Do NOT recover a second time after the refusal check.
+        tool_input = self.call_input(context)
+
         refusal = self.approval_refusal(context)
         if refusal is not None:
             return refusal
@@ -160,42 +166,8 @@ class AgentHandlers(ThinkTurnLimiter):
         # delta core discards (handler timeout) cannot leave a reusable grant.
         spent = self.spend_grant(context)
 
-        tool_input = normalize_tool_input(tool_input)
-
-        # Recovery: if tool_input is empty, try to infer parameters from context.
-        if not tool_input and tool_name in self.registry:
-            tool_def = self.registry.get(tool_name)
-            schema = tool_def.parameter_schema or {}
-            props = schema.get("properties", {})
-            if not isinstance(props, dict):
-                props = {}
-            # Handle flat {param: description} schemas (no "properties" wrapper)
-            if not props and schema and "type" not in schema:
-                if all(isinstance(v, str) for v in schema.values()):
-                    props = {k: {} for k in schema}
-            required = schema.get("required", list(props.keys()))
-
-            # Single-param recovery: use the task as the param value
-            # (most common case: search(query=task))
-            if len(required) == 1:
-                param_name = required[0]
-                task = context.get(ContextKeys.TASK, "")
-                spec = props.get(param_name)
-                # A bool/str property schema carries no type: recover as base did.
-                ptype = spec.get("type") if isinstance(spec, dict) else None
-                # Prose in a non-string param is a TypeError; the miss names the param.
-                string_ok = ptype is None or ptype == "string"
-                string_ok = string_ok or (isinstance(ptype, list) and "string" in ptype)
-                # DECISION plan-2026-09-24T091842-c1d5bfbc/D-030: an array param
-                # gets [task]; do NOT drop it (list tools ran here pre-D-011).
-                array_ok = ptype == "array"
-                array_ok = array_ok or (isinstance(ptype, list) and "array" in ptype)
-                if task and string_ok:
-                    tool_input = {param_name: task}
-                    logger.info(f"Recovered empty tool_input: {param_name}=<task>")
-                elif task and array_ok:
-                    tool_input = {param_name: [task]}
-                    logger.info(f"Recovered empty tool_input: {param_name}=[<task>]")
+        if tool_input != normalize_tool_input(context.get(ContextKeys.TOOL_INPUT)):
+            logger.info(f"Recovered empty tool_input for '{tool_name}' from the task")
 
         # plan-2026-09-29T103145-06a5ec0a/D-016: the tool gets `tool_input`;
         # the log, observation, action and trace get this redacted copy.
@@ -252,6 +224,20 @@ class AgentHandlers(ThinkTurnLimiter):
             ContextKeys.SHOULD_TERMINATE: None,
         }
 
+    def call_input(self, context: dict[str, Any]) -> dict[str, Any]:
+        """The input the selected tool runs on: the normalized ``tool_input``, recovered.
+
+        :func:`recover_tool_input` over this instance's registry and the run's task: the one
+        call the approval policy, the driver grant, the refusal check and the execute all
+        use (D-005 of plan bae35b90). Never raises.
+        """
+        return recover_tool_input(
+            self.registry,
+            context.get(ContextKeys.TOOL_NAME),
+            normalize_tool_input(context.get(ContextKeys.TOOL_INPUT)),
+            context.get(ContextKeys.TASK, ""),
+        )
+
     def spend_grant(self, context: dict[str, Any]) -> dict[str, Any]:
         """Record a driver grant as spent; return the selection and grant clears.
 
@@ -269,7 +255,7 @@ class AgentHandlers(ThinkTurnLimiter):
         }
         if context.get(ContextKeys.DRIVER_APPROVAL) is not None:
             tool_name = context.get(ContextKeys.TOOL_NAME)
-            tool_input = context.get(ContextKeys.TOOL_INPUT)
+            tool_input = self.call_input(context)
             self._grants_spent += 1
             self._spent_grant = approval_grant(tool_name, tool_input)
             spent[ContextKeys.DRIVER_APPROVAL] = None
@@ -307,9 +293,12 @@ class AgentHandlers(ThinkTurnLimiter):
             return None
         if tool_name == ContextKeys.NO_TOOL or str(tool_name) not in self.registry:
             return None
-        # Pre-recovery input: the driver approved the call as it was selected.
-        call = approval_grant(tool_name, context.get(ContextKeys.TOOL_INPUT))
-        if not self.requires_approval(tool_call_from_context(context), context):
+        # The recovered input (D-005 of plan bae35b90): the driver approved the call
+        # the tool runs, not the empty one the model selected.
+        call = approval_grant(tool_name, self.call_input(context))
+        if not self.requires_approval(
+            tool_call_from_context(context, self.registry), context
+        ):
             return None
         # DECISION plan-2026-09-29T103145-06a5ec0a/D-015
         # A grant this instance already spent, still in context because core

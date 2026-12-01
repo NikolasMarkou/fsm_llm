@@ -74,17 +74,95 @@ def normalize_tool_input(raw: Any) -> dict[str, Any]:
     return {"input": str(raw)}
 
 
-def tool_call_from_context(context: Mapping[str, Any]) -> ToolCall:
+# DECISION plan-2026-12-01T144430-bae35b90/D-005
+# One recovery, applied BEFORE the approval gate, the driver, the grant and the execute, so the
+# policy, the human, the grant and the tool all bind to the SAME call. Do NOT judge, ask or grant
+# on the raw pre-recovery input (a policy that reads `parameters` then saw `{}` and the tool ran
+# on the task), and do NOT recover again after the gate (a second, later fill is a different call
+# that must be asked again: TestEmptyThenFilledCall). Do NOT inline a copy of this rule at a call
+# site: the five sites would drift apart. See decisions.md D-005.
+def recover_tool_input(
+    registry: Any,
+    tool_name: Any,
+    tool_input: dict[str, Any],
+    task: Any,
+) -> dict[str, Any]:
+    """The tool input a call runs on: *tool_input*, or the task when it is empty.
+
+    Interface contract (callers: :func:`tool_call_from_context`, hence the approval gate
+    and the driver, ``AgentHandlers.approval_refusal``, ``spend_grant`` and the tool run):
+
+    Args:
+        registry: the run's ``ToolRegistry`` (or ``None``: nothing is recovered).
+        tool_name: the selected tool name.
+        tool_input: the input already normalized by :func:`normalize_tool_input`.
+        task: the run's task text.
+
+    Returns:
+        *tool_input* itself (the same object) unless it is empty, the tool is known to
+        *registry*, the task is non-empty and the tool has exactly one required parameter
+        (all declared parameters when the schema has no ``required``) whose type is a string
+        (or untyped): then ``{param: task}``; an array parameter gets ``{param: [task]}``
+        (D-030 of plan c1d5bfbc); any other type is not recovered. Never raises: a registry
+        that cannot answer returns *tool_input* unchanged.
+    """
+    if tool_input or registry is None or not task or not tool_name:
+        return tool_input
+    try:
+        if str(tool_name) not in registry:
+            return tool_input
+        schema = registry.get(str(tool_name)).parameter_schema or {}
+        props = schema.get("properties", {})
+        if not isinstance(props, dict):
+            props = {}
+        # Handle flat {param: description} schemas (no "properties" wrapper)
+        if not props and schema and "type" not in schema:
+            if all(isinstance(v, str) for v in schema.values()):
+                props = {k: {} for k in schema}
+        required = schema.get("required", list(props.keys()))
+        if len(required) != 1:
+            return tool_input
+        param_name = required[0]
+        spec = props.get(param_name)
+        # A bool/str property schema carries no type: recover as base did.
+        ptype = spec.get("type") if isinstance(spec, dict) else None
+        # Prose in a non-string param is a TypeError; the miss names the param.
+        string_ok = ptype is None or ptype == "string"
+        string_ok = string_ok or (isinstance(ptype, list) and "string" in ptype)
+        # DECISION plan-2026-09-24T091842-c1d5bfbc/D-030: an array param
+        # gets [task]; do NOT drop it (list tools ran here pre-D-011).
+        array_ok = ptype == "array"
+        array_ok = array_ok or (isinstance(ptype, list) and "array" in ptype)
+        if string_ok:
+            return {param_name: task}
+        if array_ok:
+            return {param_name: [task]}
+    except Exception:  # a registry that cannot answer recovers nothing
+        return tool_input
+    return tool_input
+
+
+def tool_call_from_context(
+    context: Mapping[str, Any], registry: Any = None
+) -> ToolCall:
     """The tool call a context holds: ``tool_name``, ``tool_input`` (normalized by
-    :func:`normalize_tool_input`) and ``reasoning``.
+    :func:`normalize_tool_input`, then recovered by :func:`recover_tool_input` when
+    *registry* is given) and ``reasoning``.
 
     Shared by the approval gate (:func:`make_hitl_checker`), the approval
     driver and ``AgentHandlers.approval_refusal``, so all three judge the same
-    call. A missing name is ``""``. Never raises for a missing key.
+    call, the one the tool runs. Pass the run's registry; ``None`` keeps the raw
+    input. A missing name is ``""``. Never raises for a missing key.
     """
+    tool_name = str(context.get(ContextKeys.TOOL_NAME) or "")
     return ToolCall(
-        tool_name=str(context.get(ContextKeys.TOOL_NAME) or ""),
-        parameters=normalize_tool_input(context.get(ContextKeys.TOOL_INPUT)),
+        tool_name=tool_name,
+        parameters=recover_tool_input(
+            registry,
+            tool_name,
+            normalize_tool_input(context.get(ContextKeys.TOOL_INPUT)),
+            context.get(ContextKeys.TASK, ""),
+        ),
         reasoning=context.get(ContextKeys.REASONING, ""),
     )
 
@@ -92,6 +170,8 @@ def tool_call_from_context(context: Mapping[str, Any]) -> ToolCall:
 def make_hitl_checker(
     hitl: HumanInTheLoop,
     policy: ApprovalPolicy | None = None,
+    *,
+    tools: Any = None,
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """Create a reusable HITL approval checker handler.
 
@@ -100,6 +180,8 @@ def make_hitl_checker(
     ``hitl.requires_approval``).  Agents pass their shared approval predicate
     so the gate, the ``await_approval`` state and the refusal agree.  Intended
     to be registered as a ``CONTEXT_UPDATE`` handler on the ``TOOL_NAME`` key.
+    *tools* is the run's registry: the policy judges the call as recovered
+    (:func:`recover_tool_input`), the one the tool runs.
     """
     decide: ApprovalPolicy = policy if policy is not None else hitl.requires_approval
 
@@ -108,7 +190,7 @@ def make_hitl_checker(
         if not tool_name or tool_name == ContextKeys.NO_TOOL:
             return {}
 
-        if decide(tool_call_from_context(context), context):
+        if decide(tool_call_from_context(context, tools), context):
             return {ContextKeys.APPROVAL_REQUIRED: True}
 
         return {ContextKeys.APPROVAL_REQUIRED: False}

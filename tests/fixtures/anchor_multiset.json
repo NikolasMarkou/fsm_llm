@@ -1704,6 +1704,11 @@
       "delta": 1,
       "reason": "plan bae35b90 step 4: new anchor D-004 in agents/adapt.py (ADaPT ships the COMBINE reply)",
       "token": "plan-2026-12-01T144430-bae35b90/D-004"
+    },
+    {
+      "delta": 2,
+      "reason": "plan bae35b90 step 5: two anchors D-005 (recover_tool_input in agents/tools.py, _run_selected_tool in handlers/executor.py), recover first then gate",
+      "token": "plan-2026-12-01T144430-bae35b90/D-005"
     }
   ]
 }
