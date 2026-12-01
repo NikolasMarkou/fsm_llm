@@ -1714,6 +1714,16 @@
       "delta": 1,
       "reason": "plan bae35b90 step 7: new anchor D-006 in agents/parallel_react.py (an unknown tool name in a batch is a no-tool call)",
       "token": "plan-2026-12-01T144430-bae35b90/D-006"
+    },
+    {
+      "delta": 2,
+      "reason": "plan bae35b90 step 8: D-007 (monitor agent launch start-before-publish, teardown on a closed loop; anchors in instance_manager/agent.py and lifecycle.py) and D-008 (agent catalog builds the shared registry with the library)",
+      "token": "plan-2026-12-01T144430-bae35b90/D-007"
+    },
+    {
+      "delta": 1,
+      "reason": "plan bae35b90 step 8: D-007 (monitor agent launch start-before-publish, teardown on a closed loop; anchors in instance_manager/agent.py and lifecycle.py) and D-008 (agent catalog builds the shared registry with the library)",
+      "token": "plan-2026-12-01T144430-bae35b90/D-008"
     }
   ]
 }

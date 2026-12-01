@@ -131,7 +131,8 @@ class WorkflowsMixin(_InstanceSurface):
         of ``initial_context`` must be declared inputs of the document and none internal-prefixed
         (``check_input_keys``, as ``fsm-llm-run --input``: a ``ValueError`` before anything is
         built). Arbitrary ``definition_json`` is intentionally unsupported: the presets are the
-        documents of the package directory (D-011 of plan 7d9c0955) and the library is named.
+        documents of the package directory (D-011 of plan 7d9c0955) and the library is named; a
+        ``definition_json`` beside a ``preset_id`` is a ``ValueError`` too, never ignored.
         """
         if library_name is not None:
             if preset_id is not None or definition_json is not None:
@@ -152,7 +153,12 @@ class WorkflowsMixin(_InstanceSurface):
             registry = self._preset_registry()
             listed = sorted(e.id for e in registry.list(kind="workflow"))
             available = ", ".join(listed)
-            if definition_json is not None and preset_id is None:
+            if definition_json is not None and preset_id is not None:
+                raise ValueError(
+                    "Give one of preset_id or definition_json, not both: a preset is "
+                    "launched from its own document"
+                )
+            if definition_json is not None:
                 raise ValueError(
                     "Custom workflow JSON is not supported via the dashboard; "
                     "choose a built-in workflow preset instead. "

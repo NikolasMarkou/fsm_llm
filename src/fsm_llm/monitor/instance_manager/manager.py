@@ -91,6 +91,9 @@ class InstanceManager(
         # The registry the agent rows come from (D-007 of plan 659c07c3): attached, else loaded lazily
         self._catalog_lock = threading.Lock()
         self._executables: ExecutableRegistry | None = None
+        self._executables_attached = (
+            False  # True: `attach_executables` gave it, never dropped
+        )
         self._workflow_registry: ExecutableRegistry | None = None
         self._agent_rows: list[dict[str, Any]] | None = None
 
@@ -191,6 +194,10 @@ class InstanceManager(
         # the agent rows say which files are the library's; never held with `_lock`
         with self._catalog_lock:
             self._agent_rows = None
+            if not self._executables_attached:
+                self._executables = (
+                    None  # the self-built default: rebuilt with this library
+                )
 
     @property
     def executables(self) -> ExecutableRegistry | None:
@@ -201,6 +208,7 @@ class InstanceManager(
         """List the agents of *registry* (the caller keeps it); the rows are rebuilt on the next read."""
         with self._catalog_lock:
             self._executables, self._agent_rows = registry, None
+            self._executables_attached = True
 
     @property
     def global_collector(self) -> EventCollector:
@@ -262,7 +270,10 @@ class InstanceManager(
         if attached_api is not None:
             unregister_monitor_handlers(attached_api, self._global_collector)
         for inst in instances:
-            self._teardown(inst, join_agent=False)
+            try:
+                self._teardown(inst, join_agent=False)
+            except Exception as e:  # one instance's failure must not strand the others
+                logger.warning(f"Failed to tear down instance {inst.instance_id}: {e}")
         self._global_collector.cleanup()
 
     def _new_collector(self) -> EventCollector:

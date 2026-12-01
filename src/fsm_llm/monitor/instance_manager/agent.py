@@ -35,6 +35,7 @@ from ..constants import (
     EVENT_AGENT_ITERATION,
     EVENT_AGENT_STARTED,
     EVENT_AGENT_TOOL_CALL,
+    EVENT_INSTANCE_DESTROYED,
     TERMINAL_STATUSES,
 )
 from ..definitions import (
@@ -46,6 +47,7 @@ from ..exceptions import (
 )
 from .handlers import _build_context_capture_handlers, _build_monitor_handlers
 from .managed import ManagedAgent, _new_instance_id
+from .registry import build_executable_registry
 from .surface import _InstanceSurface
 
 # DECISION plan-2026-11-19T025425-51fde95b/D-058
@@ -219,8 +221,18 @@ class AgentsMixin(_InstanceSurface):
             registry = self._executables
             if self._agent_rows is None or registry is None:
                 if registry is None:
-                    registry = ExecutableRegistry()
-                    registry.load_sources()
+                    # DECISION plan-2026-12-01T144430-bae35b90/D-008
+                    # No attached registry: build the one `__main__` builds (the shared
+                    # `build_executable_registry`), WITH the library's `executables` directory
+                    # when a library is set, so `attach_library` alone serves a saved workflow
+                    # or agent. It is self-built (`_executables_attached` False): a later
+                    # `attach_library` drops it. Do NOT build a bare `ExecutableRegistry()` here.
+                    try:
+                        registry = build_executable_registry(library=self._library)
+                    except (
+                        LibraryError
+                    ):  # a symlinked `executables` directory: no library rows
+                        registry = build_executable_registry()
                 prefix = _library_prefix(self._library)
                 latest = {e.id: e for e in registry.list(kind="pattern")}
                 # one id per casefold (`create_agent` lowercases a built-in id): the id that is
@@ -362,8 +374,26 @@ class AgentsMixin(_InstanceSurface):
             name=f"agent-{instance_id}",
             daemon=True,
         )
-        managed.thread = thread
-        thread.start()
+        # DECISION plan-2026-12-01T144430-bae35b90/D-007
+        # Start the thread BEFORE publishing it as `managed.thread`: `get_agent_status` and
+        # `cancel_agent` read a published thread that is not alive as a dead one and mark a
+        # launching agent failed. A start that raises (no thread left) removes the instance
+        # registered above and re-raises, so no ghost "running" agent stays. Do NOT assign the
+        # thread first, and do NOT make `_run_agent` read `managed.thread`.
+        try:
+            thread.start()
+        except BaseException:
+            with self._lock:
+                self._instances.pop(instance_id, None)
+                self._collectors.pop(instance_id, None)
+            self._emit_event(
+                EVENT_INSTANCE_DESTROYED,
+                message=f"Instance destroyed: {managed.label}",
+                data={"instance_type": "agent", "instance_id": instance_id},
+            )
+            raise
+        with self._lock:
+            managed.thread = thread
         return managed
 
     def _check_agent_capacity(self) -> None:

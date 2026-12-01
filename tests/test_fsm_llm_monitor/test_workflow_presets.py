@@ -383,18 +383,14 @@ class TestTheLaunch:
                 definition_json={"workflow_id": "x", "initial_step_id": "a"}
             )
 
-    async def test_definition_json_beside_a_preset_id_is_ignored(self) -> None:
+    def test_definition_json_beside_a_preset_id_is_refused(self) -> None:
+        """Plan bae35b90 step 8: it was ignored; beside ``library_name`` it was always refused."""
         manager = _manager()
         bogus = _document("demo_linear")
         bogus["body"]["steps"]["ingest"]["action"] = "mark_low"
-        managed = manager.launch_workflow(
-            preset_id="demo_linear", definition_json=bogus
-        )
-        run = await manager.start_workflow_instance(
-            managed.instance_id, managed.workflow_id, {}
-        )
-        context = manager.get_workflow_status(managed.instance_id, run)["context"]
-        assert context == {"ingested": True, "processed": True}
+        with pytest.raises(ValueError, match="preset_id or definition_json"):
+            manager.launch_workflow(preset_id="demo_linear", definition_json=bogus)
+        assert manager.list_instances() == []
 
     def test_every_launch_builds_a_fresh_definition(self) -> None:
         registry = load_preset_registry()

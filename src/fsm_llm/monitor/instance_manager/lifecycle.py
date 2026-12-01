@@ -9,6 +9,7 @@ fire-and-forget engine-close tasks. The method bodies are the old ones, moved.
 from __future__ import annotations
 
 import asyncio
+import functools
 from typing import Any
 
 from fsm_llm.logging import logger
@@ -37,6 +38,19 @@ from .surface import _InstanceSurface
 
 # Strong references to fire-and-forget tasks (the loop keeps only weak ones).
 _pending_tasks: set[Any] = set()
+
+
+def _log_engine_close(future: Any, *, instance_id: str) -> None:
+    """Done callback of an engine close: log a failure, never raise."""
+    try:
+        if future.cancelled():
+            return
+        error = future.exception()
+    except Exception as e:  # a callback must not raise into the loop
+        logger.debug(f"Could not read the engine close of {instance_id}: {e}")
+        return
+    if error is not None:
+        logger.warning(f"Workflow engine of {instance_id} failed to close: {error}")
 
 
 class LifecycleMixin(_InstanceSurface):
@@ -180,7 +194,26 @@ class LifecycleMixin(_InstanceSurface):
                     _pending_tasks.add(task)
                     task.add_done_callback(_pending_tasks.discard)
                 else:
-                    asyncio.run_coroutine_threadsafe(engine.close(), loop)
+                    # DECISION plan-2026-12-01T144430-bae35b90/D-007
+                    # The loop can close between the `is_closed()` check and this call: the
+                    # RuntimeError is logged (the engine died with its loop) and never raised, so
+                    # `close()` goes on to the other instances; a close that raises inside the
+                    # loop is logged by the done callback, never dropped with the future. Do NOT
+                    # let either escape, and do NOT drop the future unobserved.
+                    coro = engine.close()
+                    try:
+                        future = asyncio.run_coroutine_threadsafe(coro, loop)
+                    except RuntimeError as e:
+                        coro.close()
+                        logger.debug(
+                            f"Workflow engine of {inst.instance_id} not closed: {e}"
+                        )
+                    else:
+                        future.add_done_callback(
+                            functools.partial(
+                                _log_engine_close, instance_id=inst.instance_id
+                            )
+                        )
         else:
             inst.cancel_event.set()
             # DECISION plan-2026-09-12T065608-089d0ec7/D-007

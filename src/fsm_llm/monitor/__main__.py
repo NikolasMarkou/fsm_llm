@@ -165,18 +165,16 @@ def main_cli() -> None:
             # launch: the built-ins (the one default registry, as `fsm-llm-run`, with or without
             # `--library`, so a reserved id does not depend on the flag), then
             # `--executables DIR`, then `<library>/executables`, a directory the first save may still
-            # have to create (`lazy=`). Importing this package already registered the `workflow`
-            # kind (the manager imports `workflows.executable`), so a library workflow loads. Do NOT
-            # build a second registry for the library or a second list of the built-ins.
-            from fsm_llm.agents.meta_builders.executables import default_registry
-            from fsm_llm.core.executable_library import executables_path
-            from fsm_llm.engine.executables.directory import load_directory_registry
+            # have to create (`lazy=`). It is built by `instance_manager.registry`, which an
+            # `InstanceManager` with a library and no attached registry calls too. Importing this
+            # package already registered the `workflow` kind (the manager imports
+            # `workflows.executable`), so a library workflow loads. Do NOT build a second registry
+            # for the library or a second list of the built-ins.
+            from .instance_manager.registry import build_executable_registry
 
-            registry = load_directory_registry(
+            registry = build_executable_registry(
                 [Path(args.executables)] if args.executables else [],
-                default_registry().list(),
-                prog="fsm-llm-monitor",
-                lazy=[executables_path(args.library)] if args.library else [],
+                Path(args.library) if args.library else None,
             )
     except (FileNotFoundError, LibraryError) as e:
         report_error("fsm-llm-monitor", f"error: {e}")
