@@ -11,7 +11,7 @@ The design session of the meta-builder, at `src/fsm_llm/agents/meta_design`: tal
 - Try: `/try` runs the draft (an FSM in process against the messages you type, a workflow or agent in a killable child process), `/try auto` plays model-written user scripts on an FSM, and `/fixrun` turns a failed run into one change.
 - Ask: `/ask QUESTION` is the model's reading of the draft, labelled as such, never a change. `/suggest more` is the model's own ideas, labelled its opinion, applied only by `/apply N`.
 - Open: `--edit NAME` opens a saved artifact as version 1, editable when the builder can write it again and read-only, with the reason, when it cannot.
-- Save: `/save` writes the artifact; `/save-session` keeps the session itself in `<library>/design/NAME.json` so `--resume NAME` brings the versions and the undo position back.
+- Save: `/save` writes the artifact (a draft with check errors is refused, `/save!` saves it anyway when the library accepts it; a name the session did not open or create is not replaced; the monitor page uses the same command, with no overwrite box); `/save-session` keeps the session itself in `<library>/design/NAME.json` so `--resume NAME` brings the versions and the undo position back.
 
 ## How it works
 
@@ -31,7 +31,7 @@ The model writes only a compact spec or a list of operations; code compiles it, 
 
 ## Status
 
-Measured on one local model only, `ollama_chat/bonsai-2:27b`: an FSM change takes 3 to 12 seconds on a warm server, `/try auto` of 3 scripts 69 to 88 seconds, `/ask` 1 to 3 seconds; the model's more ideas were 7 of 15 useful when read by hand, 6 neutral, 2 wrong. The 9b was not measured. The numbers, the probe that chose the edit method and the limits you will meet are in [the command line page](../../../../docs/cli.md#the-design-chat). The routes of the monitor are in [the API reference](../../../../docs/api_reference.md#design-routes-of-the-builder).
+Measured on one local model only, `ollama_chat/bonsai-2:27b`: an FSM change takes 3 to 12 seconds on a warm server, `/try auto` of 3 scripts 69 to 88 seconds, `/ask` 1 to 3 seconds; the model's more ideas were 7 of 15 useful when read by hand, 6 neutral, 2 wrong (4 of 15 useful on the stricter reading of the same notes, which does not count a way out of a designed stay-in-state as a gap). The 9b was not measured. The numbers, the probe that chose the edit method and the limits you will meet are in [the command line page](../../../../docs/cli.md#the-design-chat). The routes of the monitor are in [the API reference](../../../../docs/api_reference.md#design-routes-of-the-builder).
 
 ## Files
 

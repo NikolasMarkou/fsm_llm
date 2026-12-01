@@ -346,12 +346,12 @@
                     <div class="panel-title panel-title-flex"><span>Conversation</span><span class="design-status-slot" id="builder-status-slot"></span></div>
                     <div class="chat-container builder-chat-scroll" id="builder-chat" role="log" aria-live="polite" aria-label="Conversation with the builder"></div>
                     <button class="log-jump-btn" id="builder-jump-btn" data-action="builder-jump-latest">&#8595; Jump to latest</button>
-                    <div class="design-progress" id="builder-progress" role="status" aria-live="polite" hidden></div>
+                    <div class="design-progress" id="builder-progress" hidden><span class="dprog-dot" aria-hidden="true"></span><span class="dprog-live" id="builder-progress-live" role="status" aria-live="polite"></span><span class="dprog-time" id="builder-progress-time" aria-hidden="true"></span></div>
                     <div class="design-chips" id="builder-chips" role="toolbar" aria-label="Commands" hidden></div>
                     <div class="chat-input-area" id="builder-input-area" style="display:none;">
                         <textarea id="builder-message-input" placeholder="Describe what you want to build... (Enter to send)" rows="2"></textarea>
                         <button class="btn btn-sm btn-primary" data-action="send-builder-message">Send</button>
-                        <button class="btn btn-sm" id="builder-cancel-btn" data-action="cancel-builder-send" style="display:none;" title="Stop waiting and end this session; the model call itself runs on until the provider answers">Cancel</button>
+                        <button class="btn btn-sm" id="builder-cancel-btn" data-action="cancel-builder-send" style="display:none;" title="Stop waiting for this request. Before the first version the session ends; after that it is kept. The model call itself runs on until the provider answers">Cancel</button>
                     </div>
                     <div class="design-hint" id="builder-hint" hidden></div>
                 </div>
@@ -417,10 +417,13 @@
                     <div id="builder-save-form" class="form-row">
                         <label for="builder-save-name">Save to library as:</label>
                         <input type="text" id="builder-save-name" class="flex-1" maxlength="64" autocomplete="off" spellcheck="false">
-                        <label for="builder-save-overwrite">Overwrite:</label>
-                        <input type="checkbox" id="builder-save-overwrite" title="Replace a saved document that already has this name">
+                        <span class="save-overwrite-wrap" id="builder-save-overwrite-wrap">
+                            <label for="builder-save-overwrite">Overwrite:</label>
+                            <input type="checkbox" id="builder-save-overwrite" title="Replace a saved document that already has this name">
+                        </span>
                         <button class="btn btn-sm btn-primary" id="builder-save-btn" data-action="save-builder-library">Save to library</button>
                     </div>
+                    <div id="builder-save-hint" class="form-hint" hidden>Saving goes through the design session: a name it opened or created is replaced (unless somebody changed that entry since), any other saved name is left alone, and a draft with check errors asks first.</div>
                     <div id="builder-save-note" class="unavailable-notice" style="display:none;"></div>
                     <div id="builder-save-status" class="form-status" role="status"></div>
                 </div>

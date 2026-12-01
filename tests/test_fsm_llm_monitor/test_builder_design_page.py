@@ -54,7 +54,10 @@ class TestTheTemplateAndTheModuleAgree:
 
     def test_the_live_regions_are_marked(self):
         assert re.search(r'id="builder-chat"[^>]*aria-live="polite"', _HTML)
-        assert re.search(r'id="builder-progress"[^>]*aria-live="polite"', _HTML)
+        # only the words of the stage are live; the ticking seconds are hidden from assistive technology (N-3)
+        assert re.search(r'id="builder-progress-live"[^>]*aria-live="polite"', _HTML)
+        assert not re.search(r'id="builder-progress"[^>]*aria-live', _HTML)
+        assert re.search(r'id="builder-progress-time"[^>]*aria-hidden="true"', _HTML)
         assert re.search(r'id="design-try-report"[^>]*aria-live="polite"', _HTML)
 
     def test_an_id_appears_once(self):

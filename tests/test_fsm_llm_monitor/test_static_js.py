@@ -919,15 +919,17 @@ class TestBuilderDesignWorkspace:
             {"command": "goto", "args": {"number": 2}},
             {"command": "show", "args": {}},
             {"command": "check", "args": {}},
+            {"command": "save", "args": {}},
+            {"command": "save", "args": {"name": "my-name"}},
+            {"command": "save", "args": {"name": "my-name", "allow_invalid": True}},
+            {"command": "save", "args": {"allow_invalid": True}},
         ]
 
     def test_a_bad_slash_line_is_answered_in_the_chat_with_no_request(self, probe):
         out = probe("builder_design")["typedBad"]
         assert out["requests"] == 0 and out["text"] and out["help"]
-        assert out["bubbles"] == 16  # eight lines, each a user bubble and an answer
-        assert (
-            out["saveHint"] is True
-        )  # /save is answered: the library save is the panel
+        assert out["bubbles"] == 14  # seven lines, each a user bubble and an answer
+        assert out["saveHelp"] is True  # /help lists /save, /save! and /save-session
 
     def test_the_parser(self, probe):
         parse = probe("builder_design")["parse"]
@@ -1010,6 +1012,10 @@ class TestBuilderDesignWorkspace:
         # two polls in 1.45 s: one at 0.25 s (the stage shows at once) and one at the 1.2 s interval
         assert out["polls"] == 2
         assert "Repairing the draft" in out["line"] and "round 1 of 2" in out["line"]
+        assert (
+            out["time"].endswith(" s") and "s</span>" not in out["line"]
+        )  # the seconds are outside the live words
+        assert "aria-live" not in out["container"] and "role=" not in out["container"]
         assert out["shown"] is True and out["chipsOff"] is True
         assert out["ended"] == {"shown": False, "showOn": True}
         assert out["stopped"] == {"pollsAfterEnd": 0, "latePaint": False}
@@ -1105,10 +1111,21 @@ class TestBuilderDesignWorkspace:
         assert out["starts"][4]["library_name"] == "ag1"
         assert out["starts"][4]["kind"] == "agent"
 
-    def test_a_loaded_artifact_saves_back_over_its_own_name(self, probe):
+    def test_a_loaded_artifact_is_offered_its_own_name_and_no_overwrite_box(
+        self, probe
+    ):
         out = probe("builder_design")
-        assert out["savePrefill"] == {"name": "my-saved", "overwrite": True}
-        assert out["savePrefillNew"] == {"name": "Bot", "overwrite": False}
+        # the name is offered; no Overwrite box is ticked or shown in a design session (D-051)
+        assert out["savePrefill"] == {
+            "name": "my-saved",
+            "overwrite": False,
+            "boxHidden": True,
+        }
+        assert out["savePrefillNew"] == {
+            "name": "Bot",
+            "overwrite": False,
+            "boxHidden": True,
+        }
 
     def test_hostile_text_in_cards_and_reports_stays_text(self, probe):
         out = probe("builder_design")
@@ -2595,9 +2612,17 @@ class TestDurableSessionsOnThePage:
             "args": {"name": "my draft"},
         }
         assert parse["long"] == 200  # cut, the library judges the name
-        assert (
-            "Save to library" in parse["save"] and "/save-session NAME" in parse["save"]
-        )
+        # /save and /save! are the CLI's two forms of the one `save` command (D-051), not an error
+        assert parse["save"] == {"command": "save", "args": {}}
+        assert parse["saveNamed"] == {"command": "save", "args": {"name": "My Pizza"}}
+        assert parse["saveAnyway"] == {
+            "command": "save",
+            "args": {"name": "My Pizza", "allow_invalid": True},
+        }
+        assert parse["saveAnywayBare"] == {
+            "command": "save",
+            "args": {"allow_invalid": True},
+        }
         assert parse["help"] is True
 
     def test_the_field_follows_the_kept_name_the_server_reports(self, probe):
@@ -2631,3 +2656,125 @@ class TestDurableSessionsOnThePage:
     def test_the_page_has_no_not_built_text_for_sessions(self):
         assert "not built" not in _DESIGN_JS
         assert "/save: save the design session" not in _DESIGN_JS
+
+
+class TestReviewRoundPartB:
+    """Plan 030aea07 step 24, part B: the page rows of the web review (W-1 to W-5, N-1, N-3, N-6).
+
+    `builder_review_b.mjs` answers like the real server: a refused command is a 200 with
+    `reply_kind: "refused"`, never an HTTP error (the old probe of the refused edit used an error the
+    server never sends, so it passed for the wrong reason)."""
+
+    def test_cancel_keeps_a_design_session_and_says_the_call_runs_on(self, probe):
+        out = probe("builder_review_b")["cancelKept"]
+        assert out["slotBusy"] is True
+        assert out["deletes"] == []  # W-1: no DELETE, the versions stay on the server
+        assert out["inputArea"] == "flex" and out["inputDisabled"] is False
+        assert out["cancelBtn"] == "none"
+        assert out["kept"] is True and out["noAbortBubble"] is True
+        # the next command is sent for the same session and answered
+        assert out["nextCommandSid"] == [out["expectedSid"]] and out["repliedAfter"]
+
+    def test_cancel_of_a_build_with_no_version_still_abandons_the_session(self, probe):
+        out = probe("builder_review_b")["cancelBeforeFirstVersion"]
+        assert out["deletes"] == [f"/api/builder/{out['sid']}?force=true"]
+
+    def test_a_refused_hand_edit_keeps_the_editor_the_text_and_the_reason(self, probe):
+        out = probe("builder_review_b")["refusedAdopt"]
+        assert out["command"] == "adopt"
+        assert out["editor"] == "block" and out["label"] == "Apply JSON"  # W-2
+        assert json.loads(out["text"]) == {"kind": "workflow", "mine": "my edit"}
+        assert "cannot change the kind" in out["status"] and out["bubble"] is True
+        assert out["thenAccepted"] == {"editor": "none", "label": "Edit JSON"}
+
+    def test_a_design_session_saves_through_the_save_command_with_no_overwrite(
+        self, probe
+    ):
+        out = probe("builder_review_b")
+        loaded = out["saveLoaded"]
+        assert loaded["name"] == "my-saved" and loaded["panel"] == "block"
+        assert loaded["overwriteTicked"] is False and loaded["boxHidden"] is True
+        assert loaded["hint"] is True
+        changed = out["saveChangedName"]  # W-3: another name never replaces anything
+        assert changed["commands"] == [
+            {"command": "save", "args": {"name": "damaged2_fixed"}}
+        ]
+        assert changed["libraryPosts"] == 0 and changed["echo"] is True
+        assert (
+            "already exists" in changed["status"]
+            and "damaged2_fixed" in changed["status"]
+        )
+        assert "error-message" in changed["status"]
+        own = out["saveOwnName"]
+        assert own["commands"] == [{"command": "save", "args": {"name": "my-saved"}}]
+        assert "Saved the fsm as" in own["status"] and own["plain"] is True
+
+    def test_a_draft_with_errors_is_refused_plainly_and_can_be_saved_anyway(
+        self, probe
+    ):
+        out = probe("builder_review_b")
+        assert out["invalidPanel"]["panel"] == "block"
+        anyway = out["saveAnyway"]
+        assert anyway["first"] == [{"name": "Bot"}]  # no allow_invalid at first
+        assert anyway["panelHasButton"] and anyway["chatHasGroup"]
+        assert anyway["panelNote"] and anyway["panelReason"]
+        assert anyway["second"] == {"name": "Bot", "allow_invalid": True}
+        assert "still has 1 error" in anyway["done"]
+        assert (
+            anyway["staleSent"] == 0
+        )  # a button drawn for version 1 is not version 2's
+
+    def test_typed_save_and_save_bang_are_the_save_command(self, probe):
+        assert probe("builder_review_b")["typedSave"] == [
+            {"command": "save", "args": {}},
+            {"command": "save", "args": {"name": "Other", "allow_invalid": True}},
+        ]
+
+    def test_old_suggestion_cards_are_disabled_and_a_stale_fix_never_sends(self, probe):
+        out = probe("builder_review_b")["staleCards"]
+        assert out["marked"] is True
+        assert out["disabled"] is True and out["aria"] == "true"  # W-4
+        assert out["newCardVersioned"] is True
+        assert out["staleSent"] == 0
+        assert out["currentSent"] == [{"command": "fix", "args": {"numbers": [1]}}]
+
+    def test_the_answer_of_a_command_keeps_every_line_and_its_first_character(
+        self, probe
+    ):
+        out = probe("builder_review_b")
+        assert out["diffBubble"] == {
+            "pre": True,
+            "minus": True,  # W-5: "- edge ..." is not a bullet
+            "noList": True,
+            "box": True,
+        }
+        assert out["refusedBubble"] == {"markdown": True}  # only command replies
+
+    def test_a_typed_command_before_the_first_build_is_answered_on_the_page(
+        self, probe
+    ):
+        out = probe("builder_review_b")["beforeBuild"]
+        assert out["sends"] == 0 and out["commands"] == 0  # N-1
+        assert out["help"] and out["noDraft"] and out["unknown"]
+        assert out["plainTextSent"] == ["a pizza bot"]  # plain text still goes on
+
+    def test_a_server_with_no_design_object_still_gets_the_slash_text(self, probe):
+        assert probe("builder_review_b")["beforeBuildLegacy"]["sends"] == ["/help"]
+
+    def test_the_live_words_are_written_when_they_change_not_every_second(self, probe):
+        out = probe("builder_review_b")["progressLive"]
+        assert out["words"] is True
+        assert (
+            out["live"] == 2
+        )  # N-3: "Working", then the stage word, then nothing for 3 s
+        assert out["time"] >= 3  # the seconds still tick, outside the live region
+
+    def test_the_page_frees_a_design_session_it_abandons(self, probe):
+        out = probe("builder_review_b")["discard"]
+        first = out["first"]
+        assert out["afterStart"] == [f"/api/builder/{first}?force=true"]  # N-6
+        assert len(out["afterReset"]) == 2
+        assert (
+            out["plainDeletes"] == []
+        )  # a finished plain build stays (D-025 of plan 276ef57a)
+        assert len(out["unfinishedDeletes"]) == 1  # an unfinished build as before

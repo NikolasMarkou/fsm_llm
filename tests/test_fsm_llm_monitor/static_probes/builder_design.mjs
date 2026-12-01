@@ -143,14 +143,14 @@ design.onAction({ dataset: { design: 'tab', tab: 'checks' } });
 // --- 7. typed slash commands
 log.commands.length = 0;
 const typed = [];
-for (const text of ['/fix 1 3', '/fix all', '/diff 1 3', '/diff', '/try a | b', '/ask why is there a phone state?', '/undo', '/redo', '/save-session', '/save-session my draft', '/goto 2', '/show', '/check']) {
+for (const text of ['/fix 1 3', '/fix all', '/diff 1 3', '/diff', '/try a | b', '/ask why is there a phone state?', '/undo', '/redo', '/save-session', '/save-session my draft', '/goto 2', '/show', '/check', '/save', '/save my-name', '/save! my-name', '/SAVE!']) {
     await say(text, 25); typed.push(log.commands.at(-1));
 }
 result.typed = typed.map(c => ({ command: c.command, args: c.args }));
 log.commands.length = 0;
 const bubblesBefore = el('builder-chat').html.length;
-for (const text of ['/bogus', '/fix', '/fix x', '/ask', '/diff 1', '/goto', '/help', '/save']) await say(text, 10);
-result.typedBad = { requests: log.commands.length, bubbles: el('builder-chat').html.length - bubblesBefore, text: bubbles().includes('Unknown command /bogus'), help: bubbles().includes('/undo, /redo'), saveHint: bubbles().includes('Save to library') && bubbles().includes('/save-session NAME') };
+for (const text of ['/bogus', '/fix', '/fix x', '/ask', '/diff 1', '/goto', '/help']) await say(text, 10);
+result.typedBad = { requests: log.commands.length, bubbles: el('builder-chat').html.length - bubblesBefore, text: bubbles().includes('Unknown command /bogus'), help: bubbles().includes('/undo, /redo'), saveHelp: bubbles().includes('/save [NAME]') && bubbles().includes('/save! [NAME]') && bubbles().includes('/save-session [NAME]') };
 
 // --- 8. diff tab: selectors, structured rows (escaped), text fallback
 commandReply = body => ({ reply: 'diff', ...fields(), design: mk({ diff: { from: body.args.a ?? 2, to: body.args.b ?? 3, kind: 'fsm', text: 'plain text', changes: [{ area: 'state', op: 'added', key: `new ${HOSTILE}`, fields: [{ name: 'purpose', summary: `says ${HOSTILE}` }] }, { area: 'edge', op: 'removed', key: 'a -> b', fields: [] }, { area: 'state', op: 'changed', key: 'b', fields: [{ name: 'x', summary: 'y' }] }] } }) });
@@ -210,7 +210,7 @@ progressReply = { stage: 'repair', detail: 'round 1 of 2' };
 log.progress = 0;
 await say('change it', 10);
 await sleep(1450);
-result.progress = { polls: log.progress, line: html('builder-progress'), shown: shown('builder-progress'), chipsOff: chipOff('show') };
+result.progress = { polls: log.progress, line: html('builder-progress-live'), time: el('builder-progress-time').textContent, container: html('builder-progress'), shown: shown('builder-progress'), chipsOff: chipOff('show') };
 let releasePoll; progressGate = new Promise(r => { releasePoll = r; });
 await sleep(1300);                                           // a poll is now pending
 progressReply = { stage: 'judge', detail: 'late poll' };
@@ -220,7 +220,7 @@ const after = log.progress;
 result.progress.ended = { shown: shown('builder-progress'), showOn: !chipOff('show') };
 releasePoll(); progressGate = null;
 await sleep(1500);
-result.progress.stopped = { pollsAfterEnd: log.progress - after, latePaint: html('builder-progress').includes('late poll') };
+result.progress.stopped = { pollsAfterEnd: log.progress - after, latePaint: html('builder-progress-live').includes('late poll') };
 
 // --- 11b. every stage word the server sends is painted with its fixed text, and a 404 of one session stops no later one
 await begin(); await say('build it', 60);
@@ -231,7 +231,7 @@ await say('change it', 10);
 for (const [stage, detail] of [['edit', ''], ['write', ''], ['run', 'script 2 of 3'], ['ideas', ''], ['build', ''], ['repair', 'round 2 of 2'], ['<img src=x onerror=alert(1)>', 'x']]) {
     progressReply = { stage, detail };
     await sleep(1300);
-    words[stage] = html('builder-progress');
+    words[stage] = html('builder-progress-live');
 }
 finish2({ session_id: 's1', response: 'done', internal_state: {}, ...fields(), design: mk() });
 await sleep(40);
@@ -319,10 +319,10 @@ result.starts = log.starts.map(b => ({ ...b }));
 // --- 16. save prefill: a loaded artifact saves back over its own name with Overwrite on
 startReply = { session_id: 's1', response: 'opened', internal_state: {}, ...fields(), design: mk({ loaded_name: 'my-saved' }) };
 builder.resetBuilder(); builder.startBuilderSession(); await sleep(40);
-result.savePrefill = { name: el('builder-save-name').value, overwrite: el('builder-save-overwrite').checked };
+result.savePrefill = { name: el('builder-save-name').value, overwrite: el('builder-save-overwrite').checked, boxHidden: el('builder-save-overwrite-wrap').attrs.hidden === '' };
 startReply = { session_id: 's1', response: 'new', internal_state: {}, ...fields(), design: mk() };
 builder.resetBuilder(); builder.startBuilderSession(); await sleep(40);
-result.savePrefillNew = { name: el('builder-save-name').value, overwrite: el('builder-save-overwrite').checked };
+result.savePrefillNew = { name: el('builder-save-name').value, overwrite: el('builder-save-overwrite').checked, boxHidden: el('builder-save-overwrite-wrap').attrs.hidden === '' };
 
 // --- 17. hostile summary text in cards stays text
 const hostileArt = { name: HOSTILE, initial_state: 'a', states: { a: { id: 'a', purpose: HOSTILE, transitions: [{ target_state: HOSTILE }] } } };
@@ -518,8 +518,8 @@ design.onInput({ target: { dataset: { sess: 'name' }, value: '   ' } });
 log.commands.length = 0;
 await act({ dataset: { design: 'cmd', cmd: 'save_session' } });
 result.sessBlank = sent();
-// typed forms: /save-session and /save-session NAME, the hyphen parses, /save is answered
-result.sessParse = { plain: design.parseCommand('/save-session'), named: design.parseCommand('/SAVE-SESSION  my draft '), long: design.parseCommand(`/save-session ${'x'.repeat(500)}`).args.name.length, save: design.parseCommand('/save').error, help: design.parseCommand('/help').help === true };
+// typed forms: /save-session and /save-session NAME, the hyphen parses, /save and /save! are the save command
+result.sessParse = { plain: design.parseCommand('/save-session'), named: design.parseCommand('/SAVE-SESSION  my draft '), long: design.parseCommand(`/save-session ${'x'.repeat(500)}`).args.name.length, save: design.parseCommand('/save'), saveNamed: design.parseCommand('/save My Pizza'), saveAnyway: design.parseCommand('/save! My Pizza'), saveAnywayBare: design.parseCommand('/SAVE!'), help: design.parseCommand('/help').help === true };
 // a typed /save-session NAME: the server's new kept name replaces the stale typed text in the field
 design.onInput({ target: { dataset: { sess: 'name' }, value: 'stale typed' } });
 commandReply = body => ({ reply: 'kept', ...fields(), design: mk({ loaded_name: 'loaded-one', session_name: body.args.name || null }) });

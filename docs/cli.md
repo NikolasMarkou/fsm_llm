@@ -258,7 +258,7 @@ version, no draft yet) says why in one plain line and changes nothing.
 | Command | What it does | Model call |
 | --- | --- | --- |
 | `/show` | Draws the draft: an FSM as its states and edges, a workflow as its steps, an agent as its task text and options. | no |
-| `/diff [A B]` | What changed between two versions (default: the version before the current one and the current one). It lists the states, edges, steps or options added, removed or changed. | no |
+| `/diff [A B]` | What changed between two versions (default: the version before the current one and the current one). It lists the states, edges, steps or options added, removed or changed. For an FSM it compares every top-level key but `states` and `initial_state` (a new `handler_only_keys` shows), and it ignores a spacing-only difference of a condition text and the `id` of a workflow or an agent. | no |
 | `/check` | The checker's verdict on the draft: errors, warnings and info, each with its fix wording. | no |
 | `/suggest` | The checker's findings as numbered suggestions. One is made after every new version too. | no |
 | `/suggest more` | Ideas the model has beyond the checker's list, labelled its opinion (see [Measured limits](#measured-limits-of-the-design-chat)). An idea changes nothing by itself. | one |
@@ -268,8 +268,8 @@ version, no draft yet) says why in one plain line and changes nothing.
 | `/undo`, `/redo`, `/goto N` | Move through the versions (at most 20 are kept, the oldest drop first). Undo and redo make no model call and survive a restart when the session is kept. | no |
 | `/versions` | Lists the versions with the current one marked: the number, where it came from (`build`, `refine`, `fix`, `idea`, `load`, `adopt`), the change, valid or not. | no |
 | `/try MSG \| MSG ...` | Runs the draft. An FSM runs in process against the messages you give (at most 12 of 2000 characters, 120 seconds). A workflow or agent runs as `/try KEY=VALUE \| KEY=VALUE` in a child process of `fsm-llm-run` (240 seconds), against a temporary copy of the library: your library is read, never written. A draft with check errors is not run. The report shows the status, the states visited, the last reply and the data. | one session |
-| `/try auto [N]` | An FSM only: the model writes `N` short user scripts (default 3, at most 5, at most 6 turns each, one of the kinds normal, invalid answer, off topic, correction, missing info) and each is played on the draft. The summary is computed by code: how many scripts reached an ending, the states visited and the states no script reached. No model judges a script. It takes `N` plus one model sessions and 210 seconds in all. | `N` plus one |
-| `/fixrun` | One change that fixes what the last `/try` showed (a run that ended failed, error or timeout). The run text reaches the model only this way, as capped, defanged data; a text a simulated user wrote is never in it. | one |
+| `/try auto [N]` | An FSM only: the model writes `N` short user scripts (default 3, at most 5, at most 6 turns each, one of the kinds normal, invalid answer, off topic, correction, missing info) and each is played on the draft. The summary is computed by code: how many scripts reached an ending, the states visited and the states no script reached. No model judges a script. It takes `N` plus one model sessions and 210 seconds in all. A script is played only on a share of at least 5 seconds of the time left; the scripts that do not fit are skipped and counted in the summary (`3 not run because the time budget was spent`). `/try auto` followed by anything but one number is a usage line, not a typed message. | `N` plus one |
+| `/fixrun` | One change that fixes what the last `/try` showed (a run that ended failed, error or timeout). The run text reaches the model only this way, as capped, defanged data; a text a simulated user wrote is never in it. A run that ended on the try's own time bound (`timeout`, or `failed` with `budget_spent`) is refused with no model call, because a bound says nothing about a defect of the draft. | one |
 | `/load NAME [KIND]` | Opens a saved artifact as version 1 and replaces the draft. | no |
 | `/list` | The saved FSMs, workflows and agents: kind, valid or not, editable or read-only. | no |
 | `/save [NAME]`, `/save! [NAME]` | Writes the draft to the library (see [Saving](#saving)). `/save!` saves a draft that still has check errors. | no |
@@ -285,8 +285,13 @@ with up to two repair rounds); one refused operation voids the whole list. A new
 description gets the text `Go to <state>`. A workflow or agent change is a whole-spec rewrite
 (`MetaBuilderAgent.refine`). A change that comes out equal to the draft says "no change" and adds no
 version; a change that is refused, invalid, unreadable or met an outage leaves the draft as it was and
-says why. The model sees the first request and the last seven changes, never the whole chat, so a long
-session does not grow the prompt.
+says why. The model sees the first request and the last seven messages of the chat (the requirements chat before the
+first build counts as messages; the words that only ask for the build, such as "build it", are not carried),
+never the whole chat, so a long session does not grow the prompt. A draft that already has check errors
+(a hand-written or older file) takes a change that adds none: an unrelated edit and a partial `/fix N` are
+applied, the version stays flagged invalid in `/versions`, and `/save` still refuses it (see
+[Saving](#saving)). A change that adds an error is judged as before, and a workflow or agent draft is not
+covered by this (its change must give a valid document).
 
 A model call prints `(took N s)` after it when it took a second or more. When stdin is a terminal the
 chat also prints, on stderr, `Working on it (a model call can take a minute)...` and one line each time
@@ -335,6 +340,13 @@ name is refused and the line says to pick another. A draft with check errors is 
 library refuses only what the loader or the validator calls an error, and the reply says the draft still
 has errors. Warnings never block. A built-in executable id is refused in any case.
 
+An entry the session owns is replaced only while the file is still the one it loaded or last saved: the
+session records a digest of each owned entry, and a `/save` of an entry somebody else changed meanwhile is
+refused (the reply says to pick another name or `/load` it again). `--overwrite` replaces it anyway. The
+monitor page saves through the same rules (the command `save`) and has no overwrite at all. `/save!` has a
+limit: the library refuses what the loader or the validator calls an error, so a draft that does not even
+load (a dangling edge, no reachable terminal state) cannot be saved whatever the flag says.
+
 #### Keeping a session
 
 `/save-session [NAME]` keeps the design session itself in `DIR/design/NAME.json`, a third folder beside
@@ -351,11 +363,25 @@ a model name or setting, a key, a check verdict or a try report. It is a strict,
 (`fsm-llm/design-session`, version 1): a file with another tag or version, or any value the format does
 not allow, is refused whole in one plain sentence. The artifact itself is still written only by `/save`.
 
+The file holds the request lines in the user's own words, as typed: nothing can tell free text from a
+secret, so a typed secret is stored as typed. The file is therefore created owner-only (mode 0600), the
+other folders of the library follow the umask. Resume only files you or your team made: a request line of
+a resumed file reaches the instruction position of an edit prompt, cleaned (cut, no marker spelling, no
+control character or bracket) but still a person's text. What a hostile line can do stays bounded: the
+model answers a closed list of operations, code applies them to a copy, the real checks judge the result,
+you read the diff, and `/save` refuses a draft with errors. A stored file is opened without blocking
+(a FIFO named like a library file is `invalid` at once) and read only when it is a regular file.
+
 `--resume NAME` and `/resume NAME` read the file as data from disk: every text is cleaned again, the
 request lines included, every version is judged again by the checker (no stored verdict is read), and
 the history is replaced only after every version was rebuilt. A library entry the session owned is owned
 again only when its file still has the recorded digest; a changed one is named in the reply and a later
-`/save` of that name is refused like any name this session did not create. Resuming makes no model call.
+`/save` of that name is refused like any name this session did not create. A stored spec of a version is
+kept only when it compiles back to that version's document; one that does not match is dropped and the
+next change decompiles the document instead. The loaded name and the last saved name come back only when
+the library has no such entry (a save will create it) or an owned row of the file backs them; otherwise they
+are dropped and the reply names them. `/sessions` and the Resume list show the newest 100 files, by
+modified time. Resuming makes no model call.
 Not restored: the last try report, the ideas of `/suggest more` and the requirements chat that came
 before the first build. A chat that never asked to be kept is not resumable. Two processes that resume
 the same file both write it, and the last writer wins (a write is atomic, so no reader sees half a
@@ -401,7 +427,11 @@ Seconds on a warm 27b, one reading each (a cold model load took 87 seconds for t
 and not because it measured well. In a hand reading on the 27b, 7 of 15 such ideas were useful (a real gap
 the checker did not list and the builder can make), 6 neutral (true, trivial or already there) and 2 wrong
 (the same suggestion twice: required keys on a terminal state). That is under the 60 percent the probe had
-set, so every idea is labelled and nothing is applied without `/apply N`. A later reading of 14 shown
+set, so every idea is labelled and nothing is applied without `/apply N`. The count of 7 is the generous
+reading: three of those seven add a way out of a state that stays in place by design (a gate that is not
+met keeps the conversation there), and the stricter reading of the same notes, which does not call a
+designed stay-in-state a gap, finds 4 of 15 useful (27 percent). Either way the ideas are labelled
+experimental. A later reading of 14 shown
 ideas agreed within what 14 ideas can say (6 useful, 6 neutral, 2 wrong; both wrong ones were gates
 written backwards). Code drops an idea that names a state, step or key the draft does not have, promises
 mail, SMS, a payment, a database, an outside call, a timer, a calendar or a login, repeats the checker, or
@@ -436,18 +466,17 @@ Limits you will meet:
 - A small model can promise what nothing does: a 27b closing reply once said a confirmation email would
   be sent. `/ask` and `/suggest more` are read-only and labelled for that reason, and nothing here sends
   mail.
-- The first `/diff` after loading a saved FSM can show one extra line, `condition_text: 'small, medium,
-  large' -> 'small,medium,large'`, because the compiler writes an `in` list without spaces. It is true
-  (the text did change) and cosmetic.
-- A workflow's header `id` follows the compiled name after a change and shows in `/diff` as noise; a save
-  sets the id to the library name.
+- After a hand-written or older file is opened, the first `/diff` of an unrelated change can show
+  `extraction_instructions: removed ...` or `field_extractions: added` on a state, because the compile
+  rewrites an older saved text. It is true (the text did change), not a fault of the change you asked for.
 - An agent built on `plan_execute` carries three warnings of its base pattern (data flow and a liveness
   cycle of its own states). They are not offered as suggestions, because no edit of the task text can
   change them.
 - `/try` of a workflow or agent needs a process start and a model load on top of the run, and a leftover
   child or temporary directory was seen after the runs read.
 - Two chats that resume or save the same name write the same file, and the last one wins.
-- The page was driven in headless Chromium at 1500 by 1000 pixels, one session at a time: opening a saved
+- The page was driven in headless Chromium at 1500 by 1000 pixels (and read at 800 pixels wide, where it
+  stacks and does not overflow), one session at a time: opening a saved
   artifact, a change with its progress line, the tabs, a try and an auto try, an ask, a kept session and
   its resume, a hostile file resumed. In the page, the Diagram scales a long chain to fit its pane (a
   wide one is about 65 percent, so its text is small), a try prints its transcript in the chat as well
@@ -711,9 +740,20 @@ Try and Versions), command chips and the same typed `/commands`. Describe a chan
 it (the type stays, the same repair loop runs, and a draft is replaced only by a result that passes), undo
 and redo through the versions, run the draft in the Try tab (typed messages, or Auto with simulated
 users for an FSM), ask a question, and Save to library (an FSM, or a workflow or agent the build
-marks `runnable`). Open saved brings a saved artifact back for editing, with the reason when it opens
-read-only, and Resume reopens a session kept with Keep as; the library work is on a monitor started with
-`--library`. A send or a command while another runs is a 409 busy. The Launch dialog
+marks `runnable`). Save to library goes through the session like `/save` does, so there is no Overwrite
+box: a name the session opened or created is replaced (unless somebody changed that entry since), any
+other saved name is refused with its name in the line, and a draft with check errors is refused with
+a "Save anyway" button (a draft that does not even load cannot be saved whatever the button says). The
+typed `/save [NAME]` and `/save! [NAME]` of the chat work on the page as well. Cancel stops the page
+waiting; in a design session it keeps the session and its versions (the server cannot stop the model
+call, which runs on until the provider answers, so a command sent meanwhile is refused as busy; before
+the first version Cancel ends the session as before). A typed `/command` before the first build is
+answered on the page (`/help`, or "There is no draft yet") and never sent to the model as a requirement.
+Starting another session, opening a saved artifact or resuming frees the design session the page
+leaves (a session you want to keep is kept with Save session, in the library). Open saved brings a saved artifact back for
+editing, with the reason when it opens read-only, and Resume reopens a session kept with Keep as; the
+library work is on a monitor started with `--library`. A send or a command while another runs is a
+409 busy. The Launch dialog
 lists the library: an FSM opens a conversation, a workflow runs in the background and is polled to its
 end, an agent runs with the text you give as its task, and each row has Validate. A host FSM with a
 `synthesize` state launches only under `--library` (its procedures are compiled and stored under

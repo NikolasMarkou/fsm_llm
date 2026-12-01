@@ -132,6 +132,72 @@ _STALE = [
         "Later steps extend the static",
         id="design-package-unfinished",
     ),
+    # step 24, part B: what the review round (part A and B) made untrue
+    pytest.param(
+        "docs/api_reference.md",
+        "The rows of `GET /api/library` do not carry `editable`",
+        id="api-doc-library-rows-no-editable",
+    ),
+    pytest.param(
+        "src/fsm_llm/monitor/AGENTS.md",
+        "rows carry no `editable`",
+        id="monitor-agents-library-rows-no-editable",
+    ),
+    pytest.param(
+        "docs/api_reference.md",
+        "The Cancel button aborts the request and force-deletes the session",
+        id="api-doc-cancel-always-deletes",
+    ),
+    pytest.param(
+        "docs/api_reference.md",
+        "The page polls it at once",
+        id="api-doc-first-poll-at-once",
+    ),
+    pytest.param(
+        "docs/api_reference.md",
+        "light and dark token sets",
+        id="api-doc-light-and-dark-tokens",
+    ),
+    pytest.param(
+        "docs/api_reference.md",
+        "a name of the wrong type or length is a 400",
+        id="api-doc-session-name-length-400",
+    ),
+    pytest.param(
+        "docs/api_reference.md",
+        "and is not refused for errors",
+        id="api-doc-adopt-never-refused",
+    ),
+    pytest.param(
+        "docs/cli.md",
+        "The first `/diff` after loading a saved FSM can show one extra line",
+        id="cli-doc-diff-spacing-line",
+    ),
+    pytest.param(
+        "docs/cli.md",
+        "A workflow's header `id` follows the compiled name after a change and shows in `/diff` as noise",
+        id="cli-doc-diff-id-noise",
+    ),
+    pytest.param(
+        "docs/cli.md",
+        "The model sees the first request and the last seven changes",
+        id="cli-doc-carry-is-changes",
+    ),
+    pytest.param(
+        "src/fsm_llm/monitor/static/pages/AGENTS.md",
+        "saves back over its name with Overwrite ticked",
+        id="pages-agents-overwrite-ticked",
+    ),
+    pytest.param(
+        "src/fsm_llm/monitor/static/pages/AGENTS.md",
+        "Cancel does the same for the running send and leaves the session closed.",
+        id="pages-agents-cancel-always-closes",
+    ),
+    pytest.param(
+        "src/fsm_llm/monitor/static/pages/builder_design.js",
+        "On this page the draft goes to the library with Save to library",
+        id="page-save-typed-refused",
+    ),
 ]
 
 
@@ -215,3 +281,132 @@ def test_the_cli_page_says_the_chat_was_measured_on_one_model_only() -> None:
     cli = _text("docs/cli.md")
     assert "The 9b was not measured for the chat" in cli
     assert "ollama_chat/bonsai-2:27b" in cli
+
+
+# ------------------------------------------------------------------ the rules the review round added
+
+
+def _code(rel: str) -> str:
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+def test_every_reason_a_reply_can_carry_is_documented() -> None:
+    """The `reason` values of a refused reply are read from the code that sets them."""
+    import re
+
+    reasons: set[str] = set()
+    for path in (ROOT / "src/fsm_llm/agents/meta_design").glob("*.py"):
+        reasons |= set(re.findall(r'reason="([a-z_]+)"', path.read_text("utf-8")))
+    reasons.discard("")
+    assert reasons == {"invalid", "exists", "changed", "bound"}
+    for rel in ("docs/api_reference.md", "src/fsm_llm/monitor/AGENTS.md"):
+        text = _text(rel)
+        missing = [r for r in sorted(reasons) if f"`{r}`" not in text]
+        assert not missing, f"{rel} does not document the reason {missing}"
+
+
+def test_the_save_command_is_documented_with_its_arguments_and_no_overwrite() -> None:
+    api = _text("docs/api_reference.md")
+    assert "| `save` | `name`: optional" in api and "`allow_invalid`" in api
+    assert "There is no `overwrite` argument" in api
+    agents = _text("src/fsm_llm/monitor/AGENTS.md")
+    assert "`save` (`name`, `allow_invalid`, no `overwrite`)" in agents
+    cli = _text("docs/cli.md")
+    assert "does not even load" in cli and "whatever the flag says" in cli
+
+
+def test_the_listing_rows_say_they_carry_editable() -> None:
+    for rel in ("docs/api_reference.md", "src/fsm_llm/monitor/AGENTS.md"):
+        text = _text(rel)
+        assert "editable_reason" in text and "editable" in text, rel
+    assert "`editable`, `editable_reason`" in _text("docs/api_reference.md")
+
+
+def test_the_design_file_mode_and_the_secret_note_match_the_code() -> None:
+    mode = _code("src/fsm_llm/core/design_library.py")
+    assert "_DESIGN_MODE = 0o600" in mode
+    cli = _text("docs/cli.md")
+    assert "mode 0600" in cli and "stored as typed" in cli
+    assert "Resume only files you or your team made" in cli
+    assert "mode 0600" in _text("docs/api_reference.md")
+
+
+def test_the_carry_and_the_list_cap_are_the_numbers_of_the_code() -> None:
+    from fsm_llm.agents.meta_design.session_edit import KEPT_CHANGES
+    from fsm_llm.core.design_library import MAX_DESIGNS_LISTED
+
+    assert KEPT_CHANGES == 7 and MAX_DESIGNS_LISTED == 100
+    cli = _text("docs/cli.md")
+    assert "the last seven messages of the chat" in cli
+    assert (
+        'the words that only ask for the build, such as "build it", are not carried'
+        in cli
+    )
+    assert "show the newest 100 files, by modified time" in cli
+    assert "the newest `MAX_DESIGNS_LISTED` (100) files" in _text(
+        "docs/api_reference.md"
+    )
+
+
+def test_the_cli_page_names_the_part_a_behaviours() -> None:
+    cli = _text("docs/cli.md")
+    for sentence in (
+        "that do not fit are skipped and counted",
+        "`/try auto` followed by anything but one number is a usage line",
+        "is refused with no model call, because a bound says nothing about a defect",
+        "ignores a spacing-only difference of a condition text",
+        "takes a change that adds none",
+        "one that does not match is dropped",
+        "the reply names them",
+    ):
+        assert sentence in cli, sentence
+
+
+def test_the_adopt_row_says_what_is_refused_and_what_is_kept_invalid() -> None:
+    api = _text("docs/api_reference.md")
+    assert "flagged invalid when the checker finds errors" in api
+    assert (
+        "only when it is not an object, not plain JSON, over the size cap or of another kind"
+        in api
+    )
+
+
+def test_the_session_name_bound_and_the_library_rule_are_the_code_s() -> None:
+    from fsm_llm.monitor.constants import MAX_LIBRARY_NAME_LENGTH
+
+    assert MAX_LIBRARY_NAME_LENGTH == 200
+    api = _text("docs/api_reference.md")
+    assert "over 200 characters is a 400" in api
+    assert "a name of 65 to 200 characters is a 200 `refused`" in api
+
+
+def test_the_progress_timing_the_docs_state_is_the_pages() -> None:
+    page = _code("src/fsm_llm/monitor/static/pages/builder_design.js")
+    assert (
+        "const FIRST_POLL_MS = 250;" in page
+        and "const PROGRESS_POLL_MS = 1200;" in page
+    )
+    api = _text("docs/api_reference.md")
+    assert "a quarter second after a request starts and then every 1.2 seconds" in api
+
+
+def test_the_stylesheet_has_one_token_set_as_the_docs_say() -> None:
+    css = _code("src/fsm_llm/monitor/static/style.css")
+    assert "prefers-color-scheme" not in css and "data-theme" not in css
+    assert "the stylesheet has one token set" in _text("docs/api_reference.md")
+
+
+def test_the_rate_sentence_states_the_strict_reading_too() -> None:
+    cli = _text("docs/cli.md")
+    assert "4 of 15 useful (27 percent)" in cli
+    assert "4 of 15 useful" in _text("docs/api_reference.md")
+    assert "4 of 15 useful" in _text("src/fsm_llm/agents/meta_design/README.md")
+
+
+def test_the_page_texts_say_what_the_page_does() -> None:
+    cli = _text("docs/cli.md")
+    assert "no Overwrite" in cli and "keeps the session and its versions" in cli
+    page = _code("src/fsm_llm/monitor/static/pages/builder.js")
+    assert "versions are kept" in page and "cannot stop the model call" in page
+    html = _code("src/fsm_llm/monitor/templates/index.html")
+    assert "after that it is kept" in html

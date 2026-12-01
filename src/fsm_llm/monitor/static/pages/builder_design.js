@@ -12,7 +12,7 @@
 //   - class names built from server values go through a whitelist.
 
 import { fetchJson, postJson, listLibrary } from '../services/api.js';
-import { $, esc, showToast } from '../utils/dom.js';
+import { $, esc, showError, showStatus, showToast } from '../utils/dom.js';
 
 // --- Vocabulary ---------------------------------------------------------------------------------------
 
@@ -37,7 +37,7 @@ const STAGES = {
 const VERBS = {
     show: 'Reading the draft', diff: 'Comparing versions', check: 'Checking the draft', undo: 'Undoing',
     redo: 'Redoing', goto: 'Moving to a version', fix: 'Fixing the draft', try: 'Running a try',
-    adopt: 'Applying your edit', suggest_more: 'Asking the model for ideas', apply_idea: 'Applying an idea', ask: 'Thinking about your question', save_session: 'Saving the session',
+    adopt: 'Applying your edit', suggest_more: 'Asking the model for ideas', apply_idea: 'Applying an idea', ask: 'Thinking about your question', save: 'Saving to the library', save_session: 'Saving the session',
 };
 // A read-only artifact refuses these; the others never change the draft.
 const WRITE_COMMANDS = ['undo', 'redo', 'goto', 'fix', 'adopt', 'apply_idea', 'suggest_more'];
@@ -61,6 +61,8 @@ const HELP = [
     '/try message one | message two: run the draft (an FSM)',
     '/try auto [N]: the model writes N user scripts (default 3, at most 5) and each is played on the draft (N+1 model sessions, a few minutes)',
     '/ask question: ask about the draft',
+    '/save [NAME]: write the draft to the library (a draft with errors is refused; a name this session did not open or create is not replaced)',
+    '/save! [NAME]: the same, even with check errors (a draft that does not load is still refused)',
     '/save-session [NAME]: keep this design session in the library, so it can be resumed later (the artifact itself goes to the library with Save to library)',
 ].join('\n');
 
@@ -88,6 +90,7 @@ const ICON = {
 let _host = null;
 let _design = null;          // the last `design` object of a reply
 let _mounted = false;
+let _known = false;          // the last reply carried a design object, active or not (a command typed before the first build is answered here)
 let _tab = 'draft';
 let _busy = false;
 let _bannerShown = '';       // the banner text the user dismissed
@@ -187,6 +190,7 @@ export function reset() {
     _stopProgress();
     _pollOff = false;       // a 404 of the old session (deleted, expired) says nothing of the next one
     _design = null;
+    _known = false;
     _busy = false;
     _tab = 'draft';
     _suggestKey = null;
@@ -220,6 +224,7 @@ export function setInternalState(state) {
 /** Take the `design` of a reply. Returns true when the workspace is on (the page shows it), false when the reply has none. */
 export function applyReply(data) {
     const d = data?.design;
+    _known = !!d && typeof d === 'object' && !Array.isArray(d);
     if (!d || typeof d !== 'object' || Array.isArray(d) || d.active === false) {
         if (_mounted) unmount();
         _design = null;
@@ -244,13 +249,13 @@ export function afterPaint() {
     _show('builder-design-cards', true);
 }
 
-/** `{name, overwrite}` the save panel starts with, or null to leave the fields as they are. */
+/** `{name}` the save panel starts with: the name an artifact was opened under, else the artifact's own. Never an overwrite flag (D-051). */
 export function savePrefill(artifact) {
-    const base = { name: typeof artifact?.name === 'string' ? artifact.name.slice(0, 64) : '', overwrite: false };
+    const base = { name: typeof artifact?.name === 'string' ? artifact.name.slice(0, 64) : '' };
     if (!isActive()) return base;
     const loaded = _design.loaded_name;
     if (typeof loaded !== 'string' || !loaded) return base;
-    return { name: loaded.slice(0, 64), overwrite: true };
+    return { name: loaded.slice(0, 64) };
 }
 
 /** The status line after a result was painted: a read-only artifact does not say it can be refined. */
@@ -258,7 +263,7 @@ export function completeStatus(fallback) {
     if (!isActive()) return fallback;
     if (isReadOnly()) return 'Opened read-only. Use the commands below to look at it.';
     return typeof _design.loaded_name === 'string' && _design.loaded_name
-        ? 'Opened for editing. Describe a change below, or save it back over its name.'
+        ? 'Opened for editing. Describe a change below, then save it under its name or another one.'
         : fallback;
 }
 
@@ -718,6 +723,25 @@ function _renderChips() {
     if (_design.run) _renderTry();
 }
 
+/**
+ * Take the groups of the chat that match `selector` out of use: marked old, and their buttons DISABLED with
+ * `aria-disabled`, so the keyboard and assistive technology cannot reach them either (the style alone,
+ * `pointer-events: none`, left Tab and Enter working: review W-4).
+ */
+function _retire(selector) {
+    $('builder-chat')?.querySelectorAll?.(selector).forEach(n => {
+        n.classList.add('is-old');
+        n.querySelectorAll?.('button').forEach(b => { b.disabled = true; b.setAttribute('aria-disabled', 'true'); });
+    });
+}
+
+/** A card or button drawn for another version than the current one never acts: `Fix 1` of an old card would fix suggestion 1 of the NEW version. */
+function _isStale(ds) {
+    if (ds?.version === undefined) return false;
+    const cur = _currentVersion();
+    return !cur || _num(ds.version) !== _num(cur.number);
+}
+
 /** Draw the suggestion cards of the current version into the chat, once per version (builder.js calls it after the reply bubble). */
 export function showSuggestions() {
     if (!isActive()) return;
@@ -729,13 +753,14 @@ export function showSuggestions() {
     _suggestKey = key;
     const chat = $('builder-chat');
     if (!chat) return;
-    chat.querySelectorAll?.('.chat-suggest').forEach(n => n.classList.add('is-old'));
+    _retire('.chat-suggest');
     const canFix = d.editable !== false;
+    const ver = _num(cur.number);
     const cards = list.slice(0, 6).map(s => {
         const sev = _pick(s.severity, SEVERITIES, 'info');
-        return `<div class="dsug dsug-${sev}"><span class="dfinding-icon">${ICON[sev]}</span><div class="dsug-body"><div class="dsug-title">${esc(_text(s.title || s.code, 120))}</div>${s.detail ? `<div class="dsug-detail">${esc(_text(s.detail, 240))}</div>` : ''}${s.where ? `<span class="dwhere">${esc(_text(s.where, 60))}</span>` : ''}</div>${canFix ? `<button class="btn btn-sm" type="button" data-action="design" data-design="fix" data-number="${esc(_num(s.number))}">Fix</button>` : ''}</div>`;
+        return `<div class="dsug dsug-${sev}"><span class="dfinding-icon">${ICON[sev]}</span><div class="dsug-body"><div class="dsug-title">${esc(_text(s.title || s.code, 120))}</div>${s.detail ? `<div class="dsug-detail">${esc(_text(s.detail, 240))}</div>` : ''}${s.where ? `<span class="dwhere">${esc(_text(s.where, 60))}</span>` : ''}</div>${canFix ? `<button class="btn btn-sm" type="button" data-action="design" data-design="fix" data-number="${esc(_num(s.number))}" data-version="${ver}">Fix</button>` : ''}</div>`;
     }).join('');
-    const all = canFix && list.length > 1 ? '<button class="btn btn-sm btn-primary" type="button" data-action="design" data-design="fix-all">Fix all</button>' : '';
+    const all = canFix && list.length > 1 ? `<button class="btn btn-sm btn-primary" type="button" data-action="design" data-design="fix-all" data-version="${ver}">Fix all</button>` : '';
     chat.insertAdjacentHTML('beforeend', `<div class="chat-suggest" role="group" aria-label="Suggestions for version ${esc(_num(cur.number))}"><div class="chat-suggest-head"><span>${ICON.wand} Suggestions for v${esc(_num(cur.number))}</span>${all}</div>${cards}</div>`);
     chat.scrollTo?.({ top: chat.scrollHeight, behavior: 'smooth' });
 }
@@ -747,7 +772,7 @@ function _syncInput() {
     if (hint) {
         hint.textContent = isReadOnly()
             ? 'Read-only: /show  /diff  /check  /try  /ask. Edits are off.'
-            : '/show  /diff  /check  /undo  /redo  /fix N|all  /suggest more  /apply N  /try a | b  /ask question  /save-session NAME';
+            : '/show  /diff  /check  /undo  /redo  /fix N|all  /suggest more  /apply N  /try a | b  /ask question  /save NAME  /save-session NAME';
     }
 }
 
@@ -781,6 +806,7 @@ function _stopProgress() {
     clearInterval(_pollTimer); clearInterval(_clockTimer);
     _pollTimer = _clockTimer = null;
     _pollInFlight = false;
+    delete _sig['builder-progress-live'];
     _show('builder-progress', false);
 }
 
@@ -803,25 +829,35 @@ async function _poll(gen, token) {
     }
 }
 
+/**
+ * The progress line. The words (stage, detail) sit in the one live region and are written only when they change,
+ * so a screen reader hears each stage once; the seconds are outside it (`aria-hidden`) and tick every second (review N-3).
+ */
 function _paintProgress() {
-    const el = $('builder-progress');
-    if (!el) return;
+    const live = $('builder-progress-live'), time = $('builder-progress-time');
+    if (!live || !time) return;
     const stage = STAGES[_progress?.stage] || 'Working';
-    const secs = Math.max(0, Math.round((Date.now() - _began) / 1000));
     const detail = _progress?.detail ? `<span class="dprog-detail">${esc(_text(_progress.detail, 120))}</span>` : '';
-    el.innerHTML = `<span class="dprog-dot" aria-hidden="true"></span><span class="dprog-stage">${esc(stage)}</span>${detail}<span class="dprog-time">${secs} s</span>`;
+    const words = `<span class="dprog-stage">${esc(stage)}</span>${detail}`;
+    if (_sig['builder-progress-live'] !== words) { live.innerHTML = words; _sig['builder-progress-live'] = words; }
+    time.textContent = `${Math.max(0, Math.round((Date.now() - _began) / 1000))} s`;
 }
 
 /** Parse a typed `/command`; `{error}` for a line that cannot be one. */
 export function parseCommand(text) {
-    const m = /^\/([\w-]+)\s*([\s\S]*)$/.exec(text.trim());
+    const m = /^\/([\w-]+!?)\s*([\s\S]*)$/.exec(text.trim());
     if (!m) return { error: 'A command starts with / and a name. Type /help to list them.' };
     const name = m[1].toLowerCase(), rest = m[2].trim();
     const ints = rest.split(/[\s,]+/).filter(Boolean).map(Number);
     switch (name) {
         case 'help': return { help: true };
         case 'show': case 'check': case 'undo': case 'redo': return { command: name, args: {} };
-        case 'save': return { error: 'On this page the draft goes to the library with Save to library, under the draft. /save-session NAME keeps the design session itself.' };
+        case 'save': case 'save!': {
+            // the CLI's /save [NAME] and /save! [NAME]: the same command as Save to library (D-051); /save-session keeps the session itself
+            const args = rest ? { name: rest.slice(0, 200) } : {};
+            if (name === 'save!') args.allow_invalid = true;
+            return { command: 'save', args };
+        }
         case 'save-session': return { command: 'save_session', args: rest ? { name: rest.slice(0, 200) } : {} };
         case 'diff':
             if (!rest) return { command: 'diff', args: {} };
@@ -856,12 +892,25 @@ export function parseCommand(text) {
     }
 }
 
+const NO_DRAFT = 'There is no draft yet: finish the build first. Describe what you want, then say build it.';
+
+/** A typed /command before the first build is answered here, as the CLI does: never sent to the model as a requirement (review N-1). */
+function _beforeBuild(text) {
+    if (!_known || !text.startsWith('/')) return false;
+    const p = parseCommand(text);
+    _host.appendBubble('user', text);
+    if (p.help) _host.appendBubble('assistant', HELP);
+    else if (p.error) _host.appendBubble('error', p.error);
+    else _host.appendBubble('error', NO_DRAFT);
+    return true;
+}
+
 /**
  * builder.js calls this before it sends the typed text as a change request. Returns true when the text was
  * taken here (a command, or a change refused because the artifact is read-only).
  */
 export function interceptInput(text) {
-    if (!isActive()) return false;
+    if (!isActive()) return _beforeBuild(text);
     if (text.startsWith('/')) {
         const p = parseCommand(text);
         if (p.help) { _host.appendBubble('user', text); _host.appendBubble('assistant', HELP); return true; }
@@ -890,6 +939,7 @@ export async function runCommand(command, args = {}, opts = {}) {
         return null;
     }
     if (_host.isBusy()) { showToast('A request is still running. Wait for it to finish.', 'error'); return null; }
+    _retire('.chat-anyway');   // a new action supersedes an old "Save anyway"
     if (command === 'diff') _autoDiffed = _list(_design?.versions).find(v => v && v.current)?.number ?? -1;   // a diff the user asked for is never repeated by the Diff tab
     if (opts.echo) _host.appendBubble('user', opts.echo);
     const req = _host.begin(opts.verb || VERBS[command] || 'Working');
@@ -906,6 +956,7 @@ export async function runCommand(command, args = {}, opts = {}) {
     if (req.token !== _host.sessionToken()) return null;
     _host.finish();
     _host.afterReply(data);
+    if (command === 'save') _afterSave(data, args);
     const goTo = { show: 'draft', diff: 'diff', check: 'checks', try: 'try', suggest_more: 'checks' }[command];
     if (goTo && isActive()) _setTab(goTo);
     return data;
@@ -918,7 +969,62 @@ export function canAdopt() {
 
 export async function adoptEdit(doc) {
     const data = await runCommand('adopt', { document: doc }, { echo: 'Edited the JSON by hand' });
-    if (data) _host.closeEditor();
+    // DECISION plan-2026-11-30T235344-030aea07/D-050
+    // A refused edit is a 200 whose reply_kind is `refused` (another kind, not an object, too large): the editor
+    // STAYS open with the user's text and the reason is shown beside it. Close it only when the server took the
+    // edit. Do NOT close it for any 200, and do NOT model the refusal as an HTTP error in the probe (review W-2).
+    if (data && data.reply_kind === 'refused') _host.showReason(_text(data.reply, 400));
+    else if (data) _host.closeEditor();
+    return data;
+}
+
+// --- Save to the library through the session (D-051) --------------------------------------------------------------
+
+const ANYWAY_NOTE = 'A draft that does not even load cannot be saved whatever this button says: the library still refuses it.';
+
+/** A design session with a draft saves through its `save` command, not through POST /api/library. */
+export function canSave() {
+    return isActive() && _list(_design.versions).length > 0 && !!_host?.sessionId?.();
+}
+
+/** The panel also stands for an FSM with check errors in a design session (its Save is refused with the reason and a "Save anyway"). */
+export function canSaveInvalid(kind) {
+    return canSave() && kind === 'fsm';
+}
+
+function _anywayHtml(name) {
+    const ver = _num(_currentVersion()?.number);
+    return `<span class="dsave-anyway"><span class="dsave-anyway-note">${esc(ANYWAY_NOTE)}</span><button class="btn btn-sm" type="button" data-action="design" data-design="save-anyway" data-name="${esc(name || '')}" data-version="${ver}">Save anyway</button></span>`;
+}
+
+/** Paint the answer of the `save` command in the Save panel, and ask "Save anyway" in the chat when only the check errors refused it. */
+function _afterSave(data, args) {
+    const refused = data.reply_kind === 'refused';
+    const anyway = refused && data.reason === 'invalid';
+    const box = $('builder-save-status');
+    if (box) {
+        box.innerHTML = `<span class="${refused ? 'error-message' : 'status-msg status-success'} dsave-text">${esc(_text(data.reply, 900))}</span>${anyway ? _anywayHtml(args?.name) : ''}`;
+    }
+    if (anyway) {
+        const chat = $('builder-chat');
+        chat?.insertAdjacentHTML?.('beforeend', `<div class="chat-anyway" role="group" aria-label="Save the draft anyway">${_anywayHtml(args?.name)}</div>`);
+        chat?.scrollTo?.({ top: chat.scrollHeight, behavior: 'smooth' });
+    }
+}
+
+/**
+ * Save the current draft under `name` (or the name the session knows) with the `save` command. Resolves to the
+ * reply, or null when nothing was sent or the answer belongs to an abandoned session.
+ */
+export async function saveDraft(name, allowInvalid = false) {
+    const args = {};
+    if (name) args.name = name;
+    if (allowInvalid) args.allow_invalid = true;
+    const token = _host?.sessionToken?.();
+    showStatus('builder-save-status', 'Saving...', 'info');
+    const data = await runCommand('save', args, { echo: `/save${allowInvalid ? '!' : ''}${name ? ` ${name}` : ''}` });
+    if (token !== _host?.sessionToken?.()) return null;
+    if (!data) showError('builder-save-status', 'Not saved: the request did not complete (the chat says why).');
     return data;
 }
 
@@ -931,6 +1037,11 @@ function _fix(args, echo) {
 /** Click handler for every `data-design` control. */
 export function onAction(el) {
     const ds = el?.dataset || {};
+    if (el?.disabled === true || el?.getAttribute?.('aria-disabled') === 'true') return;   // an old card (W-4)
+    if (['fix', 'fix-all', 'save-anyway'].includes(ds.design) && _isStale(ds)) {
+        showToast('That button belongs to an older version of the draft: nothing was sent.', 'error');
+        return;
+    }
     switch (ds.design) {
         case 'tab': _setTab(ds.tab); break;
         case 'dismiss-banner': _bannerShown = typeof _design?.banner === 'string' ? _design.banner.trim() : ''; _renderHeader(); break;
@@ -938,6 +1049,7 @@ export function onAction(el) {
         case 'goto': runCommand('goto', { number: _num(ds.number) }, { echo: `/goto ${_num(ds.number)}` }); break;
         case 'fix': _fix({ numbers: [_num(ds.number)] }, `/fix ${_num(ds.number)}`); break;
         case 'fix-all': _fix({ all: true }, '/fix all'); break;
+        case 'save-anyway': saveDraft(ds.name || null, true); break;
         case 'apply-idea': runCommand('apply_idea', { number: _num(ds.number) }, { echo: `/apply ${_num(ds.number)}` }); break;
         case 'fix-run': _fix({ run: true }, 'Fix what failed in the try'); break;
         case 'diff-run': runCommand('diff', { a: _diffSel.a, b: _diffSel.b }, { echo: `/diff ${_diffSel.a} ${_diffSel.b}` }); break;

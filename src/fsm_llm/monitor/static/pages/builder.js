@@ -68,14 +68,31 @@ function _endSend() {
     _stopSendUi();
 }
 
-/** Cancel the build in flight: abandon the session (the server keeps the model call running until it ends). */
+// DECISION plan-2026-11-30T235344-030aea07/D-049
+// Cancel stops WAITING; it deletes the server session only for a build that has no version yet.
+// In a design session (a draft exists) the session, its versions and its undo are the user's work:
+// Cancel aborts the request, frees the page slot and keeps the session, and says that the server cannot
+// stop the model call. Do NOT force-delete it "because a request was cancelled" (review W-1): one
+// cancelled /ask would drop every version not kept with /save-session.
+const KEPT_CANCEL_NOTE = 'Cancelled. The page stopped waiting, but the server cannot stop the model call: it runs on until the provider answers, '
+    + 'and a command sent meanwhile is refused as busy. Your session and its versions are kept; the call may still add a version, and /show reads the current one.';
+
+/** Cancel the request in flight: a build with no version yet abandons the session (the server keeps the model call running until it ends); a design session is kept. */
 export function cancelBuilderSend() {
     if (!_sending) return;
+    const keep = _complete && design.isActive();
     _endSend();
-    _deleteServerSession(_sessionId);
     _sessionToken++;
-    _sessionId = null;
     _sending = false;
+    if (keep) {
+        removeTypingIndicator();
+        _resetInputControls();
+        _appendBubble('error', KEPT_CANCEL_NOTE);
+        showStatus('builder-status', 'Cancelled', 'info');
+        return;
+    }
+    _deleteServerSession(_sessionId);
+    _sessionId = null;
     design.onSessionEnded();
     removeTypingIndicator();
     _appendBubble('error', 'Cancelled. The model call runs on until the provider answers; start a new session.');
@@ -130,6 +147,15 @@ export function onBuilderScroll() {
 
 // --- Session Management ---
 
+/**
+ * Is the session this page holds one to free on the server when the page leaves it? An unfinished build,
+ * and a design session (the page started it and owns it; what the user wants kept is in `/save-session`
+ * and the library, never in the page's old session). A finished plain build stays until its TTL (D-025 of plan 276ef57a).
+ */
+function _discardable() {
+    return !!_sessionId && (!_complete || design.isActive());   // D-052
+}
+
 /** Start a session. `extra` may name a saved artifact to open (`library_name`, `kind`) or a design session to resume (`resume_name`). */
 export function startBuilderSession(extra = {}) {
     const model = $('builder-model').value.trim();
@@ -139,7 +165,7 @@ export function startBuilderSession(extra = {}) {
     // Abandon the previous session: free it on the server and ignore any of
     // its replies still in flight.
     _endSend();
-    if (_sessionId && !_complete) _deleteServerSession(_sessionId);
+    if (_discardable()) _deleteServerSession(_sessionId);
     const token = ++_sessionToken;
 
     _sessionId = null;
@@ -385,14 +411,26 @@ function _clearResultExtras() {
 function _syncSave(artifact, artifactType, valid) {
     _hideSave();
     // A workflow or agent is saved only when the server calls it runnable (a spec has no library to run it from).
-    if (!SAVEABLE.includes(artifactType) || !valid || (artifactType !== 'fsm' && !_runnable) || !$('builder-save-panel')) return;
+    // A design session also offers the panel for an FSM with check errors: its Save is refused with the reason and a "Save anyway".
+    const anyway = design.canSaveInvalid(artifactType);
+    if (!SAVEABLE.includes(artifactType) || (!valid && !anyway) || (artifactType !== 'fsm' && !_runnable) || !$('builder-save-panel')) return;
     const gate = _saveGate;
-    const pre = design.savePrefill(artifact);  // a library artifact opened for editing saves back over its own name
+    const pre = design.savePrefill(artifact);  // a library artifact opened for editing is offered its own name
     $('builder-save-name').value = pre.name;
-    $('builder-save-overwrite').checked = pre.overwrite;
+    $('builder-save-overwrite').checked = false;
+    _syncSaveMode();
     showStatus('builder-save-status', '');
     const paint = configured => { if (gate === _saveGate) _paintSavePanel(configured); };
     listLibrary().then(lib => paint(lib.configured)).catch(() => paint(true));  // unknown: the save itself answers
+}
+
+/** A design session saves through the session (the `save` command): no Overwrite box, and a line that says why. */
+function _syncSaveMode() {
+    const viaSession = design.canSave();
+    const wrap = $('builder-save-overwrite-wrap');
+    if (wrap) { if (viaSession) wrap.setAttribute('hidden', ''); else wrap.removeAttribute('hidden'); }
+    const hint = $('builder-save-hint');
+    if (hint) { if (viaSession) hint.removeAttribute('hidden'); else hint.setAttribute('hidden', ''); }
 }
 
 /** The save panel with the form (a library is attached) or with the note that says how to attach one. */
@@ -417,6 +455,18 @@ export async function saveBuilderToLibrary() {
     try { parsed = JSON.parse(_artifact); } catch { showError('builder-save-status', 'Invalid JSON'); return; }
     const token = _sessionToken;
     const btn = $('builder-save-btn');
+    if (design.canSave()) {
+        // DECISION plan-2026-11-30T235344-030aea07/D-051
+        // In a design session Save goes through the session's `save` command, which owns the rules of D-020
+        // and D-040 (a draft with errors, a name the session does not own, an entry somebody changed): the
+        // page offers NO Overwrite box and sends no overwrite, so a name typed over a loaded one can never
+        // replace a stranger's entry (review W-3). Do NOT bring the box back for a loaded name, and do NOT
+        // post a design session's draft to POST /api/library, which knows nothing of the session.
+        _saving = true;
+        if (btn) btn.disabled = true;
+        try { await design.saveDraft(name, false); } finally { _saving = false; if (btn) btn.disabled = false; }
+        return;
+    }
     _saving = true;
     if (btn) btn.disabled = true;
     showStatus('builder-save-status', 'Saving...', 'info');
@@ -516,14 +566,17 @@ function _renderBuilderGraph(fsmDef) {
         });
 }
 
-function _appendBubble(role, text) {
+/** One chat bubble. `plain` shows the text as it is (escaped, monospace, every line and its first character kept): the answer of a command, such as a diff whose removed lines start with `- `, is not Markdown. */
+function _appendBubble(role, text, plain = false) {
     _messages.push({ role, content: text });
     const chat = $('builder-chat');
     _following = _isNearBottom(chat);
 
     let html = `<div class="chat-bubble ${role}">`;
     html += `<div class="chat-role-tag">${esc(role)}</div>`;
-    html += (role === 'user' || role === 'error') ? esc(text) : `<div class="md-body">${renderMarkdown(text)}</div>`;
+    if (role === 'user' || role === 'error') html += esc(text);
+    else if (plain) html += `<pre class="chat-plain">${esc(text)}</pre>`;
+    else html += `<div class="md-body">${renderMarkdown(text)}</div>`;
     html += '</div>';
 
     chat.insertAdjacentHTML('beforeend', html);
@@ -855,7 +908,7 @@ function _collectAgentToolStubs(parsed) {
 
 export function resetBuilder() {
     _endSend();
-    if (_sessionId && !_complete) _deleteServerSession(_sessionId);
+    if (_discardable()) _deleteServerSession(_sessionId);
     _sessionToken++;
     _sessionId = null;
     _complete = false;
@@ -892,6 +945,8 @@ design.setHost({
     getArtifact: () => ({ text: _artifact, type: _artifactType }),
     startSession: startBuilderSession,
     closeEditor: () => _setEditing(false),
+    /** Say why the server refused a hand edit (the editor stays open beside it). */
+    showReason: text => showError('builder-status', text),
     /** Lay the FSM graph out again (the Diagram pane was hidden when the result painted). */
     redrawGraph() {
         let doc = null;
@@ -901,7 +956,7 @@ design.setHost({
     /** Paint the answer of a design command: panes, bubble, suggestions, a changed artifact. */
     afterReply(data) {
         design.applyReply(data);
-        _appendBubble('assistant', data.reply ?? data.response ?? '');
+        _appendBubble('assistant', data.reply ?? data.response ?? '', data.reply_kind === 'command');
         design.showSuggestions();
         if (data.internal_state) _renderInternalState(data.internal_state);
         if (typeof data.artifact_json === 'string' && data.artifact_json !== _artifact) _onComplete(data);
