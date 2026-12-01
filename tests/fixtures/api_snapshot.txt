@@ -1403,7 +1403,7 @@ fsm_llm.agents.MetaBuilderAgent class
   def run(self, task: str, initial_context: dict[str, Any] | None = None, *, artifact_type: ArtifactType | str | None = None) -> MetaBuilderResult
   def run_interactive(self) -> MetaBuilderResult
   def send(self, message: str) -> str
-  def start(self, initial_message: str = '') -> str
+  def start(self, initial_message: str = '', *, artifact_type: ArtifactType | str | None = None) -> str
 fsm_llm.agents.MetaBuilderConfig class(AgentConfig)
   field model: str = factory
   field max_iterations: int = 10

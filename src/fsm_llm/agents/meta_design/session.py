@@ -24,7 +24,7 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
   ``save_port`` inject the seams; ``overwrite_names`` are the names a save may replace though this
   session did not create them (the ``--overwrite`` of the command line); ``try_seconds`` overrides the
   bound of a try. ``banner`` is the measured-limit sentence of the design object.
-``start(first_message="") -> DesignReply`` and ``send(message) -> DesignReply``
+``start(first_message="", *, artifact_type=None) -> DesignReply`` and ``send(message) -> DesignReply``
   Before the first accepted build a message goes to the agent unchanged (collect, the 'build it'
   trigger, a type switch, the repair loop): the reply kind is ``collect`` until the build is
   accepted (valid, or valid with warnings), which becomes version 1 (kind ``build``). After it,
@@ -119,6 +119,11 @@ MAX_REQUIREMENT_CHARS = (
 )
 _PROBLEMS = 3
 _PROBLEM_CHARS = 300
+# the paragraph ``meta_prompts`` ends a finished build with, and what a design session says instead
+_AGENT_CLOSING = "This build is finished."
+_CHAT_CLOSING = (
+    "This is version 1. Say what to change, or use /show, /check, /try and /save."
+)
 _UNREADABLE = "the draft cannot be read as the builder's own spec"
 
 
@@ -131,6 +136,14 @@ def _safe_names(names: Iterable[str]) -> list[str]:
         except LibraryError:
             continue
     return kept
+
+
+def _build_text(text: str) -> str:
+    """The agent's build reply for a chat that goes on: its closing paragraph (a finished build is
+    changed "as a refine in the monitor, or a new build") is not true here, so it is replaced."""
+    cut = text.find(_AGENT_CLOSING)
+    body = text if cut < 0 else text[:cut]
+    return f"{body.rstrip()}\n\n{_CHAT_CLOSING}"
 
 
 def _carry(lines: Iterable[str]) -> tuple[str, ...]:
@@ -201,9 +214,15 @@ class DesignSession(FixMixin, TryMixin, LibraryMixin, SaveMixin):
 
     # ------------------------------------------------------------------ talking
 
-    def start(self, first_message: str = "") -> DesignReply:
-        """Open the session; with a message it is the first turn (never a build)."""
-        text = self._agent.start(first_message)
+    def start(
+        self, first_message: str = "", *, artifact_type: str | None = None
+    ) -> DesignReply:
+        """Open the session; with a message it is the first turn (never a build).
+
+        ``artifact_type`` (``fsm``, ``workflow`` or ``agent``) fixes the type of the first build, as
+        ``--type`` does for ``run``; ``MetaBuilderError`` for another value.
+        """
+        text = self._agent.start(first_message, artifact_type=artifact_type)
         return self._reply(text, ReplyKind.COLLECT)
 
     def send(self, message: str) -> DesignReply:
@@ -242,7 +261,7 @@ class DesignSession(FixMixin, TryMixin, LibraryMixin, SaveMixin):
             warnings=[plain(w) for w in draft.warnings],
             is_valid=draft.is_valid,
         )
-        return self._reply(text, ReplyKind.BUILD)
+        return self._reply(_build_text(text), ReplyKind.BUILD)
 
     # ------------------------------------------------------------------ one change
 

@@ -49,11 +49,15 @@ Modules so far:
   version) and ``save`` through the ``SavePort`` seam with the overwrite rule (``LibrarySavePort`` is
   the default); no module here but ``save_port`` writes a file
 
-Later steps add the chat loop here and extend the static ``__all__``.
+- ``chat`` (step 12): ``run_chat``, the slash-command loop over a ``DesignSession`` with injected input
+  and output (``fsm-llm-meta --chat`` and ``--edit NAME``)
+
+Later steps extend the static ``__all__``.
 """
 
 from __future__ import annotations
 
+from .chat import run_chat
 from .checks import DraftCheck, DraftFinding, check_draft, save_policy
 from .decompile import Decompiled, decompile
 from .diff import ArtifactDiff, Change, FieldChange, diff_artifacts
@@ -114,6 +118,7 @@ __all__ = [
     "diff_artifacts",
     "library_folder",
     "run_change",
+    "run_chat",
     "save_policy",
     "show_draft",
     "suggestions_from",

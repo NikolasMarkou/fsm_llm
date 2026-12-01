@@ -6,14 +6,24 @@ Usage:
     fsm-llm-meta --request "a bot that books a doctor visit" --type fsm --json \\
         --library ./library --name appointment
 
+    fsm-llm-meta --chat --library ./library          # a design chat: build, then keep adjusting
+    fsm-llm-meta --edit appointment --library ./library    # open a saved artifact in that chat
+
 With ``--library DIR --name N`` a valid FSM is saved as ``DIR/fsms/N.json`` (run it with
 ``fsm-llm --library DIR --name N``), a valid workflow or agent as ``DIR/executables/N.json`` through
 ``core.executable_library.save_executable`` (run it with ``fsm-llm-run N --library DIR``).
 
+``--chat`` and ``--edit NAME`` open the design chat (``fsm_llm.agents.meta_design.run_chat``): the builder
+keeps talking after the first build (one change per message, ``/show``, ``/diff``, ``/undo``,
+``/fix``, ``/try``, ``/save``; ``/help`` lists them); the library is written only by ``/save``. The
+one-shot modes below are unchanged by it.
+
 Exit codes: 0 when the artifact built is valid (and, with ``--library``, was saved); 1 for an
 invalid build, a failed save, a session that ended before any build or, with ``--strict``, a build
 with any warning (nothing is saved); 2 for a usage error. With ``--json`` stdout holds exactly one JSON
-object (``meta_output.build_report``) and the prose goes to stderr; an error prints no object.
+object (``meta_output.build_report``) and the prose goes to stderr; an error prints no object. The design chat
+exits 0 after ``/quit`` or the end of the input, 130 after Ctrl-C, 1 for an unreadable ``--edit``
+entry or a missing model (before any model call), 2 for a usage error.
 """
 
 from __future__ import annotations
@@ -48,18 +58,13 @@ from fsm_llm.core.executable_library import (
     save_executable,
 )
 from fsm_llm.core.fsm_library import LibraryError, fsm_path, save_fsm
-from fsm_llm.engine.executables.namespaces import adapter_problems, namespace_resolver
-from fsm_llm.llm import PLACEHOLDER_MODEL
+from fsm_llm.llm import PLACEHOLDER_MODEL, resolve_model
 
 from .definitions import ArtifactType, MetaBuilderConfig, MetaBuilderResult
 from .exceptions import MetaBuilderError
 from .meta_builder import MetaBuilderAgent
-from .meta_builders.executables import (
-    agent_bases,
-    bases_lookup,
-    default_registry,
-    workflow_targets,
-)
+from .meta_builders.executables import default_registry
+from .meta_design import DesignSession, ReplyKind, run_chat, save_policy
 from .meta_output import build_report, format_summary, save_artifact, strict_failed
 
 if TYPE_CHECKING:
@@ -79,7 +84,14 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=_PROG,
         description="Build an FSM, a workflow or an agent preset, checked by the real "
-        "validators, interactively or from one --request",
+        "validators, interactively, from one --request, or in a design chat (--chat, "
+        "--edit) that keeps adjusting the draft after the first build",
+        epilog="design chat (--chat, or --edit NAME to open a saved artifact): say what to "
+        "build, then say what to change; a line that starts with / is a command (/help "
+        "lists them: /show, /diff, /check, /fix, /undo, /redo, /try, /save, /load, /quit). "
+        "The library is written only by /save. Not combinable with --request, --json, "
+        "--output, --strict or --name.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--model",
@@ -131,7 +143,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--type",
         choices=[t.value for t in ArtifactType],
-        help="with --request: the artifact type, so the builder does not choose",
+        help="the artifact type, so the builder does not choose: with --request, with "
+        "--chat (fixes the first build) or with --edit (which kind of NAME to open)",
     )
     parser.add_argument(
         "--json",
@@ -141,7 +154,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--library",
         metavar="DIR",
-        help="save a valid build into this library as --name: an FSM (run it with "
+        help="save a valid build into this library as --name (with --chat or --edit: the "
+        "library /save, /load and /list use, no --name): an FSM (run it with "
         "fsm-llm --library DIR --name NAME) or a workflow or agent (run it with "
         "fsm-llm-run NAME --library DIR; a workflow may name your own documents only "
         "when --executables points at DIR/executables)",
@@ -150,7 +164,22 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="with --library: replace an artifact of that name (default: refuse)",
+        help="with --library: replace an artifact of that name (default: refuse; in the "
+        "design chat /save NAME may then replace any existing NAME, otherwise only a name "
+        "the session loaded or saved itself)",
+    )
+    parser.add_argument(
+        "--chat",
+        action="store_true",
+        help="open the design chat: talk to the builder, then keep changing the draft "
+        "(/help lists the commands; needs a model; --library DIR enables /save, /load, /list)",
+    )
+    parser.add_argument(
+        "--edit",
+        metavar="NAME",
+        help="open the saved artifact NAME of --library as version 1 of a design chat "
+        "(implies --chat; --type picks fsm, workflow or agent when NAME is ambiguous; "
+        "a document the builder cannot write again opens read-only with the reason)",
     )
     parser.add_argument(
         "--strict",
@@ -194,6 +223,11 @@ def _user_registry(
 def _check_flags(args: argparse.Namespace) -> None:
     """Usage errors (exit 2): flags that only make sense together."""
     parser: argparse.ArgumentParser = args.parser
+    if args.edit is not None:
+        args.chat = True
+    if args.chat:
+        _check_chat_flags(args)
+        return
     if args.type and args.request is None:
         parser.error("--type needs --request")
     if bool(args.library) != bool(args.name):
@@ -202,6 +236,29 @@ def _check_flags(args: argparse.Namespace) -> None:
         parser.error("--overwrite needs --library")
     if args.library and args.output:
         parser.error("--library and --output are two ways to save; give one")
+
+
+def _check_chat_flags(args: argparse.Namespace) -> None:
+    """Usage errors (exit 2) of the design chat: it takes none of the one-shot flags."""
+    parser: argparse.ArgumentParser = args.parser
+    for flag, given in (
+        ("--request", args.request is not None),
+        ("--json", args.json),
+        ("--output", bool(args.output)),
+        ("--strict", args.strict),
+        ("--name", bool(args.name)),
+    ):
+        if given:
+            parser.error(
+                f"--chat and --edit do not combine with {flag} (in the chat, "
+                "/save NAME writes the library)"
+            )
+    if args.edit is not None and not args.edit.strip():
+        parser.error("--edit needs a name")
+    if args.edit is not None and not args.library:
+        parser.error("--edit needs --library")
+    if args.overwrite and not args.library:
+        parser.error("--overwrite needs --library")
 
 
 def _preflight(args: argparse.Namespace, reserved: list[str]) -> None:
@@ -255,7 +312,9 @@ def _save(
     """Write the artifact where ``--output`` or ``--library`` says; the path, or ``None``.
 
     A workflow or agent goes through ``save_executable`` (origin ``model``: V1 to V7 and the data-flow
-    rule again, against the targets the build was offered). Raises ``LibraryError`` when the library
+    rule again, against the targets the build was offered: the ``allow``, ``bases``, ``resolver`` and
+    ``adapter`` of ``meta_design.save_policy``, the one construction the design chat's
+    ``LibrarySavePort`` and its draft checker use too). Raises ``LibraryError`` when the library
     refuses.
     """
     if (
@@ -270,25 +329,13 @@ def _save(
                 args.library, args.name, result.artifact, overwrite=args.overwrite
             )
             return str(saved.path)
-        targets = (
-            workflow_targets(registry, args.allow_executable)
-            if result.artifact_type == ArtifactType.WORKFLOW
-            else agent_bases(registry)
-        )
         saved = save_executable(
             args.library,
             args.name,
             result.artifact,
-            allow={
-                "executables": [t.id for t in targets],
-                "callables": [],
-                "tools": [],
-            },
-            bases=bases_lookup(registry),
-            resolver=namespace_resolver(),
             reserved=reserved,
             overwrite=args.overwrite,
-            adapter=adapter_problems,
+            **save_policy(result.artifact_type.value, registry, args.allow_executable),
         )
         return str(saved.path)
     if args.output:
@@ -296,17 +343,8 @@ def _save(
     return None
 
 
-def _run(args: argparse.Namespace) -> int:
-    """The session and its report: summary and artifact to stdout (with ``--json``: one object
-    on stdout and everything else on stderr), problems to stderr."""
-    _check_flags(args)
-    apply_env_file(
-        args
-    )  # before the model is resolved (a missing file: OSError, exit 1)
-    # the built-ins, loaded once: the base of `--executables`, the agent's registry and `reserved`
-    builtins = default_registry()
-    reserved = [e.id for e in builtins.list()]
-    _preflight(args, reserved)
+def _config(args: argparse.Namespace) -> MetaBuilderConfig:
+    """The builder's config from the flags that were given (the others keep their defaults)."""
     config_kwargs: dict = {}
     if args.model:
         config_kwargs["model"] = args.model
@@ -316,8 +354,84 @@ def _run(args: argparse.Namespace) -> int:
         config_kwargs["max_turns"] = args.max_turns
     if args.repair_rounds is not None:
         config_kwargs["max_repair_rounds"] = args.repair_rounds
+    return MetaBuilderConfig(**config_kwargs)
 
-    config = MetaBuilderConfig(**config_kwargs)
+
+def _chat_read(prompt: str) -> str:
+    """One line of the chat input. On a terminal ``input`` (line editing); on a pipe the prompt and
+    the line are echoed so a piped transcript reads like a session. ``EOFError`` at the end."""
+    if sys.stdin.isatty():
+        return input(prompt)
+    line = sys.stdin.readline()
+    if not line:
+        raise EOFError
+    line = line.rstrip("\r\n")
+    print(f"{prompt}{line}", flush=True)
+    return line
+
+
+def _chat_write(text: str) -> None:
+    print(text, flush=True)
+
+
+def _chat_notice(text: str) -> None:
+    print(text, file=sys.stderr, flush=True)
+
+
+def _run_chat(args: argparse.Namespace) -> int:
+    """``--chat`` and ``--edit NAME``: the design chat on stdin and stdout (exit 0, 1 or 130).
+
+    Needs a model (``ModelNotConfiguredError``, exit 1, before the prompt) and, for ``--edit``, an
+    entry the library can open: a refusal is exit 1 with the plain reason, before any model call.
+    The library is written only by the chat's ``/save``.
+    """
+    builtins = default_registry()
+    registry = _user_registry(args.executables, builtins) or builtins
+    config = _config(args)
+    resolve_model(config.model)
+    session = DesignSession(
+        config=config,
+        registry=registry,
+        allow_executables=args.allow_executable,
+        executables_dir=args.executables,
+        library_dir=args.library,
+        env_file=args.env_file,
+    )
+    if args.edit is not None:
+        opened = session.load(args.edit, args.type)
+        if opened.kind is ReplyKind.REFUSED:
+            raise MetaBuilderError(
+                opened.text
+            )  # main prints it as one error line, exit 1
+    else:
+        opened = session.start(artifact_type=args.type)
+    return run_chat(
+        session,
+        read=_chat_read,
+        write=_chat_write,
+        notice=_chat_notice,
+        opening=opened.text,
+        library=args.library,
+        model=config.model if config.model != PLACEHOLDER_MODEL else None,
+        overwrite=args.overwrite,
+        show_working=sys.stdin.isatty(),
+    )
+
+
+def _run(args: argparse.Namespace) -> int:
+    """The session and its report: summary and artifact to stdout (with ``--json``: one object
+    on stdout and everything else on stderr), problems to stderr."""
+    _check_flags(args)
+    apply_env_file(
+        args
+    )  # before the model is resolved (a missing file: OSError, exit 1)
+    if args.chat:
+        return _run_chat(args)
+    # the built-ins, loaded once: the base of `--executables`, the agent's registry and `reserved`
+    builtins = default_registry()
+    reserved = [e.id for e in builtins.list()]
+    _preflight(args, reserved)
+    config = _config(args)
     # a flag that was not given passes no keyword (the agent keeps its defaults), but the registry
     agent_kwargs: dict[str, Any] = {}
     registry = _user_registry(args.executables, builtins) or builtins

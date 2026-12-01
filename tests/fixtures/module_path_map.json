@@ -1032,6 +1032,7 @@
     "fsm_llm.agents.meta_builders.executables",
     "fsm_llm.agents.meta_cli",
     "fsm_llm.agents.meta_design",
+    "fsm_llm.agents.meta_design.chat",
     "fsm_llm.agents.meta_design.checks",
     "fsm_llm.agents.meta_design.decompile",
     "fsm_llm.agents.meta_design.decompile_read",

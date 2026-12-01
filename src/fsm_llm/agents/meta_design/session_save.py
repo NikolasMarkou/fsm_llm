@@ -7,7 +7,7 @@ session that never calls ``save`` leaves the library as it found it.
 
 Interface contract
 ------------------
-``save(name=None, *, allow_invalid=False) -> DesignReply``
+``save(name=None, *, allow_invalid=False, overwrite=False) -> DesignReply``
   Saves the current draft. ``name`` defaults to the name this session saved before, else the name it
   loaded; with neither the reply is ``refused`` and asks for one. The port is ``save_port`` when
   given, else a ``LibrarySavePort`` over ``library_dir`` (with the session's registry,
@@ -17,7 +17,9 @@ Interface contract
   loaded that name or created it by an earlier save, or the name was given as ``overwrite_names`` (the
   ``--overwrite`` of the command line); the file is told apart by folder and name, so ``fsms/x`` and
   ``executables/x`` are two files. Any other existing name is refused (the create is exclusive: the
-  refusal is the library's, atomic) and the reply tells the user to pick another name. A save of a
+  refusal is the library's, atomic) and the reply tells the user to pick another name; ``overwrite=True``
+  (the ``--overwrite`` of the command line, given per call because the name is only known at the command)
+  replaces any existing file of that folder and name. A save of a
   draft the library refuses (a bad name, a built-in id, a document that does not load, an I/O error)
   is ``refused`` with the library's words, defanged; nothing is written then. With
   ``allow_invalid`` a draft with check errors is saved only when the library accepts it (the library
@@ -56,7 +58,11 @@ class SaveMixin(_SessionSurface):
     """``save`` of ``DesignSession``."""
 
     def save(
-        self, name: str | None = None, *, allow_invalid: bool = False
+        self,
+        name: str | None = None,
+        *,
+        allow_invalid: bool = False,
+        overwrite: bool = False,
     ) -> DesignReply:
         """Save the current draft under ``name``; see the module contract."""
         current = self._history.current
@@ -88,7 +94,7 @@ class SaveMixin(_SessionSurface):
                 ReplyKind.REFUSED,
             )
         key = (library_folder(current.kind), stem)
-        replace = key in self._owned or stem in self._overwrite_names
+        replace = overwrite or key in self._owned or stem in self._overwrite_names
         try:
             saved = port.save(current.kind, stem, current.artifact, overwrite=replace)
         except LibraryError as e:

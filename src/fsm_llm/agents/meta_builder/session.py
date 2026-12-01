@@ -77,8 +77,16 @@ def _presentation(data: dict[str, Any]) -> str:
 class SessionMixin(_MetaBuilderSurface):
     """The turn-by-turn session: start, send, one user turn, the build turn and the canned fallbacks."""
 
-    def start(self, initial_message: str = "") -> str:
+    def start(
+        self,
+        initial_message: str = "",
+        *,
+        artifact_type: ArtifactType | str | None = None,
+    ) -> str:
         """Initialize a builder session; never builds.
+
+        ``artifact_type`` fixes the type the classification cannot change, as ``run`` does for
+        its argument; ``MetaBuilderError`` for an unknown value (nothing is started).
 
         With a message, the first turn classifies it and returns the
         generated collect reply, whatever the message says ("build it"
@@ -86,12 +94,18 @@ class SessionMixin(_MetaBuilderSurface):
         """
         if self._api is not None:
             raise MetaBuilderError(MetaErrorMessages.CONVERSATION_ALREADY_STARTED)
+        hints = self._turn_hints("", [], build_requested=False)
+        if artifact_type is not None:
+            try:
+                hints[_K.FIXED_TYPE] = ArtifactType(artifact_type).value
+            except ValueError as e:
+                raise MetaBuilderError(
+                    f"Unknown artifact type: {artifact_type!r}"
+                ) from e
         api = self._create_api()
         # The session is set only once the conversation exists: a failed
         # start leaves the object unstarted, so ``start`` can be retried.
-        self._conversation_id, _ = api.start_conversation(
-            initial_context=self._turn_hints("", [], build_requested=False)
-        )
+        self._conversation_id, _ = api.start_conversation(initial_context=hints)
         self._api = api
         if not initial_message:
             return build_welcome_message()
