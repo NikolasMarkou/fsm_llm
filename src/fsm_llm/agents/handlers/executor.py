@@ -11,7 +11,6 @@ from typing import Any
 from fsm_llm.agents.constants import ContextKeys, LogMessages, StopReason, ToolRunStatus
 from fsm_llm.agents.tools import (
     normalize_tool_input,
-    recover_tool_input,
     refuse_execute_without_gated,
     tool_call_from_context,
 )
@@ -231,12 +230,7 @@ class AgentHandlers(ThinkTurnLimiter):
         call the approval policy, the driver grant, the refusal check and the execute all
         use (D-005 of plan bae35b90). Never raises.
         """
-        return recover_tool_input(
-            self.registry,
-            context.get(ContextKeys.TOOL_NAME),
-            normalize_tool_input(context.get(ContextKeys.TOOL_INPUT)),
-            context.get(ContextKeys.TASK, ""),
-        )
+        return tool_call_from_context(context, self.registry).parameters
 
     def spend_grant(self, context: dict[str, Any]) -> dict[str, Any]:
         """Record a driver grant as spent; return the selection and grant clears.
