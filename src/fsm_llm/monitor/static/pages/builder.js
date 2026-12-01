@@ -1,7 +1,7 @@
 // FSM-LLM Monitor — Builder Page (Meta-Agent)
 
 import { fetchJson, postJson, loadAgentTypes, toolsRequired, listLibrary, saveToLibrary } from '../services/api.js';
-import { $, esc, findingsHtml, intVal, jsonViewHtml, numVal, showError, showStatus, showToast, copyToClipboard, launchedNotStartedText } from '../utils/dom.js';
+import { $, esc, findingsHtml, intVal, jsonViewHtml, numVal, showError, showStatus, showToast, copyToClipboard, launchedNotStartedText, isObject, asObject, asArray } from '../utils/dom.js';
 import { highlightJsonIn, renderJson } from '../utils/json_highlight.js';
 import { renderMarkdown } from '../utils/markdown.js';
 import { renderGraph } from '../utils/graph.js';
@@ -150,10 +150,12 @@ export function onBuilderScroll() {
 /**
  * Is the session this page holds one to free on the server when the page leaves it? An unfinished build,
  * and a design session (the page started it and owns it; what the user wants kept is in `/save-session`
- * and the library, never in the page's old session). A finished plain build stays until its TTL (D-025 of plan 276ef57a).
+ * and the library, never in the page's old session). A finished plain build stays until its TTL (D-025 of plan 276ef57a),
+ * unless a refine of it is in flight: that request keeps the session busy on the server, so it is freed too.
+ * Call it BEFORE `_sending` is cleared (`_endSend()` leaves `_sending` as it is).
  */
 function _discardable() {
-    return !!_sessionId && (!_complete || design.isActive());   // D-052
+    return !!_sessionId && (!_complete || design.isActive() || _sending);   // D-052
 }
 
 /** Start a session. `extra` may name a saved artifact to open (`library_name`, `kind`) or a design session to resume (`resume_name`). */
@@ -301,7 +303,7 @@ function _onComplete(data) {
         return;
     }
 
-    const artifact = data.artifact || {};
+    const artifact = asObject(data.artifact);
     const artifactType = data.artifact_type || 'unknown';
     _artifact = data.artifact_json || JSON.stringify(artifact, null, 2);
     _artifactType = artifactType;
@@ -330,7 +332,7 @@ function _onComplete(data) {
     if (agentForm) agentForm.style.display = 'none';
 
     const graphContainer = $('builder-result-graph');
-    if (artifactType === 'fsm' && artifact.states && Object.keys(artifact.states).length > 0) {
+    if (artifactType === 'fsm' && Object.keys(asObject(artifact.states)).length > 0) {
         graphContainer.style.display = 'block';
         _renderBuilderGraph(artifact);
     } else {
@@ -508,7 +510,13 @@ function _agentId(artifact) {
     return typeof artifact.agent_type === 'string' && artifact.agent_type ? artifact.agent_type : 'react';
 }
 
+/** The readable tools of an agent artifact: the objects of `tools` (a hand edit may leave a non-list or a null element). */
+function _toolsOf(artifact) {
+    return asArray(artifact?.tools).filter(isObject);
+}
+
 function _buildResultSummary(artifact, artifactType) {
+    artifact = asObject(artifact);  // a malformed part is left out of the summary, never a TypeError (an invalid build, a hand edit)
     let html = '<div class="builder-summary-grid">';
     html += `<div class="builder-summary-item"><span class="key">Name</span><span class="val">${esc(artifact.name || 'Unnamed')}</span></div>`;
     if (artifact.description) {
@@ -516,26 +524,28 @@ function _buildResultSummary(artifact, artifactType) {
     }
     html += `<div class="builder-summary-item"><span class="key">Type</span><span class="val">${esc(artifactType.toUpperCase())}</span></div>`;
 
-    if (artifactType === 'fsm' && artifact.states) {
+    const body = isObject(artifact.body) ? artifact.body : artifact;  // an executable document keeps its steps under `body`
+    if (artifactType === 'fsm' && isObject(artifact.states)) {
         const stateIds = Object.keys(artifact.states);
         html += `<div class="builder-summary-item"><span class="key">States</span><span class="val">${stateIds.length}</span></div>`;
         if (artifact.initial_state) html += `<div class="builder-summary-item"><span class="key">Initial</span><span class="val">${esc(artifact.initial_state)}</span></div>`;
-        const terminalStates = stateIds.filter(sid => !artifact.states[sid].transitions?.length);
+        const objectStates = stateIds.filter(sid => isObject(artifact.states[sid]));
+        const terminalStates = objectStates.filter(sid => !asArray(artifact.states[sid].transitions).length);
         if (terminalStates.length) html += `<div class="builder-summary-item"><span class="key">Terminal</span><span class="val">${esc(terminalStates.join(', '))}</span></div>`;
         let transCount = 0;
-        for (const sid in artifact.states) transCount += (artifact.states[sid].transitions || []).length;
+        for (const sid of objectStates) transCount += asArray(artifact.states[sid].transitions).length;
         html += `<div class="builder-summary-item"><span class="key">Transitions</span><span class="val">${transCount}</span></div>`;
         if (artifact.persona) html += `<div class="builder-summary-item"><span class="key">Persona</span><span class="val">${esc(artifact.persona)}</span></div>`;
-    } else if (artifactType === 'workflow' && (artifact.body || artifact).steps) {
-        const body = artifact.body || artifact;  // an executable document keeps its steps under `body`
-        html += `<div class="builder-summary-item"><span class="key">Steps</span><span class="val">${Object.keys(body.steps).length}</span></div>`;
+    } else if (artifactType === 'workflow' && body.steps) {
+        if (isObject(body.steps)) html += `<div class="builder-summary-item"><span class="key">Steps</span><span class="val">${Object.keys(body.steps).length}</span></div>`;
         if (body.initial_step_id) html += `<div class="builder-summary-item"><span class="key">Initial Step</span><span class="val">${esc(body.initial_step_id)}</span></div>`;
     } else if (artifactType === 'agent') {
-        if (artifact.body?.extends) html += `<div class="builder-summary-item"><span class="key">Base</span><span class="val">${esc(artifact.body.extends)}</span></div>`;
+        if (isObject(artifact.body) && artifact.body.extends) html += `<div class="builder-summary-item"><span class="key">Base</span><span class="val">${esc(artifact.body.extends)}</span></div>`;
         if (artifact.agent_type) html += `<div class="builder-summary-item"><span class="key">Agent Type</span><span class="val">${esc(artifact.agent_type)}</span></div>`;
-        if (artifact.tools) {
-            html += `<div class="builder-summary-item"><span class="key">Tools</span><span class="val">${artifact.tools.length}</span></div>`;
-            html += `<div class="builder-summary-item"><span class="key">Tool List</span><span class="val">${esc(artifact.tools.map(t => t.name || '?').join(', '))}</span></div>`;
+        if (Array.isArray(artifact.tools)) {
+            const tools = _toolsOf(artifact);
+            html += `<div class="builder-summary-item"><span class="key">Tools</span><span class="val">${tools.length}</span></div>`;
+            html += `<div class="builder-summary-item"><span class="key">Tool List</span><span class="val">${esc(tools.map(t => t.name || '?').join(', '))}</span></div>`;
         }
     }
     html += '</div>';
@@ -691,9 +701,12 @@ export function editBuilderResult() {
     $('builder-result-summary').innerHTML = _buildResultSummary(edited, _artifactType);
     _syncLaunch(edited, _artifactType);
     _syncSpecNote(edited, _artifactType);
+    // Validity is unknown after a hand edit (Launch and the save route are the validators): offer Save again, so a
+    // first build that was invalid and fixed by hand is not stuck without the panel. A workflow or agent keeps its `_runnable` rule.
+    _syncSave(edited, _artifactType, true);
     const agentForm = $('builder-agent-launch-form');
     if (agentForm) agentForm.style.display = 'none';
-    const hasStates = _artifactType === 'fsm' && edited.states && Object.keys(edited.states).length > 0;
+    const hasStates = _artifactType === 'fsm' && Object.keys(asObject(edited.states)).length > 0;
     $('builder-result-graph').style.display = hasStates ? 'block' : 'none';
     if (hasStates) _renderBuilderGraph(edited);
     showStatus('builder-status', 'Edited JSON applied; Launch checks it', 'success');
@@ -876,7 +889,7 @@ function _populateAgentToolStubs() {
 
     const toolsSection = $('builder-agent-tools-section');
     const toolsList = $('builder-agent-tools-list');
-    const tools = parsed.tools || [];
+    const tools = _toolsOf(parsed);
 
     if (tools.length === 0) {
         toolsSection.style.display = 'none';
@@ -897,7 +910,7 @@ function _populateAgentToolStubs() {
 }
 
 function _collectAgentToolStubs(parsed) {
-    const tools = parsed.tools || [];
+    const tools = _toolsOf(parsed);
     const rows = document.querySelectorAll('#builder-agent-tools-list .stub-tool-row');
     return tools.map((tool, i) => ({
         name: tool.name,
@@ -951,7 +964,7 @@ design.setHost({
     redrawGraph() {
         let doc = null;
         try { doc = JSON.parse(_artifact); } catch { return; }
-        if (_artifactType === 'fsm' && doc?.states && Object.keys(doc.states).length) _renderBuilderGraph(doc);
+        if (_artifactType === 'fsm' && Object.keys(asObject(doc?.states)).length) _renderBuilderGraph(doc);
     },
     /** Paint the answer of a design command: panes, bubble, suggestions, a changed artifact. */
     afterReply(data) {

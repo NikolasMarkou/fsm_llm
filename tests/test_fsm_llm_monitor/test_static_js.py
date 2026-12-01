@@ -2869,3 +2869,100 @@ class TestPagesRoundA:
         assert out["two"].endswith("(from the log); 6 events loaded, more follow")
         assert "first events" not in out["two"]
         assert out["three"].endswith("(from the log)")
+
+
+class TestPagesRoundB:
+    """Plan bae35b90 step 12: the Builder page fixes of the second monitor audit (shape guards, Save after Apply, discard).
+
+    The checks run on the stub DOM, not in a browser."""
+
+    @staticmethod
+    def _cells(html: str) -> dict[str, str]:
+        return dict(
+            re.findall(r'class="key">([^<]*)</span><span class="val">([^<]*)', html)
+        )
+
+    def test_a_build_with_a_null_state_or_a_non_list_transitions_still_paints(
+        self, probe
+    ):
+        out = probe("builder_shapes")["fsmBuild"]
+        assert "Failed to start" not in out["status"]
+        cells = self._cells(out["summary"])
+        assert cells["Name"] == "Bad" and cells["States"] == "2"
+        assert cells["Terminal"] == "s2"  # the null state is skipped, 5 is no list
+        assert cells["Transitions"] == "0"
+
+    def test_applying_a_state_table_with_a_null_state_does_not_throw(self, probe):
+        out = probe("builder_shapes")["fsmApply"]
+        assert out["threw"] is None
+        assert self._cells(out["summary"])["Name"] == "Hand"
+        assert "Edited JSON applied" in out["status"]
+
+    def test_a_steps_value_that_is_no_table_is_left_out_of_the_workflow_summary(
+        self, probe
+    ):
+        out = probe("builder_shapes")
+        for key in ("wfString", "wfArray", "wfNull"):
+            assert out[key]["threw"] is None
+            assert "Steps" not in self._cells(out[key]["summary"])
+        assert self._cells(out["wfOk"]["summary"])["Steps"] == "2"
+        assert self._cells(out["wfString"]["summary"])["Initial Step"] == "s1"
+
+    def test_agent_tools_that_are_no_list_or_hold_a_null_never_throw(self, probe):
+        out = probe("builder_shapes")
+        assert out["agentObject"]["threw"] is None
+        assert "Tools" not in self._cells(out["agentObject"]["summary"])
+        assert out["agentLaunchObject"] == {"threw": None, "form": "block"}
+        assert out["agentNull"]["threw"] is None
+        cells = self._cells(out["agentNull"]["summary"])
+        assert cells["Tools"] == "1" and cells["Tool List"] == "t1"
+        assert out["agentNullFirst"] == {"threw": None, "form": "block"}
+        assert out["agentNullSecond"]["threw"] is None
+        assert out["agentNullSecond"]["tools"] == [
+            {
+                "name": "t1",
+                "description": "d1",
+                "stub_response": "Tool executed successfully",
+            }
+        ]
+
+    def test_apply_json_offers_the_save_panel_after_an_invalid_first_build(self, probe):
+        out = probe("builder_apply_save")
+        assert out["invalidFirst"]["panel"] == "none"
+        assert out["invalidThenApplied"] == {
+            "panel": "block",
+            "form": "",
+            "name": "Fixed Bot",  # prefilled from the edited artifact
+        }
+
+    def test_apply_json_keeps_the_save_panel_of_a_valid_build_and_clears_its_old_status(
+        self, probe
+    ):
+        out = probe("builder_apply_save")
+        assert out["validFirst"]["panel"] == "block"
+        assert out["validThenApplied"]["panel"] == "block"
+        assert (
+            out["validThenApplied"]["status"] == ""
+        )  # "Saved as my-bot" was the old text
+
+    def test_apply_json_keeps_the_runnable_rule_for_a_workflow(self, probe):
+        out = probe("builder_apply_save")
+        assert out["specFirst"]["panel"] == "none"
+        assert out["specThenApplied"]["panel"] == "none"
+        assert out["runnableWorkflowApplied"]["panel"] == "block"
+
+    def test_reset_or_start_during_a_refine_frees_the_server_session(self, probe):
+        out = probe("builder_discard_inflight")
+        assert out["resetDuringRefine"] == {
+            "deletes": ["/api/builder/s1?force=true"],
+            "aborted": True,
+        }
+        assert out["startDuringRefine"] == {
+            "deletes": ["/api/builder/s2?force=true"],
+            "aborted": True,
+        }
+
+    def test_a_finished_plain_build_with_nothing_in_flight_stays(self, probe):
+        out = probe("builder_discard_inflight")
+        assert out["resetIdle"] == {"deletes": []}  # D-052 unchanged
+        assert out["startIdle"] == {"deletes": []}

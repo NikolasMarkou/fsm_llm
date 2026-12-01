@@ -12,7 +12,7 @@
 //   - class names built from server values go through a whitelist.
 
 import { fetchJson, postJson, listLibrary } from '../services/api.js';
-import { $, esc, showError, showStatus, showToast } from '../utils/dom.js';
+import { $, esc, showError, showStatus, showToast, asArray as _list, asObject as _obj } from '../utils/dom.js';
 
 // --- Vocabulary ---------------------------------------------------------------------------------------
 
@@ -129,9 +129,7 @@ export function isReadOnly() {
 
 const _num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const _pick = (v, allowed, fallback) => (allowed.includes(v) ? v : fallback);
-const _list = v => (Array.isArray(v) ? v : []);
 const _text = (v, max = 400) => { const s = v == null ? '' : String(v); return s.length > max ? `${s.slice(0, max)}...` : s; };
-const _obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 
 /** Write `html` into the element `id` unless it is what the element already shows; keep the focus on a `data-fk` control. */
 function _paint(id, html) {

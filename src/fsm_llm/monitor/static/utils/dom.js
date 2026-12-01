@@ -18,6 +18,21 @@ export function jsonViewHtml(text, tag = 'span') {
     return `<${tag} class="${JSON_VIEW_CLASS}">${esc(text)}</${tag}>`;
 }
 
+/** Is `v` a plain object (not null, not an array)? Server and hand-edited JSON is read through this before any key walk. */
+export function isObject(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+/** `v` when it is a plain object, else `{}`: a malformed part reads as empty and never throws. */
+export function asObject(v) {
+    return isObject(v) ? v : {};
+}
+
+/** `v` when it is an array, else `[]`. */
+export function asArray(v) {
+    return Array.isArray(v) ? v : [];
+}
+
 /** Shorthand for getElementById. */
 export function $(id) {
     return document.getElementById(id);
