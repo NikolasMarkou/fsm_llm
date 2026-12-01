@@ -18,6 +18,8 @@ from fsm_llm.agents.definitions import (
     ReflexionMemory,
 )
 from fsm_llm.agents.fsm_definitions import build_reflexion_fsm
+from fsm_llm.agents.handlers.limiters import ThinkTurnLimiter
+from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.reflexion import ReflexionAgent
 from fsm_llm.core.definitions import (
     AgentError,
@@ -664,6 +666,71 @@ class TestForcedStopFromEvaluate:
         assert result.trace.total_iterations <= 3 * budget
         if mode in ("memory", "none_noterm"):
             assert ran == [] and result.success is False
+
+
+class TestThinkTurnsPerLimit:
+    """Plan bae35b90 step 13, D-012 (agents audit bug 10, a limit that needs a
+    budget decision): a run that never concludes gets N think turns and N - 1
+    tool turns in the ReAct family, and FEWER in Reflexion, whose cycle is four
+    transitions against the three per unit of N that the ``N * 3`` step ceiling
+    (and the stop margin taken from it) allows. N = 2 never reflects. The
+    sequences are the states LEFT, ``*`` marks the exit that raised the flag;
+    this pins what AGENTS.md records, it is no endorsement of the shortfall."""
+
+    @pytest.mark.parametrize(
+        ("cls", "budget", "exits", "tools"),
+        [
+            (ReflexionAgent, 2, "think act* evaluate*", 1),
+            (
+                ReflexionAgent,
+                3,
+                "think act evaluate reflect think act* evaluate*",
+                2,
+            ),
+            (
+                ReflexionAgent,
+                4,
+                "think act evaluate reflect think act evaluate reflect think* act*",
+                2,
+            ),
+            (ReactAgent, 2, "think act* think", 1),
+            (ReactAgent, 3, "think act think act* think", 2),
+        ],
+        ids=["reflexion-2", "reflexion-3", "reflexion-4", "react-2", "react-3"],
+    )
+    def test_exits_and_tool_runs_of_a_run_that_never_concludes(
+        self, monkeypatch, cls, budget, exits, tools
+    ):
+        ran: list[str] = []
+        registry = ToolRegistry()
+        registry.register_function(
+            lambda q="": ran.append(q) or "res",
+            name="search",
+            description="d",
+            parameter_schema={"properties": {"q": {"type": "string"}}},
+        )
+        seen: list[str] = []
+        real = ThinkTurnLimiter.check_iteration_limit
+
+        def spy(self: ThinkTurnLimiter, context: dict[str, Any]) -> dict[str, Any]:
+            out = real(self, context)
+            state = context.get(ContextKeys.CURRENT_STATE) or "think"
+            flag = out.get(ContextKeys.MAX_ITERATIONS_REACHED)
+            seen.append(state + ("*" if flag else ""))
+            return out
+
+        monkeypatch.setattr(ThinkTurnLimiter, "check_iteration_limit", spy)
+        agent = cls(
+            tools=registry,
+            config=AgentConfig(max_iterations=budget, model="mock/m"),
+            llm_interface=_ScriptedBehaviourLLM(_BUDGET_MODES["tool_fail_eval"]),
+        )
+
+        result = agent.run("t")
+
+        assert " ".join(seen) == exits
+        assert len(ran) == tools
+        assert result.success is False
 
 
 class _RecordingBehaviourLLM(_ScriptedBehaviourLLM):

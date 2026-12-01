@@ -30,6 +30,11 @@ class ReflexionAgent(PatternAgent):
     memory. If evaluation fails, the agent reflects, stores lessons in
     episodic memory, and retries with an improved strategy.
 
+    ``config.max_iterations=N`` gives a run that never passes 1, 1, 2, 3, 4
+    think turns for N = 1..5 (not N: a cycle is four transitions against the
+    three per unit of N of the ``N * 3`` step ceiling), so N = 2 never reflects;
+    use N >= 3 for at least one reflection (D-012 of plan bae35b90).
+
     Usage::
 
         agent = ReflexionAgent(tools=registry, max_reflections=3)

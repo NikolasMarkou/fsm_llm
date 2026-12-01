@@ -42,7 +42,13 @@ class ThinkTurnLimiter:
         ``FORCED_STOP_MARGIN`` transitions (at most ``max``) before the
         ``max * FSM_BUDGET_MULTIPLIER`` loop ceiling, so a run with long cycles
         concludes instead of raising ``BudgetExhaustedError``. A limit of 1
-        behaves like 2 (the first cycle's tool always runs). A turn that
+        behaves like 2 (the first cycle's tool always runs). Reflexion, whose
+        cycle is four transitions (think, act, evaluate, reflect) against the
+        three per unit of N of that ceiling, gets fewer: N = 1..5 give 1, 1, 2,
+        3, 4 think turns (N = 2 never reflects), because the first non-think
+        exit is ``act`` and the margin of the ceiling lands the flag first
+        (D-012 of plan bae35b90: a closing-state parameter alone only moves
+        N = 2; the fix is a Reflexion step ceiling, an owner decision). A turn that
         concludes on its own evidence (:func:`concluded_on_evidence`) with no
         recorded forced reason is never forced, and withdraws an earlier flag
         (``max_iterations_reached`` back to False), so the last think turn's
