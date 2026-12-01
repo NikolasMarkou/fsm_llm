@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import importlib
+from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
@@ -678,3 +679,199 @@ class TestCleanBreak:
 
         assert "viaregistry" in _ids(registry)
         assert isinstance(registry.get("viaregistry").envelope, PatternEnvelope)
+
+
+def _write(directory: Any, name: str, document: dict[str, Any]) -> Any:
+    import json
+
+    path = directory / name
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path
+
+
+def _base_file(doc_id: str = "filebase", **options: Any) -> dict[str, Any]:
+    """The shipped ``react`` file under another id, a pattern with a template a preset can extend."""
+    document = pf.load_document("react")
+    document["id"] = doc_id
+    document["body"]["options"].update(options)
+    return document
+
+
+class TestPresetFilesNeedNoOrder:
+    """Plan 0bcc06f1 step 13a (audit claim 3): a preset file binds its base from what the same
+    pass loaded and from memory entries, never from a file entry of the previous snapshot."""
+
+    @pytest.mark.parametrize(
+        ("base_name", "preset_name"),
+        [
+            ("a_base.json", "b_preset.json"),  # control: the base sorts first
+            ("z_base.json", "a_preset.json"),  # the preset is read before its base
+        ],
+    )
+    def test_the_first_load_serves_both_whatever_the_file_name_order(
+        self, tmp_path, base_name, preset_name
+    ):
+        _write(tmp_path, base_name, _base_file())
+        _write(tmp_path, preset_name, _preset("pre", "filebase"))
+
+        registry = ExecutableRegistry([tmp_path])
+        report = registry.reload()  # the FIRST reload: no snapshot to lean on
+
+        assert report.failed == {}
+        assert {"filebase", "pre"} <= {e.id for e in registry.list()}
+
+    def test_a_reload_makes_the_preset_follow_the_base_file_as_it_is_now(
+        self, tmp_path
+    ):
+        base = _write(tmp_path, "a_base.json", _base_file(classification=False))
+        _write(tmp_path, "b_preset.json", _preset("pre", "filebase"))
+        registry = ExecutableRegistry.from_paths([tmp_path])
+        assert registry.get("pre").envelope.body.options["classification"] is False
+
+        _write(tmp_path, base.name, _base_file(classification=True))
+        report = registry.reload()
+
+        assert report.failed == {}
+        assert registry.get("pre").envelope.body.options["classification"] is True
+
+    def test_a_preset_follows_a_new_base_even_when_it_sorts_before_it(self, tmp_path):
+        base = _write(tmp_path, "z_base.json", _base_file(classification=False))
+        _write(tmp_path, "a_preset.json", _preset("pre", "filebase"))
+        registry = ExecutableRegistry.from_paths([tmp_path])
+
+        _write(tmp_path, base.name, _base_file(classification=True))
+        registry.reload()
+
+        assert registry.get("pre").envelope.body.options["classification"] is True
+
+    def test_a_base_file_removed_in_a_reload_fails_its_preset_which_keeps_its_entry(
+        self, tmp_path
+    ):
+        base = _write(tmp_path, "a_base.json", _base_file())
+        preset = _write(tmp_path, "b_preset.json", _preset("pre", "filebase"))
+        registry = ExecutableRegistry.from_paths([tmp_path])
+        before = registry.get("pre")
+
+        base.unlink()
+        report = registry.reload()
+
+        assert [str(preset)] == [
+            k for k in report.failed if k.endswith("b_preset.json")
+        ]
+        assert "extends" in report.failed[str(preset)][0]
+        assert "filebase" not in {e.id for e in registry.list()}
+        assert registry.get("pre") is before  # a failed file keeps its entry
+
+    def test_a_memory_base_is_found_from_the_snapshot(self, tmp_path):
+        registry = _registry()  # the built-in react is a memory entry
+        _write(tmp_path, "a.json", _preset("pre", "react"))
+        registry._paths = (tmp_path,)
+
+        report = registry.reload()
+
+        assert report.failed == {}
+        assert registry.get("pre").envelope.body.extends is None  # flat
+
+    def test_a_base_added_with_add_document_is_a_memory_base_too(self, tmp_path):
+        registry = ExecutableRegistry([tmp_path])
+        registry.add_document(_base_file())
+        _write(tmp_path, "a.json", _preset("pre", "filebase"))
+
+        report = registry.reload()
+
+        assert report.failed == {}
+        assert "pre" in {e.id for e in registry.list()}
+
+    def test_a_source_that_yields_a_preset_before_its_base_loads_both(self):
+        from fsm_llm.core.names import NameRegistry
+
+        sources: NameRegistry[Any] = NameRegistry("executable_sources")
+        sources.register(
+            "mine",
+            lambda: [
+                _preset("top", "mid"),
+                _preset("mid", "filebase"),
+                _base_file(),
+            ],
+        )
+        registry = ExecutableRegistry(sources=sources)
+
+        report = registry.load_sources()
+
+        assert report.failed == {} and report.collisions == ()
+        assert {"top", "mid", "filebase"} <= {e.id for e in registry.list()}
+
+    def test_the_shipped_sources_load_without_a_failure(self):
+        report = (
+            ExecutableRegistry().load_sources()
+        )  # control: agents, then agent_presets
+
+        assert report.failed == {}
+
+    @pytest.mark.parametrize("length", range(1, MAX_EXTENDS_DEPTH + 1))
+    def test_a_chain_of_preset_files_in_the_worst_order_loads(self, tmp_path, length):
+        # p0.json extends p1 ... extends filebase: each file sorts before its base
+        for index in range(length):
+            base = "filebase" if index == length - 1 else f"p{index + 1}"
+            _write(tmp_path, f"p{index}.json", _preset(f"p{index}", base))
+        _write(tmp_path, "zz_base.json", _base_file())
+
+        registry = ExecutableRegistry([tmp_path])
+
+        assert registry.reload().failed == {}  # the FIRST reload
+        assert {f"p{i}" for i in range(length)} <= {e.id for e in registry.list()}
+
+    def test_a_cycle_across_files_and_a_missing_base_are_reported_and_end(
+        self, tmp_path
+    ):
+        _write(tmp_path, "a.json", _preset("a", "b"))
+        _write(tmp_path, "b.json", _preset("b", "a"))
+        _write(tmp_path, "c.json", _preset("c", "nowhere"))
+        _write(tmp_path, "d.json", _preset("d", "d"))
+
+        registry = ExecutableRegistry.from_paths([tmp_path])
+        report = registry.reload()
+
+        assert sorted(Path(k).name for k in report.failed) == [
+            "a.json",
+            "b.json",
+            "c.json",
+            "d.json",
+        ]
+        assert registry.list() == []
+
+
+class TestAMemberThatIsNotARegularFileIsNotRead:
+    """Plan 0bcc06f1 step 13b (audit claim 4): a FIFO named x.json hung the load."""
+
+    def test_a_fifo_is_skipped_with_a_report_and_the_other_files_load(self, tmp_path):
+        import os
+        import threading
+
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("no os.mkfifo on this platform")
+        _write(tmp_path, "a.json", _base_file())
+        fifo = tmp_path / "x.json"
+        os.mkfifo(fifo)
+        outcome: list[Any] = []
+
+        def load() -> None:
+            outcome.append(ExecutableRegistry.from_paths([tmp_path]).reload())
+
+        worker = threading.Thread(target=load, daemon=True)
+        worker.start()
+        worker.join(5)
+        if worker.is_alive():
+            # release a reader blocked in open(): a writer end lets it return
+            try:
+                fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+                os.close(fd)
+            except OSError:
+                pass
+            worker.join(5)
+            pytest.fail("loading a directory with a FIFO member blocked")
+        report = outcome[0]
+        assert {"filebase"} == {i for i, _ in report.ids}
+        assert report.failed == {
+            str(tmp_path.resolve() / "x.json"): ("a special file is skipped",)
+        }

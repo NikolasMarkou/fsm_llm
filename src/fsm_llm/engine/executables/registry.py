@@ -21,7 +21,10 @@ Interface contract:
   documents; a failing factory or item is reported, never raised.
 - ``reload() -> ReloadReport``: re-reads the path sources. A file that fails keeps its previous
   entries (reported), a file that is gone drops out, memory entries stay, the first source in
-  registration order wins a duplicate ``(id, version)`` (reported).
+  registration order wins a duplicate ``(id, version)`` (reported). A preset file (``extends``)
+  binds its base from what the SAME pass loaded and from the memory entries, never from a file
+  entry of the previous snapshot, and a preset read before its base is retried after it, so no
+  file order is needed. A directory member that is not a regular file is reported and not read.
 - ``source_of(id) -> str | None``: the file label that serves *id* (``None`` for a registered or
   code-backed entry, so ``None`` and a missing id are not told apart: ask ``get`` first).
 - ``get(id, version=None)`` (greatest version by integer tuple; an unparseable label only as the
@@ -65,12 +68,14 @@ import builtins
 import json
 import os
 import re
+import stat
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypeVar
 
 from fsm_llm.core.definitions.executable import (
     Capability,
@@ -119,6 +124,51 @@ def _version_key(label: str) -> tuple[int, ...] | None:
     return (
         tuple(int(p) for p in label.split(".")) if _VERSION.fullmatch(label) else None
     )
+
+
+_T = TypeVar("_T")
+
+
+def _extends_of(data: object) -> str | None:
+    """The base id a ``pattern`` document names in ``body.extends``, else ``None``."""
+    if isinstance(data, Mapping) and data.get("kind") == "pattern":
+        body = data.get("body")
+        if isinstance(body, Mapping) and isinstance(body.get("extends"), str):
+            return str(body["extends"])
+    return None
+
+
+def _as_base(found: Any) -> PatternEnvelope | None:
+    envelope = getattr(found, "envelope", None)
+    return envelope if isinstance(envelope, PatternEnvelope) else None
+
+
+def _in_rounds(
+    items: Sequence[_T],
+    blocked: Callable[[_T], bool],
+    attempt: Callable[[_T], bool],
+) -> None:
+    """Attempt every item, holding back the *blocked* ones (a preset whose base is not there yet).
+
+    A held-back item is retried while a round got at least one more item through (*attempt*
+    returns whether it did), so a chain in any order resolves; when no round progresses the rest
+    are attempted once, unblocked, so each reports its own problem. Bounded by ``len(items)``
+    rounds: a round with no success ends the loop.
+    """
+    pending: Sequence[_T] = items
+    while pending:
+        waiting: list[_T] = []
+        progress = False
+        for item in pending:
+            if blocked(item):
+                waiting.append(item)
+            else:
+                progress = attempt(item) or progress
+        if not progress:
+            for item in waiting:
+                attempt(item)
+            return
+        pending = waiting
 
 
 class _Entry(NamedTuple):
@@ -285,6 +335,7 @@ class ExecutableRegistry(ResolutionMixin):
         data: object,
         variables: Mapping[str, str] | None = None,
         resolver: Callable[[str, str], bool] | None = None,
+        bases: Callable[[str], PatternEnvelope | None] | None = None,
     ) -> Executable:
         generators = None
         if (
@@ -301,7 +352,7 @@ class ExecutableRegistry(ResolutionMixin):
             variables=variables,
             resolver=resolver,
             generators=generators,
-            bases=self._base_envelope,
+            bases=self._base_envelope if bases is None else bases,
         )
         if envelope is None or not report.is_valid:
             raise ExecutableError(
@@ -314,8 +365,30 @@ class ExecutableRegistry(ResolutionMixin):
     def _base_envelope(self, id: str) -> PatternEnvelope | None:
         """The template of the pattern *id* this registry holds, for a preset's ``extends``
         (D-033); ``None`` for no such id, another kind or a code-backed pattern."""
-        found = getattr(self._snapshot.latest.get(id), "envelope", None)
-        return found if isinstance(found, PatternEnvelope) else None
+        return _as_base(self._snapshot.latest.get(id))
+
+    def _staged_bases(
+        self, staged: Mapping[str, Any]
+    ) -> Callable[[str], PatternEnvelope | None]:
+        """The base lookup of one reload pass: what the pass staged (*staged*, label to
+        executable, read live) and the memory entries of the current snapshot, greatest version
+        of an id; a file entry of the previous snapshot is never consulted, so a preset follows
+        the base file as it is now (or fails when it is gone)."""
+        memory = [
+            e.executable for e in self._snapshot.entries.values() if e.source == _MEMORY
+        ]
+
+        def lookup(ident: str) -> PatternEnvelope | None:
+            best: Any = None
+            best_key: tuple[int, ...] = ()
+            for executable in [*memory, *staged.values()]:
+                if executable.id == ident:
+                    key = _version_key(executable.version) or ()
+                    if best is None or key > best_key:
+                        best, best_key = executable, key
+            return _as_base(best)
+
+        return lookup
 
     def load_sources(self) -> ReloadReport:
         """Call each not-yet-called source factory once and add what it returns."""
@@ -333,22 +406,44 @@ class ExecutableRegistry(ResolutionMixin):
                 # The class name only: a factory's exception text may carry a secret.
                 failed[name] = [type(error).__name__]
                 continue
-            for item in produced:
-                try:
-                    if isinstance(item, Mapping):
-                        self.add_document(item)
-                    else:
-                        self.register(item)
-                except ExecutableCollisionError as error:
-                    refused.append(f"source {name!r}: {error}")
-                except ExecutableError as error:
-                    failed.setdefault(name, []).append(str(error))
-                except Exception as error:
-                    # An adapter or an item that is not an engine error: the class only.
-                    failed.setdefault(name, []).append(type(error).__name__)
+            _in_rounds(
+                produced,
+                self._awaits_base,
+                partial(self._add_from_source, name, failed=failed, refused=refused),
+            )
         for name, messages in failed.items():
             logger.warning(f"executable source {name!r}: {'; '.join(messages)}")
         return self._report(failed, refused)
+
+    def _awaits_base(self, item: Any) -> bool:
+        """A preset document whose base this registry does not hold yet."""
+        ext = _extends_of(item)
+        return ext is not None and self._base_envelope(ext) is None
+
+    def _add_from_source(
+        self,
+        name: str,
+        item: Any,
+        *,
+        failed: dict[str, list[str]],
+        refused: list[str],
+    ) -> bool:
+        """Add one item a source produced; ``True`` when it was added, else report it."""
+        try:
+            if isinstance(item, Mapping):
+                self.add_document(item)
+            else:
+                self.register(item)
+        except ExecutableCollisionError as error:
+            refused.append(f"source {name!r}: {error}")
+        except ExecutableError as error:
+            failed.setdefault(name, []).append(str(error))
+        except Exception as error:
+            # An adapter or an item that is not an engine error: the class only.
+            failed.setdefault(name, []).append(type(error).__name__)
+        else:
+            return True
+        return False
 
     # ---- reading ------------------------------------------------------------------------
 
@@ -457,31 +552,46 @@ class ExecutableRegistry(ResolutionMixin):
         order: list[str] = []
         keep: set[str] = set()
         failed: dict[str, list[str]] = {}
+        documents: list[tuple[str, dict[str, Any]]] = []
         for path in self._paths:
             for label, target, problem in _members(path):
                 order.append(label)
+                data = None
                 if problem is None and target is not None:
-                    problem = self._load_file(target, loaded, label)
+                    data, problem = _read_document(target)
                 if problem is not None:
                     failed[label] = [problem]
                     keep.add(label)
-        return loaded, order, keep, failed
+                elif data is not None:
+                    documents.append((label, data))
+        bases = self._staged_bases(loaded)
 
-    def _load_file(
-        self, target: Path, loaded: dict[str, Any], label: str
+        def attempt(item: tuple[str, dict[str, Any]]) -> bool:
+            label, data = item
+            problem = self._build_file(data, loaded, label, bases)
+            if problem is not None:
+                failed[label] = [problem]
+                keep.add(label)
+            return problem is None
+
+        _in_rounds(
+            documents,
+            lambda item: (
+                (ext := _extends_of(item[1])) is not None and bases(ext) is None
+            ),
+            attempt,
+        )
+        return loaded, order, keep, {k: failed[k] for k in order if k in failed}
+
+    def _build_file(
+        self,
+        data: dict[str, Any],
+        loaded: dict[str, Any],
+        label: str,
+        bases: Callable[[str], PatternEnvelope | None],
     ) -> str | None:
         try:
-            if target.stat().st_size > MAX_DOCUMENT_BYTES:
-                return f"larger than {MAX_DOCUMENT_BYTES} bytes"
-            with target.open("rb") as handle:
-                text = handle.read(MAX_DOCUMENT_BYTES + 1).decode("utf-8-sig")
-            data = json.loads(text)
-        except (OSError, UnicodeDecodeError, ValueError, RecursionError) as error:
-            return f"unreadable: {type(error).__name__}"
-        if not isinstance(data, dict):
-            return "a document is a JSON object"
-        try:
-            loaded[label] = self._executable_of(data)
+            loaded[label] = self._executable_of(data, bases=bases)
         except ExecutableError as error:
             return str(error)[:600]
         except Exception as error:
@@ -549,11 +659,27 @@ class ExecutableRegistry(ResolutionMixin):
         return rebuilt
 
 
+def _read_document(target: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """The JSON object of one file, or the problem that stops it: ``(data, problem)``."""
+    try:
+        if target.stat().st_size > MAX_DOCUMENT_BYTES:
+            return None, f"larger than {MAX_DOCUMENT_BYTES} bytes"
+        with target.open("rb") as handle:
+            text = handle.read(MAX_DOCUMENT_BYTES + 1).decode("utf-8-sig")
+        data = json.loads(text)
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as error:
+        return None, f"unreadable: {type(error).__name__}"
+    if not isinstance(data, dict):
+        return None, "a document is a JSON object"
+    return data, None
+
+
 def _members(path: Path) -> list[tuple[str, Path | None, str | None]]:
     """The files one path source contributes: ``(label, target, problem)``, no lock involved.
 
     A file is one member; a directory contributes its ``*.json`` files in sorted order, each
-    confined by ``resolve_within``; a symlink is reported and skipped; a path that does not exist
+    confined by ``resolve_within``; a symlink or a member that is not a regular file (a FIFO, a
+    socket, a device) is reported and skipped, never opened; a path that does not exist
     contributes nothing (its entries drop out).
     """
     if path.is_symlink():
@@ -573,8 +699,20 @@ def _members(path: Path) -> list[tuple[str, Path | None, str | None]]:
         label = str(root / name)
         if (root / name).is_symlink():
             members.append((label, None, "a symbolic link is skipped"))
+        elif not _is_regular(root / name):
+            # never opened: reading a FIFO or a device blocks the whole reload
+            members.append((label, None, "a special file is skipped"))
         elif (target := resolve_within(root, name)) is None:
             members.append((label, None, "outside the directory"))
         else:
             members.append((label, target, None))
     return members
+
+
+def _is_regular(path: Path) -> bool:
+    """``False`` only for a member that exists and is not a regular file (an unreadable one is
+    left to the read, which reports it)."""
+    try:
+        return stat.S_ISREG(path.lstat().st_mode)
+    except OSError:
+        return True
