@@ -31,7 +31,8 @@ overwrite=False, show_working=False, clock=time.monotonic) -> int``
   raises (``FSMError``, ``LibraryError``, ``OSError``, ``ValueError``, and as the last line of
   defence any ``Exception``) is one plain defanged line on ``notice`` and the next prompt follows.
   At the exit, a draft that differs from the last one saved or loaded prints
-  ``Unsaved draft (version N): use /save NAME`` on ``notice``; the loop never prompts for it.
+  ``Unsaved draft (version N): use /save NAME`` on ``notice`` (with ``(the design session 'x' is kept:
+  --resume reopens it)`` after it when the session is kept, step 22); the loop never prompts for it.
   The loop writes no file: the only path to the library is ``session.save``.
 ``COMMANDS``
   the ``(name, usage, summary)`` rows ``/help`` prints, in order.
@@ -100,6 +101,14 @@ COMMANDS: tuple[tuple[str, str, str], ...] = (
     ("list", "/list", "what the library holds"),
     ("save", "/save [NAME]", "save the draft (a draft with errors is refused)"),
     ("save!", "/save! [NAME]", "save the draft even with errors"),
+    (
+        "save-session",
+        "/save-session [NAME]",
+        "keep this design session in the library (versions, undo, redo): every change is "
+        "kept from now on; --resume NAME or /resume NAME reopens it (/save writes the artifact)",
+    ),
+    ("sessions", "/sessions", "the design sessions kept in the library"),
+    ("resume", "/resume NAME", "reopen a kept design session (replaces this draft)"),
     ("quit", "/quit", "leave (also Ctrl-D)"),
 )
 _KINDS = ("fsm", "workflow", "agent")
@@ -159,6 +168,9 @@ class _Chat:
             "list": self.do_list,
             "save": lambda arg: self.do_save(arg, force=False),
             "save!": lambda arg: self.do_save(arg, force=True),
+            "save-session": self.do_save_session,
+            "sessions": self.do_sessions,
+            "resume": self.do_resume,
         }
 
     # ------------------------------------------------------------------ output
@@ -282,7 +294,16 @@ class _Chat:
     def unsaved_notice(self) -> None:
         current = self.session.current
         if current is not None and canon(current.artifact) != self.saved:
-            self.error(f"Unsaved draft (version {current.number}): use /save NAME")
+            kept = self.session.session_name
+            tail = (
+                f" (the design session {plain(kept, _NAME_CHARS)!r} is kept: "
+                "--resume reopens it)"
+                if kept
+                else ""
+            )
+            self.error(
+                f"Unsaved draft (version {current.number}): use /save NAME{tail}"
+            )
 
     # ------------------------------------------------------------------ commands
 
@@ -429,6 +450,44 @@ class _Chat:
         current = self.session.current
         if reply.kind is ReplyKind.COMMAND and current is not None:
             self.saved = canon(current.artifact)
+
+    def do_save_session(self, arg: str) -> None:
+        words = arg.split()
+        if len(words) > 1:
+            self.error("Usage: /save-session [NAME]")
+            return
+        self.say(
+            self.session.save_session(
+                words[0] if words else None, overwrite=self.overwrite
+            )
+        )
+
+    def do_sessions(self, arg: str) -> None:
+        if self.library is None:
+            self.write("There is no library: start the chat with --library DIR.")
+            return
+        rows = self.session.saved_sessions()
+        if not rows:
+            self.write("No design session is kept in the library yet (/save-session).")
+            return
+        self.write(f"{len(rows)} kept in the library:")
+        width = max(len(plain(r["name"], _NAME_CHARS)) for r in rows)
+        for row in rows:
+            name = plain(row["name"], _NAME_CHARS).ljust(width)
+            self.write(
+                f"  {name}  {row['kind']:<8}  {row['versions']:>2} versions  {row['saved_at']}"
+            )
+
+    def do_resume(self, arg: str) -> None:
+        words = arg.split()
+        if len(words) != 1:
+            self.error("Usage: /resume NAME")
+            return
+        reply = self.say(self.session.resume(words[0]))
+        current = self.session.current
+        if reply.kind is ReplyKind.COMMAND and current is not None:
+            self.listed = None
+            self.saved = canon(current.artifact) if current.source == "load" else None
 
 
 def _banner(

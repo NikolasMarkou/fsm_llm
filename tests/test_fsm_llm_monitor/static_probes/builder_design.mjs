@@ -39,7 +39,7 @@ serve(async (url, opts) => {
     }
     if (url.startsWith('/api/builder/progress/')) { log.progress++; if (progressGate) await progressGate; if (progressFail) return progressFail; return { progress: progressReply }; }
     if (url === '/api/library') return { fsms: [{ name: 'saved <b>one</b>', states: 2, valid: true }, { name: 'ro', states: 3, valid: true, editable: false, editable_reason: 'hand logic' }], executables: [{ name: 'wf1', kind: 'workflow', valid: true }, { name: 'ag1', kind: 'pattern', valid: true }] };
-    if (url === '/api/builder/sessions') return { sessions: [{ name: 'draft-a', kind: 'fsm', versions: 3, saved_at: '2026-12-01' }] };
+    if (url === '/api/builder/sessions') return { sessions: [{ name: 'draft-a', kind: 'fsm', versions: 3, saved_at: '2026-12-01T11:06:30Z' }] };
     if (url.startsWith('/api/fsm/visualize')) return { nodes: [], edges: [] };
     if (url.startsWith('/api/builder/') && opts?.method === 'DELETE') return {};
     return {};
@@ -143,14 +143,14 @@ design.onAction({ dataset: { design: 'tab', tab: 'checks' } });
 // --- 7. typed slash commands
 log.commands.length = 0;
 const typed = [];
-for (const text of ['/fix 1 3', '/fix all', '/diff 1 3', '/diff', '/try a | b', '/ask why is there a phone state?', '/undo', '/redo', '/save', '/goto 2', '/show', '/check']) {
+for (const text of ['/fix 1 3', '/fix all', '/diff 1 3', '/diff', '/try a | b', '/ask why is there a phone state?', '/undo', '/redo', '/save-session', '/save-session my draft', '/goto 2', '/show', '/check']) {
     await say(text, 25); typed.push(log.commands.at(-1));
 }
 result.typed = typed.map(c => ({ command: c.command, args: c.args }));
 log.commands.length = 0;
 const bubblesBefore = el('builder-chat').html.length;
-for (const text of ['/bogus', '/fix', '/fix x', '/ask', '/diff 1', '/goto', '/help']) await say(text, 10);
-result.typedBad = { requests: log.commands.length, bubbles: el('builder-chat').html.length - bubblesBefore, text: bubbles().includes('Unknown command /bogus'), help: bubbles().includes('/undo, /redo') };
+for (const text of ['/bogus', '/fix', '/fix x', '/ask', '/diff 1', '/goto', '/help', '/save']) await say(text, 10);
+result.typedBad = { requests: log.commands.length, bubbles: el('builder-chat').html.length - bubblesBefore, text: bubbles().includes('Unknown command /bogus'), help: bubbles().includes('/undo, /redo'), saveHint: bubbles().includes('Save to library') && bubbles().includes('/save-session NAME') };
 
 // --- 8. diff tab: selectors, structured rows (escaped), text fallback
 commandReply = body => ({ reply: 'diff', ...fields(), design: mk({ diff: { from: body.args.a ?? 2, to: body.args.b ?? 3, kind: 'fsm', text: 'plain text', changes: [{ area: 'state', op: 'added', key: `new ${HOSTILE}`, fields: [{ name: 'purpose', summary: `says ${HOSTILE}` }] }, { area: 'edge', op: 'removed', key: 'a -> b', fields: [] }, { area: 'state', op: 'changed', key: 'b', fields: [{ name: 'x', summary: 'y' }] }] } }) });
@@ -492,5 +492,55 @@ design.onAction({ dataset: { design: 'try-auto' } });
 await sleep(20);
 result.autoBusy = { sent: sent().length };
 commandGate = null; releaseAuto(); await sleep(40);
+
+// --- 22. durable sessions (step 22): the name field, Save session with a name, the Kept as chip, the typed forms, Resume
+await begin(); await say('build it', 60);
+log.commands.length = 0;
+const versionsBar = html('design-versions');
+result.sessField = { input: versionsBar.includes('data-sess="name"'), label: versionsBar.includes('Save session'), empty: versionsBar.includes('value=""'), noKept: !versionsBar.includes('Kept as') };
+commandReply = body => ({ reply: 'kept', ...fields(), design: mk({ session_name: body.args.name || null }) });
+design.onInput({ target: { dataset: { sess: 'name' }, value: 'my <b>draft</b>' } });
+await act({ dataset: { design: 'cmd', cmd: 'save_session' } });
+result.sessSaved = { sent: sent(), echo: bubbles().includes('/save-session my &lt;b&gt;draft&lt;/b&gt;') || bubbles().includes('/save-session my'), chips: html('design-header-chips'), bar: html('design-versions') };
+result.sessSavedChipRaw = /<b>draft/.test(html('design-header-chips') + html('design-versions'));
+// the field shows the loaded name when nothing was typed, and the kept name once there is one
+await begin(mk({ loaded_name: 'loaded-one' }));
+sendReply = { session_id: 's1', response: 'built', internal_state: {}, ...fields(), design: mk({ loaded_name: 'loaded-one' }) };
+await say('x', 40);
+result.sessLoadedDefault = html('design-versions').includes('value="loaded-one"');
+log.commands.length = 0;
+commandReply = body => ({ reply: 'kept', ...fields(), design: mk({ loaded_name: 'loaded-one', session_name: body.args.name || null }) });
+await act({ dataset: { design: 'cmd', cmd: 'save_session' } });
+result.sessLoadedSent = sent();
+result.sessKept = { bar: html('design-versions').includes('Keep as') && html('design-versions').includes('Kept as'), chip: html('design-header-chips').includes('Kept as loaded-one') };
+// an empty field sends no name at all (the server then uses the loaded or kept name)
+design.onInput({ target: { dataset: { sess: 'name' }, value: '   ' } });
+log.commands.length = 0;
+await act({ dataset: { design: 'cmd', cmd: 'save_session' } });
+result.sessBlank = sent();
+// typed forms: /save-session and /save-session NAME, the hyphen parses, /save is answered
+result.sessParse = { plain: design.parseCommand('/save-session'), named: design.parseCommand('/SAVE-SESSION  my draft '), long: design.parseCommand(`/save-session ${'x'.repeat(500)}`).args.name.length, save: design.parseCommand('/save').error, help: design.parseCommand('/help').help === true };
+// a typed /save-session NAME: the server's new kept name replaces the stale typed text in the field
+design.onInput({ target: { dataset: { sess: 'name' }, value: 'stale typed' } });
+commandReply = body => ({ reply: 'kept', ...fields(), design: mk({ loaded_name: 'loaded-one', session_name: body.args.name || null }) });
+await say('/save-session from-chat', 30);
+result.sessFieldFollows = { field: html('design-versions').includes('value="from-chat"'), stale: html('design-versions').includes('stale typed') };
+// a refused keep (a 200 whose kind is refused) shows as text, never raw markup
+commandReply = () => ({ reply: `refused ${HOSTILE}`, reply_kind: 'refused', ...fields(), design: mk() });
+await act({ dataset: { design: 'cmd', cmd: 'save_session' } });
+result.sessRefused = { shown: bubbles().includes('refused &lt;img'), raw: /<img/i.test(bubbles()) };
+// Resume: a start with resume_name opens the session and its design shows the Kept as chip; a server refusal is an error line
+builder.resetBuilder();
+startReply = { session_id: 's9', response: 'Resumed the design session.', internal_state: {}, ...fields(), design: mk({ session_name: 'draft-a', loaded_name: null }) };
+log.starts.length = 0;
+design.onAction({ dataset: { design: 'resume', name: 'draft-a' } }); await sleep(40);
+result.sessResumed = { start: log.starts.map(b => ({ ...b })), chip: html('design-header-chips').includes('Kept as draft-a'), field: html('design-versions').includes('value="draft-a"') };
+builder.resetBuilder();
+startReply = { fail: `that design session cannot be read: it holds no versions ${HOSTILE}`, status: 400 };
+design.onAction({ dataset: { design: 'resume', name: 'bad' } }); await sleep(40);
+result.sessRefusedStart = { status: el('builder-status').innerHTML, active: design.isActive() };
+// the Resume list lists a hostile name as text and a stale list paints nothing after a reset
+await design.loadStartLists();
+result.sessList = html('builder-open-body');
 out(result);
 setTimeout(() => process.exit(0), 100);

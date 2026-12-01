@@ -3104,6 +3104,8 @@ button.btn > span:only-child { vertical-align: baseline; }
 /* Versions tab: a vertical timeline */
 .dver-bar { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); }
 .dver-save { margin-left: auto; }
+.dsess { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.dsess-name { width: 11rem; max-width: 100%; }
 .dtimeline { list-style: none; position: relative; display: flex; flex-direction: column; }
 .dver { position: relative; padding-left: 0; }
 .dver::before { content: ""; position: absolute; left: 11px; top: 0; bottom: 0; width: 2px; background: var(--border); }

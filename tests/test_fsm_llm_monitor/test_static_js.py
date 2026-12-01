@@ -915,6 +915,7 @@ class TestBuilderDesignWorkspace:
             {"command": "undo", "args": {}},
             {"command": "redo", "args": {}},
             {"command": "save_session", "args": {}},
+            {"command": "save_session", "args": {"name": "my draft"}},
             {"command": "goto", "args": {"number": 2}},
             {"command": "show", "args": {}},
             {"command": "check", "args": {}},
@@ -923,7 +924,10 @@ class TestBuilderDesignWorkspace:
     def test_a_bad_slash_line_is_answered_in_the_chat_with_no_request(self, probe):
         out = probe("builder_design")["typedBad"]
         assert out["requests"] == 0 and out["text"] and out["help"]
-        assert out["bubbles"] == 14  # seven lines, each a user bubble and an answer
+        assert out["bubbles"] == 16  # eight lines, each a user bubble and an answer
+        assert (
+            out["saveHint"] is True
+        )  # /save is answered: the library save is the panel
 
     def test_the_parser(self, probe):
         parse = probe("builder_design")["parse"]
@@ -2543,3 +2547,87 @@ class TestLaunchLibraryExecutables:
             ["/api/fsm/validate", {"library_name": "flow", "kind": "workflow"}],
             ["/api/fsm/validate", {"library_name": "greeter"}],
         ]
+
+
+class TestDurableSessionsOnThePage:
+    """Plan 030aea07 step 22: the session name field, Save session with a name, the Kept as chip, the
+    typed forms and Resume; every name is text, a refusal is a line, nothing is sent unasked."""
+
+    def test_the_versions_bar_has_a_name_field_and_a_save_button(self, probe):
+        out = probe("builder_design")["sessField"]
+        assert out == {"input": True, "label": True, "empty": True, "noKept": True}
+
+    def test_save_session_sends_the_typed_name_as_data_and_shows_it_as_text(
+        self, probe
+    ):
+        out = probe("builder_design")
+        sent = out["sessSaved"]["sent"]
+        assert sent == [
+            {
+                "command": "save_session",
+                "args": {"name": "my <b>draft</b>"},
+                "sid": "s1",
+            }
+        ]
+        assert "Kept as my &lt;b&gt;draft&lt;/b&gt;" in out["sessSaved"]["chips"]
+        assert out["sessSavedChipRaw"] is False
+
+    def test_the_field_starts_with_the_loaded_name_and_the_button_sends_it(self, probe):
+        out = probe("builder_design")
+        assert out["sessLoadedDefault"] is True
+        assert out["sessLoadedSent"] == [
+            {"command": "save_session", "args": {"name": "loaded-one"}, "sid": "s1"}
+        ]
+
+    def test_once_kept_the_bar_and_the_header_say_so(self, probe):
+        assert probe("builder_design")["sessKept"] == {"bar": True, "chip": True}
+
+    def test_a_blank_field_sends_no_name(self, probe):
+        assert probe("builder_design")["sessBlank"] == [
+            {"command": "save_session", "args": {}, "sid": "s1"}
+        ]
+
+    def test_the_typed_forms(self, probe):
+        parse = probe("builder_design")["sessParse"]
+        assert parse["plain"] == {"command": "save_session", "args": {}}
+        assert parse["named"] == {
+            "command": "save_session",
+            "args": {"name": "my draft"},
+        }
+        assert parse["long"] == 200  # cut, the library judges the name
+        assert (
+            "Save to library" in parse["save"] and "/save-session NAME" in parse["save"]
+        )
+        assert parse["help"] is True
+
+    def test_the_field_follows_the_kept_name_the_server_reports(self, probe):
+        out = probe("builder_design")["sessFieldFollows"]
+        assert out == {"field": True, "stale": False}
+
+    def test_a_refusal_of_the_server_is_a_line_of_text(self, probe):
+        out = probe("builder_design")["sessRefused"]
+        assert out == {"shown": True, "raw": False}
+
+    def test_resume_starts_a_session_with_only_the_name_and_shows_it_kept(self, probe):
+        out = probe("builder_design")["sessResumed"]
+        assert out["start"] == [
+            {"temperature": 0.7, "max_tokens": 4096, "resume_name": "draft-a"}
+        ]
+        assert out["chip"] is True and out["field"] is True
+
+    def test_a_refused_resume_is_an_escaped_error_and_no_session(self, probe):
+        out = probe("builder_design")["sessRefusedStart"]
+        assert "Failed to start: that design session cannot be read" in out["status"]
+        assert "&lt;img" in out["status"] and "<img" not in out["status"]
+        assert out["active"] is False
+
+    def test_the_resume_list_comes_first_and_shows_the_time_readably(self, probe):
+        body = probe("builder_design")["sessList"]
+        assert body.index("Resume a design session") < body.index(
+            "Saved in the library"
+        )
+        assert "2026-12-01 11:06 UTC" in body and "11:06:30Z" not in body
+
+    def test_the_page_has_no_not_built_text_for_sessions(self):
+        assert "not built" not in _DESIGN_JS
+        assert "/save: save the design session" not in _DESIGN_JS

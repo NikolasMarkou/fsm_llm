@@ -62,6 +62,10 @@ Modules so far:
   ``open_saved``: what ``fsm_llm.monitor`` needs to hold a session per builder id and to open a saved
   artifact with an HTTP status for each refusal
 
+- durable sessions (step 22): ``DesignSession.save_session`` and ``resume`` keep and reopen a session in
+  ``<library>/design/NAME.json`` (``store`` is the format: ``find_design``, ``list_saved_sessions``,
+  ``SavedDesign``; the monitor lists the files and resumes through them)
+
 Later steps extend the static ``__all__``.
 """
 
@@ -92,6 +96,7 @@ from .session_library import (
 )
 from .session_run import TRY_SECONDS
 from .show import show_draft
+from .store import SavedDesign, find_design, list_saved_sessions
 from .suggest import Suggestion, change_for, suggestions_from
 from .tryrun import FsmTryPort, RunPort, RunReport, TurnRecord
 
@@ -122,6 +127,7 @@ __all__ = [
     "RunReport",
     "SavePort",
     "SaveResult",
+    "SavedDesign",
     "SavedDocument",
     "SubprocessRunPort",
     "Suggestion",
@@ -132,8 +138,10 @@ __all__ = [
     "check_draft",
     "decompile",
     "diff_artifacts",
+    "find_design",
     "find_saved",
     "library_folder",
+    "list_saved_sessions",
     "run_change",
     "run_chat",
     "save_policy",

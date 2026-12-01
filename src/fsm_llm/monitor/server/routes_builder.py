@@ -13,7 +13,14 @@ from typing import Any
 from fastapi import HTTPException
 
 from fsm_llm.agents.meta_builder.agent import MetaBuilderAgent as _RealMetaBuilderAgent
-from fsm_llm.agents.meta_design import DesignSession, find_saved
+from fsm_llm.agents.meta_design import (
+    DesignSession,
+    ReplyKind,
+    SavedDesign,
+    find_design,
+    find_saved,
+    list_saved_sessions,
+)
 from fsm_llm.core.definitions import ModelNotConfiguredError
 from fsm_llm.engine.executables.namespaces import adapter_problems
 from fsm_llm.llm import resolve_model
@@ -217,20 +224,38 @@ def _detach_start(token: str, work: asyncio.Future[Any]) -> None:
     work.add_done_callback(_ended)  # a future already done runs it on the next tick
 
 
+def _library_root(action: str) -> Any:
+    """The attached library, else the 404 ``library not configured``."""
+    root = get_manager().library
+    if root is None:
+        _raise_http(LibraryNotConfiguredError("library not configured"), action)
+    return root
+
+
 async def _find_saved(req: BuilderStartRequest) -> Any:
-    """The saved artifact a start names (``None`` for a plain start); 404 with no library or no such
-    name, 400 for a name or file the library refuses. Nothing is held while it reads."""
+    """The saved artifact (``library_name``) or the kept design session (``resume_name``) a start
+    names, ``None`` for a plain start; 404 with no library or no such name, 400 for a name or file the
+    library refuses and for both names at once. Nothing is held while it reads."""
+    if req.resume_name is not None:
+        if req.library_name is not None or req.kind is not None:
+            raise HTTPException(
+                status_code=400,
+                detail="resume_name cannot be combined with library_name or kind",
+            )
+        return await _bounded(
+            asyncio.to_thread(
+                find_design, _library_root("resume a design session"), req.resume_name
+            ),
+            "resume a design session",
+            LIBRARY_TIMEOUT_DETAIL,
+        )
     if req.library_name is None:
         if req.kind is not None:
             raise HTTPException(
                 status_code=400, detail="kind is read with library_name only"
             )
         return None
-    root = get_manager().library
-    if root is None:
-        _raise_http(
-            LibraryNotConfiguredError("library not configured"), "open a saved artifact"
-        )
+    root = _library_root("open a saved artifact")
     return await _bounded(
         asyncio.to_thread(find_saved, root, req.library_name, req.kind),
         "open a saved artifact",
@@ -246,11 +271,11 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
     artifact of the library as version 1 of a design session instead of starting a chat: the
     lookup is by name through the confined library readers (404, 400 as the library routes
     answer), makes no model call, and the reply carries the artifact and its ``design``.
+    ``resume_name`` reopens a design session kept in the library (``/api/builder/sessions`` lists
+    them): the versions, the undo position and the owned names come back and every document is
+    checked again; a file the format refuses is a 400 with the plain reason, a missing one a 404,
+    and it cannot be combined with ``library_name`` or ``kind``.
     """
-    if req.resume_name is not None:
-        raise HTTPException(
-            status_code=400, detail="Resuming a design session is not built yet."
-        )
     saved = await _find_saved(req)
     await _cleanup_stale_builder_sessions()
     token = uuid.uuid4().hex
@@ -294,11 +319,12 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
         raise
 
     # a saved artifact opens as version 1 (no model call); otherwise the chat begins
-    begin = (
-        functools.partial(agent.open_saved, saved)
-        if saved is not None
-        else functools.partial(agent.start, req.artifact_type or "")
-    )
+    if isinstance(saved, SavedDesign):
+        begin = functools.partial(agent.open_design, saved)
+    elif saved is not None:
+        begin = functools.partial(agent.open_saved, saved)
+    else:
+        begin = functools.partial(agent.start, req.artifact_type or "")
     work = asyncio.ensure_future(asyncio.to_thread(begin))
     try:
         response = await asyncio.wait_for(
@@ -314,6 +340,12 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
     except BaseException:  # cancelled: the thread runs on
         _detach_start(token, work)
         raise
+
+    if isinstance(saved, SavedDesign) and response.kind is ReplyKind.REFUSED:
+        _builder_starting.discard(
+            token
+        )  # a version could not be read: no session is made
+        raise HTTPException(status_code=400, detail=response.text)
 
     session_id = f"builder-{uuid.uuid4().hex[:8]}"
     try:
@@ -473,8 +505,8 @@ async def api_builder_send(req: BuilderSendRequest) -> dict[str, Any]:
 @app.post("/api/builder/command", dependencies=_GATED)
 async def api_builder_command(req: BuilderCommandRequest) -> dict[str, Any]:
     """Run one design command of a builder session: ``show``, ``diff``, ``check``, ``undo``,
-    ``redo``, ``goto``, ``fix``, ``try``, ``adopt``, ``suggest_more``, ``apply_idea`` or ``ask``
-    (``design_wire.COMMANDS``).
+    ``redo``, ``goto``, ``fix``, ``try``, ``adopt``, ``suggest_more``, ``apply_idea``, ``ask`` or
+    ``save_session`` (``design_wire.COMMANDS``; the last keeps the session in the library, no model call).
 
     Returns what a send returns (``reply``, ``reply_kind``, ``design`` and the result fields of the
     current version). A command that could not do what it was asked (nothing to undo, no such
@@ -522,6 +554,28 @@ async def api_builder_progress(session_id: str) -> dict[str, Any]:
     agent = entry[0]
     stage = agent.progress.current() if isinstance(agent, DesignSession) else None
     return {"session_id": session_id, "progress": stage}
+
+
+@app.get("/api/builder/sessions", dependencies=_GATED)
+async def api_builder_sessions() -> dict[str, Any]:
+    """The design sessions kept in the library, newest first: ``{sessions: [{name, kind, versions,
+    saved_at}]}`` (``saved_at`` is ``YYYY-MM-DDTHH:MM:SSZ``). A file the format refuses is not listed.
+    404 ``library not configured`` without ``--library``. No model call; read in a worker thread
+    under the library bound, one confined read of at most 100 small files."""
+    # DECISION plan-2026-11-30T235344-030aea07/D-038
+    # The design sessions of a library are listed and resumed by NAME only, through the confined
+    # readers of ``core.design_library`` (``list_saved_sessions``, ``find_design``); the lookup of a
+    # resume runs BEFORE the one session slot is taken, so a missing or refused file is a 404 or a
+    # 400 and never an empty session, and a request names no path. A file the format refuses is
+    # not listed. Do NOT list from the page's own path, do NOT read the folder on the loop thread,
+    # and do NOT create a session for a resume the file refused.
+    root = _library_root("list design sessions")
+    rows = await _bounded(
+        asyncio.to_thread(list_saved_sessions, root),
+        "list design sessions",
+        LIBRARY_TIMEOUT_DETAIL,
+    )
+    return {"sessions": rows}
 
 
 def _builder_result_fields(agent: Any) -> dict[str, Any]:

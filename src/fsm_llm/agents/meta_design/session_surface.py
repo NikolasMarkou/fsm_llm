@@ -66,6 +66,11 @@ class _SessionSurface:
         save_port: SavePort | None
         _ideas: tuple[DraftVersion, tuple[Idea, ...]] | None
         progress: Progress
+        _owned_digest: dict[tuple[str, str], str]
+        _design_name: str | None
+        _design_owned: set[str]
+        _design_written: tuple[Any, ...] | None
+        _design_notice: str
 
         def _reply(
             self, text: str, kind: ReplyKind, *, diff: dict[str, Any] | None = None
@@ -98,3 +103,9 @@ class _SessionSurface:
         def _editable_of(self, version: DraftVersion) -> tuple[bool, str]: ...
 
         def _remember_check(self, version: DraftVersion, check: DraftCheck) -> None: ...
+
+        def _carry_lines(self, lines: Iterable[str]) -> tuple[str, ...]: ...
+
+        def _own_entry(self, folder: str, name: str, document: Any = None) -> None: ...
+
+        def _keep(self, text: str) -> str: ...

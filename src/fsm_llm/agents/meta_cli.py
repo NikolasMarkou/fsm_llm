@@ -8,6 +8,7 @@ Usage:
 
     fsm-llm-meta --chat --library ./library          # a design chat: build, then keep adjusting
     fsm-llm-meta --edit appointment --library ./library    # open a saved artifact in that chat
+    fsm-llm-meta --resume appointment --library ./library  # reopen a design session kept with /save-session
 
 With ``--library DIR --name N`` a valid FSM is saved as ``DIR/fsms/N.json`` (run it with
 ``fsm-llm --library DIR --name N``), a valid workflow or agent as ``DIR/executables/N.json`` through
@@ -15,8 +16,10 @@ With ``--library DIR --name N`` a valid FSM is saved as ``DIR/fsms/N.json`` (run
 
 ``--chat`` and ``--edit NAME`` open the design chat (``fsm_llm.agents.meta_design.run_chat``): the builder
 keeps talking after the first build (one change per message, ``/show``, ``/diff``, ``/undo``,
-``/fix``, ``/try``, ``/save``; ``/help`` lists them); the library is written only by ``/save``. The
-one-shot modes below are unchanged by it.
+``/fix``, ``/try``, ``/save``; ``/help`` lists them); the library is written only by ``/save`` and, once you
+give ``/save-session NAME``, by the session file ``DIR/design/NAME.json`` that ``--resume NAME`` reopens
+(versions and undo included; the artifact itself is still written only by ``/save``). The one-shot modes
+below are unchanged by it.
 
 Exit codes: 0 when the artifact built is valid (and, with ``--library``, was saved); 1 for an
 invalid build, a failed save, a session that ended before any build or, with ``--strict``, a build
@@ -89,7 +92,8 @@ def _build_parser() -> argparse.ArgumentParser:
         epilog="design chat (--chat, or --edit NAME to open a saved artifact): say what to "
         "build, then say what to change; a line that starts with / is a command (/help "
         "lists them: /show, /diff, /check, /fix, /undo, /redo, /try, /save, /load, /quit). "
-        "The library is written only by /save. Not combinable with --request, --json, "
+        "The artifact is written only by /save; /save-session NAME keeps the session itself "
+        "(--resume NAME reopens it). Not combinable with --request, --json, "
         "--output, --strict or --name.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -182,6 +186,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "a document the builder cannot write again opens read-only with the reason)",
     )
     parser.add_argument(
+        "--resume",
+        metavar="NAME",
+        help="reopen the design session NAME kept in --library DIR/design by /save-session "
+        "(implies --chat; the versions, the undo and redo position and the names it owned "
+        "come back; every document is checked again; not combinable with --edit or --type)",
+    )
+    parser.add_argument(
         "--strict",
         action="store_true",
         help="exit 1 on any warning of the build (the verifier's or the check's), save "
@@ -223,7 +234,7 @@ def _user_registry(
 def _check_flags(args: argparse.Namespace) -> None:
     """Usage errors (exit 2): flags that only make sense together."""
     parser: argparse.ArgumentParser = args.parser
-    if args.edit is not None:
+    if args.edit is not None or args.resume is not None:
         args.chat = True
     if args.chat:
         _check_chat_flags(args)
@@ -257,6 +268,15 @@ def _check_chat_flags(args: argparse.Namespace) -> None:
         parser.error("--edit needs a name")
     if args.edit is not None and not args.library:
         parser.error("--edit needs --library")
+    if args.resume is not None:
+        if not args.resume.strip():
+            parser.error("--resume needs a name")
+        if not args.library:
+            parser.error("--resume needs --library")
+        if args.edit is not None:
+            parser.error("--resume and --edit open different things; give one")
+        if args.type:
+            parser.error("--resume reads the type from the saved session; drop --type")
     if args.overwrite and not args.library:
         parser.error("--overwrite needs --library")
 
@@ -397,8 +417,12 @@ def _run_chat(args: argparse.Namespace) -> int:
         library_dir=args.library,
         env_file=args.env_file,
     )
-    if args.edit is not None:
-        opened = session.load(args.edit, args.type)
+    if args.edit is not None or args.resume is not None:
+        opened = (
+            session.resume(args.resume)
+            if args.resume is not None
+            else session.load(args.edit, args.type)
+        )
         if opened.kind is ReplyKind.REFUSED:
             raise MetaBuilderError(
                 opened.text

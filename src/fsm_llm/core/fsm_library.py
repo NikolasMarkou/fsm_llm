@@ -141,23 +141,26 @@ def fsm_path(root: str | os.PathLike[str], name: str) -> Path:
     return _confined(root, f"{_SUBDIR}/{safe_name(name)}.json")
 
 
-def _read_object(path: Path, noun: str = "FSM") -> dict[str, Any]:
+def _read_object(
+    path: Path, noun: str = "FSM", limit: int = MAX_FSM_BYTES
+) -> dict[str, Any]:
     """The JSON object in ``path``: ``not_found``, ``io`` or ``invalid`` (``noun`` is the
-    thing stored, for the messages: ``core.executable_library`` shares this)."""
+    thing stored, for the messages: ``core.executable_library`` and ``core.design_library``
+    share this; ``limit`` is the size in bytes past which a file is ``invalid``)."""
     try:
         with open(path, "rb") as f:
-            raw = f.read(MAX_FSM_BYTES + 1)
+            raw = f.read(limit + 1)
     except FileNotFoundError as exc:
         raise LibraryError(f"no {noun} named {path.stem}", code="not_found") from exc
     except OSError as exc:
         raise LibraryError(f"cannot read {path.name}: {exc}", code="io") from exc
-    if len(raw) > MAX_FSM_BYTES:
+    if len(raw) > limit:
         raise LibraryError(
-            f"{path.name} is larger than {MAX_FSM_BYTES // 2**20} MB", code="invalid"
+            f"{path.name} is larger than {limit // 2**20} MB", code="invalid"
         )
     try:
         data = json.loads(raw)
-    except ValueError:  # JSONDecodeError and UnicodeDecodeError
+    except (ValueError, RecursionError):  # bad JSON or UTF-8, or too deep a nest
         data = None
     if not isinstance(data, dict):
         raise LibraryError(f"{path.name} is not a JSON object", code="invalid")

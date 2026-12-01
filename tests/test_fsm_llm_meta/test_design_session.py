@@ -906,6 +906,7 @@ DESIGN_KEYS: dict[str, tuple[type, ...]] = {
     "active": (bool,),
     "kind": (str, _NONE),
     "loaded_name": (str, _NONE),
+    "session_name": (str, _NONE),
     "editable": (bool,),
     "editable_reason": (str,),
     "model_label": (str,),

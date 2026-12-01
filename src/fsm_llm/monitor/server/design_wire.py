@@ -11,8 +11,7 @@ Interface contract
 ------------------
 ``COMMANDS``
   the commands ``POST /api/builder/command`` runs: ``show``, ``diff``, ``check``, ``undo``, ``redo``,
-  ``goto``, ``fix``, ``try``, ``adopt``, ``suggest_more``, ``apply_idea`` and ``ask``. ``NOT_BUILT`` are names the page already sends
-  and that a later step builds (``save_session``): they are a 400 here with their own words.
+  ``goto``, ``fix``, ``try``, ``adopt``, ``suggest_more``, ``apply_idea``, ``ask`` and ``save_session``.
 ``parse_command(command, args) -> Callable[[DesignSession], DesignReply]``
   checks the command name and each argument (name, type, range) and returns the call to run on a
   session. Raises ``HTTPException`` 400 with a plain ``detail`` for an unknown or unbuilt command, an
@@ -30,7 +29,11 @@ Interface contract
   model call: ideas the model had beyond the checker's list, in ``design.ideas``, labelled its opinion);
   ``apply_idea`` takes ``number`` (a positive integer, an idea of ``design.ideas``: one change request);
   ``ask`` takes ``question`` (a text, at most ``ASK_QUESTION_CHARS``: one model call, an answer labelled
-  the model's reading, never a change; a missing, empty or oversized question is a 400 naming the cap).
+  the model's reading, never a change; a missing, empty or oversized question is a 400 naming the cap);
+  ``save_session`` takes ``name`` (a text of at most ``MAX_LIBRARY_NAME_LENGTH`` characters, optional: the
+  name already kept, else the loaded name; the library judges the name): the session is kept in the
+  library's ``design`` folder and every later change is written to it (no model call; a refusal, for no
+  library, a name that exists and was not made by this session, is a 200 ``refused``).
 ``design_body(session, reply, internal_state) -> dict``
   the fields every builder reply of a design session carries: ``is_complete``, ``internal_state``,
   ``design`` (the reply's own snapshot, else a fresh one), and, with a reply, ``reply`` and
@@ -53,7 +56,9 @@ from fsm_llm.agents.meta_design.ask import ask_refusal
 from fsm_llm.agents.meta_design.auto import AUTO_DEFAULT, count_refusal
 from fsm_llm.agents.meta_output import format_artifact_json
 
-__all__ = ["COMMANDS", "NOT_BUILT", "design_body", "parse_command"]
+from ..constants import MAX_LIBRARY_NAME_LENGTH
+
+__all__ = ["COMMANDS", "design_body", "parse_command"]
 
 COMMANDS = (
     "show",
@@ -68,11 +73,8 @@ COMMANDS = (
     "suggest_more",
     "apply_idea",
     "ask",
+    "save_session",
 )
-# The page sends this one; its step (durable sessions) is a later one.
-NOT_BUILT = {
-    "save_session": "Durable design sessions are not built yet: save the artifact to the library.",
-}
 _MAX_FIX_NUMBERS = 50
 
 Call = Callable[[DesignSession], DesignReply]
@@ -215,10 +217,21 @@ def _parse_ask(args: Mapping[str, Any]) -> Call:
     return lambda session: session.ask(asked)
 
 
+def _parse_save_session(args: Mapping[str, Any]) -> Call:
+    _only("save_session", args, ("name",))
+    name = args.get("name")
+    if name is not None and not (
+        isinstance(name, str) and 0 < len(name) <= MAX_LIBRARY_NAME_LENGTH
+    ):
+        raise _bad(
+            f"save_session name must be a text of 1 to {MAX_LIBRARY_NAME_LENGTH} characters"
+        )
+    kept = name
+    return lambda session: session.save_session(kept)
+
+
 def parse_command(command: str, args: Mapping[str, Any]) -> Call:
     """The call a command and its arguments make on a session; see the module contract."""
-    if command in NOT_BUILT:
-        raise _bad(NOT_BUILT[command])
     if command not in COMMANDS:
         shown = command[:40] if isinstance(command, str) else ""
         raise _bad(f"unknown command {shown!r}; the commands are {', '.join(COMMANDS)}")
@@ -236,6 +249,8 @@ def parse_command(command: str, args: Mapping[str, Any]) -> Call:
         return _parse_apply_idea(args)
     if command == "ask":
         return _parse_ask(args)
+    if command == "save_session":
+        return _parse_save_session(args)
     _only(command, args, ())
     plain_calls: dict[str, Call] = {
         "show": lambda session: session.show(),

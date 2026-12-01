@@ -22,7 +22,8 @@ Interface contract
   version after the call, ``None`` before the first build.
 ``DesignSnapshot``
   frozen; ``as_dict()`` returns a deep copy with exactly the keys ``active``, ``kind``,
-  ``loaded_name``, ``editable``, ``editable_reason``, ``model_label``, ``banner``, ``versions``,
+  ``loaded_name``, ``session_name`` (the name the session is kept under, ``None`` when it is not kept;
+  step 22), ``editable``, ``editable_reason``, ``model_label``, ``banner``, ``versions``,
   ``can_undo``, ``can_redo``, ``suggestions``, ``ideas``, ``ideas_note``, ``check``, ``diff``, ``run`` and ``progress``.
   Before the first build ``active`` is false, ``kind`` and ``check`` are ``None`` and the lists are
   empty. ``diff``, ``run`` and ``progress`` are ``None`` unless the call that made the snapshot
@@ -69,6 +70,7 @@ class DesignSnapshot:
     active: bool = False
     kind: str | None = None
     loaded_name: str | None = None
+    session_name: str | None = None
     editable: bool = False
     editable_reason: str = ""
     model_label: str = ""
@@ -91,6 +93,7 @@ class DesignSnapshot:
                 "active": self.active,
                 "kind": self.kind,
                 "loaded_name": self.loaded_name,
+                "session_name": self.session_name,
                 "editable": self.editable,
                 "editable_reason": self.editable_reason,
                 "model_label": self.model_label,

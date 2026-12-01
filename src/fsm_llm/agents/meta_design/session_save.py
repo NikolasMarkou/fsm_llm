@@ -107,6 +107,7 @@ class SaveMixin(_SessionSurface):
                 ReplyKind.REFUSED,
             )
         self._owned.add(key)
+        self._own_entry(key[0], saved.name)
         self._last_saved = saved.name
         return self._reply(self._told(saved, current.kind), ReplyKind.COMMAND)
 

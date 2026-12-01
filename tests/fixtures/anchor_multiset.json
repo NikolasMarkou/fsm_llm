@@ -1639,6 +1639,31 @@
       "delta": 1,
       "reason": "plan 030aea07 step 21: anchors D-030 (progress.py), D-031 (chat.py), D-032 (routes_builder.py) added",
       "token": "plan-2026-11-30T235344-030aea07/D-032"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 030aea07 step 22: anchors D-034 to D-038 (durable design sessions: opt-in keep, ownership digests, resume as data from disk, the file format, the monitor routes)",
+      "token": "plan-2026-11-30T235344-030aea07/D-034"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 030aea07 step 22: anchors D-034 to D-038 (durable design sessions: opt-in keep, ownership digests, resume as data from disk, the file format, the monitor routes)",
+      "token": "plan-2026-11-30T235344-030aea07/D-035"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 030aea07 step 22: anchors D-034 to D-038 (durable design sessions: opt-in keep, ownership digests, resume as data from disk, the file format, the monitor routes)",
+      "token": "plan-2026-11-30T235344-030aea07/D-036"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 030aea07 step 22: anchors D-034 to D-038 (durable design sessions: opt-in keep, ownership digests, resume as data from disk, the file format, the monitor routes)",
+      "token": "plan-2026-11-30T235344-030aea07/D-037"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 030aea07 step 22: anchors D-034 to D-038 (durable design sessions: opt-in keep, ownership digests, resume as data from disk, the file format, the monitor routes)",
+      "token": "plan-2026-11-30T235344-030aea07/D-038"
     }
   ]
 }

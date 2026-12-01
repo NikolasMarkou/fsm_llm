@@ -55,6 +55,9 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
 ``try_auto(count=3)``
   step 20 (``session_auto``): ONE scenario-writer call for up to ``count`` user scripts, each played on
   an FSM draft through the typed try's port, one ``AutoReport`` kept with its version (D-027).
+``save_session(name=None, *, overwrite=False)``, ``resume(name)``, ``session_name``
+  step 22 (``session_durable``): keep the session in ``<library>/design/NAME.json`` after the user asks,
+  written again inside the reply of every change, and reopen it later (D-034 to D-036).
 ``progress``
   step 21 (``progress``): the ``Progress`` holder of the stage of the call in flight (collect, build,
   repair round k of n, edit, judge, run, write, ask, ideas). The session sets it around each model
@@ -115,6 +118,7 @@ from .reply import DesignReply, DesignSnapshot, ReplyKind
 from .save_port import SavePort
 from .session_ask import AskMixin
 from .session_auto import AutoMixin
+from .session_durable import DurableMixin
 from .session_ideas import IdeasMixin
 from .session_library import LibraryMixin
 from .session_run import TryMixin
@@ -183,7 +187,9 @@ def _carry(lines: Iterable[str]) -> tuple[str, ...]:
     )
 
 
-class DesignSession(AutoMixin, AskMixin, IdeasMixin, TryMixin, LibraryMixin, SaveMixin):
+class DesignSession(
+    DurableMixin, AutoMixin, AskMixin, IdeasMixin, TryMixin, LibraryMixin, SaveMixin
+):
     """A design chat over one ``MetaBuilderAgent``; see the module contract."""
 
     def __init__(
@@ -234,6 +240,14 @@ class DesignSession(AutoMixin, AskMixin, IdeasMixin, TryMixin, LibraryMixin, Sav
         self._last_saved = None
         # the (folder, name) files this session loaded or created: the only ones a save replaces
         self._owned = set()
+        # the digest each owned library file had when this session loaded or saved it
+        self._owned_digest = {}
+        # the name the session is kept under (``save_session``), the names it created or resumed,
+        # the state last written and the last failure line shown
+        self._design_name = None
+        self._design_owned = set()
+        self._design_written = None
+        self._design_notice = ""
         # the last try and the version OBJECT it ran (a report of another version is not shown)
         self._run = None
         # the ideas of the last /suggest more and the version OBJECT they were made for
@@ -455,6 +469,10 @@ class DesignSession(AutoMixin, AskMixin, IdeasMixin, TryMixin, LibraryMixin, Sav
             else "The change was not applied; the draft is unchanged."
         )
         return self._reply("\n".join([head, *lines]), ReplyKind.NOT_APPLIED)
+
+    def _carry_lines(self, lines: Iterable[str]) -> tuple[str, ...]:
+        """The request lines a restored version carries (see ``_carry``)."""
+        return _carry(lines)
 
     def _model(self) -> LLMInterface:
         """The interface of the model calls this session makes itself (the op lane, the ideas): the
@@ -691,6 +709,7 @@ class DesignSession(AutoMixin, AskMixin, IdeasMixin, TryMixin, LibraryMixin, Sav
             versions=rows,
             can_undo=self._history.can_undo,
             can_redo=self._history.can_redo,
+            session_name=self._design_name,
             suggestions=[s.as_dict() for s in suggestions_from(check)],
             ideas=ideas,
             ideas_note=IDEAS_NOTE if ideas else "",
@@ -702,6 +721,7 @@ class DesignSession(AutoMixin, AskMixin, IdeasMixin, TryMixin, LibraryMixin, Sav
     def _reply(
         self, text: str, kind: ReplyKind, *, diff: dict[str, Any] | None = None
     ) -> DesignReply:
+        text = self._keep(text)
         current = self._history.current
         return DesignReply(
             text=text,

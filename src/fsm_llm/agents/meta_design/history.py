@@ -23,6 +23,12 @@ Interface contract
   ``can_undo``, ``can_redo``, ``get(number)`` (``None`` when absent),
   ``entries()`` (the rows of a ``/versions`` view), ``render()`` (the same as text),
   ``versions`` (all versions, oldest first), ``len()`` and ``reset()``.
+  ``revision`` is a whole number that grows by one at every change of the list or the cursor
+  (``append``, a move of ``undo``, ``redo`` or ``goto``, ``reset``, ``restore``): two reads with the
+  same revision saw the same history (the durable session writes its file when it moved).
+  ``restore(versions, current_number)`` replaces the whole history with versions kept elsewhere (a
+  design session file): ``ValueError`` and nothing changed unless they are ``DraftVersion`` records
+  numbered consecutively upward, at most ``cap`` of them, and one has the number ``current_number``.
 
 Documents are deep-copied on the way in and on the way out of a ``DraftVersion``, so a caller
 that edits the dict it handed in, or the dict it read, never changes a stored version.
@@ -35,6 +41,7 @@ import json
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import FrozenInstanceError, dataclass
+from itertools import pairwise
 from typing import Any
 
 from fsm_llm.text import safe_text
@@ -189,6 +196,7 @@ class DraftHistory:
         self._clock = clock
         self._versions: list[DraftVersion] = []
         self._cursor = -1  # index of the current version, -1 when empty
+        self._revision = 0
 
     @property
     def cap(self) -> int:
@@ -201,6 +209,11 @@ class DraftHistory:
     def versions(self) -> tuple[DraftVersion, ...]:
         """Every kept version, oldest first (the redo branch included)."""
         return tuple(self._versions)
+
+    @property
+    def revision(self) -> int:
+        """Grows at every change of the list or the cursor; see the module contract."""
+        return self._revision
 
     @property
     def current(self) -> DraftVersion | None:
@@ -246,6 +259,7 @@ class DraftHistory:
         if len(self._versions) > self._cap:
             del self._versions[: len(self._versions) - self._cap]
         self._cursor = len(self._versions) - 1
+        self._revision += 1
         return version
 
     def undo(self) -> DraftVersion | None:
@@ -253,6 +267,7 @@ class DraftHistory:
         if not self.can_undo:
             return None
         self._cursor -= 1
+        self._revision += 1
         return self._versions[self._cursor]
 
     def redo(self) -> DraftVersion | None:
@@ -260,6 +275,7 @@ class DraftHistory:
         if not self.can_redo:
             return None
         self._cursor += 1
+        self._revision += 1
         return self._versions[self._cursor]
 
     def goto(self, number: int) -> DraftVersion | None:
@@ -269,8 +285,25 @@ class DraftHistory:
         for index, version in enumerate(self._versions):
             if version.number == number:
                 self._cursor = index
+                self._revision += 1
                 return version
         return None
+
+    def restore(self, versions: Iterable[DraftVersion], current_number: int) -> None:
+        """Replace the history by ``versions`` with the cursor on ``current_number``."""
+        kept = list(versions)
+        if not kept or len(kept) > self._cap:
+            raise ValueError(f"a history holds 1 to {self._cap} versions")
+        if not all(isinstance(v, DraftVersion) for v in kept):
+            raise ValueError("a history holds DraftVersion records")
+        if any(b.number != a.number + 1 for a, b in pairwise(kept)):
+            raise ValueError("the version numbers must be consecutive")
+        at = [i for i, v in enumerate(kept) if v.number == current_number]
+        if not at:
+            raise ValueError(f"no version is numbered {current_number!r}")
+        self._versions = kept
+        self._cursor = at[0]
+        self._revision += 1
 
     def get(self, number: int) -> DraftVersion | None:
         for version in self._versions:
@@ -308,3 +341,4 @@ class DraftHistory:
         """Forget every version."""
         self._versions.clear()
         self._cursor = -1
+        self._revision += 1

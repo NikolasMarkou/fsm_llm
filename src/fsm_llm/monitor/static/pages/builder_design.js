@@ -61,7 +61,7 @@ const HELP = [
     '/try message one | message two: run the draft (an FSM)',
     '/try auto [N]: the model writes N user scripts (default 3, at most 5) and each is played on the draft (N+1 model sessions, a few minutes)',
     '/ask question: ask about the draft',
-    '/save: save the design session',
+    '/save-session [NAME]: keep this design session in the library, so it can be resumed later (the artifact itself goes to the library with Save to library)',
 ].join('\n');
 
 const _svg = body => `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
@@ -102,6 +102,8 @@ let _pollInFlight = false;
 let _pollOff = false;        // the server has no progress route (404)
 let _listGen = 0;            // the Open saved and Resume lists
 let _autoCount = AUTO_DEFAULT;   // the number of simulated users /try auto asks for
+let _keptName = null;        // the session_name of the last design (a change of it clears what was typed)
+let _sessName = null;        // the text typed in the session name field (null: untouched, the field shows the kept or loaded name)
 let _tryMessages = [''];
 let _tryInputs = [{ k: '', v: '' }];
 let _diffSel = { a: null, b: null };
@@ -190,6 +192,8 @@ export function reset() {
     _suggestKey = null;
     _internal = null;
     _bannerShown = '';
+    _sessName = null;
+    _keptName = null;
     _tryMessages = [''];
     _tryInputs = [{ k: '', v: '' }];
     _diffSel = { a: null, b: null };
@@ -221,6 +225,8 @@ export function applyReply(data) {
         _design = null;
         return false;
     }
+    const kept = typeof d.session_name === 'string' ? d.session_name : null;
+    if (kept !== _keptName) { _keptName = kept; _sessName = null; }   // the field follows the name the server says, not a stale typed one
     _design = d;
     if (d.diff && typeof d.diff === 'object') _diffSel = { a: _num(d.diff.from), b: _num(d.diff.to) };
     if (!_mounted) mount();
@@ -295,6 +301,9 @@ function _renderHeader() {
     let chips = _chip(`dchip-kind dchip-kind-${kind}`, esc(kind === 'fsm' ? 'FSM' : kind));
     if (typeof d.loaded_name === 'string' && d.loaded_name) {
         chips += _chip('dchip-name', `${ICON.save}<span>${esc(_text(d.loaded_name, 64))}</span>`, 'Opened from the library');
+    }
+    if (typeof d.session_name === 'string' && d.session_name) {
+        chips += _chip('dchip-name', `${ICON.save}<span>Kept as ${esc(_text(d.session_name, 64))}</span>`, 'This design session is kept in the library and written after every change');
     }
     if (typeof d.model_label === 'string' && d.model_label) chips += _chip('dchip-model', esc(_text(d.model_label, 80)), 'Model of this session');
     if (cur) {
@@ -651,13 +660,20 @@ function _renderTry() {
 
 // Versions
 
+/** What the session name field shows: what was typed, else the kept name, else the loaded one. */
+function _sessionField(d) {
+    if (_sessName !== null) return _sessName;
+    return typeof d.session_name === 'string' && d.session_name ? d.session_name : (typeof d.loaded_name === 'string' ? d.loaded_name : '');
+}
+
 function _renderVersions() {
     const d = _design;
     const versions = _list(d.versions).map(v => _obj(v));
     const canEdit = d.editable !== false && !_busy;
     const bar = `<div class="dver-bar"><button class="btn btn-sm" type="button" data-action="design" data-design="cmd" data-cmd="undo" data-fk="v-undo"${canEdit && d.can_undo ? '' : ' disabled'}>${ICON.undo}<span>Undo</span></button>
         <button class="btn btn-sm" type="button" data-action="design" data-design="cmd" data-cmd="redo" data-fk="v-redo"${canEdit && d.can_redo ? '' : ' disabled'}>${ICON.redo}<span>Redo</span></button>
-        <button class="btn btn-sm dver-save" type="button" data-action="design" data-design="cmd" data-cmd="save_session" data-fk="v-save"${_busy ? ' disabled' : ''} title="Keep this design session so it can be resumed later">${ICON.save}<span>Save session</span></button></div>`;
+        <span class="dver-save dsess"><input type="text" class="dsess-name" data-sess="name" data-fk="sess-name" value="${esc(_sessionField(d))}" maxlength="64" placeholder="Session name" aria-label="Name to keep this design session under" autocomplete="off">
+        <button class="btn btn-sm" type="button" data-action="design" data-design="cmd" data-cmd="save_session" data-fk="v-save"${_busy ? ' disabled' : ''} title="Keep this design session in the library so it can be resumed later; every change is written to it from then on">${ICON.save}<span>${d.session_name ? 'Keep as' : 'Save session'}</span></button></span></div>${d.session_name ? `<p class="ws-hint">Kept as <strong>${esc(_text(d.session_name, 64))}</strong>: every change is written to the library's design folder. Save to library still writes the artifact.</p>` : ''}`;
     if (!versions.length) {
         _paint('design-versions', `${bar}<div class="ws-empty"><h3>No versions yet</h3><p>Every accepted build, change, fix and undo becomes a version you can return to.</p></div>`);
         return;
@@ -731,7 +747,7 @@ function _syncInput() {
     if (hint) {
         hint.textContent = isReadOnly()
             ? 'Read-only: /show  /diff  /check  /try  /ask. Edits are off.'
-            : '/show  /diff  /check  /undo  /redo  /fix N|all  /suggest more  /apply N  /try a | b  /ask question  /save';
+            : '/show  /diff  /check  /undo  /redo  /fix N|all  /suggest more  /apply N  /try a | b  /ask question  /save-session NAME';
     }
 }
 
@@ -798,14 +814,15 @@ function _paintProgress() {
 
 /** Parse a typed `/command`; `{error}` for a line that cannot be one. */
 export function parseCommand(text) {
-    const m = /^\/(\w+)\s*([\s\S]*)$/.exec(text.trim());
+    const m = /^\/([\w-]+)\s*([\s\S]*)$/.exec(text.trim());
     if (!m) return { error: 'A command starts with / and a name. Type /help to list them.' };
     const name = m[1].toLowerCase(), rest = m[2].trim();
     const ints = rest.split(/[\s,]+/).filter(Boolean).map(Number);
     switch (name) {
         case 'help': return { help: true };
         case 'show': case 'check': case 'undo': case 'redo': return { command: name, args: {} };
-        case 'save': return { command: 'save_session', args: {} };
+        case 'save': return { error: 'On this page the draft goes to the library with Save to library, under the draft. /save-session NAME keeps the design session itself.' };
+        case 'save-session': return { command: 'save_session', args: rest ? { name: rest.slice(0, 200) } : {} };
         case 'diff':
             if (!rest) return { command: 'diff', args: {} };
             if (ints.length === 2 && ints.every(n => Number.isInteger(n) && n > 0)) return { command: 'diff', args: { a: ints[0], b: ints[1] } };
@@ -942,7 +959,12 @@ function _onChip(cmd) {
         if (input) { input.value = '/ask '; input.focus(); }
         return;
     }
-    runCommand(cmd, {}, { echo: { save_session: '/save', suggest_more: '/suggest more' }[cmd] || `/${cmd}` });
+    if (cmd === 'save_session') {
+        const name = _sessionField(_design || {}).trim();
+        runCommand(cmd, name ? { name } : {}, { echo: name ? `/save-session ${name}` : '/save-session' });
+        return;
+    }
+    runCommand(cmd, {}, { echo: { suggest_more: '/suggest more' }[cmd] || `/${cmd}` });
 }
 
 function _tryAdd() {
@@ -981,6 +1003,7 @@ export function onInput(e) {
     const ds = e?.target?.dataset;
     if (!ds) return;
     const i = _num(ds.i);
+    if (ds.sess === 'name') { _sessName = String(e.target.value ?? ''); return; }
     if (ds.try === 'msg') _tryMessages[i] = String(e.target.value ?? '');
     else if (ds.try === 'k' && _tryInputs[i]) _tryInputs[i].k = String(e.target.value ?? '');
     else if (ds.try === 'v' && _tryInputs[i]) _tryInputs[i].v = String(e.target.value ?? '');
@@ -1040,6 +1063,12 @@ function _openRow(r) {
         <button class="btn btn-sm" type="button" data-action="design" data-design="open-saved" data-name="${esc(r.name)}" data-kind="${kind}">Open</button></li>`;
 }
 
+/** `2026-12-01T11:06:30Z` as `2026-12-01 11:06 UTC`; any other text is shown as it is (cut). */
+function _when(v) {
+    const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}):\d{2}Z$/.exec(String(v ?? ''));
+    return m ? `${m[1]} ${m[2]} UTC` : _text(v, 40);
+}
+
 /** Fill the Open saved and Resume lists (a stale answer paints nothing; a server without either route shows neither). */
 export async function loadStartLists() {
     const gen = ++_listGen;
@@ -1057,6 +1086,6 @@ export async function loadStartLists() {
         ? `<h4 class="dsection">Saved in the library</h4><ul class="dopen-list">${rows.map(_openRow).join('')}</ul>`
         : `<p class="ws-hint">${lib.configured ? 'The library is empty.' : 'No library is attached: start the monitor with --library DIR.'}</p>`;
     const resume = sessions && sessions.length
-        ? `<h4 class="dsection">Resume a design session</h4><ul class="dopen-list">${sessions.map(s => `<li class="dopen-row"><div class="dopen-main"><span class="dopen-name">${esc(_text(s.name, 80))}</span><span class="dchip dchip-kind dchip-kind-${_pick(s.kind, KINDS, 'fsm')}">${esc(_pick(s.kind, KINDS, 'fsm'))}</span><span class="dopen-meta">${esc(_num(s.versions))} versions</span>${s.saved_at ? `<span class="dopen-meta">${esc(_text(s.saved_at, 40))}</span>` : ''}</div><button class="btn btn-sm" type="button" data-action="design" data-design="resume" data-name="${esc(s.name)}">Resume</button></li>`).join('')}</ul>` : '';
-    _paint('builder-open-body', saved + resume);
+        ? `<h4 class="dsection">Resume a design session</h4><ul class="dopen-list">${sessions.map(s => `<li class="dopen-row"><div class="dopen-main"><span class="dopen-name">${esc(_text(s.name, 80))}</span><span class="dchip dchip-kind dchip-kind-${_pick(s.kind, KINDS, 'fsm')}">${esc(_pick(s.kind, KINDS, 'fsm'))}</span><span class="dopen-meta">${esc(_num(s.versions))} versions</span>${s.saved_at ? `<span class="dopen-meta">${esc(_when(s.saved_at))}</span>` : ''}</div><button class="btn btn-sm" type="button" data-action="design" data-design="resume" data-name="${esc(s.name)}">Resume</button></li>`).join('')}</ul>` : '';
+    _paint('builder-open-body', resume + saved);   // a kept session is recent work: it comes first, above a long library list
 }

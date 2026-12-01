@@ -206,6 +206,7 @@ _ROUTES = [
     ("POST", "/api/builder/send"),
     ("POST", "/api/builder/command"),
     ("GET", "/api/builder/progress/{session_id}"),
+    ("GET", "/api/builder/sessions"),
     ("GET", "/api/builder/result/{session_id}"),
     ("DELETE", "/api/builder/{session_id}"),
     ("WebSocket", "/ws"),
@@ -221,7 +222,7 @@ _ROUTE_HOMES = (
     + ["routes_workflow"] * 7
     + ["routes_agent"] * 5
     + ["routes_visualize"] * 7
-    + ["routes_builder"] * 6
+    + ["routes_builder"] * 7
     + ["websocket"]
 )
 

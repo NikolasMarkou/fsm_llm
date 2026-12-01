@@ -240,11 +240,19 @@ class LibraryMixin(_SessionSurface):
         )
         self._remember_check(version, check)
         self._loaded_name = stem
-        self._owned.add((library_folder(kind), stem))
+        folder = library_folder(kind)
+        self._owned.add((folder, stem))
+        self._own_entry(folder, stem, document)
+        kept_as, self._design_name = self._design_name, None
         editable, why = self._editable_of(version)
         lines = [f"Loaded the {kind} {stem!r} as version 1."]
         if earlier:
             lines.append("The earlier draft and its versions were dropped.")
+        if kept_as:
+            lines.append(
+                f"The saved session {kept_as!r} keeps the earlier versions; "
+                "/save-session NAME keeps this one."
+            )
         lines.append(self._verdict(check))
         if editable:
             lines.append("Say what to change, or /show, /check, /try, /save.")

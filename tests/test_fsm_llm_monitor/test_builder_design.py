@@ -264,11 +264,11 @@ class TestStartFromTheLibrary:
         )
         assert bogus.status_code == 422
 
-    def test_resuming_is_not_built_yet(self, rig):
+    def test_resuming_a_session_that_was_never_kept_is_a_404(self, rig):
         resp = rig.client.post(
             "/api/builder/start", json={**START, "resume_name": "pizza"}
         )
-        assert resp.status_code == 400 and "not built" in resp.json()["detail"]
+        assert resp.status_code == 404 and "pizza" in resp.json()["detail"]
         assert routes_builder._builder_sessions == {}
 
     def test_a_start_with_no_name_is_a_chat_with_an_inactive_design(self, rig):
@@ -1114,7 +1114,9 @@ class TestBadCommandsAndArguments:
             ("bogus", {}),
             ("", {}),
             ("SHOW", {}),
-            ("save_session", {}),
+            ("save_session", {"name": 3}),
+            ("save_session", {"name": ""}),
+            ("save_session", {"overwrite": True}),
             ("show", {"extra": 1}),
             ("undo", {"a": 1}),
             ("diff", {"a": "1"}),
