@@ -41,7 +41,7 @@ from .handlers import (
     forced_stop_skip,
     record_tool_step,
 )
-from .tools import refuse_execute_without_gated
+from .tools import normalize_tool_input, refuse_execute_without_gated
 
 
 def _problem_text(tool_input: Any, task: Any = "") -> str:
@@ -75,6 +75,11 @@ class _ReasonToolRegistry(ToolRegistry):
     (REACT-05: a plain copy dropped it); any other name runs here. Semantic
     prompt filtering (``SemanticToolRegistry.retrieve``) is not carried over.
     """
+
+    # The tools whose BLANK input (`{"problem": ""}`, `{"note": None}`) reads as empty: the
+    # shared `recover_tool_input` reads this (D-015 of plan bae35b90), so `reason` is judged and
+    # run on the same call as `_problem_text` builds the problem from. Not a general rule.
+    blank_input_is_empty = frozenset({ReasoningIntegrationKeys.REASONING_TOOL_NAME})
 
     # DECISION plan-2026-09-29T103145-06a5ec0a/D-052: a live view, not a
     # snapshot. The snapshot kept a tool's construction-time flag while
@@ -312,6 +317,11 @@ class ReasoningReactAgent(BaseAgent):
             # Extract problem from tool input
             tool_input = context.get(ContextKeys.TOOL_INPUT) or {}
             task = context.get(ContextKeys.TASK, "")
+            # The call the gate, the human and the grant judged (D-005, D-015): when recovery
+            # filled it, the problem comes from that call, never from the raw blank input.
+            judged = base_handler.call_input(context)
+            if judged != normalize_tool_input(context.get(ContextKeys.TOOL_INPUT)):
+                tool_input = judged
             problem = _problem_text(tool_input, task)
             # plan-2026-09-29T103145-06a5ec0a/D-016: the engine gets `problem`;
             # the log, observation and action get the redacted form.
