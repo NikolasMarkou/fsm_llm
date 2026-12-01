@@ -41,8 +41,15 @@ Modules so far:
   ``DesignReply``, ``DesignSnapshot`` (the ``design`` object of the monitor contract) and
   ``ReplyKind`` are its data; ``show_draft`` draws a draft as text
 
-Later steps add the suggestions and fix, load, the run and save wiring and the chat loop here
-and extend the static ``__all__``.
+- ``session_fix``, ``session_run``, ``session_library``, ``session_save`` and ``save_port`` (step 11):
+  the rest of ``DesignSession`` as mixins over ``session_surface``: ``suggestions``, ``fix`` and
+  ``fix_run`` (one edit whose change text code composes, with the check result re-stated after it),
+  ``try_run`` through the ``RunPort`` seam, ``load`` of a saved FSM, workflow or agent (read-only when
+  the builder cannot write it again), ``library_entries``, ``adopt_document`` (a hand edit becomes a
+  version) and ``save`` through the ``SavePort`` seam with the overwrite rule (``LibrarySavePort`` is
+  the default); no module here but ``save_port`` writes a file
+
+Later steps add the chat loop here and extend the static ``__all__``.
 """
 
 from __future__ import annotations
@@ -60,13 +67,20 @@ from .history import (
 from .ops import ApplyResult, apply_ops
 from .reply import DesignReply, DesignSnapshot, ReplyKind
 from .run_port import SubprocessRunPort
+from .save_port import LibrarySavePort, SavePort, SaveResult, library_folder
 from .session import DesignSession
+from .session_fix import run_change
+from .session_library import MAX_ADOPT_CHARS, MAX_LIBRARY_ENTRIES
+from .session_run import TRY_SECONDS
 from .show import show_draft
 from .suggest import Suggestion, change_for, suggestions_from
 from .tryrun import FsmTryPort, RunPort, RunReport, TurnRecord
 
 __all__ = [
     "HISTORY_CAP",
+    "MAX_ADOPT_CHARS",
+    "MAX_LIBRARY_ENTRIES",
+    "TRY_SECONDS",
     "ApplyResult",
     "ArtifactDiff",
     "Change",
@@ -83,9 +97,12 @@ __all__ = [
     "EditResult",
     "FieldChange",
     "FsmTryPort",
+    "LibrarySavePort",
     "ReplyKind",
     "RunPort",
     "RunReport",
+    "SavePort",
+    "SaveResult",
     "SubprocessRunPort",
     "Suggestion",
     "TurnRecord",
@@ -95,6 +112,8 @@ __all__ = [
     "check_draft",
     "decompile",
     "diff_artifacts",
+    "library_folder",
+    "run_change",
     "save_policy",
     "show_draft",
     "suggestions_from",

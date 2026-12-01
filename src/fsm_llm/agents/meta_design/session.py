@@ -1,5 +1,5 @@
 """
-``DesignSession``: talk to the builder after the first build (plan 030aea07, step 10).
+``DesignSession``: talk to the builder after the first build (plan 030aea07, steps 10 and 11).
 
 The meta-builder agent is a chat up to the first accepted build; after that only ``refine``
 continued, and nothing kept the drafts. A ``DesignSession`` wraps one ``MetaBuilderAgent`` and
@@ -12,15 +12,18 @@ call.
 Interface contract
 ------------------
 ``DesignSession(llm_interface=None, *, config=None, registry=None, allow_executables=(),
-executables_dir=None, adapter=None, banner="", run_ports=None, save_port=None, history_cap=20,
-clock=time.time)``
+executables_dir=None, adapter=None, banner="", run_ports=None, save_port=None, library_dir=None,
+env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.time)``
   The construction inputs are those the CLI gives ``MetaBuilderAgent`` (``config``,
   ``registry``, ``allow_executables``, an injected ``llm_interface``; with none the agent and the
   edit lane build ``LiteLLMInterface`` for the configured model, and no model means
   ``ModelNotConfiguredError`` at the first model call, as for the agent). ``adapter`` is the
-  registry's structure check of a document (``None`` is what a save passes). ``executables_dir``,
-  ``run_ports`` and ``save_port`` are kept for the steps that use them (run feedback, save) and
-  read by none here. ``banner`` is the measured-limit sentence of the design object.
+  registry's structure check of a document (``None`` is what a save passes). ``library_dir`` is the
+  library ``load``, ``library_entries`` and the default save port use; ``executables_dir`` and
+  ``env_file`` go to the default child-process run port; ``run_ports`` (``{kind: RunPort}``) and
+  ``save_port`` inject the seams; ``overwrite_names`` are the names a save may replace though this
+  session did not create them (the ``--overwrite`` of the command line); ``try_seconds`` overrides the
+  bound of a try. ``banner`` is the measured-limit sentence of the design object.
 ``start(first_message="") -> DesignReply`` and ``send(message) -> DesignReply``
   Before the first accepted build a message goes to the agent unchanged (collect, the 'build it'
   trigger, a type switch, the repair loop): the reply kind is ``collect`` until the build is
@@ -39,6 +42,12 @@ clock=time.time)``
   ``DesignReply`` each, kind ``command`` (``refused`` when they cannot: no draft, nothing to
   undo, no such version). ``diff`` with no numbers compares the version before the current one in
   the list with the current one. None makes a model call (the tests count the calls).
+``suggestions()``, ``fix(numbers=None, all=False)``, ``fix_run()``, ``try_run(messages=(), inputs=None)``,
+``load(name, kind=None)``, ``library_entries()``, ``adopt_document(document)``, ``save(name=None)``
+  step 11, as mixins (``session_fix``, ``session_run``, ``session_library``, ``session_save``); the
+  contract of each is in its module. A change that code composes from a finding or a test run is one
+  edit through the same path as free text (source ``fix``) and is carried as a requirement only as
+  code's own line (D-018).
 ``snapshot() -> DesignSnapshot``
   the ``design`` object of the monitor contract, with no diff. ``is_complete()`` is true once a
   version exists; ``current`` and ``history`` read the version records (immutable).
@@ -52,7 +61,7 @@ Requirements carried (D-011): the request lines kept for a later change are the 
 
 Not re-entrant: one call at a time (the monitor serialises with its busy slot). Text that came
 from a document, a model reply or a check reaches a reply only through ``plain``/``safe_text``.
-The session never writes a file and never saves; no model has a path.
+The session writes no file but through ``save`` and its ``SavePort``; no model has a path.
 """
 
 from __future__ import annotations
@@ -68,6 +77,7 @@ from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.exceptions import MetaBuilderError
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
+from fsm_llm.core.fsm_library import LibraryError, safe_name
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm import LiteLLMInterface, LLMInterface, resolve_model
 from fsm_llm.text import safe_text
@@ -79,8 +89,16 @@ from .editlane import EditLane, EditOutcome
 from .history import HISTORY_CAP, DraftHistory, DraftVersion
 from .ops import apply_ops
 from .reply import DesignReply, DesignSnapshot, ReplyKind
+from .save_port import SavePort
+from .session_fix import FixMixin
+from .session_library import LibraryMixin
+from .session_run import TryMixin
+from .session_save import SaveMixin
+from .session_surface import NO_DRAFT as _NO_DRAFT
+from .session_surface import canon as _canon
 from .show import show_draft
 from .suggest import suggestions_from
+from .tryrun import RunPort
 
 __all__ = [
     "CHANGE_CARRY_CHARS",
@@ -101,12 +119,18 @@ MAX_REQUIREMENT_CHARS = (
 )
 _PROBLEMS = 3
 _PROBLEM_CHARS = 300
-_NO_DRAFT = "There is no draft yet: finish the build first."
 _UNREADABLE = "the draft cannot be read as the builder's own spec"
 
 
-def _canon(document: Any) -> str:
-    return json.dumps(document, sort_keys=True, default=str)
+def _safe_names(names: Iterable[str]) -> list[str]:
+    """The library names among ``names`` (a name the library would refuse is dropped)."""
+    kept: list[str] = []
+    for name in names:
+        try:
+            kept.append(safe_name(name))
+        except LibraryError:
+            continue
+    return kept
 
 
 def _carry(lines: Iterable[str]) -> tuple[str, ...]:
@@ -121,7 +145,7 @@ def _carry(lines: Iterable[str]) -> tuple[str, ...]:
     )
 
 
-class DesignSession:
+class DesignSession(FixMixin, TryMixin, LibraryMixin, SaveMixin):
     """A design chat over one ``MetaBuilderAgent``; see the module contract."""
 
     def __init__(
@@ -134,8 +158,12 @@ class DesignSession:
         executables_dir: str | Path | None = None,
         adapter: Callable[[Any], Iterable[str]] | None = None,
         banner: str = "",
-        run_ports: Mapping[str, Any] | None = None,
-        save_port: Any = None,
+        run_ports: Mapping[str, RunPort] | None = None,
+        save_port: SavePort | None = None,
+        library_dir: str | Path | None = None,
+        env_file: str | Path | None = None,
+        overwrite_names: Iterable[str] = (),
+        try_seconds: float | None = None,
         history_cap: int = HISTORY_CAP,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -153,6 +181,17 @@ class DesignSession:
         self.executables_dir = executables_dir
         self.run_ports = dict(run_ports or {})
         self.save_port = save_port
+        self._library_dir = Path(library_dir) if library_dir is not None else None
+        self._env_file = env_file
+        self._overwrite_names = frozenset(_safe_names(overwrite_names))
+        self._try_seconds = try_seconds
+        self._loaded_name = None
+        self._last_saved = None
+        # the (folder, name) files this session loaded or created: the only ones a save replaces
+        self._owned = set()
+        # the last try and the version OBJECT it ran (a report of another version is not shown)
+        self._run = None
+        self._default_ports = {}
         self._history = DraftHistory(history_cap, clock)
         self._lane: EditLane | None = None
         # per version OBJECT (a number is reused after undo and a new edit): the verdict and
@@ -207,7 +246,9 @@ class DesignSession:
 
     # ------------------------------------------------------------------ one change
 
-    def _edit(self, message: str) -> DesignReply:
+    def _edit(
+        self, message: str, *, source: str = "refine", carry: str | None = None
+    ) -> DesignReply:
         # DECISION plan-2026-11-30T235344-030aea07/D-004
         # After a build every free-text message is ONE change request, never guessed to be a
         # question or a command (a regex router already had negation bugs, D-044 of plan
@@ -220,10 +261,12 @@ class DesignSession:
         if not change.strip():
             return self._reply("Say what to change.", ReplyKind.NOT_APPLIED)
         if current.kind == "fsm":
-            return self._edit_fsm(current, change)
-        return self._edit_refine(current, change)
+            return self._edit_fsm(current, change, source, carry)
+        return self._edit_refine(current, change, source, carry)
 
-    def _edit_fsm(self, current: DraftVersion, change: str) -> DesignReply:
+    def _edit_fsm(
+        self, current: DraftVersion, change: str, source: str, carry: str | None
+    ) -> DesignReply:
         spec, why = self._fsm_spec(current)
         if spec is None:
             return self._not_applied([why])
@@ -252,9 +295,13 @@ class DesignSession:
             result.warnings,
             True,
             result.note,
+            source,
+            carry,
         )
 
-    def _edit_refine(self, current: DraftVersion, change: str) -> DesignReply:
+    def _edit_refine(
+        self, current: DraftVersion, change: str, source: str, carry: str | None
+    ) -> DesignReply:
         seed, why = self._seed_text(current)
         if seed is None:
             return self._not_applied([why])
@@ -289,6 +336,8 @@ class DesignSession:
             draft.warnings,
             draft.is_valid,
             "",
+            source,
+            carry,
         )
 
     def _accept(
@@ -300,14 +349,22 @@ class DesignSession:
         warnings: Iterable[str],
         is_valid: bool,
         note: str,
+        source: str,
+        carry: str | None,
     ) -> DesignReply:
+        # DECISION plan-2026-11-30T235344-030aea07/D-018
+        # A change that code composed from a finding or from a test run (``fix``, ``fix_run``)
+        # is NEVER carried as a requirement: it quotes text of a document or of a model reply, and
+        # ``<requirement>`` sits outside the data fences of every later prompt. ``carry`` is code's
+        # own line for it. Do NOT carry ``change`` for a fix "like any other change", and do NOT
+        # drop the version's own ``change`` (the user reads it in /versions, defanged).
         version = self._history.append(
             kind=current.kind,
             artifact=artifact,
             spec=spec,
-            requirements=_carry([*current.requirements, change]),
+            requirements=_carry([*current.requirements, carry or change]),
             change=change,
-            source="refine",
+            source=source,
             warnings=[plain(w) for w in warnings],
             is_valid=is_valid,
         )
@@ -498,19 +555,25 @@ class DesignSession:
         store[id(version)] = (version, value)
         return value
 
+    def _judge(self, kind: str, document: Any) -> DraftCheck:
+        """The checker's verdict on ``document`` as a draft of ``kind`` (the one call site)."""
+        return check_draft(
+            kind,
+            document,
+            registry=self._registry,
+            only=self._only,
+            adapter=self._adapter,
+        )
+
     def _check_of(self, version: DraftVersion) -> DraftCheck:
         check: DraftCheck = self._memo(
-            self._checks,
-            version,
-            lambda: check_draft(
-                version.kind,
-                version.artifact,
-                registry=self._registry,
-                only=self._only,
-                adapter=self._adapter,
-            ),
+            self._checks, version, lambda: self._judge(version.kind, version.artifact)
         )
         return check
+
+    def _remember_check(self, version: DraftVersion, check: DraftCheck) -> None:
+        """Keep a verdict already computed for ``version`` (a load or an adopt judged it)."""
+        self._memo(self._checks, version, lambda: check)
 
     def _editable_of(self, version: DraftVersion) -> tuple[bool, str]:
         def make() -> tuple[bool, str]:
@@ -544,9 +607,11 @@ class DesignSession:
                     "current": entry.is_current,
                 }
             )
+        tried = self._run
         return DesignSnapshot(
             active=True,
             kind=current.kind,
+            loaded_name=self._loaded_name,
             editable=editable,
             editable_reason=why,
             model_label=label,
@@ -557,6 +622,7 @@ class DesignSession:
             suggestions=[s.as_dict() for s in suggestions_from(check)],
             check=check.as_dict(),
             diff=copy.deepcopy(diff),
+            run=tried[1].as_dict() if tried and tried[0] is current else None,
         )
 
     def _reply(
