@@ -115,6 +115,9 @@ _Name = Annotated[str, Field(min_length=1, max_length=EXECUTABLE_NAME_MAX_LENGTH
 _Names = Annotated[list[_Name], Field(max_length=EXECUTABLE_MAX_ITEMS)]
 _OptionName = Annotated[str, Field(pattern=_NAME_PATTERN, max_length=64)]
 _Scalar = str | int | float | bool | None
+#: A float that is a number of the format: NaN and +-Infinity are refused (the model-origin and
+#: JSON rules already say "finite"; ``json.loads`` of a file still reads the literals).
+_FiniteFloat = Annotated[StrictFloat, Field(allow_inf_nan=False)]
 
 
 class PatternBodyError(FSMError, ValueError):
@@ -138,7 +141,7 @@ class _ScalarSpec(_Model):
     minimum: StrictInt | StrictFloat | None = Field(None, allow_inf_nan=False)
     maximum: StrictInt | StrictFloat | None = Field(None, allow_inf_nan=False)
     maxLength: int | None = Field(None, ge=0, le=MAX_OPTION_TEXT_CHARS)
-    enum: list[StrictStr | StrictInt | StrictFloat] | None = Field(
+    enum: list[StrictStr | StrictInt | _FiniteFloat] | None = Field(
         None, min_length=1, max_length=EXECUTABLE_MAX_ITEMS
     )
 
@@ -157,13 +160,13 @@ class _ScalarSpec(_Model):
     def scalar_annotation(self, kind: str) -> Any:
         base: Any
         if kind == "string":
-            base = Annotated[
-                StrictStr, Field(max_length=self.maxLength or MAX_OPTION_TEXT_CHARS)
-            ]
+            # maxLength 0 is a bound (the empty text only), not "unset": test ``is None``.
+            limit = MAX_OPTION_TEXT_CHARS if self.maxLength is None else self.maxLength
+            base = Annotated[StrictStr, Field(max_length=limit)]
         elif kind == "boolean":
             base = StrictBool
         else:
-            number = StrictInt if kind == "integer" else StrictFloat | StrictInt
+            number = StrictInt if kind == "integer" else _FiniteFloat | StrictInt
             base = Annotated[number, Field(ge=self.minimum, le=self.maximum)]
         if self.enum is not None:
             allowed = self.enum

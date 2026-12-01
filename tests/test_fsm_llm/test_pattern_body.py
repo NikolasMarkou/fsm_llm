@@ -389,6 +389,91 @@ class TestTheOptionsSubset:
         assert given == snapshot
 
 
+class TestOptionBoundsAreHonoured:
+    """Plan 0bcc06f1 step 1: maxLength 0 is a bound, option numbers are finite."""
+
+    @staticmethod
+    def _check(spec: dict[str, Any], value: Any) -> Any:
+        return ep.check_option("n", ep.OptionSpec(**spec), value)
+
+    @staticmethod
+    def _with_option(spec: dict[str, Any]) -> dict[str, Any]:
+        """The default body plus one more declared option ``n`` (required: no default)."""
+        body = _body()
+        body["options_schema"]["properties"]["n"] = spec
+        return body
+
+    def test_max_length_zero_admits_only_the_empty_text(self):
+        spec = {"type": "string", "maxLength": 0}
+
+        assert self._check(spec, "") == ""
+        with pytest.raises(ep.PatternBodyError, match="is not valid"):
+            self._check(spec, "abc")
+
+    def test_an_unset_max_length_keeps_the_cap(self):
+        spec = {"type": "string"}
+
+        assert self._check(spec, "x" * ep.MAX_OPTION_TEXT_CHARS)
+        with pytest.raises(ep.PatternBodyError):
+            self._check(spec, "x" * (ep.MAX_OPTION_TEXT_CHARS + 1))
+
+    @pytest.mark.parametrize(
+        "spec",
+        [
+            {"type": "number"},
+            {"type": "number", "minimum": 0},
+            {"type": "number", "maximum": 1},
+        ],
+    )
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+    def test_a_number_option_is_finite(self, spec, value):
+        with pytest.raises(ep.PatternBodyError, match="is not valid"):
+            self._check(spec, value)
+
+    def test_a_finite_number_still_passes(self):
+        assert self._check({"type": "number"}, 0.7) == 0.7
+        assert self._check({"type": "number"}, 3) == 3
+        assert self._check({"type": "number", "minimum": 0}, 1e300) == 1e300
+
+    @pytest.mark.parametrize("entry", [float("nan"), float("inf"), float("-inf")])
+    def test_an_enum_entry_is_finite_at_load(self, entry):
+        _refused(_doc(body=self._with_option({"type": "number", "enum": [entry]})))
+
+    def test_a_finite_float_enum_and_a_string_enum_still_load(self):
+        for spec, good, bad in (
+            ({"type": "number", "enum": [0.5, 2]}, 0.5, 0.25),
+            ({"type": "string", "enum": ["a", "b"]}, "a", "c"),
+        ):
+            assert self._check(spec, good) == good
+            with pytest.raises(ep.PatternBodyError):
+                self._check(spec, bad)
+        assert _envelope(body=self._with_option({"type": "number", "enum": [0.5, 2]}))
+
+    def test_an_enum_entry_matches_by_exact_type(self):
+        spec = {"type": "number", "enum": [1]}
+
+        assert self._check(spec, 1) == 1
+        with pytest.raises(ep.PatternBodyError):
+            self._check(spec, 1.0)
+
+    def test_a_property_and_an_item_follow_the_same_bounds(self):
+        item = {"type": "array", "items": {"type": "number"}}
+        flat = {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"t": {"type": "string", "maxLength": 0}},
+            },
+        }
+
+        assert self._check(item, [0.5]) == [0.5]
+        with pytest.raises(ep.PatternBodyError):
+            self._check(item, [float("nan")])
+        assert self._check(flat, [{"t": ""}]) == [{"t": ""}]
+        with pytest.raises(ep.PatternBodyError):
+            self._check(flat, [{"t": "a"}])
+
+
 class TestTheOrderOfOperations:
     def test_variants_come_first_so_a_hole_and_a_variable_they_add_are_filled(self):
         spec = _body()

@@ -1109,7 +1109,7 @@ fsm_llm.core.definitions.executable_pattern.ItemSpec class(BaseModel)
   field minimum: Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)] | None = None
   field maximum: Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)] | None = None
   field maxLength: int | None = None
-  field enum: list[Annotated[str, Strict(strict=True)] | Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)]] | None = None
+  field enum: list[Annotated[str, Strict(strict=True)] | Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True), FieldInfo(annotation=NoneType, required=True, metadata=[AllowInfNan(allow_inf_nan=False)])]] | None = None
   field type: Literal['string', 'integer', 'number', 'boolean', 'object', 'json'] required
   field properties: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])], PropertySpec] = factory
   def entry_annotation(self) -> Any
@@ -1118,7 +1118,7 @@ fsm_llm.core.definitions.executable_pattern.OptionSpec class(BaseModel)
   field minimum: Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)] | None = None
   field maximum: Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)] | None = None
   field maxLength: int | None = None
-  field enum: list[Annotated[str, Strict(strict=True)] | Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)]] | None = None
+  field enum: list[Annotated[str, Strict(strict=True)] | Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True), FieldInfo(annotation=NoneType, required=True, metadata=[AllowInfNan(allow_inf_nan=False)])]] | None = None
   field type: Literal['string', 'integer', 'number', 'boolean', 'array'] required
   field items: ItemSpec | None = None
   field maxItems: int | None = None
@@ -1143,7 +1143,7 @@ fsm_llm.core.definitions.executable_pattern.PropertySpec class(BaseModel)
   field minimum: Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)] | None = None
   field maximum: Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)] | None = None
   field maxLength: int | None = None
-  field enum: list[Annotated[str, Strict(strict=True)] | Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)]] | None = None
+  field enum: list[Annotated[str, Strict(strict=True)] | Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True), FieldInfo(annotation=NoneType, required=True, metadata=[AllowInfNan(allow_inf_nan=False)])]] | None = None
   field type: Literal['string', 'integer', 'number', 'boolean'] required
   def scalar_annotation(self, kind: str) -> Any
 fsm_llm.core.definitions.executable_pattern.RunBlock class(BaseModel)
