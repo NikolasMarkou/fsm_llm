@@ -357,3 +357,39 @@ class TestForgedToolCalls:
         )
         assert response.status_code == 200
         assert ran == []
+
+
+class TestUnknownToolIsANoToolTurn:
+    """D-012 of plan 3e4eb3e5, as the single-tool executor: an unknown name
+    records no observation, so it can never satisfy the conclude guard."""
+
+    def _ctx(self, tool_calls):
+        return {
+            ContextKeys.TOOL_CALLS: tool_calls,
+            ContextKeys.OBSERVATIONS: [],
+            ContextKeys.AGENT_TRACE: [],
+        }
+
+    def test_batch_of_only_unknown_names_records_nothing_and_gives_feedback(self):
+        out = _agent()._dispatch_parallel(
+            self._ctx([{"tool_name": "no_such_tool", "tool_input": {}}])
+        )
+        assert ContextKeys.OBSERVATIONS not in out
+        assert out[ContextKeys.TOOL_STATUS] == "skipped"
+        assert out[ContextKeys.TOOL_CALLS] is None
+        assert "Unknown tool 'no_such_tool'" in out[ContextKeys.AGENT_FEEDBACK]
+
+    def test_known_and_unknown_batch_runs_only_the_known_call(self):
+        out = _agent()._dispatch_parallel(
+            self._ctx(
+                [
+                    {"tool_name": "weather", "tool_input": {"city": "Paris"}},
+                    {"tool_name": "no_such_tool", "tool_input": {}},
+                ]
+            )
+        )
+        obs = out[ContextKeys.OBSERVATIONS]
+        assert len(obs) == 1
+        assert "Paris" in obs[0]
+        assert not any("TOOL FAILED" in o for o in obs)
+        assert out[ContextKeys.TOOL_STATUS] == "success"

@@ -51,10 +51,13 @@ def make_observation_summarizer(
             Defaults to deterministic truncation.
 
     Raises:
-        ValueError: ``threshold < 1`` or ``keep_last >= threshold``.
+        ValueError: ``threshold < 1``, ``keep_last < 0`` or
+            ``keep_last >= threshold``.
     """
     if threshold < 1:
         raise ValueError("threshold must be >= 1")
+    if keep_last is not None and keep_last < 0:
+        raise ValueError("keep_last must be >= 0")  # a negative slice inverts head/tail
     if keep_last is not None and keep_last >= threshold:
         raise ValueError("keep_last must be < threshold")
     keep = (

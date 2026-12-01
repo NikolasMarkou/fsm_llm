@@ -131,9 +131,11 @@ class PythonToolLoader:
         """Load Python tools from a directory, reporting each file it cannot.
 
         Each file defines a ``PYTHON_TOOLS`` list of ``PythonToolDefinition``
-        objects or ``@tool`` functions. Files starting with ``_`` and non-``.py``
-        files are ignored, not errors; ``SystemExit`` and ``KeyboardInterrupt``
-        from a file propagate. Never raises for a bad file.
+        objects (other entries of the list are ignored); a ``@tool`` function is
+        found by the scan of the module's attributes, not through that list.
+        Files starting with ``_`` and non-``.py`` files are ignored, not
+        errors; ``SystemExit`` and ``KeyboardInterrupt`` from a file propagate.
+        Never raises for a bad file.
 
         Args:
             path: Directory path containing Python tool files.
@@ -276,59 +278,57 @@ class PythonToolLoader:
 
         module = importlib.util.module_from_spec(spec)
         sys.modules[module_name] = module
+        # the module leaves sys.modules whatever happens: a raise from the file's
+        # own code or from the scan below must not leak it
         try:
             spec.loader.exec_module(module)
-        except Exception:
-            sys.modules.pop(module_name, None)
-            raise
 
-        tools: list[PythonToolDefinition] = []
+            tools: list[PythonToolDefinition] = []
 
-        # Check for explicit PYTHON_TOOLS list
-        if hasattr(module, "PYTHON_TOOLS"):
-            for tool in module.PYTHON_TOOLS:
-                if isinstance(tool, PythonToolDefinition):
-                    if category_override:
-                        tool.category = category_override
-                    tools.append(tool)
-        # Names already provided via PYTHON_TOOLS win; the @tool scan skips them so
-        # one function listed in both places is not loaded twice (PT-07).
-        explicit_names = {tool.name for tool in tools}
-        # DECISION plan-2026-09-24T091842-c1d5bfbc/D-012: dedupe the @tool scan
-        # on the tool name against the @tool skills already loaded too, not
-        # only against PYTHON_TOOLS: dir() lists one function once per attribute
-        # name, so an alias loaded it twice. The first attribute in dir()
-        # (alphabetical) order wins; a DIFFERENT function claiming the same
-        # name is skipped with a warning (an alias of the same function is
-        # silent). Do NOT make this last-wins (ToolRegistry.register no longer is):
-        # that would make the loaded function depend on attribute spelling in
-        # the other direction and still hide the conflict.
-        tool_attrs: dict[str, tuple[str, Any]] = {}
+            # Check for explicit PYTHON_TOOLS list
+            if hasattr(module, "PYTHON_TOOLS"):
+                for tool in module.PYTHON_TOOLS:
+                    if isinstance(tool, PythonToolDefinition):
+                        if category_override:
+                            tool.category = category_override
+                        tools.append(tool)
+            # Names already provided via PYTHON_TOOLS win; the @tool scan skips them so
+            # one function listed in both places is not loaded twice (PT-07).
+            explicit_names = {tool.name for tool in tools}
+            # DECISION plan-2026-09-24T091842-c1d5bfbc/D-012: dedupe the @tool scan
+            # on the tool name against the @tool skills already loaded too, not
+            # only against PYTHON_TOOLS: dir() lists one function once per attribute
+            # name, so an alias loaded it twice. The first attribute in dir()
+            # (alphabetical) order wins; a DIFFERENT function claiming the same
+            # name is skipped with a warning (an alias of the same function is
+            # silent). Do NOT make this last-wins (ToolRegistry.register no longer is):
+            # that would make the loaded function depend on attribute spelling in
+            # the other direction and still hide the conflict.
+            tool_attrs: dict[str, tuple[str, Any]] = {}
 
-        # Check for @tool decorated functions
-        for attr_name in dir(module):
-            obj = getattr(module, attr_name)
-            if callable(obj) and hasattr(obj, "_tool_definition"):
-                tool_def = obj._tool_definition
-                if tool_def.name in explicit_names:
-                    continue
-                if tool_def.name in tool_attrs:
-                    first_attr, first_fn = tool_attrs[tool_def.name]
-                    if tool_def.execute_fn is not first_fn:
-                        logger.warning(
-                            f"Python tool file {file_path.name}: '{attr_name}' "
-                            f"declares tool '{tool_def.name}', already loaded "
-                            f"from '{first_attr}'; skipping '{attr_name}'"
+            # Check for @tool decorated functions
+            for attr_name in dir(module):
+                obj = getattr(module, attr_name)
+                if callable(obj) and hasattr(obj, "_tool_definition"):
+                    tool_def = obj._tool_definition
+                    if tool_def.name in explicit_names:
+                        continue
+                    if tool_def.name in tool_attrs:
+                        first_attr, first_fn = tool_attrs[tool_def.name]
+                        if tool_def.execute_fn is not first_fn:
+                            logger.warning(
+                                f"Python tool file {file_path.name}: '{attr_name}' "
+                                f"declares tool '{tool_def.name}', already loaded "
+                                f"from '{first_attr}'; skipping '{attr_name}'"
+                            )
+                        continue
+                    tool_attrs[tool_def.name] = (attr_name, tool_def.execute_fn)
+                    tools.append(
+                        PythonToolDefinition._from_tool_definition(
+                            tool_def, category_override or "general"
                         )
-                    continue
-                tool_attrs[tool_def.name] = (attr_name, tool_def.execute_fn)
-                tools.append(
-                    PythonToolDefinition._from_tool_definition(
-                        tool_def, category_override or "general"
                     )
-                )
 
-        # Clean up
-        sys.modules.pop(module_name, None)
-
-        return tools
+            return tools
+        finally:
+            sys.modules.pop(module_name, None)

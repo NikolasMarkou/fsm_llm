@@ -892,6 +892,24 @@ class TestSemanticToolRegistryEmbedding:
         ]
         assert registry.embedded_tool_count == 3
 
+    def test_rebuild_of_an_empty_registry_calls_no_backend(self, monkeypatch):
+        from fsm_llm.agents.semantic_tools import SemanticToolRegistry
+
+        # The default backend already answers [] for no text without a request;
+        # a custom batch backend (``_embed_texts``) must not be called at all.
+        provider = _EmbeddingProvider()
+        _patch_embedding(monkeypatch, provider)
+        registry = SemanticToolRegistry(auto_embed=False)
+        batches: list[list[str]] = []
+        monkeypatch.setattr(
+            registry, "_embed_texts", lambda texts: batches.append(list(texts)) or []
+        )
+
+        assert registry.rebuild_embeddings() == 0
+        assert batches == []
+        assert provider.inputs == []
+        assert registry.embedded_tool_count == 0
+
     def test_default_backend_sends_the_registry_model(self, monkeypatch):
         from fsm_llm.agents.semantic_tools import SemanticToolRegistry
 

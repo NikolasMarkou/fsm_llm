@@ -160,9 +160,18 @@ class ParallelReactAgent(BaseAgent):
         if forced is not None:  # LOOP-05: no tool after the forced stop
             return {**forced, ContextKeys.TOOL_CALLS: None}
         calls = self._normalize_calls(context.get(ContextKeys.TOOL_CALLS))
+        # DECISION plan-2026-12-01T144430-bae35b90/D-006
+        # An unknown name is a no-tool call, as in the single-tool executor
+        # (D-012 of plan 3e4eb3e5). Do NOT send it to ``tools.execute``: its
+        # [TOOL FAILED] observation would count as evidence for the conclude
+        # guard (observation_count > 0). Drop it here, name it in the feedback.
+        unknown = [c.tool_name for c in calls if c.tool_name not in self.tools]
+        if unknown:
+            calls = [c for c in calls if c.tool_name in self.tools]
+        miss = "".join(f"Unknown tool '{name}'. " for name in unknown)
         if not calls:
             return with_feedback(
-                "No tools were selected.",
+                f"{miss}No tools were selected.",
                 {
                     ContextKeys.TOOL_STATUS: ToolRunStatus.SKIPPED,
                     ContextKeys.TOOL_CALLS: None,

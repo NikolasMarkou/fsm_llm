@@ -238,13 +238,15 @@ class SemanticToolRegistry(ToolRegistry):
     def rebuild_embeddings(self) -> int:
         """Rebuild all tool embeddings in one batch request.
 
-        Returns the number of tools embedded: all of them, or 0 when the
-        batch fails (logged at WARNING; ``retrieve`` then re-embeds lazily or
+        Returns the number of tools embedded: all of them, or 0 when there are
+        no tools (the backend is not called) or the batch fails (logged at WARNING; ``retrieve`` then re-embeds lazily or
         falls back to the full list).
         """
         with self._embeddings_lock:
             self._embeddings.clear()
         tools = self.list_tools()
+        if not tools:
+            return 0  # nothing to embed: no backend call (some reject an empty batch)
         try:
             # Network call: runs OUTSIDE the lock, like `_embed_tool`.
             vectors = self._embed_texts([_tool_text(tool) for tool in tools])

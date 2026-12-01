@@ -1709,6 +1709,11 @@
       "delta": 2,
       "reason": "plan bae35b90 step 5: two anchors D-005 (recover_tool_input in agents/tools.py, _run_selected_tool in handlers/executor.py), recover first then gate",
       "token": "plan-2026-12-01T144430-bae35b90/D-005"
+    },
+    {
+      "delta": 1,
+      "reason": "plan bae35b90 step 7: new anchor D-006 in agents/parallel_react.py (an unknown tool name in a batch is a no-tool call)",
+      "token": "plan-2026-12-01T144430-bae35b90/D-006"
     }
   ]
 }

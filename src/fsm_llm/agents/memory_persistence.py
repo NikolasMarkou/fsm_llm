@@ -128,6 +128,9 @@ class MemorySessionStore(SessionStore):
             ``FileSessionStore(directory)``.
         directory: Root directory. Required when ``base`` is omitted; also the
             location of the ``_memory`` subdir for WorkingMemory snapshots.
+            When omitted beside a ``base`` that keeps its files in a directory
+            (a ``FileSessionStore``), that directory is used; a ``base`` with
+            none needs this argument (``ValueError`` otherwise).
     """
 
     def __init__(
@@ -138,8 +141,14 @@ class MemorySessionStore(SessionStore):
         if base is None and directory is None:
             raise ValueError("provide either a base store or a directory")
         self._base = base or FileSessionStore(directory)  # type: ignore[arg-type]
-        root = Path(directory) if directory is not None else Path("./sessions")
-        self._mem_dir = root / "_memory"
+        # The memory snapshots live beside the sessions: under ``directory``,
+        # else under the directory of the base store (a ``FileSessionStore``
+        # keeps it as ``_dir``). Do NOT fall back to a made-up ./sessions: a
+        # custom base store would then write its snapshots elsewhere.
+        root = directory if directory is not None else getattr(base, "_dir", None)
+        if root is None:
+            raise ValueError("provide a directory: the base store has none")
+        self._mem_dir = Path(root) / "_memory"
 
     # --- SessionStore interface (delegates to base) -------------------
     def save(self, session_id: str, state: SessionState) -> None:

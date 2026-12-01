@@ -419,3 +419,22 @@ class TestCosineDimensionMismatch:
         results = store.search("coding", k=2)
         assert results[0][0] == "python code"
         assert results[1][1] == 0.0
+
+
+class TestSearchWithANonPositiveK:
+    """``k < 1`` asks for no result; a slice with a negative end would give
+    all but the last ones."""
+
+    def _store(self) -> SemanticMemoryStore:
+        store = SemanticMemoryStore(embed_fn=_fake_embed)
+        for text in ("aa", "bbb", "cccc"):
+            store.add(text)
+        return store
+
+    @pytest.mark.parametrize("k", [-1, -5, 0])
+    def test_k_below_one_returns_nothing(self, k):
+        assert self._store().search("aaa", k=k) == []
+
+    def test_a_positive_k_is_unchanged(self):
+        assert len(self._store().search("aaa", k=2)) == 2
+        assert len(self._store().search("aaa", k=10)) == 3

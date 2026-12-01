@@ -143,6 +143,46 @@ class TestMemorySessionStore:
         with pytest.raises(ValueError):
             store.save_memory("../evil", _memory())
 
+    def test_base_store_directory_is_where_the_memory_goes(self, tmp_path, monkeypatch):
+        from fsm_llm.engine.session import FileSessionStore
+
+        workdir = tmp_path / "cwd"
+        workdir.mkdir()
+        monkeypatch.chdir(workdir)
+        custom = tmp_path / "custom"
+        store = MemorySessionStore(base=FileSessionStore(custom))
+        store.save_memory("sess1", _memory())
+        assert (custom / "_memory" / "sess1.mem.json").is_file()
+        assert not (workdir / "sessions").exists()
+
+    def test_an_explicit_directory_still_wins_over_the_base_directory(self, tmp_path):
+        from fsm_llm.engine.session import FileSessionStore
+
+        store = MemorySessionStore(
+            base=FileSessionStore(tmp_path / "base"), directory=tmp_path / "mem"
+        )
+        store.save_memory("sess1", _memory())
+        assert (tmp_path / "mem" / "_memory" / "sess1.mem.json").is_file()
+
+    def test_a_base_store_without_a_directory_needs_one(self):
+        from fsm_llm.engine.session import SessionStore
+
+        class _InMemory(SessionStore):
+            def save(self, session_id, state):
+                pass
+
+            def load(self, session_id):
+                return None
+
+            def delete(self, session_id):
+                return False
+
+            def list_sessions(self):
+                return []
+
+        with pytest.raises(ValueError, match="directory"):
+            MemorySessionStore(base=_InMemory())
+
 
 class TestSessionIdAndDurabilityParityWithFileSessionStore:
     """F-XD-13: same id rule and same fsync as ``FileSessionStore``."""

@@ -230,6 +230,16 @@ class TestAPeerStopReasonStaysText:
         body = {"answer": "x", "success": True, "stop_reason": "from_the_future"}
         assert tool._answer(body) == "x"
 
+    def test_a_null_answer_is_empty_text_not_the_word_none(self):
+        tool = self._tool()
+        run = tool._run_result({"answer": None, "success": True})
+        assert (run.status, run.answer) == (Status.OK, "")
+        assert tool._answer({"answer": None}) == ""
+
+    def test_an_absent_answer_key_keeps_the_text_of_the_whole_body(self):
+        run = self._tool()._run_result({"success": True})
+        assert run.answer == str({"success": True})
+
 
 class TestTheServerKeepsTheWireString:
     """An A2A server answers with the plain wire string of a StopReason member."""

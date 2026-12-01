@@ -235,15 +235,16 @@ class SemanticMemoryStore:
     ) -> list[tuple[str, float, dict[str, Any]]]:
         """Return up to ``k`` most relevant memories as (text, score, metadata).
 
-        Uses cosine similarity over embedded entries. Entries stored without an
+        ``k < 1`` returns ``[]`` and embeds nothing. Uses cosine similarity over embedded entries. Entries stored without an
         embedding (the provider failed at :meth:`add`) are matched by
         case-insensitive substring instead (score 1.0) and merged into the same
         ranking. When the query itself cannot be embedded every entry uses the
         substring match (so recall still works offline / when the provider is
         down).
         """
+        # ``k < 1`` is no result (a slice ``[:-1]`` would give all but the last)
         entries = list(self._entries)
-        if not entries:
+        if k < 1 or not entries:
             return []
 
         query_emb = self._embed(query)

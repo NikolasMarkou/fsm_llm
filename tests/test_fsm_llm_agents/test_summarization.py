@@ -104,6 +104,19 @@ class TestSummariserDoesNotRewrapItsSummary:
         with pytest.raises(ValueError, match="keep_last"):
             make_observation_summarizer(3, keep_last=3)
 
+    def test_a_negative_keep_last_is_refused(self):
+        with pytest.raises(ValueError, match="keep_last must be >= 0"):
+            make_observation_summarizer(3, keep_last=-1)
+
+    @pytest.mark.parametrize("keep_last", [0, 2])
+    def test_keep_last_from_zero_to_below_the_threshold_works(self, keep_last):
+        summarise = make_observation_summarizer(3, keep_last=keep_last)
+        observations = [f"step{i}" for i in range(5)]
+        out = summarise({ContextKeys.OBSERVATIONS: observations})
+        new = out[ContextKeys.OBSERVATIONS]
+        assert new[0].startswith(f"[Summary of {5 - keep_last} earlier steps]")
+        assert new[1:] == observations[5 - keep_last :]
+
     def test_a_threshold_the_list_can_never_reach_is_refused(self):
         AgentConfig(auto_summarize_after=Defaults.MAX_OBSERVATIONS - 1)
         with pytest.raises(ValueError, match="auto_summarize_after"):

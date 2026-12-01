@@ -95,3 +95,70 @@ class TestParallelSelfConsistency:
         # Some samples dropped, but survivors aggregate fine.
         assert result.success
         assert all(s == "ok" for s in result.final_context["samples"])
+
+
+class TestParallelContextAndBudget:
+    """A worker runs in a copy of the caller's context and checks the clock."""
+
+    def test_caller_contextvar_is_visible_in_every_worker(self, monkeypatch):
+        import contextvars
+
+        marker: contextvars.ContextVar[str] = contextvars.ContextVar(
+            "sc_marker", default="unset"
+        )
+        agent = _make_agent(4, 4)
+
+        def fake(fsm_def, task, temperature, initial_context):
+            return marker.get()
+
+        monkeypatch.setattr(agent, "_generate_single", fake)
+        token = marker.set("caller")
+        try:
+            result = agent.run("q")
+        finally:
+            marker.reset(token)
+        assert result.final_context["samples"] == ["caller"] * 4
+
+    def test_samples_not_started_before_the_budget_ran_out_are_not_generated(
+        self, monkeypatch
+    ):
+        from fsm_llm.agents.exceptions import AgentTimeoutError
+
+        agent = _make_agent(8, 2)
+        state = {"spent": False, "generated": 0}
+        lock = threading.Lock()
+
+        def fake_check(start_time):
+            if state["spent"]:
+                raise AgentTimeoutError(0.1)
+
+        def fake(fsm_def, task, temperature, initial_context):
+            with lock:
+                state["generated"] += 1
+            state["spent"] = True  # the clock runs out during the first sample
+            return "ok"
+
+        monkeypatch.setattr(agent, "_check_budgets", fake_check)
+        monkeypatch.setattr(agent, "_generate_single", fake)
+        # the serial path raises when the clock is spent before a sample; so does this
+        with pytest.raises(AgentTimeoutError):
+            agent.run("q")
+        # at most the two workers' first samples started before the clock ran out
+        assert state["generated"] <= 2
+
+    def test_a_spent_clock_before_any_sample_raises(self, monkeypatch):
+        from fsm_llm.agents.exceptions import AgentTimeoutError
+
+        agent = _make_agent(4, 2)
+        calls = []
+
+        def fake_check(start_time):
+            raise AgentTimeoutError(0.1)
+
+        monkeypatch.setattr(agent, "_check_budgets", fake_check)
+        monkeypatch.setattr(
+            agent, "_generate_single", lambda *a, **k: calls.append(1) or "x"
+        )
+        with pytest.raises(AgentTimeoutError):
+            agent.run("q")
+        assert calls == []

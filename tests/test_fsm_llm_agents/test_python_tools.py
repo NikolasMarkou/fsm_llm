@@ -220,6 +220,20 @@ class TestPythonToolLoadReport:
         assert [t.name for t in report.tools] == ["ping"]
         assert report.errors == ((str(broken), "RuntimeError: boom"),)
 
+    def test_a_failure_in_the_scan_is_an_error_and_leaves_no_module_behind(
+        self, tmp_path: Path
+    ):
+        import sys
+
+        bad = tmp_path / "scan_fails.py"
+        bad.write_text("PYTHON_TOOLS = 5\n", encoding="utf-8")
+
+        report = PythonToolLoader.load_directory(tmp_path)
+
+        assert report.tools == ()
+        assert [path for path, _ in report.errors] == [str(bad)]
+        assert not [m for m in sys.modules if m.startswith("_fsm_python_tool_")]
+
     def test_an_oversize_file_is_an_error_and_is_never_executed(self, tmp_path: Path):
         big = tmp_path / "big.py"
         big.write_text(

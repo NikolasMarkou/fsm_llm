@@ -401,14 +401,19 @@ class RemoteAgentTool:
         without it, or one that is not a mapping, counts as successful). The
         peer's ``stop_reason`` is kept as the text it arrived as in
         ``detail["stop_reason"]``, never parsed into ``StopReason``: a peer of
-        another version may send a value this one has never seen. Never raises.
+        another version may send a value this one has never seen. An
+        ``answer`` of null is ``""``; a body with no ``answer`` key is its own
+        text. Never raises.
         """
         if not isinstance(data, dict):
             return RunResult(status=Status.OK, answer=str(data))
         failed = data.get("success", True) is False
+        # a present ``answer`` of null is no text ("", never the word "None");
+        # an absent key keeps the whole body as the text
+        answer = data["answer"] if "answer" in data else data
         return RunResult(
             status=Status.FAILED if failed else Status.OK,
-            answer=str(data.get("answer", data)),
+            answer="" if answer is None else str(answer),
             detail={"stop_reason": data.get("stop_reason")},
         )
 

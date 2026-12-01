@@ -26,6 +26,7 @@ from .base import (
     strip_caller_context,
 )
 from .definitions import AgentConfig, AgentResult, AgentTrace
+from .exceptions import AgentTimeoutError
 
 _ANSWER_LINE = re.compile(
     r"^[ \t*_#>-]*(?:final[ \t]+)?answer[ \t*_]*:(.*)$", re.IGNORECASE | re.MULTILINE
@@ -276,28 +277,38 @@ class SelfConsistencyAgent(BaseAgent):
         sample finishes first. Per-sample failures are dropped (partial results
         are valid), matching the serial behavior.
         """
+        import contextvars
         from concurrent.futures import ThreadPoolExecutor, as_completed
 
-        # One up-front wall-clock check before dispatching the batch.
-        self._check_budgets(start_time)
+        def sample(idx: int) -> str:
+            # The wall clock is read by the worker right before its sample, as
+            # the serial loop does: a sample that has not started when the
+            # budget is spent is never generated (AgentTimeoutError).
+            self._check_budgets(start_time)
+            return self._generate_single(
+                fsm_def, task, temperatures[idx], initial_context
+            )
 
         results: list[str | None] = [None] * self.num_samples
         workers = min(self.max_workers, self.num_samples)
         with ThreadPoolExecutor(max_workers=workers) as pool:
+            # A plain pool starts its threads with an empty context, so the
+            # caller's ContextVars (the event log scope) would be lost: run
+            # each sample in a FRESH copy, one Context cannot be entered by two
+            # threads (plan 3f4530d3 D-006, as parallel_react does).
             future_to_idx = {
-                pool.submit(
-                    self._generate_single,
-                    fsm_def,
-                    task,
-                    temperatures[i],
-                    initial_context,
-                ): i
+                pool.submit(contextvars.copy_context().run, sample, i): i
                 for i in range(self.num_samples)
             }
             for fut in as_completed(future_to_idx):
                 idx = future_to_idx[fut]
                 try:
                     results[idx] = fut.result()
+                except AgentTimeoutError:
+                    # Same outcome as the serial loop: the run times out.
+                    for pending in future_to_idx:
+                        pending.cancel()
+                    raise
                 except Exception as e:
                     logger.opt(exception=True).warning(
                         "Sample {} failed: {}", idx + 1, e
