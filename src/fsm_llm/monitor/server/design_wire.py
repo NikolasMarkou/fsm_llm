@@ -11,7 +11,7 @@ Interface contract
 ------------------
 ``COMMANDS``
   the commands ``POST /api/builder/command`` runs: ``show``, ``diff``, ``check``, ``undo``, ``redo``,
-  ``goto``, ``fix``, ``try`` and ``adopt``. ``NOT_BUILT`` are names the page already sends and that
+  ``goto``, ``fix``, ``try``, ``adopt``, ``suggest_more`` and ``apply_idea``. ``NOT_BUILT`` are names the page already sends and that
   a later step builds (``ask``, ``save_session``): they are a 400 here with their own words.
 ``parse_command(command, args) -> Callable[[DesignSession], DesignReply]``
   checks the command name and each argument (name, type, range) and returns the call to run on a
@@ -22,7 +22,9 @@ Interface contract
   ``fix`` takes exactly one of ``numbers`` (a list of positive integers), ``all`` (true) or ``run``
   (true: the last failed test run); ``try`` takes ``messages`` (a list of texts) and ``inputs`` (a
   mapping of texts to texts), both optional (their size limits are the run port's, a report of
-  status ``refused``); ``adopt`` takes ``document`` (a JSON object).
+  status ``refused``); ``adopt`` takes ``document`` (a JSON object); ``suggest_more`` takes none (one
+  model call: ideas the model had beyond the checker's list, in ``design.ideas``, labelled its opinion);
+  ``apply_idea`` takes ``number`` (a positive integer, an idea of ``design.ideas``: one change request).
 ``design_body(session, reply, internal_state) -> dict``
   the fields every builder reply of a design session carries: ``is_complete``, ``internal_state``,
   ``design`` (the reply's own snapshot, else a fresh one), and, with a reply, ``reply`` and
@@ -45,7 +47,19 @@ from fsm_llm.agents.meta_output import format_artifact_json
 
 __all__ = ["COMMANDS", "NOT_BUILT", "design_body", "parse_command"]
 
-COMMANDS = ("show", "diff", "check", "undo", "redo", "goto", "fix", "try", "adopt")
+COMMANDS = (
+    "show",
+    "diff",
+    "check",
+    "undo",
+    "redo",
+    "goto",
+    "fix",
+    "try",
+    "adopt",
+    "suggest_more",
+    "apply_idea",
+)
 # The page sends these two; their steps (the `/ask` turn, durable sessions) are later ones.
 NOT_BUILT = {
     "ask": "The /ask command is not built yet.",
@@ -154,6 +168,15 @@ def _parse_adopt(args: Mapping[str, Any]) -> Call:
     return lambda session: session.adopt_document(document)
 
 
+def _parse_apply_idea(args: Mapping[str, Any]) -> Call:
+    _only("apply_idea", args, ("number",))
+    value = args.get("number")
+    if value is None or not _is_count(value):
+        raise _bad("apply_idea needs number (an idea number, a positive integer)")
+    number = int(value)
+    return lambda session: session.apply_idea(number)
+
+
 def parse_command(command: str, args: Mapping[str, Any]) -> Call:
     """The call a command and its arguments make on a session; see the module contract."""
     if command in NOT_BUILT:
@@ -171,12 +194,15 @@ def parse_command(command: str, args: Mapping[str, Any]) -> Call:
         return _parse_try(args)
     if command == "adopt":
         return _parse_adopt(args)
+    if command == "apply_idea":
+        return _parse_apply_idea(args)
     _only(command, args, ())
     plain_calls: dict[str, Call] = {
         "show": lambda session: session.show(),
         "check": lambda session: session.check(),
         "undo": lambda session: session.undo(),
         "redo": lambda session: session.redo(),
+        "suggest_more": lambda session: session.suggest_more(),
     }
     return plain_calls[command]
 

@@ -52,7 +52,7 @@ __all__ = [
 # grow toward the 30000-character cap, and the spec already embodies the older changes).
 HISTORY_CAP = 20
 KINDS = ("fsm", "workflow", "agent")
-SOURCES = ("build", "refine", "fix", "undo-parent", "load", "adopt")
+SOURCES = ("build", "refine", "fix", "idea", "undo-parent", "load", "adopt")
 _CHANGE_CHARS = 60
 
 

@@ -1604,6 +1604,16 @@
       "delta": 1,
       "reason": "D-023 of plan 030aea07 adds the anchor of _design_of (monitor/server/routes_builder.py): a builder session is a DesignSession around the agent the start built, only for a real MetaBuilderAgent, stored in the one session table; do not build a second agent inside the session or keep a side table",
       "token": "plan-2026-11-30T235344-030aea07/D-023"
+    },
+    {
+      "delta": 1,
+      "reason": "step 18 of plan 030aea07 adds D-024 (session_ideas.py, an idea is a change only by the user's choice) and D-025 (ideas.py, the code filter of model ideas): two new anchors, nothing moved or lost",
+      "token": "plan-2026-11-30T235344-030aea07/D-024"
+    },
+    {
+      "delta": 1,
+      "reason": "step 18 of plan 030aea07 adds D-024 (session_ideas.py, an idea is a change only by the user's choice) and D-025 (ideas.py, the code filter of model ideas): two new anchors, nothing moved or lost",
+      "token": "plan-2026-11-30T235344-030aea07/D-025"
     }
   ]
 }

@@ -316,5 +316,40 @@ sendReply = { session_id: 's1', response: H, internal_state: { builder_progress:
 await say(H, 60);
 const ids = ['design-header-chips', 'design-readonly', 'design-banner', 'design-checks', 'design-diff-controls', 'design-diff-body', 'design-try-composer', 'design-try-report', 'design-versions', 'builder-chips', 'builder-design-cards', 'design-draft-empty', 'design-diagram-empty'];
 result.hostileAll = { bad: ids.filter(id => /<img/i.test(html(id))), chat: /<img/i.test(bubbles()), escapedSomewhere: ids.some(id => html(id).includes('&lt;img')) && bubbles().includes('&lt;img'), shown: shown('builder-workspace') };
+// --- 19. the model's more ideas (step 18): a labelled group on the Checks tab, applied only by a click, hostile text stays text
+const ideaRows = [
+    { number: 1, text: `Ask twice ${HOSTILE}`, why: `because ${HOSTILE}`, label: "Model's opinion" },
+    { number: 2, text: 'Offer a default size', why: '', label: "Model's opinion" },
+];
+await begin(); await say('build it', 60);
+design.onAction({ dataset: { design: 'tab', tab: 'checks' } });
+result.ideasNone = { html: html('design-checks'), chip: html('builder-chips').includes('data-cmd="suggest_more"'), chipOff: chipOff('suggest_more') };
+commandReply = body => ({ reply: `did ${body.command}`, design: mk({ ideas: ideaRows, ideas_note: `Opinion note ${HOSTILE}` }), ...fields() });
+log.commands.length = 0;
+await act({ dataset: { design: 'cmd', cmd: 'suggest_more' } });
+result.ideasAsk = { sent: sent(), tab: tabState().selected, echo: bubbles().includes('/suggest more'), html: html('design-checks') };
+log.commands.length = 0;
+await act({ dataset: { design: 'apply-idea', number: '2' } });
+result.ideasApply = { sent: sent(), echo: bubbles().includes('/apply 2') };
+log.commands.length = 0;
+const bubblesIdeas = el('builder-chat').html.length;
+for (const text of ['/suggest more', '/apply 1', '/suggest', '/suggest nope', '/apply', '/apply x', '/apply 0', '/apply 1 2']) await say(text, 25);
+result.ideasTyped = { sent: sent(), bubbles: el('builder-chat').html.length - bubblesIdeas, help: design.parseCommand('/help').help === true };
+result.ideasParse = { more: design.parseCommand('/suggest more'), apply: design.parseCommand('/apply 3'), bad: design.parseCommand('/apply 3 4').error, word: design.parseCommand('/suggest x').error };
+// a read-only artifact cannot ask or apply: the buttons are off and a typed /apply is refused on the page
+commandReply = () => ({ reply: 'ok', ...fields(), design: mk({ editable: false, ideas: ideaRows }) });
+await act({ dataset: { design: 'cmd', cmd: 'show' } });
+log.commands.length = 0;
+await say('/apply 1', 20); await say('/suggest more', 20);
+result.ideasReadonly = { html: html('design-checks'), sent: sent(), chipOff: chipOff('suggest_more') };
+// an old server: no ideas, no note: the group is the button and nothing else
+commandReply = () => ({ reply: 'ok', ...fields(), design: mk() });
+await begin(); await say('build it', 60);
+await act({ dataset: { design: 'cmd', cmd: 'show' } });
+result.ideasOld = html('design-checks');
+// a hostile idea label, number and text: nothing raw
+commandReply = () => ({ reply: 'ok', ...fields(), design: mk({ ideas: [{ number: HOSTILE, text: HOSTILE, why: HOSTILE, label: HOSTILE }, 'junk', { text: '' }], ideas_note: HOSTILE }) });
+await act({ dataset: { design: 'cmd', cmd: 'show' } });
+result.ideasHostile = { raw: /<img/i.test(html('design-checks')), escaped: html('design-checks').includes('&lt;img'), html: html('design-checks') };
 out(result);
 setTimeout(() => process.exit(0), 100);

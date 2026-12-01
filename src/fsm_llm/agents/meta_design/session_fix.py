@@ -148,16 +148,17 @@ class FixMixin(_SessionSurface):
             self._edit(run_change(report), source="fix", carry=RUN_FIX_CARRY),
         )
 
-    def _after(self, head: str, edit: DesignReply) -> DesignReply:
+    def _after(self, head: str, edit: DesignReply, what: str = "fix") -> DesignReply:
         """``edit`` told with its ``head`` and the check result after it (honest: the draft that
-        stands, changed or not), and what is still open."""
+        stands, changed or not), and what is still open. ``what`` names the change in the line
+        ``Checks after the <what>:``."""
         current = self._history.current
         assert current is not None
         check = self._check_of(current)
         lines = [
             head,
             edit.text,
-            f"Checks after the fix: {count(len(check.errors), 'error')}, "
+            f"Checks after the {what}: {count(len(check.errors), 'error')}, "
             f"{count(len(check.warnings), 'warning')}.",
         ]
         left = suggestions_from(check)

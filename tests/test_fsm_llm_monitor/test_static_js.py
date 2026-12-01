@@ -816,7 +816,7 @@ class TestBuilderDesignWorkspace:
         assert out["emptyShown"] is True and "No draft yet" in out["empty"]
         assert "40% of the requirements collected" in out["empty"]
         assert "a thing &lt;i&gt;x&lt;/i&gt;" in out["empty"]  # escaped
-        assert out["chipsDisabled"] == 7  # nothing to show, diff or check yet
+        assert out["chipsDisabled"] == 8  # nothing to show, diff, check or ask yet
 
     def test_a_build_moves_the_result_panel_and_the_graph_into_the_panes(self, probe):
         out = probe("builder_design")["built"]
@@ -1099,6 +1099,65 @@ class TestBuilderDesignWorkspace:
             out["bad"] == [] and out["chat"] is False
         )  # no pane or bubble holds a raw tag
         assert out["escapedSomewhere"] is True  # and the text is there, escaped
+
+    def test_the_model_s_ideas_are_a_labelled_group_with_an_apply_button_each(
+        self, probe
+    ):
+        out = probe("builder_design")["ideasAsk"]
+        html = out["html"]
+        assert "More ideas (the model's opinion)" in html
+        assert html.count("dbadge-opinion") == 2 and "Model&#39;s opinion" in html
+        assert html.count('data-design="apply-idea"') == 2
+        assert 'data-number="1"' in html and 'data-number="2"' in html
+        assert "Ask again" in html and "Opinion note" in html
+        assert out["tab"] == ["checks"] and out["echo"] is True
+        assert out["sent"] == [{"command": "suggest_more", "args": {}, "sid": "s1"}]
+
+    def test_an_idea_is_applied_only_by_its_own_button_with_its_number(self, probe):
+        out = probe("builder_design")["ideasApply"]
+        assert out["sent"] == [
+            {"command": "apply_idea", "args": {"number": 2}, "sid": "s1"}
+        ]
+        assert out["echo"] is True
+
+    def test_the_more_ideas_chip_and_button_exist_even_with_no_ideas(self, probe):
+        none = probe("builder_design")["ideasNone"]
+        assert none["chip"] is True and none["chipOff"] is False
+        assert "More ideas" in none["html"] and "apply-idea" not in none["html"]
+        assert "dideas-note" not in none["html"]
+        assert probe("builder_design")["ideasOld"].count("apply-idea") == 0
+
+    def test_typed_suggest_more_and_apply_send_their_commands(self, probe):
+        out = probe("builder_design")
+        assert out["ideasTyped"]["sent"] == [
+            {"command": "suggest_more", "args": {}, "sid": "s1"},
+            {"command": "apply_idea", "args": {"number": 1}, "sid": "s1"},
+            {"command": "check", "args": {}, "sid": "s1"},
+        ]
+        assert out["ideasParse"]["more"] == {"command": "suggest_more", "args": {}}
+        assert out["ideasParse"]["apply"] == {
+            "command": "apply_idea",
+            "args": {"number": 3},
+        }
+        assert out["ideasParse"]["bad"] == "Use /apply N with an idea number."
+        assert out["ideasParse"]["word"] == "Use /suggest more."
+        assert out["ideasTyped"]["help"] is True
+
+    def test_a_read_only_artifact_cannot_ask_or_apply(self, probe):
+        out = probe("builder_design")["ideasReadonly"]
+        assert out["sent"] == [] and out["chipOff"] is True
+        assert (
+            out["html"].count("disabled") >= 3
+        )  # ask again, apply 1, apply 2 (and fix all)
+
+    def test_hostile_idea_text_stays_text_and_a_bad_number_is_not_shown(self, probe):
+        out = probe("builder_design")
+        assert out["ideasHostile"]["raw"] is False
+        assert (
+            "apply-idea" not in out["ideasHostile"]["html"]
+        )  # number is not a positive integer
+        shown = out["ideasAsk"]["html"]
+        assert "<img" not in shown and "&lt;img" in shown
 
 
 class TestChatInputAndMarkdownBlocks:

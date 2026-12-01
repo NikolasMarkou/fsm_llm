@@ -62,7 +62,13 @@ COMMANDS: tuple[tuple[str, str, str], ...] = (
     ("show", "/show", "draw the draft"),
     ("diff", "/diff [A B]", "what changed (default: the version before this one)"),
     ("check", "/check", "the checker's findings"),
-    ("suggest", "/suggest", "numbered suggestions from the findings"),
+    (
+        "suggest",
+        "/suggest [more]",
+        "numbered suggestions from the findings; more asks the model for ideas of its own "
+        "(its opinion, one model call)",
+    ),
+    ("apply", "/apply N", "make idea N of /suggest more one change request"),
     ("fix", "/fix N [N...] | all", "have the builder fix those suggestions"),
     ("undo", "/undo", "back to the previous version"),
     ("redo", "/redo", "forward to the next version"),
@@ -118,7 +124,8 @@ class _Chat:
             "show": lambda arg: self.say(session.show()),
             "diff": self.do_diff,
             "check": lambda arg: self.say(session.check()),
-            "suggest": lambda arg: self.say(session.suggestions()),
+            "suggest": self.do_suggest,
+            "apply": self.do_apply,
             "fix": self.do_fix,
             "undo": lambda arg: self.say(session.undo()),
             "redo": lambda arg: self.say(session.redo()),
@@ -266,6 +273,24 @@ class _Chat:
             self.say(self.session.diff(None, found[0]))
         else:
             self.say(self.session.diff())
+
+    def do_suggest(self, arg: str) -> None:
+        words = arg.lower().split()
+        if not words:
+            self.say(self.session.suggestions())
+        elif words == ["more"]:
+            self.slow(self.session.suggest_more)
+        else:
+            self.error("Usage: /suggest [more]")
+
+    def do_apply(self, arg: str) -> None:
+        words = arg.split()
+        found = self.numbers(words, "/apply N") if len(words) == 1 else None
+        if found is None:
+            if len(words) != 1:
+                self.error("Usage: /apply N")
+            return
+        self.slow(lambda: self.session.apply_idea(found[0]))
 
     def do_fix(self, arg: str) -> None:
         words = arg.lower().split()

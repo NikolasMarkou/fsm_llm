@@ -3010,6 +3010,9 @@ button.btn > span:only-child { vertical-align: baseline; }
 .dbadge-src-fix { color: var(--warning); border-color: rgba(var(--warning-rgb), 0.35); }
 .dbadge-src-adopt { color: var(--info); border-color: rgba(var(--info-rgb), 0.35); }
 .dbadge-src-undo, .dbadge-src-redo { color: var(--text-secondary); }
+.dbadge-src-idea, .dbadge-opinion { color: var(--primary-bright); border-color: rgba(var(--info-rgb), 0.35); }
+.dideas-head { margin-bottom: var(--space-2); }
+.dideas-note { font-size: var(--text-xs); color: var(--text-secondary); margin-bottom: var(--space-2); overflow-wrap: anywhere; }
 
 /* Checks tab */
 .dchecks-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }

@@ -914,6 +914,8 @@ DESIGN_KEYS: dict[str, tuple[type, ...]] = {
     "can_undo": (bool,),
     "can_redo": (bool,),
     "suggestions": (list,),
+    "ideas": (list,),
+    "ideas_note": (str,),
     "check": (dict, _NONE),
     "diff": (dict, _NONE),
     "run": (dict, _NONE),
@@ -921,6 +923,7 @@ DESIGN_KEYS: dict[str, tuple[type, ...]] = {
 }
 VERSION_KEYS = {"number", "source", "change", "is_valid", "warning_count", "current"}
 SUGGESTION_KEYS = {"number", "severity", "code", "where", "title", "detail", "change"}
+IDEA_KEYS = {"number", "text", "why", "label"}
 CHECK_KEYS = {"kind", "is_valid", "needs_repair", "errors", "warnings", "info"}
 FINDING_KEYS = {"severity", "code", "where", "message", "fix", "repairable"}
 DIFF_KEYS = {"from", "to", "kind", "text", "changes"}
@@ -937,6 +940,8 @@ def _assert_shape(design: dict[str, Any]) -> None:
         assert isinstance(row["warning_count"], int)
     for row in design["suggestions"]:
         assert set(row) == SUGGESTION_KEYS
+    for row in design["ideas"]:
+        assert set(row) == IDEA_KEYS
     check = design["check"]
     if check is not None:
         assert set(check) == CHECK_KEYS

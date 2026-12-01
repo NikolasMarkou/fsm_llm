@@ -23,7 +23,7 @@ Interface contract
 ``DesignSnapshot``
   frozen; ``as_dict()`` returns a deep copy with exactly the keys ``active``, ``kind``,
   ``loaded_name``, ``editable``, ``editable_reason``, ``model_label``, ``banner``, ``versions``,
-  ``can_undo``, ``can_redo``, ``suggestions``, ``check``, ``diff``, ``run`` and ``progress``.
+  ``can_undo``, ``can_redo``, ``suggestions``, ``ideas``, ``ideas_note``, ``check``, ``diff``, ``run`` and ``progress``.
   Before the first build ``active`` is false, ``kind`` and ``check`` are ``None`` and the lists are
   empty. ``diff``, ``run`` and ``progress`` are ``None`` unless the call that made the snapshot
   produced one (step 10 fills ``diff`` only).
@@ -77,6 +77,8 @@ class DesignSnapshot:
     can_undo: bool = False
     can_redo: bool = False
     suggestions: list[dict[str, Any]] = field(default_factory=list)
+    ideas: list[dict[str, Any]] = field(default_factory=list)
+    ideas_note: str = ""
     check: dict[str, Any] | None = None
     diff: dict[str, Any] | None = None
     run: dict[str, Any] | None = None
@@ -97,6 +99,8 @@ class DesignSnapshot:
                 "can_undo": self.can_undo,
                 "can_redo": self.can_redo,
                 "suggestions": self.suggestions,
+                "ideas": self.ideas,
+                "ideas_note": self.ideas_note,
                 "check": self.check,
                 "diff": self.diff,
                 "run": self.run,

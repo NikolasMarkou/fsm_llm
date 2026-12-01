@@ -19,7 +19,7 @@ import { $, esc, showToast } from '../utils/dom.js';
 export const TABS = ['draft', 'diagram', 'diff', 'checks', 'try', 'versions'];
 const KINDS = ['fsm', 'workflow', 'agent'];
 const SEVERITIES = ['error', 'warning', 'info'];
-const SOURCES = ['build', 'refine', 'fix', 'undo', 'redo', 'load', 'adopt'];
+const SOURCES = ['build', 'refine', 'fix', 'idea', 'undo', 'redo', 'load', 'adopt'];
 const RUN_STATUS = { ok: 'ok', failed: 'bad', error: 'bad', refused: 'bad', timeout: 'warn' };
 const OPS = ['added', 'removed', 'changed'];
 const STAGES = {
@@ -34,12 +34,13 @@ const STAGES = {
 const VERBS = {
     show: 'Reading the draft', diff: 'Comparing versions', check: 'Checking the draft', undo: 'Undoing',
     redo: 'Redoing', goto: 'Moving to a version', fix: 'Fixing the draft', try: 'Running a try',
-    adopt: 'Applying your edit', ask: 'Thinking about your question', save_session: 'Saving the session',
+    adopt: 'Applying your edit', suggest_more: 'Asking the model for ideas', apply_idea: 'Applying an idea', ask: 'Thinking about your question', save_session: 'Saving the session',
 };
 // A read-only artifact refuses these; the others never change the draft.
-const WRITE_COMMANDS = ['undo', 'redo', 'goto', 'fix', 'adopt'];
+const WRITE_COMMANDS = ['undo', 'redo', 'goto', 'fix', 'adopt', 'apply_idea', 'suggest_more'];
 const PROGRESS_POLL_MS = 1200;
 const MAX_CARDS = 40;
+const MAX_IDEAS = 8;
 const MAX_TRY_ROWS = 8;
 const HELP = [
     '/show: print the draft',
@@ -48,6 +49,8 @@ const HELP = [
     '/undo, /redo: move through the versions',
     '/goto N: open version N',
     '/fix N [M ...] or /fix all: apply suggestions',
+    '/suggest more: ask the model for ideas of its own (its opinion, one model call)',
+    '/apply N: make idea N of /suggest more one change request',
     '/try message one | message two: run the draft (an FSM)',
     '/ask question: ask about the draft',
     '/save: save the design session',
@@ -452,6 +455,23 @@ function _findingCard(f, suggestion, canFix) {
         <p class="dfinding-msg">${esc(_text(f.message, 500))}</p>${fix}</div>${btn}</article>`;
 }
 
+/** The "More ideas" group of the Checks tab: the model's own ideas, labelled its opinion, each applied only by a click. */
+export function ideasHtml(design, canApply, busy) {
+    const d = _obj(design);
+    const ideas = _list(d.ideas).map(i => _obj(i)).filter(i => Number.isInteger(i.number) && i.number > 0 && typeof i.text === 'string' && i.text.trim()).slice(0, MAX_IDEAS);
+    const ask = `<button class="btn btn-sm" type="button" data-action="design" data-design="cmd" data-cmd="suggest_more" data-fk="ideas-more"${canApply && !busy ? '' : ' disabled'} title="One model call: ideas the checker did not list">${ICON.wand}<span>${ideas.length ? 'Ask again' : 'More ideas'}</span></button>`;
+    const note = typeof d.ideas_note === 'string' && d.ideas_note.trim() ? `<p class="dideas-note">${esc(_text(d.ideas_note, 500))}</p>` : '';
+    const cards = ideas.map(i => `<article class="dfinding dfinding-info dfinding-idea"><span class="dfinding-icon">${ICON.wand}</span>
+        <div class="dfinding-body"><div class="dfinding-top"><span class="dbadge dbadge-opinion">${esc(_text(i.label || "Model's opinion", 40))}</span></div>
+        <p class="dfinding-msg">${esc(_text(i.text, 400))}</p>${i.why ? `<p class="dfinding-fix"><span>Why</span> ${esc(_text(i.why, 300))}</p>` : ''}</div>
+        <button class="btn btn-sm" type="button" data-action="design" data-design="apply-idea" data-number="${esc(_num(i.number))}" data-fk="idea-${esc(_num(i.number))}"${canApply && !busy ? '' : ' disabled'} title="Make this one change request">${ICON.plus}<span>Apply</span></button></article>`).join('');
+    return `<h3 class="dsection">More ideas (the model's opinion)</h3><div class="dideas-head">${ask}</div>${note}${cards ? `<div class="dfindings">${cards}</div>` : ''}`;
+}
+
+function _ideasHtml(d, canApply) {
+    return ideasHtml(d, canApply, _busy);
+}
+
 function _renderChecks() {
     const d = _design;
     const check = _obj(d.check);
@@ -476,8 +496,9 @@ function _renderChecks() {
         ? `<div class="dpass">${ICON.check}<div><strong>All checks pass</strong><p>${check.is_valid === false ? 'The loader still refuses this draft.' : 'No errors and no warnings on this version.'}</p></div></div>`
         : `<div class="dchecks-head"><div class="dchecks-count"><span class="dnum dnum-bad">${errors.length}</span> error${errors.length === 1 ? '' : 's'}<span class="dnum dnum-warn">${warnings.length}</span> warning${warnings.length === 1 ? '' : 's'}</div>
            <button class="btn btn-sm btn-primary" type="button" data-action="design" data-design="fix-all" data-fk="fix-all"${canFix && !_busy && suggestions.length ? '' : ' disabled'}>${ICON.wand}<span>Fix all</span></button></div>`;
+    const ideasHtml = _ideasHtml(d, canFix);
     const infoHtml = info.length ? `<h3 class="dsection">Notes</h3><ul class="dnotes">${info.map(i => `<li>${esc(_text(i, 300))}</li>`).join('')}</ul>` : '';
-    _paint('design-checks', `${head}${cards ? `<div class="dfindings">${cards}</div>` : ''}${restHtml}${infoHtml}`);
+    _paint('design-checks', `${head}${cards ? `<div class="dfindings">${cards}</div>` : ''}${restHtml}${ideasHtml}${infoHtml}`);
 }
 
 // Diff
@@ -635,6 +656,7 @@ function _renderChips() {
         + _chipBtn('check', 'Check', ICON.check, off, 'Run the checks')
         + _chipBtn('undo', 'Undo', ICON.undo, off || ro || !d.can_undo, ro ? 'Read-only artifact' : 'Go back one version')
         + _chipBtn('redo', 'Redo', ICON.redo, off || ro || !d.can_redo, ro ? 'Read-only artifact' : 'Go forward one version')
+        + _chipBtn('suggest_more', 'More ideas', ICON.wand, off || ro, ro ? 'Read-only artifact' : 'Ask the model for ideas of its own (its opinion, one model call)')
         + _chipBtn('try', 'Try', ICON.play, off, 'Open the Try tab')
         + _chipBtn('ask', 'Ask', ICON.ask, off, 'Ask a question about the draft'));
     // The other panes hold buttons that follow the busy flag too.
@@ -674,7 +696,7 @@ function _syncInput() {
     if (hint) {
         hint.textContent = isReadOnly()
             ? 'Read-only: /show  /diff  /check  /try  /ask. Edits are off.'
-            : '/show  /diff  /check  /undo  /redo  /fix N|all  /try a | b  /ask question  /save';
+            : '/show  /diff  /check  /undo  /redo  /fix N|all  /suggest more  /apply N  /try a | b  /ask question  /save';
     }
 }
 
@@ -763,6 +785,11 @@ export function parseCommand(text) {
             const messages = rest.split('|').map(s => s.trim()).filter(Boolean);
             return { command: 'try', args: messages.length ? { messages } : {} };
         }
+        case 'suggest':
+            if (rest.toLowerCase() === 'more') return { command: 'suggest_more', args: {} };
+            return rest ? { error: 'Use /suggest more.' } : { command: 'check', args: {} };
+        case 'apply':
+            return ints.length === 1 && Number.isInteger(ints[0]) && ints[0] > 0 ? { command: 'apply_idea', args: { number: ints[0] } } : { error: 'Use /apply N with an idea number.' };
         case 'ask':
             return rest ? { command: 'ask', args: { question: rest.slice(0, 2000) } } : { error: 'Use /ask followed by your question.' };
         default:
@@ -820,7 +847,7 @@ export async function runCommand(command, args = {}, opts = {}) {
     if (req.token !== _host.sessionToken()) return null;
     _host.finish();
     _host.afterReply(data);
-    const goTo = { show: 'draft', diff: 'diff', check: 'checks', try: 'try' }[command];
+    const goTo = { show: 'draft', diff: 'diff', check: 'checks', try: 'try', suggest_more: 'checks' }[command];
     if (goTo && isActive()) _setTab(goTo);
     return data;
 }
@@ -852,6 +879,7 @@ export function onAction(el) {
         case 'goto': runCommand('goto', { number: _num(ds.number) }, { echo: `/goto ${_num(ds.number)}` }); break;
         case 'fix': _fix({ numbers: [_num(ds.number)] }, `/fix ${_num(ds.number)}`); break;
         case 'fix-all': _fix({ all: true }, '/fix all'); break;
+        case 'apply-idea': runCommand('apply_idea', { number: _num(ds.number) }, { echo: `/apply ${_num(ds.number)}` }); break;
         case 'fix-run': _fix({ run: true }, 'Fix what failed in the try'); break;
         case 'diff-run': runCommand('diff', { a: _diffSel.a, b: _diffSel.b }, { echo: `/diff ${_diffSel.a} ${_diffSel.b}` }); break;
         case 'try-add': _tryAdd(); break;
@@ -871,7 +899,7 @@ function _onChip(cmd) {
         if (input) { input.value = '/ask '; input.focus(); }
         return;
     }
-    runCommand(cmd, {}, { echo: `/${cmd === 'save_session' ? 'save' : cmd}` });
+    runCommand(cmd, {}, { echo: { save_session: '/save', suggest_more: '/suggest more' }[cmd] || `/${cmd}` });
 }
 
 function _tryAdd() {

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
     from .checks import DraftCheck
     from .history import DraftHistory, DraftVersion
+    from .ideas import Idea
     from .reply import DesignReply, ReplyKind
     from .save_port import SavePort
     from .tryrun import RunPort, RunReport
@@ -62,6 +63,7 @@ class _SessionSurface:
         executables_dir: str | Path | None
         run_ports: dict[str, RunPort]
         save_port: SavePort | None
+        _ideas: tuple[DraftVersion, tuple[Idea, ...]] | None
 
         def _reply(
             self, text: str, kind: ReplyKind, *, diff: dict[str, Any] | None = None
@@ -72,6 +74,14 @@ class _SessionSurface:
         ) -> DesignReply: ...
 
         def _no_change(self) -> DesignReply: ...
+
+        def _model(self) -> LLMInterface: ...
+
+        def _fsm_spec(
+            self, version: DraftVersion
+        ) -> tuple[dict[str, Any] | None, str]: ...
+
+        def _seed_text(self, version: DraftVersion) -> tuple[str | None, str]: ...
 
         def _judge(self, kind: str, document: Any) -> DraftCheck: ...
 

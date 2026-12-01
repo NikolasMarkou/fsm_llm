@@ -45,6 +45,10 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
   ``DesignReply`` each, kind ``command`` (``refused`` when they cannot: no draft, nothing to
   undo, no such version). ``diff`` with no numbers compares the version before the current one in
   the list with the current one. None makes a model call (the tests count the calls).
+``suggest_more()``, ``apply_idea(number)``
+  step 18 (``session_ideas``): ONE model call for ideas beyond the checker's list, labelled the
+  model's opinion and filtered by code, and the idea the user chose as ONE change (source ``idea``,
+  carried as code's own line, D-024); ``snapshot().ideas`` holds them for the version they are for.
 ``suggestions()``, ``fix(numbers=None, all=False)``, ``fix_run()``, ``try_run(messages=(), inputs=None)``,
 ``load(name, kind=None)``, ``library_entries()``, ``adopt_document(document)``, ``save(name=None, *, allow_invalid=False)``
   step 11, as mixins (``session_fix``, ``session_run``, ``session_library``, ``session_save``); the
@@ -93,10 +97,11 @@ from .decompile import decompile, spec_text
 from .diff import NO_CHANGE_TEXT, diff_artifacts
 from .editlane import EditLane, EditOutcome
 from .history import HISTORY_CAP, DraftHistory, DraftVersion
+from .ideas import IDEAS_NOTE
 from .ops import apply_ops
 from .reply import DesignReply, DesignSnapshot, ReplyKind
 from .save_port import SavePort
-from .session_fix import FixMixin
+from .session_ideas import IdeasMixin
 from .session_library import LibraryMixin
 from .session_run import TryMixin
 from .session_save import SaveMixin
@@ -164,7 +169,7 @@ def _carry(lines: Iterable[str]) -> tuple[str, ...]:
     )
 
 
-class DesignSession(FixMixin, TryMixin, LibraryMixin, SaveMixin):
+class DesignSession(IdeasMixin, TryMixin, LibraryMixin, SaveMixin):
     """A design chat over one ``MetaBuilderAgent``; see the module contract."""
 
     def __init__(
@@ -215,9 +220,12 @@ class DesignSession(FixMixin, TryMixin, LibraryMixin, SaveMixin):
         self._owned = set()
         # the last try and the version OBJECT it ran (a report of another version is not shown)
         self._run = None
+        # the ideas of the last /suggest more and the version OBJECT they were made for
+        self._ideas = None
         self._default_ports = {}
         self._history = DraftHistory(history_cap, clock)
         self._lane: EditLane | None = None
+        self._model_built: LLMInterface | None = None
         # per version OBJECT (a number is reused after undo and a new edit): the verdict and
         # whether the builder can edit it; the object is held so its id cannot be reused
         self._checks: dict[int, tuple[DraftVersion, DraftCheck]] = {}
@@ -429,18 +437,26 @@ class DesignSession(FixMixin, TryMixin, LibraryMixin, SaveMixin):
         )
         return self._reply("\n".join([head, *lines]), ReplyKind.NOT_APPLIED)
 
+    def _model(self) -> LLMInterface:
+        """The interface of the model calls this session makes itself (the op lane, the ideas): the
+        injected one, else one built once for the configured model (``ModelNotConfiguredError``
+        when there is none)."""
+        if self._llm is not None:
+            return self._llm
+        if self._model_built is None:
+            config = self._agent.meta_config
+            self._model_built = LiteLLMInterface(
+                model=resolve_model(config.model), timeout=config.timeout_seconds
+            )
+        return self._model_built
+
     def _edit_lane(self) -> EditLane:
         if self._lane is None:
             config = self._agent.meta_config
-            llm = (
-                self._llm
-                if self._llm is not None
-                else LiteLLMInterface(
-                    model=resolve_model(config.model), timeout=config.timeout_seconds
-                )
-            )
             self._lane = EditLane(
-                llm, temperature=config.temperature, max_tokens=config.max_tokens
+                self._model(),
+                temperature=config.temperature,
+                max_tokens=config.max_tokens,
             )
         return self._lane
 
@@ -643,6 +659,7 @@ class DesignSession(FixMixin, TryMixin, LibraryMixin, SaveMixin):
                 }
             )
         tried = self._run
+        ideas = self.ideas_of(current)
         return DesignSnapshot(
             active=True,
             kind=current.kind,
@@ -655,6 +672,8 @@ class DesignSession(FixMixin, TryMixin, LibraryMixin, SaveMixin):
             can_undo=self._history.can_undo,
             can_redo=self._history.can_redo,
             suggestions=[s.as_dict() for s in suggestions_from(check)],
+            ideas=ideas,
+            ideas_note=IDEAS_NOTE if ideas else "",
             check=check.as_dict(),
             diff=copy.deepcopy(diff),
             run=tried[1].as_dict() if tried and tried[0] is current else None,
