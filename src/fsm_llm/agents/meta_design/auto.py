@@ -36,8 +36,8 @@ Interface contract
   script visited) and ``endings`` (scripts that ended). ``as_dict()`` is the typed report's keys plus
   ``mode`` (``auto``), ``summary``, ``scripts`` (``{number, kind, report}``), ``asked``, ``writer_calls``, ``written``, ``skipped``,
   ``reached``, ``unreached`` and ``endings``. ``render(cap)`` is the plain text for the chat and
-  ``digest(cap)`` the paragraph ``/fix run`` carries: that of the FIRST script that errored or timed
-  out, headed with its number (the text of the simulated user is never in it).
+  ``digest(cap)`` the paragraph ``/fix run`` carries: that of the FIRST script that errored (else the
+  first that timed out), headed with its number (the text of the simulated user is never in it).
 ``build_report(draft_states, runs, *, written, skipped, seconds, model="", asked=0, writer_calls=1) -> AutoReport``
   the aggregate and the summary from the played scripts. Never raises.
 """
@@ -249,8 +249,13 @@ class AutoReport(RunReport):
         return body
 
     def first_failed(self) -> ScriptRun | None:
-        """The first script that errored or timed out (the one ``/fix run`` fixes)."""
-        return next((s for s in self.scripts if s.report.status in _FIXABLE), None)
+        """The first script that ended in an error (the one ``/fix run`` fixes), else the first
+        that failed or timed out: a script stopped by the time bound is the try's own limit, not
+        a defect of the draft, so it never comes before a real error (L4)."""
+        return next(
+            (s for s in self.scripts if s.report.status == "error"),
+            next((s for s in self.scripts if s.report.status in _FIXABLE), None),
+        )
 
     def render(self, cap: int = 4000) -> str:
         """The summary, then every script as a transcript, at most ``cap`` characters."""
@@ -342,7 +347,9 @@ def build_report(
         for state in r.report.states:
             seen.setdefault(state, None)
     reached = tuple(seen)
-    unreached = tuple(s for s in draft_states if s not in seen)
+    # a report holds state ids cut to ``_KEY`` characters, so the draft's own ids are cut the same
+    # way before they are compared (an id of 62 characters was "never reached" while visited, L7)
+    unreached = tuple(s for s in draft_states if plain(s, _KEY) not in seen)
     endings = sum(1 for r in runs if r.report.terminal)
     failed = next((r for r in runs if r.report.status in _FIXABLE), None)
     error = (

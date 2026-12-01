@@ -39,7 +39,11 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
   a refused, invalid or failed change, a draft the builder cannot edit and an outage leave
   everything as it was (``not_applied``), with the first problems in plain words. An empty
   message after a build is refused with no model call. ``MetaBuilderError`` of the agent
-  (unstarted, turn budget spent) propagates; nothing else raises for what a model writes.
+  propagates only from ``start`` and from a ``send`` BEFORE the first build (an unknown artifact
+  type, an agent that is not started); an edit after the build never raises it: a refine that the
+  agent refuses is a ``not_applied`` reply with its words. The agent's ``max_turns`` is not met
+  by a design chat (``adopt`` starts the count again before every refine, D-043). Nothing raises
+  for what a model writes.
 ``show()``, ``diff(a=None, b=None)``, ``check()``, ``undo()``, ``redo()``, ``goto(number)``,
 ``versions()``
   ``DesignReply`` each, kind ``command`` (``refused`` when they cannot: no draft, nothing to
@@ -64,7 +68,7 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
   call and hands the agent and the op lane the hooks that move it; a reader (the monitor route,
   the CLI chat) calls ``progress.current()`` or ``progress.listen`` and never the session.
 ``suggestions()``, ``fix(numbers=None, all=False)``, ``fix_run()``, ``try_run(messages=(), inputs=None)``,
-``load(name, kind=None)``, ``library_entries()``, ``adopt_document(document)``, ``save(name=None, *, allow_invalid=False)``
+``load(name, kind=None)``, ``library_entries()``, ``adopt_document(document)``, ``save(name=None, *, allow_invalid=False, overwrite=False)``
   step 11, as mixins (``session_fix``, ``session_run``, ``session_library``, ``session_save``); the
   contract of each is in its module. A change that code composes from a finding or a test run is one
   edit through the same path as free text (source ``fix``) and is carried as a requirement only as
@@ -77,8 +81,9 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
   build; an edit through the op lane does not move it): what the monitor's side panel reads.
 
 Requirements carried (D-011): the request lines kept for a later change are the FIRST request
-(cut at ``FIRST_REQUEST_CHARS``) and the last ``KEPT_CHANGES`` changes (each cut at
-``CHANGE_CARRY_CHARS``), so the text a prompt carries for them is at most
+(cut at ``FIRST_REQUEST_CHARS``) and the last ``KEPT_CHANGES`` MESSAGES (each cut at
+``CHANGE_CARRY_CHARS``; the messages of the collect phase count, as a change does, and a message
+that only asks for the build, such as ``build it``, is not carried: D-047), so the text a prompt carries for them is at most
 ``MAX_REQUIREMENT_CHARS`` however long the chat; a change itself is shown in full (one line,
 ``[ ] < >`` defanged, ``MetaDefaults.REFINE_CHANGE_CHARS``). A prompt is then at most the draft
 (cut at ``REFINE_ARTIFACT_CHARS``), that change, those lines and the fixed instructions.
@@ -96,6 +101,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+from fsm_llm.agents.constants import META_BUILD_TRIGGERS
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.core.fsm_library import LibraryError, safe_name
@@ -141,6 +147,7 @@ __all__ = [
 
 # the paragraph ``meta_prompts`` ends a finished build with, and what a design session says instead
 _AGENT_CLOSING = "This build is finished."
+_TRIGGER_TAIL = ".,;:!? "
 _CHAT_CLOSING = (
     "This is version 1. Say what to change, or use /show, /check, /try and /save."
 )
@@ -155,6 +162,11 @@ def _safe_names(names: Iterable[str]) -> list[str]:
         except LibraryError:
             continue
     return kept
+
+
+def _is_build_message(line: str) -> bool:
+    """True when ``line`` is only the words that ask for the build (``META_BUILD_TRIGGERS``)."""
+    return str(line).strip().lower().rstrip(_TRIGGER_TAIL) in META_BUILD_TRIGGERS
 
 
 def _build_text(text: str) -> str:
@@ -291,7 +303,10 @@ class DesignSession(
         draft = self._agent.get_draft() if self._agent.is_complete() else None
         if draft is None:
             return self._reply(text, ReplyKind.COLLECT)
-        lines = _carry(draft.requirements)
+        # the message that asked for the build ("build it", "ok") says nothing to carry and took
+        # one of the seven slots (L6); every other collect message counts, as a change does
+        asked = [r for r in draft.requirements if not _is_build_message(r)]
+        lines = _carry(asked or draft.requirements)
         self._history.append(
             kind=draft.artifact_type.value,
             artifact=draft.artifact,
@@ -526,7 +541,12 @@ class DesignSession(
         )
 
     def _reply(
-        self, text: str, kind: ReplyKind, *, diff: dict[str, Any] | None = None
+        self,
+        text: str,
+        kind: ReplyKind,
+        *,
+        diff: dict[str, Any] | None = None,
+        reason: str = "",
     ) -> DesignReply:
         text = self._keep(text)
         current = self._history.current
@@ -535,4 +555,5 @@ class DesignSession(
             kind=kind,
             design=self._snapshot(diff).as_dict(),
             version=current.number if current else None,
+            reason=reason,
         )

@@ -6,7 +6,8 @@ with operations from a closed list, code applies them to the decompiled spec
 (``decompile.decompile``), the real assembly compiles the result and ``check_fsm`` judges it
 (``editlane.EditLane``). The probe of this plan measured it on the 27b: 7 of 8 FSM cells, half the
 seconds of a refine, and every state and edge the ops do not name stays byte for byte as it was
-(D-017). The six ops are the arguments of the mutators of ``agents/meta_builders/fsm.py``
+(D-017; one exception, D-021 and D-047: an edge added before a state's fallback shifts the priority
+number of the gated edges behind it, because the assembly writes priorities from the edge order). The six ops are the arguments of the mutators of ``agents/meta_builders/fsm.py``
 (``add_state``, ``update_state``, ``remove_state``, ``add_transition``, ``remove_transition``,
 ``set_initial_state``), written over the SPEC and not over the builder, so the gate stays a
 ``when {key, op, value}`` and the existing assembly writes priorities, keys and extraction entries:

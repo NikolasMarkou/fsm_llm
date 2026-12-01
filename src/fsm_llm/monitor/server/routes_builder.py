@@ -34,7 +34,7 @@ from ..definitions import (
 )
 from ..exceptions import LibraryNotConfiguredError
 from .application import app, get_manager
-from .design_wire import design_body, parse_command
+from .design_wire import RelativeSavePort, design_body, parse_command
 from .support import (
     _GATED,
     _LLM_OPERATION_TIMEOUT,
@@ -204,11 +204,24 @@ def _design_of(agent: Any, mgr: Any) -> Any:
     if not isinstance(agent, _RealMetaBuilderAgent):
         return agent
     library = mgr.library
+    registry = mgr.executables if library is not None else None
     return DesignSession(
         agent=agent,
-        registry=mgr.executables if library is not None else None,
+        registry=registry,
         adapter=adapter_problems,
         library_dir=library,
+        # the page's Save writes through the session (D-048): the server's own reserved ids, and
+        # a result that names the file relative to the library
+        save_port=(
+            RelativeSavePort(
+                library,
+                registry=registry,
+                adapter=adapter_problems,
+                reserved_ids=mgr.library_reserved_ids,
+            )
+            if library is not None
+            else None
+        ),
     )
 
 
@@ -505,8 +518,9 @@ async def api_builder_send(req: BuilderSendRequest) -> dict[str, Any]:
 @app.post("/api/builder/command", dependencies=_GATED)
 async def api_builder_command(req: BuilderCommandRequest) -> dict[str, Any]:
     """Run one design command of a builder session: ``show``, ``diff``, ``check``, ``undo``,
-    ``redo``, ``goto``, ``fix``, ``try``, ``adopt``, ``suggest_more``, ``apply_idea``, ``ask`` or
-    ``save_session`` (``design_wire.COMMANDS``; the last keeps the session in the library, no model call).
+    ``redo``, ``goto``, ``fix``, ``try``, ``adopt``, ``suggest_more``, ``apply_idea``, ``ask``,
+    ``save`` or ``save_session`` (``design_wire.COMMANDS``; ``save`` writes the draft to the library
+    through the session and may answer ``refused`` with a ``reason``, ``save_session`` keeps the session in the library, neither calls a model).
 
     Returns what a send returns (``reply``, ``reply_kind``, ``design`` and the result fields of the
     current version). A command that could not do what it was asked (nothing to undo, no such

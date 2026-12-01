@@ -445,9 +445,18 @@ class TestReport:
             seconds=1,
         )
         digest = report.digest(600)
-        assert digest.startswith("Script 2 of 3 (invalid_answer): ")
+        # a script that errored comes before one the time bound stopped (D-046)
+        assert digest.startswith("Script 3 of 3 (off_topic): ")
         assert MARK in digest and USER not in digest  # the user's words are not in it
-        assert report.first_failed().number == 2  # type: ignore[union-attr]
+        assert report.first_failed().number == 3  # type: ignore[union-attr]
+        late = build_report(
+            ["ask"],
+            self._runs(_ok(), _failed("timeout"), _ok()),
+            written=3,
+            skipped=0,
+            seconds=1,
+        )
+        assert late.first_failed().number == 2  # type: ignore[union-attr]
 
     def test_a_clean_report_digests_to_its_summary(self):
         report = build_report(
@@ -963,14 +972,12 @@ class TestChat:
         assert chat.text.count(str(AUTO_MAX)) >= 2
         assert _sent(llm) == before and port.calls == []
 
-    def test_auto_followed_by_other_words_is_still_a_typed_message(self):
+    def test_auto_followed_by_a_word_is_a_usage_error_and_a_pipe_is_still_typed(self):
         session, llm, port = _session(THREE)
         before = _sent(llm)
-        Chat(session, ["/try auto banana", "/try auto | next"])
-        assert [c["messages"] for c in port.calls] == [
-            ("auto banana",),
-            ("auto", "next"),
-        ]
+        chat = Chat(session, ["/try auto banana", "/try auto | next"])
+        assert "Usage: /try auto [N]" in chat.errors
+        assert [c["messages"] for c in port.calls] == [("auto", "next")]
         assert _sent(llm) == before
 
     def test_a_typed_try_is_unchanged(self):

@@ -24,7 +24,8 @@ Interface contract
 ``DESIGN_FORMAT`` (``"fsm-llm/design-session"``) and ``FORMAT_VERSION`` (1): a file with another tag or
 another version is refused, never guessed at.
 ``encode_design(*, kind, versions, current, loaded_name, last_saved, owned, saved_at) -> dict``
-  the JSON object; ``versions`` are ``DraftVersion`` records, ``owned`` ``(folder, name, digest)`` rows.
+  the JSON object; ``versions`` are ``DraftVersion`` records, ``owned`` ``(folder, name, digest)`` rows
+  (at most 8 are written, those of ``loaded_name`` and ``last_saved`` first).
 ``decode_design(document, *, name, cap=HISTORY_CAP) -> SavedDesign``
   ``LibraryError`` (``invalid``) with a plain sentence for any file the format does not allow; at most
   ``cap`` versions. ``SavedDesign`` is frozen data: ``name``, ``kind``, ``saved_at``, ``loaded_name``,
@@ -154,7 +155,12 @@ def encode_design(
     owned: Iterable[tuple[str, str, str]],
     saved_at: float,
 ) -> dict[str, Any]:
-    """The JSON object of a session's durable state; see the module contract."""
+    """The JSON object of a session's durable state; see the module contract. The rows of
+    ``loaded_name`` and ``last_saved`` come first, so the cut at ``_MAX_OWNED`` never drops the
+    entry a later save would default to (D-040)."""
+    rows = list(owned)
+    named = {loaded_name, last_saved} - {None}
+    rows = [r for r in rows if r[1] in named] + [r for r in rows if r[1] not in named]
     return {
         "format": DESIGN_FORMAT,
         "format_version": FORMAT_VERSION,
@@ -163,8 +169,7 @@ def encode_design(
         "loaded_name": loaded_name,
         "last_saved": last_saved,
         "owned": [
-            {"folder": f, "name": n, "digest": d}
-            for f, n, d in list(owned)[:_MAX_OWNED]
+            {"folder": f, "name": n, "digest": d} for f, n, d in rows[:_MAX_OWNED]
         ],
         "current": current,
         "versions": [

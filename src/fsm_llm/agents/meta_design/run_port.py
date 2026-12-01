@@ -25,10 +25,13 @@ kill_group=<default>)``
   ``--max-seconds max_seconds`` and the port waits ``max_seconds + grace_seconds`` (the budget is read
   between steps, so a step in flight finishes first), then KILLS the child and its group and reaps it:
   status ``timeout``. The child's stdin is closed; stdout and stderr are drained so a chatty child
-  never blocks, and only the LAST ``max_output_bytes`` of each are kept. The report is read from the
-  last JSON object on stdout (log noise before it is ignored); no report, garbage, an unknown status
-  or a non-zero exit with no report is status ``error`` with a plain excerpt of stderr; a report whose
-  status is not ``ok`` is ``failed``; ``ok`` needs a report that says ``ok`` AND exit code 0.
+  never blocks, and only the LAST bytes of each are kept: ``max_output_bytes`` of stderr and
+  ``_STDOUT_FACTOR`` (4) times that of stdout, where the one-line JSON report is (a report longer
+  than that cannot be read whole and is an ``error`` that says it was cut). The report is read from the
+  last JSON object on stdout (log noise before it is ignored); no report, garbage, a status that is not a
+  ``core.codes.Status`` value or a non-zero exit with no report is status ``error`` with a plain
+  excerpt of stderr; a report whose status is another ``Status`` than ``ok`` (``failed``, ``aborted``,
+  ``running``, ``abstained``) is ``failed``; ``ok`` needs a report that says ``ok`` AND exit code 0.
   Never raises an ``Exception``; a ``KeyboardInterrupt`` kills the child and cleans up first.
   Inputs are data: ``--input KEY=VALUE`` pairs after ``validate_request``.
 
@@ -53,6 +56,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from fsm_llm.core.codes import Status
 from fsm_llm.core.executable_library import executables_dir
 from fsm_llm.core.fsm_library import LibraryError
 from fsm_llm.engine.executables.registry import MAX_DOCUMENT_BYTES
@@ -73,6 +77,8 @@ _CLEANUP_ATTEMPTS = 6
 _CLEANUP_PAUSE = 0.2
 _JSON_LINES = 50
 _STATUS_OK = "ok"
+_STATUSES = frozenset(s.value for s in Status)
+_STDOUT_FACTOR = 4  # the report line is on stdout: it gets a room of its own
 
 
 def _kill_process_group(pid: int) -> None:
@@ -373,7 +379,7 @@ class SubprocessRunPort:
                     f"the child process could not start: {plain(str(exc), 200)}",
                     time.monotonic() - started,
                 )
-            out = _Drain(proc.stdout, self._cap)
+            out = _Drain(proc.stdout, self._cap * _STDOUT_FACTOR)
             err = _Drain(proc.stderr, self._cap)
             timed_out = False
             try:
@@ -411,16 +417,29 @@ class SubprocessRunPort:
         excerpt = _tail(err.text(), 300)
         suffix = f" Last stderr: {excerpt}" if excerpt else ""
         if report is None:
-            cut = " (the output was cut at the cap)" if out.cut else ""
+            if out.cut:
+                return RunReport.errored(
+                    kind,
+                    f"the child ended with exit code {code} and printed no readable report "
+                    f"(the output was cut at the cap: it is longer than the "
+                    f"{self._cap * _STDOUT_FACTOR} bytes kept).{suffix}",
+                    seconds,
+                )
             return RunReport.errored(
                 kind,
-                f"the child ended with exit code {code} and printed no report{cut}.{suffix}",
+                f"the child ended with exit code {code} and printed no report.{suffix}",
                 seconds,
             )
         status = report.get("status")
         if not isinstance(status, str) or not status:
             return RunReport.errored(
                 kind, f"the child's report has no status.{suffix}", seconds
+            )
+        if status not in _STATUSES:
+            return RunReport.errored(
+                kind,
+                f"the child's report has the unknown status {plain(status, 30)!r}.{suffix}",
+                seconds,
             )
         reason = report.get("reason")
         reason_text = plain(reason, 120) if isinstance(reason, str) else ""

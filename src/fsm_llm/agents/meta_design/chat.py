@@ -385,9 +385,12 @@ class _Chat:
 
     def do_try(self, arg: str) -> None:
         words = arg.split()
-        if words and words[0] == "auto" and (len(words) == 1 or _is_number(words[1:])):
-            number = int(words[1]) if len(words) == 2 else AUTO_DEFAULT
-            self.slow(lambda: self.session.try_auto(number))
+        if words and words[0] == "auto" and "|" not in arg:
+            if len(words) == 1 or _is_number(words[1:]):
+                number = int(words[1]) if len(words) == 2 else AUTO_DEFAULT
+                self.slow(lambda: self.session.try_auto(number))
+            else:  # not played as the typed message "auto five" (L11); `auto | next` is typed
+                self.error("Usage: /try auto [N]")
             return
         parts = [p.strip() for p in arg.split("|") if p.strip()]
         current = self.session.current

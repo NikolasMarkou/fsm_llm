@@ -233,8 +233,10 @@ class TestDesignLibrary:
         assert list_designs(tmp_path) == []
         monkeypatch.setattr(design_library, "MAX_DESIGNS_LISTED", 3)
         for i in range(6):
-            save_design(tmp_path, f"d{i}", {"i": i})
-        assert [n for n, _, _ in list_designs(tmp_path)] == ["d0", "d1", "d2"]
+            path = save_design(tmp_path, f"d{i}", {"i": i})
+            os.utime(path, (1_000 + i, 1_000 + i))
+        # the NEWEST three, listed by name (S-8: a name order dropped the newest file)
+        assert [n for n, _, _ in list_designs(tmp_path)] == ["d3", "d4", "d5"]
 
 
 # --------------------------------------------------------------------------- (b) the format

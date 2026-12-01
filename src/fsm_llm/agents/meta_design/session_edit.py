@@ -63,6 +63,20 @@ def _carry(lines: Iterable[str]) -> tuple[str, ...]:
     )
 
 
+def _drop_blank_whens(spec: dict[str, Any]) -> None:
+    """Drop the ``when`` of an edge that is null or has no key, op and value: the assembly reads
+    that as NO gate (``_FSMWhen.is_blank``), the op lane tests ``"when" in edge``, and a kept spec
+    is the model's raw JSON, which may hold the empty object the schema asked for (L8)."""
+    for edge in spec.get("transitions") or []:
+        if not isinstance(edge, dict) or "when" not in edge:
+            continue
+        when = edge["when"]
+        if when is None or (
+            isinstance(when, dict) and not any(str(v).strip() for v in when.values())
+        ):
+            del edge["when"]
+
+
 class EditMixin(_SessionSurface):
     """The edit path of ``DesignSession``; see the module contract."""
 
@@ -116,7 +130,7 @@ class EditMixin(_SessionSurface):
             result.artifact,
             spec_text(result.spec),
             result.warnings,
-            True,
+            not result.inherited_errors,
             result.note,
             source,
             carry,
@@ -193,6 +207,12 @@ class EditMixin(_SessionSurface):
         )
         said = f" {plain(note)}" if plain(note) else ""
         text = f"Version {version.number} is the draft now.{said}"
+        if not is_valid:
+            text += (
+                "\nThe draft still has the check errors it had before this change "
+                "(the change added none); /check lists them and /save refuses it until "
+                "they are fixed."
+            )
         if version.warnings:
             text += f"\n{len(version.warnings)} warning(s); /check lists them."
         return self._reply(text, ReplyKind.EDIT)
@@ -229,6 +249,7 @@ class EditMixin(_SessionSurface):
                 kept = json.loads(version.spec)
                 if isinstance(kept, dict):
                     apply_ops(kept, [])
+                    _drop_blank_whens(kept)
                     return kept, ""
             except (ValueError, TypeError):
                 pass

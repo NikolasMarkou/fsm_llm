@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import time
 import uuid
 from collections.abc import Iterable
@@ -141,19 +142,46 @@ def fsm_path(root: str | os.PathLike[str], name: str) -> Path:
     return _confined(root, f"{_SUBDIR}/{safe_name(name)}.json")
 
 
+# What an OS error says WITHOUT the path: ``str(exc)`` of an ``OSError`` holds the absolute path of
+# the file (a temp name beside it for a write), which a reply must not carry (plan 030aea07, S-4).
+def _why(exc: OSError) -> str:
+    return exc.strerror or type(exc).__name__
+
+
+# DECISION plan-2026-11-30T235344-030aea07/D-041
+# A stored file is opened with O_NONBLOCK and O_NOFOLLOW and read only when ``fstat`` says it is a
+# REGULAR file: ``open(path, "rb")`` on a FIFO named ``X.json`` blocks until a writer comes, so
+# one hostile name would hold a worker thread of the monitor for good (``resume_name`` start routes
+# share the default executor). Do NOT go back to a plain ``open`` and do NOT test ``is_file()``
+# first (a check, then a use: the fstat of the opened descriptor is the one that cannot race).
+_READ_FLAGS = (
+    os.O_RDONLY
+    | getattr(os, "O_NONBLOCK", 0)
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_BINARY", 0)
+)
+
+
 def _read_object(
     path: Path, noun: str = "FSM", limit: int = MAX_FSM_BYTES
 ) -> dict[str, Any]:
     """The JSON object in ``path``: ``not_found``, ``io`` or ``invalid`` (``noun`` is the
     thing stored, for the messages: ``core.executable_library`` and ``core.design_library``
-    share this; ``limit`` is the size in bytes past which a file is ``invalid``)."""
+    share this; ``limit`` is the size in bytes past which a file is ``invalid``). A file that is
+    not a regular file (a FIFO, a device, a directory) is ``invalid`` and is never read."""
     try:
-        with open(path, "rb") as f:
-            raw = f.read(limit + 1)
+        fd = os.open(path, _READ_FLAGS)
     except FileNotFoundError as exc:
         raise LibraryError(f"no {noun} named {path.stem}", code="not_found") from exc
     except OSError as exc:
-        raise LibraryError(f"cannot read {path.name}: {exc}", code="io") from exc
+        raise LibraryError(f"cannot read {path.name}: {_why(exc)}", code="io") from exc
+    try:
+        with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                raise LibraryError(f"{path.name} is not a regular file", code="invalid")
+            raw = f.read(limit + 1)
+    except OSError as exc:
+        raise LibraryError(f"cannot read {path.name}: {_why(exc)}", code="io") from exc
     if len(raw) > limit:
         raise LibraryError(
             f"{path.name} is larger than {limit // 2**20} MB", code="invalid"
@@ -177,16 +205,19 @@ def load_fsm(root: str | os.PathLike[str], name: str) -> dict[str, Any]:
 # concurrent creators wins), NOT `os.replace` after an `exists()` check (a race: the last
 # writer silently replaced the first) and NOT `tempfile.mkstemp` (it forces mode 0600; the
 # file follows the umask like any file the user writes). Only `overwrite=True` replaces.
-def _create(path: Path, text: str, overwrite: bool, what: str = "an FSM") -> None:
+def _create(
+    path: Path, text: str, overwrite: bool, what: str = "an FSM", mode: int = 0o666
+) -> None:
     """Write ``text`` to a temp file beside ``path``, fsync it and publish it: ``os.replace``
     when ``overwrite``, else ``os.link`` (it fails when ``path`` exists, so exactly one
-    concurrent creator wins). The temp file is made with the umask, never forced to 0600.
-    ``what`` is the thing stored with its article, for the ``exists`` message."""
+    concurrent creator wins). The temp file is made with ``mode`` and the umask (default 0o666: the
+    umask decides; a design session file passes 0o600). ``what`` is the thing stored with its
+    article, for the ``exists`` message."""
     tmp = path.parent / f".{path.stem}.{uuid.uuid4().hex}.tmp"
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(tmp, flags, 0o666)
+        fd = os.open(tmp, flags, mode)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
             f.flush()
@@ -198,7 +229,7 @@ def _create(path: Path, text: str, overwrite: bool, what: str = "an FSM") -> Non
     except FileExistsError as exc:
         raise LibraryError(f"{what} named {path.stem} exists", code="exists") from exc
     except OSError as exc:
-        raise LibraryError(f"cannot write {path.name}: {exc}", code="io") from exc
+        raise LibraryError(f"cannot write {path.name}: {_why(exc)}", code="io") from exc
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -272,7 +303,7 @@ def _entries(root: str | os.PathLike[str], subdir: str) -> list[Path]:
     except FileNotFoundError:
         return []
     except OSError as exc:
-        raise LibraryError(f"cannot list the library: {exc}", code="io") from exc
+        raise LibraryError(f"cannot list the library: {_why(exc)}", code="io") from exc
     return [
         p
         for p in entries

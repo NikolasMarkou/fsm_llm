@@ -16,18 +16,23 @@ Interface contract
   (the change did not go through: refused, invalid, an outage, an unreadable draft; the draft
   stands), ``command`` (a command that did what it was asked) and ``refused`` (a command that
   could not: nothing to undo, no such version). ``from_string`` refuses an unknown value.
-``DesignReply(text, kind, design, version=None)``
+``DesignReply(text, kind, design, version=None, reason="")``
   frozen. ``text`` is plain text for a person; ``design`` is ``DesignSnapshot.as_dict()`` taken
   after the call (a copy: changing it changes nothing); ``version`` is the number of the current
-  version after the call, ``None`` before the first build.
+  version after the call, ``None`` before the first build; ``reason`` is a short code a caller can
+  branch on when the text alone would not do (``save`` only: ``invalid`` for a draft with check
+  errors, ``changed`` for a library entry changed since this session loaded or saved it, ``exists``
+  for a name this session does not own), else ``""``.
 ``DesignSnapshot``
   frozen; ``as_dict()`` returns a deep copy with exactly the keys ``active``, ``kind``,
   ``loaded_name``, ``session_name`` (the name the session is kept under, ``None`` when it is not kept;
   step 22), ``editable``, ``editable_reason``, ``model_label``, ``banner``, ``versions``,
   ``can_undo``, ``can_redo``, ``suggestions``, ``ideas``, ``ideas_note``, ``check``, ``diff``, ``run`` and ``progress``.
   Before the first build ``active`` is false, ``kind`` and ``check`` are ``None`` and the lists are
-  empty. ``diff``, ``run`` and ``progress`` are ``None`` unless the call that made the snapshot
-  produced one (step 10 fills ``diff`` only).
+  empty. ``diff`` is ``None`` unless the call that made the snapshot compared two versions; ``run``
+  is the report of the last try while the version it ran is the current one (so any snapshot after a
+  try holds it, not only the reply of the try itself); ``progress`` is always ``None`` here (the
+  route reads the holder).
 """
 
 from __future__ import annotations
@@ -120,3 +125,4 @@ class DesignReply:
     kind: ReplyKind
     design: dict[str, Any]
     version: int | None = None
+    reason: str = ""

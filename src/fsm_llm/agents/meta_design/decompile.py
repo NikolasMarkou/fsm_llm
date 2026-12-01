@@ -19,6 +19,11 @@ Interface contract
   workflow step may run and an agent may extend (``None``: the built-ins, loaded once per
   process); it is not read for an FSM. Never raises: every document the builder cannot edit is a
   ``Decompiled`` with ``editable`` false and the reason in plain words.
+``spec_matches(kind, spec, document, *, registry=None) -> bool``
+  true when ``spec`` (a spec text or a dict), compiled through the real assembly, gives ``document``
+  (compared as ``editable`` is, after NORM). It is how a spec KEPT beside a document (a design file
+  stores both) is proven to be that document's: a pair that does not match must not be edited from
+  the spec. Never raises; anything unreadable is false.
 ``Decompiled``
   frozen. ``kind``; ``spec`` (a dict in the exact shape ``_FSMSpec``, ``_WorkflowSpec`` or
   ``_AgentSpec`` validates; ``{}`` when not editable; treat it as read-only); ``spec_text`` (the
@@ -82,7 +87,7 @@ from .decompile_read import (
     read_workflow,
 )
 
-__all__ = ["Decompiled", "decompile", "spec_text"]
+__all__ = ["Decompiled", "decompile", "spec_matches", "spec_text"]
 
 _REASON_COUNT = 3
 _REASON_CHARS = 600
@@ -353,3 +358,31 @@ def decompile(
         Exception
     ) as e:  # a bug here must open a document read-only, never crash a chat
         return _refused(name, [f"it could not be read ({type(e).__name__})"])
+
+
+def spec_matches(
+    kind: str,
+    spec: Any,
+    document: Any,
+    *,
+    registry: ExecutableRegistry | None = None,
+) -> bool:
+    """Whether ``spec`` compiles to ``document``; see the module contract. Never raises."""
+    name = str(getattr(kind, "value", kind))
+    try:
+        parsed = json.loads(spec) if isinstance(spec, str) else spec
+        if name not in KINDS or not isinstance(parsed, dict):
+            return False
+        rebuilt, errors = _rebuild(name, parsed, registry)
+        if rebuilt is None or errors:
+            return False
+        if name == "fsm":
+            mine, again = _norm_fsm(document), _norm_fsm(rebuilt)
+            _relax_legacy(mine, again)
+        else:
+            mine, again = _norm_executable(document), _norm_executable(rebuilt)
+        return _difference(mine, again) is None
+    except (
+        Exception
+    ):  # a bug or a hostile pair must read as "does not match", never raise
+        return False

@@ -222,8 +222,9 @@ class SessionMixin(_MetaBuilderSurface):
 
         Replaces whatever session there was (an empty agent, a collecting one, a complete one or
         a failed build) with a fresh one; the agent is not re-entrant, so call it only when no
-        ``send`` or ``refine`` is running. It makes no model call and counts no turn of
-        ``max_turns``. Raises ``MetaBuilderError`` for an unknown type, an artifact that is not a
+        ``send`` or ``refine`` is running. It makes no model call, counts no turn of
+        ``max_turns`` and starts the count again at zero (it builds a fresh session, so a design
+        chat that adopts the current version before every change never meets the cap: D-043). Raises ``MetaBuilderError`` for an unknown type, an artifact that is not a
         JSON object or whose text passes ``REFINE_ARTIFACT_CHARS``, a spec past that cap or more
         than ``ADOPT_MAX_ITEMS`` requirements or warnings, always before the session changes; a
         requirement or warning past ``REFINE_CHANGE_CHARS`` is cut to it.
@@ -289,6 +290,7 @@ class SessionMixin(_MetaBuilderSurface):
             raise
         old, self._api, self._conversation_id = self._api, fresh, conversation_id
         self._result = result
+        self._turn_count = 0
         if old is not None:
             old.close()
 

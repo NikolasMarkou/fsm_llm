@@ -411,7 +411,7 @@ class TestFixRun:
         assert lines[1].startswith("Version 2 is the draft now.")
         assert "Checks after the fix: 0 errors, 0 warnings." in reply.text
 
-    @pytest.mark.parametrize("status", ["failed", "error", "timeout"])
+    @pytest.mark.parametrize("status", ["failed", "error"])
     def test_every_run_that_went_wrong_can_be_fixed(self, status):
         session, llm, _ = _fsm_session(
             _ops(say("x")), port=FakePort(_failed(status=status))
@@ -419,6 +419,17 @@ class TestFixRun:
         session.try_run()
         assert session.fix_run().kind is ReplyKind.EDIT
         assert f"ended {status}." in _change_of(_prompt(llm))
+
+    def test_a_run_that_ended_on_the_try_own_time_bound_is_not_fixed(self):
+        # D-046: a timeout is the bound of the try, not a defect of the draft
+        session, llm, _ = _fsm_session(
+            _ops(say("x")), port=FakePort(_failed(status="timeout"))
+        )
+        session.try_run()
+        calls = len(llm.requests) + len(llm.replies)
+        reply = session.fix_run()
+        assert reply.kind is ReplyKind.REFUSED and reply.reason == "bound"
+        assert len(llm.requests) + len(llm.replies) == calls
 
     def test_the_run_is_gone_after_the_fix_because_the_draft_changed(self):
         session, _, _ = _fsm_session(_ops(say("x")), port=FakePort(_failed()))

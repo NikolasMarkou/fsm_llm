@@ -20,13 +20,15 @@ Interface contract
   and a cost line: ``W + K`` model sessions (W writer calls, 1 or 2, and K played conversations) and
   the seconds.
   The total time is ``AUTO_SECONDS`` (or ``try_seconds`` of the session) for the writer and the plays
-  together; each script gets an equal share of what is left when it starts (cut between turns, as a
-  typed try is), a script that cannot start in time is counted as ``skipped``. A script that errors is
+  together; each script gets an equal share of what is left when it starts, among the scripts that
+  can still get ``_MIN_PLAY_SECONDS`` each (cut between turns, as a typed try is); a script that
+  does not fit is counted as ``skipped``, never played into a time bound (D-046). A script that errors is
   its own ``error`` row and the others still run. A model that is not configured raises
   ``ModelNotConfiguredError`` as an edit does; a ``KeyboardInterrupt`` passes and keeps nothing.
   The report is ``snapshot().run`` while the version it ran is current; ``fix_run`` after it fixes the
-  FIRST script that errored or timed out, by the one change text a typed try's failure makes
-  (``session_fix.run_change``), never with the text a simulated user typed.
+  FIRST script that errored (a timeout alone is the try's own bound and is not fixed: D-046), by the
+  one change text a typed try's failure makes (``session_fix.run_change``), never with the text
+  a simulated user typed.
 """
 
 from __future__ import annotations
@@ -113,16 +115,19 @@ class AutoMixin(_SessionSurface):
         skipped = 0
         for index, script in enumerate(scripts):
             left = total - (time.monotonic() - started)
-            if left < _MIN_PLAY_SECONDS:
+            # DECISION plan-2026-11-30T235344-030aea07/D-046
+            # A script gets an equal share of the time left AMONG THE SCRIPTS THAT CAN STILL
+            # START, and every script that runs gets at least ``_MIN_PLAY_SECONDS``: with less
+            # time than the floor times the scripts left, the ones that do not fit are SKIPPED
+            # (counted), not played into the time bound and reported as timeouts the draft
+            # did not cause. Do NOT divide ``left`` by every script left "to be fair".
+            slots = min(len(scripts) - index, int(left // _MIN_PLAY_SECONDS))
+            if slots < 1:
                 skipped = len(scripts) - index
                 break
             self.progress.stage("run", k=index + 1, n=len(scripts), word="script")
             report = self._play(
-                port,
-                current.artifact,
-                name,
-                script["turns"],
-                left / (len(scripts) - index),
+                port, current.artifact, name, script["turns"], left / slots
             )
             if report.status == "refused":
                 return self._reply(report.render(), ReplyKind.REFUSED)

@@ -74,7 +74,12 @@ class _SessionSurface:
         _design_notice: str
 
         def _reply(
-            self, text: str, kind: ReplyKind, *, diff: dict[str, Any] | None = None
+            self,
+            text: str,
+            kind: ReplyKind,
+            *,
+            diff: dict[str, Any] | None = None,
+            reason: str = "",
         ) -> DesignReply: ...
 
         def _edit(

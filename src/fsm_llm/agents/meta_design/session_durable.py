@@ -29,7 +29,10 @@ Interface contract
   were cleaned by the decode, and a file the checker cannot read at all is a ``refused`` reply with the
   history untouched. A library entry the session owned (it loaded or saved it) is owned again only when
   it still has the digest recorded; a changed one is named in the reply and a later ``/save`` of that
-  name is refused as for any entry this session did not create (D-035). No model call.
+  name is refused as for any entry this session did not create (D-035). The loaded and last saved
+  names come back only when the library has no such entry or an owned row backs it (a file written by
+  hand, or one whose rows were cut, gets them dropped with a reply line). A version's stored spec
+  comes back only when it compiles to its stored document (D-040). No model call.
 ``saved_sessions() -> list[dict]``
   ``store.list_saved_sessions`` of the library; ``[]`` with none.
 A failure to write the file after a change is ONE plain line added to that change's reply (again only
@@ -45,8 +48,10 @@ from fsm_llm.core.design_library import save_design
 from fsm_llm.core.fsm_library import LibraryError, safe_name
 
 from .checks import DraftCheck, plain
+from .decompile import spec_matches
 from .history import DraftVersion
 from .reply import DesignReply, ReplyKind
+from .save_port import library_folder
 from .session_library import LibraryMixin
 from .session_surface import NO_DRAFT, _SessionSurface, count
 from .store import (
@@ -136,10 +141,7 @@ class DurableMixin(_SessionSurface):
                 f"create or resume it, so it is not replaced. Reopen it with /resume {stem}, "
                 "or pick another name: /save-session OTHER-NAME."
             )
-        return (
-            f"The session {stem!r} was not kept ({error.code}): "
-            f"{plain(str(error), _REASON_CHARS)}"
-        )
+        return f"The session {stem!r} was not kept ({error.code}): {_said(error)}"
 
     def _design_key(self) -> tuple[Any, ...]:
         """What the file holds: it must be written again when this changes."""
@@ -184,11 +186,7 @@ class DurableMixin(_SessionSurface):
         try:
             self._write_design(stem, replace=True)
         except Exception as e:
-            why = (
-                plain(str(e), _REASON_CHARS)
-                if isinstance(e, LibraryError)
-                else type(e).__name__
-            )
+            why = _said(e) if isinstance(e, LibraryError) else type(e).__name__
             note = f"The session {stem!r} could not be written ({why}); the next change tries again."
             if note == self._design_notice:
                 return text
@@ -229,8 +227,7 @@ class DurableMixin(_SessionSurface):
 
     def _refused_resume(self, name: object, error: LibraryError) -> DesignReply:
         return self._reply(
-            f"Cannot resume {plain(str(name), 64)!r} ({error.code}): "
-            f"{plain(str(error), _REASON_CHARS)}",
+            f"Cannot resume {plain(str(name), 64)!r} ({error.code}): {_said(error)}",
             ReplyKind.REFUSED,
         )
 
@@ -266,23 +263,36 @@ class DurableMixin(_SessionSurface):
             self._loaded_name = None
         if self._last_saved in changed:
             self._last_saved = None
+        unvouched = self._drop_unvouched(saved.kind)
         self._design_name = saved.name
         self._design_owned.add(saved.name)
         self._design_written = self._design_key()
         self._design_notice = ""
         return self._reply(
-            self._opened_text(saved, earlier, changed), ReplyKind.COMMAND
+            self._opened_text(saved, earlier, changed, unvouched), ReplyKind.COMMAND
         )
 
     def _version_of(
         self, saved: SavedDesign, row: Any
     ) -> tuple[DraftVersion, DraftCheck]:
+        # DECISION plan-2026-11-30T235344-030aea07/D-040
+        # The stored spec is kept ONLY when it compiles back to the stored artifact: the next edit,
+        # /ask and /suggest more start from the spec, while /show, /check and the page show the
+        # artifact, so a file whose spec differs would edit a draft nobody was shown (and a
+        # read-only document would look editable). A pair that does not match loses the spec and
+        # the edit decompiles the artifact. Do NOT trust a stored spec because the artifact was
+        # judged, and do NOT keep it "when it is close": the one rule is the round trip.
         check = self._judge(saved.kind, row.artifact)
+        spec = row.spec
+        if spec is not None and not spec_matches(
+            saved.kind, spec, row.artifact, registry=self._registry
+        ):
+            spec = None
         version = DraftVersion(
             number=row.number,
             kind=saved.kind,
             artifact=row.artifact,
-            spec=row.spec,
+            spec=spec,
             requirements=self._carry_lines(row.requirements),
             change=row.change,
             source=row.source,
@@ -317,8 +327,34 @@ class DurableMixin(_SessionSurface):
                 changed.append(row.name)
         return changed
 
+    def _drop_unvouched(self, kind: str) -> list[str]:
+        """Drop ``loaded_name`` and ``last_saved`` when the library has that entry and no owned row
+        of the file backs it (the rows are cut at 8, or the file was written by hand): the entry
+        was never shown to be the one this session loaded or saved, so ``/save`` must not default
+        to replacing it and the page must not prefill an overwrite for it. A name with no file is
+        kept (a save creates it). Returns the names dropped."""
+        root, folder = self._library_dir, library_folder(kind)
+        dropped: list[str] = []
+        for attr in ("_loaded_name", "_last_saved"):
+            name: str | None = getattr(self, attr)
+            if (
+                name is None
+                or root is None
+                or (folder, name) in self._owned
+                or entry_digest(root, folder, name) is None
+            ):
+                continue
+            setattr(self, attr, None)
+            if name not in dropped:
+                dropped.append(name)
+        return dropped
+
     def _opened_text(
-        self, saved: SavedDesign, earlier: bool, changed: list[str]
+        self,
+        saved: SavedDesign,
+        earlier: bool,
+        changed: list[str],
+        unvouched: list[str],
     ) -> str:
         current = self._history.current
         assert current is not None
@@ -338,6 +374,12 @@ class DurableMixin(_SessionSurface):
                 f"it is no longer this draft's name and /save {plain(name, 64)} will not replace "
                 "it: pick another name."
             )
+        for name in unvouched[:_CHANGED_SHOWN]:
+            lines.append(
+                f"The library entry {plain(name, 64)!r} exists, but this session file does not "
+                "record it as one this session loaded or saved, so it is no longer this draft's "
+                f"name and /save {plain(name, 64)} will not replace it: pick another name."
+            )
         editable, why = self._editable_of(current)
         if editable:
             lines.append("Say what to change, or /show, /check, /try, /save.")
@@ -352,6 +394,13 @@ class DurableMixin(_SessionSurface):
         """The design sessions kept in the library; ``[]`` with no library."""
         root = self._library_dir
         return list_saved_sessions(root) if root is not None else []
+
+
+def _said(error: LibraryError) -> str:
+    """What a library error says to a person: its words, defanged and cut. An I/O failure says only
+    its code and the OS reason (the library builds that text without the path, and a path or a temp
+    name never reaches a reply or the page: D-041)."""
+    return plain(str(error), _REASON_CHARS)
 
 
 def _a(kind: str) -> str:

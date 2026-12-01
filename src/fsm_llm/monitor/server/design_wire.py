@@ -11,7 +11,7 @@ Interface contract
 ------------------
 ``COMMANDS``
   the commands ``POST /api/builder/command`` runs: ``show``, ``diff``, ``check``, ``undo``, ``redo``,
-  ``goto``, ``fix``, ``try``, ``adopt``, ``suggest_more``, ``apply_idea``, ``ask`` and ``save_session``.
+  ``goto``, ``fix``, ``try``, ``adopt``, ``suggest_more``, ``apply_idea``, ``ask``, ``save`` and ``save_session``.
 ``parse_command(command, args) -> Callable[[DesignSession], DesignReply]``
   checks the command name and each argument (name, type, range) and returns the call to run on a
   session. Raises ``HTTPException`` 400 with a plain ``detail`` for an unknown command, an
@@ -28,6 +28,15 @@ Interface contract
   a refused reply); ``adopt`` takes ``document`` (a JSON object); ``suggest_more`` takes none (one
   model call: ideas the model had beyond the checker's list, in ``design.ideas``, labelled its opinion);
   ``apply_idea`` takes ``number`` (a positive integer, an idea of ``design.ideas``: one change request);
+  ``save`` takes ``name`` (a text of at most ``MAX_LIBRARY_NAME_LENGTH`` characters, optional: the name
+  this session saved under, else the loaded name) and ``allow_invalid`` (a boolean, default false): the
+  current draft is written to the library through ``DesignSession.save``, which owns the rules the
+  page needs (D-048): a draft with check errors is refused unless ``allow_invalid`` is true (a 200 with
+  ``reply_kind`` ``refused`` and ``reason`` ``invalid``: the page asks "save anyway" and sends it again
+  with ``allow_invalid``), a name this session does not own is refused (``reason`` ``exists``) and so is
+  an owned one somebody else changed since it was loaded or saved (``reason`` ``changed``). There is no
+  ``overwrite`` argument: only what the session owns is replaced. No model call. The reply names the
+  file relative to the library, never an absolute path.
   ``ask`` takes ``question`` (a text, at most ``ASK_QUESTION_CHARS``: one model call, an answer labelled
   the model's reading, never a change; a missing, empty or oversized question is a 400 naming the cap);
   ``save_session`` takes ``name`` (a text of at most ``MAX_LIBRARY_NAME_LENGTH`` characters, optional: the
@@ -37,7 +46,9 @@ Interface contract
 ``design_body(session, reply, internal_state) -> dict``
   the fields every builder reply of a design session carries: ``is_complete``, ``internal_state``,
   ``design`` (the reply's own snapshot, else a fresh one), and, with a reply, ``reply`` and
-  ``response`` (the same text: ``response`` is the field older clients read) and ``reply_kind``; for
+  ``response`` (the same text: ``response`` is the field older clients read) and ``reply_kind`` (and
+  ``reason`` when the reply has one: ``save`` only, ``invalid``, ``exists``, ``changed``, or ``bound`` for a
+  ``fix run`` refused because the try's own time bound ended it); for
   a session that has a draft also the result fields an older client reads (``artifact``,
   ``artifact_json``, ``artifact_type``, ``is_valid``, ``runnable``, ``validation_errors``,
   ``validation_warnings``, ``repair_rounds_used``) from the CURRENT version, never from the agent
@@ -46,19 +57,26 @@ Interface contract
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import os
+from collections.abc import Callable, Iterable, Mapping
+from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException
 
-from fsm_llm.agents.meta_design import DesignReply, DesignSession
+from fsm_llm.agents.meta_design import (
+    DesignReply,
+    DesignSession,
+    LibrarySavePort,
+    SaveResult,
+)
 from fsm_llm.agents.meta_design.ask import ask_refusal
 from fsm_llm.agents.meta_design.auto import AUTO_DEFAULT, count_refusal
 from fsm_llm.agents.meta_output import format_artifact_json
 
 from ..constants import MAX_LIBRARY_NAME_LENGTH
 
-__all__ = ["COMMANDS", "design_body", "parse_command"]
+__all__ = ["COMMANDS", "RelativeSavePort", "design_body", "parse_command"]
 
 COMMANDS = (
     "show",
@@ -73,11 +91,41 @@ COMMANDS = (
     "suggest_more",
     "apply_idea",
     "ask",
+    "save",
     "save_session",
 )
 _MAX_FIX_NUMBERS = 50
 
 Call = Callable[[DesignSession], DesignReply]
+
+
+class RelativeSavePort(LibrarySavePort):
+    """The library save port of the monitor: the same writes, but the result names the file
+    relative to the library (``fsms/pizza.json``), so no reply carries an absolute path.
+    ``reserved_ids`` is called at each save (on the worker thread, never at construction on the
+    loop) for the ids a file may not take."""
+
+    def __init__(
+        self,
+        library_dir: str | os.PathLike[str],
+        *,
+        reserved_ids: Callable[[], Iterable[str]],
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(library_dir, **kwargs)
+        self._reserved_ids = reserved_ids
+
+    def save(
+        self, kind: str, name: str, document: Any, *, overwrite: bool
+    ) -> SaveResult:
+        self._reserved = tuple(self._reserved_ids())
+        saved = super().save(kind, name, document, overwrite=overwrite)
+        base = Path(os.path.expanduser(os.fspath(self._root))).resolve()
+        try:
+            shown = saved.path.relative_to(base)
+        except ValueError:  # not under the library: show the name and the folder only
+            shown = Path(saved.path.parent.name) / saved.path.name
+        return SaveResult(shown, saved.name, saved.kind, saved.warnings)
 
 
 def _bad(detail: str) -> HTTPException:
@@ -217,6 +265,22 @@ def _parse_ask(args: Mapping[str, Any]) -> Call:
     return lambda session: session.ask(asked)
 
 
+def _parse_save(args: Mapping[str, Any]) -> Call:
+    _only("save", args, ("name", "allow_invalid"))
+    name = args.get("name")
+    if name is not None and not (
+        isinstance(name, str) and 0 < len(name) <= MAX_LIBRARY_NAME_LENGTH
+    ):
+        raise _bad(
+            f"save name must be a text of 1 to {MAX_LIBRARY_NAME_LENGTH} characters"
+        )
+    allow = args.get("allow_invalid", False)
+    if not isinstance(allow, bool):
+        raise _bad("save allow_invalid must be true or false")
+    saved_as = name
+    return lambda session: session.save(saved_as, allow_invalid=allow)
+
+
 def _parse_save_session(args: Mapping[str, Any]) -> Call:
     _only("save_session", args, ("name",))
     name = args.get("name")
@@ -249,6 +313,8 @@ def parse_command(command: str, args: Mapping[str, Any]) -> Call:
         return _parse_apply_idea(args)
     if command == "ask":
         return _parse_ask(args)
+    if command == "save":
+        return _parse_save(args)
     if command == "save_session":
         return _parse_save_session(args)
     _only(command, args, ())
@@ -296,5 +362,7 @@ def design_body(
         body["reply"] = reply.text
         body["response"] = reply.text
         body["reply_kind"] = reply.kind.value
+        if reply.reason:
+            body["reason"] = reply.reason
     body.update(_result_fields(session, design))
     return body

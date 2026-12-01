@@ -1664,6 +1664,26 @@
       "delta": 1,
       "reason": "plan 030aea07 step 22: anchors D-034 to D-038 (durable design sessions: opt-in keep, ownership digests, resume as data from disk, the file format, the monitor routes)",
       "token": "plan-2026-11-30T235344-030aea07/D-038"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 030aea07 step 24 part A: anchors D-040 (a resumed spec is kept only when it compiles to its artifact, and a save checks the digest of an owned entry), D-041 (a stored file is read as a regular file only, a design file is created 0600), D-044 (an invalid draft takes an edit that adds no error) and D-046 (a time bound is no defect of the draft)",
+      "token": "plan-2026-11-30T235344-030aea07/D-040"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 030aea07 step 24 part A: anchors D-040 (a resumed spec is kept only when it compiles to its artifact, and a save checks the digest of an owned entry), D-041 (a stored file is read as a regular file only, a design file is created 0600), D-044 (an invalid draft takes an edit that adds no error) and D-046 (a time bound is no defect of the draft)",
+      "token": "plan-2026-11-30T235344-030aea07/D-041"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 030aea07 step 24 part A: anchors D-040 (a resumed spec is kept only when it compiles to its artifact, and a save checks the digest of an owned entry), D-041 (a stored file is read as a regular file only, a design file is created 0600), D-044 (an invalid draft takes an edit that adds no error) and D-046 (a time bound is no defect of the draft)",
+      "token": "plan-2026-11-30T235344-030aea07/D-044"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 030aea07 step 24 part A: anchors D-040 (a resumed spec is kept only when it compiles to its artifact, and a save checks the digest of an owned entry), D-041 (a stored file is read as a regular file only, a design file is created 0600), D-044 (an invalid draft takes an edit that adds no error) and D-046 (a time bound is no defect of the draft)",
+      "token": "plan-2026-11-30T235344-030aea07/D-046"
     }
   ]
 }

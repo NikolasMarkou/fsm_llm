@@ -508,7 +508,15 @@ class FsmTryPort:
             return RunReport.refused(
                 "fsm", f"this FSM has a '{exc.kind}' state{where}: {why}"
             )
-        sequence = [*snapshots[: trial.turns_sent], dict(trial.context)]
+        if trial.error:
+            # A turn that failed was rolled back and ``trial.context`` was never read: the data
+            # the run had is the snapshot ``stop`` took before the turn that failed (L5), so the
+            # turns before it keep the keys they wrote and the report holds their data.
+            sequence = [dict(s) for s in snapshots[: trial.turns_sent + 1]]
+            final = dict(sequence[-1]) if sequence else {}
+        else:
+            sequence = [*snapshots[: trial.turns_sent], dict(trial.context)]
+            final = dict(trial.context)
         turns: list[TurnRecord] = []
         for t in range(1, trial.turns_sent + 1):
             turns.append(
@@ -540,7 +548,8 @@ class FsmTryPort:
             greeting=trial.responses[0] if trial.responses else "",
             turns=tuple(turns),
             states=tuple(trial.visited_states),
-            final_state=trial.final_state or "",
+            final_state=trial.final_state
+            or (trial.visited_states[-1] if trial.visited_states else ""),
             terminal=trial.ended,
-            data=public_data(trial.context),
+            data=public_data(final),
         )

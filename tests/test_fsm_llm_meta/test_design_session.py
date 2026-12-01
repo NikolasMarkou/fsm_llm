@@ -160,7 +160,9 @@ class TestCollectAndBuild:
         assert v.kind == "fsm" and v.is_valid and v.artifact["name"] == "Bot"
         assert v.artifact["initial_state"] == "ask"
         assert json.loads(v.spec or "") == json.loads(_clean())
-        assert v.requirements == (REQUEST, "build it")
+        assert v.requirements == (
+            REQUEST,
+        )  # the build trigger is not a requirement (L6)
         assert session.is_complete()
 
     def test_the_build_reply_is_the_agents_text(self):
@@ -243,7 +245,7 @@ class TestFsmEdits:
         assert v2 is not None and v2.number == 2 and v2.source == "refine"
         assert v2.artifact["states"]["ask"]["response_instructions"] == "Welcome one"
         assert v2.change == "greet them warmly" and v2.is_valid
-        assert v2.requirements == (REQUEST, "build it", "greet them warmly")
+        assert v2.requirements == (REQUEST, "greet them warmly")
 
         u = session.undo()
         assert (u.kind, u.text, u.version) == (
@@ -272,7 +274,7 @@ class TestFsmEdits:
         now = session.current
         assert now is not None and now != v2
         assert now.artifact["states"]["ask"]["response_instructions"] == "Welcome two"
-        assert now.requirements == (REQUEST, "build it", "say hello differently")
+        assert now.requirements == (REQUEST, "say hello differently")
         assert session.redo().kind is ReplyKind.REFUSED
         assert llm.builds == []  # every scripted answer was used, none twice
 
@@ -719,7 +721,6 @@ class TestCaps:
         assert cur is not None
         assert [len(x) for x in cur.requirements] == [
             FIRST_REQUEST_CHARS,
-            len("build it"),
             CHANGE_CARRY_CHARS,
         ]
         # the change in hand is shown whole (one line, capped at the builder's change cap)

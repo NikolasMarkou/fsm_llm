@@ -130,23 +130,62 @@ def _library_root() -> Path:
     return root
 
 
+# the design kind of an executable envelope kind (the library names an agent preset ``pattern``)
+_DESIGN_KINDS = {"workflow": "workflow", "pattern": "agent"}
+_NOT_EDITED = "a design session edits an FSM, a workflow or an agent"
+
+
+def _with_editable(
+    root: Path,
+    row: dict[str, Any],
+    kind: str | None,
+    registry: ExecutableRegistry,
+) -> dict[str, Any]:
+    """``row`` plus ``editable`` and ``editable_reason``: whether a design session can edit that
+    saved document (the decompile round trip, as ``GET /api/library/{name}`` says). The row is
+    otherwise as the library listed it; a file that cannot be read or is no kind a session edits is
+    not editable, with the reason."""
+    if kind is None:
+        return {**row, "editable": False, "editable_reason": _NOT_EDITED}
+    try:
+        document = (
+            load_fsm(root, row["name"])
+            if kind == "fsm"
+            else load_executable_doc(root, row["name"])
+        )
+    except Exception:  # a file that cannot be read is listed, and is not editable
+        return {**row, "editable": False, "editable_reason": "the file cannot be read"}
+    read = decompile(kind, document, registry=registry)
+    return {
+        **row,
+        "editable": read.editable,
+        "editable_reason": plain(read.editable_reason, 300),
+    }
+
+
 def _listing(root: Path) -> dict[str, Any]:
     registry = get_manager().executable_registry()
     return {
-        "fsms": list_fsms(root),
-        "executables": list_executables(
-            root,
-            bases=bases_lookup(registry),
-            resolver=namespace_resolver(),
-            adapter=adapter_problems,
-        ),
+        "fsms": [_with_editable(root, row, "fsm", registry) for row in list_fsms(root)],
+        "executables": [
+            _with_editable(root, row, _DESIGN_KINDS.get(row.get("kind", "")), registry)
+            for row in list_executables(
+                root,
+                bases=bases_lookup(registry),
+                resolver=namespace_resolver(),
+                adapter=adapter_problems,
+            )
+        ],
     }
 
 
 @app.get("/api/library", dependencies=_GATED)
 async def api_library_list() -> dict[str, Any]:
-    """The library: ``{fsms: [{name, states, valid, mtime, description}], executables: [{name,
-    kind, valid, mtime, description}]}`` (the workflows and agent presets of ``executables/``)."""
+    """The library: ``{fsms: [{name, states, valid, mtime, description, editable,
+    editable_reason}], executables: [{name, kind, valid, mtime, description, editable,
+    editable_reason}]}`` (the workflows and agent presets of ``executables/``). ``editable`` says
+    whether a design session can edit that document (the decompile round trip, so the row costs one
+    read and one rebuild; a read-only one is still opened, checked and saved under a new name)."""
     try:
         root = _library_root()
     except LibraryNotConfiguredError as e:

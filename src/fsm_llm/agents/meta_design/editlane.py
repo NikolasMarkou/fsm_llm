@@ -40,17 +40,25 @@ Interface contract
   keeps the last result). ``artifact`` and ``spec`` are None unless ``applied``. ``note`` is the
   model's one line, defanged. ``ops_applied`` the ops of the result. ``errors`` the findings that
   ended a refused or invalid edit, defanged. ``warnings`` the check's warnings of an applied
-  one. ``rounds_used`` the repair rounds, ``seconds`` the wall time.
+  one. ``inherited_errors`` the check errors an APPLIED result still has that its input already
+  had (empty for a valid result); ``rounds_used`` the repair rounds, ``seconds`` the wall time.
+
+An input that does not check (a saved or hand-edited FSM with errors) is still editable, and the
+edit is not refused for the errors it did not cause (D-044): a result is APPLIED when every error
+it has was already in the input (same text, the names it quotes a subset of the input's), so an
+unrelated edit or a partial fix goes through and the version is kept flagged invalid. An error the
+edit ADDS is judged as ever: a repair round while one is open, else ``invalid``.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+from typing import Any, NamedTuple
 
 from fsm_llm.agents.constants import MetaBuildOutcome, MetaContextKeys, MetaDefaults
 from fsm_llm.agents.meta_builder.assembly import AssemblyMixin
@@ -120,6 +128,7 @@ class EditResult:
     rounds_used: int
     seconds: float
     warnings: tuple[str, ...]
+    inherited_errors: tuple[str, ...] = ()
 
     @property
     def applied(self) -> bool:
@@ -141,6 +150,43 @@ class _Round:
     ops_applied: int
     reply: str
     repair: str | None = None
+    inherited: tuple[str, ...] = ()
+
+
+class _Baseline(NamedTuple):
+    """What the input spec already had: the ``(code, state)`` of each finding of its compiled
+    document and the error texts of its build verdict."""
+
+    keys: frozenset[tuple[str, str]]
+    errors: tuple[str, ...]
+
+
+_QUOTED = re.compile(r"'[^']*'")
+# a list of quoted names as the loader prints it: ``['a', 'b']`` for several, ``('a')`` for one
+_NAME_LIST = re.compile(r"[\[(]\s*(?:'[^']*'\s*,?\s*)+[\])]")
+
+
+def _skeleton(message: str) -> str:
+    """``message`` with every list of quoted names and every quoted name blanked: what an error
+    says apart from the names."""
+    return _QUOTED.sub("''", _NAME_LIST.sub("<names>", message))
+
+
+def _quoted(message: str) -> frozenset[str]:
+    """The quoted names of ``message``."""
+    return frozenset(m[1:-1] for m in _QUOTED.findall(message))
+
+
+def _inherits(errors: list[str], old: tuple[str, ...]) -> bool:
+    """True when every error of ``errors`` was already in ``old``: the same text apart from the
+    names, and the names it quotes a subset of the names the old one quoted (so a list of orphan
+    states may shrink and never grow). An empty ``errors`` is not an inheritance."""
+    if not errors:
+        return False
+    return all(
+        any(_skeleton(e) == _skeleton(o) and _quoted(e) <= _quoted(o) for o in old)
+        for e in errors
+    )
 
 
 def _lines(items: Any) -> tuple[str, ...]:
@@ -198,13 +244,16 @@ class EditLane:
         return data
 
     @classmethod
-    def _baseline(cls, spec: dict[str, Any]) -> frozenset[tuple[str, str]]:
-        """The ``(code, state)`` of every finding of the document compiled from ``spec``: what
-        the input already had (empty when it does not assemble)."""
-        artifact = cls._judge(spec, False).get(_K.ARTIFACT)
+    def _baseline(cls, spec: dict[str, Any]) -> _Baseline:
+        """The findings and the error texts of the document compiled from ``spec``: what the
+        input already had (empty when it does not assemble)."""
+        data = cls._judge(spec, False)
+        artifact = data.get(_K.ARTIFACT)
         if not isinstance(artifact, dict):
-            return frozenset()
-        return frozenset((f.code, f.state) for f in check_fsm(artifact).findings)
+            return _Baseline(frozenset(), ())
+        keys = frozenset((f.code, f.state) for f in check_fsm(artifact).findings)
+        errors = tuple(str(e) for e in data.get(_K.VALIDATION_ERRORS) or ())
+        return _Baseline(keys, errors)
 
     @staticmethod
     def _introduced(
@@ -223,6 +272,7 @@ class EditLane:
         text: str,
         truncated: bool,
         repair_open: bool,
+        baseline: Callable[[], _Baseline],
     ) -> _Round:
         """Parse, apply and judge one reply text over ``base``."""
         note, ops, error = parse_reply(text)
@@ -258,15 +308,37 @@ class EditLane:
         kind = str(data.get(_K.BUILD_OUTCOME))
         spec = applied.spec if isinstance(data.get(_K.ARTIFACT), dict) else None
         repair: str | None = None
-        if kind == MetaBuildOutcome.REPAIR:
+        inherited: tuple[str, ...] = ()
+        if kind == MetaBuildOutcome.INVALID and spec is not None:
+            # DECISION plan-2026-11-30T235344-030aea07/D-044
+            # An input that already has errors takes an edit that ADDS none: every error of the
+            # result must be one the input had (same text apart from the names, the names a
+            # subset), so an unrelated change and a partial fix are applied and the version is
+            # kept flagged invalid (``save`` still refuses it, D-020). Do NOT compare by
+            # (code, state) alone (the loader's one ``schema`` error holds a LIST of names, so a
+            # new orphan state would pass), do NOT accept any result "because the input was
+            # invalid", and do NOT ask the model to fix errors nobody asked about.
+            errors = [str(e) for e in data.get(_K.VALIDATION_ERRORS) or ()]
+            old = baseline()
+            if _inherits(errors, old.errors):
+                inherited = tuple(errors)
+                kind = MetaBuildOutcome.VALID
+                data = {**data, _K.BUILD_OUTCOME: kind}
+                if repair_open:
+                    fresh = self._introduced(data[_K.ARTIFACT], old.keys)
+                    if fresh is not None:
+                        kind = MetaBuildOutcome.REPAIR
+                        data = {**data, _K.BUILD_OUTCOME: kind}
+                        repair = fresh.repair_text()
+        if kind == MetaBuildOutcome.REPAIR and not inherited:
             # a warning only: a round is worth it only for what the edit introduced
-            fresh = self._introduced(data[_K.ARTIFACT], self._baseline(base))
+            fresh = self._introduced(data[_K.ARTIFACT], baseline().keys)
             if fresh is None:
                 kind = MetaBuildOutcome.VALID
                 data = {**data, _K.BUILD_OUTCOME: kind}
             else:
                 repair = fresh.repair_text()
-        return _Round(kind, data, spec, note, applied.applied, text, repair)
+        return _Round(kind, data, spec, note, applied.applied, text, repair, inherited)
 
     # ------------------------------------------------------------------ the loop
 
@@ -304,6 +376,13 @@ class EditLane:
                 f"{MetaDefaults.REFINE_ARTIFACT_CHARS}"
             )
         prompt = edit_prompt(shown, change, requirement)
+        memo: list[_Baseline] = []
+
+        def baseline() -> _Baseline:
+            if not memo:
+                memo.append(self._baseline(spec))
+            return memo[0]
+
         history: list[dict[str, str]] = []
         previous: _Round | None = None
         best: _Round | None = None
@@ -342,7 +421,7 @@ class EditLane:
             text = reply.text or ""
             if self._on_stage is not None:
                 self._on_stage("judge", rounds, max_rounds)
-            current = self._round(spec, text, reply.truncated, more)
+            current = self._round(spec, text, reply.truncated, more, baseline)
             if current.kind == MetaBuildOutcome.REPAIR:
                 best = current
             if not more or current.kind in (MetaBuildOutcome.VALID, _UNCHANGED):
@@ -384,6 +463,7 @@ class EditLane:
                 started,
                 artifact=artifact,
                 warnings=_lines(warned),
+                inherited=_lines(final.inherited),
             )
         if final.kind == _UNCHANGED:
             return self._result(EditOutcome.UNCHANGED, final, 0, (), rounds, started)
@@ -408,6 +488,7 @@ class EditLane:
         *,
         artifact: Any = None,
         warnings: tuple[str, ...] = (),
+        inherited: tuple[str, ...] = (),
     ) -> EditResult:
         applied = outcome is EditOutcome.APPLIED and final is not None
         return EditResult(
@@ -420,4 +501,5 @@ class EditLane:
             rounds_used=rounds,
             seconds=round(self._clock() - started, 1),
             warnings=warnings,
+            inherited_errors=inherited if applied else (),
         )

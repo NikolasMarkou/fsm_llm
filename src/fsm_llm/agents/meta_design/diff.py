@@ -14,16 +14,22 @@ raises. The inputs are not changed. An unchanged pair gives an empty diff and
 
 What is compared:
 
-- ``fsm``: ``name``, ``description``, ``persona`` and ``version``; the initial state; states
+- ``fsm``: every top-level key but ``states`` and ``initial_state`` (``name``, ``description``,
+  ``persona``, ``version`` and any other, such as ``handler_only_keys``, which decides what the model
+  may write: a change there is a change, D-045); the initial state; states
   added, removed and changed (every state key but ``transitions`` is compared, so a text field,
   ``required_context_keys``, a classification or a field extraction is named when it differs);
   edges keyed ``(source, target)``: added, removed and changed (``priority``, ``description``,
   ``gate`` which is the ``requires_context_keys`` and ``logic`` of the conditions, and the
-  condition texts).
+  condition texts, compared without the spacing around commas and brackets: the compiler writes
+  ``small,medium`` where a person wrote ``small, medium``, and that is not a change).
 - ``workflow``: the header, ``body.initial_step_id`` and the steps added, removed and changed
   (``type``, ``target``, ``inputs`` (what a step reads), ``returns`` and the routing fields).
 - ``agent`` (a ``pattern`` document): the header, the base (``body.extends``), the task
   template (``contract.input_templates.task``) and the options added, removed and changed.
+
+The document ``id`` of a workflow or an agent is not compared: the compile writes it from the name
+the builder gave and a save sets it to the library name, so it moves with no change of the draft.
 
 Text from a document is untrusted: every echoed name or value goes through ``_echo``
 (control characters stripped, ``[ ] < >`` and backticks defanged, cut), also inside
@@ -34,6 +40,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -59,7 +66,11 @@ _RESERVE = 60  # room kept for the "... N more changes" line
 _KINDS = ("fsm", "workflow", "agent")
 _MISSING = object()
 _KEYED = ("field_name", "name", "id", "step_id", "target_state")
-_FSM_HEADER = ("name", "description", "persona", "version")
+_FSM_OWN = frozenset({"states", "initial_state"})  # compared below, not in the header
+_NO_HEADER = frozenset(
+    {"id"}
+)  # a workflow or an agent id follows the name or the library
+_SPACING = re.compile(r"\s*([,;:()\[\]])\s*")
 
 
 @dataclass(frozen=True)
@@ -206,6 +217,14 @@ def _brief(value: object, cap: int = _VALUE_CHARS) -> str:
     return _echo(json.dumps(value, default=str), cap)
 
 
+def _spaced(text: object) -> object:
+    """A condition text without its spacing (runs of white space are one space, none around a
+    comma or a bracket): a text that differs only there is the same text."""
+    if not isinstance(text, str):
+        return text
+    return _SPACING.sub(r"\1", " ".join(text.split()))
+
+
 def _cut(text: str, cap: int = _SUMMARY_CHARS) -> str:
     return text if len(text) <= cap else text[: cap - 3] + "..."
 
@@ -341,7 +360,7 @@ def _edges(states: Mapping[str, Any]) -> dict[tuple[str, str], list[dict[str, An
                     for c in conditions
                 ]
             )
-            flat["condition_text"] = [c.get("description") for c in conditions]
+            flat["condition_text"] = [_spaced(c.get("description")) for c in conditions]
             out.setdefault((str(sid), str(t.get("target_state"))), []).append(flat)
     for lst in out.values():
         lst.sort(
@@ -383,7 +402,7 @@ def _diff_edges(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[Change]:
 
 
 def _diff_fsm(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[Change]:
-    out = _header(old, new, _FSM_HEADER)
+    out = _header(old, new, sorted((set(old) | set(new)) - _FSM_OWN, key=str))
     if not _same(old.get("initial_state"), new.get("initial_state")):
         out.append(
             Change(
@@ -415,7 +434,7 @@ def _diff_workflow(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[Chang
     out = _header(
         {k: v for k, v in old.items() if k != "body"},
         {k: v for k, v in new.items() if k != "body"},
-        sorted((set(old) | set(new)) - {"body"}, key=str),
+        sorted((set(old) | set(new)) - {"body"} - _NO_HEADER, key=str),
     )
     if not _same(bo.get("initial_step_id"), bn.get("initial_step_id")):
         out.append(
@@ -477,7 +496,9 @@ def _diff_agent(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[Change]:
 def _strip_for_header(doc: Mapping[str, Any]) -> dict[str, Any]:
     """The document without what ``_diff_agent`` reports on its own: ``body.extends`` and
     ``body.options`` (left in ``body`` only as other keys) and the task template."""
-    out = copy.deepcopy({k: v for k, v in doc.items() if k != "body"})
+    out = copy.deepcopy(
+        {k: v for k, v in doc.items() if k != "body" and k not in _NO_HEADER}
+    )
     body = _dict(doc.get("body"))
     rest = {k: v for k, v in body.items() if k not in ("extends", "options")}
     if rest:
