@@ -1448,3 +1448,73 @@ class TestACallChildIsNotTheLastReply:
         assert prompts, [name for name, _ in flow.llm.call_history]
         assert all("Ask follow-up questions" in p for p in prompts)
         assert all("the conversation ends after it" not in p for p in prompts)
+
+
+class TestExemptStatesOfARunOnAnEndedCallChild:
+    """Plan 0bcc06f1 step 14 (claim 8): a run whose top is an ENDED CALL CHILD goes on, because
+    ``_run_rounds`` lets ``settle`` pop it first, so the ids of ``seconds_exempt_states`` are
+    checked against the frames below it even with no ``before_step``. Every other ended top
+    keeps the rule of 944e2692/D-052: a run that steps nothing is not checked."""
+
+    async def _ended_call_child(self) -> Flow:
+        flow = await _flow(steps=1)
+        await flow.api.aadvance(flow.cid)  # the request and the push
+        child = flow.child_frame()
+        manager = flow.api.fsm_manager
+        real_end = manager.end_conversation
+        refusals: list[str] = []
+
+        def refuse_once(conversation_id: str, *args: Any, **kwargs: Any) -> None:
+            if conversation_id == child and not refusals:
+                refusals.append(conversation_id)
+                raise ConversationBusyError("refused", conversation_id=conversation_id)
+            return real_end(conversation_id, *args, **kwargs)
+
+        manager.end_conversation = refuse_once  # type: ignore[method-assign]
+        await flow.api.aadvance(flow.cid)  # the child's last step; its pop is refused
+        assert flow.depth() == 2 and flow.api.has_conversation_ended(flow.cid)
+        return flow
+
+    async def test_an_unknown_id_is_refused_naming_it(self):
+        """RED on the parent: the run returned ``ok`` on the parent frame."""
+        flow = await self._ended_call_child()
+        with pytest.raises(ValueError, match="no_such_state"):
+            await flow.api.arun_until_terminal(
+                flow.cid, max_steps=10, seconds_exempt_states=["no_such_state"]
+            )
+        assert flow.depth() == 2  # refused at call time: nothing was popped
+
+    async def test_a_state_of_the_parent_is_accepted_and_the_run_goes_on(self):
+        """Passes on the parent too (the ids were never checked there)."""
+        flow = await self._ended_call_child()
+        results = await flow.api.arun_until_terminal(
+            flow.cid, max_steps=10, seconds_exempt_states=["apology"]
+        )
+        assert flow.depth() == 1 and results
+
+    async def test_a_plain_ended_root_is_still_not_checked(self):
+        """Control, passes on the parent: nothing would run, so nothing is checked."""
+        flow = await _flow(steps=0)
+        await flow.api.arun_until_terminal(flow.cid, max_steps=10)
+        assert flow.api.has_conversation_ended(flow.cid)
+        assert (
+            await flow.api.arun_until_terminal(
+                flow.cid, max_steps=10, seconds_exempt_states=["no_such_state"]
+            )
+            == ()
+        )
+
+    async def test_an_ended_pushed_frame_that_is_not_a_call_child_is_not_checked(self):
+        """Control, passes on the parent: the parent's record is final, so the frame is a
+        host's push and no run would step it."""
+        flow = await _flow(steps=1)
+        await flow.api.arun_until_terminal(flow.cid, max_steps=10)
+        leaf = kc._fsm("Leaf", "leaf_done", kc._state("leaf_done"))
+        flow.api.push_fsm(flow.cid, leaf)
+        assert flow.depth() == 2 and flow.api.has_conversation_ended(flow.cid)
+        assert (
+            await flow.api.arun_until_terminal(
+                flow.cid, max_steps=10, seconds_exempt_states=["no_such_state"]
+            )
+            == ()
+        )

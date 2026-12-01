@@ -280,30 +280,47 @@ async def _round(api: _ApiSurface, root_id: str, greetings: list[str]) -> bool:
     return await _try_push(api, root_id, frames, peek[0], greetings)
 
 
-async def _try_pop(
-    api: _ApiSurface, root_id: str, frames: list[FSMStackFrame], top_state_id: str
-) -> bool:
-    top, parent = frames[-1], frames[-2]
+def _pop_request(api: _ApiSurface, parent: FSMStackFrame, top: FSMStackFrame) -> Any:
+    """``None``, or ``(state, result_key, executor, parent_data, record, retry)`` when the
+    call record of ``parent`` is one that ``top`` answers: the one test of whether settle pops
+    ``top`` once it has ended, shared by ``_try_pop`` and ``pops_ended_call_child``."""
     parent_peek = api.fsm_manager.peek_turn(parent.conversation_id)
-    if parent_peek is None:
-        return False
-    state = _settled_state(parent, parent_peek[0])
-    if state is None:
-        return False
+    state = _settled_state(parent, parent_peek[0]) if parent_peek else None
+    result_key = kind_of(state).result_key(state) if state else None
+    if state is None or result_key is None:
+        return None
     is_call = kind_of(state).name == "call"
-    config = state.call
-    result_key = kind_of(state).result_key(state)
-    if result_key is None or (is_call and config is None):
-        return False
     executor = executor_for(state, api._executors)
-    if not is_call and not executor.serves_requests:
-        return False
+    if (is_call and state.call is None) or not (is_call or executor.serves_requests):
+        return None
     parent_data = api.fsm_manager.copy_raw_context_data(parent.conversation_id) or {}
     record = parent_data.get(result_key)
     with api._stack_lock:
         retry = top.conversation_id in api._call_marks.ending
-    if not (retry or _is_request(record, state.id)):
+    if retry or _is_request(record, state.id):
+        return state, result_key, executor, parent_data, record, retry
+    return None
+
+
+def pops_ended_call_child(api: _ApiSurface, root_id: str) -> bool:
+    """True when the top of ``root_id``'s stack is a child of a ``call`` state that settle pops
+    once it has ended (False for a shallow or closed stack; the stack lock is held for the copy)."""
+    with api._stack_lock:
+        frames = list(api.conversation_stacks.get(root_id) or ())
+    request = _pop_request(api, *frames[-2:]) if len(frames) >= 2 else None
+    return request is not None and kind_of(request[0]).name == "call"
+
+
+async def _try_pop(
+    api: _ApiSurface, root_id: str, frames: list[FSMStackFrame], top_state_id: str
+) -> bool:
+    top, parent = frames[-1], frames[-2]
+    request = _pop_request(api, parent, top)
+    if request is None:
         return False
+    state, result_key, executor, parent_data, record, retry = request
+    is_call = kind_of(state).name == "call"
+    config = state.call
     top_state = top.fsm_definition.states.get(top_state_id)
     ended = top_state is not None and not top_state.transitions
     # DECISION plan-2026-11-18T071726-5a6a1f80/D-012

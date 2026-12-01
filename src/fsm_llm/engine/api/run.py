@@ -29,7 +29,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.engine.fsm.budget import EndedFrameOffer, _check_run_budgets
 
-from .calls import settle
+from .calls import pops_ended_call_child, settle
 from .helpers import context_run
 from .surface import _ApiSurface
 
@@ -503,14 +503,21 @@ class RunMixin(_ApiSurface):
         of its stack (``_check_exempt_states``). When that top has ended, the
         ids are checked only if it is a pushed frame and ``before_step`` is
         given (the hook may pop it, D-052), against the frames below it; an
-        ended run that steps nothing is not checked. An unknown conversation
+        ended run that steps nothing is not checked, unless the top is a
+        ``call`` child that settle pops (``pops_ended_call_child``): the run
+        goes on on the parent, so the ids are checked against the frames
+        below it even with no hook. An unknown conversation
         ID raises ``ValueError`` (from ``_get_current_fsm_conversation_id``:
         ``has_conversation_ended`` answers ``False`` for it). Returns the
         frozen set.
         """
         exempt = _seconds_exempt_set(seconds_exempt_states)
         ended = self.has_conversation_ended(conversation_id)
-        if ended and before_step is None:
+        if (
+            ended
+            and before_step is None
+            and not pops_ended_call_child(self, conversation_id)
+        ):
             return exempt
         if not ended:
             # Raises ValueError for an unknown ID or an empty (corrupted) stack.
