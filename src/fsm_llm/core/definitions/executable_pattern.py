@@ -555,6 +555,8 @@ def apply_variants(body: PatternBody, selected: Sequence[str]) -> dict[str, Any]
     refused patch (the patch code and the variant name, never text of the patch).
     """
     assert body.fsm is not None
+    if bad := [n for n in selected if not isinstance(n, str)]:
+        raise PatternBodyError(f"a variant name is text, got {type(bad[0]).__name__}")
     wanted = set(selected)
     if unknown := sorted(wanted - set(body.variants)):
         raise PatternBodyError(f"unknown variant(s) {[_shown(n) for n in unknown[:5]]}")

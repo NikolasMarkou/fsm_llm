@@ -780,6 +780,52 @@ class TestTheRecordReplays:
         with pytest.raises(ex.ExecutableError):
             ei.rebuild_instance(envelope, {**record, "extra": 1}, expected)
 
+    def test_a_falsy_part_of_the_wrong_type_is_refused_and_none_is_absent(self):
+        envelope = _envelope()
+        definition, record = ei.instantiate_envelope(
+            envelope, options={"priority": 7}, variables=TONE
+        )
+        expected = ei.identity_of(envelope, definition).instance_identity
+        assert expected is not None
+
+        for part, bad in (
+            ("options", [False, 0, "", [], ()]),
+            ("variables", [False, 0, "", [], ()]),
+            ("variants", [False, 0, "", {}]),
+        ):
+            for value in bad:
+                with pytest.raises(ei.InstantiationError, match="instantiation record"):
+                    ei.rebuild_instance(envelope, {**record, part: value}, expected)
+        # None is absent, and a list or tuple of variants is a variant list
+        none_variants = {**record, "variants": None}
+        assert ei.rebuild_instance(envelope, none_variants, expected) == definition
+        with_tuple, tuple_record = ei.instantiate_envelope(
+            envelope, variants=["first"], variables=TONE
+        )
+        rebuilt = ei.rebuild_instance(
+            envelope,
+            {**tuple_record, "variants": ("first",)},
+            ei.identity_of(envelope, with_tuple).instance_identity or "",
+        )
+        assert rebuilt == with_tuple
+
+    def test_a_variant_name_that_is_not_text_is_refused_not_a_type_error(self):
+        envelope = _envelope()
+        _, record = ei.instantiate_envelope(envelope, variables=TONE)
+
+        for bad in ([{}], [[]], [1], ["first", None], [b"first"]):
+            with pytest.raises(ei.InstantiationError, match="variant name is text"):
+                ei.instantiate_body(envelope, variants=bad, variables=TONE)
+            with pytest.raises(ei.InstantiationError, match="variant name is text"):
+                ei.instantiate_envelope(envelope, variants=bad, variables=TONE)
+            with pytest.raises(ei.InstantiationError, match="variant name is text"):
+                ei.rebuild_instance(envelope, {**record, "variants": bad}, "0" * 64)
+            with pytest.raises(ep.PatternBodyError, match="variant name is text"):
+                ep.apply_variants(envelope.body, bad)
+        # a normal selection still works
+        built = ei.instantiate_body(envelope, variants=["first"], variables=TONE)
+        assert built["states"]
+
     def test_a_record_with_a_missing_option_cannot_be_replayed(self):
         envelope = _envelope(body=_body(options={}))
 

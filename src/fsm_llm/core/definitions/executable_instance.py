@@ -407,14 +407,15 @@ def _pattern_instance(
     try:
         resolved = resolve_options(body, options)
         # the record is taken BEFORE the fill pass, from values the pass only copies
-        record = {
+        record: dict[str, Any] = {
             "options": copy.deepcopy(resolved),
             "variables": dict(sorted(values.items())),
-            "variants": [name for name in body.variants if name in set(variants)],
+            "variants": [],
         }
         if body.fsm is None:
             return _generated(body, resolved, generators), record
-        patched = apply_variants(body, variants)
+        patched = apply_variants(body, variants)  # refuses a non-text or unknown name
+        record["variants"] = [name for name in body.variants if name in set(variants)]
         if nests_deeper_than(patched, MAX_DOCUMENT_DEPTH):
             raise InstantiationError(
                 f"the body nests deeper than {MAX_DOCUMENT_DEPTH} levels"
@@ -486,6 +487,11 @@ def instantiate_envelope(
     return definition, {"options": {}, "variables": dict(sorted(values.items()))}
 
 
+def _part_is(part: object, kinds: type | tuple[type, ...]) -> bool:
+    """A record part is absent (``None``) or of the given type; a falsy wrong type is not."""
+    return part is None or isinstance(part, kinds)
+
+
 def rebuild_instance(
     envelope: ExecutableEnvelope,
     record: Mapping[str, Any],
@@ -497,9 +503,9 @@ def rebuild_instance(
     if (
         not isinstance(record, Mapping)
         or set(record) - {"options", "variables", "variants"}
-        or not isinstance(record.get("options") or {}, Mapping)
-        or not isinstance(record.get("variables") or {}, Mapping)
-        or not isinstance(record.get("variants") or [], list)
+        or not _part_is(record.get("options"), Mapping)
+        or not _part_is(record.get("variables"), Mapping)
+        or not _part_is(record.get("variants"), (list, tuple))
     ):
         raise InstantiationError(
             "an instantiation record is {options: {...}, variables: {...}} "

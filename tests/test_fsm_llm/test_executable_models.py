@@ -782,6 +782,19 @@ class TestInstantiation:
             ei.rebuild_instance(envelope, tampered, expected)
         with pytest.raises(ex.ExecutableError):
             ei.rebuild_instance(envelope, {"variables": 3}, expected)
+        for part in ("options", "variables", "variants"):
+            for falsy in (False, 0, ""):
+                with pytest.raises(ex.InstantiationError):
+                    ei.rebuild_instance(envelope, {**record, part: falsy}, expected)
+        # None stays "absent" for a body with no options and no variants
+        assert (
+            ei.rebuild_instance(
+                envelope,
+                {"options": None, "variables": record["variables"], "variants": None},
+                expected,
+            )
+            == definition
+        )
         assert issubclass(ex.InstanceIdentityMismatchError, ex.InstantiationError)
 
 
