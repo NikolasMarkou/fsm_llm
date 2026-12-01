@@ -1569,6 +1569,11 @@
       "delta": 1,
       "reason": "step 20.1 of plan 276ef57a (D-075 to D-078): four anchors added (D-037 on check_executable, D-075 in response.py, D-076 in session.py, D-077 in workflow.py); none lost",
       "token": "plan-2026-11-28T175224-276ef57a/D-077"
+    },
+    {
+      "delta": 1,
+      "reason": "D-005 of plan 030aea07 adds the anchor of MetaBuilderAgent.adopt (session.py): the one seam that seeds a session from a draft; do not reach into the agent's private session or copy refine's body",
+      "token": "plan-2026-11-30T235344-030aea07/D-005"
     }
   ]
 }

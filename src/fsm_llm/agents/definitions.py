@@ -681,3 +681,24 @@ class MetaBuilderResult(AgentResult):
         default=0.0, description="Seconds the build call and its repair rounds took."
     )
     conversation_turns: int = 0
+
+
+class MetaDraft(BaseModel):
+    """The draft a meta-builder session holds, as ``MetaBuilderAgent.get_draft`` returns it.
+
+    A read-only copy: the model is frozen and ``artifact`` is a deep copy, so changing either
+    never changes the session. ``spec`` is the model's own spec text the current artifact was
+    compiled from (``""`` when none is stored: ``refine`` then shows the compiled artifact);
+    ``requirements`` are the stored request lines, ``warnings`` the check warnings of the build.
+    The same fields go back in through ``MetaBuilderAgent.adopt``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    artifact_type: ArtifactType
+    artifact: dict[str, Any]
+    spec: str = ""
+    requirements: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
+    is_valid: bool = True
+    repair_rounds_used: int = 0

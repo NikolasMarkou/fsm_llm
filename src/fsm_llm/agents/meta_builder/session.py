@@ -4,11 +4,14 @@
 ``advance`` when it is due; ``_build_turn`` reports the build outcome; ``_record_failed_build`` routes a
 failed build step to ``build_failed``; ``_collect_fallback`` is the canned reply when the reply call
 failed). ``_with_build_prompt`` (module level) closes every collect reply with ``META_BUILD_PROMPT``
-(D-024, D-025). ``SessionMixin`` holds the methods.
+(D-024, D-025). ``refine`` revises a finished build; ``adopt`` seeds a finished session from a draft
+(D-005 of plan 030aea07). ``SessionMixin`` holds the methods.
 """
 
 from __future__ import annotations
 
+import copy
+from collections.abc import Iterable
 from typing import Any
 
 from fsm_llm import API
@@ -184,6 +187,109 @@ class SessionMixin(_MetaBuilderSurface):
             f"Refine complete: the change was applied.\n\n{presentation}\n\n"
             f"The artifact JSON has been updated."
         )
+
+    def adopt(
+        self,
+        artifact: dict[str, Any],
+        *,
+        artifact_type: ArtifactType | str,
+        spec: str | None = None,
+        requirements: Iterable[str] = (),
+        warnings: Iterable[str] = (),
+        is_valid: bool = True,
+    ) -> None:
+        """Seed a finished session from a draft, as if a build had just completed with it.
+
+        Afterwards ``is_complete`` is true, ``get_result`` and ``get_draft`` give the draft and
+        ``refine`` revises it: from ``spec`` when one is given (the model's own spec text, the
+        same thing a build stores), else from the compiled artifact, as a build with no stored
+        spec does. ``requirements`` are the stored request lines; with none, one fixed line
+        written by code is stored (``MetaDefaults.ADOPT_REQUIREMENT``), never a user's words.
+
+        Replaces whatever session there was (an empty agent, a collecting one, a complete one or
+        a failed build) with a fresh one; the agent is not re-entrant, so call it only when no
+        ``send`` or ``refine`` is running. It makes no model call and counts no turn of
+        ``max_turns``. Raises ``MetaBuilderError`` for an unknown type, an artifact that is not a
+        JSON object or whose text passes ``REFINE_ARTIFACT_CHARS``, a spec past that cap or more
+        than ``ADOPT_MAX_ITEMS`` requirements or warnings, always before the session changes; a
+        requirement or warning past ``REFINE_CHANGE_CHARS`` is cut to it.
+        """
+        # DECISION plan-2026-11-30T235344-030aea07/D-005
+        # The one seam that seeds a session from outside (undo, redo and load of the design
+        # chat). Do NOT reach into `_api` or `_session_data` from a driver, do NOT copy the
+        # body of `refine` there (a second path around `_build_loop`, D-064 of plan 276ef57a),
+        # and do NOT reuse the finished conversation (`done` is terminal): this builds a fresh
+        # `API` and writes the keys `refine` and `get_result` read. The requirements are code's
+        # line unless the caller gives its own; a loaded document never becomes a user's words.
+        try:
+            kind = ArtifactType(artifact_type)
+        except ValueError as e:
+            raise MetaBuilderError(f"Unknown artifact type: {artifact_type!r}") from e
+        if not isinstance(artifact, dict):
+            raise MetaBuilderError("The artifact to adopt must be a JSON object")
+        try:
+            text = format_artifact_json(artifact)
+        except (TypeError, ValueError) as e:
+            raise MetaBuilderError(f"The artifact to adopt is not JSON: {e}") from e
+        cap = MetaDefaults.REFINE_ARTIFACT_CHARS
+        if len(text) > cap:
+            raise MetaBuilderError(
+                f"The artifact is {len(text)} characters; a revision shows at most {cap}"
+            )
+        if spec is not None and not isinstance(spec, str):
+            raise MetaBuilderError("The spec to adopt must be text")
+        if spec and len(spec) > cap:
+            raise MetaBuilderError(
+                f"The spec is {len(spec)} characters; a revision shows at most {cap}"
+            )
+        lines = {
+            name: self._adopt_lines(name, values)
+            for name, values in (("requirements", requirements), ("warnings", warnings))
+        }
+        stored = lines["requirements"] or [MetaDefaults.ADOPT_REQUIREMENT]
+        fresh = self._create_api()
+        try:
+            conversation_id, _ = fresh.start_conversation(
+                initial_context=self._turn_hints("", stored, build_requested=False)
+            )
+            fresh.update_context(
+                conversation_id,
+                {
+                    _K.ARTIFACT_TYPE: kind.value,
+                    _K.ARTIFACT: copy.deepcopy(artifact),
+                    _K.BUILD_SPEC: spec or "",
+                    _K.BUILD_OUTCOME: (
+                        MetaBuildOutcome.VALID if is_valid else MetaBuildOutcome.INVALID
+                    ),
+                    _K.VALIDATION_ERRORS: [],
+                    _K.BUILD_PROGRESS: {
+                        "percentage": 100.0,
+                        "missing": [],
+                        "warnings": lines["warnings"],
+                    },
+                },
+            )
+            result = self._result_from(fresh.get_data(conversation_id))
+        except BaseException:
+            fresh.close()
+            raise
+        old, self._api, self._conversation_id = self._api, fresh, conversation_id
+        self._result = result
+        if old is not None:
+            old.close()
+
+    @staticmethod
+    def _adopt_lines(name: str, values: Iterable[str]) -> list[str]:
+        """``values`` as a list of text lines, each cut to ``REFINE_CHANGE_CHARS``; refused when
+        one is not text or there are more than ``ADOPT_MAX_ITEMS``."""
+        items = [values] if isinstance(values, str) else list(values)
+        if len(items) > MetaDefaults.ADOPT_MAX_ITEMS:
+            raise MetaBuilderError(
+                f"Too many {name} to adopt: {len(items)} (at most {MetaDefaults.ADOPT_MAX_ITEMS})"
+            )
+        if not all(isinstance(item, str) for item in items):
+            raise MetaBuilderError(f"The {name} to adopt must be text lines")
+        return [item[: MetaDefaults.REFINE_CHANGE_CHARS] for item in items if item]
 
     def _session(self) -> tuple[API, str]:
         """The started session's API and conversation id."""

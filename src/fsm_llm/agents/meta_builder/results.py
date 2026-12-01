@@ -1,16 +1,17 @@
 """The result and state readers of the meta-builder agent (plan d454fd62 step 90; the old ``agents/meta_builder.py``, same dotted path).
 
-``is_complete``, ``get_result``, ``get_internal_state`` (for the monitor), ``run_interactive`` (a session
+``is_complete``, ``get_result``, ``get_draft``, ``get_internal_state`` (for the monitor), ``run_interactive`` (a session
 on stdin and stdout) and ``_result_from`` (the result of the last build recorded in a context).
 ``ResultsMixin`` holds them.
 """
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from fsm_llm.agents.constants import MetaBuildOutcome
-from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult
+from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult, MetaDraft
 from fsm_llm.agents.exceptions import MetaBuilderError
 from fsm_llm.agents.meta_output import format_artifact_json
 from fsm_llm.core.codes import Status
@@ -43,6 +44,31 @@ class ResultsMixin(_MetaBuilderSurface):
         if self._result is not None:
             return self._result
         return self._result_from(self._session_data())
+
+    def get_draft(self) -> MetaDraft | None:
+        """The finished build as a read-only draft, ``None`` when no build is complete.
+
+        The artifact, the model's spec text it came from (``""`` when none is stored, as after a
+        ``run`` whose session is closed), the stored requirements, the check warnings and the
+        validity. Every value is a copy: changing it never changes the session. No model call.
+        Feeding it back through ``adopt`` restores the draft.
+        """
+        if not self.is_complete():
+            return None
+        result = self.get_result()
+        if not result.artifact:
+            return None
+        data = self._session_data()
+        spec = data.get(_K.BUILD_SPEC)
+        return MetaDraft(
+            artifact_type=result.artifact_type,
+            artifact=copy.deepcopy(result.artifact),
+            spec=spec if isinstance(spec, str) else "",
+            requirements=tuple(map(str, data.get(_K.REQUIREMENTS) or [])),
+            warnings=tuple(result.validation_warnings),
+            is_valid=result.is_valid,
+            repair_rounds_used=result.repair_rounds_used,
+        )
 
     def get_internal_state(self) -> dict[str, Any]:
         """Session state for the monitor: phase, turns, type, build progress.

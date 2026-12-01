@@ -34,6 +34,10 @@ class MetaDefaults:
     # the change text one build prompt carries.
     REFINE_ARTIFACT_CHARS = 16000
     REFINE_CHANGE_CHARS = 2000
+    # ``MetaBuilderAgent.adopt`` (D-005 of plan 030aea07): the requirement line code writes when a
+    # draft comes with none (never a user's words) and the most requirements or warnings one adopt takes.
+    ADOPT_REQUIREMENT = "Revise the saved artifact."
+    ADOPT_MAX_ITEMS = 100
 
     # Artifact-type classification (the ``classify`` state of the meta FSM)
     TYPE_CONFIDENCE_THRESHOLD = 0.4

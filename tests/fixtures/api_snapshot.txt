@@ -1394,6 +1394,8 @@ fsm_llm.agents.MemorySessionStore class(SessionStore)
   def save_session_with_memory(self, session_id: str, state: SessionState, memory: WorkingMemory) -> None
 fsm_llm.agents.MetaBuilderAgent class
   def __init__(self, config: AgentConfig | None = None, *, registry: ExecutableRegistry | None = None, allow_executables: Iterable[str] = (), **api_kwargs: Any) -> None
+  def adopt(self, artifact: dict[str, Any], *, artifact_type: ArtifactType | str, spec: str | None = None, requirements: Iterable[str] = (), warnings: Iterable[str] = (), is_valid: bool = True) -> None
+  def get_draft(self) -> MetaDraft | None
   def get_internal_state(self) -> dict[str, Any]
   def get_result(self) -> MetaBuilderResult
   def is_complete(self) -> bool
@@ -1441,6 +1443,14 @@ fsm_llm.agents.MetaBuilderResult class(AgentResult)
   field repair_rounds_used: int = 0
   field repair_seconds: float = 0.0
   field conversation_turns: int = 0
+fsm_llm.agents.MetaDraft class(BaseModel)
+  field artifact_type: ArtifactType required
+  field artifact: dict[str, Any] required
+  field spec: str = ''
+  field requirements: tuple[str, ...] = ()
+  field warnings: tuple[str, ...] = ()
+  field is_valid: bool = True
+  field repair_rounds_used: int = 0
 fsm_llm.agents.MetaValidationError class(MetaBuilderError)
   def __init__(self, message: str, errors: list[str] | None = None, **kwargs: Any)
 fsm_llm.agents.NativeFunctionCallingReactAgent class(PatternAgent)
