@@ -1734,6 +1734,11 @@
       "delta": 1,
       "reason": "plan bae35b90 step 10: new anchor D-011 in monitor/server/application.py (the CSP: font-src for the dashboard fonts, a relaxed copy for the two docs pages only)",
       "token": "plan-2026-12-01T144430-bae35b90/D-011"
+    },
+    {
+      "delta": 2,
+      "reason": "plan bae35b90 step 14: new anchor D-013 in monitor/static/pages/builder_design.js (a read-only draft keeps undo, redo, goto and Edit JSON) and builder.js (a graph reply paints only while it is the latest request); two tokens",
+      "token": "plan-2026-12-01T144430-bae35b90/D-013"
     }
   ]
 }

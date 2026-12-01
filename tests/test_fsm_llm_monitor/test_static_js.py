@@ -1039,7 +1039,9 @@ class TestBuilderDesignWorkspace:
         assert out["stoppedAfterFirst404"] is True
         assert out["afterResetPolls"] >= 1  # a new session polls again
 
-    def test_a_read_only_artifact_says_why_and_refuses_every_write(self, probe):
+    def test_a_read_only_artifact_says_why_and_refuses_what_the_model_would_write(
+        self, probe
+    ):
         out = probe("builder_design")["readonly"]
         assert out["noticeShown"] and "Read-only." in out["notice"]
         assert (
@@ -1047,12 +1049,19 @@ class TestBuilderDesignWorkspace:
             or "The builder cannot edit" in out["notice"]
         )
         assert out["freeText"] == {"requests": 0, "bubble": True}
-        assert out["writes"] == 0  # /undo, /fix all and /goto 1 sent nothing
+        assert out["writes"] == 0  # /fix all, /suggest more and /apply 1 sent nothing
+        assert out["history"] == [
+            "undo",
+            "goto",
+        ]  # no model call: the server takes them
         assert out["reads"] == ["show", "check", "diff", "try", "ask"]
         assert out["placeholder"].startswith("Read-only:")
-        assert "Edits are off" in out["hint"]
-        assert out["editBtn"] == "none" and out["adopt"] is False
-        assert 'data-cmd="undo" data-fk="chip-undo" disabled' in out["chipsRow"]
+        assert "Changes written by the builder are off" in out["hint"]
+        assert out["editBtn"] != "none" and out["adopt"] is True  # Edit JSON stays
+        assert (
+            'data-cmd="suggest_more" data-fk="chip-suggest_more" disabled'
+            in (out["chipsRow"])
+        )
         assert 'data-cmd="show" data-fk="chip-show" title' in out["chipsRow"]  # enabled
 
     def test_a_reply_with_no_design_is_todays_layout(self, probe):
@@ -2966,3 +2975,56 @@ class TestPagesRoundB:
         out = probe("builder_discard_inflight")
         assert out["resetIdle"] == {"deletes": []}  # D-052 unchanged
         assert out["startIdle"] == {"deletes": []}
+
+
+class TestBuilderDiagramFollows:
+    """Plan bae35b90 step 14 (D-013): in build mode the diagram follows the draft.
+
+    `builder_diagram_follows.mjs` draws through the real `renderGraph` and answers like the server: undo,
+    redo, goto and adopt are model-free and taken on a draft the builder cannot write again. Two causes of
+    a diagram that stopped following were found in a browser: that lock, and a slow graph reply of an
+    older draft painting over a newer one.
+    """
+
+    def test_a_hand_edit_the_builder_cannot_read_back_keeps_the_way_out_open(
+        self, probe
+    ):
+        out = probe("builder_diagram_follows")["handEdit"]
+        assert out["command"] == "adopt" and out["drawn"] == ["a", "b", "c"]
+        assert out["readOnly"] is True  # the builder cannot write this draft again
+        assert out["editButton"] != "none" and out["canAdopt"] is True
+        assert out["undoChipOff"] is False  # can_undo is true
+        assert (
+            out["versionButtons"] == [False, False] and out["versionsUndoOff"] is False
+        )
+        assert out["ideasChipOff"] is True  # what the model would write stays off
+
+    def test_undo_and_redo_change_the_diagram_on_such_a_draft(self, probe):
+        out = probe("builder_diagram_follows")
+        assert out["undo"] == {
+            "commands": ["undo"],
+            "drawn": ["a", "b"],
+            "readOnly": False,
+        }
+        assert out["redo"] == {"commands": ["redo"], "drawn": ["a", "b", "c"]}
+
+    def test_the_commands_the_model_would_write_stay_refused_and_send_nothing(
+        self, probe
+    ):
+        out = probe("builder_diagram_follows")
+        assert out["modelRefused"] == {"requests": 0, "refusedBubble": True}
+
+    def test_a_second_hand_edit_on_such_a_draft_goes_to_the_server(self, probe):
+        out = probe("builder_diagram_follows")["secondEdit"]
+        assert out == {"command": "adopt", "editor": "none"}
+
+    def test_a_late_graph_reply_of_an_older_draft_does_not_paint_over_the_newer_one(
+        self, probe
+    ):
+        out = probe("builder_diagram_follows")["staleGraph"]
+        assert out["afterUndo"] == ["a", "b"]
+        assert out["afterLateReply"] == ["a", "b"]  # not a, b, c
+
+    def test_a_late_graph_reply_does_not_fill_a_hidden_diagram(self, probe):
+        out = probe("builder_diagram_follows")["lateAfterHide"]
+        assert out == {"graph": "none", "drawn": ["a", "b"]}

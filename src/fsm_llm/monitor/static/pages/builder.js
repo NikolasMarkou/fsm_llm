@@ -289,7 +289,7 @@ function _onComplete(data) {
     if (data.error && (!data.artifact_json || data.artifact_json === '{}')) {
         renderJson($('builder-result-json'), '{}');
         $('builder-result-summary').innerHTML = '';
-        $('builder-result-graph').style.display = 'none';
+        _hideGraph();
         _setEditing(false);
         $('builder-edit-btn').style.display = 'none';
         const errLaunchBtn = $('builder-launch-btn');
@@ -331,12 +331,11 @@ function _onComplete(data) {
     const agentForm = $('builder-agent-launch-form');
     if (agentForm) agentForm.style.display = 'none';
 
-    const graphContainer = $('builder-result-graph');
     if (artifactType === 'fsm' && Object.keys(asObject(artifact.states)).length > 0) {
-        graphContainer.style.display = 'block';
+        $('builder-result-graph').style.display = 'block';
         _renderBuilderGraph(artifact);
     } else {
-        graphContainer.style.display = 'none';
+        _hideGraph();
     }
 
     renderJson($('builder-result-json'), _artifact || '{}');
@@ -552,19 +551,34 @@ function _buildResultSummary(artifact, artifactType) {
     return html;
 }
 
+// DECISION plan-2026-12-01T144430-bae35b90/D-013
+// The diagram shows the LAST draft that asked for it. Each graph request takes the next number and a reply paints
+// only when its number is still the latest (`_hideGraph` takes one too): a slow /api/fsm/visualize reply of an older
+// draft (a large FSM, a busy server) landed after an undo and painted the old draft over the new one. The session
+// token alone cannot tell two requests of one session apart. Do NOT paint on the token only, and do NOT drop the
+// number from `_hideGraph` (a late reply would fill the hidden svg the next shown graph starts from).
+let _graphSeq = 0;
+
+/** Hide the diagram (no FSM states to draw) and drop any graph reply still on its way. */
+function _hideGraph() {
+    _graphSeq++;
+    $('builder-result-graph').style.display = 'none';
+}
+
 function _renderBuilderGraph(fsmDef) {
     const token = _sessionToken;
+    const seq = ++_graphSeq;
     const svg = $('builder-result-svg');
     const errEl = $('builder-result-graph-error');
     if (errEl) { errEl.textContent = ''; errEl.style.display = 'none'; }
     if (svg) svg.style.display = '';
     postJson('/api/fsm/visualize', fsmDef)
         .then(vizData => {
-            if (token !== _sessionToken) return;
+            if (token !== _sessionToken || seq !== _graphSeq) return;
             renderGraph('builder-result-svg', vizData, { colorVar: 'var(--primary-dim)', rx: 4, nodeClass: 'fsm' });
         })
         .catch(e => {
-            if (token !== _sessionToken) return;
+            if (token !== _sessionToken || seq !== _graphSeq) return;
             console.error('Builder graph render failed:', e);
             // Keep #builder-result-svg in the DOM for the next result; show the
             // error in its sibling instead of replacing the container.
@@ -707,8 +721,12 @@ export function editBuilderResult() {
     const agentForm = $('builder-agent-launch-form');
     if (agentForm) agentForm.style.display = 'none';
     const hasStates = _artifactType === 'fsm' && Object.keys(asObject(edited.states)).length > 0;
-    $('builder-result-graph').style.display = hasStates ? 'block' : 'none';
-    if (hasStates) _renderBuilderGraph(edited);
+    if (hasStates) {
+        $('builder-result-graph').style.display = 'block';
+        _renderBuilderGraph(edited);
+    } else {
+        _hideGraph();
+    }
     showStatus('builder-status', 'Edited JSON applied; Launch checks it', 'success');
 }
 

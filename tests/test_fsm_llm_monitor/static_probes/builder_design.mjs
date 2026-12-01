@@ -266,11 +266,15 @@ commandReply = () => ({ reply: 'ok', ...fields(), design: mk({ editable: false, 
 log.commands.length = 0;
 await say('please add a state', 20);
 const freeText = { requests: log.commands.length, bubble: bubbles().includes('read-only here') };
-await say('/undo', 20); await say('/fix all', 20); await say('/goto 1', 20);
+await say('/fix all', 20); await say('/suggest more', 20); await say('/apply 1', 20);
 const writes = log.commands.length;
+// undo, redo, goto call no model and the server takes them on any draft (step 14, D-013 of plan bae35b90)
+await say('/undo', 20); await say('/goto 1', 20);
+const history = log.commands.map(c => c.command);
+log.commands.length = 0;
 await say('/show', 25); await say('/check', 25); await say('/diff', 25); await say('/try x', 25); await say('/ask q', 25);
 result.readonly = {
-    freeText, writes, reads: log.commands.map(c => c.command), notice: html('design-readonly'), noticeShown: shown('design-readonly'), placeholder: el('builder-message-input').placeholder,
+    freeText, writes, history, reads: log.commands.map(c => c.command), notice: html('design-readonly'), noticeShown: shown('design-readonly'), placeholder: el('builder-message-input').placeholder,
     hint: el('builder-hint').textContent, editBtn: el('builder-edit-btn').style.display, chipsRow: html('builder-chips'), adopt: design.canAdopt(), chipHeader: html('design-header-chips'),
     status: el('builder-status-slot') && el('builder-status').innerHTML,
 };

@@ -39,8 +39,13 @@ const VERBS = {
     redo: 'Redoing', goto: 'Moving to a version', fix: 'Fixing the draft', try: 'Running a try',
     adopt: 'Applying your edit', suggest_more: 'Asking the model for ideas', apply_idea: 'Applying an idea', ask: 'Thinking about your question', save: 'Saving to the library', save_session: 'Saving the session',
 };
-// A read-only artifact refuses these; the others never change the draft.
-const WRITE_COMMANDS = ['undo', 'redo', 'goto', 'fix', 'adopt', 'apply_idea', 'suggest_more'];
+// DECISION plan-2026-12-01T144430-bae35b90/D-013
+// A draft the builder cannot write again (`editable: false`) refuses only what needs the builder to write it: these
+// three. Undo, redo, goto and adopt (Edit JSON) call no model and the server takes them on ANY draft; its own reply
+// to a refused /fix names them as the way out ("correct the JSON by hand and apply it again, or go back to an
+// earlier version"). Do NOT refuse them on the page: a hand edit the builder cannot read back (a priority it would
+// number differently, a dangling edge) made every later change impossible, so the diagram could never follow again.
+const MODEL_COMMANDS = ['fix', 'apply_idea', 'suggest_more'];
 const PROGRESS_POLL_MS = 1200;
 const FIRST_POLL_MS = 250;
 const MAX_CARDS = 40;
@@ -241,8 +246,6 @@ export function applyReply(data) {
 /** Called by builder.js after it painted a result: the pieces of the result panel the workspace overrides. */
 export function afterPaint() {
     if (!_mounted) return;
-    const edit = $('builder-edit-btn');
-    if (edit && isReadOnly()) edit.style.display = 'none';
     _renderCards();
     _show('builder-design-cards', true);
 }
@@ -259,7 +262,7 @@ export function savePrefill(artifact) {
 /** The status line after a result was painted: a read-only artifact does not say it can be refined. */
 export function completeStatus(fallback) {
     if (!isActive()) return fallback;
-    if (isReadOnly()) return 'Opened read-only. Use the commands below to look at it.';
+    if (isReadOnly()) return 'The builder cannot change this draft. Edit the JSON by hand, or use the commands below to look at it.';
     return typeof _design.loaded_name === 'string' && _design.loaded_name
         ? 'Opened for editing. Describe a change below, then save it under its name or another one.'
         : fallback;
@@ -268,7 +271,7 @@ export function completeStatus(fallback) {
 /** The input placeholder: the design workspace says what it takes, a read-only artifact says what it refuses. */
 export function placeholder(fallback) {
     if (!isActive()) return fallback;
-    if (isReadOnly()) return 'Read-only: /show /diff /check /try /ask';
+    if (isReadOnly()) return 'Read-only: /show /diff /check /try /ask /undo /redo';
     return _design.versions?.length ? 'Describe a change, or type a /command (Enter to send)' : fallback;
 }
 
@@ -321,7 +324,7 @@ function _renderHeader() {
     const reason = typeof d.editable_reason === 'string' ? d.editable_reason.trim() : '';
     _show('design-readonly', ro);
     _paint('design-readonly', ro
-        ? `${ICON.lock}<div><strong>Read-only.</strong> ${esc(_text(reason || 'The builder cannot edit this artifact.', 400))} You can still use /show, /diff, /check, /try and /ask.</div>`
+        ? `${ICON.lock}<div><strong>Read-only.</strong> ${esc(_text(reason || 'The builder cannot edit this artifact.', 400))} You can still edit the JSON by hand, go back with /undo, and use /show, /diff, /check, /try and /ask.</div>`
         : '');
 
     const banner = typeof d.banner === 'string' ? d.banner.trim() : '';
@@ -672,7 +675,7 @@ function _sessionField(d) {
 function _renderVersions() {
     const d = _design;
     const versions = _list(d.versions).map(v => _obj(v));
-    const canEdit = d.editable !== false && !_busy;
+    const canEdit = !_busy;   // history moves call no model: they stay on a draft the builder cannot write (D-013)
     const bar = `<div class="dver-bar"><button class="btn btn-sm" type="button" data-action="design" data-design="cmd" data-cmd="undo" data-fk="v-undo"${canEdit && d.can_undo ? '' : ' disabled'}>${ICON.undo}<span>Undo</span></button>
         <button class="btn btn-sm" type="button" data-action="design" data-design="cmd" data-cmd="redo" data-fk="v-redo"${canEdit && d.can_redo ? '' : ' disabled'}>${ICON.redo}<span>Redo</span></button>
         <span class="dver-save dsess"><input type="text" class="dsess-name" data-sess="name" data-fk="sess-name" value="${esc(_sessionField(d))}" maxlength="64" placeholder="Session name" aria-label="Name to keep this design session under" autocomplete="off">
@@ -708,8 +711,8 @@ function _renderChips() {
         _chipBtn('show', 'Show', ICON.eye, off, 'Print the draft')
         + _chipBtn('diff', 'Diff', ICON.diff, off, 'What changed since the previous version')
         + _chipBtn('check', 'Check', ICON.check, off, 'Run the checks')
-        + _chipBtn('undo', 'Undo', ICON.undo, off || ro || !d.can_undo, ro ? 'Read-only artifact' : 'Go back one version')
-        + _chipBtn('redo', 'Redo', ICON.redo, off || ro || !d.can_redo, ro ? 'Read-only artifact' : 'Go forward one version')
+        + _chipBtn('undo', 'Undo', ICON.undo, off || !d.can_undo, 'Go back one version')
+        + _chipBtn('redo', 'Redo', ICON.redo, off || !d.can_redo, 'Go forward one version')
         + _chipBtn('suggest_more', 'More ideas', ICON.wand, off || ro, ro ? 'Read-only artifact' : 'Ask the model for ideas of its own (its opinion, one model call)')
         + _chipBtn('try', 'Try', ICON.play, off, 'Open the Try tab')
         + _chipBtn('ask', 'Ask', ICON.ask, off, 'Ask a question about the draft'));
@@ -769,7 +772,7 @@ function _syncInput() {
     const hint = $('builder-hint');
     if (hint) {
         hint.textContent = isReadOnly()
-            ? 'Read-only: /show  /diff  /check  /try  /ask. Edits are off.'
+            ? 'Read-only: /show  /diff  /check  /try  /ask  /undo  /redo, or Edit JSON. Changes written by the builder are off.'
             : '/show  /diff  /check  /undo  /redo  /fix N|all  /suggest more  /apply N  /try a | b  /ask question  /save NAME  /save-session NAME';
     }
 }
@@ -918,7 +921,7 @@ export function interceptInput(text) {
     }
     if (isReadOnly()) {
         _host.appendBubble('user', text);
-        _host.appendBubble('error', 'This artifact is read-only here, so a change request would be refused. Use /show, /diff, /check, /try or /ask.');
+        _host.appendBubble('error', 'This artifact is read-only here, so a change request would be refused. Edit the JSON by hand, or use /show, /diff, /check, /try, /ask or /undo.');
         return true;
     }
     return false;
@@ -932,8 +935,8 @@ export async function runCommand(command, args = {}, opts = {}) {
     if (!isActive()) return null;
     const sid = _host.sessionId();
     if (!sid) { _host.appendBubble('error', 'There is no open session. Start a new build.'); return null; }
-    if (WRITE_COMMANDS.includes(command) && isReadOnly()) {
-        _host.appendBubble('error', 'This artifact is read-only here: it cannot be changed.');
+    if (MODEL_COMMANDS.includes(command) && isReadOnly()) {
+        _host.appendBubble('error', 'This artifact is read-only here: the builder cannot write a change to it. Edit the JSON by hand or go back with /undo.');
         return null;
     }
     if (_host.isBusy()) { showToast('A request is still running. Wait for it to finish.', 'error'); return null; }
@@ -962,7 +965,7 @@ export async function runCommand(command, args = {}, opts = {}) {
 
 /** The Edit JSON apply of builder.js: the hand edit becomes a new version on the server (never only on the page). */
 export function canAdopt() {
-    return isActive() && !isReadOnly() && !!_host?.sessionId?.();
+    return isActive() && !!_host?.sessionId?.();
 }
 
 export async function adoptEdit(doc) {
