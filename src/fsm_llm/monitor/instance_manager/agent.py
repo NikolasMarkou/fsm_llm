@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import os
 import threading
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -185,6 +186,36 @@ def _agent_result_fields(result: Any) -> dict[str, Any]:
         fields["total_iterations"] = getattr(trace, "total_iterations", 0)
         fields["tools_used"] = _tools_used(getattr(trace, "tool_calls", []))
     return fields
+
+
+def _last_tool_name(log: Sequence[dict[str, Any]]) -> str:
+    """The ``tool_name`` of the newest log entry that has one, else ``""`` (read from the end by
+    index, so a live log is neither copied nor iterated)."""
+    for i in range(len(log) - 1, -1, -1):
+        tool = (log[i].get("data") or {}).get("tool_name")
+        if tool:
+            return str(tool)
+    return ""
+
+
+def _live_progress(collector: Any, last_tool: str) -> dict[str, Any]:
+    """The progress fields of a running agent, from the transition events of its collector."""
+    events = collector.get_events(limit=0)
+    transitions = [e for e in events if e.event_type == "state_transition"]
+    transition_count = len(transitions)
+    # get_events is newest first.
+    current_state = next((e.target_state for e in transitions if e.target_state), "")
+    # Count iterations by counting entries into the "think" state, which is universal across
+    # agent patterns. Fall back to the heuristic (transition_count+1)//2 for non-standard patterns.
+    think_count = sum(1 for e in transitions if e.target_state == "think")
+    return {
+        "current_state": current_state,
+        "iteration_count": think_count
+        if think_count > 0
+        else (transition_count + 1) // 2,
+        "last_tool_call": last_tool,
+        "transition_count": transition_count,
+    }
 
 
 def _stub_fn(response: str) -> Any:
@@ -516,14 +547,13 @@ class AgentsMixin(_InstanceSurface):
         )
         return True
 
-    def get_agent_status(self, instance_id: str) -> dict[str, Any]:
-        """Get agent status including real-time progress and partial results."""
-        inst = self._get_agent(instance_id)
+    def _reconcile_agent(self, inst: ManagedAgent) -> tuple[str, Any, str | None]:
+        """``(status, result, error)`` of an agent, read under one lock so they agree.
 
-        # Reconcile a dead thread and snapshot all mutable fields under one lock
-        # so status/result/error are mutually consistent for the rest of this call
-        # (DECISION plan_2026-05-29_0c00a594/D-003 [STALE]). A thread that died while
-        # "running" or "cancelling" is resolved here so it never stays stuck.
+        A thread that died while "running" or "cancelling" is resolved here so it never stays
+        stuck (DECISION plan_2026-05-29_0c00a594/D-003 [STALE]). The one rule of
+        ``get_agent_status`` and ``agent_progress``.
+        """
         with self._lock:
             if (
                 inst.thread
@@ -534,9 +564,12 @@ class AgentsMixin(_InstanceSurface):
                     inst.status = "cancelled"
                 else:
                     inst.status = "completed" if inst.result is not None else "failed"
-            status = inst.status
-            inst_result = inst.result
-            inst_error = inst.error
+            return inst.status, inst.result, inst.error
+
+    def get_agent_status(self, instance_id: str) -> dict[str, Any]:
+        """Get agent status including real-time progress and partial results."""
+        inst = self._get_agent(instance_id)
+        status, inst_result, inst_error = self._reconcile_agent(inst)
 
         result: dict[str, Any] = {
             "instance_id": instance_id,
@@ -550,33 +583,9 @@ class AgentsMixin(_InstanceSurface):
         with inst._conv_lock:
             conversation_log = list(inst.conversation_log)
 
-        # Derive real-time progress from per-instance collector events
         collector = self._collectors.get(instance_id)
         if collector and status == "running":
-            events = collector.get_events(limit=0)
-            transitions = [e for e in events if e.event_type == "state_transition"]
-            transition_count = len(transitions)
-            # get_events is newest first.
-            current_state = next(
-                (e.target_state for e in transitions if e.target_state), ""
-            )
-            # Count iterations by counting entries into the "think" state,
-            # which is universal across agent patterns. Fall back to the
-            # heuristic (transition_count+1)//2 for non-standard patterns.
-            think_count = sum(1 for e in transitions if e.target_state == "think")
-            iteration_count = (
-                think_count if think_count > 0 else (transition_count + 1) // 2
-            )
-            last_tool = ""
-            for entry in reversed(conversation_log):
-                tool = (entry.get("data") or {}).get("tool_name")
-                if tool:
-                    last_tool = str(tool)
-                    break
-            result["current_state"] = current_state
-            result["iteration_count"] = iteration_count
-            result["last_tool_call"] = last_tool
-            result["transition_count"] = transition_count
+            result.update(_live_progress(collector, _last_tool_name(conversation_log)))
 
         if inst_result is not None:
             result.update(_agent_result_fields(inst_result))
@@ -588,6 +597,27 @@ class AgentsMixin(_InstanceSurface):
         result["conversation_log"] = conversation_log
 
         return result
+
+    def agent_progress(self, instance_id: str) -> dict[str, Any]:
+        """What the ``/ws`` tick ships of a running agent: its ``status``, the live progress
+        fields of ``get_agent_status`` (only while it runs) and ``log_entries``, the size of its
+        conversation log, which is not copied (a change signal: the page refetches the status).
+
+        Raises ``KeyError`` for an unknown id (an instance destroyed mid-poll).
+        """
+        inst = self._get_agent(instance_id)
+        status, _result, _error = self._reconcile_agent(inst)
+        collector = self._collectors.get(instance_id)
+        with inst._conv_lock:
+            log = inst.conversation_log
+            log_entries = len(log)
+            live = collector is not None and status == "running"
+            last_tool = _last_tool_name(log) if live else ""
+        progress: dict[str, Any] = {"status": status}
+        if live:
+            progress.update(_live_progress(collector, last_tool))
+        progress["log_entries"] = log_entries
+        return progress
 
     def get_agent_result(self, instance_id: str) -> dict[str, Any]:
         """Get the final agent result (if complete)."""

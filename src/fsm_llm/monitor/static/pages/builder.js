@@ -759,7 +759,7 @@ async function _launchBuilderFSM() {
 
     let data;
     try {
-        data = await postJson('/api/fsm/launch', { fsm_json: parsed, model, temperature: temp, label: parsed.name || 'Built FSM' });
+        data = await postJson('/api/fsm/launch', { fsm_json: parsed, model, temperature: temp, label: String(parsed.name || 'Built FSM').slice(0, 200) });
     } catch (e) {
         showError('builder-status', `Launch failed: ${e.message}`);
         release();
@@ -830,7 +830,7 @@ function _launchBuilderAgent() {
         model: $('builder-agent-model').value.trim() || undefined,
         max_iterations: intVal('builder-agent-iters', 10),
         timeout_seconds: numVal('builder-agent-timeout', 120),
-        label: $('builder-agent-label').value.trim() || parsed.name || 'Built Agent',
+        label: String($('builder-agent-label').value.trim() || parsed.name || 'Built Agent').slice(0, 200),
     };
 
     _launching = true;

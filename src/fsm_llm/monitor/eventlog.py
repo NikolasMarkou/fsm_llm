@@ -126,7 +126,7 @@ def timeline(
     """``{conversation_id, events, next_seq, usage, skipped, corrupt_after_seq}``.
 
     At most ``MAX_EVENTLOG_EVENTS`` events after ``since_seq`` (``next_seq`` is
-    the last ``seq`` shown when more may follow, else None). ``usage`` is the
+    the last ``seq`` shown when an event follows it, else None). ``usage`` is the
     fold of the whole readable log (``runtime.usage``, cached), shown beside the
     meter, never added to it. A damaged line stops the reading there: ``skipped``
     is 1 and ``corrupt_after_seq`` the last readable ``seq`` (else 0 and None).
@@ -147,8 +147,14 @@ def timeline(
         raise FileNotFoundError(conversation_id)
     limit = max(1, min(limit, MAX_EVENTLOG_EVENTS))
     events: list[dict[str, Any]] = []
+    more = False
     try:
-        for event in log.query(conversation_id, since_seq=since_seq, limit=limit):
+        # One event past the page says whether a next page exists: `len == limit` alone
+        # would offer "Load more" for a log that ends exactly at the page.
+        for event in log.query(conversation_id, since_seq=since_seq, limit=limit + 1):
+            if len(events) == limit:
+                more = True
+                break
             events.append(_shown(event))
     except LogCorruptError:
         pass  # the page ends at the damage; _usage says where
@@ -156,7 +162,7 @@ def timeline(
     return {
         "conversation_id": conversation_id,
         "events": events,
-        "next_seq": events[-1]["seq"] if len(events) == limit else None,
+        "next_seq": events[-1]["seq"] if more else None,
         "usage": usage,
         "skipped": 0 if corrupt_after is None else 1,
         "corrupt_after_seq": corrupt_after,

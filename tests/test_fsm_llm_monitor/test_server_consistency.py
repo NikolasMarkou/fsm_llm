@@ -23,10 +23,17 @@ from fastapi.testclient import TestClient
 
 from fsm_llm.constants import CLI_EXIT_INTERRUPTED
 from fsm_llm.monitor import server as server_module
+from fsm_llm.monitor.collector import EventCollector
 from fsm_llm.monitor.constants import MAX_REQUEST_BODY_BYTES
-from fsm_llm.monitor.definitions import DashboardConfig, InstanceInfo, MonitorConfig
+from fsm_llm.monitor.definitions import (
+    DashboardConfig,
+    InstanceInfo,
+    MonitorConfig,
+    MonitorEvent,
+)
 from fsm_llm.monitor.exceptions import MetricCollectionError
 from fsm_llm.monitor.instance_manager import InstanceManager
+from fsm_llm.monitor.instance_manager.managed import ManagedAgent
 from fsm_llm.monitor.server import app, application, configure, routes_builder, support
 from tests.test_fsm_llm_monitor.support import _manager
 
@@ -195,19 +202,20 @@ class TestWebSocketTick:
 
     def test_running_agents_ship_a_summary_not_the_log(self):
         client, mgr = _client()
-        info = InstanceInfo(instance_id="ag1", instance_type="agent", status="running")
-        mgr.list_instances = lambda *a, **k: [info]  # type: ignore[method-assign]
-        mgr.get_agent_status = lambda _id: {  # type: ignore[method-assign]
-            "instance_id": "ag1",
-            "status": "running",
-            "current_state": "think",
-            "iteration_count": 2,
-            "conversation_log": [{"type": "start"}, {"type": "context", "data": {}}],
-        }
+        inst = ManagedAgent(instance_id="ag1", agent_type="react", task="t")
+        inst.conversation_log = [{"type": "start"}, {"type": "context", "data": {}}]
+        collector = EventCollector()
+        collector.record_event(
+            MonitorEvent(event_type="state_transition", target_state="think")
+        )
+        with mgr._lock:
+            mgr._instances["ag1"] = inst
+            mgr._collectors["ag1"] = collector
         update = self._first_tick(client)["agent_updates"]["ag1"]
         assert "conversation_log" not in update
         assert update["log_entries"] == 2
-        assert update["iteration_count"] == 2
+        assert update["iteration_count"] == 1
+        assert update["current_state"] == "think"
 
     def test_dashboard_config_change_ships_a_version_only(self):
         client, mgr = _client()

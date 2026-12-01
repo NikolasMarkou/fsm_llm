@@ -25,6 +25,7 @@ from fsm_llm.context.filtering import (
     redacting_json_default,
 )
 from fsm_llm.logging import logger
+from fsm_llm.text import capped_line
 
 from .constants import (
     DEFAULT_MAX_EVENTS,
@@ -40,6 +41,7 @@ from .constants import (
     EVENT_STATE_TRANSITION,
     EVENT_WORKFLOW_ADVANCED,
     LOG_LEVEL_RANK,
+    MAX_EVENT_ERROR_TEXT,
 )
 from .definitions import LogRecord, MetricSnapshot, MonitorEvent
 from .exceptions import MetricCollectionError
@@ -387,14 +389,14 @@ class EventCollector:
         target_state: str | None = None,
     ) -> dict[str, Any]:
         conv_id = context.get("_conversation_id", "")
-        error = context.get("_error", "Unknown error")
+        error = _error_text(context.get("_error", "Unknown error"))
         self.record_event(
             MonitorEvent(
                 event_type=EVENT_ERROR,
                 conversation_id=conv_id,
                 level="ERROR",
                 message=f"Error: {error}",
-                data={"error": str(error)},
+                data={"error": error},
             )
         )
         return {}
@@ -532,7 +534,7 @@ class EventCollector:
                 {
                     "type": "error",
                     "state": _state_of(ctx, current_state),
-                    "error": str(ctx.get("_error", "Unknown error")),
+                    "error": _error_text(ctx.get("_error", "Unknown error")),
                     "timestamp": _ts(),
                 }
             )
@@ -551,6 +553,18 @@ class EventCollector:
 # ------------------------------------------------------------------
 # Module helpers
 # ------------------------------------------------------------------
+
+
+def _error_text(error: Any) -> str:
+    """The text of a handler record's ``_error``, safe to store and to push to every client.
+
+    Contract: a ``str`` is control-stripped and cut to ``MAX_EVENT_ERROR_TEXT`` characters
+    (``capped_line``); anything else goes through ``redact_non_json_leaf``, so an object is
+    shown as ``<redacted:Type>`` and its ``__str__`` is never called. Never raises.
+    """
+    if not isinstance(error, str):
+        error = str(redact_non_json_leaf(error))
+    return capped_line(error, MAX_EVENT_ERROR_TEXT)
 
 
 def _state_of(context: dict[str, Any], state: str | None) -> str:

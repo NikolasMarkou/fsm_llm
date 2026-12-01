@@ -14,7 +14,7 @@ from fsm_llm.logging import logger
 
 from .. import eventlog
 from ..__version__ import __version__
-from ..constants import LOG_LEVELS, MAX_QUERY_LIMIT
+from ..constants import LOG_LEVELS, MAX_EVENTLOG_EVENTS, MAX_QUERY_LIMIT
 from ..definitions import DashboardAlert, DashboardConfig, DashboardPanel, MonitorConfig
 from ..exceptions import MonitorError
 from .application import app, get_manager
@@ -299,7 +299,9 @@ async def api_eventlog_list() -> dict[str, Any]:
 
 @app.get("/api/eventlog/{conversation_id}", dependencies=_GATED)
 async def api_eventlog_timeline(
-    conversation_id: str, since_seq: int = 0, limit: int = 200
+    conversation_id: str,
+    since_seq: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=MAX_EVENTLOG_EVENTS)] = 200,
 ) -> dict[str, Any]:
     """One log as whitelisted events (no blob, no ``*_ref``) plus its usage fold."""
     log = get_manager().event_log

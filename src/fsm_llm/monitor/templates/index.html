@@ -441,7 +441,7 @@
                         <label for="builder-agent-task">Task (required)</label>
                         <textarea id="builder-agent-task" rows="3" placeholder="Describe the task for the agent..." class="form-textarea"></textarea>
                     </div>
-                    <div class="form-row"><label for="builder-agent-label">Label:</label><input type="text" id="builder-agent-label" class="flex-1"></div>
+                    <div class="form-row"><label for="builder-agent-label">Label:</label><input type="text" id="builder-agent-label" maxlength="200" class="flex-1"></div>
                     <div class="form-row"><label for="builder-agent-model">Model:</label><input type="text" id="builder-agent-model" placeholder="empty: the server default" class="flex-1"></div>
                     <div class="form-row"><label for="builder-agent-iters">Max Iterations:</label><input type="number" id="builder-agent-iters" value="10" min="1" max="100" class="input-narrow"></div>
                     <div class="form-row"><label for="builder-agent-timeout">Timeout (s):</label><input type="number" id="builder-agent-timeout" value="120" min="1" max="3600" class="input-narrow"></div>
@@ -544,7 +544,7 @@
             <div id="launch-tab-fsm" class="tab-content active">
                 <div class="launch-section">
                     <div class="launch-section-group">
-                        <div class="form-row"><label for="launch-fsm-label">Label:</label><input type="text" id="launch-fsm-label" placeholder="My FSM" class="flex-1"></div>
+                        <div class="form-row"><label for="launch-fsm-label">Label:</label><input type="text" id="launch-fsm-label" maxlength="200" placeholder="My FSM" class="flex-1"></div>
                         <div class="form-row"><label for="launch-fsm-model">Model:</label><input type="text" id="launch-fsm-model" placeholder="e.g. gpt-4o-mini, ollama_chat/llama3" class="flex-1"></div>
                         <div class="form-row"><label for="launch-fsm-temp">Temperature:</label><input type="number" id="launch-fsm-temp" value="0.5" step="0.1" min="0" max="2" class="input-narrow"></div>
                     </div>
@@ -582,7 +582,7 @@
                         <div class="form-row"><label for="launch-wf-preset">Workflow:</label>
                             <select id="launch-wf-preset" class="flex-1"></select>
                         </div>
-                        <div class="form-row"><label for="launch-wf-label">Label:</label><input type="text" id="launch-wf-label" placeholder="My Workflow" class="flex-1"></div>
+                        <div class="form-row"><label for="launch-wf-label">Label:</label><input type="text" id="launch-wf-label" maxlength="200" placeholder="My Workflow" class="flex-1"></div>
                         <div class="form-row"><label for="launch-wf-context">Initial Context (JSON):</label><textarea id="launch-wf-context" rows="3" placeholder='{"key": "value"}' class="form-textarea" spellcheck="false"></textarea></div>
                     </div>
                 </div>
@@ -597,7 +597,7 @@
             <div id="launch-tab-agent" class="tab-content">
                 <div class="launch-section">
                     <div class="launch-section-group">
-                        <div class="form-row"><label for="launch-agent-label">Label:</label><input type="text" id="launch-agent-label" placeholder="My Agent" class="flex-1"></div>
+                        <div class="form-row"><label for="launch-agent-label">Label:</label><input type="text" id="launch-agent-label" maxlength="200" placeholder="My Agent" class="flex-1"></div>
                         <div class="form-row"><label for="launch-agent-type">Agent Type:</label>
                             <select id="launch-agent-type" class="flex-1">
                             </select>

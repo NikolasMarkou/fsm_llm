@@ -529,7 +529,6 @@
     "fsm_llm.monitor.server": {
       "STATIC_DIR": "fsm_llm.monitor.server.application",
       "TEMPLATE_DIR": "fsm_llm.monitor.server.application",
-      "_AGENT_UPDATE_KEYS": "fsm_llm.monitor.server.websocket",
       "_BUILDER_OPERATION_TIMEOUT": "fsm_llm.monitor.server.routes_builder",
       "_BUILDER_SESSION_TTL": "fsm_llm.monitor.server.routes_builder",
       "_CORS_ORIGINS": "fsm_llm.monitor.server.application",
@@ -544,7 +543,6 @@
       "_WS_AUTH_TIMEOUT": "fsm_llm.monitor.server.application",
       "_WS_CLOSE_FORBIDDEN": "fsm_llm.monitor.server.application",
       "_WS_CLOSE_UNAUTHORIZED": "fsm_llm.monitor.server.application",
-      "_agent_update": "fsm_llm.monitor.server.websocket",
       "_api_key": "fsm_llm.monitor.server.application",
       "_api_key_matches": "fsm_llm.monitor.server.application",
       "_background_tasks": "fsm_llm.monitor.server.routes_builder",
@@ -579,7 +577,6 @@
       "_scan_fsm_presets": "fsm_llm.monitor.server.routes_visualize",
       "_security_guard": "fsm_llm.monitor.server.application",
       "_snapshot_or_400": "fsm_llm.monitor.server.routes_visualize",
-      "_status_or_none": "fsm_llm.monitor.server.websocket",
       "_ws_authorized": "fsm_llm.monitor.server.application",
       "api_activity": "fsm_llm.monitor.server.routes_monitoring",
       "api_agent_cancel": "fsm_llm.monitor.server.routes_agent",

@@ -28,14 +28,21 @@ from .constants import (
     LOG_LEVELS,
     MAX_AGENT_ITERATIONS,
     MAX_AGENT_TIMEOUT_SECONDS,
+    MAX_ARTIFACT_TYPE_LENGTH,
     MAX_BUFFER_SIZE,
     MAX_BUILDER_TOKENS,
     MAX_COMMAND_LENGTH,
+    MAX_EVENT_TYPE_LENGTH,
     MAX_INSTANCES_LIMIT,
+    MAX_LABEL_LENGTH,
     MAX_LIBRARY_NAME_LENGTH,
     MAX_MESSAGE_LENGTH,
+    MAX_REASON_LENGTH,
     MAX_REFRESH_INTERVAL,
     MAX_RUNNING_AGENTS_LIMIT,
+    MAX_STUB_DESCRIPTION_LENGTH,
+    MAX_STUB_NAME_LENGTH,
+    MAX_STUB_RESPONSE_LENGTH,
     MAX_STUB_TOOLS,
     MAX_TASK_LENGTH,
     MAX_TEMPERATURE,
@@ -260,7 +267,7 @@ class LaunchFSMRequest(BaseModel):
     temperature: float = Field(
         default=DEFAULT_FSM_TEMPERATURE, ge=MIN_TEMPERATURE, le=MAX_TEMPERATURE
     )
-    label: str = ""
+    label: str = Field(default="", max_length=MAX_LABEL_LENGTH)
 
 
 #: What a library document is: an FSM (``fsm_json``), or a workflow or an agent preset (an
@@ -330,9 +337,11 @@ class EndConversationRequest(BaseModel):
 class StubToolConfig(BaseModel):
     """Configuration for a stub tool (code-free agent tool)."""
 
-    name: str
-    description: str
-    stub_response: str = "Tool executed successfully"
+    name: str = Field(..., max_length=MAX_STUB_NAME_LENGTH)
+    description: str = Field(..., max_length=MAX_STUB_DESCRIPTION_LENGTH)
+    stub_response: str = Field(
+        default="Tool executed successfully", max_length=MAX_STUB_RESPONSE_LENGTH
+    )
 
 
 class LaunchAgentRequest(BaseModel):
@@ -351,7 +360,7 @@ class LaunchAgentRequest(BaseModel):
         allow_inf_nan=False,
     )
     tools: list[StubToolConfig] = Field(default_factory=list, max_length=MAX_STUB_TOOLS)
-    label: str = ""
+    label: str = Field(default="", max_length=MAX_LABEL_LENGTH)
 
 
 class LaunchWorkflowRequest(BaseModel):
@@ -366,21 +375,21 @@ class LaunchWorkflowRequest(BaseModel):
         None  # a library workflow only: None or blank is env LLM_MODEL, else 400
     )
     initial_context: dict[str, Any] = Field(default_factory=dict)
-    label: str = ""
+    label: str = Field(default="", max_length=MAX_LABEL_LENGTH)
 
 
 class WorkflowAdvanceRequest(BaseModel):
     """Request to advance a workflow instance."""
 
     workflow_instance_id: str
-    user_input: str = ""
+    user_input: str = Field(default="", max_length=MAX_MESSAGE_LENGTH)
 
 
 class WorkflowCancelRequest(BaseModel):
     """Request to cancel a workflow instance."""
 
     workflow_instance_id: str
-    reason: str = ""
+    reason: str = Field(default="", max_length=MAX_REASON_LENGTH)
 
 
 class WorkflowEventRequest(BaseModel):
@@ -390,7 +399,7 @@ class WorkflowEventRequest(BaseModel):
     to every instance waiting for ``event_type``.
     """
 
-    event_type: str = Field(..., min_length=1)
+    event_type: str = Field(..., min_length=1, max_length=MAX_EVENT_TYPE_LENGTH)
     payload: dict[str, Any] = Field(default_factory=dict)
     workflow_instance_id: str = ""
 
@@ -436,7 +445,7 @@ class DashboardConfig(BaseModel):
 class BuilderStartRequest(BaseModel):
     """Request to start a new builder session."""
 
-    artifact_type: str = ""
+    artifact_type: str = Field(default="", max_length=MAX_ARTIFACT_TYPE_LENGTH)
     model: str | None = None  # None or blank: env LLM_MODEL, else HTTP 400
     temperature: float = Field(default=0.7, ge=MIN_TEMPERATURE, le=MAX_TEMPERATURE)
     max_tokens: int = Field(

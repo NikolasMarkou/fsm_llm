@@ -49,6 +49,16 @@ MAX_LIBRARY_NAME_LENGTH = (
     200  # a name the library readers then judge (1 to 64 characters)
 )
 MAX_COMMAND_LENGTH = 40  # a design command name
+# Free text of a request that is stored or echoed (labels go to every WebSocket client each tick)
+MAX_LABEL_LENGTH = 200
+MAX_STUB_NAME_LENGTH = 100
+MAX_STUB_DESCRIPTION_LENGTH = 1000
+MAX_STUB_RESPONSE_LENGTH = 10_000
+MAX_REASON_LENGTH = 1000  # the reason of a workflow cancel
+MAX_EVENT_TYPE_LENGTH = 200  # the name of a workflow event
+MAX_ARTIFACT_TYPE_LENGTH = 40  # "fsm", "workflow", "agent" or empty
+# The error text a handler record puts in a monitor event or a conversation log entry
+MAX_EVENT_ERROR_TEXT = 2000
 MAX_AGENT_TIMEOUT_SECONDS = 3600.0
 MAX_STUB_TOOLS = 50
 MAX_REQUEST_BODY_BYTES = 1_048_576  # 1 MiB

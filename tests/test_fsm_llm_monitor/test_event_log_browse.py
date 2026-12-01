@@ -152,10 +152,7 @@ def test_a_shape_log_is_readable_and_paging_continues(tmp_path):
     assert [e["seq"] for e in rest["events"]] == [3, 4, 5, 6] and rest[
         "next_seq"
     ] is None
-    assert (
-        client.get("/api/eventlog/abc", params={"limit": 0}).json()["events"][0]["seq"]
-        == 1
-    )
+    assert client.get("/api/eventlog/abc", params={"limit": 0}).status_code == 422
 
 
 def test_the_event_count_is_capped(tmp_path):

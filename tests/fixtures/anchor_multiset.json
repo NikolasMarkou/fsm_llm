@@ -1724,6 +1724,11 @@
       "delta": 1,
       "reason": "plan bae35b90 step 8: D-007 (monitor agent launch start-before-publish, teardown on a closed loop; anchors in instance_manager/agent.py and lifecycle.py) and D-008 (agent catalog builds the shared registry with the library)",
       "token": "plan-2026-12-01T144430-bae35b90/D-008"
+    },
+    {
+      "delta": 1,
+      "reason": "plan bae35b90 step 9: new anchor D-010 in monitor/server/websocket.py (the /ws tick gather runs in one worker thread)",
+      "token": "plan-2026-12-01T144430-bae35b90/D-010"
     }
   ]
 }
