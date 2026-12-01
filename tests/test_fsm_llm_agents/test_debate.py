@@ -423,6 +423,46 @@ class TestDebateNullExtraction:
         assert (result.success, result.stop_reason) == (True, "answered")
 
 
+class TestJudgeHandlerCoercesTheRoundFields:
+    """The propose entry clears the round keys to None and the model may extract a non-text value:
+    the judge handler records the round anyway (``artifact_text``), it never raises into core."""
+
+    def test_none_and_non_text_fields_still_record_the_round(self):
+        from fsm_llm.agents.handlers.debate import make_judge_handler
+
+        out = make_judge_handler(3)(
+            {
+                ContextKeys.CURRENT_ROUND: 2,
+                ContextKeys.PROPOSITION: "a claim",
+                ContextKeys.CRITIQUE: None,
+                ContextKeys.COUNTER_ARGUMENT: {"point": "x"},
+                ContextKeys.JUDGE_VERDICT: 7,
+            }
+        )
+
+        (entry,) = out[ContextKeys.DEBATE_ROUNDS]
+        assert entry["round_num"] == 2
+        assert entry["proposition"] == "a claim"
+        assert entry["critique"] == ""
+        assert '"point": "x"' in entry["counter_argument"]
+        assert entry["judge_verdict"] == "7"
+
+    def test_a_forced_stop_survives_a_none_proposition_at_the_cap(self):
+        from fsm_llm.agents.handlers.debate import make_judge_handler
+
+        out = make_judge_handler(1)(
+            {
+                ContextKeys.CURRENT_ROUND: 1,
+                ContextKeys.PROPOSITION: None,
+                ContextKeys.CRITIQUE: None,
+            }
+        )
+
+        assert out[ContextKeys.FORCED_STOP_REASON] == "forced_pass"
+        assert out[ContextKeys.CONSENSUS_REACHED] is True
+        assert len(out[ContextKeys.DEBATE_ROUNDS]) == 1
+
+
 class TestDebateUsesTheBaseAnswerLookup:
     """F-AP-11: the success key is separate from the answer keys."""
 

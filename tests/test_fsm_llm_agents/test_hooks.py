@@ -321,6 +321,69 @@ class TestStreamsGoThroughTheSameChain:
         assert seen == {"task": "go+", "slot": None}
 
 
+class TestFileStreamKeepsTheOriginalTask:
+    """``run_stream`` stores the ORIGINAL task in ``RUN_TASK`` and the attempt number 0, as ``run``
+    does: a stream that stored the ``before_run`` rewrite would persist the recalled memories as
+    if the user had said them (compounding)."""
+
+    def _file_agent(self, store: Any) -> PatternAgent:
+        envelope = pf.load_envelope("auto_memory")
+        assert isinstance(envelope, PatternEnvelope)
+        return PatternAgent(
+            envelope,
+            tools=runs._tools(),
+            config=runs._config(),
+            callables={"memory": store},
+            llm_interface=runs.ScriptedModel(),
+        )
+
+    def test_a_memory_file_stream_remembers_the_original_task(self, monkeypatch):
+        store = _store()
+        store.add("zephyr fact")
+        seen: dict[str, Any] = {}
+
+        def stream(self, task, fsm_def, context, agent_type, **kw):
+            seen["task"] = task
+            yield "tok"
+
+        monkeypatch.setattr(PatternAgent, "_standard_run_stream", stream)
+        added: list[str] = []
+        real_add = store.add
+        monkeypatch.setattr(
+            store, "add", lambda text, *a, **k: (added.append(text), real_add(text))[1]
+        )
+
+        assert list(self._file_agent(store).run_stream("zephyr?")) == ["tok"]
+
+        assert (
+            "[Relevant things" in seen["task"]
+        )  # the stream ran on the augmented task
+        assert added == ["zephyr?"]  # and the memory got what the user said
+
+    def test_a_stream_scope_carries_the_attempt_number(self, monkeypatch):
+        seen: dict[str, Any] = {}
+
+        def stream(self, task, fsm_def, context, agent_type, **kw):
+            yield "tok"
+
+        monkeypatch.setattr(PatternAgent, "_standard_run_stream", stream)
+        _bound(monkeypatch, "test.before", lambda ctx, b: lambda task: task + "+")
+        _bound(
+            monkeypatch,
+            "test.after",
+            lambda ctx, b: (
+                lambda: seen.update(
+                    task=ctx.scope.get(RUN_TASK), attempt=ctx.scope.get(RUN_ATTEMPT)
+                )
+            ),
+        )
+        agent = _hooked([("test.before", "before_run"), ("test.after", "after_run")])
+
+        assert list(agent.run_stream("go")) == ["tok"]
+
+        assert seen == {"task": "go", "attempt": 0}
+
+
 class TestOnIterationRunsAfterTheHitlDriver:
     def _agent(self, monkeypatch, events: list[str], hook: Any):
         _bound(monkeypatch, "test.step", lambda ctx, b: hook)

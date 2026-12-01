@@ -388,12 +388,15 @@ class PatternAgent(BaseAgent):
         if self._retrying:
             yield self.run(task, initial_context).answer
             return
-        task = self._before_run(task)
-        fsm_def, context, handlers = self._run_inputs(task, initial_context)
-        handlers.scope[RUN_TASK] = task
+        # `RUN_TASK` keeps the task as the caller gave it and the stream runs on the rewrite, as
+        # `run` does: storing the rewrite would have `agents.memory_remember` persist the recalled
+        # memories as if the user had said them. Do NOT store `base` in the scope.
+        base = self._before_run(task)
+        fsm_def, context, handlers = self._run_inputs(base, initial_context)
+        handlers.scope.update({RUN_TASK: task, RUN_ATTEMPT: 0})
         try:
             yield from self._standard_run_stream(
-                task,
+                base,
                 fsm_def,
                 context,
                 self._agent_type,

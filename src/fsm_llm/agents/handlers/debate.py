@@ -53,12 +53,15 @@ def make_judge_handler(num_rounds: int) -> Callable[[dict[str, Any]], dict[str, 
 
         # Record this debate round
         debate_rounds = list(context.get(ContextKeys.DEBATE_ROUNDS, []))
+        # `artifact_text`: propose entry clears the round keys to None and a model may extract a
+        # non-text value; `DebateRound` takes text only and an error here would drop the round
+        # record and the forced stop (a non-critical handler's error is swallowed by core).
         round_entry = DebateRound(
             round_num=current_round,
-            proposition=context.get(ContextKeys.PROPOSITION, ""),
-            critique=context.get(ContextKeys.CRITIQUE, ""),
-            counter_argument=context.get(ContextKeys.COUNTER_ARGUMENT, ""),
-            judge_verdict=context.get(ContextKeys.JUDGE_VERDICT, ""),
+            proposition=artifact_text(context.get(ContextKeys.PROPOSITION)),
+            critique=artifact_text(context.get(ContextKeys.CRITIQUE)),
+            counter_argument=artifact_text(context.get(ContextKeys.COUNTER_ARGUMENT)),
+            judge_verdict=artifact_text(context.get(ContextKeys.JUDGE_VERDICT)),
         )
         updates: dict[str, Any] = {
             ContextKeys.DEBATE_ROUNDS: [
