@@ -477,6 +477,7 @@ forbidden_modules =
     fsm_llm.agents.meta_builder
     fsm_llm.agents.meta_builders
     fsm_llm.agents.meta_cli
+    fsm_llm.agents.meta_design
     fsm_llm.agents.meta_output
     fsm_llm.agents.meta_prompts
     fsm_llm.agents.meta_tools
@@ -535,6 +536,7 @@ forbidden_modules =
     fsm_llm.agents.meta_builder
     fsm_llm.agents.meta_builders
     fsm_llm.agents.meta_cli
+    fsm_llm.agents.meta_design
     fsm_llm.agents.meta_output
     fsm_llm.agents.meta_prompts
     fsm_llm.agents.meta_tools
@@ -596,6 +598,7 @@ forbidden_modules =
     fsm_llm.agents.mcp
     fsm_llm.agents.meta_builder
     fsm_llm.agents.meta_cli
+    fsm_llm.agents.meta_design
     fsm_llm.agents.meta_output
     fsm_llm.agents.meta_prompts
     fsm_llm.agents.meta_tools
@@ -659,6 +662,7 @@ forbidden_modules =
     fsm_llm.agents.maker_checker
     fsm_llm.agents.mcp
     fsm_llm.agents.meta_cli
+    fsm_llm.agents.meta_design
     fsm_llm.agents.meta_tools
     fsm_llm.agents.native_fc
     fsm_llm.agents.okf
@@ -694,6 +698,52 @@ source_modules =
     fsm_llm.agents.meta_builder.surface
 forbidden_modules =
     fsm_llm.agents.meta_builder.agent
+
+# Plan 030aea07 step 5 (D-002). The design session of the meta-builder (history, diff, and later the
+# session, suggestions, run ports and chat loop) is a CONSUMER of `MetaBuilderAgent`, so it sits in a
+# sibling package and not in `agents.meta_builder` (whose contract keeps it free of its consumers):
+# design imports builder, never the reverse (the four forbidden lists above name `meta_design` for
+# that). It may read `meta_builder`, `meta_builders`, `meta_output`, `meta_prompts`, `agents.base`
+# and the sibling support modules (`constants`, `definitions`, `exceptions`) and the layers below
+# `agents` (core, llm, simulation, engine, runtime, tools, policy, the kernel); it imports no agent
+# pattern, no transport and neither `meta_cli` nor `meta_tools` (the entry module imports it).
+[importlinter:contract:agents-meta-design-imports-no-pattern]
+name = fsm_llm.agents.meta_design imports no agent pattern, transport or consumer of itself
+type = forbidden
+source_modules =
+    fsm_llm.agents.meta_design
+forbidden_modules =
+    fsm_llm.agents.adapt
+    fsm_llm.agents.agent_graph
+    fsm_llm.agents.agent_skills
+    fsm_llm.agents.auto_memory
+    fsm_llm.agents.builders
+    fsm_llm.agents.composition
+    fsm_llm.agents.debate
+    fsm_llm.agents.evaluator_optimizer
+    fsm_llm.agents.handlers
+    fsm_llm.agents.maker_checker
+    fsm_llm.agents.mcp
+    fsm_llm.agents.meta_cli
+    fsm_llm.agents.meta_tools
+    fsm_llm.agents.native_fc
+    fsm_llm.agents.okf
+    fsm_llm.agents.orchestrator
+    fsm_llm.agents.parallel_react
+    fsm_llm.agents.plan_execute
+    fsm_llm.agents.prompt_chain
+    fsm_llm.agents.python_tools
+    fsm_llm.agents.react
+    fsm_llm.agents.reasoning_react
+    fsm_llm.agents.reflexion
+    fsm_llm.agents.remote
+    fsm_llm.agents.rewoo
+    fsm_llm.agents.self_consistency
+    fsm_llm.agents.semantic_memory
+    fsm_llm.agents.semantic_tools
+    fsm_llm.agents.swarm
+    fsm_llm.agents.tool_registries
+    fsm_llm.agents.verified_react
 
 # Step 91 (workflows/engine.py became the package workflows/engine/, WorkflowEngine as mixins over a
 # shell). The shell composes the mixins, so no mixin, helper or surface module may import it back (a cycle
