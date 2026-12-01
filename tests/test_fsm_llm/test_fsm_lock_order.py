@@ -3,7 +3,7 @@
 ``FSMManager`` owns three kinds of lock: ``_lock`` (the dicts of instances and
 per-conversation locks), one ``conv_lock`` per conversation (an ``RLock``) and
 ``_fsm_cache_lock`` (the definition cache). The rules, each anchored at the code that
-keeps it (``engine/fsm/turns.py``, ``snapshots.py``, ``manager.py``):
+keeps it (``engine/fsm/turns.py``, ``snapshots.py``, ``starts.py``, ``manager.py``):
 
 - ``_lock`` is taken BEFORE a ``conv_lock``: every writer takes ``conv_lock`` while it
   holds ``_lock`` and only without waiting (``acquire(blocking=False)``), and a reader

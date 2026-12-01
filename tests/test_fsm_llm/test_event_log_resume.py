@@ -119,8 +119,8 @@ class TestManagerKeepsAnId:
         manager = _manager()
         fixed = uuid.UUID(int=7)
         with (
-            patch("fsm_llm.engine.fsm.manager.uuid.uuid4", return_value=fixed) as mint,
-            patch("fsm_llm.engine.fsm.manager.check_conversation_id") as check,
+            patch("fsm_llm.engine.fsm.starts.uuid.uuid4", return_value=fixed) as mint,
+            patch("fsm_llm.engine.fsm.starts.check_conversation_id") as check,
         ):
             conversation_id, _ = manager.start_conversation("fsm", suppress_start=True)
         assert conversation_id == str(fixed)

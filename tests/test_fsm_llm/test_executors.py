@@ -69,6 +69,7 @@ _ENGINE_FILES = (
     "engine/fsm/helpers.py",
     "engine/fsm/manager.py",
     "engine/fsm/snapshots.py",
+    "engine/fsm/starts.py",
     "engine/fsm/turns.py",
     "core/verify/flow.py",
     "synthesis/dryrun.py",

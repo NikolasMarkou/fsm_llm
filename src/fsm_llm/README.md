@@ -77,7 +77,7 @@ The core is itself layered, and a layer imports only the layers below it: `engin
 ## Files
 
 - `engine/api/` - `API`, the class you use (the old `api.py`, split into a package at step 81): start conversations, send messages, read data, push and pop FSMs, save and restore sessions.
-- `engine/fsm/` - `FSMManager`: keeps conversations, their locks, and a cache of FSM definitions (`manager.py` the class, `turns.py` the turn path, `snapshots.py` the reads and snapshots, `helpers.py`).
+- `engine/fsm/` - `FSMManager`: keeps conversations, their locks, and a cache of FSM definitions (`manager.py` the class, `starts.py` the start path, `turns.py` the turn path, `snapshots.py` the reads and snapshots, `helpers.py`).
 - `engine/turn/` - `MessagePipeline`: the two-pass processing for each message (`message_pipeline.py` the class, `driver.py` the turn drivers, `pass1.py` the Pass-1 seam, `transitions.py` the transition evaluation, `pass2.py` the reply, `records.py`, `surface.py`). The conversation kind's extraction is in `engine/kinds/conversation/` since step 80.
 - `core/definitions/` - Pydantic data models (states, transitions, FSM definition, context, classification results) and the error classes, including `BuildError`.
 - `engine/builders.py` - `APIBuilder` and `FSMManagerBuilder`: fluent builders over `API` and `FSMManager` (see "Builders" below).

@@ -3,8 +3,10 @@
 Layer ``engine`` (plan d454fd62, step 78): the old top-level ``fsm_llm.fsm``, split into
 this package; the old dotted path is gone. Modules:
 
-- ``manager.py``: ``FSMManager``, the shell (constructor, definition cache, start, end,
-  context update), composed of the two mixins below.
+- ``manager.py``: ``FSMManager``, the shell (constructor, definition cache, end,
+  context update), composed of the three mixins below.
+- ``starts.py``: ``StartsMixin``, the start path (``start_conversation``, its async body
+  and the cleanup of a failed start).
 - ``turns.py``: ``TurnsMixin``, the turn path (the turn guard, the locked sync turn, the
   lazy locked stream, the ERROR handlers).
 - ``snapshots.py``: ``SnapshotsMixin``, the reads, snapshots and the restore seed, all
