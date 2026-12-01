@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 from typing import Any
 
@@ -12,7 +13,7 @@ from fsm_llm.context.filtering import redacting_json_default
 from fsm_llm.logging import logger
 
 from ..instance_manager import InstanceManager
-from .application import _ws_authorized, app, get_manager
+from .application import _tick_executor, _ws_authorized, app, get_manager
 from .routes_builder import _cleanup_stale_builder_sessions
 
 # --- WebSocket for real-time updates ---
@@ -35,8 +36,8 @@ def _gather_tick(
     mgr: InstanceManager, event_cursor: int, log_cursor: int
 ) -> tuple[dict[str, Any], int, int]:
     """The payload of one tick and the new cursors. Blocking (it takes the manager's and the
-    collectors' locks and scans events), so the endpoint runs it in ONE ``asyncio.to_thread``
-    and never on the event loop."""
+    collectors' locks and scans events), so the endpoint runs it in ONE worker thread of the
+    tick pool (:func:`_gather_tick_async`) and never on the event loop."""
     data: dict[str, Any] = {"type": "metrics", "data": mgr.get_metrics().model_dump()}
 
     # DECISION plan-2026-09-28T090000-3c9e41d2/D-004
@@ -75,6 +76,18 @@ def _gather_tick(
     return data, event_cursor, log_cursor
 
 
+async def _gather_tick_async(
+    mgr: InstanceManager, event_cursor: int, log_cursor: int
+) -> tuple[dict[str, Any], int, int]:
+    """:func:`_gather_tick` on the tick pool (D-018 of plan bae35b90), never on the loop
+    or the loop's default executor, and in a copy of the caller's context as
+    ``asyncio.to_thread`` would run it."""
+    ctx = contextvars.copy_context()
+    return await asyncio.get_running_loop().run_in_executor(
+        _tick_executor(), ctx.run, _gather_tick, mgr, event_cursor, log_cursor
+    )
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
     await websocket.accept()
@@ -108,8 +121,9 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             # manager and collector locks, copied agent logs and scanned every event of every
             # running agent each second, stalling every other route. Do NOT move any part of
             # `_gather_tick` back onto the loop, and do NOT give each read its own thread hop.
-            data, event_cursor, log_cursor = await asyncio.to_thread(
-                _gather_tick, mgr, event_cursor, log_cursor
+            # D-018 of plan bae35b90: the one hop is to the tick pool, never the default executor.
+            data, event_cursor, log_cursor = await _gather_tick_async(
+                mgr, event_cursor, log_cursor
             )
 
             # The page refetches /api/dashboard/config when the version moves.

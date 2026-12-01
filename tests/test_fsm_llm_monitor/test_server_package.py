@@ -303,6 +303,7 @@ _STATE_HOMES = {
     "_flows": "application",
     "_CORS_ORIGIN_REGEX": "application",
     "_requests_processed": "application",
+    "_tick_pool": "application",  # made on the first tick, dropped by _lifespan (D-018)
     "_builder_sessions_lock": "routes_builder",
     "_preset_cache": "routes_visualize",
     # mutated in place: still one object, so one binding

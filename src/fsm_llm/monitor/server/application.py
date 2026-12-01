@@ -20,7 +20,9 @@ import asyncio
 import json
 import os
 import re
+import threading
 from collections.abc import AsyncGenerator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -49,6 +51,46 @@ TEMPLATE_DIR = Path(__file__).parent.parent / "templates"
 _requests_processed: int = 0
 
 
+# DECISION plan-2026-12-01T144430-bae35b90/D-018
+# The `/ws` tick gather (`websocket._gather_tick`) runs on its OWN small pool,
+# not on the event loop's default executor: about thirty other `asyncio.to_thread`
+# sites (a converse, a builder send) hold a default-pool thread for 120 to 300
+# seconds, and with enough of them in flight every client's tick queued behind
+# them and the dashboard stopped updating. Do NOT put the tick back on
+# `asyncio.to_thread` or the default executor, do NOT create the pool at import
+# (it is made on the first tick, so an import starts no thread), and do NOT
+# skip the shutdown in `_lifespan` (`cancel_futures=True, wait=False`: a gather
+# in flight must not hold the process open).
+_TICK_POOL_WORKERS = 2
+_tick_pool: ThreadPoolExecutor | None = None
+_tick_pool_lock = threading.Lock()
+
+
+def _tick_executor() -> ThreadPoolExecutor:
+    """The pool of the ``/ws`` tick gather, made on first use.
+
+    Contract: no arguments; returns the one process-wide executor (thread names
+    ``monitor-ws-tick_N``); never raises. After :func:`_shutdown_tick_executor` the
+    next call makes a fresh one (a second server run in one process).
+    """
+    global _tick_pool
+    with _tick_pool_lock:
+        if _tick_pool is None:
+            _tick_pool = ThreadPoolExecutor(
+                max_workers=_TICK_POOL_WORKERS, thread_name_prefix="monitor-ws-tick"
+            )
+        return _tick_pool
+
+
+def _shutdown_tick_executor() -> None:
+    """Drop the tick pool without waiting for a gather in flight; idempotent."""
+    global _tick_pool
+    with _tick_pool_lock:
+        pool, _tick_pool = _tick_pool, None
+    if pool is not None:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     """Manage server startup/shutdown lifecycle."""
@@ -75,6 +117,7 @@ async def _lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # Shutdown: close the manager (ends what it runs, detaches its handlers,
     # removes the loguru sink); `close()` is idempotent, a caller may have
     # closed it already.
+    _shutdown_tick_executor()
     if _manager is not None:
         _manager.close()
 
