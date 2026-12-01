@@ -34,8 +34,15 @@ Modules so far:
   closed list of operations against the decompiled spec, code applies them, the real assembly and
   ``check_fsm`` judge the result, at most two repair rounds (one model call per round)
 
-Later steps add the session, the suggestions, the run ports and the chat loop here and extend
-the static ``__all__``.
+- ``session``, ``reply`` and ``show`` - ``DesignSession`` (step 10): the design chat over one
+  ``MetaBuilderAgent``: collect before the first build, one change per message after it (the op
+  lane for an FSM, ``refine`` for a workflow or agent), versions with undo, redo and goto, and the
+  commands ``show``, ``diff``, ``check`` and ``versions`` that make no model call;
+  ``DesignReply``, ``DesignSnapshot`` (the ``design`` object of the monitor contract) and
+  ``ReplyKind`` are its data; ``show_draft`` draws a draft as text
+
+Later steps add the suggestions and fix, load, the run and save wiring and the chat loop here
+and extend the static ``__all__``.
 """
 
 from __future__ import annotations
@@ -51,7 +58,10 @@ from .history import (
     VersionEntry,
 )
 from .ops import ApplyResult, apply_ops
+from .reply import DesignReply, DesignSnapshot, ReplyKind
 from .run_port import SubprocessRunPort
+from .session import DesignSession
+from .show import show_draft
 from .suggest import Suggestion, change_for, suggestions_from
 from .tryrun import FsmTryPort, RunPort, RunReport, TurnRecord
 
@@ -61,6 +71,9 @@ __all__ = [
     "ArtifactDiff",
     "Change",
     "Decompiled",
+    "DesignReply",
+    "DesignSession",
+    "DesignSnapshot",
     "DraftCheck",
     "DraftFinding",
     "DraftHistory",
@@ -70,6 +83,7 @@ __all__ = [
     "EditResult",
     "FieldChange",
     "FsmTryPort",
+    "ReplyKind",
     "RunPort",
     "RunReport",
     "SubprocessRunPort",
@@ -82,5 +96,6 @@ __all__ = [
     "decompile",
     "diff_artifacts",
     "save_policy",
+    "show_draft",
     "suggestions_from",
 ]

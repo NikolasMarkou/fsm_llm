@@ -273,3 +273,38 @@ class TestImmutability:
         kw = dict(number=1, kind="fsm", artifact={"a": 1}, created=1.0)
         assert DraftVersion(**kw) == DraftVersion(**kw)  # type: ignore[arg-type]
         assert DraftVersion(**kw) != DraftVersion(**{**kw, "artifact": {"a": 2}})  # type: ignore[arg-type]
+
+
+class TestGoto:
+    """``goto`` moves the cursor to a kept version number and never edits the list."""
+
+    def test_moves_to_a_kept_number_and_keeps_the_list(self):
+        h = DraftHistory()
+        for name in "abc":
+            _add(h, name)
+        got = h.goto(1)
+        assert got is not None and got.number == 1 and h.current == got
+        assert len(h) == 3 and h.can_redo and not h.can_undo
+        assert h.redo() is not None and h.current is not None and h.current.number == 2
+
+    def test_a_number_that_is_not_kept_is_none_and_no_move(self):
+        h = DraftHistory()
+        _add(h, "a")
+        _add(h, "b")
+        for bad in (0, 3, -1, True, 1.0, "1", None):
+            assert h.goto(bad) is None  # type: ignore[arg-type]
+        assert h.current is not None and h.current.number == 2
+
+    def test_a_number_dropped_by_the_cap_is_gone(self):
+        h = DraftHistory(cap=2)
+        for name in "abc":
+            _add(h, name)
+        assert h.goto(1) is None and h.goto(2) is not None
+
+    def test_an_append_after_goto_drops_the_branch(self):
+        h = DraftHistory()
+        for name in "abc":
+            _add(h, name)
+        h.goto(1)
+        v = _add(h, "d")
+        assert v.number == 2 and len(h) == 2 and not h.can_redo

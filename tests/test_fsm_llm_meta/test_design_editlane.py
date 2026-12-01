@@ -129,6 +129,31 @@ REASON = [
         "when": {"key": "reason", "op": "exists", "value": ""},
     },
 ]
+# GREET plus an edit that INTRODUCES a warning: 'done' collects a key no edge gates on
+WARN = {"op": "update_state", "state_id": "done", "required_context_keys": ["name"]}
+GREET_WARN = [*GREET, WARN]
+# an edit that introduces warnings at a NEW state: a collected key no edge gates on, and silence
+EXTRA = [
+    {
+        "op": "add_state",
+        "state_id": "extra",
+        "description": "d",
+        "purpose": "p",
+        "required_context_keys": ["x"],
+    },
+    {
+        "op": "add_transition",
+        "from_state": "ask_day",
+        "target_state": "extra",
+        "description": "Other",
+        "when": {"key": "day", "op": "==", "value": "never"},
+    },
+]
+# the same, but only the SAME code as the baseline's, at the new state (it speaks, so no silence)
+EXTRA_SAME_CODE = [
+    {**EXTRA[0], "response_instructions": "Say it"},
+    EXTRA[1],
+]
 # a state the change would need to exist: refused by the applier
 REFUSED = [{"op": "remove_state", "state_id": "nowhere"}]
 
@@ -267,24 +292,59 @@ class TestRepair:
         assert repair.count(REPAIR_END) == 1 and "<b>" not in repair
         assert "(CHECK REPORT END)" in repair
 
-    def test_a_warning_takes_a_round_while_one_is_open(self):
+    def test_a_warning_the_edit_introduced_takes_a_round_while_one_is_open(self):
         spec = _spec()
-        spec["states"][2]["required_context_keys"] = ["name"]
-        edit, llm = lane(reply(GREET), reply(GREET))
+        edit, llm = lane(reply(GREET_WARN), reply(GREET_WARN))
         result = edit.edit(spec, "greet", max_rounds=1)
         assert len(llm.requests) == 2  # the warning was worth a round, and no more
         assert result.outcome is EditOutcome.APPLIED and result.warnings
-        edit, llm = lane(reply(GREET), reply(GREET), reply(GREET))
+        edit, llm = lane(reply(GREET_WARN), reply(GREET_WARN), reply(GREET_WARN))
         edit.edit(spec, "greet")
         assert len(llm.requests) == 3  # the warning stays: both rounds are spent
 
     def test_a_warning_round_sends_the_checks_own_findings(self):
-        spec = _spec()
-        spec["states"][2]["required_context_keys"] = ["name"]
-        edit, llm = lane(reply(GREET), reply(GREET))
-        edit.edit(spec, "greet", max_rounds=1)
+        edit, llm = lane(reply(GREET_WARN), reply(GREET_WARN))
+        edit.edit(_spec(), "greet", max_rounds=1)
         repair = _text(llm.requests[1], 2)
         assert "validator-warning" in repair and "'done'" in repair
+
+    # D-017 baseline rule (step 10): a warning the INPUT already had opens no round
+    def test_a_warning_the_input_already_had_opens_no_round(self):
+        spec = _spec()
+        spec["states"][2]["required_context_keys"] = ["name"]  # the baseline warning
+        edit, llm = lane(reply(GREET))
+        result = edit.edit(spec, "greet")
+        assert len(llm.requests) == 1 and result.rounds_used == 0
+        assert result.outcome is EditOutcome.APPLIED
+        assert result.warnings and "'done'" in result.warnings[0]  # still reported
+        llm.assert_exhausted()
+
+    def test_an_introduced_warning_beside_a_baseline_one_repairs_only_the_new_one(self):
+        spec = _spec()
+        spec["states"][2]["required_context_keys"] = ["name"]  # baseline: state done
+        edit, llm = lane(reply(EXTRA), reply(EXTRA))
+        result = edit.edit(spec, "add a branch", max_rounds=1)
+        assert len(llm.requests) == 2 and result.outcome is EditOutcome.APPLIED
+        repair = _text(llm.requests[1], 2)
+        assert "'extra'" in repair
+        assert "'done'" not in repair  # the baseline finding is not asked of the model
+
+    def test_the_same_code_at_another_state_is_introduced(self):
+        # validator-warning is in the baseline at 'done'; the edit adds it at 'extra'
+        spec = _spec()
+        spec["states"][2]["required_context_keys"] = ["name"]
+        edit, llm = lane(reply(EXTRA_SAME_CODE))
+        edit.edit(spec, "g", max_rounds=0)
+        again, llm2 = lane(reply(EXTRA_SAME_CODE), reply(EXTRA_SAME_CODE))
+        again.edit(spec, "g", max_rounds=1)
+        assert len(llm.requests) == 1 and len(llm2.requests) == 2
+
+    def test_an_error_is_repaired_even_when_the_input_carried_warnings(self):
+        spec = _spec()
+        spec["states"][2]["required_context_keys"] = ["name"]
+        edit, llm = lane(reply(ORPHAN), reply(GREET))
+        result = edit.edit(spec, "add a lonely state")
+        assert len(llm.requests) == 2 and result.outcome is EditOutcome.APPLIED
 
     def test_two_repair_rounds_at_most(self):
         edit, llm = lane(reply(REFUSED), reply(REFUSED), reply(REFUSED))
@@ -322,11 +382,9 @@ class TestRepair:
         assert sig["max_seconds"] == MetaDefaults.MAX_REPAIR_SECONDS
 
     def test_keep_best_a_worse_last_round_leaves_the_earlier_valid_build(self):
-        spec = _spec()
-        spec["states"][2]["required_context_keys"] = ["name"]
         # round 0: valid with a warning (kept as best), rounds 1 and 2 refused
-        edit, llm = lane(reply(GREET), reply(REFUSED), reply(REFUSED))
-        result = edit.edit(spec, "greet")
+        edit, llm = lane(reply(GREET_WARN), reply(REFUSED), reply(REFUSED))
+        result = edit.edit(_spec(), "greet")
         assert len(llm.requests) == 3
         assert result.outcome is EditOutcome.APPLIED
         assert result.spec is not None
@@ -337,22 +395,18 @@ class TestRepair:
         assert result.warnings and result.rounds_used == 2
 
     def test_a_later_valid_round_beats_an_earlier_one(self):
-        spec = _spec()
-        spec["states"][2]["required_context_keys"] = ["name"]
         better = [
             *GREET,
-            {"op": "update_state", "state_id": "done", "required_context_keys": []},
+            {"op": "update_state", "state_id": "done", "description": "Wrap up now"},
         ]
-        edit, _ = lane(reply(GREET), reply(better))
-        result = edit.edit(spec, "greet")
+        edit, _ = lane(reply(GREET_WARN), reply(better))
+        result = edit.edit(_spec(), "greet")
         assert result.outcome is EditOutcome.APPLIED and result.warnings == ()
         assert result.ops_applied == 2
 
     def test_a_repair_that_gives_up_leaves_the_best_build(self):
-        spec = _spec()
-        spec["states"][2]["required_context_keys"] = ["name"]
-        edit, llm = lane(reply(GREET), reply([]))
-        result = edit.edit(spec, "greet")
+        edit, llm = lane(reply(GREET_WARN), reply([]))
+        result = edit.edit(_spec(), "greet")
         assert result.outcome is EditOutcome.APPLIED
         assert result.spec is not None and result.spec["states"][0][
             "response_instructions"
@@ -664,12 +718,25 @@ class TestMutants:
         assert result.outcome is EditOutcome.APPLIED and result.spec is not None
 
     def test_mutant_a_warning_round_with_an_empty_repair_message(self):
-        spec = _spec()
-        spec["states"][2]["required_context_keys"] = ["name"]
-        edit, llm = lane(reply(GREET), reply(GREET))
-        edit.edit(spec, "greet", max_rounds=1)
+        edit, llm = lane(reply(GREET_WARN), reply(GREET_WARN))
+        edit.edit(_spec(), "greet", max_rounds=1)
         body = _text(llm.requests[1], 2).split(REPAIR_BEGIN)[1].split(REPAIR_END)[0]
         assert body.strip()
+
+    def test_mutant_a_baseline_warning_that_still_opens_a_round(self):
+        spec = _spec()
+        spec["states"][2]["required_context_keys"] = ["name"]
+        llm = lane(reply(GREET), reply(GREET), reply(GREET))[1]
+        edit = EditLane(llm)
+        edit.edit(spec, "greet")
+        assert len(llm.requests) == 1
+
+    def test_mutant_the_baseline_read_from_the_code_alone(self):
+        spec = _spec()
+        spec["states"][2]["required_context_keys"] = ["name"]
+        edit, llm = lane(reply(EXTRA_SAME_CODE), reply(EXTRA_SAME_CODE))
+        edit.edit(spec, "g", max_rounds=1)
+        assert len(llm.requests) == 2
 
     def test_mutant_an_empty_list_reported_as_applied(self):
         assert lane(reply([]))[0].edit(_spec(), "g").outcome is EditOutcome.UNCHANGED

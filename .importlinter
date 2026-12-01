@@ -707,6 +707,9 @@ forbidden_modules =
 # and the sibling support modules (`constants`, `definitions`, `exceptions`) and the layers below
 # `agents` (core, llm, simulation, engine, runtime, tools, policy, the kernel); it imports no agent
 # pattern, no transport and neither `meta_cli` nor `meta_tools` (the entry module imports it).
+# `agents.handlers` is not on the list (step 10): `DesignSession` wraps `MetaBuilderAgent`, whose
+# shell imports `agents.base`, and `base` imports `handlers.recording`; the contract of
+# `agents.meta_builder` above does not forbid it either, and `handlers` is no pattern.
 [importlinter:contract:agents-meta-design-imports-no-pattern]
 name = fsm_llm.agents.meta_design imports no agent pattern, transport or consumer of itself
 type = forbidden
@@ -721,7 +724,6 @@ forbidden_modules =
     fsm_llm.agents.composition
     fsm_llm.agents.debate
     fsm_llm.agents.evaluator_optimizer
-    fsm_llm.agents.handlers
     fsm_llm.agents.maker_checker
     fsm_llm.agents.mcp
     fsm_llm.agents.meta_cli

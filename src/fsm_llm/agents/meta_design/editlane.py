@@ -54,6 +54,7 @@ from fsm_llm.agents.meta_builder.handlers import HandlersMixin
 from fsm_llm.agents.meta_builder.runs import RunMixin
 from fsm_llm.agents.meta_prompts import repair_message
 from fsm_llm.core.definitions import CompletionRequest, LLMResponseError
+from fsm_llm.core.verify.check import CheckReport, check_fsm
 from fsm_llm.llm import LLMInterface
 
 from .checks import plain
@@ -126,7 +127,8 @@ class EditResult:
 class _Round:
     """What one model reply came to: ``kind`` is a ``MetaBuildOutcome`` (``valid``, ``repair``,
     ``invalid``, ``malformed``), ``refused`` or ``unchanged``; ``data`` is the dict the repair
-    text is read from (the judge's own, or a refusal in its shape)."""
+    text is read from (the judge's own, or a refusal in its shape); ``repair`` is the repair text
+    of a ``repair`` round when only the findings the edit introduced are to be asked for."""
 
     kind: str
     data: dict[str, Any]
@@ -134,6 +136,7 @@ class _Round:
     note: str
     ops_applied: int
     reply: str
+    repair: str | None = None
 
 
 def _lines(items: Any) -> tuple[str, ...]:
@@ -188,8 +191,32 @@ class EditLane:
         data[_K.ARTIFACT_TYPE] = "fsm"
         return data
 
+    @classmethod
+    def _baseline(cls, spec: dict[str, Any]) -> frozenset[tuple[str, str]]:
+        """The ``(code, state)`` of every finding of the document compiled from ``spec``: what
+        the input already had (empty when it does not assemble)."""
+        artifact = cls._judge(spec, False).get(_K.ARTIFACT)
+        if not isinstance(artifact, dict):
+            return frozenset()
+        return frozenset((f.code, f.state) for f in check_fsm(artifact).findings)
+
+    @staticmethod
+    def _introduced(
+        artifact: Any, baseline: frozenset[tuple[str, str]]
+    ) -> CheckReport | None:
+        """The check of ``artifact`` cut to the findings the input did not have, ``None`` when
+        it holds no finding worth a repair round."""
+        report = check_fsm(artifact)
+        new = tuple(f for f in report.findings if (f.code, f.state) not in baseline)
+        fresh = CheckReport(report.fsm_name, new, report.info)
+        return fresh if fresh.needs_repair else None
+
     def _round(
-        self, base: dict[str, Any], text: str, truncated: bool, repair_open: bool
+        self,
+        base: dict[str, Any],
+        text: str,
+        truncated: bool,
+        repair_open: bool,
     ) -> _Round:
         """Parse, apply and judge one reply text over ``base``."""
         note, ops, error = parse_reply(text)
@@ -224,7 +251,16 @@ class EditLane:
         data = self._judge(applied.spec, repair_open)
         kind = str(data.get(_K.BUILD_OUTCOME))
         spec = applied.spec if isinstance(data.get(_K.ARTIFACT), dict) else None
-        return _Round(kind, data, spec, note, applied.applied, text)
+        repair: str | None = None
+        if kind == MetaBuildOutcome.REPAIR:
+            # a warning only: a round is worth it only for what the edit introduced
+            fresh = self._introduced(data[_K.ARTIFACT], self._baseline(base))
+            if fresh is None:
+                kind = MetaBuildOutcome.VALID
+                data = {**data, _K.BUILD_OUTCOME: kind}
+            else:
+                repair = fresh.repair_text()
+        return _Round(kind, data, spec, note, applied.applied, text, repair)
 
     # ------------------------------------------------------------------ the loop
 
@@ -309,7 +345,11 @@ class EditLane:
                 },
                 {
                     "role": "user",
-                    "content": repair_message(_BuildJudge._repair_text(current.data)),
+                    "content": repair_message(
+                        current.repair
+                        if current.repair is not None
+                        else _BuildJudge._repair_text(current.data)
+                    ),
                 },
             ]
             previous = current

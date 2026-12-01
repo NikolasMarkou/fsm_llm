@@ -17,7 +17,10 @@ Interface contract
   were. ``ValueError`` for an unknown kind or source, a non-dict artifact or a bad cap.
   ``current`` is the version at the cursor or ``None`` when empty. ``undo()`` and ``redo()``
   move the cursor and return the new current version, or ``None`` and no move when there is
-  nothing to undo or redo. ``can_undo``, ``can_redo``, ``get(number)`` (``None`` when absent),
+  nothing to undo or redo. ``goto(number)`` moves the cursor to the version with that number
+  (``None`` and no move for a number that is not kept, a bool or a non-int); it never changes
+  the list, so the versions after the cursor stay for ``redo`` until the next ``append``.
+  ``can_undo``, ``can_redo``, ``get(number)`` (``None`` when absent),
   ``entries()`` (the rows of a ``/versions`` view), ``render()`` (the same as text),
   ``versions`` (all versions, oldest first), ``len()`` and ``reset()``.
 
@@ -258,6 +261,16 @@ class DraftHistory:
             return None
         self._cursor += 1
         return self._versions[self._cursor]
+
+    def goto(self, number: int) -> DraftVersion | None:
+        """Move the cursor to version ``number``; ``None`` (and no move) when it is not kept."""
+        if isinstance(number, bool) or not isinstance(number, int):
+            return None
+        for index, version in enumerate(self._versions):
+            if version.number == number:
+                self._cursor = index
+                return version
+        return None
 
     def get(self, number: int) -> DraftVersion | None:
         for version in self._versions:

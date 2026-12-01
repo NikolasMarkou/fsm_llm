@@ -1579,6 +1579,11 @@
       "delta": 1,
       "reason": "D-017 of plan 030aea07 adds the anchor of the op lane applier (meta_design/ops.py): a closed list of six ops with hard caps, one refusal voids the list, the code description fallback; do not widen the list or cut a text",
       "token": "plan-2026-11-30T235344-030aea07/D-017"
+    },
+    {
+      "delta": 1,
+      "reason": "D-004 of plan 030aea07 adds the anchor of DesignSession._edit (meta_design/session.py): after a build every free-text message is one change request, no intent routing; do not guess a question or skip the edit",
+      "token": "plan-2026-11-30T235344-030aea07/D-004"
     }
   ]
 }
