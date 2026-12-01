@@ -29,6 +29,11 @@ Modules so far:
   agent read back as the builder's compact spec, editable only when the spec compiles back to
   the document through the real assembly (pure Python, no model call)
 
+- ``ops`` and ``editlane`` - ``apply_ops``, ``ApplyResult``, ``EditLane``, ``EditResult`` and
+  ``EditOutcome``: the op lane, the way an FSM is edited (D-017 of plan 030aea07): the model writes a
+  closed list of operations against the decompiled spec, code applies them, the real assembly and
+  ``check_fsm`` judge the result, at most two repair rounds (one model call per round)
+
 Later steps add the session, the suggestions, the run ports and the chat loop here and extend
 the static ``__all__``.
 """
@@ -38,18 +43,21 @@ from __future__ import annotations
 from .checks import DraftCheck, DraftFinding, check_draft, save_policy
 from .decompile import Decompiled, decompile
 from .diff import ArtifactDiff, Change, FieldChange, diff_artifacts
+from .editlane import EditLane, EditOutcome, EditResult
 from .history import (
     HISTORY_CAP,
     DraftHistory,
     DraftVersion,
     VersionEntry,
 )
+from .ops import ApplyResult, apply_ops
 from .run_port import SubprocessRunPort
 from .suggest import Suggestion, change_for, suggestions_from
 from .tryrun import FsmTryPort, RunPort, RunReport, TurnRecord
 
 __all__ = [
     "HISTORY_CAP",
+    "ApplyResult",
     "ArtifactDiff",
     "Change",
     "Decompiled",
@@ -57,6 +65,9 @@ __all__ = [
     "DraftFinding",
     "DraftHistory",
     "DraftVersion",
+    "EditLane",
+    "EditOutcome",
+    "EditResult",
     "FieldChange",
     "FsmTryPort",
     "RunPort",
@@ -65,6 +76,7 @@ __all__ = [
     "Suggestion",
     "TurnRecord",
     "VersionEntry",
+    "apply_ops",
     "change_for",
     "check_draft",
     "decompile",

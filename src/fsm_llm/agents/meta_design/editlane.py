@@ -1,0 +1,373 @@
+"""
+``EditLane``: change a saved FSM by a closed list of operations the model writes (plan 030aea07, step 8).
+
+``MetaBuilderAgent.refine`` rewrites a whole spec; for an FSM that costs twice the seconds and
+lets the model touch what it was not asked to touch (the probe of this plan, D-017). The lane asks
+for the operations only (``ops.py``), code applies them to the decompiled spec, and the result is
+judged exactly as a build is: the real assembly compiles the spec and ``check_fsm`` judges the
+document (``HandlersMixin._judge_build_reply``, the build judge of ``MetaBuilderAgent``, no copy of it). A refused list
+or a failed check gets at most ``max_rounds`` repair rounds, each one re-sending the SAME edit
+prompt with the model's last reply and the builder's own ``repair_message`` of the findings. This
+is the loop contract of ``MetaBuilderAgent._build_loop`` (rounds and seconds decided BEFORE each
+call, a warning-only build takes a round while one is open, a round that ends worse than an
+earlier valid build leaves that build, an outage keeps the last result) over one model call per
+round; the only differences are that the model's answer is an op list and that no meta FSM or
+conversation is involved. Workflow and agent edits stay with ``MetaBuilderAgent.refine``.
+
+Interface contract
+------------------
+``EditLane(llm, *, temperature=None, max_tokens=None, clock=time.monotonic)``
+  ``llm`` is any ``LLMInterface``: the one call is ``llm.complete(CompletionRequest)`` with the
+  structured op schema and no tools (``None`` keeps the interface's own temperature and token
+  limit). ``clock`` is read for the seconds bound.
+``edit(spec, change, *, kind="fsm", max_rounds=..., max_seconds=..., registry=None, requirement="")
+-> EditResult``
+  ``spec`` is a compact FSM spec (``decompile(...).spec`` of an ``editable`` document); it is never
+  changed. ``change`` is the user's words (untrusted: one line, ``[ ] < >`` defanged, capped at
+  ``MetaDefaults.REFINE_CHANGE_CHARS``). ``requirement`` is the optional original request (the
+  same treatment). ``registry`` is not read for an FSM and is accepted so the call shape matches
+  the other kinds. Never raises for what a model writes. Raises ``ValueError`` for a programmer
+  error: a ``kind`` other than ``fsm`` or a ``spec`` that is not a compact FSM spec.
+``EditResult``
+  frozen. ``outcome`` (``EditOutcome``): ``applied`` (``artifact`` is the compiled document,
+  ``spec`` the new compact spec), ``unchanged`` (the ops changed nothing: no new version),
+  ``refused`` (no op list was ever applied: the reply was unreadable, an op was outside the list,
+  the change was empty or the spec too long to show), ``invalid`` (the ops applied but the result
+  does not assemble or check), ``outage`` (the first call failed: nothing changed; a later outage
+  keeps the last result). ``artifact`` and ``spec`` are None unless ``applied``. ``note`` is the
+  model's one line, defanged. ``ops_applied`` the ops of the result. ``errors`` the findings that
+  ended a refused or invalid edit, defanged. ``warnings`` the check's warnings of an applied
+  one. ``rounds_used`` the repair rounds, ``seconds`` the wall time.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any
+
+from fsm_llm.agents.constants import MetaBuildOutcome, MetaContextKeys, MetaDefaults
+from fsm_llm.agents.meta_builder.assembly import AssemblyMixin
+from fsm_llm.agents.meta_builder.handlers import HandlersMixin
+from fsm_llm.agents.meta_builder.runs import RunMixin
+from fsm_llm.agents.meta_prompts import repair_message
+from fsm_llm.core.definitions import CompletionRequest, LLMResponseError
+from fsm_llm.llm import LLMInterface
+
+from .checks import plain
+from .decompile import spec_text
+from .ops import RESPONSE_FORMAT, apply_ops, edit_prompt, parse_reply
+
+__all__ = ["EditLane", "EditOutcome", "EditResult"]
+
+_K = MetaContextKeys
+
+
+class _BuildJudge(HandlersMixin, AssemblyMixin, RunMixin):
+    """The three mixins of ``MetaBuilderAgent`` the lane reads (the build judge, the assembly it
+    calls and the repair text of a verdict), without the agent: ``meta_design`` imports the
+    submodules and never the ``meta_builder`` package, whose shell reaches the agent patterns
+    (contract ``agents-meta-design-imports-no-pattern``)."""
+
+
+_NOTE_CHARS = 300
+_ERROR_CHARS = 300
+_MAX_ERRORS = 20
+_WORSE = (MetaBuildOutcome.INVALID, MetaBuildOutcome.MALFORMED)
+# what a round that never reached the judge is called (the op list or the reply was refused)
+_REFUSED = "refused"
+_UNCHANGED = "unchanged"
+
+
+class EditOutcome(str, Enum):
+    """How one edit ended; the wire strings are the values."""
+
+    APPLIED = "applied"
+    UNCHANGED = "unchanged"
+    REFUSED = "refused"
+    INVALID = "invalid"
+    OUTAGE = "outage"
+
+    @classmethod
+    def from_string(cls, value: str) -> EditOutcome:
+        """The member named ``value`` (exact match); ``ValueError`` for anything else."""
+        try:
+            return cls(value)
+        except ValueError:
+            raise ValueError(
+                f"unknown edit outcome {value!r}; expected one of "
+                f"{', '.join(m.value for m in cls)}"
+            ) from None
+
+
+@dataclass(frozen=True)
+class EditResult:
+    """The outcome of one ``EditLane.edit``; see the module contract."""
+
+    outcome: EditOutcome
+    artifact: dict[str, Any] | None
+    spec: dict[str, Any] | None
+    note: str
+    ops_applied: int
+    errors: tuple[str, ...]
+    rounds_used: int
+    seconds: float
+    warnings: tuple[str, ...]
+
+    @property
+    def applied(self) -> bool:
+        """True when ``artifact`` and ``spec`` hold a new draft."""
+        return self.outcome is EditOutcome.APPLIED
+
+
+@dataclass(frozen=True)
+class _Round:
+    """What one model reply came to: ``kind`` is a ``MetaBuildOutcome`` (``valid``, ``repair``,
+    ``invalid``, ``malformed``), ``refused`` or ``unchanged``; ``data`` is the dict the repair
+    text is read from (the judge's own, or a refusal in its shape)."""
+
+    kind: str
+    data: dict[str, Any]
+    spec: dict[str, Any] | None
+    note: str
+    ops_applied: int
+    reply: str
+
+
+def _lines(items: Any) -> tuple[str, ...]:
+    """Findings as defanged lines, at most ``_MAX_ERRORS``."""
+    return tuple(
+        plain(str(x), _ERROR_CHARS)
+        for x in list(dict.fromkeys(items or ()))[:_MAX_ERRORS]
+    )
+
+
+def _failed(kind: str, errors: list[str]) -> dict[str, Any]:
+    """The judge's dict shape for a reply that never reached the judge."""
+    return {
+        _K.BUILD_OUTCOME: kind,
+        _K.VALIDATION_ERRORS: errors,
+        _K.ARTIFACT_TYPE: "fsm",
+    }
+
+
+class EditLane:
+    """The op lane over one ``LLMInterface``; see the module contract."""
+
+    def __init__(
+        self,
+        llm: LLMInterface,
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        clock: Any = time.monotonic,
+    ) -> None:
+        self._llm = llm
+        self._temperature = temperature
+        self._max_tokens = max_tokens
+        self._clock = clock
+
+    # ------------------------------------------------------------------ one reply
+
+    @staticmethod
+    def _judge(spec: dict[str, Any], repair_open: bool) -> dict[str, Any]:
+        """The build judge on ``spec`` as a reply text: assembly, then ``check_fsm``."""
+        context = {
+            _K.BUILD_REPLY: {
+                "kind": "final",
+                "text": json.dumps(spec, ensure_ascii=False),
+                "calls": [],
+            },
+            _K.ARTIFACT_TYPE: "fsm",
+            _K.REPAIR_OPEN: repair_open,
+        }
+        data = _BuildJudge._judge_build_reply(context)
+        # the judge does not write the type, and ``_BuildJudge._repair_text`` reads it
+        data[_K.ARTIFACT_TYPE] = "fsm"
+        return data
+
+    def _round(
+        self, base: dict[str, Any], text: str, truncated: bool, repair_open: bool
+    ) -> _Round:
+        """Parse, apply and judge one reply text over ``base``."""
+        note, ops, error = parse_reply(text)
+        note = plain(note, _NOTE_CHARS)
+        if error is not None:
+            if truncated:
+                error += "; it was cut off at the token limit, so answer with fewer operations"
+            return _Round(
+                _REFUSED,
+                _failed(MetaBuildOutcome.MALFORMED, [error]),
+                None,
+                note,
+                0,
+                text,
+            )
+        applied = apply_ops(base, ops)
+        if applied.errors:
+            data = _failed(MetaBuildOutcome.INVALID, list(applied.errors))
+            return _Round(_REFUSED, data, None, note, 0, text)
+        if applied.spec == base:
+            return _Round(_UNCHANGED, {}, None, note, 0, text)
+        shown = len(spec_text(applied.spec))
+        if shown > MetaDefaults.REFINE_ARTIFACT_CHARS:
+            data = _failed(
+                MetaBuildOutcome.INVALID,
+                [
+                    f"the edited FSM would be {shown} characters; at most "
+                    f"{MetaDefaults.REFINE_ARTIFACT_CHARS} can be edited again: make it smaller"
+                ],
+            )
+            return _Round(_REFUSED, data, None, note, 0, text)
+        data = self._judge(applied.spec, repair_open)
+        kind = str(data.get(_K.BUILD_OUTCOME))
+        spec = applied.spec if isinstance(data.get(_K.ARTIFACT), dict) else None
+        return _Round(kind, data, spec, note, applied.applied, text)
+
+    # ------------------------------------------------------------------ the loop
+
+    def edit(
+        self,
+        spec: dict[str, Any],
+        change: str,
+        *,
+        kind: str = "fsm",
+        max_rounds: int = MetaDefaults.MAX_REPAIR_ROUNDS,
+        max_seconds: float = MetaDefaults.MAX_REPAIR_SECONDS,
+        registry: Any = None,
+        requirement: str = "",
+    ) -> EditResult:
+        """Change ``spec`` as ``change`` asks; see the module contract."""
+        if kind != "fsm":
+            raise ValueError(
+                f"the op lane edits an FSM; a {kind!r} edit is a MetaBuilderAgent.refine"
+            )
+        apply_ops(
+            spec, []
+        )  # a spec that is not a compact FSM spec raises ValueError here
+        started = self._clock()
+
+        def early(why: str) -> EditResult:
+            return self._result(EditOutcome.REFUSED, None, 0, (why,), 0, started)
+
+        wanted = plain(change, MetaDefaults.REFINE_CHANGE_CHARS)
+        if not wanted.strip():
+            return early("the change request is empty")
+        shown = spec_text(spec)
+        if len(shown) > MetaDefaults.REFINE_ARTIFACT_CHARS:
+            return early(
+                f"the FSM is {len(shown)} characters and an edit shows at most "
+                f"{MetaDefaults.REFINE_ARTIFACT_CHARS}"
+            )
+        prompt = edit_prompt(shown, change, requirement)
+        history: list[dict[str, str]] = []
+        previous: _Round | None = None
+        best: _Round | None = None
+        last_call = 0.0
+        while True:
+            rounds = len(history) // 2
+            more = (
+                rounds < max_rounds
+                and self._clock() - started + last_call < max_seconds
+            )
+            called = self._clock()
+            try:
+                reply = self._llm.complete(
+                    CompletionRequest(
+                        messages=[{"role": "user", "content": prompt}, *history],
+                        response_format=RESPONSE_FORMAT,
+                        temperature=self._temperature,
+                        max_tokens=self._max_tokens,
+                    )
+                )
+            except LLMResponseError as e:
+                if previous is None:
+                    return self._result(
+                        EditOutcome.OUTAGE,
+                        None,
+                        0,
+                        (plain(f"the model call failed: {e}", _ERROR_CHARS),),
+                        0,
+                        started,
+                    )
+                current = previous  # an outage in a round keeps the last result
+                break
+            last_call = self._clock() - called
+            text = reply.text or ""
+            current = self._round(spec, text, reply.truncated, more)
+            if current.kind == MetaBuildOutcome.REPAIR:
+                best = current
+            if not more or current.kind in (MetaBuildOutcome.VALID, _UNCHANGED):
+                break
+            history = [
+                *history,
+                {
+                    "role": "assistant",
+                    "content": text[: MetaDefaults.REPAIR_REPLY_CHARS] or "(no reply)",
+                },
+                {
+                    "role": "user",
+                    "content": repair_message(_BuildJudge._repair_text(current.data)),
+                },
+            ]
+            previous = current
+        if best is not None and (
+            current.kind in _WORSE or current.kind in (_REFUSED, _UNCHANGED)
+        ):
+            current = best  # the last round broke the build: the earlier one stands
+        return self._finish(current, len(history) // 2, started)
+
+    def _finish(self, final: _Round, rounds: int, started: float) -> EditResult:
+        """The ``EditResult`` of the round that stands."""
+        if final.kind in (MetaBuildOutcome.VALID, MetaBuildOutcome.REPAIR):
+            artifact = final.data.get(_K.ARTIFACT)
+            progress = final.data.get(_K.BUILD_PROGRESS)
+            warned = progress.get("warnings") if isinstance(progress, dict) else ()
+            return self._result(
+                EditOutcome.APPLIED,
+                final,
+                final.ops_applied,
+                (),
+                rounds,
+                started,
+                artifact=artifact,
+                warnings=_lines(warned),
+            )
+        if final.kind == _UNCHANGED:
+            return self._result(EditOutcome.UNCHANGED, final, 0, (), rounds, started)
+        outcome = EditOutcome.REFUSED if final.kind == _REFUSED else EditOutcome.INVALID
+        return self._result(
+            outcome,
+            final,
+            0,
+            _lines(final.data.get(_K.VALIDATION_ERRORS)),
+            rounds,
+            started,
+        )
+
+    def _result(
+        self,
+        outcome: EditOutcome,
+        final: _Round | None,
+        ops_applied: int,
+        errors: tuple[str, ...],
+        rounds: int,
+        started: float,
+        *,
+        artifact: Any = None,
+        warnings: tuple[str, ...] = (),
+    ) -> EditResult:
+        applied = outcome is EditOutcome.APPLIED and final is not None
+        return EditResult(
+            outcome=outcome,
+            artifact=artifact if applied and isinstance(artifact, dict) else None,
+            spec=final.spec if applied and final is not None else None,
+            note=final.note if final is not None else "",
+            ops_applied=ops_applied,
+            errors=errors,
+            rounds_used=rounds,
+            seconds=round(self._clock() - started, 1),
+            warnings=warnings,
+        )

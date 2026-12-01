@@ -82,7 +82,7 @@ from .decompile_read import (
     read_workflow,
 )
 
-__all__ = ["Decompiled", "decompile"]
+__all__ = ["Decompiled", "decompile", "spec_text"]
 
 _REASON_COUNT = 3
 _REASON_CHARS = 600
@@ -281,7 +281,9 @@ def _rebuild(
     return builder.to_dict(), list(errors)[: len(errors) - len(own)]
 
 
-def _spec_text(spec: dict[str, Any]) -> str:
+def spec_text(spec: dict[str, Any]) -> str:
+    """``spec`` as the builder stores its own text: indented JSON with the Unicode line breaks
+    escaped, so a string of the spec can never start a line of the prompt it is shown in."""
     text = json.dumps(spec, indent=2, ensure_ascii=False)
     for char, escaped in _LINE_BREAKS.items():
         text = text.replace(char, escaped)
@@ -316,7 +318,7 @@ def _decompile(
                 f"the document is {size} characters and a revision shows at most {cap}, so an edit would cut its tail"
             ],
         )
-    text = _spec_text(spec)
+    text = spec_text(spec)
     if len(text) > cap:
         return _refused(
             kind,
