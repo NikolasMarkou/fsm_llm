@@ -264,6 +264,73 @@ class TestOneRestoreBody:
         if kept:  # the kept id is free again
             api.start_conversation(_suppress_start=True, _conversation_id=kept)
 
+    @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("stage", ["seed", "set_state", "record"])
+    @pytest.mark.parametrize("kept", [None, "kept-6"])
+    @pytest.mark.parametrize("prior", [False, True], ids=["no-prior", "prior-entry"])
+    def test_an_interrupt_tears_the_conversation_down_like_an_error(
+        self, tmp_path, interrupt: type[BaseException], stage: str, kept, prior: bool
+    ):
+        """Claim 7 (D-006 of plan 0bcc06f1): a KeyboardInterrupt or SystemExit in the setup
+        leaves nothing behind, fires the END handlers once (deliberate, as for an error),
+        keeps the ended cache as it was and re-raises the interrupt itself."""
+        api = _api(tmp_path)
+        source, state = _saved(api)
+        ended: list[int] = []
+        api.register_handler(
+            api.create_handler("end-watch")
+            .at(HandlerTiming.END_CONVERSATION)
+            .do(lambda ctx: ended.append(1) or {})
+        )
+        if prior and kept:  # the kept id had an ended entry before this restore
+            api.start_conversation(_suppress_start=True, _conversation_id=kept)
+            api.end_conversation(kept)
+            ended.clear()
+        cache_before = dict(api._ended_conversations)
+        locks_before = set(api.fsm_manager._conversation_locks)
+        boom = interrupt()
+
+        def record(conversation_id: str) -> None:
+            if stage == "record":
+                raise boom
+
+        names = {
+            "seed": "seed_restored_conversation",
+            "set_state": "set_conversation_state",
+        }
+        injected = (
+            patch.object(api.fsm_manager, names[stage], side_effect=boom)
+            if stage in names
+            else nullcontext()
+        )
+        with injected, pytest.raises(interrupt) as caught:
+            api._restore_conversation(state, record, conversation_id=kept)
+        assert caught.value is boom  # the ORIGINAL exception, unchanged
+        assert api.list_active_conversations() == [source]
+        assert set(api.fsm_manager.instances) == {source}
+        assert list(api.conversation_stacks) == [source]
+        assert set(api.fsm_manager._conversation_locks) == locks_before
+        assert api._ended_conversations == cache_before
+        assert len(ended) == 1  # END handlers fire on the teardown, on purpose
+        again = api._restore_conversation(state, lambda cid: None, conversation_id=kept)
+        assert api.get_current_state(again) == state.current_state
+
+    def test_a_failing_teardown_never_masks_an_interrupt(self, tmp_path):
+        """The inner swallow stays ``Exception`` only: the original interrupt is what
+        propagates when the teardown fails with an ordinary error."""
+        api = _api(tmp_path)
+        _, state = _saved(api)
+
+        def refuse_end(conversation_id: str) -> None:
+            raise FSMError("teardown refused")
+
+        with patch.object(api, "end_conversation", refuse_end):
+            with pytest.raises(KeyboardInterrupt):
+                api._restore_conversation(
+                    state,
+                    lambda cid: (_ for _ in ()).throw(KeyboardInterrupt()),
+                )
+
     def test_a_failing_teardown_never_masks_the_original_error(self, tmp_path):
         api = _api(tmp_path)
         _, state = _saved(api)
@@ -808,6 +875,35 @@ class TestAFailureAfterTheLockFreesIt:
         assert list(again.read(cid)) == before  # a failed resume wrote nothing
         _, state = api2.resume(cid)  # and the same resume works once the fault is gone
         assert state.stack_depth == 3
+
+    @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize(
+        "target",
+        [
+            "fsm_llm.engine.fsm.manager.FSMManager.seed_restored_conversation",
+            "fsm_llm.engine.api.forks.record_resumed",
+        ],
+        ids=["seed", "record"],
+    )
+    def test_an_interrupt_leaves_no_live_id_and_resume_can_be_called_again(
+        self,
+        log: EventLog,
+        after_crash: Any,
+        target: str,
+        interrupt: type[BaseException],
+    ) -> None:
+        api = _logged_api(log)
+        cid = _stacked(api)
+        again = after_crash()
+        api2 = _logged_api(again)
+        boom = interrupt()
+        with patch(target, side_effect=boom), pytest.raises(interrupt) as caught:
+            api2.resume(cid)
+        assert caught.value is boom
+        _nothing_left(api2, again)
+        assert not again.has_writer(cid) and _lock_is_free(again.root, cid)
+        resumed, _ = api2.resume(cid)  # not "is live in this API"
+        assert resumed == cid
 
     def test_a_definition_the_log_cannot_give_back_frees_the_lock(
         self, log: EventLog, after_crash: Any

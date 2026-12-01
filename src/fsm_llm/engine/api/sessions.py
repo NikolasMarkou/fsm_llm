@@ -257,6 +257,9 @@ class SessionsMixin(_ApiSurface):
         # consistent with engine/fsm/manager.py:_cleanup_after_failed_start (prior plan D-006):
         # any failed conversation setup fires END on teardown. Do NOT suppress END
         # handlers here — that would diverge from the failed-start precedent.
+        # An interrupt (KeyboardInterrupt, SystemExit) or a cancel is a failed setup
+        # too: the arm below is BaseException, so it tears down the same way and
+        # re-raises the original.
         try:
             # DECISION plan-2026-09-22T080837-8b258a25/D-005
             # All four seeds (summary, history, provenance, H10 WorkingMemory)
@@ -287,7 +290,7 @@ class SessionsMixin(_ApiSurface):
             # names the old id and the last event the fold read). A write failure raises
             # here, so the teardown below ends the conversation.
             record(conv_id)
-        except Exception:
+        except BaseException:
             # Best-effort teardown of the just-created conversation. end_conversation
             # removes conv_id from conversation_stacks and
             # ends the FSM instance (fsm_manager.instances). Swallow any teardown
