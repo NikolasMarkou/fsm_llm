@@ -199,9 +199,10 @@ class StartsMixin:
         except FSMError:
             self._cleanup_conversation_resources(conversation_id)
             raise
-        except (KeyboardInterrupt, SystemExit):
-            # An interrupt is the caller's signal, never wrapped and no END handler runs on it
-            # (as in `turns.py`), but nothing may stay registered for an id nobody holds.
+        except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
+            # An interrupt or a cancel is the caller's signal, never wrapped and no END handler
+            # runs on it (as in `turns.py`), but nothing may stay registered for an id nobody
+            # holds (a handler that re-raises a cancelled task's CancelledError reaches this arm).
             self._cleanup_conversation_resources(conversation_id)
             raise
         except Exception as e:

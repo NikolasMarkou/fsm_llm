@@ -54,7 +54,11 @@ from fsm_llm.logging import logger
 
 from .budget import TurnBudget
 from .gate import TurnGate
-from .helpers import _conversation_entry, with_conversation_context
+from .helpers import (
+    _conversation_entry,
+    _require_registered,
+    with_conversation_context,
+)
 from .snapshots import SnapshotsMixin
 from .starts import StartsMixin
 from .turns import TurnsMixin
@@ -448,7 +452,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     def end_conversation(self, conversation_id: str, log: Any = None) -> None:
         """End conversation and clean up resources."""
         with self._lock:
-            _, conv_lock = _conversation_entry(
+            instance, conv_lock = _conversation_entry(
                 self, conversation_id, missing_lock="unlocked"
             )
 
@@ -462,6 +466,19 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         # this thread never acquired. The caller may retry once the turn ends.
         if conv_lock is not None:
             self._acquire_or_refuse(conv_lock, conversation_id)
+            # Plan 0bcc06f1 step 10. The wait for the gate is where another
+            # end_conversation of this id may have ended it (or ended it and
+            # started the id again): re-check, lock-free, that `instances` still
+            # holds the very instance looked up above, like the readers
+            # (`_require_registered`). Do NOT skip it: a second end then ran the
+            # END handlers again and tore down a NEW conversation under a reused
+            # id. Do NOT take `_lock` here (it would invert the
+            # `_lock -> conv_lock` order).
+            try:
+                _require_registered(self, conversation_id, instance)
+            except FSMError:
+                conv_lock.release()
+                raise
         try:
             with self._handlers_out_of_turn(conversation_id):
                 self._execute_handlers(HandlerTiming.END_CONVERSATION, conversation_id)
