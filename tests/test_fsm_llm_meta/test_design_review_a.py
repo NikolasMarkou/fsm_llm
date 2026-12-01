@@ -43,6 +43,7 @@ from fsm_llm.agents.meta_design.store import encode_design
 from fsm_llm.agents.meta_design.tryrun import TurnRecord
 from fsm_llm.core.fsm_library import LibraryError, load_fsm, save_fsm
 from fsm_llm.testing import MockLLM2Interface
+from tests.conftest import skip_if_root
 
 from .conftest import ScriptedMetaLLM
 from .test_design_auto import THREE, SeqPort, _failed, _ok, _writer
@@ -222,12 +223,16 @@ class TestALibraryEntryChangedInALiveSessionIsNotReplacedUnseen:
         reply = session.save()
         assert reply.kind is ReplyKind.REFUSED and reply.reason == "changed"
         assert "changed after this session loaded or saved it" in reply.text
-        assert "EDITED BY SOMEONE ELSE" in (lib / "fsms" / "pizza.json").read_text()
+        assert "EDITED BY SOMEONE ELSE" in (lib / "fsms" / "pizza.json").read_text(
+            encoding="utf-8"
+        )
 
     def test_the_operator_overwrite_flag_still_replaces(self, tmp_path):
         session, lib = self._loaded_and_changed(tmp_path)
         assert session.save(overwrite=True).kind is ReplyKind.COMMAND
-        assert "EDITED BY SOMEONE ELSE" not in (lib / "fsms" / "pizza.json").read_text()
+        assert "EDITED BY SOMEONE ELSE" not in (lib / "fsms" / "pizza.json").read_text(
+            encoding="utf-8"
+        )
 
     def test_an_unchanged_entry_saves_and_saves_again(self, tmp_path):
         lib = _library(tmp_path)
@@ -258,10 +263,12 @@ class TestALibraryEntryChangedInALiveSessionIsNotReplacedUnseen:
 # --------------------------------------------------------------------------- (a) S-4 .. S-8 the store
 
 
-@pytest.mark.skipif(
-    not POSIX or (POSIX and os.geteuid() == 0), reason="needs a 0500 dir"
-)
+@pytest.mark.skipif(not POSIX, reason="needs a 0500 dir")
 class TestNoPathInAReply:
+    @pytest.fixture(autouse=True)
+    def _not_root(self):
+        skip_if_root()
+
     def test_a_refused_keep_names_no_absolute_path(self, tmp_path):
         lib = _library(tmp_path)
         (lib / "design").mkdir()

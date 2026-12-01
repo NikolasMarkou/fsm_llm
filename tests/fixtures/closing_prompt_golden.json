@@ -111,6 +111,30 @@
   "none/json": "3bf6af670a81e94fdda8fed3eee37a55b66da4bb134aab248ca1834b12c0fab9",
   "none/plain": "a900996d860ac687abdc0e77efd277a63c61b1c3f33ac0ed6ae7063bd41ee15b"
  },
+ "tests/fixtures/design/appt.json": {
+  "''/json": "ce8037f97f0189193efb4955ce8008af530b09f6250e5d4b8850b99e154549d7",
+  "''/plain": "fb3db0ea9b6335d75bfe80f46f97bcf3c797f54dcc51389b326aa41a0c51d427",
+  "'hello'/json": "6cbb1b0b006d57a021c4199fcd8ecd5185631e43a6e425e71c7cb83a3fe7c1f5",
+  "'hello'/plain": "a533a66c94292a7b8617fefbfddbe1080e9a19361d4858afc408c7db962d0012",
+  "none/json": "308b86d0028a450bf0d7152f8bbf561f08fbabfe2c4b68dda5caaa87f28e7441",
+  "none/plain": "4d45cf19946ff2fde98a7dd878068b2cb2d3111fda74e3472cb2b9a8cf84a5b3"
+ },
+ "tests/fixtures/design/pizza.json": {
+  "''/json": "46c89d4f639394b3d9fdf3cd714daa0b5453519927c0a79f19229088d817df79",
+  "''/plain": "cc084c9ee38b6ed28a30379ad82bc3e92428ad8427e2faa152ff6bd752914949",
+  "'hello'/json": "09a0cc8859f014d7ee2d6d284b28fb3cba78f5527cb71c77899cf69df450b458",
+  "'hello'/plain": "d6ae6cd427f1d96431f46f1f36a50063853227e48afa57fddf5d80fd6c0c043b",
+  "none/json": "0c661b98cb0e0f461108a8deff474b65d5377a872a96dcd6d152fd1d7cb66b48",
+  "none/plain": "0ca7cf06224fd5a64540ef5a898cb39d53f910dd3016b9f40957a276a12780f6"
+ },
+ "tests/fixtures/design/ticket.json": {
+  "''/json": "74f98012439169362dc3ba80355bb6244c3d6e5299ad8122c4b9a914b15f9774",
+  "''/plain": "fe87ca957231d74cf5d409dde38cbe9704fe9ae481cf9926f4998a5af657ee96",
+  "'hello'/json": "59de9f227314449203f65b4caa1a46505e59bcefd4c130b80a13c9bfce5b139f",
+  "'hello'/plain": "993298622da6e650116a97b154f441070ed064791ac65079f052f6b0f9c35390",
+  "none/json": "8c7727f5d5330a21a213531c68c11f4435d41d674bf9a6a89d12860a1fc3d64b",
+  "none/plain": "02a0f2d6b913d5e172c958cf27290ca083f5ae94ac1eec561c74fe94aa55aef7"
+ },
  "tests/fixtures/executables/agents/adapt.json": {
   "''/json": "a5960849ec0df51bf07e68bbb4d031d0403bea1313272872bdeca29b32250d14",
   "''/plain": "a07384b1df6d7fb695e117b400c9886d670cdf39d12171139e165171a8c62dde",
