@@ -1552,7 +1552,8 @@ class TestEventLogLoadMore:
             "end": False,
         }
         assert out["second"]["seqs"] == 400 and out["second"]["more"] is True
-        assert out["second"]["notice"] is True and out["second"]["headers"] == 1
+        # page 2 is no longer "the first events only" (plan bae35b90 step 11, g)
+        assert out["second"]["notice"] is False and out["second"]["headers"] == 1
         third = out["third"]
         assert (third["rows"], third["unique"], third["last"]) == (450, 450, 450)
         assert third["more"] is False and third["notice"] is False
@@ -2778,3 +2779,93 @@ class TestReviewRoundPartB:
             out["plainDeletes"] == []
         )  # a finished plain build stays (D-025 of plan 276ef57a)
         assert len(out["unfinishedDeletes"]) == 1  # an unfinished build as before
+
+
+class TestPagesRoundA:
+    """Plan bae35b90 step 11: the page fixes of the second monitor audit (Control, launch, drawer, graph, event log).
+
+    The checks run on the stub DOM, not in a browser."""
+
+    def test_the_filter_chip_counts_follow_the_whole_list_under_a_type_filter(
+        self, probe
+    ):
+        out = probe("control_page")
+        assert out["a_before"] == {
+            "all": "All (2)",
+            "fsm": "FSMs (1)",
+            "agent": "Agents (0)",
+        }
+        # an agent is launched while the FSM filter is on: the rows stand, the counts move
+        assert out["a_after_launch"] == {
+            "all": "All (3)",
+            "fsm": "FSMs (1)",
+            "agent": "Agents (1)",
+            "rows_unchanged": True,
+        }
+        assert out["a_after_destroy"] == {
+            "all": "All (1)",
+            "workflow": "Workflows (0)",
+            "agent": "Agents (0)",
+        }
+
+    def test_control_paints_the_websocket_rows_before_the_fetch_is_back(self, probe):
+        out = probe("control_page")
+        assert out["b_before_fetch"] == {
+            "fetches": 1,
+            "ws_row_painted": True,
+            "rest_row_painted": False,
+        }
+        assert out["b_after_fetch"] == {"ws_row": False, "rest_row": True}
+
+    def test_the_visualizer_tab_is_looked_up_inside_its_own_page(self):
+        app = (_STATIC / "app.js").read_text(encoding="utf-8")
+        assert "document.querySelector('#page-visualizer .tab-content.active')" in app
+        assert "document.querySelector('.tab-content.active')" not in app
+
+    def test_a_preset_label_is_replaced_until_the_user_types_one(self, probe):
+        out = probe("launch_preset")
+        assert out == {
+            "first": "Preset A",
+            "second_replaces_the_filled_one": "Preset B",
+            "typed_is_kept": "mine",
+            "cleared_gets_the_name": "Preset B",
+            "then_replaced_again": "Preset A",
+        }
+
+    def test_reopening_a_conversation_whose_send_is_out_shows_and_selects_it(
+        self, probe
+    ):
+        out = probe("conv_reopen")
+        # the DOM already shows the sending conversation: left alone, selected
+        assert out["same_view_untouched"] == {
+            "detail": "IN-FLIGHT-LOG",
+            "selected": "C1",
+        }
+        assert out["on_c2"] == {"selected": "C2", "shows": "C2"}
+        assert out["back_on_c1"] == {
+            "selected": "C1",
+            "shows": "C1",
+            "input_disabled": True,  # C1 is still being answered
+        }
+        assert out["direct_refresh"] == {"selected": "C1", "shows": "C1"}
+        assert out["after_reply"] == {
+            "selected": "C1",
+            "shows": "C1",
+            "reply_shown": True,
+            "input_disabled": False,
+        }
+
+    def test_a_graph_answer_without_edges_or_nodes_does_not_throw(self, probe):
+        out = probe("graph_defaults")
+        assert out["no_edges"] == {"threw": None, "rects": 2}
+        assert out["null_edges"] == {"threw": None, "rects": 1}
+        assert out["no_nodes"] == {"threw": None, "rects": 0}
+        assert out["no_data"] == {"threw": None, "rects": 0}
+        assert out["both"] == {"threw": None, "rects": 2}
+
+    def test_only_the_first_event_log_page_says_it_is_the_first_events(self, probe):
+        out = probe("eventlog_head")
+        assert out["one"].endswith("(from the log); the first events only")
+        assert out["two"].endswith("(from the log); 6 events loaded, more follow")
+        assert "first events" not in out["two"]
+        assert out["three"].endswith("(from the log)")

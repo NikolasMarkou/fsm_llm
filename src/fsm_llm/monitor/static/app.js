@@ -53,7 +53,7 @@ function showPage(page) {
     PAGE_REFRESH[page]?.();
 
     if (page === 'visualizer') {
-        const activeTab = document.querySelector('.tab-content.active');
+        const activeTab = document.querySelector('#page-visualizer .tab-content.active');
         if (activeTab?.id === 'tab-agents') visualizer.showAgentGraph();
         else if (activeTab?.id === 'tab-workflows') {
             const sel2 = $('viz-wf-type');

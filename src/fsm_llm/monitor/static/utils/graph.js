@@ -5,7 +5,7 @@ import { esc } from './dom.js';
 
 const W = 180, H = 60;
 
-function layoutNodes(nodes, edges) {
+function layoutNodes(nodes, edges = []) {
     if (!nodes?.length) return;
 
     const adj = {};
@@ -85,7 +85,8 @@ export function renderGraph(svgId, data, opts = {}) {
     const svg = document.getElementById(svgId);
     if (!svg) return;
 
-    const { nodes, edges } = data;
+    const nodes = data?.nodes ?? [];
+    const edges = data?.edges ?? [];
     // No nodes: bounds would be infinite, so clear and leave the viewBox as it was.
     if (!nodes?.length) { svg.innerHTML = ''; return; }
     const colorVar = opts.colorVar || 'var(--primary-dim)';

@@ -14,6 +14,10 @@ let _detailRequestId = 0;
 // bubble and the reply are not wiped by a detached chat log.
 let _sendingConvId = null;
 let _rerenderAfterSend = false;
+// The conversation whose detail HTML is in `#conv-detail` now (null before the first paint and after a failed load).
+// A re-render during a send is skipped only when the DOM already shows that conversation: another one on screen
+// has no in-flight chat log to protect and must give way to the conversation the user opened.
+let _renderedConvId = null;
 
 export function setDeps(deps) {
     _showPage = deps.showPage;
@@ -70,7 +74,11 @@ export function drawerBack() {
 }
 
 export async function showConversationDetail(convId) {
-    if (_sendingConvId && _sendingConvId === convId) { _rerenderAfterSend = true; return; }
+    if (_sendingConvId === convId && _renderedConvId === convId) {
+        state.selectedConvId = convId;
+        _rerenderAfterSend = true;
+        return;
+    }
     const thisRequest = ++_detailRequestId;
     state.selectedConvId = convId;
     const detail = $('conv-detail');
@@ -80,8 +88,12 @@ export async function showConversationDetail(convId) {
     try {
         const data = await fetchJson(`/api/conversations/${encodeURIComponent(convId)}`);
         if (thisRequest !== _detailRequestId || state.selectedConvId !== convId) return;
-        // A send may have started while this request was in flight.
-        if (_sendingConvId === convId) { _rerenderAfterSend = true; return; }
+        // A send may have started while this request was in flight; a view that still shows another conversation is painted,
+        // and the reply is shown by the re-render that follows the send.
+        if (_sendingConvId === convId) {
+            _rerenderAfterSend = true;
+            if (_renderedConvId === convId) return;
+        }
 
         // The owner is the explicit id of the entry, else the snapshot's; with neither the view is read-only
         // (D-010): never a guessed FSM, a message or End could reach another one.
@@ -156,6 +168,7 @@ export async function showConversationDetail(convId) {
         if (data.is_terminal) html += '<div class="ended-indicator">Conversation ended</div>';
 
         detail.innerHTML = html;
+        _renderedConvId = convId;
         highlightJsonIn(detail);
 
         const chatLogEl = $('conv-chat-log');
@@ -164,9 +177,9 @@ export async function showConversationDetail(convId) {
         if (chatInput) {
             chatInput.style.display = (!data.is_terminal && !state.selectedConvReadOnly) ? 'block' : 'none';
         }
-        // Only the conversation being answered has a disabled input (the early returns above skip this line).
+        // Only the conversation being answered has a disabled input.
         const msgInput = $('conv-message-input');
-        if (msgInput) msgInput.disabled = false;
+        if (msgInput) msgInput.disabled = _sendingConvId === convId;
 
         const titleEl = $('ctrl-drawer-title');
         if (titleEl) {
@@ -177,6 +190,7 @@ export async function showConversationDetail(convId) {
     } catch (e) {
         // A newer request, or another conversation, owns the view: a late failure paints nothing.
         if (thisRequest !== _detailRequestId || state.selectedConvId !== convId) return;
+        _renderedConvId = null;
         detail.innerHTML = `<span class="error-message">Failed to load conversation: ${esc(e?.message || 'request failed')}</span>`;
         if (chatInput) chatInput.style.display = 'none';
         console.error('showConversationDetail:', e);

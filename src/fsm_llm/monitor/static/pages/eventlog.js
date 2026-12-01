@@ -33,8 +33,10 @@ const _row = ({ seq, ts, type, frame, ...rest }) =>
 
 function _take(log, d) {
     const u = d.usage;
-    const head = `<div class="text-small-dim">${esc(d.conversation_id)}: ${esc(u.calls)} LLM calls, ${esc(u.total_tokens)} tokens, ${esc(u.errors)} errors (from the log)${d.next_seq != null ? '; the first events only' : ''}${d.skipped ? `; damaged after seq ${esc(d.corrupt_after_seq)}, the rest is not shown` : ''}</div>`;
     const rows = d.events.map(_row);   // all of it can throw before the log is touched: a bad page changes nothing
+    // Page 1 says it is the first events; a later page says how many are loaded so far.
+    const more = d.next_seq == null ? '' : log.pages === 0 ? '; the first events only' : `; ${esc(log.rows.length + rows.length)} events loaded, more follow`;
+    const head = `<div class="text-small-dim">${esc(d.conversation_id)}: ${esc(u.calls)} LLM calls, ${esc(u.total_tokens)} tokens, ${esc(u.errors)} errors (from the log)${more}${d.skipped ? `; damaged after seq ${esc(d.corrupt_after_seq)}, the rest is not shown` : ''}</div>`;
     Object.assign(log, { head, next: d.next_seq, error: null });
     log.rows.push(...rows);
     log.pages++;

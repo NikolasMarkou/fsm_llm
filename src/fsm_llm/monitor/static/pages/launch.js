@@ -167,8 +167,12 @@ export function selectPreset(card) {
     });
     card.classList.add('selected');
     card.setAttribute('aria-pressed', 'true');
-    if (!$('launch-fsm-label').value) {
-        $('launch-fsm-label').value = name.replace(/\s*\(.*\)/, '');
+    // The label is the preset's name while it is empty or still the name this function filled in last; a label the user typed stays.
+    const labelEl = $('launch-fsm-label');
+    if (!labelEl.value || labelEl.value === labelEl.dataset.auto) {
+        const filled = name.replace(/\s*\(.*\)/, '');
+        labelEl.value = filled;
+        labelEl.dataset.auto = filled;
     }
 }
 

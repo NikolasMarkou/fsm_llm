@@ -52,6 +52,8 @@ export function onCtrlSearchInput() {
 }
 
 export async function refreshControlCenter() {
+    // Paint the rows the last WebSocket update left in state.instances now; the hash guard makes the repaint after the fetch a no-op when nothing changed.
+    renderUnifiedTable();
     await refreshInstances();
     renderUnifiedTable();
     if (state.selectedDetailId) {
@@ -82,13 +84,14 @@ export function renderUnifiedTable() {
     const countEl = $('ctrl-table-count');
     if (!body) return;
 
+    // The chip counts read the unfiltered list, so they change while the filtered hash below stands still.
+    _updateFilterChipCounts();
     const items = _getFilteredCtrlItems();
     const hash = hashInstances(items);
     if (hash === _lastCtrlHash) return;
     _lastCtrlHash = hash;
 
     if (countEl) countEl.textContent = items.length;
-    _updateFilterChipCounts();
 
     if (items.length === 0) {
         body.innerHTML = '';
