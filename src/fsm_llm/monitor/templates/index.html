@@ -306,7 +306,7 @@
         <!-- ===== BUILDER (Meta-Agent) ===== -->
         <div id="page-builder" class="page">
             <div class="page-header">Builder</div>
-            <div class="grid-2">
+            <div class="grid-2 builder-top-grid">
                 <div class="panel builder-config-panel">
                     <div class="panel-title">New Artifact</div>
                     <div class="form-row"><label for="builder-model">Model:</label><input type="text" id="builder-model" placeholder="e.g. gpt-4o-mini, ollama_chat/llama3" class="flex-1"></div>
@@ -315,10 +315,11 @@
                     <div class="btn-row">
                         <button class="btn btn-primary" data-action="start-builder">Start Building</button>
                         <button class="btn" data-action="reset-builder">Reset</button>
+                        <button class="btn" type="button" id="builder-open-btn" data-action="design" data-design="open-toggle" aria-expanded="false" aria-controls="builder-open-panel" hidden>Open saved...</button>
                     </div>
                     <span id="builder-status" class="form-status"></span>
                 </div>
-                <div class="panel">
+                <div class="panel builder-help-panel">
                     <div class="panel-title">How It Works</div>
                     <div class="builder-help">
                         <p>The Builder uses an AI assistant to help you interactively create:</p>
@@ -327,25 +328,71 @@
                             <li><strong>Workflows</strong> &mdash; Steps that run existing executables, one after another</li>
                             <li><strong>Agents</strong> &mdash; A task prompt over a built-in agent pattern (no tools)</li>
                         </ul>
-                        <p>Click <strong>Start Building</strong>, then chat with the assistant. It will guide you through designing states, transitions, and configuration step by step.</p>
+                        <p>Click <strong>Start Building</strong>, then chat with the assistant: it asks what it needs and builds a first version when you say so. After that you keep talking: describe a change, undo or redo, check the draft, try it with a few messages, then save it to the library. <strong>Open saved</strong> brings a saved artifact back for editing.</p>
                     </div>
                 </div>
             </div>
-            <div class="builder-split-row">
+            <div class="panel builder-open-panel" id="builder-open-panel" hidden>
+                <div class="panel-title">Open saved</div>
+                <div id="builder-open-body"></div>
+            </div>
+            <div class="design-header" id="builder-design-header" hidden>
+                <div class="design-header-chips" id="design-header-chips"></div>
+                <div class="design-note design-note-warn" id="design-readonly" role="note" hidden></div>
+                <div class="design-note" id="design-banner" role="note" hidden></div>
+            </div>
+            <div class="builder-split-row" id="builder-layout">
                 <div class="panel builder-chat-panel">
-                    <div class="panel-title">Conversation</div>
-                    <div class="chat-container builder-chat-scroll" id="builder-chat"></div>
+                    <div class="panel-title panel-title-flex"><span>Conversation</span><span class="design-status-slot" id="builder-status-slot"></span></div>
+                    <div class="chat-container builder-chat-scroll" id="builder-chat" role="log" aria-live="polite" aria-label="Conversation with the builder"></div>
                     <button class="log-jump-btn" id="builder-jump-btn" data-action="builder-jump-latest">&#8595; Jump to latest</button>
+                    <div class="design-progress" id="builder-progress" role="status" aria-live="polite" hidden></div>
+                    <div class="design-chips" id="builder-chips" role="toolbar" aria-label="Commands" hidden></div>
                     <div class="chat-input-area" id="builder-input-area" style="display:none;">
                         <textarea id="builder-message-input" placeholder="Describe what you want to build... (Enter to send)" rows="2"></textarea>
                         <button class="btn btn-sm btn-primary" data-action="send-builder-message">Send</button>
                         <button class="btn btn-sm" id="builder-cancel-btn" data-action="cancel-builder-send" style="display:none;" title="Stop waiting and end this session; the model call itself runs on until the provider answers">Cancel</button>
                     </div>
+                    <div class="design-hint" id="builder-hint" hidden></div>
                 </div>
-                <div class="panel builder-state-panel">
+                <div class="panel builder-state-panel" id="builder-state-panel">
                     <div class="panel-title">Internal State</div>
                     <div id="builder-state-content" class="builder-state-content">
                         <div class="empty-state">Start a session to see internal state</div>
+                    </div>
+                </div>
+                <div class="panel builder-workspace" id="builder-workspace" hidden>
+                    <div class="ws-tabs" role="tablist" aria-label="Design workspace" id="builder-tabs">
+                        <button class="ws-tab active" type="button" role="tab" id="dtab-draft" aria-selected="true" aria-controls="dpane-draft" tabindex="0" data-action="design" data-design="tab" data-tab="draft">Draft</button>
+                        <button class="ws-tab" type="button" role="tab" id="dtab-diagram" aria-selected="false" aria-controls="dpane-diagram" tabindex="-1" data-action="design" data-design="tab" data-tab="diagram">Diagram</button>
+                        <button class="ws-tab" type="button" role="tab" id="dtab-diff" aria-selected="false" aria-controls="dpane-diff" tabindex="-1" data-action="design" data-design="tab" data-tab="diff">Diff</button>
+                        <button class="ws-tab" type="button" role="tab" id="dtab-checks" aria-selected="false" aria-controls="dpane-checks" tabindex="-1" data-action="design" data-design="tab" data-tab="checks">Checks<span class="ws-count" id="dtab-checks-count" hidden></span></button>
+                        <button class="ws-tab" type="button" role="tab" id="dtab-try" aria-selected="false" aria-controls="dpane-try" tabindex="-1" data-action="design" data-design="tab" data-tab="try">Try</button>
+                        <button class="ws-tab" type="button" role="tab" id="dtab-versions" aria-selected="false" aria-controls="dpane-versions" tabindex="-1" data-action="design" data-design="tab" data-tab="versions">Versions</button>
+                    </div>
+                    <div class="ws-panes">
+                        <section class="ws-pane" role="tabpanel" id="dpane-draft" aria-labelledby="dtab-draft" tabindex="0">
+                            <div class="ws-empty" id="design-draft-empty"></div>
+                            <div id="builder-draft-slot"></div>
+                        </section>
+                        <section class="ws-pane" role="tabpanel" id="dpane-diagram" aria-labelledby="dtab-diagram" tabindex="0" hidden>
+                            <div class="ws-empty" id="design-diagram-empty" hidden></div>
+                            <div id="builder-diagram-slot"></div>
+                        </section>
+                        <section class="ws-pane" role="tabpanel" id="dpane-diff" aria-labelledby="dtab-diff" tabindex="0" hidden>
+                            <div class="ddiff-controls" id="design-diff-controls"></div>
+                            <div id="design-diff-body"></div>
+                        </section>
+                        <section class="ws-pane" role="tabpanel" id="dpane-checks" aria-labelledby="dtab-checks" tabindex="0" hidden>
+                            <div id="design-checks"></div>
+                        </section>
+                        <section class="ws-pane" role="tabpanel" id="dpane-try" aria-labelledby="dtab-try" tabindex="0" hidden>
+                            <div id="design-try-composer"></div>
+                            <div id="design-try-report" aria-live="polite"></div>
+                        </section>
+                        <section class="ws-pane" role="tabpanel" id="dpane-versions" aria-labelledby="dtab-versions" tabindex="0" hidden>
+                            <div id="design-versions"></div>
+                        </section>
                     </div>
                 </div>
             </div>
@@ -357,12 +404,13 @@
                         <button class="btn btn-sm" data-action="download-builder-result">Download</button>
                         <button class="btn btn-sm" id="builder-edit-btn" data-action="edit-builder-result" title="Edit the JSON, then launch the edited artifact (Launch validates it)">Edit JSON</button>
                         <button class="btn btn-sm btn-primary" id="builder-launch-btn" data-action="launch-builder-result">Launch</button>
-                        <button class="btn btn-sm" id="builder-new-btn" data-action="start-builder" title="This build is complete and cannot take another message: start a new one">Start a new build</button>
+                        <button class="btn btn-sm" id="builder-new-btn" data-action="start-builder" title="Discard this session and start a new build. To change this one, just describe the change in the conversation.">Start a new build</button>
                     </div>
                 </div>
                 <div id="builder-result-status" class="builder-result-status"></div>
                 <div id="builder-result-notes" class="builder-result-notes"></div>
                 <div id="builder-result-summary" class="builder-result-summary"></div>
+                <div id="builder-design-cards" class="design-cards"></div>
                 <div id="builder-launch-note" class="unavailable-notice" style="display:none;"></div>
                 <div id="builder-spec-note" class="unavailable-notice" style="display:none;"></div>
                 <div id="builder-save-panel" class="builder-save-panel" style="display:none;">

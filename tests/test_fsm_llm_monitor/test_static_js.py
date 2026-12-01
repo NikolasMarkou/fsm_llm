@@ -18,6 +18,7 @@ import pytest
 
 _STATIC = Path(__file__).parent.parent.parent / "src" / "fsm_llm" / "monitor" / "static"
 _PROBES = Path(__file__).parent / "static_probes"
+_DESIGN_JS = (_STATIC / "pages" / "builder_design.js").read_text(encoding="utf-8")
 
 
 def _usable_node() -> str | None:
@@ -750,6 +751,333 @@ class TestBuilderEditJson:
             "summary": True,
         }
         assert (out["launched"], out["label"]) == (["Edited"], "Edited")
+
+
+class TestBuilderEditAdopts:
+    """Plan 030aea07 step 16: in a design session Apply tells the server, so a hand edit is a version."""
+
+    def test_a_design_session_turns_the_workspace_on(self, probe):
+        assert probe("builder_edit")["adopt"]["designOn"] is True
+
+    def test_a_parse_error_sends_no_command(self, probe):
+        out = probe("builder_edit")["adopt"]["parseError"]
+        assert out == {"commands": 0, "editor": "block"}
+
+    def test_a_refused_adopt_keeps_the_editor_and_the_old_text_and_says_why(
+        self, probe
+    ):
+        out = probe("builder_edit")["adopt"]["refused"]
+        assert out["commands"] == 1 and out["editor"] == "block"
+        assert (
+            out["text"] == "Built"
+        )  # the page still shows the artifact the server holds
+        assert out["bubble"] is True  # the server's reason reached the chat
+        assert out["slotFree"] == "flex"  # the one request slot is free again
+
+    def test_an_accepted_adopt_posts_the_document_and_paints_the_servers_copy(
+        self, probe
+    ):
+        out = probe("builder_edit")["adopt"]["adopted"]
+        command = out["commands"][-1]
+        assert (command["sid"], command["command"]) == ("sd", "adopt")
+        assert command["args"]["document"]["name"] == "Edited by hand"
+        assert out["editor"] == "none" and out["label"] == "Edit JSON"
+        assert (
+            out["shown"]["normalized_by_server"] is True
+        )  # the page shows the server's version
+        assert out["designVersions"] is True and out["bubble"] is True
+
+    def test_launch_after_an_adopt_sends_what_the_server_holds(self, probe):
+        launched = probe("builder_edit")["adopt"]["adopted"]["launched"]
+        assert [d["name"] for d in launched] == ["Edited by hand"]
+        assert launched[0]["normalized_by_server"] is True
+
+
+_TABS = ["draft", "diagram", "diff", "checks", "try", "versions"]
+
+
+class TestBuilderDesignWorkspace:
+    """Plan 030aea07 steps 15 and 16 (D-016): the two-pane Builder, on the stub DOM."""
+
+    def test_a_start_reply_with_a_design_turns_the_workspace_on(self, probe):
+        out = probe("builder_design")["collect"]
+        assert out["on"] and out["workspace"] and out["header"] and out["chips"]
+        assert (
+            out["statePanelHidden"] is True
+        )  # the internal-state panel gives way to the workspace
+        assert out["selected"] == ["true", "false", "false", "false", "false", "false"]
+        assert "FSM" in out["chipsRow"] and "m/x" in out["chipsRow"]
+        assert out["bannerShown"] and "a measured limit" in out["banner"]
+
+    def test_the_collect_phase_shows_what_is_still_needed_and_no_command_works(
+        self, probe
+    ):
+        out = probe("builder_design")["collect"]
+        assert out["emptyShown"] is True and "No draft yet" in out["empty"]
+        assert "40% of the requirements collected" in out["empty"]
+        assert "a thing &lt;i&gt;x&lt;/i&gt;" in out["empty"]  # escaped
+        assert out["chipsDisabled"] == 7  # nothing to show, diff or check yet
+
+    def test_a_build_moves_the_result_panel_and_the_graph_into_the_panes(self, probe):
+        out = probe("builder_design")["built"]
+        assert out["draftSlot"] == ["builder-result-panel"]
+        assert out["diagramSlot"] == ["builder-result-graph"]
+        assert out["statusSlot"] == ["builder-status"]
+        assert out["emptyShown"] is False and out["cards"] is True
+        assert out["checksBadge"] == "3"  # one error and two warnings
+
+    def test_the_tabs_are_a_tablist_one_pane_at_a_time_with_one_tab_stop(self, probe):
+        tabs = probe("builder_design")["tabs"]
+        for name in ("initial", "checks", "right", "left", "home", "end"):
+            one = tabs[name]
+            assert len(one["selected"]) == 1 and one["selected"] == one["panes"]
+            assert one["tabindex0"] == one["selected"]  # roving tabindex
+        assert tabs["initial"]["selected"] == ["draft"]
+        assert tabs["checks"]["selected"] == ["checks"]
+
+    def test_arrow_keys_home_and_end_move_between_tabs(self, probe):
+        tabs = probe("builder_design")["tabs"]
+        assert tabs["right"]["selected"] == ["try"] and tabs["right"]["prevented"]
+        assert tabs["left"]["selected"] == ["versions"]  # wraps from the first
+        assert tabs["home"]["selected"] == ["draft"]
+        assert tabs["end"]["selected"] == ["versions"]
+        assert tabs["other"] is False  # another key is left alone
+        assert tabs["unknown"]["selected"] == [
+            "versions"
+        ]  # an unknown tab changes nothing
+
+    def test_checks_are_cards_with_a_fix_button_per_suggestion_and_fix_all(self, probe):
+        html = probe("builder_design")["checks"]["html"]
+        assert html.count("dfinding-error") == 1 and html.count("dfinding-warning") == 2
+        assert 'data-design="fix" data-number="1"' in html
+        assert 'data-design="fix" data-number="2"' in html
+        assert 'data-design="fix-all"' in html
+        assert "dwhere" in html and "hollow-state" in html and "name a key" in html
+        # the finding no suggestion covers has no button of its own
+        assert html.count('data-design="fix" ') == 2
+
+    def test_a_clean_check_says_all_checks_pass(self):
+        # the markup of the pass state is a string of builder_design.js (no request needed)
+        assert "All checks pass" in _DESIGN_JS
+
+    def test_versions_show_the_current_marker_and_undo_redo_follow_the_flags(
+        self, probe
+    ):
+        html = probe("builder_design")["versionsHtml"]
+        assert html.count("dver-current") == 1 and 'aria-current="step"' in html
+        assert 'data-cmd="undo" data-fk="v-undo">' in html  # can_undo true: enabled
+        assert 'data-cmd="redo" data-fk="v-redo" disabled' in html  # can_redo false
+        assert html.index("v3") < html.index("v2") < html.index("v1")  # newest first
+        assert "ddot-bad" in html and "ddot-ok" in html
+        assert "second &lt;img" in html  # a change text is text
+
+    def test_every_command_sends_its_name_args_and_session(self, probe):
+        out = probe("builder_design")
+        assert out["commands"] == [
+            {"command": "fix", "args": {"numbers": [2]}, "sid": "s1"},
+            {"command": "fix", "args": {"all": True}, "sid": "s1"},
+            {"command": "fix", "args": {"run": True}, "sid": "s1"},
+            {"command": "goto", "args": {"number": 1}, "sid": "s1"},
+            {"command": "undo", "args": {}, "sid": "s1"},
+            {"command": "show", "args": {}, "sid": "s1"},
+            {"command": "check", "args": {}, "sid": "s1"},
+            {"command": "diff", "args": {}, "sid": "s1"},
+            {"command": "save_session", "args": {}, "sid": "s1"},
+        ]
+        assert out["userEcho"] is True  # the chat shows what was asked
+
+    def test_the_try_and_ask_chips_open_a_tab_or_prefill_and_send_nothing(self, probe):
+        out = probe("builder_design")["chipsNoRequest"]
+        assert out == {"requests": 0, "tab": ["try"], "input": "/ask "}
+
+    def test_typed_slash_commands_map_to_commands(self, probe):
+        typed = probe("builder_design")["typed"]
+        assert typed == [
+            {"command": "fix", "args": {"numbers": [1, 3]}},
+            {"command": "fix", "args": {"all": True}},
+            {"command": "diff", "args": {"a": 1, "b": 3}},
+            {"command": "diff", "args": {}},
+            {"command": "try", "args": {"messages": ["a", "b"]}},
+            {
+                "command": "ask",
+                "args": {"question": "why is there a phone state?"},
+            },
+            {"command": "undo", "args": {}},
+            {"command": "redo", "args": {}},
+            {"command": "save_session", "args": {}},
+            {"command": "goto", "args": {"number": 2}},
+            {"command": "show", "args": {}},
+            {"command": "check", "args": {}},
+        ]
+
+    def test_a_bad_slash_line_is_answered_in_the_chat_with_no_request(self, probe):
+        out = probe("builder_design")["typedBad"]
+        assert out["requests"] == 0 and out["text"] and out["help"]
+        assert out["bubbles"] == 14  # seven lines, each a user bubble and an answer
+
+    def test_the_parser(self, probe):
+        parse = probe("builder_design")["parse"]
+        assert parse["fix"] == {"numbers": [2, 4]} and parse["fixAll"] == {"all": True}
+        assert parse["diff"] == {"a": 2, "b": 5} and parse["tryNone"] == {}
+        assert parse["goto"] == {"number": 3}
+        assert "Use /diff" in parse["err"] and "starts with /" in parse["none"]
+
+    def test_the_diff_tab_sends_the_chosen_versions_and_shows_rows_as_text(self, probe):
+        out = probe("builder_design")["diff"]
+        assert out["sent"] == [
+            {"command": "diff", "args": {"a": 1, "b": 3}, "sid": "s1"}
+        ]
+        assert out["tab"] == ["diff"]
+        body = out["body"]
+        assert (
+            "ddiff-added" in body
+            and "ddiff-removed" in body
+            and "ddiff-changed" in body
+        )
+        assert "1 added" in body and "1 removed" in body and "1 changed" in body
+        assert "<img" not in body and "&lt;img" in body
+        assert "Plain text" in body  # the text form stays reachable
+        assert "selected" in out["controls"] and "Compare" in out["controls"]
+
+    def test_a_diff_with_no_changes_shows_its_text(self, probe):
+        assert "No change." in probe("builder_design")["diffEmpty"]
+
+    def test_the_try_composer_is_a_model_and_an_empty_run_sends_nothing(self, probe):
+        out = probe("builder_design")
+        assert out["tryEmpty"] == {"requests": 0, "bubble": True}
+        assert (
+            'value="hello there"' in out["tryRows"]
+        )  # a row added later keeps what was typed
+        assert out["tryRows"].count('data-try="msg"') == 2
+        assert out["tryRemoved"] == 1
+
+    def test_an_fsm_try_sends_messages_and_shows_the_transcript(self, probe):
+        out = probe("builder_design")["tryRun"]
+        assert out["sent"]["args"] == {"messages": ["hello there", "second"]}
+        assert out["tab"] == ["try"]
+        report = out["report"]
+        for part in (
+            "dstatus-bad",
+            "2.5 s",
+            "States visited",
+            "Ended in",
+            "state a",
+            "Data collected",
+        ):
+            assert part in report
+        assert (
+            "<img" not in report and "&lt;img" in report
+        )  # greeting, turn, error and data
+
+    def test_fix_what_failed_shows_only_for_a_run_that_did_not_pass(self, probe):
+        out = probe("builder_design")
+        assert 'data-design="fix-run"' in out["tryRun"]["report"]
+        assert out["tryOk"] == {"fixButton": False, "status": True}
+
+    def test_a_workflow_try_takes_inputs_and_shows_outputs_and_the_answer(self, probe):
+        out = probe("builder_design")
+        assert (
+            'data-try="k"' in out["wfComposer"]
+            and "workflow its inputs" in out["wfComposer"]
+        )
+        assert out["wfRun"]["sent"]["args"] == {"inputs": {"task": "do it"}}
+        report = out["wfRun"]["report"]
+        assert "dstatus-warn" in report and "Outputs" in report and "Answer" in report
+        assert "&lt;img" in report and "<img" not in report
+
+    def test_a_reply_that_comes_after_a_reset_paints_nothing(self, probe):
+        out = probe("builder_design")["stale"]
+        assert out["busy"] == {"show": True, "second": True}  # one request at a time
+        assert out["late"] is False and out["onAfterReset"] is False
+        assert out["workspace"] is False
+
+    def test_progress_is_polled_while_a_request_runs_and_stops_with_it(self, probe):
+        out = probe("builder_design")["progress"]
+        assert out["polls"] == 1  # one poll in 1.45 s: the interval is 1.2 s
+        assert "Repairing the draft" in out["line"] and "round 1 of 2" in out["line"]
+        assert out["shown"] is True and out["chipsOff"] is True
+        assert out["ended"] == {"shown": False, "showOn": True}
+        assert out["stopped"] == {"pollsAfterEnd": 0, "latePaint": False}
+
+    def test_a_read_only_artifact_says_why_and_refuses_every_write(self, probe):
+        out = probe("builder_design")["readonly"]
+        assert out["noticeShown"] and "Read-only." in out["notice"]
+        assert (
+            "hand logic &lt;img" in out["notice"]
+            or "The builder cannot edit" in out["notice"]
+        )
+        assert out["freeText"] == {"requests": 0, "bubble": True}
+        assert out["writes"] == 0  # /undo, /fix all and /goto 1 sent nothing
+        assert out["reads"] == ["show", "check", "diff", "try", "ask"]
+        assert out["placeholder"].startswith("Read-only:")
+        assert "Edits are off" in out["hint"]
+        assert out["editBtn"] == "none" and out["adopt"] is False
+        assert 'data-cmd="undo" data-fk="chip-undo" disabled' in out["chipsRow"]
+        assert 'data-cmd="show" data-fk="chip-show" title' in out["chipsRow"]  # enabled
+
+    def test_a_reply_with_no_design_is_todays_layout(self, probe):
+        out = probe("builder_design")
+        assert out["beforeDegrade"] is True
+        assert out["degrade"] == {
+            "on": False,
+            "workspace": "",
+            "chips": "",
+            "header": "",
+            "resultShown": "block",
+            "active": False,
+        }
+        assert out["noDesignAtStart"]["on"] is False
+        assert out["noDesignAtStart"]["workspace"] == ""  # still hidden
+        assert out["noDesignAtStart"]["placeholder"].startswith(
+            "Describe what you want"
+        )
+        # a message is a plain send: the body is exactly the old one
+        assert out["noDesignSend"] == {"session_id": "s1", "message": "hello"}
+
+    def test_the_banner_can_be_dismissed_and_a_new_text_shows_again(self, probe):
+        out = probe("builder_design")["banner"]
+        assert out["shown"] is False and out["html"] == ""
+        assert out["sameStays"] is False and out["newShows"] is True
+
+    def test_open_saved_and_resume_list_escaped_names_and_start_a_session(self, probe):
+        out = probe("builder_design")
+        assert out["open"]["btn"] is True
+        assert "saved &lt;b&gt;one&lt;/b&gt;" in out["open"]["body"]
+        assert "<b>one</b>" not in out["open"]["body"]
+        assert (
+            "read-only" in out["open"]["body"]
+            and "Resume a design session" in out["open"]["body"]
+        )
+        starts = out["starts"]
+        assert starts[1]["library_name"] == "wf1" and starts[1]["kind"] == "workflow"
+        assert starts[2] == {
+            "temperature": 0.7,
+            "max_tokens": 4096,
+            "resume_name": "draft-a",
+        }
+        assert (
+            starts[3]["library_name"] == "saved <b>one</b>"
+        )  # sent as data, shown escaped
+        assert "library_name" not in starts[0]  # a plain start has no new field
+
+    def test_a_loaded_artifact_saves_back_over_its_own_name(self, probe):
+        out = probe("builder_design")
+        assert out["savePrefill"] == {"name": "my-saved", "overwrite": True}
+        assert out["savePrefillNew"] == {"name": "Bot", "overwrite": False}
+
+    def test_hostile_text_in_cards_and_reports_stays_text(self, probe):
+        out = probe("builder_design")
+        for key in ("cards", "cardsWorkflow", "cardsAgent", "report"):
+            assert "<img" not in out[key] and "&lt;img" in out[key], key
+        assert out["cardsEmpty"] == ""  # no states: no card section
+
+    def test_every_text_field_of_a_hostile_design_stays_text(self, probe):
+        out = probe("builder_design")["hostileAll"]
+        assert out["shown"] is True
+        assert (
+            out["bad"] == [] and out["chat"] is False
+        )  # no pane or bubble holds a raw tag
+        assert out["escapedSomewhere"] is True  # and the text is there, escaped
 
 
 class TestChatInputAndMarkdownBlocks:
@@ -1690,20 +2018,27 @@ class TestBuilderSaveToLibrary:
         assert out["late_lookup"] == {"panel": "none"}
 
 
+# The note of a workflow or agent draft the server did not mark `runnable` (it is exactly an invalid one, plan 030aea07 D-016).
+_NOT_VALID_NOTE = (
+    "This draft is not valid yet, so it cannot be saved or run as it is. "
+    "Describe a change below to fix it."
+)
+
+
 class TestBuilderSpecOnlyLabels:
     """Plan 276ef57a step 8: a workflow or agent artifact is a spec, and Launch says so (from the server's flag)."""
 
     def test_a_workflow_is_labelled_disabled_and_says_nothing_about_python(self, probe):
         out = probe("builder_library")["workflow"]
         assert out["specShown"] == "block"
-        assert out["spec"].startswith("Spec only, not runnable by the framework yet.")
+        assert out["spec"].startswith(_NOT_VALID_NOTE)
         assert out["launchDisabled"] is True
-        assert out["title"] == "Spec only, not runnable by the framework yet."
+        assert out["title"] == _NOT_VALID_NOTE
         assert out["describedby"] == "builder-spec-note"
         assert out["panel"] == "none"  # no save for a spec
         assert out["launchNote"] == ""
         assert (
-            "Spec only" in out["status"]
+            "not valid yet" in out["status"]
         )  # the click on the disabled path says it too
         for text in (out["spec"], out["title"], out["status"], out["launchNote"]):
             assert "Python" not in text and "DSL" not in text
@@ -1711,9 +2046,9 @@ class TestBuilderSpecOnlyLabels:
     def test_an_agent_is_labelled_and_launch_says_what_it_starts(self, probe):
         out = probe("builder_library")["agent"]
         assert out["specShown"] == "block"
-        assert out["spec"].startswith("Spec only, not runnable by the framework yet.")
+        assert out["spec"].startswith(_NOT_VALID_NOTE)
         assert "built-in react agent with stub tools, not this spec" in out["spec"]
-        assert out["title"] == "Spec only, not runnable by the framework yet."
+        assert out["title"] == _NOT_VALID_NOTE
         assert out["launchDisabled"] is False  # the built-in agent still launches
         assert "Python" not in out["spec"] + out["launchNote"]
 

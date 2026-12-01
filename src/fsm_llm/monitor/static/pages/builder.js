@@ -7,6 +7,7 @@ import { renderMarkdown } from '../utils/markdown.js';
 import { renderGraph } from '../utils/graph.js';
 import { state } from '../services/state.js';
 import { addTypingIndicator, removeTypingIndicator, showConversationInDrawer } from './conversations.js';
+import * as design from './builder_design.js';
 
 // Forward references
 let _showPage, _refreshInstances;
@@ -33,7 +34,8 @@ let _runnable = false;
 let _saveGate = 0;
 let _saving = false;
 
-const SPEC_NOTE = 'Spec only, not runnable by the framework yet.';
+// `runnable` is the server's word for "passed the checks": a draft without it is invalid, so it cannot be saved or run as it is.
+const SPEC_NOTE = 'This draft is not valid yet, so it cannot be saved or run as it is. Describe a change below to fix it.';
 const SAVE_OFF_NOTE = 'Saving to a library is off: start the monitor with --library DIR to keep FSMs between runs.';
 // A valid workflow or agent is a document the framework runs, from the library (not from this panel).
 const DOC_NOTE = 'Save it to the library, then launch it from the Launch dialog (Library).';
@@ -52,6 +54,7 @@ function _deleteServerSession(sessionId) {
 
 /** The send ended: stop the elapsed timer and hide Cancel. */
 function _stopSendUi() {
+    design.onRequestEnd();
     _abort = null;
     clearInterval(_elapsedTimer);
     _elapsedTimer = null;
@@ -73,6 +76,7 @@ export function cancelBuilderSend() {
     _sessionToken++;
     _sessionId = null;
     _sending = false;
+    design.onSessionEnded();
     removeTypingIndicator();
     _appendBubble('error', 'Cancelled. The model call runs on until the provider answers; start a new session.');
     $('builder-input-area').style.display = 'none';
@@ -86,7 +90,7 @@ function _resetInputControls() {
     const input = $('builder-message-input');
     if (input) {
         input.disabled = false;
-        input.placeholder = _complete ? REFINE_PLACEHOLDER : BUILD_PLACEHOLDER;
+        input.placeholder = design.placeholder(_complete ? REFINE_PLACEHOLDER : BUILD_PLACEHOLDER);
     }
     const sendBtn = input?.nextElementSibling;
     if (sendBtn) sendBtn.disabled = false;
@@ -126,7 +130,8 @@ export function onBuilderScroll() {
 
 // --- Session Management ---
 
-export function startBuilderSession() {
+/** Start a session. `extra` may name a saved artifact to open (`library_name`, `kind`) or a design session to resume (`resume_name`). */
+export function startBuilderSession(extra = {}) {
     const model = $('builder-model').value.trim();
     const temp = numVal('builder-temp', 0.7);
     const maxTokens = intVal('builder-max-tokens', 4096);
@@ -144,6 +149,7 @@ export function startBuilderSession() {
     _artifactType = null;
     _runnable = false;
     _sending = false;
+    design.reset();
 
     removeTypingIndicator();
     _resetInputControls();
@@ -153,7 +159,9 @@ export function startBuilderSession() {
     _clearResultExtras();
     showStatus('builder-status', 'Starting session...', 'info');
 
-    postJson('/api/builder/start', { model: model || undefined, temperature: temp, max_tokens: maxTokens })
+    const body = { model: model || undefined, temperature: temp, max_tokens: maxTokens };
+    for (const k of ['library_name', 'kind', 'resume_name']) if (typeof extra?.[k] === 'string' && extra[k]) body[k] = extra[k];
+    postJson('/api/builder/start', body)
         .then(data => {
             if (token !== _sessionToken) {
                 // A newer start or a reset superseded this one.
@@ -161,12 +169,16 @@ export function startBuilderSession() {
                 return;
             }
             _sessionId = data.session_id;
+            const designed = design.applyReply(data);
+            if (body.library_name && !designed) showToast('This server cannot open a saved artifact for editing here.', 'error');
             $('builder-input-area').style.display = 'flex';
-            _appendBubble('assistant', data.response);
+            _appendBubble('assistant', data.reply ?? data.response);
+            design.showSuggestions();
             _renderInternalState(data.internal_state);
             showStatus('builder-status', 'Session active', 'success');
-            $('builder-message-input').focus();
             if (data.is_complete) _onComplete(data);
+            _resetInputControls();
+            $('builder-message-input').focus();
         })
         .catch(e => {
             if (token !== _sessionToken) return;
@@ -174,60 +186,67 @@ export function startBuilderSession() {
         });
 }
 
-export function sendBuilderMessage() {
-    if (_sending || !_sessionId) return;
-
+/** The pre-flight every model request shares: the one slot, Cancel, the typing dots, the elapsed status. Null when busy or no session. */
+function _beginRequest(verb) {
+    if (_sending || !_sessionId) return null;
     const input = $('builder-message-input');
     const sendBtn = input?.nextElementSibling;
-    const msg = input.value.trim();
-    if (!msg) return;
-
     const token = _sessionToken;
     _sending = true;
-    input.value = '';
-    input.disabled = true;
+    if (input) input.disabled = true;
     if (sendBtn) sendBtn.disabled = true;
-    _appendBubble('user', msg);
-
-    const chat = $('builder-chat');
-    addTypingIndicator(chat);
-
-    // Elapsed time of the build call, and a Cancel button while it runs.
+    addTypingIndicator($('builder-chat'));
     const began = Date.now();
     _abort = new AbortController();
-    const verb = _complete ? 'Refining artifact' : 'Building artifact';
     const paintElapsed = () => showStatus('builder-status', `${verb}... ${Math.round((Date.now() - began) / 1000)} s`, 'info');
     paintElapsed();
     _elapsedTimer = setInterval(paintElapsed, 1000);
     const cancel = $('builder-cancel-btn');
     if (cancel) cancel.style.display = '';
+    design.onRequestStart(token);
+    return { token, signal: _abort.signal };
+}
 
-    postJson('/api/builder/send', { session_id: _sessionId, message: msg }, { signal: _abort.signal })
+/** The request ended with an answer or an error: free the slot and the input. */
+function _finishRequest() {
+    _stopSendUi();
+    _sending = false;
+    removeTypingIndicator();
+    _resetInputControls();
+}
+
+export function sendBuilderMessage() {
+    if (_sending || !_sessionId) return;
+
+    const input = $('builder-message-input');
+    const msg = input.value.trim();
+    if (!msg) return;
+    if (design.interceptInput(msg)) { input.value = ''; return; }
+
+    input.value = '';
+    _appendBubble('user', msg);
+    const req = _beginRequest(_complete ? 'Refining artifact' : 'Building artifact');
+
+    postJson('/api/builder/send', { session_id: _sessionId, message: msg }, { signal: req.signal })
         .then(data => {
-            if (token !== _sessionToken) return;
-            _stopSendUi();
-            _sending = false;
-            removeTypingIndicator();
-            _appendBubble('assistant', data.response);
+            if (req.token !== _sessionToken) return;
+            _finishRequest();
+            design.applyReply(data);
+            _appendBubble('assistant', data.reply ?? data.response);
+            design.showSuggestions();
             _renderInternalState(data.internal_state);
             showStatus('builder-status', 'Session active', 'success');
 
             if (data.is_complete) {
                 _onComplete(data);
             } else {
-                input.disabled = false;
-                if (sendBtn) sendBtn.disabled = false;
                 input.focus();
             }
         })
         .catch(e => {
-            if (token !== _sessionToken) return;
-            _stopSendUi();
-            _sending = false;
-            removeTypingIndicator();
+            if (req.token !== _sessionToken) return;
+            _finishRequest();
             _appendBubble('error', e.message || 'Request failed');
-            input.disabled = false;
-            if (sendBtn) sendBtn.disabled = false;
             input.focus();
         });
 }
@@ -293,7 +312,8 @@ function _onComplete(data) {
     }
 
     renderJson($('builder-result-json'), _artifact || '{}');
-    showStatus('builder-status', 'Build complete! Save it, launch it, or describe a change below to refine it.', 'success');
+    showStatus('builder-status', design.completeStatus('Build complete! Save it, launch it, or describe a change below to refine it.'), 'success');
+    design.afterPaint();
 }
 
 /** The Launch button for the artifact: a workflow never launches from here, a runnable workflow or agent document launches from the library, an agent type the manager cannot run is disabled with a note. */
@@ -367,8 +387,9 @@ function _syncSave(artifact, artifactType, valid) {
     // A workflow or agent is saved only when the server calls it runnable (a spec has no library to run it from).
     if (!SAVEABLE.includes(artifactType) || !valid || (artifactType !== 'fsm' && !_runnable) || !$('builder-save-panel')) return;
     const gate = _saveGate;
-    $('builder-save-name').value = typeof artifact.name === 'string' ? artifact.name.slice(0, 64) : '';
-    $('builder-save-overwrite').checked = false;
+    const pre = design.savePrefill(artifact);  // a library artifact opened for editing saves back over its own name
+    $('builder-save-name').value = pre.name;
+    $('builder-save-overwrite').checked = pre.overwrite;
     showStatus('builder-save-status', '');
     const paint = configured => { if (gate === _saveGate) _paintSavePanel(configured); };
     listLibrary().then(lib => paint(lib.configured)).catch(() => paint(true));  // unknown: the save itself answers
@@ -513,6 +534,7 @@ function _appendBubble(role, text) {
 // --- Internal State Panel ---
 
 function _renderInternalState(state) {
+    design.setInternalState(state);
     const container = $('builder-state-content');
     if (!container) {
         console.warn('builder-state-content element not found — hard-refresh the page');
@@ -608,6 +630,8 @@ export function editBuilderResult() {
         showError('builder-status', 'The artifact must be a JSON object');
         return;
     }
+    // A design session tells the server: the hand edit becomes a version, so the next change starts from it.
+    if (design.canAdopt()) { design.adoptEdit(edited); return; }
     _artifact = JSON.stringify(edited, null, 2);
     renderJson($('builder-result-json'), _artifact);
     _setEditing(false);
@@ -840,6 +864,7 @@ export function resetBuilder() {
     _artifactType = null;
     _runnable = false;
     _sending = false;
+    design.reset();
 
     removeTypingIndicator();
     _resetInputControls();
@@ -853,4 +878,39 @@ export function resetBuilder() {
     const stateContent = $('builder-state-content');
     if (stateContent) stateContent.innerHTML = '<div class="empty-state">Start a session to see internal state</div>';
     showStatus('builder-status', '');
+}
+
+// --- The design workspace (builder_design.js) talks to this page through one object ---
+
+design.setHost({
+    sessionId: () => _sessionId,
+    sessionToken: () => _sessionToken,
+    isBusy: () => _sending,
+    begin: _beginRequest,
+    finish: _finishRequest,
+    appendBubble: _appendBubble,
+    getArtifact: () => ({ text: _artifact, type: _artifactType }),
+    startSession: startBuilderSession,
+    closeEditor: () => _setEditing(false),
+    /** Lay the FSM graph out again (the Diagram pane was hidden when the result painted). */
+    redrawGraph() {
+        let doc = null;
+        try { doc = JSON.parse(_artifact); } catch { return; }
+        if (_artifactType === 'fsm' && doc?.states && Object.keys(doc.states).length) _renderBuilderGraph(doc);
+    },
+    /** Paint the answer of a design command: panes, bubble, suggestions, a changed artifact. */
+    afterReply(data) {
+        design.applyReply(data);
+        _appendBubble('assistant', data.reply ?? data.response ?? '');
+        design.showSuggestions();
+        if (data.internal_state) _renderInternalState(data.internal_state);
+        if (typeof data.artifact_json === 'string' && data.artifact_json !== _artifact) _onComplete(data);
+        else design.afterPaint();
+        showStatus('builder-status', 'Session active', 'success');
+    },
+});
+
+/** The Builder page was shown: fill the Open saved and Resume lists. */
+export function onShowBuilder() {
+    design.loadStartLists();
 }

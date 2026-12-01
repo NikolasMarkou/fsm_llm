@@ -19,6 +19,7 @@ import * as logs from './pages/logs.js';
 import * as eventlog from './pages/eventlog.js';
 import * as settings from './pages/settings.js';
 import * as builder from './pages/builder.js';
+import * as design from './pages/builder_design.js';
 
 // === NAVIGATION ===
 
@@ -30,6 +31,7 @@ const PAGE_REFRESH = {
     logs: () => { logs.onShowLogs(); eventlog.loadEventLogs(); },
     settings: () => settings.loadSettings(),
     control: () => control.refreshControlCenter(),
+    builder: () => builder.onShowBuilder(),
 };
 
 function showPage(page) {
@@ -210,6 +212,7 @@ const ACTIONS = {
     'edit-builder-result':   () => builder.editBuilderResult(),
     'launch-builder-result': () => builder.launchBuilderResult(),
     'save-builder-library':  () => builder.saveBuilderToLibrary(),
+    'design':                (el) => design.onAction(el),
 
     // Settings
     'save-settings':     () => settings.saveSettings(),

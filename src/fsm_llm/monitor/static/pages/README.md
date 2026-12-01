@@ -35,6 +35,7 @@ flowchart LR
 - `conversations.js` - conversation detail view and chat box inside the drawer, End conversation; its typing indicator is reused by the builder.
 - `launch.js` - launch modal for FSMs, workflows, and agents, including ready-made stub tool templates.
 - `visualizer.js` - FSM, agent, and workflow graph drawing, preset dropdown, resizable split pane.
+- `builder_design.js` - the design workspace of the Builder: a chat on the left and the tabs Draft, Diagram, Diff, Checks, Try and Versions on the right, with command chips, suggestion cards, a typed `/command` bar, a stage line while a model call runs, and Open saved and Resume. It shows only when a reply carries a `design` object; otherwise the Builder looks as it always did.
 - `builder.js` - chat session with the meta-builder (with Cancel and an elapsed-time status), internal state panel, result summary, Edit JSON, copy, download, and launch (model, label and limits editable).
 - `eventlog.js` - the Event log panel of the Logs page (read only).
 - `logs.js` - log stream with pause buffer, level pills, search highlight, sidebar error badge.
@@ -54,7 +55,7 @@ Every page is reachable from the sidebar. To launch something, open the Launch m
 ## Things to know
 
 - An agent whose registry row needs tools (the launch form groups them as `Needs tools`) needs at least one tool at launch. The monitor only offers stub tools that return a fixed string you type in.
-- A workflow or agent built in the Builder is an executable document the server checked; a result with `runnable` false carries "Spec only, not runnable by the framework yet". A runnable workflow or agent document is saved to the library and launched from the Launch dialog (the Builder's Launch is disabled and says so); a spec (`runnable` false) cannot be launched from here (a spec workflow never: download it; Launch on a spec agent starts the built-in agent of that type with stub tools, not the spec).
+- A workflow or agent built in the Builder is an executable document the server checked; a result with `runnable` false (an invalid draft) carries "This draft is not valid yet, so it cannot be saved or run as it is". A runnable workflow or agent document is saved to the library and launched from the Launch dialog (the Builder's Launch is disabled and says so); a spec (`runnable` false) cannot be launched from here (a spec workflow never: download it; Launch on a spec agent starts the built-in agent of that type with stub tools, not the spec).
 - A valid FSM built in the Builder has a Save to library box when the monitor was started with `--library DIR`; without it the box says how to turn it on. A message to a finished build is a refine (the change is applied to the built artifact and the result is painted again); Start a new build begins another session. The FSM tab of the Launch modal lists the library (name, state count, valid mark) with a Launch and a Validate button per FSM.
 - The drawer re-fetches its content every 2 seconds while it is open on the Control Center, except while a conversation is shown in it.
 - The Logs page only draws new entries while you are on it. On other pages it still updates the error badge and level counts, and it reloads the latest 500 entries from the server when you come back.
