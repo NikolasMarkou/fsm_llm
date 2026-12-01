@@ -1,0 +1,127 @@
+{
+  "name": "PizzaOrderBot",
+  "description": "Takes a pizza order by collecting size, toppings, and address",
+  "initial_state": "start",
+  "version": "4.3",
+  "states": {
+    "start": {
+      "id": "start",
+      "description": "Initial greeting and request for pizza size",
+      "purpose": "Greet the user and ask for the pizza size",
+      "transitions": [
+        {
+          "target_state": "ask_toppings",
+          "description": "Size requested",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "size is given",
+              "requires_context_keys": [
+                "size"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": "Hello! What size pizza would you like?",
+      "extraction_instructions": "Extract the pizza size as size, only if the user states it in this message; otherwise leave it unset"
+    },
+    "ask_toppings": {
+      "id": "ask_toppings",
+      "description": "Collects the pizza toppings from the user",
+      "purpose": "Learn the pizza toppings",
+      "transitions": [
+        {
+          "target_state": "ask_address",
+          "description": "Toppings requested",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "toppings is given",
+              "requires_context_keys": [
+                "toppings"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": "Great! Now, what toppings would you like on your pizza?",
+      "required_context_keys": [
+        "size"
+      ],
+      "field_extractions": [
+        {
+          "field_name": "size",
+          "field_type": "str",
+          "extraction_instructions": "Extract the 'size' field. Extract the toppings as toppings, only if the user states them in this message; otherwise leave it unset. Only if the user states it in this message; otherwise leave it unset."
+        }
+      ]
+    },
+    "ask_address": {
+      "id": "ask_address",
+      "description": "Collects the delivery address from the user",
+      "purpose": "Learn the delivery address",
+      "transitions": [
+        {
+          "target_state": "done",
+          "description": "Address given",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "address is given",
+              "requires_context_keys": [
+                "address"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": "Perfect! Now, please provide your delivery address.",
+      "required_context_keys": [
+        "size",
+        "toppings"
+      ],
+      "field_extractions": [
+        {
+          "field_name": "size",
+          "field_type": "str",
+          "extraction_instructions": "Extract the 'size' field. Extract the delivery address as address, only if the user states it in this message; otherwise leave it unset"
+        },
+        {
+          "field_name": "toppings",
+          "field_type": "str",
+          "extraction_instructions": "Extract the 'toppings' field. Extract the delivery address as address, only if the user states it in this message; otherwise leave it unset"
+        }
+      ]
+    },
+    "done": {
+      "id": "done",
+      "description": "Order confirmed and conversation ended",
+      "purpose": "Confirm the order and say goodbye",
+      "transitions": [],
+      "response_instructions": "Your order is confirmed! Size: {size}, Toppings: {toppings}, Address: {address}. Have a great day!",
+      "required_context_keys": [
+        "size",
+        "toppings",
+        "address"
+      ],
+      "field_extractions": [
+        {
+          "field_name": "size",
+          "field_type": "str",
+          "extraction_instructions": "Extract the 'size' field. Only if the user states it in this message; otherwise leave it unset."
+        },
+        {
+          "field_name": "toppings",
+          "field_type": "str",
+          "extraction_instructions": "Extract the 'toppings' field. Only if the user states it in this message; otherwise leave it unset."
+        },
+        {
+          "field_name": "address",
+          "field_type": "str",
+          "extraction_instructions": "Extract the 'address' field. Only if the user states it in this message; otherwise leave it unset."
+        }
+      ]
+    }
+  }
+}

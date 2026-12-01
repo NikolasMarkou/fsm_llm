@@ -1,0 +1,108 @@
+{
+  "name": "TicketBot",
+  "description": "Opens a support ticket by collecting user details",
+  "initial_state": "ask_email",
+  "version": "4.3",
+  "states": {
+    "ask_email": {
+      "id": "ask_email",
+      "description": "Ask for the customer's email address",
+      "purpose": "Learn the email address",
+      "transitions": [
+        {
+          "target_state": "ask_description",
+          "description": "Email given",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "email is given",
+              "requires_context_keys": [
+                "email"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": "Please provide your email address so we can contact you.",
+      "required_context_keys": [
+        "email"
+      ],
+      "field_extractions": [
+        {
+          "field_name": "email",
+          "field_type": "str",
+          "extraction_instructions": "Extract the 'email' field. Extract the email address as email, only if the user states it in this message; otherwise leave it unset"
+        }
+      ]
+    },
+    "ask_description": {
+      "id": "ask_description",
+      "description": "Ask for a short description of the problem",
+      "purpose": "Learn the problem details",
+      "transitions": [
+        {
+          "target_state": "ask_urgency",
+          "description": "Description given",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "description is given",
+              "requires_context_keys": [
+                "description"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": "Please describe your issue briefly.",
+      "required_context_keys": [
+        "description"
+      ],
+      "field_extractions": [
+        {
+          "field_name": "description",
+          "field_type": "str",
+          "extraction_instructions": "Extract the 'description' field. Extract the problem description as description, only if the user states it in this message; otherwise leave it unset"
+        }
+      ]
+    },
+    "ask_urgency": {
+      "id": "ask_urgency",
+      "description": "Ask how urgent the ticket is",
+      "purpose": "Learn the urgency level",
+      "transitions": [
+        {
+          "target_state": "done",
+          "description": "Urgency given",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "urgency is given",
+              "requires_context_keys": [
+                "urgency"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": "How urgent is this issue? (e.g., low, medium, high)",
+      "required_context_keys": [
+        "urgency"
+      ],
+      "field_extractions": [
+        {
+          "field_name": "urgency",
+          "field_type": "str",
+          "extraction_instructions": "Extract the 'urgency' field. Extract the urgency level as urgency, only if the user states it in this message; otherwise leave it unset"
+        }
+      ]
+    },
+    "done": {
+      "id": "done",
+      "description": "Ticket opened successfully",
+      "purpose": "Close the conversation",
+      "transitions": [],
+      "response_instructions": "Your ticket has been opened successfully. We will get back to you soon."
+    }
+  }
+}

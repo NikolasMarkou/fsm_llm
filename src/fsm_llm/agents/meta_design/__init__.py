@@ -25,6 +25,10 @@ Modules so far:
 - ``run_port`` - ``SubprocessRunPort``: a workflow or an agent through ``fsm-llm-run --json`` in a
   killable child process against a temporary library
 
+- ``decompile`` - ``decompile`` and ``Decompiled`` (with ``decompile_read``): a saved FSM, workflow or
+  agent read back as the builder's compact spec, editable only when the spec compiles back to
+  the document through the real assembly (pure Python, no model call)
+
 Later steps add the session, the suggestions, the run ports and the chat loop here and extend
 the static ``__all__``.
 """
@@ -32,6 +36,7 @@ the static ``__all__``.
 from __future__ import annotations
 
 from .checks import DraftCheck, DraftFinding, check_draft, save_policy
+from .decompile import Decompiled, decompile
 from .diff import ArtifactDiff, Change, FieldChange, diff_artifacts
 from .history import (
     HISTORY_CAP,
@@ -47,6 +52,7 @@ __all__ = [
     "HISTORY_CAP",
     "ArtifactDiff",
     "Change",
+    "Decompiled",
     "DraftCheck",
     "DraftFinding",
     "DraftHistory",
@@ -61,6 +67,7 @@ __all__ = [
     "VersionEntry",
     "change_for",
     "check_draft",
+    "decompile",
     "diff_artifacts",
     "save_policy",
     "suggestions_from",
