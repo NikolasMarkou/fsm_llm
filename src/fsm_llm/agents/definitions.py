@@ -659,10 +659,10 @@ class MetaBuilderResult(AgentResult):
     is_valid: bool = Field(
         default=True,
         description=(
-            "For fsm artifacts: the artifact loads as an FSMDefinition. For "
-            "workflow and agent artifacts: a structurally complete spec that is "
-            "NOT directly loadable (workflow steps and agent tools need Python "
-            "callables the caller must wire)."
+            "For fsm artifacts: the artifact loads as an FSMDefinition and passes "
+            "the real check. For workflow and agent artifacts: the compiled "
+            "executable document passes the executable check (it loads and every "
+            "name resolves; it is not proven to give a good answer)."
         ),
     )
     validation_errors: list[str] = Field(default_factory=list)

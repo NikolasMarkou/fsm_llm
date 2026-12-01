@@ -56,7 +56,7 @@ def _keep(rig: _Rig, name: str = "pizza", *, edits: int = 1) -> str:
     """A session that opened ``pizza``, made ``edits`` edits and was kept as ``name``."""
     for i in range(edits):
         rig.script(_edit(f"v{i}"))
-    sid = rig.open("pizza")
+    sid = rig.open_saved("pizza")
     for i in range(edits):
         resp = rig.client.post(
             "/api/builder/send", json={"session_id": sid, "message": f"change {i}"}
@@ -124,7 +124,7 @@ class TestTheList:
         assert names == ["good"]
 
     def test_a_workflow_session_is_listed_as_a_workflow(self, rig):
-        sid = rig.open("wf")
+        sid = rig.open_saved("wf")
         rig.command(sid, "save_session", name="flow")
         (row,) = rig.client.get("/api/builder/sessions").json()["sessions"]
         assert row["kind"] == "workflow"
@@ -162,7 +162,7 @@ class TestTheList:
 
 class TestSaveSessionCommand:
     def test_a_named_keep_writes_the_file_and_the_design_says_so(self, rig):
-        sid = rig.open("pizza")
+        sid = rig.open_saved("pizza")
         data = rig.command(sid, "save_session", name="My Draft").json()
         assert (
             data["reply_kind"] == "command"
@@ -173,7 +173,7 @@ class TestSaveSessionCommand:
         assert document["current"] == 1 and document["loaded_name"] == "pizza"
 
     def test_no_name_uses_the_loaded_one(self, rig):
-        sid = rig.open("pizza")
+        sid = rig.open_saved("pizza")
         data = rig.command(sid, "save_session").json()
         assert data["design"]["session_name"] == "pizza"
         assert (rig.lib / "design" / "pizza.json").is_file()
@@ -192,7 +192,7 @@ class TestSaveSessionCommand:
     def test_a_name_another_chat_made_is_not_replaced(self, rig):
         _keep(rig, "shared")
         before = (rig.lib / "design" / "shared.json").read_text("utf-8")
-        sid = rig.open("appt")
+        sid = rig.open_saved("appt")
         data = rig.command(sid, "save_session", name="shared").json()
         assert data["reply_kind"] == "refused" and "already exists" in data["reply"]
         assert data["design"]["session_name"] is None
@@ -211,7 +211,7 @@ class TestSaveSessionCommand:
     def test_a_name_the_library_refuses_is_a_200_refusal_and_reaches_no_path(
         self, rig, name
     ):
-        sid = rig.open("pizza")
+        sid = rig.open_saved("pizza")
         resp = rig.command(sid, "save_session", name=name)
         assert resp.status_code == 200
         data = resp.json()
@@ -235,21 +235,21 @@ class TestSaveSessionCommand:
         ],
     )
     def test_a_bad_argument_is_a_400_before_the_slot(self, rig, args):
-        sid = rig.open("pizza")
+        sid = rig.open_saved("pizza")
         resp = rig.command(sid, "save_session", **args)
         assert resp.status_code == 400 and resp.json()["detail"]
         assert sid not in routes_builder._builder_busy
         assert not (rig.lib / "design").exists()
 
     def test_the_command_makes_no_model_call(self, rig):
-        sid = rig.open("pizza")
+        sid = rig.open_saved("pizza")
         calls = rig.model_calls()
         rig.command(sid, "save_session", name="x")
         assert rig.model_calls() == calls
 
     def test_after_the_keep_every_command_and_edit_is_written(self, rig):
         rig.script(_edit("A"))
-        sid = rig.open("pizza")
+        sid = rig.open_saved("pizza")
         rig.command(sid, "save_session", name="live")
         assert _design_file(rig, "live")["current"] == 1
         rig.client.post("/api/builder/send", json={"session_id": sid, "message": "go"})
@@ -263,7 +263,7 @@ class TestSaveSessionCommand:
 
     def test_a_failed_write_is_a_line_in_a_200_never_a_500(self, rig, monkeypatch):
         rig.script(_edit("A"))
-        sid = rig.open("pizza")
+        sid = rig.open_saved("pizza")
         rig.command(sid, "save_session", name="live")
 
         def boom(*a: Any, **k: Any) -> None:
@@ -282,7 +282,7 @@ class TestSaveSessionCommand:
     def test_a_command_during_a_try_is_a_409_and_the_keep_waits_its_turn(self, rig):
         gate = threading.Event()
         port = _FakePort(gate)
-        sid = rig.open("pizza")
+        sid = rig.open_saved("pizza")
         rig.session(sid).run_ports["fsm"] = port
         result: dict[str, Any] = {}
 
@@ -303,12 +303,12 @@ class TestSaveSessionCommand:
         big = _doc("pizza")
         big["states"]["start"]["description"] = "x" * 20000
         _put(rig.lib, "fsms", "big", big)
-        sid = rig.open("big")
+        sid = rig.open_saved("big")
         data = rig.command(sid, "save_session").json()
         assert data["reply_kind"] == "command" and data["design"]["editable"] is False
 
     def test_the_command_needs_the_key(self, rig):
-        sid = rig.open("pizza")
+        sid = rig.open_saved("pizza")
         rig.serve(api_key="k")
         resp = rig.client.post(
             "/api/builder/command",
@@ -387,7 +387,7 @@ class TestResume:
 
     def test_a_workflow_and_an_agent_resume_with_their_kind(self, rig):
         for name, kind in (("wf", "workflow"), ("agent", "agent")):
-            sid = rig.open(name)
+            sid = rig.open_saved(name)
             rig.command(sid, "save_session", name=f"kept-{name}")
             _restart(rig)
             data = _resume(rig, f"kept-{name}").json()

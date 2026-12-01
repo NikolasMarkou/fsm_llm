@@ -444,7 +444,8 @@ class BuilderStartRequest(BaseModel):
     )
     # Open a SAVED artifact of the library (`--library DIR`) as version 1 of a design session; only a
     # name, never a path (the library readers confine it). `kind` says which folder when the name
-    # exists as an FSM and as an executable. `resume_name` is the durable-session name of a later step.
+    # exists as an FSM and as an executable. `resume_name` reopens a design session kept in the library
+    # (`GET /api/builder/sessions` lists them); it is not combined with `library_name` or `kind`.
     library_name: str | None = Field(default=None, max_length=MAX_LIBRARY_NAME_LENGTH)
     kind: Literal["fsm", "workflow", "agent"] | None = None
     resume_name: str | None = Field(default=None, max_length=MAX_LIBRARY_NAME_LENGTH)
@@ -460,7 +461,7 @@ class BuilderSendRequest(BaseModel):
 class BuilderCommandRequest(BaseModel):
     """Request to run one design command of a builder session (`POST /api/builder/command`).
 
-    ``command`` is a plain string the route judges (an unknown or not yet built one is a 400 with the
+    ``command`` is a plain string the route judges (an unknown one is a 400 with the
     list of commands) and ``args`` the arguments of that command (the route checks each by name and
     type and refuses an unknown key)."""
 

@@ -14,7 +14,7 @@ Interface contract
   ``goto``, ``fix``, ``try``, ``adopt``, ``suggest_more``, ``apply_idea``, ``ask`` and ``save_session``.
 ``parse_command(command, args) -> Callable[[DesignSession], DesignReply]``
   checks the command name and each argument (name, type, range) and returns the call to run on a
-  session. Raises ``HTTPException`` 400 with a plain ``detail`` for an unknown or unbuilt command, an
+  session. Raises ``HTTPException`` 400 with a plain ``detail`` for an unknown command, an
   unknown or missing argument or a wrong type; it never reads the session, so a bad request is
   refused before any slot is taken. ``show``, ``check``, ``undo`` and ``redo`` take no arguments;
   ``diff`` takes ``a`` and ``b`` (positive integers, both optional); ``goto`` takes ``number``;

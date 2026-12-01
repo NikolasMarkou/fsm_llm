@@ -58,6 +58,16 @@ Modules so far:
   ``AutoReport`` (a ``RunReport`` with ``scripts`` and a summary computed by code) is kept with its version;
   no model judges a script (D-027)
 
+- ``ideas`` and ``session_ideas`` (step 18): ``DesignSession.suggest_more`` and ``apply_idea``: one model
+  call for ideas beyond the checker's list, labelled the model's opinion with the measured rate, filtered by
+  code, and an idea becomes a change only when the user chooses it (D-024, D-025)
+
+- ``ask`` and ``session_ask`` (step 19): ``DesignSession.ask``: one model call that answers a question about the
+  draft, labelled the model's reading, never a change and never a version (D-026)
+
+- ``progress`` (step 21): ``Progress``, the stage of the call in flight (a closed vocabulary and a detail of two
+  whole numbers, never model text), read by the monitor route and the CLI chat (D-030)
+
 - monitor seam (step 14): ``DesignSession(agent=)``, ``get_internal_state()``, ``find_saved`` and
   ``open_saved``: what ``fsm_llm.monitor`` needs to hold a session per builder id and to open a saved
   artifact with an HTTP status for each refusal
@@ -66,7 +76,6 @@ Modules so far:
   ``<library>/design/NAME.json`` (``store`` is the format: ``find_design``, ``list_saved_sessions``,
   ``SavedDesign``; the monitor lists the files and resumes through them)
 
-Later steps extend the static ``__all__``.
 """
 
 from __future__ import annotations

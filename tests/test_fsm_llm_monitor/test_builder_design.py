@@ -114,7 +114,7 @@ class _Rig:
         assert resp.status_code == 200, resp.text
         return resp.json()
 
-    def open(self, name: str, kind: str | None = None) -> str:
+    def open_saved(self, name: str, kind: str | None = None) -> str:
         body: dict[str, Any] = {"library_name": name}
         if kind:
             body["kind"] = kind
@@ -201,7 +201,7 @@ class TestStartFromTheLibrary:
     def test_the_stored_session_is_a_design_session(self, rig):
         from fsm_llm.agents.meta_design import DesignSession
 
-        sid = rig.open("pizza")
+        sid = rig.open_saved("pizza")
         assert isinstance(rig.session(sid), DesignSession)
 
     def test_the_artifact_is_the_saved_document(self, rig):
@@ -214,7 +214,7 @@ class TestStartFromTheLibrary:
             "/api/builder/start", json={**START, "library_name": "pizza"}
         )
         assert both.status_code == 400 and "more than one" in both.json()["detail"]
-        assert rig.open("pizza", "fsm")
+        assert rig.open_saved("pizza", "fsm")
         assert rig.start(library_name="pizza", kind="workflow")["design"]["kind"] == (
             "workflow"
         )
@@ -326,7 +326,7 @@ class TestSendOfADesignSession:
         assert data["artifact_type"] == "fsm" and data["is_valid"] is True
 
     def test_a_loaded_artifact_is_edited_by_one_message(self, rig):
-        sid = rig.open("pizza")
+        sid = rig.open_saved("pizza")
         before = rig.model_calls()
         rig.script(
             _ops(
@@ -1009,7 +1009,7 @@ class TestTryAuto:
         assert port.calls == [] and resp.json()["design"]["run"] is None
 
     def test_a_workflow_is_a_plain_refusal_with_no_call(self, rig):
-        sid = rig.open("wf")
+        sid = rig.open_saved("wf")
         before = rig.model_calls()
         data = rig.command(sid, "try", auto=True).json()
         assert data["reply_kind"] == "refused"
@@ -1017,7 +1017,7 @@ class TestTryAuto:
         assert rig.model_calls() == before
 
     def test_an_agent_is_a_plain_refusal_with_no_call(self, rig):
-        sid = rig.open("agent")
+        sid = rig.open_saved("agent")
         data = rig.command(sid, "try", auto=True).json()
         assert data["reply_kind"] == "refused" and "agent has no user" in data["reply"]
 
@@ -1354,7 +1354,7 @@ class TestTheBusySlot:
 
 class TestResultAndProgress:
     def test_the_result_of_a_design_session_carries_its_design(self, rig):
-        sid = rig.open("pizza")
+        sid = rig.open_saved("pizza")
         data = rig.client.get(f"/api/builder/result/{sid}").json()
         assert data["busy"] is False and data["is_complete"] is True
         assert data["design"]["loaded_name"] == "pizza"
@@ -1519,7 +1519,7 @@ class TestTextFromADocumentIsDefanged:
         )
         doc["states"][first]["purpose"] = "<img src=x onerror=alert(2)>"
         _put(rig.lib, "fsms", "evil", doc)
-        sid = rig.open("evil")
+        sid = rig.open_saved("evil")
         for command in ("show", "check", "diff", "undo"):
             data = rig.command(sid, command).json()
             text = json.dumps(
@@ -1585,8 +1585,8 @@ class TestPlantedMutants:
         assert resp.status_code in (400, 404)
 
     def test_mutant_a_wrong_session_that_answers_for_another(self, rig):
-        a = rig.open("pizza")
-        b = rig.open("wf")
+        a = rig.open_saved("pizza")
+        b = rig.open_saved("wf")
         assert rig.command(a, "show").json()["design"]["kind"] == "fsm"
         assert rig.command(b, "show").json()["design"]["kind"] == "workflow"
         assert rig.command(b, "diff").json()["reply_kind"] == "refused"

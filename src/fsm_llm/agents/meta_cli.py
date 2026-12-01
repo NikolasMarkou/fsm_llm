@@ -197,7 +197,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="exit 1 on any warning of the build (the verifier's or the check's), save "
         "nothing and show them in --json (one shot: to change a build, rerun with a "
-        "changed --request)",
+        "changed --request, or use --chat)",
     )
     parser.add_argument(
         "--repair-rounds",

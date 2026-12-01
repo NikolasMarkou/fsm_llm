@@ -72,7 +72,7 @@ Exports called by `app.js` or `ws.js`, grouped by file:
 | POST `/api/fsm/visualize`, GET `/api/fsm/visualize/preset/{id}` (used when the value contains `/`), GET `/api/agent/visualize?agent_type=<id>`, GET `/api/workflow/visualize?workflow_id=` | visualizer, builder |
 | GET and POST `/api/library` `{name, fsm_json, overwrite}`, POST `/api/fsm/validate` `{library_name}`, POST `/api/fsm/launch` `{library_name, ...}` (a 404 means no `--library DIR`) | launch, builder |
 | POST `/api/builder/start` `{model, temperature, max_tokens[, library_name, kind][, resume_name]}`, POST `/api/builder/send` `{session_id, message}`, DELETE `/api/builder/{sessionId}?force=true`, GET `/api/capabilities` (the `agent_types` list gates Launch) | builder |
-| POST `/api/builder/command` `{session_id, command, args}` (show, diff, check, undo, redo, goto, fix, try, adopt, ask, save_session), GET `/api/builder/progress/{session_id}` (polled every 1200 ms while a request runs; a 404 ends the polling), GET `/api/builder/sessions` (a 404 hides Resume), GET `/api/library` (the Open saved rows) | builder_design |
+| POST `/api/builder/command` `{session_id, command, args}` (show, diff, check, undo, redo, goto, fix, try, adopt, suggest_more, apply_idea, ask, save_session), GET `/api/builder/progress/{session_id}` (polled every 1200 ms while a request runs; a 404 ends the polling), GET `/api/builder/sessions` (a 404 hides Resume), GET `/api/library` (the Open saved rows) | builder_design |
 | GET `/api/logs?limit=500&level=<min active level>`, GET/POST `/api/config`, GET `/api/info` | logs, settings |
 
 ## Data shapes

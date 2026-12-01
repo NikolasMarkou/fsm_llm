@@ -510,8 +510,8 @@ async def api_builder_command(req: BuilderCommandRequest) -> dict[str, Any]:
 
     Returns what a send returns (``reply``, ``reply_kind``, ``design`` and the result fields of the
     current version). A command that could not do what it was asked (nothing to undo, no such
-    version, a read-only draft) is a 200 whose ``reply_kind`` is ``refused``. 400 for an unknown or
-    unbuilt command, a bad argument or a session that is not a design session, 404 for an unknown
+    version, a read-only draft) is a 200 whose ``reply_kind`` is ``refused``. 400 for an unknown
+    command, a bad argument or a session that is not a design session, 404 for an unknown
     session, 409 while a send or another command runs. Every command takes the same slot and
     bound as a send: only ``fix``, ``suggest_more``, ``apply_idea`` and ``ask`` (and ``try`` of an FSM, which
     chats with the draft; ``try`` with ``auto`` writes scripts and plays them within its own 210 s budget, so it ends
