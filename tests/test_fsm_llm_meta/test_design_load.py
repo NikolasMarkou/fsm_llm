@@ -372,7 +372,7 @@ class TestReadOnly:
     ):
         session, _ = _open(_readonly_library(tmp_path))
         session.load("demo-linear")
-        reply = session.save("demo-copy")
+        reply = session.save("demo-copy", allow_invalid=True)
         assert reply.kind is ReplyKind.REFUSED
         assert "(invalid)" in reply.text
         assert not (tmp_path / "executables" / "demo-copy.json").exists()

@@ -182,7 +182,7 @@ class TestSaveIntoALibrary:
         )
         loaded = session.load("greet")
         assert loaded.design["check"]["is_valid"] is False
-        reply = session.save("greet-copy")
+        reply = session.save("greet-copy", allow_invalid=True)
         assert reply.kind is ReplyKind.COMMAND
         assert "The draft still has 1 error (/check lists them)." in reply.text
         assert (tmp_path / "fsms" / "greet-copy.json").is_file()
@@ -194,7 +194,7 @@ class TestSaveIntoALibrary:
         broken = session.current.artifact  # type: ignore[union-attr]
         broken["initial_state"] = "nowhere"
         session.adopt_document(broken)
-        reply = session.save("broken")
+        reply = session.save("broken", allow_invalid=True)
         assert reply.kind is ReplyKind.REFUSED
         assert reply.text.startswith("The library did not save 'broken' (invalid):")
         assert _files(tmp_path) == []
@@ -208,7 +208,7 @@ class TestSaveIntoALibrary:
             CountingLLM(), config=MetaBuilderConfig(model="m"), library_dir=tmp_path
         )
         session.load("demo-linear")
-        reply = session.save("demo-two")
+        reply = session.save("demo-two", allow_invalid=True)
         assert reply.kind is ReplyKind.REFUSED and "(invalid)" in reply.text
         assert not (tmp_path / "executables" / "demo-two.json").exists()
 
@@ -739,7 +739,7 @@ class TestMutants:
         broken = session.current.artifact  # type: ignore[union-attr]
         broken["initial_state"] = "nowhere"
         session.adopt_document(broken)
-        session.save("broken")
+        session.save("broken", allow_invalid=True)
         assert _files(tmp_path) == []
 
     def test_mutant_a_builtin_id_is_accepted_for_an_agent(self, tmp_path):
@@ -756,3 +756,107 @@ class TestMutants:
         session, _ = _built(tmp_path)
         session.save("theirs")
         assert session.save().kind is ReplyKind.REFUSED
+
+
+# --------------------------------------------------------------------------- (i) the errors rule
+
+_ERRORS_REFUSAL = (
+    "The draft has 1 error and is not saved: "
+    "fix it first (try /fix all) or save it anyway with /save!."
+)
+
+
+def _invalid_loaded(root: Path, name: str = "greet") -> DesignSession:
+    shutil.copy(
+        ROOT / "examples" / "basic" / "simple_greeting" / "fsm.json",
+        _put(root, "fsms", name),
+    )
+    session = DesignSession(
+        CountingLLM(), config=MetaBuilderConfig(model="m"), library_dir=root
+    )
+    assert session.load(name).design["check"]["is_valid"] is False
+    return session
+
+
+class TestErrorsRule:
+    def test_a_draft_with_errors_is_refused_and_nothing_is_written(self, tmp_path):
+        session = _invalid_loaded(tmp_path)
+        before = _files(tmp_path)
+        reply = session.save("greet-copy")
+        assert reply.kind is ReplyKind.REFUSED
+        assert reply.text == _ERRORS_REFUSAL
+        assert _files(tmp_path) == before
+
+    def test_the_refusal_leaves_the_session_unchanged(self, tmp_path):
+        session = _invalid_loaded(tmp_path)
+        version = session.current.number  # type: ignore[union-attr]
+        session.save("greet-copy")
+        assert session.current.number == version  # type: ignore[union-attr]
+        # no name was made the session's own by the refusal
+        assert session.save().text == _ERRORS_REFUSAL
+        assert session.save_port is None
+
+    def test_the_refusal_never_reaches_the_port(self, tmp_path):
+        port = SpyPort()
+        session = _invalid_loaded(tmp_path)
+        session.save_port = port
+        session.save("greet-copy")
+        assert port.calls == []
+
+    def test_allow_invalid_saves_and_still_says_so(self, tmp_path):
+        session = _invalid_loaded(tmp_path)
+        reply = session.save("greet-copy", allow_invalid=True)
+        assert reply.kind is ReplyKind.COMMAND
+        assert "The draft still has 1 error (/check lists them)." in reply.text
+        assert (tmp_path / "fsms" / "greet-copy.json").is_file()
+
+    def test_a_valid_draft_with_warnings_saves_without_the_flag(self, tmp_path):
+        session, _ = _built(tmp_path)
+        assert session.current.artifact  # type: ignore[union-attr]
+        port = SpyPort()
+        session.save_port = port
+        reply = session.save("warned")
+        assert reply.kind is ReplyKind.COMMAND
+        assert "a note" in reply.text and len(port.calls) == 1
+
+    def test_a_valid_draft_saves_with_allow_invalid_too(self, tmp_path):
+        session, _ = _built(tmp_path)
+        reply = session.save("fine", allow_invalid=True)
+        assert reply.kind is ReplyKind.COMMAND
+        assert "still has" not in reply.text
+
+    def test_a_broken_draft_does_not_overwrite_a_good_loaded_entry(self, tmp_path):
+        session = _invalid_loaded(tmp_path)
+        entry = tmp_path / "fsms" / "greet.json"
+        before = entry.read_bytes()
+        reply = session.save()  # the loaded name: it would be replaced
+        assert reply.kind is ReplyKind.REFUSED and reply.text == _ERRORS_REFUSAL
+        assert entry.read_bytes() == before
+
+    def test_the_error_count_in_the_refusal_is_the_checks(self, tmp_path):
+        session = _invalid_loaded(tmp_path)
+        errors = len(session.check().design["check"]["errors"])
+        assert f"{errors} error" in session.save("x").text
+
+    def test_a_workflow_with_errors_is_refused_too(self, tmp_path):
+        shutil.copy(
+            ROOT / "src" / "fsm_llm" / "monitor" / "workflows" / "demo_linear.json",
+            _put(tmp_path, "executables", "demo-linear", "wf"),
+        )
+        session = DesignSession(
+            CountingLLM(), config=MetaBuilderConfig(model="m"), library_dir=tmp_path
+        )
+        session.load("demo-linear")
+        reply = session.save("demo-two")
+        assert reply.kind is ReplyKind.REFUSED
+        assert "is not saved: fix it first" in reply.text
+        assert not (tmp_path / "executables" / "demo-two.json").exists()
+
+    def test_mutant_the_errors_rule_is_ignored(self, tmp_path):
+        session = _invalid_loaded(tmp_path)
+        session.save("greet-copy")
+        assert not (tmp_path / "fsms" / "greet-copy.json").exists()
+
+    def test_mutant_warnings_block_a_save(self, tmp_path):
+        session, _ = _built(tmp_path, save_port=SpyPort())
+        assert session.save("w").kind is ReplyKind.COMMAND

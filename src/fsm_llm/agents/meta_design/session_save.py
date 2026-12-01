@@ -7,7 +7,7 @@ session that never calls ``save`` leaves the library as it found it.
 
 Interface contract
 ------------------
-``save(name=None) -> DesignReply``
+``save(name=None, *, allow_invalid=False) -> DesignReply``
   Saves the current draft. ``name`` defaults to the name this session saved before, else the name it
   loaded; with neither the reply is ``refused`` and asks for one. The port is ``save_port`` when
   given, else a ``LibrarySavePort`` over ``library_dir`` (with the session's registry,
@@ -19,10 +19,17 @@ Interface contract
   ``executables/x`` are two files. Any other existing name is refused (the create is exclusive: the
   refusal is the library's, atomic) and the reply tells the user to pick another name. A save of a
   draft the library refuses (a bad name, a built-in id, a document that does not load, an I/O error)
-  is ``refused`` with the library's words, defanged; nothing is written then. A draft with check
-  errors is saved only when the library accepts it (the library refuses only what does not load), and
-  the reply says it still has errors. Success is ``command`` with the path (as a posix path) and the
+  is ``refused`` with the library's words, defanged; nothing is written then. With
+  ``allow_invalid`` a draft with check errors is saved only when the library accepts it (the library
+  refuses only what does not load), and the reply says it still has errors. Success is ``command`` with the path (as a posix path) and the
   library's warnings; it makes the name the session's own and the default of the next save.
+
+  The ERRORS RULE (D-020 of plan 030aea07, D-010 stands): a draft whose check has errors
+  (``DraftCheck.is_valid`` false) is NOT saved unless ``allow_invalid=True`` (the CLI ``/save!``, the
+  monitor "save anyway"): the reply is ``refused``, names the error count, says to fix it first or save
+  it anyway, and nothing is written and nothing in the session changes. A broken draft must not
+  replace a good saved entry by accident. Warnings never block. With ``allow_invalid=True`` the draft
+  goes to the port as above and the reply says ``The draft still has N errors``.
 
   No model call. The session never saves by itself.
 """
@@ -48,11 +55,20 @@ _MESSAGE_CHARS = 300
 class SaveMixin(_SessionSurface):
     """``save`` of ``DesignSession``."""
 
-    def save(self, name: str | None = None) -> DesignReply:
+    def save(
+        self, name: str | None = None, *, allow_invalid: bool = False
+    ) -> DesignReply:
         """Save the current draft under ``name``; see the module contract."""
         current = self._history.current
         if current is None:
             return self._reply(NO_DRAFT, ReplyKind.REFUSED)
+        checked = self._check_of(current)
+        if not allow_invalid and not checked.is_valid:
+            return self._reply(
+                f"The draft has {count(len(checked.errors), 'error')} and is not saved: "
+                "fix it first (try /fix all) or save it anyway with /save!.",
+                ReplyKind.REFUSED,
+            )
         wanted = name if name is not None else self._last_saved or self._loaded_name
         if not wanted:
             return self._reply(

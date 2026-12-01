@@ -43,7 +43,7 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
   undo, no such version). ``diff`` with no numbers compares the version before the current one in
   the list with the current one. None makes a model call (the tests count the calls).
 ``suggestions()``, ``fix(numbers=None, all=False)``, ``fix_run()``, ``try_run(messages=(), inputs=None)``,
-``load(name, kind=None)``, ``library_entries()``, ``adopt_document(document)``, ``save(name=None)``
+``load(name, kind=None)``, ``library_entries()``, ``adopt_document(document)``, ``save(name=None, *, allow_invalid=False)``
   step 11, as mixins (``session_fix``, ``session_run``, ``session_library``, ``session_save``); the
   contract of each is in its module. A change that code composes from a finding or a test run is one
   edit through the same path as free text (source ``fix``) and is carried as a requirement only as
