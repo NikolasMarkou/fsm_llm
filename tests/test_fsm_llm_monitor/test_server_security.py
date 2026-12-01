@@ -103,6 +103,8 @@ class TestApiKeyGating:
             "/api/agent/x/status",
             "/api/agent/x/result",
             "/api/builder/result/x",
+            "/api/builder/progress/x",
+            "/api/library/x",
             "/api/fsm/x/conversations",
             "/api/instances",
             "/api/instances/x",

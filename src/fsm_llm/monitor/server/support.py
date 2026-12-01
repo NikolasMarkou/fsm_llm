@@ -40,6 +40,8 @@ def timeout_detail(seconds: float, what: str = "LLM operation") -> str:
 
 
 LLM_TIMEOUT_DETAIL = timeout_detail(_LLM_OPERATION_TIMEOUT)
+# the 504 text of a library read or write (the library routes and a builder start by name)
+LIBRARY_TIMEOUT_DETAIL = "library operation timed out"
 
 _LIBRARY_STATUS = {
     "bad_name": 400,

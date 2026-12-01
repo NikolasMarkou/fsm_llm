@@ -14,6 +14,8 @@ from fsm_llm.agents.meta_builders.executables import (
     bases_lookup,
     workflow_targets,
 )
+from fsm_llm.agents.meta_design import check_draft, decompile, find_saved
+from fsm_llm.agents.meta_design.checks import plain
 from fsm_llm.core.executable_library import (
     list_executables,
     load_executable_doc,
@@ -34,7 +36,13 @@ from ..definitions import (
 )
 from ..exceptions import LibraryNotConfiguredError
 from .application import app, get_manager
-from .support import _GATED, LLM_TIMEOUT_DETAIL, _bounded, _raise_http
+from .support import (
+    _GATED,
+    LIBRARY_TIMEOUT_DETAIL,
+    LLM_TIMEOUT_DETAIL,
+    _bounded,
+    _raise_http,
+)
 
 # --- REST API: FSM Launch/Control ---
 
@@ -122,9 +130,6 @@ def _library_root() -> Path:
     return root
 
 
-_LIBRARY_TIMEOUT_DETAIL = "library operation timed out"
-
-
 def _listing(root: Path) -> dict[str, Any]:
     registry = get_manager().executable_registry()
     return {
@@ -149,7 +154,51 @@ async def api_library_list() -> dict[str, Any]:
     return await _bounded(
         asyncio.to_thread(_listing, root),
         "list the library",
-        _LIBRARY_TIMEOUT_DETAIL,
+        LIBRARY_TIMEOUT_DETAIL,
+    )
+
+
+def _read_saved(root: Path, name: str, kind: str | None) -> dict[str, Any]:
+    """One saved artifact as the page opens it: its document, the checker's verdict and whether a
+    design session can edit it. Only a validated name reaches the library readers; no model call."""
+    registry = get_manager().executables
+    saved = find_saved(root, name, kind)
+    verdict = check_draft(
+        saved.kind, saved.document, registry=registry, adapter=adapter_problems
+    )
+    read = decompile(saved.kind, saved.document, registry=registry)
+    return {
+        "name": saved.name,
+        "kind": saved.kind,
+        "document": saved.document,
+        "valid": verdict.is_valid,
+        "editable": read.editable,
+        "editable_reason": plain(read.editable_reason, 300),
+        "warnings": [f.message for f in verdict.warnings],
+    }
+
+
+@app.get("/api/library/{name}", dependencies=_GATED)
+async def api_library_get(name: str, kind: str | None = None) -> dict[str, Any]:
+    """A saved artifact by name: ``{name, kind, document, valid, editable, editable_reason,
+    warnings}``. ``kind`` (``fsm``, ``workflow`` or ``agent``) says which folder when a name exists
+    in both; without it a name that is both is a 400. 404 for no library or no such name, 400 for a
+    name the library refuses or a file it cannot read. The ``valid`` and ``warnings`` are the
+    design checker's (the same a design session shows), ``editable`` says whether the builder can
+    write the document again (a read-only one is still shown, checked and saved under a new name).
+    Reads the library only: no model call, never a path from the request."""
+    if kind is not None and kind not in ("fsm", "workflow", "agent"):
+        raise HTTPException(
+            status_code=400, detail="kind is one of fsm, workflow, agent"
+        )
+    try:
+        root = _library_root()
+    except LibraryNotConfiguredError as e:
+        _raise_http(e, "read the library")
+    return await _bounded(
+        asyncio.to_thread(_read_saved, root, name, kind),
+        "read the library",
+        LIBRARY_TIMEOUT_DETAIL,
     )
 
 
@@ -222,7 +271,7 @@ async def api_library_save(req: SaveLibraryRequest) -> dict[str, Any]:
     return await _bounded(
         asyncio.to_thread(_save, root, req),
         "save to the library",
-        _LIBRARY_TIMEOUT_DETAIL,
+        LIBRARY_TIMEOUT_DETAIL,
     )
 
 
@@ -274,5 +323,5 @@ async def api_fsm_validate(req: ValidateFSMRequest) -> dict[str, Any]:
     return await _bounded(
         asyncio.to_thread(_check, get_manager().library, req),
         "validate an FSM",
-        _LIBRARY_TIMEOUT_DETAIL,
+        LIBRARY_TIMEOUT_DETAIL,
     )

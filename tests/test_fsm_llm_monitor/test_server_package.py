@@ -47,7 +47,7 @@ _ROUTE_MODULES = (
     "routes_builder",
     "websocket",
 )
-_ALL_MODULES = ("application", "support", *_ROUTE_MODULES)
+_ALL_MODULES = ("application", "support", "design_wire", *_ROUTE_MODULES)
 
 
 @pytest.fixture(autouse=True)
@@ -180,6 +180,7 @@ _ROUTES = [
     ("POST", "/api/fsm/{instance_id}/end"),
     ("GET", "/api/fsm/{instance_id}/conversations"),
     ("GET", "/api/library"),
+    ("GET", "/api/library/{name}"),
     ("POST", "/api/library"),
     ("POST", "/api/fsm/validate"),
     ("GET", "/api/workflow/presets"),
@@ -203,6 +204,8 @@ _ROUTES = [
     ("GET", "/api/workflow/visualize"),
     ("POST", "/api/builder/start"),
     ("POST", "/api/builder/send"),
+    ("POST", "/api/builder/command"),
+    ("GET", "/api/builder/progress/{session_id}"),
     ("GET", "/api/builder/result/{session_id}"),
     ("DELETE", "/api/builder/{session_id}"),
     ("WebSocket", "/ws"),
@@ -214,11 +217,11 @@ _ROUTE_HOMES = (
     + ["starlette"]
     + ["application"] * 3
     + ["routes_monitoring"] * 19
-    + ["routes_fsm"] * 8
+    + ["routes_fsm"] * 9
     + ["routes_workflow"] * 7
     + ["routes_agent"] * 5
     + ["routes_visualize"] * 7
-    + ["routes_builder"] * 4
+    + ["routes_builder"] * 6
     + ["websocket"]
 )
 
@@ -508,12 +511,13 @@ class TestSharedStateHasOneHome:
 _SIBLING_IMPORTS = {
     "application": set(),
     "support": {"application"},
+    "design_wire": set(),
     "routes_monitoring": {"application", "support"},
     "routes_fsm": {"application", "support"},
     "routes_workflow": {"application", "support"},
     "routes_agent": {"application", "support"},
     "routes_visualize": {"application", "support"},
-    "routes_builder": {"application", "support"},
+    "routes_builder": {"application", "support", "design_wire"},
     "websocket": {"application", "routes_builder"},
 }
 

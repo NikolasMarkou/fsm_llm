@@ -1,0 +1,219 @@
+"""What the builder routes say and accept for a design session (plan 030aea07, step 14).
+
+Pure functions, no route and no state: the request side (``parse_command``: a command name and its
+arguments, checked by name and type, into one call on a ``DesignSession``) and the reply side
+(``design_body``: the fields a builder reply carries when its session is a design session). The
+routes of ``routes_builder`` and ``routes_fsm`` do the locking, the worker threads and the HTTP
+statuses; this module only decides what is acceptable and how it is worded. Every text a reply
+carries is already plain (defanged, capped) by the design package; the page still escapes it.
+
+Interface contract
+------------------
+``COMMANDS``
+  the commands ``POST /api/builder/command`` runs: ``show``, ``diff``, ``check``, ``undo``, ``redo``,
+  ``goto``, ``fix``, ``try`` and ``adopt``. ``NOT_BUILT`` are names the page already sends and that
+  a later step builds (``ask``, ``save_session``): they are a 400 here with their own words.
+``parse_command(command, args) -> Callable[[DesignSession], DesignReply]``
+  checks the command name and each argument (name, type, range) and returns the call to run on a
+  session. Raises ``HTTPException`` 400 with a plain ``detail`` for an unknown or unbuilt command, an
+  unknown or missing argument or a wrong type; it never reads the session, so a bad request is
+  refused before any slot is taken. ``show``, ``check``, ``undo`` and ``redo`` take no arguments;
+  ``diff`` takes ``a`` and ``b`` (positive integers, both optional); ``goto`` takes ``number``;
+  ``fix`` takes exactly one of ``numbers`` (a list of positive integers), ``all`` (true) or ``run``
+  (true: the last failed test run); ``try`` takes ``messages`` (a list of texts) and ``inputs`` (a
+  mapping of texts to texts), both optional (their size limits are the run port's, a report of
+  status ``refused``); ``adopt`` takes ``document`` (a JSON object).
+``design_body(session, reply, internal_state) -> dict``
+  the fields every builder reply of a design session carries: ``is_complete``, ``internal_state``,
+  ``design`` (the reply's own snapshot, else a fresh one), and, with a reply, ``reply`` and
+  ``response`` (the same text: ``response`` is the field older clients read) and ``reply_kind``; for
+  a session that has a draft also the result fields an older client reads (``artifact``,
+  ``artifact_json``, ``artifact_type``, ``is_valid``, ``runnable``, ``validation_errors``,
+  ``validation_warnings``, ``repair_rounds_used``) from the CURRENT version, never from the agent
+  (an edit through the op lane or an undo does not move the agent's own result).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from fastapi import HTTPException
+
+from fsm_llm.agents.meta_design import DesignReply, DesignSession
+from fsm_llm.agents.meta_output import format_artifact_json
+
+__all__ = ["COMMANDS", "NOT_BUILT", "design_body", "parse_command"]
+
+COMMANDS = ("show", "diff", "check", "undo", "redo", "goto", "fix", "try", "adopt")
+# The page sends these two; their steps (the `/ask` turn, durable sessions) are later ones.
+NOT_BUILT = {
+    "ask": "The /ask command is not built yet.",
+    "save_session": "Durable design sessions are not built yet: save the artifact to the library.",
+}
+_MAX_FIX_NUMBERS = 50
+
+Call = Callable[[DesignSession], DesignReply]
+
+
+def _bad(detail: str) -> HTTPException:
+    return HTTPException(status_code=400, detail=detail)
+
+
+def _is_count(value: object) -> bool:
+    """A positive integer (a JSON ``true`` is not one)."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def _only(command: str, args: Mapping[str, Any], names: tuple[str, ...]) -> None:
+    extra = sorted(k for k in args if k not in names)
+    if extra:
+        allowed = ", ".join(names) if names else "none"
+        raise _bad(
+            f"the {command} command does not take {extra[0][:40]!r} "
+            f"(its arguments: {allowed})"
+        )
+
+
+def _count_arg(command: str, args: Mapping[str, Any], name: str) -> int | None:
+    value = args.get(name)
+    if value is None:
+        return None
+    if not _is_count(value):
+        raise _bad(f"{command} {name} must be a version number (a positive integer)")
+    return int(value)
+
+
+def _parse_diff(args: Mapping[str, Any]) -> Call:
+    _only("diff", args, ("a", "b"))
+    a, b = _count_arg("diff", args, "a"), _count_arg("diff", args, "b")
+    return lambda session: session.diff(a, b)
+
+
+def _parse_goto(args: Mapping[str, Any]) -> Call:
+    _only("goto", args, ("number",))
+    number = _count_arg("goto", args, "number")
+    if number is None:
+        raise _bad("goto needs a version number")
+    return lambda session: session.goto(number)
+
+
+def _parse_fix(args: Mapping[str, Any]) -> Call:
+    _only("fix", args, ("numbers", "all", "run"))
+    given = [k for k in ("numbers", "all", "run") if args.get(k) not in (None, False)]
+    if len(given) != 1:
+        raise _bad(
+            "fix takes exactly one of numbers (a list), all (true) or run (true)"
+        )
+    if given[0] == "all":
+        if args["all"] is not True:
+            raise _bad("fix all must be true")
+        return lambda session: session.fix(all=True)
+    if given[0] == "run":
+        if args["run"] is not True:
+            raise _bad("fix run must be true")
+        return lambda session: session.fix_run()
+    numbers = args["numbers"]
+    if (
+        not isinstance(numbers, list)
+        or not numbers
+        or len(numbers) > _MAX_FIX_NUMBERS
+        or not all(_is_count(n) for n in numbers)
+    ):
+        raise _bad(
+            f"fix numbers must be a list of 1 to {_MAX_FIX_NUMBERS} suggestion numbers "
+            "(positive integers)"
+        )
+    chosen = [int(n) for n in numbers]
+    return lambda session: session.fix(chosen)
+
+
+def _parse_try(args: Mapping[str, Any]) -> Call:
+    _only("try", args, ("messages", "inputs"))
+    messages = args.get("messages")
+    inputs = args.get("inputs")
+    if messages is not None and not (
+        isinstance(messages, list) and all(isinstance(m, str) for m in messages)
+    ):
+        raise _bad("try messages must be a list of texts")
+    if inputs is not None and not (
+        isinstance(inputs, dict)
+        and all(isinstance(k, str) and isinstance(v, str) for k, v in inputs.items())
+    ):
+        raise _bad("try inputs must be an object of texts")
+    sent = list(messages or ())
+    given = dict(inputs) if inputs else None
+    return lambda session: session.try_run(sent, given)
+
+
+def _parse_adopt(args: Mapping[str, Any]) -> Call:
+    _only("adopt", args, ("document",))
+    document = args.get("document")
+    if not isinstance(document, dict):
+        raise _bad("adopt needs a document (a JSON object)")
+    return lambda session: session.adopt_document(document)
+
+
+def parse_command(command: str, args: Mapping[str, Any]) -> Call:
+    """The call a command and its arguments make on a session; see the module contract."""
+    if command in NOT_BUILT:
+        raise _bad(NOT_BUILT[command])
+    if command not in COMMANDS:
+        shown = command[:40] if isinstance(command, str) else ""
+        raise _bad(f"unknown command {shown!r}; the commands are {', '.join(COMMANDS)}")
+    if command == "diff":
+        return _parse_diff(args)
+    if command == "goto":
+        return _parse_goto(args)
+    if command == "fix":
+        return _parse_fix(args)
+    if command == "try":
+        return _parse_try(args)
+    if command == "adopt":
+        return _parse_adopt(args)
+    _only(command, args, ())
+    plain_calls: dict[str, Call] = {
+        "show": lambda session: session.show(),
+        "check": lambda session: session.check(),
+        "undo": lambda session: session.undo(),
+        "redo": lambda session: session.redo(),
+    }
+    return plain_calls[command]
+
+
+def _result_fields(session: DesignSession, design: Mapping[str, Any]) -> dict[str, Any]:
+    """The result fields of a builder reply, read from the current version of ``session``."""
+    current = session.current
+    if current is None:
+        return {}
+    check = design.get("check") or {}
+    return {
+        "artifact": current.artifact,
+        "artifact_json": format_artifact_json(current.artifact),
+        "artifact_type": current.kind,
+        "is_valid": current.is_valid,
+        "runnable": current.is_valid,  # always is_valid, kept for the wire
+        "validation_errors": [f["message"] for f in check.get("errors", ())],
+        "validation_warnings": [f["message"] for f in check.get("warnings", ())],
+        "repair_rounds_used": 0,
+    }
+
+
+def design_body(
+    session: DesignSession,
+    reply: DesignReply | None,
+    internal_state: dict[str, Any],
+) -> dict[str, Any]:
+    """The fields of a builder reply of a design session; see the module contract."""
+    design = reply.design if reply is not None else session.snapshot().as_dict()
+    body: dict[str, Any] = {
+        "is_complete": session.is_complete(),
+        "internal_state": internal_state,
+        "design": design,
+    }
+    if reply is not None:
+        body["reply"] = reply.text
+        body["response"] = reply.text
+        body["reply_kind"] = reply.kind.value
+    body.update(_result_fields(session, design))
+    return body

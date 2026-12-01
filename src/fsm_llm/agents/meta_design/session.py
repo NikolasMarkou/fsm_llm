@@ -13,7 +13,7 @@ Interface contract
 ------------------
 ``DesignSession(llm_interface=None, *, config=None, registry=None, allow_executables=(),
 executables_dir=None, adapter=None, banner="", run_ports=None, save_port=None, library_dir=None,
-env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.time)``
+env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.time, agent=None)``
   The construction inputs are those the CLI gives ``MetaBuilderAgent`` (``config``,
   ``registry``, ``allow_executables``, an injected ``llm_interface``; with none the agent and the
   edit lane build ``LiteLLMInterface`` for the configured model, and no model means
@@ -23,7 +23,10 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
   ``env_file`` go to the default child-process run port; ``run_ports`` (``{kind: RunPort}``) and
   ``save_port`` inject the seams; ``overwrite_names`` are the names a save may replace though this
   session did not create them (the ``--overwrite`` of the command line); ``try_seconds`` overrides the
-  bound of a try. ``banner`` is the measured-limit sentence of the design object.
+  bound of a try. ``banner`` is the measured-limit sentence of the design object. ``agent`` is an
+  already built ``MetaBuilderAgent`` the session wraps (the monitor builds its own from its request
+  config and its attached registry); with it ``config``, ``allow_executables`` and ``llm_interface``
+  are not used to build one.
 ``start(first_message="", *, artifact_type=None) -> DesignReply`` and ``send(message) -> DesignReply``
   Before the first accepted build a message goes to the agent unchanged (collect, the 'build it'
   trigger, a type switch, the repair loop): the reply kind is ``collect`` until the build is
@@ -51,6 +54,9 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
 ``snapshot() -> DesignSnapshot``
   the ``design`` object of the monitor contract, with no diff. ``is_complete()`` is true once a
   version exists; ``current`` and ``history`` read the version records (immutable).
+``get_internal_state() -> dict``
+  the wrapped agent's own ``get_internal_state()`` (phase, turns, build progress of the LAST agent
+  build; an edit through the op lane does not move it): what the monitor's side panel reads.
 
 Requirements carried (D-011): the request lines kept for a later change are the FIRST request
 (cut at ``FIRST_REQUEST_CHARS``) and the last ``KEPT_CHANGES`` changes (each cut at
@@ -179,13 +185,18 @@ class DesignSession(FixMixin, TryMixin, LibraryMixin, SaveMixin):
         try_seconds: float | None = None,
         history_cap: int = HISTORY_CAP,
         clock: Callable[[], float] = time.time,
+        agent: MetaBuilderAgent | None = None,
     ) -> None:
         kwargs: dict[str, Any] = {}
         if llm_interface is not None:
             kwargs["llm_interface"] = llm_interface
         self._only = tuple(dict.fromkeys(allow_executables))
-        self._agent = MetaBuilderAgent(
-            config, registry=registry, allow_executables=self._only, **kwargs
+        self._agent = (
+            agent
+            if agent is not None
+            else MetaBuilderAgent(
+                config, registry=registry, allow_executables=self._only, **kwargs
+            )
         )
         self._llm = llm_interface
         self._registry = registry
@@ -234,6 +245,11 @@ class DesignSession(FixMixin, TryMixin, LibraryMixin, SaveMixin):
     def is_complete(self) -> bool:
         """True once a build was accepted (a version exists)."""
         return self._history.current is not None
+
+    def get_internal_state(self) -> dict[str, Any]:
+        """The wrapped agent's own state report; see the module contract."""
+        state: dict[str, Any] = self._agent.get_internal_state()
+        return state
 
     @property
     def current(self) -> DraftVersion | None:

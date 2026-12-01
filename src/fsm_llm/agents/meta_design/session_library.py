@@ -24,6 +24,10 @@ Interface contract
   writes, a document over ``REFINE_ARTIFACT_CHARS``) is READ-ONLY: a change or a fix is refused with
   the reason and no model call, while show, diff, check, versions, try and save still work. No model
   call.
+``find_saved(root, name, kind=None) -> SavedDocument`` and ``LibraryMixin.open_saved(saved)``
+  the lookup half and the open half of ``load``, public so the monitor can turn a refusal into an HTTP
+  status before it opens anything: ``find_saved`` raises ``SavedRefusal`` (a ``LibraryError`` with the
+  library's ``code``; ``str(e)`` is plain text) and reads only through the confined library readers.
 ``library_entries() -> list[dict]``
   ``{name, kind, valid, editable, editable_reason}`` for the picker: FSMs, workflows and agents of
   the library (other executables and unreadable files are skipped), sorted by folder then name, at
@@ -40,7 +44,8 @@ Interface contract
 
 from __future__ import annotations
 
-from typing import Any
+from pathlib import Path
+from typing import Any, NamedTuple
 
 from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.agents.exceptions import MetaBuilderError
@@ -60,7 +65,13 @@ from .reply import DesignReply, ReplyKind
 from .save_port import library_folder
 from .session_surface import NO_DRAFT, _SessionSurface, canon, count
 
-__all__ = ["MAX_ADOPT_CHARS", "MAX_LIBRARY_ENTRIES", "LibraryMixin"]
+__all__ = [
+    "MAX_ADOPT_CHARS",
+    "MAX_LIBRARY_ENTRIES",
+    "LibraryMixin",
+    "SavedDocument",
+    "find_saved",
+]
 
 MAX_LIBRARY_ENTRIES = 100
 MAX_ADOPT_CHARS = MAX_FSM_BYTES  # what the library itself will store and read back
@@ -84,6 +95,97 @@ def _document_kind(document: dict[str, Any]) -> str | None:
     return "fsm"
 
 
+class SavedDocument(NamedTuple):
+    """A saved artifact the library holds: its library ``name`` (the file stem), its session
+    ``kind`` (``fsm``, ``workflow`` or ``agent``) and the document as stored."""
+
+    name: str
+    kind: str
+    document: dict[str, Any]
+
+
+class SavedRefusal(LibraryError):
+    """``find_saved`` could not give a document. ``code`` is the library's (``bad_name``,
+    ``not_found``, ``invalid``, ``unsafe_path``, ``io``), ``name`` the name to show and ``sentence``
+    says that ``str(self)`` is already the whole plain sentence (no name or code to add)."""
+
+    def __init__(
+        self, message: str, *, code: str, name: str = "", sentence: bool = False
+    ) -> None:
+        super().__init__(message, code=code)
+        self.name = name
+        self.sentence = sentence
+
+
+def find_saved(root: str | Path, name: str, kind: str | None = None) -> SavedDocument:
+    """The saved FSM, workflow or agent called ``name`` in the library ``root``.
+
+    ``kind`` is ``fsm``, ``workflow``, ``agent`` or ``None`` (look in the FSM folder and in the
+    executables folder). Reads only through the confined library readers (``load_fsm`` and
+    ``load_executable_doc``), never a path from the caller; no model call. Raises ``SavedRefusal``
+    (a ``LibraryError``): ``bad_name``, ``not_found``, ``invalid`` (a file over the library cap or
+    not a JSON object, an executable that is neither a workflow nor an agent preset, one of another
+    kind than asked for, or a name that exists as two kinds: say which) or ``io``. The ``kind``
+    value itself is not checked here (a caller does, as ``load`` does).
+    """
+    try:
+        stem = safe_name(name)
+    except LibraryError as e:
+        raise SavedRefusal(str(e), code=e.code, name=str(name)) from e
+    found: list[SavedDocument] = []
+    problems: list[tuple[str, str]] = []
+    if kind in (None, "fsm"):
+        try:
+            found.append(SavedDocument(stem, "fsm", load_fsm(root, stem)))
+        except LibraryError as e:
+            problems.append((e.code, str(e)))
+    if kind in (None, "workflow", "agent"):
+        try:
+            document = load_executable_doc(root, stem)
+        except LibraryError as e:
+            problems.append((e.code, str(e)))
+        else:
+            saved_kind = _executable_kind(document)
+            if saved_kind is None:
+                problems.append(
+                    (
+                        "invalid",
+                        "that executable is not a workflow or an agent; "
+                        "a design session edits an FSM, a workflow or an agent",
+                    )
+                )
+            elif kind not in (None, saved_kind):
+                problems.append(
+                    (
+                        "invalid",
+                        f"that executable is a {saved_kind}, not what you asked for ({kind})",
+                    )
+                )
+            else:
+                found.append(SavedDocument(stem, saved_kind, document))
+    if len(found) > 1:
+        kinds = " and ".join(f.kind for f in found)
+        raise SavedRefusal(
+            f"The library has more than one {plain(stem, 64)!r} ({kinds}): say which "
+            "kind to open.",
+            code="invalid",
+            name=stem,
+            sentence=True,
+        )
+    if found:
+        return found[0]
+    code, why = next(((c, m) for c, m in problems if c != _NOT_FOUND), (_NOT_FOUND, ""))
+    if code == _NOT_FOUND:
+        where = "the library" if kind is None else f"the {kind}s of the library"
+        raise SavedRefusal(
+            f"There is no {plain(stem, 64)!r} in {where}.",
+            code=_NOT_FOUND,
+            name=stem,
+            sentence=True,
+        )
+    raise SavedRefusal(why, code=code, name=stem)
+
+
 class LibraryMixin(_SessionSurface):
     """``load``, ``library_entries`` and ``adopt_document`` of ``DesignSession``."""
 
@@ -103,59 +205,17 @@ class LibraryMixin(_SessionSurface):
                 ReplyKind.REFUSED,
             )
         try:
-            stem = safe_name(name)
-        except LibraryError as e:
-            return self._refused_load(name, e.code, str(e))
-        found: list[tuple[str, dict[str, Any]]] = []
-        problems: list[tuple[str, str]] = []
-        if kind in (None, "fsm"):
-            try:
-                found.append(("fsm", load_fsm(root, stem)))
-            except LibraryError as e:
-                problems.append((e.code, str(e)))
-        if kind in (None, "workflow", "agent"):
-            try:
-                document = load_executable_doc(root, stem)
-            except LibraryError as e:
-                problems.append((e.code, str(e)))
-            else:
-                saved_kind = _executable_kind(document)
-                if saved_kind is None:
-                    problems.append(
-                        (
-                            "invalid",
-                            "that executable is not a workflow or an agent; "
-                            "a design session edits an FSM, a workflow or an agent",
-                        )
-                    )
-                elif kind not in (None, saved_kind):
-                    problems.append(
-                        (
-                            "invalid",
-                            f"that executable is a {saved_kind}, not what you asked for ({kind})",
-                        )
-                    )
-                else:
-                    found.append((saved_kind, document))
-        if len(found) > 1:
-            kinds = " and ".join(k for k, _ in found)
-            return self._reply(
-                f"The library has more than one {plain(stem, 64)!r} ({kinds}): say which "
-                "kind to open.",
-                ReplyKind.REFUSED,
-            )
-        if not found:
-            code, why = next(
-                ((c, m) for c, m in problems if c != _NOT_FOUND),
-                (_NOT_FOUND, ""),
-            )
-            if code == _NOT_FOUND:
-                where = "the library" if kind is None else f"the {kind}s of the library"
-                return self._reply(
-                    f"There is no {plain(stem, 64)!r} in {where}.", ReplyKind.REFUSED
-                )
-            return self._refused_load(stem, code, why)
-        return self._open(stem, *found[0])
+            saved = find_saved(root, name, kind)
+        except SavedRefusal as e:
+            if e.sentence:
+                return self._reply(str(e), ReplyKind.REFUSED)
+            return self._refused_load(e.name, e.code, str(e))
+        return self.open_saved(saved)
+
+    def open_saved(self, saved: SavedDocument) -> DesignReply:
+        """Open a document ``find_saved`` found as version 1 (what ``load`` does after its lookup;
+        the monitor looks first so a refusal can be an HTTP status, then opens)."""
+        return self._open(saved.name, saved.kind, saved.document)
 
     def _refused_load(self, name: object, code: str, message: str) -> DesignReply:
         return self._reply(
@@ -320,5 +380,13 @@ class LibraryMixin(_SessionSurface):
         text = f"Version {version.number} is the draft now (your hand edit).\n"
         text += self._verdict(check)
         if not check.is_valid:
-            text += "\n/fix all asks the builder to repair the errors."
+            editable, why = self._editable_of(version)
+            if editable:
+                text += "\n/fix all asks the builder to repair the errors."
+            else:  # the builder reads its own spec: a draft it cannot read cannot be repaired by it
+                text += (
+                    f"\nThe builder cannot edit this draft ({plain(why, _REASON_CHARS)}), so "
+                    "/fix all cannot repair it: correct the JSON by hand and apply it again, "
+                    "or go back to an earlier version."
+                )
         return self._reply(text, ReplyKind.EDIT)

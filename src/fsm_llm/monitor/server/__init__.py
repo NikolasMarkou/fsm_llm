@@ -13,6 +13,8 @@ Package layout (the old single module ``monitor/server.py``, same dotted path):
   and ``/api/auth``.
 - ``support``: the error mapping, the bounded await, the JSON body reader and
   the API-key gate dependency every route module uses.
+- ``design_wire``: what the builder routes accept and say for a design session (the command
+  arguments checked by name and type, the reply fields); pure functions, no route.
 - ``routes_monitoring``, ``routes_fsm``, ``routes_workflow``, ``routes_agent``,
   ``routes_visualize``, ``routes_builder`` and ``websocket``: the other routes,
   each module registering on the one ``app``.

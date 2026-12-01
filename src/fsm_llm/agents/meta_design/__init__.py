@@ -52,6 +52,10 @@ Modules so far:
 - ``chat`` (step 12): ``run_chat``, the slash-command loop over a ``DesignSession`` with injected input
   and output (``fsm-llm-meta --chat`` and ``--edit NAME``)
 
+- monitor seam (step 14): ``DesignSession(agent=)``, ``get_internal_state()``, ``find_saved`` and
+  ``open_saved``: what ``fsm_llm.monitor`` needs to hold a session per builder id and to open a saved
+  artifact with an HTTP status for each refusal
+
 Later steps extend the static ``__all__``.
 """
 
@@ -74,7 +78,12 @@ from .run_port import SubprocessRunPort
 from .save_port import LibrarySavePort, SavePort, SaveResult, library_folder
 from .session import DesignSession
 from .session_fix import run_change
-from .session_library import MAX_ADOPT_CHARS, MAX_LIBRARY_ENTRIES
+from .session_library import (
+    MAX_ADOPT_CHARS,
+    MAX_LIBRARY_ENTRIES,
+    SavedDocument,
+    find_saved,
+)
 from .session_run import TRY_SECONDS
 from .show import show_draft
 from .suggest import Suggestion, change_for, suggestions_from
@@ -107,6 +116,7 @@ __all__ = [
     "RunReport",
     "SavePort",
     "SaveResult",
+    "SavedDocument",
     "SubprocessRunPort",
     "Suggestion",
     "TurnRecord",
@@ -116,6 +126,7 @@ __all__ = [
     "check_draft",
     "decompile",
     "diff_artifacts",
+    "find_saved",
     "library_folder",
     "run_change",
     "run_chat",
