@@ -30,10 +30,8 @@ from fsm_llm.core.visualize.ascii_layout import (
     build_state_boxes,
     sort_states_logically,
 )
-from fsm_llm.core.visualize.ascii_render import (
-    build_fancy_header,
-    generate_enhanced_ascii_diagram,
-)
+from fsm_llm.core.visualize.ascii_render import build_fancy_header
+from fsm_llm.core.visualize.ascii_styles import generate_enhanced_ascii_diagram
 from fsm_llm.core.visualize.cli import main_cli
 
 # ------------------------------------------------------------------

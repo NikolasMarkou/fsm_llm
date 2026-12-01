@@ -8,8 +8,9 @@ and ``main_cli`` live in ``cli``.
 
 Modules: ``shapes`` (the malformed-input checks and small readers shared by every
 renderer), ``ascii_layout`` (glyph tables, row fitting, state ordering, state boxes),
-``ascii_render`` (``visualize_fsm_ascii`` and its three layouts), ``graph`` (``FSMGraph``,
-``to_mermaid``, ``to_dot``, ``OUTPUT_FORMATS``) and ``cli`` (``visualize_fsm_from_file``,
+``ascii_render`` (``visualize_fsm_ascii`` and the diagram sections), ``ascii_styles`` (the
+full, compact and minimal diagram generators), ``graph`` (``FSMGraph``, ``to_mermaid``,
+``to_dot``, ``OUTPUT_FORMATS``) and ``cli`` (``visualize_fsm_from_file``,
 ``main``, ``main_cli``).
 """
 
