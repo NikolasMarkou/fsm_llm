@@ -2496,7 +2496,7 @@ class TestAdaptOnTheCoreLoop:
         assert _ROOT_ATTEMPT in judged.system_prompt
         assert "Recent conversation" not in judged.system_prompt
 
-    def test_decomposed_run_answers_from_its_subtasks_and_no_bulk_call_runs(self):
+    def test_decomposed_run_answers_with_the_combine_reply_and_no_bulk_call_runs(self):
         result, run = _adapt_run(decompose=True)
 
         per_run = [ContextKeys.ATTEMPT_RESULT, ContextKeys.ATTEMPT_SUCCEEDED]
@@ -2514,7 +2514,8 @@ class TestAdaptOnTheCoreLoop:
             for entry in result.final_context[ContextKeys.SUBTASK_RESULTS]
         ] == [(subtask, True) for subtask in _ADAPT_SUBTASKS]
         assert (result.success, result.stop_reason) == (True, "evidence")
-        assert result.answer == "Answer for pick dates.\n\nAnswer for book hotel."
+        # D-004: a decomposed run ships the COMBINE reply, not the joined parts.
+        assert result.answer == "Combined final reply."
 
     def test_loop_states_declare_typed_fields_and_no_bulk_instructions(self):
         states = build_adapt_fsm()["states"]

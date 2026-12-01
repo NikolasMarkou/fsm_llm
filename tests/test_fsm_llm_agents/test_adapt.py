@@ -14,6 +14,7 @@ from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
     HandlerNames,
+    StopReason,
 )
 from fsm_llm.agents.definitions import AgentConfig, DecompositionResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
@@ -484,8 +485,10 @@ class _DecomposeScriptLLM(LLMInterface):
         operator: str = "AND",
         sub_success: dict[str, bool] | None = None,
         root_final: str | None = None,
+        combine_message: str = "step done",
     ) -> None:
         self.model = "mock-model"
+        self.combine_message = combine_message
         self.subtasks = subtasks
         self.operator = operator
         self.sub_success = sub_success or {}
@@ -528,8 +531,13 @@ class _DecomposeScriptLLM(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
+        message = (
+            self.combine_message
+            if "<current_state>combine<" in request.system_prompt
+            else "step done"
+        )
         return ResponseGenerationResponse(
-            message="step done", message_type="response", reasoning="script"
+            message=message, message_type="response", reasoning="script"
         )
 
 
@@ -621,12 +629,79 @@ class TestADaPTDecomposedOutcome:
         assert result.success is True
 
     def test_answer_comes_from_subtasks_not_failed_attempt(self):
-        llm = _DecomposeScriptLLM(["sub a", "sub b"])
+        # An empty COMBINE reply falls back to the joined subtask answers.
+        llm = _DecomposeScriptLLM(["sub a", "sub b"], combine_message="")
         result = _adapt(llm).run("root task")
         assert result.success is True
         assert _DecomposeScriptLLM.ROOT_ATTEMPT not in result.answer
         assert "answer for sub a" in result.answer
         assert "answer for sub b" in result.answer
+
+    def test_answer_is_the_combine_reply_of_a_decomposed_run(self):
+        # D-004: the COMBINE reply synthesises the subtask answers and ships.
+        llm = _DecomposeScriptLLM(
+            ["sub a", "sub b"], combine_message="Synthesised: a and b together."
+        )
+        result = _adapt(llm).run("root task")
+        assert result.answer == "Synthesised: a and b together."
+        assert _DecomposeScriptLLM.ROOT_ATTEMPT not in result.answer
+        assert (result.success, result.stop_reason) == (True, StopReason.EVIDENCE)
+
+    def test_an_envelope_combine_reply_falls_back_to_the_subtask_answers(self):
+        llm = _DecomposeScriptLLM(
+            ["sub a", "sub b"], combine_message='{"extracted_data": {}}'
+        )
+        result = _adapt(llm).run("root task")
+        assert result.answer == "answer for sub a\n\nanswer for sub b"
+        assert (result.success, result.stop_reason) == (True, StopReason.EVIDENCE)
+
+    def test_an_empty_combine_reply_falls_back_to_the_subtask_answers(self):
+        llm = _DecomposeScriptLLM(["sub a", "sub b"], combine_message="")
+        result = _adapt(llm).run("root task")
+        assert result.answer == "answer for sub a\n\nanswer for sub b"
+        assert (result.success, result.stop_reason) == (True, StopReason.EVIDENCE)
+
+    def test_a_failed_decomposition_still_fails_with_a_combine_reply(self):
+        llm = _DecomposeScriptLLM(
+            ["sub a", "sub b"],
+            sub_success={"sub a": False},
+            combine_message="Papered over.",
+        )
+        result = _adapt(llm).run("root task")
+        assert result.answer == "Papered over."
+        assert (result.success, result.stop_reason) == (False, StopReason.NO_RESULT)
+
+    def test_a_cut_combine_reply_is_shipped_and_flagged_truncated(self):
+        class _CutCombine(_DecomposeScriptLLM):
+            def generate_response(self, request):
+                out = super().generate_response(request)
+                if "<current_state>combine<" in request.system_prompt:
+                    return out.model_copy(update={"truncated": True})
+                return out
+
+        llm = _CutCombine(["sub a", "sub b"], combine_message="Synthesised: a and")
+        result = _adapt(llm).run("root task")
+        assert result.answer == "Synthesised: a and"
+        assert (result.success, result.stop_reason) == (False, StopReason.TRUNCATED)
+
+    def test_a_cut_combine_reply_that_is_not_shipped_is_not_flagged(self):
+        class _CutCombine(_DecomposeScriptLLM):
+            def generate_response(self, request):
+                out = super().generate_response(request)
+                if "<current_state>combine<" in request.system_prompt:
+                    return out.model_copy(update={"truncated": True})
+                return out
+
+        llm = _CutCombine(["sub a", "sub b"], combine_message="")
+        result = _adapt(llm).run("root task")
+        assert result.answer == "answer for sub a\n\nanswer for sub b"
+        assert (result.success, result.stop_reason) == (True, StopReason.EVIDENCE)
+
+    def test_a_reply_before_combine_is_never_shipped_as_the_answer(self):
+        # No decomposition ran: _extract_answer keeps its old order.
+        agent = ADaPTAgent()
+        ctx = {ContextKeys.ATTEMPT_RESULT: "the attempt"}
+        assert agent._extract_answer(ctx, ["an earlier reply"]) == "the attempt"
 
     def test_decompose_is_not_a_tool_call(self):
         llm = _DecomposeScriptLLM(["sub a"], sub_success={"sub a": False})

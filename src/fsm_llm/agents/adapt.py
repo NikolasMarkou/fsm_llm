@@ -167,6 +167,13 @@ class ADaPTAgent(BaseAgent):
                 )
                 success = any(oks) if operator == "OR" else all(oks)
                 stop_reason = StopReason.EVIDENCE if success else StopReason.NO_RESULT
+                if (
+                    success
+                    and self._combine_reply(final_context, responses) is not None
+                    and self._answer_was_cut_off(final_context, None)
+                ):
+                    # The shipped COMBINE reply was cut at max_tokens (D-004).
+                    success, stop_reason = False, StopReason.TRUNCATED
                 if not success:
                     logger.warning(
                         f"ADaPT decomposition failed ({operator}: "
@@ -423,6 +430,18 @@ class ADaPTAgent(BaseAgent):
         # that caused the decomposition.
         subtask_results = self._subtask_entries(final_context)
         if subtask_results:
+            # DECISION plan-2026-12-01T144430-bae35b90/D-004
+            # A decomposed run ships the COMBINE reply (COMBINE is the one
+            # terminal state and speaks in the turn that left DECOMPOSE), at the
+            # cost of trusting a model-written synthesis over the verbatim
+            # subtask answers. Do NOT drop it for the joined parts when it is
+            # non-empty: that made the COMBINE model call dead work. Do NOT ship
+            # an extraction envelope or an earlier reply when COMBINE never ran
+            # (a run closed from outside): `_combine_reply` returns None there
+            # and the joined parts ship. See decisions.md D-004.
+            combine_reply = self._combine_reply(final_context, responses)
+            if combine_reply is not None:
+                return combine_reply
             parts = [
                 str(entry.get("answer")).strip()
                 for entry in subtask_results
@@ -448,6 +467,14 @@ class ADaPTAgent(BaseAgent):
         # raw bulk-extraction envelope ({"extracted_data": ...}). On weak models
         # that internal Pass-2 JSON can be the last response; returning it leaks
         # plumbing as the user-facing answer (the adapt JSON-leak bug).
+        reply = self._last_reply(responses)
+        if reply is not None:
+            return reply
+
+        return ErrorMessages.NO_ANSWER
+
+    def _last_reply(self, responses: list[str]) -> str | None:
+        """The last non-empty reply that is not the bulk-extraction envelope."""
         for response in reversed(responses):
             if (
                 response
@@ -455,15 +482,35 @@ class ADaPTAgent(BaseAgent):
                 and not self._is_extraction_envelope(response)
             ):
                 return response.strip()
+        return None
 
-        return ErrorMessages.NO_ANSWER
+    def _combine_reply(
+        self, final_context: dict[str, Any], responses: list[str]
+    ) -> str | None:
+        """The COMBINE reply of a decomposed run, or ``None`` if none ships.
+
+        Interface contract (callers: ``_extract_answer``, ``run``): COMBINE is
+        the one terminal state, so once the subtask results exist (they are
+        written before the DECOMPOSE to COMBINE transition) the last reply of a
+        run that ended on its own is COMBINE's. ``None`` for a run with no
+        executed subtask, for a run closed from outside (it may never have
+        reached COMBINE) and for an empty or envelope-only last reply. Never
+        raises.
+        """
+        if not self._subtask_entries(final_context):
+            return None
+        if self._forced_stop_reason(final_context) is StopReason.ENDED:
+            return None
+        return self._last_reply(responses)
 
     def _answer_source_keys(
         self, final_context: dict[str, Any], extra_answer_keys: list[str] | None
     ) -> list[str] | None:
         """Where ``_extract_answer`` reads this run's answer (see the base)."""
         if self._subtask_entries(final_context):
-            return []  # the sub-runs flag their own cut-offs (their entries)
+            # A decomposed run's answer is the COMBINE reply (``run`` asks only
+            # then); the sub-runs flag their own cut-offs (their entries).
+            return None
         attempt_result = final_context.get(ContextKeys.ATTEMPT_RESULT)
         if isinstance(attempt_result, str) and attempt_result.strip():
             return [ContextKeys.ATTEMPT_RESULT]

@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - A message to a finished FSM build in the monitor is one change through the op lane of the design session (a closed list of operations the code applies and the real checks judge) and not a whole-spec `refine`; a workflow or agent change is still `MetaBuilderAgent.refine`. The routes, the busy slot, the 300 second bound and the reply fields that existed are the same (plan 030aea07)
+- `ADaPTAgent` answers a decomposed run with the COMBINE reply (the last non-empty reply that is not the bulk-extraction envelope) instead of the joined successful subtask answers, which made the COMBINE model call dead work; an empty or envelope reply, or a run closed before COMBINE, still ships the joined answers. Success and `stop_reason` still follow the subtasks, and a cut COMBINE reply is `success=False`, `stop_reason="truncated"` (plan bae35b90, D-004). To keep the old text, read `final_context["subtask_results"]`.
 
 ### Fixed
 
