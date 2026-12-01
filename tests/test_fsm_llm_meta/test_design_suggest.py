@@ -765,10 +765,13 @@ class TestExecutableDocuments:
         )
         assert got and all(s.where == "" and "the draft" in s.change for s in got)
 
-    def test_an_agent_with_a_data_flow_warning_is_a_warning_suggestion(self, registry):
-        got = suggestions_from(check_draft("agent", _agent(), registry=registry))
-        assert got and {s.severity for s in got} == {"warning"}
-        assert {s.code for s in got} == {"contract"}
+    def test_an_agent_with_a_base_pattern_warning_has_no_suggestion_but_a_finding(
+        self, registry
+    ):
+        """D-022: the data-flow warnings of the base pattern stay in the check, not in the cards."""
+        check = check_draft("agent", _agent(), registry=registry)
+        assert {f.code for f in check.warnings} == {"contract"}
+        assert suggestions_from(check) == ()
 
 
 # ---------------------------------------------------------------------------
@@ -861,3 +864,38 @@ class TestMutants:
     def test_mutant_severity_of_a_note_left_as_warning(self):
         (s,) = suggestions_from(_check(_finding("ungated-key", "k")))
         assert s.severity == "info"
+
+
+class TestBasePatternFindings:
+    """D-022 of plan 030aea07: an agent's `contract` findings are the base pattern's own, and no
+    edit of the draft can change them."""
+
+    @staticmethod
+    def _kind(kind: str, *findings: CheckFinding) -> DraftCheck:
+        return DraftCheck(kind, CheckReport("N", tuple(findings)))
+
+    def test_an_agent_contract_finding_is_not_suggested(self):
+        msg = "data-flow undeclared-read at state 'check_result': a gate reads 'x'"
+        check = self._kind("agent", _finding("contract", "", msg))
+        assert suggestions_from(check) == ()
+
+    def test_a_workflow_contract_finding_is_still_suggested(self):
+        (s,) = suggestions_from(
+            self._kind(
+                "workflow", _finding("contract", "", "reads 'x', nothing writes it")
+            )
+        )
+        assert s.code == "contract"
+
+    def test_the_other_findings_of_an_agent_are_still_suggested(self):
+        check = self._kind(
+            "agent",
+            _finding("contract", "", "liveness cycle-no-exit at state 'x'"),
+            _finding("names", "", "the task is empty"),
+        )
+        (s,) = suggestions_from(check)
+        assert s.code == "names" and s.number == 1
+
+    def test_an_fsm_is_not_filtered(self):
+        (s,) = suggestions_from(self._kind("fsm", _finding("contract", "x")))
+        assert s.code == "contract"

@@ -10,6 +10,7 @@ one table, ``TEMPLATES``, with an entry for EVERY check code; the finding's own 
 Interface contract
 ------------------
 ``suggestions_from(check, *, cap=SUGGESTION_CAP) -> tuple[Suggestion, ...]``
+  (an agent's `contract` findings are the base pattern's own and are left out, D-022)
   numbered 1..n in a stable order: errors, then warnings, then notes (a finding the checker never
   asks a model to repair is severity ``info``), each group in the order of the report; findings
   of one ``(code, where)`` are one suggestion (a document-level finding, ``where == ""``, is kept
@@ -254,6 +255,17 @@ def suggestions_from(
         raise ValueError(f"cap must be an int of at least 1, got {cap!r}")
     groups: dict[tuple[str, str, str], list[DraftFinding]] = {}
     for finding in check.findings:
+        # DECISION plan-2026-11-30T235344-030aea07/D-022
+        # An agent's `contract` findings are the data-flow and liveness warnings of the BASE
+        # pattern it extends (plan_execute's own `check_result` and `execute_step` states, always
+        # the same for every agent built on it): no edit of the task text or an option can change
+        # them, so offering them as a fix sent a model call after a defect it cannot touch (first
+        # live agent build, step 13). They carry no `where` (the state is inside the message), so the
+        # rule reads the code. /check and save still show them. A workflow's `contract` findings are
+        # errors about keys the user's steps read and stay suggestions. Do NOT show them as info
+        # notes and do NOT hide them from /check (the verdict stays the checker's own).
+        if check.kind == "agent" and finding.code == "contract":
+            continue
         # a finding of the document (no state) is told apart by its words
         key = (finding.code, finding.where, "" if finding.where else finding.message)
         groups.setdefault(key, []).append(finding)

@@ -408,7 +408,26 @@ def _apply_one(work: dict[str, Any], op: dict[str, Any], label: str) -> str | No
                 f"{label}: the edge from '{_plain(source)}' to '{_plain(target)}' with "
                 "that gate already exists"
             )
-        edges.append(edge)
+        # DECISION plan-2026-11-30T235344-030aea07/D-021
+        # Edge order inside a state is the priority order, and a retry edge (a self-loop or an
+        # ungated edge) must stay LAST: the first live 27b chat (step 13) lost an "add a state
+        # after X" edit three times because the new gated edge was appended behind the old retry
+        # loop, which the checker then called a shadowing edge. A gated edge that is not itself a
+        # fallback goes in front of the first fallback of its source state. Do NOT sort the whole
+        # list or reorder edges the ops do not name.
+        if "when" in edge and target != source:
+            at = next(
+                (
+                    i
+                    for i, t in enumerate(edges)
+                    if t.get("from_state") == source
+                    and (t.get("target_state") == source or "when" not in t)
+                ),
+                len(edges),
+            )
+            edges.insert(at, edge)
+        else:
+            edges.append(edge)
     elif name == "remove_transition":
         source, target = op["from_state"].strip(), op["target_state"].strip()
         kept = [

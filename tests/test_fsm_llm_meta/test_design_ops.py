@@ -314,6 +314,107 @@ class TestEveryOp:
         assert result.spec == spec and result.applied == 0 and result.errors == ()
 
 
+# --------------------------------------------------------------------------- (a2) a retry edge stays last
+# D-021 of plan 030aea07: edge order is priority order; the first live 27b chat lost an "add a state
+# after X" edit three times because the new gated edge landed behind the retry self-loop.
+
+
+def _retry_spec() -> dict[str, Any]:
+    gate = {"key": "size", "op": "in", "value": "small,large"}
+    state = {
+        "description": "d",
+        "purpose": "p",
+        "extraction_instructions": "",
+        "response_instructions": "",
+        "required_context_keys": [],
+    }
+    return {
+        "states": [
+            {"state_id": "a", **state},
+            {"state_id": "b", **state},
+            {"state_id": "c", **state},
+        ],
+        "transitions": [
+            {"from_state": "a", "target_state": "b", "description": "go", "when": gate},
+            {"from_state": "a", "target_state": "a", "description": "retry"},
+            {"from_state": "b", "target_state": "c", "description": "end"},
+        ],
+    }
+
+
+class TestFallbackStaysLast:
+    @staticmethod
+    def _add(target: str, **extra: Any) -> dict[str, Any]:
+        return {
+            "op": "add_transition",
+            "from_state": "a",
+            "target_state": target,
+            "description": "new",
+            **extra,
+        }
+
+    def test_a_gated_edge_goes_in_front_of_the_retry_self_loop(self):
+        gate = {"key": "x", "op": "exists", "value": ""}
+        result = apply_ops(_retry_spec(), [self._add("c", when=gate)])
+        assert result.errors == ()
+        a_edges = [
+            t["target_state"]
+            for t in result.spec["transitions"]
+            if t["from_state"] == "a"
+        ]
+        assert a_edges == ["b", "c", "a"]
+
+    def test_a_gated_edge_goes_in_front_of_an_ungated_edge_to_another_state(self):
+        spec = _retry_spec()
+        spec["transitions"][1] = {
+            "from_state": "a",
+            "target_state": "c",
+            "description": "else",
+        }
+        gate = {"key": "x", "op": "exists", "value": ""}
+        result = apply_ops(spec, [self._add("b", when=gate)])
+        a_edges = [
+            t["target_state"]
+            for t in result.spec["transitions"]
+            if t["from_state"] == "a"
+        ]
+        assert a_edges == ["b", "b", "c"]
+
+    def test_an_ungated_edge_and_a_self_loop_are_appended(self):
+        result = apply_ops(_retry_spec(), [self._add("c")])
+        assert result.errors == ()
+        a_edges = [
+            (t["target_state"], "when" in t)
+            for t in result.spec["transitions"]
+            if t["from_state"] == "a"
+        ]
+        assert a_edges == [("b", True), ("a", False), ("c", False)]
+        loop = apply_ops(
+            _retry_spec(),
+            [self._add("a", when={"key": "x", "op": "exists", "value": ""})],
+        )
+        assert [
+            t["target_state"]
+            for t in loop.spec["transitions"]
+            if t["from_state"] == "a"
+        ] == ["b", "a", "a"]
+
+    def test_edges_of_other_states_and_untouched_edges_keep_their_order(self):
+        spec = _retry_spec()
+        gate = {"key": "x", "op": "exists", "value": ""}
+        result = apply_ops(spec, [self._add("c", when=gate)])
+        kept = [t for t in result.spec["transitions"] if t["description"] != "new"]
+        assert kept == spec["transitions"]
+
+    def test_a_state_with_no_fallback_still_appends(self):
+        gate = {"key": "x", "op": "exists", "value": ""}
+        op = self._add("c", when=gate)
+        op["from_state"] = "b"
+        result = apply_ops(_retry_spec(), [op])
+        assert result.spec["transitions"][-1]["target_state"] == "c"
+        assert result.spec["transitions"][-1]["from_state"] == "b"
+
+
 # --------------------------------------------------------------------------- (b) untouched is identical
 
 

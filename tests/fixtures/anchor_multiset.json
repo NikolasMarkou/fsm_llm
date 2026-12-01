@@ -1589,6 +1589,16 @@
       "delta": 1,
       "reason": "D-018 of plan 030aea07 adds the anchor of DesignSession._accept (meta_design/session.py): a change composed by code from a finding or a test run is never carried as a requirement (the text is document or model derived and the requirement sits outside the data fences); do not carry it like a user's change",
       "token": "plan-2026-11-30T235344-030aea07/D-018"
+    },
+    {
+      "delta": 1,
+      "reason": "D-021 and D-022 of plan 030aea07: two new anchors in meta_design ops.py and suggest.py (step 13 live findings)",
+      "token": "plan-2026-11-30T235344-030aea07/D-021"
+    },
+    {
+      "delta": 1,
+      "reason": "D-021 and D-022 of plan 030aea07: two new anchors in meta_design ops.py and suggest.py (step 13 live findings)",
+      "token": "plan-2026-11-30T235344-030aea07/D-022"
     }
   ]
 }

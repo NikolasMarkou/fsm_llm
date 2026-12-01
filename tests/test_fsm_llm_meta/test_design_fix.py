@@ -18,6 +18,7 @@ The rows hold the feature from these sides:
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 from typing import Any
@@ -93,6 +94,17 @@ def _library(tmp_path: Path, **docs: str) -> Path:
         (tmp_path / folder).mkdir(exist_ok=True)
         shutil.copy(DESIGN / f"{source}.json", tmp_path / folder / f"{name}.json")
     return tmp_path
+
+
+def _damaged_agent_library(tmp_path: Path) -> Path:
+    """The agent fixture with a finding the draft owns (an option the pattern does not have): the
+    warnings of the base pattern are not suggestions (D-022 of plan 030aea07)."""
+    library = _library(tmp_path, helper="agent")
+    path = library / "executables" / "helper.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["body"]["options"]["bogus"] = 1
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return library
 
 
 # --------------------------------------------------------------------------- (a) suggestions
@@ -385,7 +397,7 @@ class TestRefusals:
 
 class TestFixThroughRefine:
     def test_a_loaded_agent_fix_is_one_refine_with_the_change_text(self, tmp_path):
-        library = _library(tmp_path, helper="agent")
+        library = _damaged_agent_library(tmp_path)
         llm = CountingLLM(builds=[agent_reply(extends="plan_execute")])
         session = DesignSession(
             llm, config=MetaBuilderConfig(model="m"), library_dir=library
@@ -406,7 +418,7 @@ class TestFixThroughRefine:
         assert session.current is not None and session.current.source == "fix"
 
     def test_the_agent_fix_that_the_builder_judges_valid_is_a_version(self, tmp_path):
-        library = _library(tmp_path, helper="agent")
+        library = _damaged_agent_library(tmp_path)
         changed = agent_reply(
             extends="plan_execute", task="Plan this carefully: {{request}}"
         )
