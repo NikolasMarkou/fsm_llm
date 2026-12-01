@@ -179,6 +179,12 @@ def _open_stream(
                     )
                 ) as chunks:
                     async for chunk in chunks:
+                        if not chunk:
+                            # an empty delta carries no text: it spends neither the lead
+                            # newline nor `sent` (a later settle greeting would get a
+                            # newline with nothing before it)
+                            yield chunk
+                            continue
                         yield lead + chunk
                         lead = ""
                         sent = True

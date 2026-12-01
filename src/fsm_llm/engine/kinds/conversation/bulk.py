@@ -12,7 +12,11 @@ from __future__ import annotations
 from typing import Any
 
 from fsm_llm.aio import acall, run_sync
-from fsm_llm.constants import CONTEXT_KEY_AGENT_TRACE, is_forbidden_context_entry
+from fsm_llm.constants import (
+    CONTEXT_KEY_AGENT_TRACE,
+    has_internal_prefix,
+    is_forbidden_context_entry,
+)
 from fsm_llm.context.layout import sanitize_text_for_prompt
 from fsm_llm.core.definitions import BulkExtractionRequest, FSMInstance, State
 from fsm_llm.logging import logger
@@ -160,7 +164,12 @@ class ConversationBulkMixin(_ConversationSurface):
             # the per-field channel, and an exemption would re-open the
             # no-config fallback. `is_admin`-style undeclared gate keys are
             # closed ONLY when the author lists them in `handler_only_keys`
-            # (D-033, opt-in; LV2-04 stays the default).
+            # (D-033, opt-in; LV2-04 stays the default). An internal-prefixed
+            # key is dropped here too, at the source (plan 0bcc06f1 step 5):
+            # `clean_context_keys` strips it from the context later, but its
+            # name would first reach `rejected_corrections` and the event log
+            # `executor/result.extracted_keys`. Guard this path, never re-add a
+            # warning to `FSMContext.update` (D-026 of plan 0068b055).
             handler_only = self._handler_only_keys(instance)
             return {
                 k: v
@@ -170,6 +179,7 @@ class ConversationBulkMixin(_ConversationSurface):
                 and v != {}
                 and k != CONTEXT_KEY_AGENT_TRACE
                 and k not in handler_only
+                and not has_internal_prefix(k)
                 and not is_forbidden_context_entry(k, v)
             }
         except Exception as e:

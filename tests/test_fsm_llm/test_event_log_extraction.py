@@ -133,6 +133,28 @@ class TestExtraction:
             "user_intent": "browse",
         }
 
+    def test_the_executor_result_names_no_internal_prefixed_bulk_key(
+        self, log: EventLog
+    ):
+        """plan 0bcc06f1 step 5 (claim 9): `executor/result.extracted_keys` is written before the
+        clean-up, so the bulk filter is where an internal name is kept out. A normal key stays."""
+        from tests.test_fsm_llm.support import _correction_fsm, _Prov
+
+        class _Logged(_Prov):
+            def make_api(self) -> API:
+                return API.from_definition(
+                    self.fsm, model="gpt-4o", api_key="t", event_log=log
+                )
+
+        with _Logged(_correction_fsm()) as p:
+            p.field = {}
+            p.bulk = {"_approval_granted": "yes", "nickname": "nick", "system_x": "1"}
+            p.api.converse("hi, I am nick", p.cid)
+            (result,) = _of(log, p.cid, "executor/result")
+            (event,) = _of(log, p.cid, "extraction")
+        assert result["extracted_keys"] == ["nickname"]
+        assert event["keys"] == ["nickname"]
+
     def test_it_comes_after_the_executor_result_and_before_the_transition(
         self, log: EventLog
     ):

@@ -30,7 +30,7 @@ from fsm_llm.core.definitions import (
     LLMResponseError,
     PromptTooLargeError,
 )
-from fsm_llm.engine.api.calls import settle
+from fsm_llm.engine.api.calls import Settled, settle
 from fsm_llm.engine.kinds import CallExecutor
 from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.handlers import HandlerTiming
@@ -1283,6 +1283,59 @@ class TestStreamEntriesSettleAtTheirStart:
         api.advance(cid)  # start -> work: request and push in the arriving turn
         assert api.get_stack_depth(cid) == 2
         assert "".join(api.advance_stream(cid)) == "STEP-REPLY"
+
+
+class TestAnEmptyStreamChunkSpendsNoLeadNewline:
+    """The lead newline after a start greeting belongs to the first chunk that carries text; an
+    empty delta (a provider keep-alive) must not spend it nor count as text sent (plan 0bcc06f1
+    step 5, Minor 1). Kills: `yield lead + chunk` for an empty chunk."""
+
+    _FSM: ClassVar[dict[str, Any]] = kc._fsm(
+        "Speak",
+        "s",
+        kc._state(
+            "s",
+            response_instructions="hi",
+            transitions=[
+                kc._go(
+                    "e",
+                    conditions=[{"description": "never", "logic": {"==": [1, 2]}}],
+                )
+            ],
+        ),
+        kc._state("e", response_instructions="bye"),
+    )
+
+    async def _stream(self, chunks: tuple[str, ...], rounds: list[list[str]]):
+        """One stream whose settle answers ``rounds`` in turn (start, then the normal end)."""
+        answers = iter(rounds)
+
+        async def fake_settle(api, conversation_id):
+            return Settled(next(answers, []))
+
+        llm = ScriptedLLM(default_response="x", stream_chunks=chunks)
+        api = API.from_definition(self._FSM, llm_interface=llm)
+        cid, _ = await api.astart_conversation()
+        with patch("fsm_llm.engine.api.turn_entries.settle", fake_settle):
+            return [c async for c in api.aconverse_stream("hi", cid)]
+
+    async def test_only_an_empty_chunk_after_a_greeting_adds_no_newline(self):
+        out = await self._stream(("",), [["CHILD"]])
+        assert "".join(out) == "CHILD"
+
+    async def test_an_empty_chunk_then_text_keeps_the_one_newline(self):
+        out = await self._stream(("", "ok"), [["CHILD"]])
+        assert "".join(out) == "CHILD\nok"
+
+    async def test_text_alone_is_unchanged(self):
+        out = await self._stream(("ok",), [["CHILD"]])
+        assert out == ["CHILD", "\nok"]
+
+    async def test_an_empty_chunk_is_not_text_for_the_end_greeting(self):
+        """No greeting at the start and an empty chunk: the greeting of the end settle is the
+        first text, so it takes no leading newline."""
+        out = await self._stream(("",), [[], ["LATE"]])
+        assert "".join(out) == "LATE"
 
 
 class TestThePostTurnSettleNeverLosesTheTurn:

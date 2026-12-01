@@ -659,6 +659,47 @@ class TestRejectedCorrectionsReachPassTwo:
         assert "password" not in block
         assert "favorite_color" in block
 
+    @pytest.mark.parametrize("stream", [False, True])
+    def test_an_internal_prefixed_bulk_key_reaches_no_channel(self, stream):
+        """plan 0bcc06f1 step 5 (claim 9): a model-emitted internal key whose value is a token
+        of the user message used to be recorded in `rejected_corrections`; the bulk filter now
+        drops it at the source. Kills: no `has_internal_prefix` in the bulk filter."""
+        with _PassTwoSpy(_correction_fsm()) as p:
+            p.api.update_context(
+                p.cid,
+                {
+                    "favorite_color": "blue",
+                    "_approval_granted": "tool-A-hash",
+                    "system_note": "kept",
+                },
+            )
+            prompt = p.say(
+                "no, make it red and grantedxyz othervalue",
+                {
+                    "favorite_color": "red",
+                    "_approval_granted": "grantedxyz",
+                    "system_note": "othervalue",
+                },
+                stream,
+            )
+            response = p.api.fsm_manager.instances[p.cid].last_extraction_response
+            data = dict(p.api.fsm_manager.instances[p.cid].context.data)
+        assert response.rejected_corrections == {"favorite_color": "red"}
+        assert set(response.extracted_data) <= {"favorite_color"}
+        block = prompt[prompt.index(_BLOCK) : prompt.index("</rejected_corrections>")]
+        assert "favorite_color" in block
+        assert "_approval_granted" not in block and "system_note" not in block
+        assert "tool-A-hash" not in prompt and "_approval_granted" not in prompt
+        assert data["_approval_granted"] == "tool-A-hash"
+        assert data["system_note"] == "kept"
+        assert data["favorite_color"] == "blue"
+
+    def test_a_legitimate_bulk_key_is_still_extracted(self):
+        with _Prov(_correction_fsm()) as p:
+            data = p.turn(bulk={"nickname": "nick", "_hidden": "x"})
+        assert data["nickname"] == "nick"
+        assert "_hidden" not in data
+
     def test_a_block_holding_only_forbidden_keys_is_omitted(self):
         from fsm_llm.context.layout import ResponseGenerationPromptBuilder
 
