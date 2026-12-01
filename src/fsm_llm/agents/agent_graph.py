@@ -15,6 +15,7 @@ from typing import Any
 
 from fsm_llm.agents.constants import StopReason
 from fsm_llm.core.definitions import BuildError
+from fsm_llm.engine.context import RunCancelledError
 from fsm_llm.logging import logger
 
 from .base import BaseAgent, pattern_run_output_keys, strip_caller_context
@@ -210,10 +211,11 @@ class AgentGraph:
                 result = agent.run(task, initial_context=node_context)
                 results[node_name] = result
                 execution_order.append(node_name)
-            except (BudgetExhaustedError, AgentTimeoutError):
+            except (BudgetExhaustedError, AgentTimeoutError, RunCancelledError):
                 # Hard limits must propagate, not be downgraded to a failed node.
                 # Mirrors SwarmAgent (swarm.py) so the whole graph aborts when a
-                # node exhausts its budget or times out (AI3-001).
+                # node exhausts its budget or times out (AI3-001) or its run
+                # was cancelled from outside.
                 raise
             except Exception as e:
                 logger.error(f"AgentGraph node '{node_name}' failed: {e}")

@@ -200,6 +200,44 @@ class TestReasoningReactAgentHandlerReset:
         assert created_instances[1]._current_iteration == 0
 
 
+class TestReasoningReactOutputSchema:
+    """run() builds the loop FSM with the config's ``output_schema``, as
+    ``ReactAgent`` does, so ``conclude`` extracts the schema fields."""
+
+    def _built_fsm(self, config):
+        from fsm_llm.agents.reasoning_react import ReasoningReactAgent
+
+        registry = ToolRegistry()
+        registry.register_function(_dummy_tool, name="search", description="Search")
+        agent = ReasoningReactAgent(tools=registry, config=config)
+        built = []
+
+        def capture(task, fsm_def, *args, **kwargs):
+            built.append(fsm_def)
+            raise _StubRunError
+
+        with patch.object(agent, "_standard_run", side_effect=capture):
+            with pytest.raises(_StubRunError):
+                agent.run("test task")
+        return built[0]
+
+    def test_conclude_requires_the_schema_fields(self):
+        from pydantic import BaseModel
+
+        class Verdict(BaseModel):
+            verdict_label: str
+            confidence_score: float
+
+        fsm_def = self._built_fsm(AgentConfig(output_schema=Verdict))
+        required = fsm_def["states"]["conclude"].get("required_context_keys") or []
+        assert {"verdict_label", "confidence_score"} <= set(required)
+
+    def test_no_schema_adds_no_field_keys(self):
+        fsm_def = self._built_fsm(AgentConfig())
+        required = fsm_def["states"]["conclude"].get("required_context_keys") or []
+        assert "verdict_label" not in required
+
+
 class TestReasoningReactAgentConfig:
     """Tests for ReasoningReactAgent configuration."""
 

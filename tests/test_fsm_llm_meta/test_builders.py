@@ -276,6 +276,16 @@ class TestWorkflowBuilder:
         with pytest.raises(BuilderError, match="reserved for the closing step"):
             workflow_builder.add_step("done", "reasoning.analytical")
 
+    def test_the_step_id_input_is_reserved_for_the_request(
+        self, workflow_builder: WorkflowArtifactBuilder
+    ):
+        # A step named `input` made a later `reads=["input"]` mean that step's
+        # result instead of the workflow request.
+        for raw in ("input", " Input "):
+            with pytest.raises(BuilderError, match="reserved for the workflow request"):
+                workflow_builder.add_step(raw, "reasoning.analytical")
+        assert workflow_builder.steps == []
+
     def test_a_repeated_id_raises(self, workflow_builder: WorkflowArtifactBuilder):
         workflow_builder.add_step("s1", "reasoning.analytical")
         with pytest.raises(BuilderError, match="used twice"):

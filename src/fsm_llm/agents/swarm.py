@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from typing import Any, ClassVar
 
 from fsm_llm.agents.constants import StopReason
+from fsm_llm.engine.context import RunCancelledError
 from fsm_llm.logging import logger
 from fsm_llm.memory import WorkingMemory
 from fsm_llm.tools import require_int_limit
@@ -94,7 +95,7 @@ class SwarmAgent(BaseAgent):
                 f"Entry agent '{entry_agent}' not found in agents. "
                 f"Available: {sorted(agents.keys())}"
             )
-        self._agents = agents
+        self._agents = dict(agents)
         self._entry_agent = entry_agent
         self._max_handoffs = require_int_limit("max_handoffs", max_handoffs, minimum=0)
         self._memory = memory if memory is not None else WorkingMemory()
@@ -156,7 +157,7 @@ class SwarmAgent(BaseAgent):
             try:
                 result = agent.run(task, initial_context=agent_context)
                 last_result = result
-            except (BudgetExhaustedError, AgentTimeoutError):
+            except (BudgetExhaustedError, AgentTimeoutError, RunCancelledError):
                 raise
             except Exception as e:
                 logger.error(f"Agent '{current_agent_name}' failed: {e}")

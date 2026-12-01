@@ -16,6 +16,7 @@ from fsm_llm.agents import PythonToolLoader, ToolRegistry
 from fsm_llm.agents.definitions import AgentResult, AgentTrace
 from fsm_llm.agents.swarm import SwarmAgent
 from fsm_llm.core.codes import Status
+from fsm_llm.engine.context import RunCancelledError
 from fsm_llm.memory import WorkingMemory
 from fsm_llm.tools import ToolCall
 
@@ -136,6 +137,43 @@ class TestSwarmMemorySharing:
         ctx = call_kwargs[1]["initial_context"]
         # Should not raise
         json.dumps(ctx)
+
+
+class TestCancelledMemberAbortsTheRun:
+    """A member whose RunContext was cancelled raises RunCancelledError: it ends
+    the swarm or graph like a spent budget, it is not one more failed node."""
+
+    @staticmethod
+    def _cancelled() -> Mock:
+        agent = Mock()
+        agent.run = Mock(side_effect=RunCancelledError())
+        return agent
+
+    def test_swarm_propagates_a_cancelled_member(self):
+        swarm = SwarmAgent(agents={"a": self._cancelled()}, entry_agent="a")
+        with pytest.raises(RunCancelledError):
+            swarm.run("task")
+
+    def test_graph_propagates_a_cancelled_node(self):
+        from fsm_llm.agents.agent_graph import AgentGraphBuilder
+
+        graph = (
+            AgentGraphBuilder()
+            .add_node("a", self._cancelled())
+            .add_node("b", _agent("B"))
+            .add_edge("a", "b")
+            .set_entry("a")
+            .build()
+        )
+        with pytest.raises(RunCancelledError):
+            graph.run("task")
+
+    def test_add_agent_does_not_mutate_the_callers_dict(self):
+        mine = {"a": _agent()}
+        swarm = SwarmAgent(agents=mine, entry_agent="a")
+        swarm.add_agent("b", _agent())
+        assert list(mine) == ["a"]
+        assert sorted(swarm.agents) == ["a", "b"]
 
 
 class TestAgentGraphEdgeConditionSafety:

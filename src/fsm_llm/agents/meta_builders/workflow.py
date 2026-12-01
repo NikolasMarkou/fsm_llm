@@ -64,8 +64,9 @@ class WorkflowArtifactBuilder(DocumentBuilder):
         ``reads`` is a list (a string is split at commas); each source becomes one labelled part of
         the step's one input, in the order given, repeats dropped, none meaning ``input``. Steps run in
         the order added. A step id has the ``safe_name`` grammar (letters, digits, ``-`` and ``_``,
-        1 to 64, lower-cased, spaces become ``-``), the same for a source. Raises ``BuilderError``
-        for an empty, repeated or ungrammatical id, the id of the closing step, an empty ``run`` or
+        1 to 64, lower-cased, spaces become ``-``), the same for a source. The ids ``input`` (the
+        workflow request) and the closing step's are reserved. Raises ``BuilderError``
+        for an empty, repeated, reserved or ungrammatical id, an empty ``run`` or
         a source that is neither ``input`` nor an earlier step.
         """
         # DECISION plan-2026-11-28T175224-276ef57a/D-077
@@ -88,12 +89,14 @@ class WorkflowArtifactBuilder(DocumentBuilder):
                 "digits, '-' or '_', starting with a letter or a digit",
                 action="add_step",
             )
-        if step_id in earlier or step_id == CLOSING_STEP:
+        if step_id in earlier or step_id in (CLOSING_STEP, "input"):
             raise BuilderError(
                 f"Step id '{step_id}' is "
                 + (
                     "reserved for the closing step"
                     if step_id == CLOSING_STEP
+                    else "reserved for the workflow request"
+                    if step_id == "input"
                     else "used twice"
                 )
                 + "; give each step its own id",

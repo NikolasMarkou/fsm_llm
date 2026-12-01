@@ -355,9 +355,9 @@ def create_okf_tools(
         start = _int(offset, 0, 0, len(concepts))
         page = concepts[start : start + OKF_LIST_MAX_ITEMS]
         head = f"{label()}\n{len(concepts)} concept(s), from {start}:"
-        lines, _ = _fit(
-            [_concept_line(c) for c in page], budget - len(head) - _FOOTER_RESERVE
-        )
+        rows = [_concept_line(c) for c in page]
+        lines, _ = _fit(rows, budget - len(head) - _FOOTER_RESERVE)
+        lines = lines or rows[:1]  # a page always moves on
         out = [head, *lines]
         if start + len(lines) < len(concepts):
             out.append(f"next offset: {start + len(lines)}")
@@ -382,7 +382,7 @@ def create_okf_tools(
                 "",
             )
         )
-        room = min(OKF_READ_PAGE_CHARS, budget - len(head) - _FOOTER_RESERVE)
+        room = max(min(OKF_READ_PAGE_CHARS, budget - len(head) - _FOOTER_RESERVE), 1)
         page, following, total = body_page(concept, offset, room)
         out = head + (page or ("(end of body)" if total else "(empty body)"))
         if following is not None:

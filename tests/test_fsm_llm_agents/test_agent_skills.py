@@ -454,6 +454,20 @@ class TestClamping:
                 params = {k: valid[k] for k in keys} | {key: garbage}
                 assert _run(registry, tool, **params).startswith(SKILL_UNTRUSTED_LABEL)
 
+    @pytest.mark.parametrize("garbage", [None, 3, [], {}], ids=repr)
+    def test_non_string_name_or_path_is_a_clean_not_found_reply(self, gateway, garbage):
+        # Pins current behaviour (an audit claimed a raise): the catalog guards
+        # every lookup with isinstance(str), so nothing here can raise.
+        registry = _registry(gateway)
+        replies = [
+            _run(registry, "skill_load", name=garbage),
+            _run(registry, "skill_read", name=garbage, path="references/limits.md"),
+            _run(registry, "skill_read", name="gateway-ops", path=garbage),
+        ]
+        for reply in replies:
+            assert reply.startswith(SKILL_UNTRUSTED_LABEL)
+            assert "Traceback" not in reply
+
     @pytest.mark.parametrize(
         "garbage", [None, [1], {"a": 1}, True, "abc", -7, float("nan")]
     )

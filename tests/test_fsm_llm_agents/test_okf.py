@@ -32,6 +32,7 @@ from fsm_llm.agents import (
     export_semantic_memory,
 )
 from fsm_llm.agents import __all__ as agents_all
+from fsm_llm.agents import okf as okf_module
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import AgentTrace
 from fsm_llm.agents.fsm_definitions import build_native_fc_fsm, build_react_fsm
@@ -293,6 +294,52 @@ class TestCapsAndPaging:
                 break
             offset = int(footer.group(1))
         assert seen == [c.id for c in bundle]
+
+    def test_list_page_always_moves_on_when_one_line_exceeds_the_room(
+        self, monkeypatch
+    ):
+        # A budget the first formatted line cannot fit in must still show one
+        # line and a next offset past the start (it repeated `next offset: 0`
+        # forever with an empty page).
+        bundle = _bundle(
+            *(_concept(f"docs/{'n' * 90}{i}", title="T" * 80) for i in range(3))
+        )
+        registry = create_okf_tools(bundle)
+        head_and_row = _run(registry, "okf_list").splitlines()[:3]
+        # Room for head + one row + the footer, but not the reserve the fit uses.
+        budget = sum(len(ln) + 1 for ln in head_and_row) + 20
+        monkeypatch.setattr("fsm_llm.agents.okf._budget", lambda *a, **k: budget)
+        offset = 0
+        for _ in range(5):
+            out = _run(registry, "okf_list", offset=offset)
+            assert "docs/" in out
+            footer = re.search(r"next offset: (\d+)", out)
+            if not footer:
+                break
+            assert int(footer.group(1)) > offset
+            offset = int(footer.group(1))
+        else:
+            pytest.fail("paging did not end")
+        assert offset > 0
+
+    def test_read_room_has_a_floor(self, monkeypatch):
+        # A head as long as the whole budget left a zero or negative page size
+        # (an empty page whose `next offset` repeated or moved backwards).
+        monkeypatch.setattr("fsm_llm.agents.okf._budget", lambda *a, **k: 250)
+        sizes: list[int] = []
+        real = okf_module.body_page
+
+        def spy(concept: Any, offset: Any, size: int):
+            sizes.append(size)
+            return real(concept, offset, size)
+
+        monkeypatch.setattr(okf_module, "body_page", spy)
+        cid = "d/" + "i" * 190
+        registry = create_okf_tools(
+            _bundle(_concept(cid, type="T" * 90, body="abcdef" * 20))
+        )
+        _run(registry, "okf_read", id=cid)
+        assert sizes and min(sizes) >= 1
 
     def test_list_filters_by_type_and_prefix(self):
         bundle = _bundle(

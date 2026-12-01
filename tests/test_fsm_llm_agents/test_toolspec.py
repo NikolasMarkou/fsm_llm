@@ -359,6 +359,7 @@ def _mcp_tool(annotations: Any) -> Any:
     mcp_tool.name = "remote"
     mcp_tool.description = "Remote tool"
     mcp_tool.inputSchema = None
+    mcp_tool.input_schema = None  # a bare Mock invents a truthy attribute
     mcp_tool.annotations = annotations
     return mcp_tool
 

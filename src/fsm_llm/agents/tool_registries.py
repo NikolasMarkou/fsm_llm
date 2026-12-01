@@ -92,15 +92,17 @@ class CachingToolRegistry(ToolRegistry):
         if gated:
             return super().execute(tool_call, gated=True)
         key = self._cache_key(tool_call)
-        with self._cache_lock:
+        with self._cache_lock:  # the counters change under the lock too
             cached = self._cache.get(key)
+            if cached is not None:
+                self.cache_hits += 1
+            else:
+                self.cache_misses += 1
         if cached is not None:
-            self.cache_hits += 1
             logger.debug(f"Tool cache hit: {tool_call.tool_name}")
             # Return a copy so callers mutating the result don't corrupt the cache.
             return cached.model_copy(deep=True)
 
-        self.cache_misses += 1
         result = super().execute(tool_call, gated=gated)
         if result.success:
             with self._cache_lock:

@@ -11,7 +11,7 @@ import json
 import time
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import Mock, patch
 
 import pytest
@@ -43,6 +43,38 @@ class TestFormatMcpResultWithoutContent:
         assert _format_mcp_result(result) == "hi"
 
 
+class TestMCPSchemaFallback:
+    """The 2.x ``input_schema`` is read when the 1.x ``inputSchema`` is absent or None."""
+
+    _SCHEMA: ClassVar[dict[str, Any]] = {
+        "type": "object",
+        "properties": {"q": {"type": "string"}},
+    }
+
+    def _convert(self, **attrs: Any):
+        from fsm_llm.agents.mcp import MCPToolProvider
+
+        provider = MCPToolProvider.__new__(MCPToolProvider)
+        provider._server_params = "mock_params"
+        provider._server_url = None
+        tool = SimpleNamespace(name="t", description="d", **attrs)
+        return provider._convert_mcp_tool(tool)
+
+    def test_a_none_input_schema_falls_back_to_input_schema(self):
+        tool_def = self._convert(inputSchema=None, input_schema=self._SCHEMA)
+        assert "q" in tool_def.parameter_schema["properties"]
+
+    def test_input_schema_alone_and_1x_name_alone_still_work(self):
+        assert (
+            "q"
+            in self._convert(input_schema=self._SCHEMA).parameter_schema["properties"]
+        )
+        assert (
+            "q"
+            in self._convert(inputSchema=self._SCHEMA).parameter_schema["properties"]
+        )
+
+
 class TestMCPSessionLifecycle:
     """Verify MCP executors reconnect per-call instead of using closed session."""
 
@@ -58,6 +90,7 @@ class TestMCPSessionLifecycle:
         mock_tool.name = "test-tool"
         mock_tool.description = "Test"
         mock_tool.inputSchema = None
+        mock_tool.input_schema = None  # a bare Mock invents a truthy attribute
 
         tool_def = provider._convert_mcp_tool(mock_tool)
         assert tool_def.execute_fn is not None

@@ -255,10 +255,10 @@ class MCPToolProvider:
         """
         # DECISION plan-2026-09-24T091842-c1d5bfbc/D-025
         # mcp 2.x renamed Tool.inputSchema to input_schema; the 2.x name is read
-        # only when the 1.x one is absent. Do NOT read just one: a tool with no
-        # schema is called with one positional dict and every call fails.
-        raw_schema = getattr(
-            mcp_tool, "inputSchema", getattr(mcp_tool, "input_schema", None)
+        # only when the 1.x one is absent or None. Do NOT read just one: a tool
+        # with no schema is called with one positional dict and every call fails.
+        raw_schema = getattr(mcp_tool, "inputSchema", None) or getattr(
+            mcp_tool, "input_schema", None
         )
         input_schema: dict[str, Any] = {}
         if raw_schema:

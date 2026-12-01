@@ -262,6 +262,7 @@ class ReasoningReactAgent(BaseAgent):
             self.tools,
             task_description=task,
             include_approval_state=self._hitl_active,
+            output_schema=self.config.output_schema,
             context_keys=caller_prompt_keys(initial_context),
         )
         context = self._react_context(task, initial_context)

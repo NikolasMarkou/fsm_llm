@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated
 
 import pytest
@@ -168,6 +170,91 @@ class TestCachingToolRegistry:
         for q in ["a", "b", "c"]:
             reg.execute(ToolCall(tool_name="echo", parameters={"query": q}))
         assert len(reg._cache) == 2
+
+
+class _HeldLock:
+    """A lock that knows whether it is held (to see where counters change)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.held = False
+
+    def __enter__(self) -> _HeldLock:
+        self._lock.acquire()
+        self.held = True
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.held = False
+        self._lock.release()
+
+
+class _ProbedCachingRegistry(CachingToolRegistry):
+    """Records, for every write of a counter, whether the cache lock was held."""
+
+    def __init__(self) -> None:
+        self.writes: list[tuple[str, bool]] = []
+        super().__init__()
+        self._cache_lock = _HeldLock()  # after super(): the counters start at 0
+
+    def _note(self, name: str) -> None:
+        lock = self.__dict__.get("_cache_lock")
+        if isinstance(lock, _HeldLock):
+            self.writes.append((name, lock.held))
+
+    @property
+    def cache_hits(self) -> int:
+        return self.__dict__.get("_hits", 0)
+
+    @cache_hits.setter
+    def cache_hits(self, value: int) -> None:
+        self._note("cache_hits")
+        self.__dict__["_hits"] = value
+
+    @property
+    def cache_misses(self) -> int:
+        return self.__dict__.get("_misses", 0)
+
+    @cache_misses.setter
+    def cache_misses(self, value: int) -> None:
+        self._note("cache_misses")
+        self.__dict__["_misses"] = value
+
+
+class TestCachingCountersUnderLock:
+    def _register(self, reg: CachingToolRegistry) -> None:
+        reg.register_function(
+            lambda query: query,
+            name="echo",
+            description="e",
+            parameter_schema={
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        )
+
+    def test_hit_and_miss_counters_change_only_under_the_cache_lock(self):
+        reg = _ProbedCachingRegistry()
+        self._register(reg)
+        call = ToolCall(tool_name="echo", parameters={"query": "a"})
+        reg.execute(call)  # miss
+        reg.execute(call)  # hit
+        assert reg.writes == [("cache_misses", True), ("cache_hits", True)]
+
+    def test_counters_add_up_under_threads(self):
+        reg = CachingToolRegistry()
+        self._register(reg)
+        threads, per_thread = 8, 200
+
+        def work(n: int) -> None:
+            for i in range(per_thread):
+                reg.execute(
+                    ToolCall(tool_name="echo", parameters={"query": str(i % 5)})
+                )
+
+        with ThreadPoolExecutor(max_workers=threads) as pool:
+            list(pool.map(work, range(threads)))
+        assert reg.cache_hits + reg.cache_misses == threads * per_thread
 
 
 class TestRetryingToolRegistry:
