@@ -26,8 +26,8 @@ from .registry import (
     MAX_RETAINED_TEMPLATES,
     ExecutableRegistry,
     ReloadReport,
-    Resolution,
 )
+from .resolution import Resolution
 from .runs import (
     DEFAULT_MAX_RUNS,
     MAX_FINISHED_RUNS,
