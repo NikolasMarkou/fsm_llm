@@ -211,6 +211,25 @@ class TestTheHostRunsABody:
         )  # and the same handle starts now
         assert host.wait("h1", _BOUND) and ran.is_set()
 
+    def test_an_announce_that_cancels_its_conversation_then_fails_leaves_no_reservation(
+        self,
+    ) -> None:
+        """Kills: ``_unstart`` putting back a run that ``cancel_for`` orphaned while ``announce``
+        ran (the conversation ended, so nothing would ever start or drop the reservation)."""
+        host = RunHost(max_runs=1)
+
+        def announce() -> None:
+            assert host.cancel_for("c1") == 1
+            raise OSError("log write failed")
+
+        assert host.claim("h1", conversation_id="c1")
+        with pytest.raises(OSError):
+            host.start("h1", _instant, conversation_id="c1", announce=announce)
+        assert host.poll("h1", conversation_id="c1") is None
+        assert not host._reserved and not host._running
+        assert _launch(host, "h2", _instant, "c2")  # and no slot leaked
+        assert host.wait("h2", _BOUND)
+
     def test_a_thread_that_cannot_start_stores_a_push_failed_refusal(
         self, monkeypatch
     ) -> None:

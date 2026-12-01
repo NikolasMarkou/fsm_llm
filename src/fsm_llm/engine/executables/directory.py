@@ -58,6 +58,8 @@ def _kind_of(label: str) -> str | None:
     """The ``kind`` a failed file's document declares, ``None`` when it cannot be read as one."""
     try:
         path = Path(label)
+        if path.is_symlink() or not path.is_file():
+            return None  # skipped by the registry, never read here
         if path.stat().st_size > MAX_DOCUMENT_BYTES:
             return None
         data = json.loads(path.read_text(encoding="utf-8-sig"))

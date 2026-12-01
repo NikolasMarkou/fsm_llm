@@ -9,6 +9,8 @@ loop and the labels. Every non-obvious row is the one a mutant of step 14 dies o
 from __future__ import annotations
 
 import json
+import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -836,3 +838,71 @@ class TestAStepIdIsAnIdentifierNotModelText:
         result = _agent(llm, max_repair_rounds=2).run("a pipeline")
         assert result.is_valid and "PWNED" not in json.dumps(result.artifact)
         assert "not an identifier" in llm.build_requests()[1].messages[-1]["content"]
+
+
+_WORKFLOW_DOC = {
+    "schema": "fsm-llm/executable",
+    "kind": "workflow",
+    "id": "wf1",
+    "name": "wf",
+    "description": "d",
+    "body": {},
+}
+
+
+class TestSkipKindsNeverReadsALinkOrAFifo:
+    """``skip_kinds`` drops the warning of a failed file of a kind the command cannot serve; it
+    must not hide the registry's own 'a symbolic link is skipped' line, and it must never open a
+    FIFO. Kills: ``_kind_of`` reading through a link (a link to a workflow document lost its
+    warning, a link to a FIFO blocked the whole load)."""
+
+    def test_a_link_to_a_skipped_kind_still_gets_the_symbolic_link_warning(
+        self, tmp_path, capsys
+    ):
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "real.json").write_text(json.dumps(_WORKFLOW_DOC))
+        directory = tmp_path / "docs"
+        directory.mkdir()
+        os.symlink(outside / "real.json", directory / "link.json")
+        load_directory_registry(directory, [], prog="probe", skip_kinds=("workflow",))
+        err = capsys.readouterr().err
+        assert "link.json: a symbolic link is skipped" in err
+
+    def test_a_regular_file_of_a_skipped_kind_still_has_its_warning_dropped(
+        self, tmp_path, capsys
+    ):
+        (tmp_path / "plain.json").write_text(json.dumps(_WORKFLOW_DOC))
+        load_directory_registry(tmp_path, [], prog="probe")
+        assert "plain.json" in capsys.readouterr().err  # without skip_kinds: reported
+        load_directory_registry(tmp_path, [], prog="probe", skip_kinds=("workflow",))
+        assert "plain.json" not in capsys.readouterr().err
+
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
+    def test_a_link_to_a_fifo_does_not_block_the_load(self, tmp_path):
+        fifo = tmp_path / "outside.fifo"
+        os.mkfifo(fifo)
+        directory = tmp_path / "docs"
+        directory.mkdir()
+        os.symlink(fifo, directory / "fifo_link.json")
+        done = threading.Event()
+
+        def load() -> None:
+            load_directory_registry(
+                directory, [], prog="probe", skip_kinds=("workflow",)
+            )
+            done.set()
+
+        thread = threading.Thread(target=load, daemon=True)
+        thread.start()
+        try:
+            assert done.wait(5), "the load blocked on a FIFO behind a symbolic link"
+        finally:
+            if (
+                thread.is_alive()
+            ):  # release a reader stuck in open(); no-op when it ended
+                try:
+                    os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+                except OSError:
+                    pass
+                thread.join(2)

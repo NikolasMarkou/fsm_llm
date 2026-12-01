@@ -320,6 +320,8 @@ class RunHost:
         """An ``announce`` that failed: the run never started, so it is reserved again."""
         with self._lock:
             self._running.pop(run.handle, None)
+            if run.orphaned:  # its conversation ended during announce: stay gone
+                return
             self._reserved[run.handle] = run
             while len(self._reserved) > MAX_RESERVED_RUNS:
                 self._reserved.popitem(last=False)
