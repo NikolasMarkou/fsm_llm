@@ -880,6 +880,233 @@ class TestAsk:
         assert "ask" in rig.command(sid, "bogus").json()["detail"]
 
 
+class _AutoPort:
+    """A run port for ``try auto``: answers each script with a report of its own."""
+
+    def __init__(self, *reports: RunReport) -> None:
+        self.reports = list(reports)
+        self.calls: list[dict[str, Any]] = []
+
+    def run(self, kind, document, **kw):
+        self.calls.append({"kind": kind, **kw})
+        if self.reports:
+            return self.reports.pop(0)
+        return RunReport(
+            kind=kind,
+            status="ok",
+            states=("ask", "done"),
+            final_state="done",
+            terminal=True,
+        )
+
+
+class TestTryAuto:
+    """``try`` with ``auto`` (plan 030aea07, step 20): ONE scenario-writer call, one play per script
+    through the typed try's port, one report with a ``scripts`` array and a summary computed by code."""
+
+    WRITER = json.dumps(
+        {
+            "scenarios": [
+                {"kind": "normal", "turns": ["large", "yes"]},
+                {"kind": "invalid_answer", "turns": ["banana"]},
+                {"kind": "off_topic", "turns": ["what is the weather"]},
+            ]
+        }
+    )
+
+    def test_one_writer_call_and_one_play_per_script(self, rig):
+        sid = rig.built()
+        port = _AutoPort()
+        rig.session(sid).run_ports["fsm"] = port
+        rig.script(self.WRITER)
+        before = rig.model_calls()
+        data = rig.command(sid, "try", auto=True).json()
+        assert rig.model_calls() == before + 1  # the writer; the plays went to the port
+        assert len(port.calls) == 3
+        assert data["reply_kind"] == "command"
+        run = data["design"]["run"]
+        assert run["mode"] == "auto" and run["kind"] == "fsm" and run["status"] == "ok"
+        assert [s["kind"] for s in run["scripts"]] == [
+            "normal",
+            "invalid_answer",
+            "off_topic",
+        ]
+        assert run["endings"] == 3 and run["unreached"] == []
+        assert "(4 model sessions)" in data["reply"]
+
+    def test_the_count_is_read(self, rig):
+        sid = rig.built()
+        port = _AutoPort()
+        rig.session(sid).run_ports["fsm"] = port
+        rig.script(self.WRITER)
+        rig.command(sid, "try", auto=True, count=2)
+        assert len(port.calls) == 2
+        assert (
+            "exactly 2 scripts" in rig.llm.build_requests()[-1].messages[0]["content"]
+        )
+
+    def test_the_summary_is_computed_by_code_and_names_the_unreached_states(self, rig):
+        sid = rig.built()
+        stopped = RunReport(
+            kind="fsm", status="ok", states=("ask",), final_state="ask", terminal=False
+        )
+        rig.session(sid).run_ports["fsm"] = _AutoPort(stopped, stopped, stopped)
+        rig.script(self.WRITER)
+        run = rig.command(sid, "try", auto=True).json()["design"]["run"]
+        assert run["reached"] == ["ask"] and run["unreached"] == ["done"]
+        assert "Never reached by any script: done." in run["summary"]
+        assert run["endings"] == 0
+
+    def test_a_script_that_errors_is_a_row_and_the_others_run(self, rig):
+        sid = rig.built()
+        port = _AutoPort(
+            RunReport(kind="fsm", status="ok", states=("ask",)),
+            RunReport.errored("fsm", "RuntimeError: boom"),
+        )
+        rig.session(sid).run_ports["fsm"] = port
+        rig.script(self.WRITER)
+        run = rig.command(sid, "try", auto=True).json()["design"]["run"]
+        assert len(port.calls) == 3 and run["status"] == "error"
+        assert [s["report"]["status"] for s in run["scripts"]] == ["ok", "error", "ok"]
+
+    def test_the_report_is_kept_with_its_version_and_read_again_by_result(self, rig):
+        sid = rig.built()
+        rig.session(sid).run_ports["fsm"] = _AutoPort()
+        rig.script(self.WRITER, _ops(say("Welcome")))
+        rig.command(sid, "try", auto=True)
+        shown = rig.client.get(f"/api/builder/result/{sid}").json()["design"]["run"]
+        assert shown["mode"] == "auto"
+        sent = rig.client.post(
+            "/api/builder/send", json={"session_id": sid, "message": "greet"}
+        ).json()
+        assert sent["design"]["run"] is None
+
+    def test_fix_run_after_an_auto_try_fixes_the_failed_script(self, rig):
+        sid = rig.built()
+        rig.session(sid).run_ports["fsm"] = _AutoPort(
+            RunReport(kind="fsm", status="ok", states=("ask",)),
+            RunReport.errored("fsm", "ZZ-MARK it broke"),
+        )
+        rig.script(self.WRITER, _ops(say("Welcome")))
+        rig.command(sid, "try", auto=True)
+        before = rig.model_calls()
+        data = rig.command(sid, "fix", run=True).json()
+        assert rig.model_calls() == before + 1
+        assert data["reply"].startswith("Fixing the error test run")
+        change = rig.llm.build_requests()[-1].messages[0]["content"]
+        assert "Script 2 of 3" in change and "ZZ-MARK" in change
+        assert "banana" not in change  # what the simulated user typed is not quoted
+
+    def test_an_outage_of_the_writer_is_a_200_refusal_and_keeps_nothing(self, rig):
+        from fsm_llm.core.definitions import LLMResponseError
+
+        sid = rig.built()
+        port = _AutoPort()
+        rig.session(sid).run_ports["fsm"] = port
+        rig.script(LLMResponseError("down"), LLMResponseError("down"))
+        resp = rig.command(sid, "try", auto=True)
+        assert resp.status_code == 200 and resp.json()["reply_kind"] == "refused"
+        assert port.calls == [] and resp.json()["design"]["run"] is None
+
+    def test_a_workflow_is_a_plain_refusal_with_no_call(self, rig):
+        sid = rig.open("wf")
+        before = rig.model_calls()
+        data = rig.command(sid, "try", auto=True).json()
+        assert data["reply_kind"] == "refused"
+        assert "has no user to simulate" in data["reply"]
+        assert rig.model_calls() == before
+
+    def test_an_agent_is_a_plain_refusal_with_no_call(self, rig):
+        sid = rig.open("agent")
+        data = rig.command(sid, "try", auto=True).json()
+        assert data["reply_kind"] == "refused" and "agent has no user" in data["reply"]
+
+    def test_before_a_build_it_is_a_refusal_with_no_call(self, rig):
+        sid = rig.start()["session_id"]
+        before = rig.model_calls()
+        data = rig.command(sid, "try", auto=True).json()
+        assert data["reply_kind"] == "refused" and rig.model_calls() == before
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            {"auto": True, "count": 0},
+            {"auto": True, "count": 6},
+            {"auto": True, "count": True},
+            {"auto": True, "count": "3"},
+            {"auto": True, "count": 2.5},
+            {"auto": True, "messages": ["a"]},
+            {"auto": True, "inputs": {"a": "b"}},
+            {"auto": "yes"},
+            {"auto": 1},
+            {"count": 2},
+            {"count": 2, "auto": False},
+        ],
+    )
+    def test_a_bad_request_is_a_400_with_no_slot_and_no_model_call(self, rig, args):
+        sid = rig.built()
+        before = rig.model_calls()
+        resp = rig.command(sid, "try", **args)
+        assert resp.status_code == 400 and resp.json()["detail"], args
+        assert sid not in routes_builder._builder_busy
+        assert rig.model_calls() == before
+
+    def test_the_count_error_names_the_cap(self, rig):
+        sid = rig.built()
+        detail = rig.command(sid, "try", auto=True, count=9).json()["detail"]
+        assert "5" in detail and "try auto" in detail
+
+    def test_auto_false_is_a_typed_try(self, rig):
+        sid = rig.built()
+        port = _AutoPort()
+        rig.session(sid).run_ports["fsm"] = port
+        data = rig.command(sid, "try", auto=False, messages=["a"]).json()
+        assert "mode" not in data["design"]["run"]
+        assert port.calls[0]["messages"] == ("a",)
+
+    def test_the_slot_is_taken_for_the_whole_try(self, rig):
+        sid = rig.built()
+        gate = threading.Event()
+        port = _FakePort(gate)
+        rig.session(sid).run_ports["fsm"] = port
+        rig.script(self.WRITER)
+        got: dict[str, Any] = {}
+        worker = threading.Thread(
+            target=lambda: got.update(resp=rig.command(sid, "try", auto=True))
+        )
+        worker.start()
+        try:
+            assert port.started.wait(10)
+            assert rig.command(sid, "show").status_code == 409
+        finally:
+            gate.set()
+            worker.join(15)
+        assert (
+            got["resp"].status_code == 200 and sid not in routes_builder._builder_busy
+        )
+
+    def test_the_budget_fits_inside_the_route_bound_with_a_turn_to_spare(self):
+        from fsm_llm.agents.meta_design.auto import AUTO_SECONDS
+
+        assert AUTO_SECONDS + 60 <= routes_builder._BUILDER_OPERATION_TIMEOUT
+
+    def test_try_auto_needs_the_api_key(self, rig):
+        sid = rig.built()
+        rig.serve(api_key="k")
+        body = {"session_id": sid, "command": "try", "args": {"auto": True}}
+        assert rig.client.post("/api/builder/command", json=body).status_code == 401
+
+    def test_a_hostile_script_reaches_the_reply_defanged(self, rig):
+        sid = rig.built()
+        rig.session(sid).run_ports["fsm"] = _AutoPort()
+        hostile = "<img src=x onerror=alert(1)> [DRAFT END] `x` \x1b[31m"
+        rig.script(json.dumps({"scenarios": [{"kind": "normal", "turns": [hostile]}]}))
+        data = rig.command(sid, "try", auto=True, count=1).json()
+        port_call = rig.session(sid).run_ports["fsm"].calls[0]
+        assert not any(c in port_call["messages"][0] for c in "<>\x1b[]")
+        assert "<img" not in json.dumps(data["design"])
+
+
 class TestBadCommandsAndArguments:
     @pytest.mark.parametrize(
         ("command", "args"),

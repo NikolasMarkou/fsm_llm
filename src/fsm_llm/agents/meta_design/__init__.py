@@ -52,6 +52,12 @@ Modules so far:
 - ``chat`` (step 12): ``run_chat``, the slash-command loop over a ``DesignSession`` with injected input
   and output (``fsm-llm-meta --chat`` and ``--edit NAME``)
 
+- ``auto`` and ``session_auto`` (step 20): ``DesignSession.try_auto``, ``/try auto``: model-simulated users for an
+  FSM try. One call to ``fsm_llm.simulation.write_scenarios`` (a second only when the first gave no usable
+  script) writes up to five short user scripts, each is played through the run port a typed ``/try`` uses, and
+  ``AutoReport`` (a ``RunReport`` with ``scripts`` and a summary computed by code) is kept with its version;
+  no model judges a script (D-027)
+
 - monitor seam (step 14): ``DesignSession(agent=)``, ``get_internal_state()``, ``find_saved`` and
   ``open_saved``: what ``fsm_llm.monitor`` needs to hold a session per builder id and to open a saved
   artifact with an HTTP status for each refusal

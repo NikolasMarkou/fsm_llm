@@ -1619,6 +1619,11 @@
       "delta": 1,
       "reason": "step 19 of plan 030aea07 adds D-026 (session_ask.py, a question about the draft is a read: the answer is the model's labelled reading and never a change): one new anchor, nothing moved or lost",
       "token": "plan-2026-11-30T235344-030aea07/D-026"
+    },
+    {
+      "delta": 1,
+      "reason": "step 20 of plan 030aea07 adds D-027 (session_auto.py, simulated users are model-written text played as typed messages through the typed try's port, the summary and status are code): one new anchor, nothing moved or lost",
+      "token": "plan-2026-11-30T235344-030aea07/D-027"
     }
   ]
 }

@@ -52,6 +52,9 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
 ``ask(question)``
   step 19 (``session_ask``): ONE model call that answers a question about the current draft as the
   model's reading (labelled, never the checker's verdict, never a change, D-026); it adds no version.
+``try_auto(count=3)``
+  step 20 (``session_auto``): ONE scenario-writer call for up to ``count`` user scripts, each played on
+  an FSM draft through the typed try's port, one ``AutoReport`` kept with its version (D-027).
 ``suggestions()``, ``fix(numbers=None, all=False)``, ``fix_run()``, ``try_run(messages=(), inputs=None)``,
 ``load(name, kind=None)``, ``library_entries()``, ``adopt_document(document)``, ``save(name=None, *, allow_invalid=False)``
   step 11, as mixins (``session_fix``, ``session_run``, ``session_library``, ``session_save``); the
@@ -105,6 +108,7 @@ from .ops import apply_ops
 from .reply import DesignReply, DesignSnapshot, ReplyKind
 from .save_port import SavePort
 from .session_ask import AskMixin
+from .session_auto import AutoMixin
 from .session_ideas import IdeasMixin
 from .session_library import LibraryMixin
 from .session_run import TryMixin
@@ -173,7 +177,7 @@ def _carry(lines: Iterable[str]) -> tuple[str, ...]:
     )
 
 
-class DesignSession(AskMixin, IdeasMixin, TryMixin, LibraryMixin, SaveMixin):
+class DesignSession(AutoMixin, AskMixin, IdeasMixin, TryMixin, LibraryMixin, SaveMixin):
     """A design chat over one ``MetaBuilderAgent``; see the module contract."""
 
     def __init__(

@@ -20,7 +20,8 @@ Interface contract
   and ``answer``. Every text field is control-stripped, defanged (``[ ] < >`` and backticks) and
   capped when the report is built, so a report built by hand is as safe as one a port built, and a
   key that is internal-prefixed or secret-looking is dropped by ``public_data``.
-  ``render(cap)`` is the plain text of the chat, ``digest(cap)`` one paragraph for ``/fix run``
+  ``render(cap)`` is the plain text of the chat (a cut drops turn lines into one ``and K more`` line and
+  keeps the ``States`` and ``Data`` lines), ``digest(cap)`` one paragraph for ``/fix run``
   (still data: the caller fences it), ``as_dict()`` is JSON-ready for the monitor.
 ``RunPort``
   ``run(kind, document, *, name, messages=(), inputs=None, max_seconds) -> RunReport``. NEVER raises
@@ -282,6 +283,9 @@ class RunReport:
         if self.error:
             head.append(f"Problem: {self.error}")
         body: list[str] = []
+        tail: list[
+            str
+        ] = []  # what a cut keeps: the states and the data are what a reader needs most
         if self.kind == "fsm":
             if self.greeting:
                 body.append(f"Greeting: {self.greeting}")
@@ -292,11 +296,11 @@ class RunReport:
                 body.append(f"   state: {t.state}{wrote}")
             if self.states:
                 end = "ended" if self.terminal else "not ended"
-                body.append(
+                tail.append(
                     f"States: {' -> '.join(self.states)} (final {self.final_state or '?'}, {end})"
                 )
             if self.data:
-                body.append("Data: " + "; ".join(f"{k}={v}" for k, v in self.data))
+                tail.append("Data: " + "; ".join(f"{k}={v}" for k, v in self.data))
         else:
             for k, v in self.outputs:
                 body.append(f"Output {k}: {v}")
@@ -304,12 +308,14 @@ class RunReport:
                 body.append(f"Answer: {self.answer}")
         lines = list(head)
         used = sum(len(x) + 1 for x in lines)
+        room = cap - 40 - sum(len(x) + 1 for x in tail)
         for i, line in enumerate(body):
-            if used + len(line) + 1 > cap - 40:
+            if used + len(line) + 1 > room:
                 lines.append(f"and {len(body) - i} more")
                 break
             lines.append(line)
             used += len(line) + 1
+        lines.extend(tail)
         return "\n".join(lines)[:cap]
 
     def digest(self, cap: int = 600) -> str:

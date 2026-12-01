@@ -43,6 +43,7 @@ from fsm_llm.core.definitions import FSMError
 from fsm_llm.core.fsm_library import LibraryError
 from fsm_llm.text import strip_unsafe_text
 
+from .auto import AUTO_DEFAULT
 from .checks import plain
 from .reply import DesignReply, ReplyKind
 from .session import DesignSession
@@ -84,6 +85,12 @@ COMMANDS: tuple[tuple[str, str, str], ...] = (
         "/try MSG | MSG ...",
         "run the draft (an FSM: your messages; a workflow or agent: KEY=VALUE | KEY=VALUE)",
     ),
+    (
+        "try",
+        "/try auto [N]",
+        "an FSM against N model-written user scripts, default 3, at most 5 "
+        "(N+1 model sessions, a few minutes)",
+    ),
     ("fixrun", "/fixrun", "fix what the last /try showed"),
     ("load", "/load NAME [KIND]", "open a saved fsm, workflow or agent"),
     ("list", "/list", "what the library holds"),
@@ -92,6 +99,11 @@ COMMANDS: tuple[tuple[str, str, str], ...] = (
     ("quit", "/quit", "leave (also Ctrl-D)"),
 )
 _KINDS = ("fsm", "workflow", "agent")
+
+
+def _is_number(words: list[str]) -> bool:
+    """Whether ``words`` is exactly one whole number (``/try auto 2``)."""
+    return len(words) == 1 and words[0].isascii() and words[0].isdigit()
 
 
 class _Chat:
@@ -218,7 +230,7 @@ class _Chat:
         handler = self.handlers.get(name)
         if handler is None:
             shown = plain(name, 30) or "(none)"
-            names = ", ".join(row[1].split(" ")[0] for row in COMMANDS)
+            names = ", ".join(dict.fromkeys(row[1].split(" ")[0] for row in COMMANDS))
             self.error(f"Unknown command /{shown}. The commands are {names}.")
             return True
         handler(arg.strip())
@@ -326,6 +338,11 @@ class _Chat:
         self.say(self.session.goto(found[0]))
 
     def do_try(self, arg: str) -> None:
+        words = arg.split()
+        if words and words[0] == "auto" and (len(words) == 1 or _is_number(words[1:])):
+            number = int(words[1]) if len(words) == 2 else AUTO_DEFAULT
+            self.slow(lambda: self.session.try_auto(number))
+            return
         parts = [p.strip() for p in arg.split("|") if p.strip()]
         current = self.session.current
         if current is None or current.kind == "fsm":

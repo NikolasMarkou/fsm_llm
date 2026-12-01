@@ -1208,6 +1208,86 @@ class TestAskOnThePage:
         assert "not built yet" not in _DESIGN_JS
 
 
+class TestTryAutoOnThePage:
+    """Plan 030aea07 step 20: `/try auto` on the Try tab and in the typed commands; the auto report is
+    the summary code computed and one transcript per script; hostile text stays text."""
+
+    def test_an_fsm_has_the_auto_button_and_a_count_of_one_to_five(self, probe):
+        out = probe("builder_design")["autoComposer"]
+        assert out["button"] is True and out["select"] is True and out["three"] is True
+
+    def test_the_button_sends_auto_with_the_count_and_opens_the_try_tab(self, probe):
+        out = probe("builder_design")["autoClick"]
+        assert out["sent"] == [
+            {"command": "try", "args": {"auto": True, "count": 3}, "sid": "s1"}
+        ]
+        assert out["echo"] is True and out["tab"] == ["try"]
+
+    def test_the_count_changes_only_to_a_number_from_one_to_five(self, probe):
+        probed = probe("builder_design")
+        assert probed["autoCount"] == {"selected": True, "title": True}
+        assert probed["autoCountSent"] == [
+            {"command": "try", "args": {"auto": True, "count": 2}, "sid": "s1"}
+        ]
+
+    def test_typed_forms(self, probe):
+        probed = probe("builder_design")
+        assert [c["args"] for c in probed["autoTyped"]] == [
+            {"auto": True},
+            {"auto": True, "count": 4},
+            {"auto": True, "count": 1},
+        ]
+        assert probed["autoParse"]["plain"] == {
+            "command": "try",
+            "args": {"auto": True},
+        }
+        assert probed["autoParse"]["n"]["args"] == {"auto": True, "count": 5}
+
+    def test_a_bad_count_is_refused_on_the_page_with_no_request(self, probe):
+        out = probe("builder_design")["autoBad"]
+        assert out["sent"] == [] and out["error"] is True and out["added"] >= 5
+
+    def test_auto_followed_by_other_words_is_still_a_typed_message(self, probe):
+        sent = probe("builder_design")["autoNotAuto"]
+        assert [c["args"] for c in sent] == [
+            {"messages": ["auto 2", "next"]},
+            {"messages": ["a", "b"]},
+            {},
+        ]
+
+    def test_the_report_is_a_summary_the_unreached_states_and_one_transcript_per_script(
+        self, probe
+    ):
+        out = probe("builder_design")["autoReport"]
+        assert out["auto"] is True and out["scripts"] == 3 and out["never"] is True
+        assert out["transcript"] is True and out["fix"] is True
+
+    def test_hostile_summary_state_and_script_text_stays_text(self, probe):
+        out = probe("builder_design")["autoReport"]
+        assert out["raw"] is False and out["escaped"] is True
+
+    def test_a_clean_auto_report_has_no_fix_button(self, probe):
+        out = probe("builder_design")["autoOk"]
+        assert out == {"fix": False, "status": True}
+
+    def test_a_typed_report_is_drawn_as_before_and_a_bare_auto_report_does_not_break(
+        self, probe
+    ):
+        probed = probe("builder_design")
+        assert probed["autoOldReport"] == {"auto": False, "scripts": False}
+        assert probed["autoBare"]["scripts"] is False
+        assert "dstatus-ok" in probed["autoBare"]["html"]
+
+    def test_a_workflow_has_no_button_and_a_stray_action_is_refused_with_no_request(
+        self, probe
+    ):
+        out = probe("builder_design")["autoWorkflow"]
+        assert out["button"] is False and out["sent"] == [] and out["refused"] is True
+
+    def test_a_second_click_while_one_runs_sends_nothing(self, probe):
+        assert probe("builder_design")["autoBusy"] == {"sent": 1}
+
+
 class TestChatInputAndMarkdownBlocks:
     """Plan 51fde95b step 12.1: the two quirks plan 52ce5464 carried."""
 

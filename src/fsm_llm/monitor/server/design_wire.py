@@ -22,7 +22,11 @@ Interface contract
   ``fix`` takes exactly one of ``numbers`` (a list of positive integers), ``all`` (true) or ``run``
   (true: the last failed test run); ``try`` takes ``messages`` (a list of texts) and ``inputs`` (a
   mapping of texts to texts), both optional (their size limits are the run port's, a report of
-  status ``refused``); ``adopt`` takes ``document`` (a JSON object); ``suggest_more`` takes none (one
+  status ``refused``), or ``auto`` (true) with an optional ``count`` (a whole number from 1 to
+  ``AUTO_MAX``): the model writes that many user scripts and each is played on an FSM draft, one
+  report with a ``scripts`` array and a summary computed by code (``count`` without ``auto``, ``auto``
+  with messages or inputs and a bad ``count`` are a 400 naming the cap; a workflow or agent draft is
+  a refused reply); ``adopt`` takes ``document`` (a JSON object); ``suggest_more`` takes none (one
   model call: ideas the model had beyond the checker's list, in ``design.ideas``, labelled its opinion);
   ``apply_idea`` takes ``number`` (a positive integer, an idea of ``design.ideas``: one change request);
   ``ask`` takes ``question`` (a text, at most ``ASK_QUESTION_CHARS``: one model call, an answer labelled
@@ -46,6 +50,7 @@ from fastapi import HTTPException
 
 from fsm_llm.agents.meta_design import DesignReply, DesignSession
 from fsm_llm.agents.meta_design.ask import ask_refusal
+from fsm_llm.agents.meta_design.auto import AUTO_DEFAULT, count_refusal
 from fsm_llm.agents.meta_output import format_artifact_json
 
 __all__ = ["COMMANDS", "NOT_BUILT", "design_body", "parse_command"]
@@ -145,8 +150,28 @@ def _parse_fix(args: Mapping[str, Any]) -> Call:
     return lambda session: session.fix(chosen)
 
 
+def _parse_try_auto(args: Mapping[str, Any]) -> Call:
+    if args.get("messages") is not None or args.get("inputs") is not None:
+        raise _bad("try auto takes no messages or inputs: the model writes the scripts")
+    count = args.get("count")
+    if count is None:
+        number = AUTO_DEFAULT
+    else:
+        refusal = count_refusal(count)
+        if refusal:
+            raise _bad(f"try auto: {refusal}")
+        number = int(count)
+    return lambda session: session.try_auto(number)
+
+
 def _parse_try(args: Mapping[str, Any]) -> Call:
-    _only("try", args, ("messages", "inputs"))
+    _only("try", args, ("messages", "inputs", "auto", "count"))
+    if args.get("auto") not in (None, False):
+        if args["auto"] is not True:
+            raise _bad("try auto must be true")
+        return _parse_try_auto(args)
+    if args.get("count") is not None:
+        raise _bad("try count is read with auto (true) only")
     messages = args.get("messages")
     inputs = args.get("inputs")
     if messages is not None and not (

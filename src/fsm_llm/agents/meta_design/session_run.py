@@ -29,6 +29,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from .history import DraftVersion
 from .reply import DesignReply, ReplyKind
 from .run_port import SubprocessRunPort
 from .session_surface import NO_DRAFT, _SessionSurface, count
@@ -51,13 +52,9 @@ class TryMixin(_SessionSurface):
         current = self._history.current
         if current is None:
             return self._reply(NO_DRAFT, ReplyKind.REFUSED)
-        check = self._check_of(current)
-        if not check.is_valid:
-            return self._reply(
-                f"The draft has {count(len(check.errors), 'error')}, so it is not run: "
-                "fix them first (/check lists them, /fix all repairs them).",
-                ReplyKind.REFUSED,
-            )
+        refused = self._unrunnable(current)
+        if refused is not None:
+            return refused
         seconds = (
             self._try_seconds
             if self._try_seconds is not None
@@ -77,6 +74,18 @@ class TryMixin(_SessionSurface):
         self._run = (current, report)
         kind = ReplyKind.REFUSED if report.status == "refused" else ReplyKind.COMMAND
         return self._reply(report.render(), kind)
+
+    def _unrunnable(self, current: DraftVersion) -> DesignReply | None:
+        """The refusal for a draft the checker finds errors in (it is not run), else ``None``;
+        shared by ``try_run`` and ``try_auto``."""
+        check = self._check_of(current)
+        if check.is_valid:
+            return None
+        return self._reply(
+            f"The draft has {count(len(check.errors), 'error')}, so it is not run: "
+            "fix them first (/check lists them, /fix all repairs them).",
+            ReplyKind.REFUSED,
+        )
 
     def _port(self, kind: str) -> RunPort:
         """The port that runs a draft of ``kind``: the injected one, else a default built once."""

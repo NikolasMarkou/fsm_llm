@@ -384,5 +384,77 @@ await act({ dataset: { design: 'cmd', cmd: 'show' } });
 log.commands.length = 0;
 await say('/ask what does it do?', 40);
 result.askReadonly = { sent: sent(), chipOff: chipOff('ask') };
+// --- 21. /try auto (step 20): the button and the count of an FSM, typed forms, the auto report as a summary and one transcript per script, hostile text stays text
+const autoRun = (over = {}) => ({
+    kind: 'fsm', status: 'ok', seconds: 41.5, reason: '', error: '', model: 'm/x', greeting: '', turns: [], states: ['a', 'b'], final_state: '', terminal: true, data: {}, outputs: {}, answer: '',
+    mode: 'auto', summary: `2 of 3 scripts ran in 41 s. 1 of 2 reached an ending state. Never reached by any script: z. ${HOSTILE}`, written: 3, skipped: 1, reached: ['a', 'b'], unreached: ['z', HOSTILE], endings: 1,
+    scripts: [
+        { number: 1, kind: 'normal', report: { kind: 'fsm', status: 'ok', seconds: 20, greeting: 'Hello', turns: [{ message: 'large', reply: 'Thanks', state: 'b', keys: ['size'] }], states: ['a', 'b'], final_state: 'b', terminal: true, data: { size: 'large' }, outputs: {}, answer: '', reason: '', error: '', model: 'm/x' } },
+        { number: 2, kind: 'invalid_answer', report: { kind: 'fsm', status: 'error', seconds: 21, greeting: '', turns: [{ message: HOSTILE, reply: HOSTILE, state: 'a', keys: [] }], states: ['a'], final_state: 'a', terminal: false, data: {}, outputs: {}, answer: '', reason: '', error: `boom ${HOSTILE}`, model: 'm/x' } },
+        { number: HOSTILE, kind: HOSTILE, report: null },
+    ],
+    ...over,
+});
+await begin(); await say('build it', 60);
+design.onAction({ dataset: { design: 'tab', tab: 'try' } });
+result.autoComposer = { html: html('design-try-composer'), button: html('design-try-composer').includes('data-design="try-auto"'), select: html('design-try-composer').includes('data-try="count"'), three: html('design-try-composer').includes('<option value="3" selected>') };
+log.commands.length = 0;
+await act({ dataset: { design: 'try-auto' } });
+result.autoClick = { sent: sent(), echo: bubbles().includes('/try auto 3'), tab: tabState().selected };
+design.onChange({ target: { dataset: { try: 'count' }, value: '2' } });
+for (const bad of ['0', '9', 'x', '']) design.onChange({ target: { dataset: { try: 'count' }, value: bad } });
+result.autoCount = { selected: html('design-try-composer').includes('<option value="2" selected>'), title: html('design-try-composer').includes('3 model sessions') };
+log.commands.length = 0;
+await act({ dataset: { design: 'try-auto' } });
+result.autoCountSent = sent();
+log.commands.length = 0;
+for (const text of ['/try auto', '/try auto 4', '/try AUTO 1']) await say(text, 25);
+result.autoTyped = sent();
+log.commands.length = 0;
+const errs = el('builder-chat').html.length;
+for (const text of ['/try auto 0', '/try auto 9', '/try auto x', '/try auto 2.5', '/try auto -1']) await say(text, 20);
+result.autoBad = { sent: sent(), added: el('builder-chat').html.length - errs, error: bubbles().includes('N from 1 to 5') };
+log.commands.length = 0;
+for (const text of ['/try auto banana', '/try auto 2 | next', '/try a | b', '/try']) await say(text, 20);
+result.autoNotAuto = sent();
+result.autoParse = { plain: design.parseCommand('/try auto'), n: design.parseCommand('/try auto 5'), help: design.parseCommand('/help').help === true };
+// the report: the summary above, the never reached states as chips, one transcript per script, a fix button on a failure
+commandReply = () => ({ reply: 'ran', ...fields(), design: mk({ run: autoRun({ status: 'error', error: 'Script 2: boom' }) }) });
+await act({ dataset: { design: 'try-auto' } });
+const rep = html('design-try-report');
+result.autoReport = {
+    html: rep, auto: rep.includes('dauto-summary'), scripts: (rep.match(/class="dscript"/g) || []).length, never: rep.includes('Never reached'),
+    fix: rep.includes('data-design="fix-run"'), raw: /<img/i.test(rep), escaped: rep.includes('&lt;img'), transcript: rep.includes('Thanks') && rep.includes('large'),
+};
+commandReply = () => ({ reply: 'ran', ...fields(), design: mk({ run: autoRun() }) });
+await act({ dataset: { design: 'try-auto' } });
+result.autoOk = { fix: html('design-try-report').includes('data-design="fix-run"'), status: html('design-try-report').includes('dstatus-ok') };
+// a typed report of an older server (no mode) is drawn as before; an auto report with no scripts is only its summary
+commandReply = () => ({ reply: 'ran', ...fields(), design: mk({ run }) });
+design.onInput({ target: { dataset: { try: 'msg', i: '0' }, value: 'hello' } });
+await act({ dataset: { design: 'try-run' } });
+result.autoOldReport = { auto: html('design-try-report').includes('dauto-summary'), scripts: html('design-try-report').includes('dscript') };
+commandReply = () => ({ reply: 'ran', ...fields(), design: mk({ run: autoRun({ scripts: undefined, unreached: undefined, summary: undefined }) }) });
+await act({ dataset: { design: 'try-auto' } });
+result.autoBare = { html: html('design-try-report'), scripts: html('design-try-report').includes('dscript') };
+// a workflow has no user to simulate: no button, and a stray action is refused on the page with no request
+commandReply = () => ({ reply: 'ok', ...fields({ artifact_type: 'workflow' }), design: mk({ kind: 'workflow' }) });
+await act({ dataset: { design: 'cmd', cmd: 'show' } });
+log.commands.length = 0;
+const wfBubbles = bubbles();
+await act({ dataset: { design: 'try-auto' } });
+result.autoWorkflow = { button: html('design-try-composer').includes('try-auto'), sent: sent(), refused: bubbles().includes('has no user to simulate') && bubbles() !== wfBubbles };
+// a second click while the first auto try is in flight sends nothing (one try at a time: it is many model calls)
+let releaseAuto;
+commandGate = new Promise(r => { releaseAuto = r; });
+commandReply = () => ({ reply: 'ok', ...fields(), design: mk({ run: autoRun() }) });
+await begin(); await say('build it', 60);
+log.commands.length = 0;
+design.onAction({ dataset: { design: 'try-auto' } });
+await sleep(20);
+design.onAction({ dataset: { design: 'try-auto' } });
+await sleep(20);
+result.autoBusy = { sent: sent().length };
+commandGate = null; releaseAuto(); await sleep(40);
 out(result);
 setTimeout(() => process.exit(0), 100);

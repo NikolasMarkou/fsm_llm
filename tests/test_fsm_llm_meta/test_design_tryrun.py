@@ -338,6 +338,21 @@ class TestPrivacyAndDefang:
         )
         assert "more" in report.render(300)
 
+    def test_a_cut_keeps_the_states_and_the_data_lines(self):
+        report = RunReport(
+            kind="fsm",
+            status="ok",
+            states=("a", "b"),
+            final_state="b",
+            terminal=True,
+            data=(("size", "large"),),
+            turns=tuple(TurnRecord(f"m{i}", "r" * 200, "s") for i in range(10)),
+        )
+        text = report.render(500)
+        assert "more" in text and len(text) <= 500
+        assert "States: a -> b (final b, ended)" in text
+        assert "Data: size=large" in text
+
     def test_a_report_with_a_wrong_status_or_kind_is_refused_at_construction(self):
         with pytest.raises(ValueError):
             RunReport(kind="fsm", status="great")

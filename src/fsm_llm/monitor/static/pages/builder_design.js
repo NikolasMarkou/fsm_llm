@@ -42,6 +42,9 @@ const PROGRESS_POLL_MS = 1200;
 const MAX_CARDS = 40;
 const MAX_IDEAS = 8;
 const MAX_TRY_ROWS = 8;
+const AUTO_MAX = 5;          // scripts of /try auto at most (the server's AUTO_MAX)
+const AUTO_DEFAULT = 3;
+const AUTO_KINDS = ['normal', 'invalid_answer', 'off_topic', 'correction', 'missing_info'];
 const HELP = [
     '/show: print the draft',
     '/diff [a b]: what changed between two versions',
@@ -52,6 +55,7 @@ const HELP = [
     '/suggest more: ask the model for ideas of its own (its opinion, one model call)',
     '/apply N: make idea N of /suggest more one change request',
     '/try message one | message two: run the draft (an FSM)',
+    '/try auto [N]: the model writes N user scripts (default 3, at most 5) and each is played on the draft (N+1 model sessions, a few minutes)',
     '/ask question: ask about the draft',
     '/save: save the design session',
 ].join('\n');
@@ -93,6 +97,7 @@ let _clockTimer = null;
 let _pollInFlight = false;
 let _pollOff = false;        // the server has no progress route (404)
 let _listGen = 0;            // the Open saved and Resume lists
+let _autoCount = AUTO_DEFAULT;   // the number of simulated users /try auto asks for
 let _tryMessages = [''];
 let _tryInputs = [{ k: '', v: '' }];
 let _diffSel = { a: null, b: null };
@@ -565,7 +570,15 @@ function _renderTryComposer() {
         : `Give the ${kind === 'agent' ? 'agent its task' : 'workflow its inputs'}. Each row is one input name and its value.`;
     _paint('design-try-composer', `<p class="dtry-intro">${esc(intro)}</p><div class="dtry-rows">${rows}</div>
         <div class="dtry-actions"><button class="btn btn-sm" type="button" data-action="design" data-design="try-add" data-fk="try-add"${max >= MAX_TRY_ROWS ? ' disabled' : ''}>${ICON.plus}<span>${kind === 'fsm' ? 'Add message' : 'Add input'}</span></button>
-        <button class="btn btn-sm btn-primary" type="button" data-action="design" data-design="try-run" data-fk="try-run"${_busy ? ' disabled' : ''}>${ICON.play}<span>Run try</span></button></div>`);
+        <button class="btn btn-sm btn-primary" type="button" data-action="design" data-design="try-run" data-fk="try-run"${_busy ? ' disabled' : ''}>${ICON.play}<span>Run try</span></button></div>${kind === 'fsm' ? _autoBlock() : ''}`);
+}
+
+/** The "simulated users" block of the Try tab (an FSM only: a workflow or an agent has no user). */
+function _autoBlock() {
+    const options = Array.from({ length: AUTO_MAX }, (_, i) => i + 1).map(n => `<option value="${n}"${n === _autoCount ? ' selected' : ''}>${n}</option>`).join('');
+    return `<div class="dauto"><p class="dtry-intro">Or let the model play the user: it writes short user scripts, one normal and the rest awkward (a wrong answer, an off-topic one), and each is played on the draft. This is one model call for the scripts and one conversation per script, so it takes a few minutes.</p>
+        <div class="dtry-actions"><label class="dsel"><span>Scripts</span><select data-try="count" data-fk="try-count" aria-label="Number of simulated users">${options}</select></label>
+        <button class="btn btn-sm" type="button" data-action="design" data-design="try-auto" data-fk="try-auto"${_busy ? ' disabled' : ''} title="${_autoCount + 1} model sessions: one to write the scripts, ${_autoCount} to play them">${ICON.wand}<span>Auto (simulated users)</span></button></div></div>`;
 }
 
 function _bubble(role, text) {
@@ -582,6 +595,7 @@ export function runReportHtml(run, canFix) {
     const r = _obj(run);
     const status = typeof r.status === 'string' ? r.status : 'error';
     const tone = RUN_STATUS[status] || 'bad';
+    if (r.mode === 'auto') return _autoReportHtml(r, status, tone, canFix);
     const head = `<div class="drun-head"><span class="dstatus dstatus-${tone}">${esc(_text(status, 20))}</span>${r.seconds != null ? `<span class="dchip">${esc(_num(r.seconds).toFixed(1))} s</span>` : ''}${r.model ? `<span class="dchip dchip-model">${esc(_text(r.model, 80))}</span>` : ''}</div>`;
     const why = r.reason || r.error
         ? `<div class="dalert" role="alert">${ICON.error}<div>${r.reason ? `<p>${esc(_text(r.reason, 400))}</p>` : ''}${r.error ? `<p>${esc(_text(r.error, 600))}</p>` : ''}</div></div>` : '';
@@ -604,6 +618,22 @@ export function runReportHtml(run, canFix) {
     const fix = status !== 'ok' && canFix
         ? `<div class="dtry-actions"><button class="btn btn-sm btn-primary" type="button" data-action="design" data-design="fix-run" data-fk="fix-run">${ICON.wand}<span>Fix what failed</span></button></div>` : '';
     return `${head}${why}<div class="drun-body">${body}</div>${fix}`;
+}
+
+/** The markup of a /try auto report: the summary code computed, then every script as its own transcript. */
+function _autoReportHtml(r, status, tone, canFix) {
+    const head = `<div class="drun-head"><span class="dstatus dstatus-${tone}">${esc(_text(status, 20))}</span><span class="dchip">auto</span>${r.seconds != null ? `<span class="dchip">${esc(_num(r.seconds).toFixed(1))} s</span>` : ''}${r.model ? `<span class="dchip dchip-model">${esc(_text(r.model, 80))}</span>` : ''}</div>`;
+    const summary = r.summary ? `<p class="dauto-summary">${esc(_text(r.summary, 900))}</p>` : '';
+    const unreached = _list(r.unreached).slice(0, 24);
+    const never = unreached.length ? `<div class="dpath dauto-never" aria-label="States no script reached"><span class="dauto-never-label">Never reached</span>${unreached.map(x => `<span class="dchip dchip-state">${esc(_text(x, 60))}</span>`).join('')}</div>` : '';
+    const scripts = _list(r.scripts).slice(0, AUTO_MAX).map(x => {
+        const o = _obj(x);
+        const kind = _pick(o.kind, AUTO_KINDS, 'normal').replace('_', ' ');
+        return `<section class="dscript"><h4 class="dsection dscript-head">Script ${esc(_num(o.number))}<span class="dchip">${esc(kind)}</span></h4>${runReportHtml(o.report, false)}</section>`;
+    }).join('');
+    const fix = status !== 'ok' && canFix
+        ? `<div class="dtry-actions"><button class="btn btn-sm btn-primary" type="button" data-action="design" data-design="fix-run" data-fk="fix-run">${ICON.wand}<span>Fix what failed</span></button></div>` : '';
+    return `${head}${summary}${never}<div class="dauto-scripts">${scripts}</div>${fix}`;
 }
 
 function _renderTry() {
@@ -782,6 +812,12 @@ export function parseCommand(text) {
             if (ints.length && ints.every(n => Number.isInteger(n) && n > 0)) return { command: 'fix', args: { numbers: ints } };
             return { error: 'Use /fix 2, /fix 1 3 or /fix all.' };
         case 'try': {
+            const auto = /^auto(?:\s+(\S+))?$/i.exec(rest);
+            if (auto) {
+                if (auto[1] === undefined) return { command: 'try', args: { auto: true } };
+                const n = /^\d+$/.test(auto[1]) ? Number(auto[1]) : 0;
+                return n >= 1 && n <= AUTO_MAX ? { command: 'try', args: { auto: true, count: n } } : { error: `Use /try auto or /try auto N with N from 1 to ${AUTO_MAX}.` };
+            }
             const messages = rest.split('|').map(s => s.trim()).filter(Boolean);
             return { command: 'try', args: messages.length ? { messages } : {} };
         }
@@ -885,6 +921,7 @@ export function onAction(el) {
         case 'try-add': _tryAdd(); break;
         case 'try-remove': _tryRemove(_num(ds.i)); break;
         case 'try-run': _tryRun(); break;
+        case 'try-auto': _tryAuto(); break;
         case 'open-toggle': _toggleOpen(); break;
         case 'open-saved': _host.startSession({ library_name: ds.name, kind: ds.kind }); _toggleOpen(false); break;
         case 'resume': _host.startSession({ resume_name: ds.name }); _toggleOpen(false); break;
@@ -914,6 +951,12 @@ function _tryRemove(i) {
     _renderTryComposer();
 }
 
+function _tryAuto() {
+    if (_tryKind() !== 'fsm') { _host.appendBubble('error', 'Simulated users are for an FSM: a workflow or an agent has no user to simulate.'); return; }
+    const count = _autoCount;
+    runCommand('try', { auto: true, count }, { echo: `/try auto ${count}`, verb: `Writing ${count} user script${count === 1 ? '' : 's'} and playing them (${count + 1} model sessions)` });
+}
+
 function _tryRun() {
     if (_tryKind() === 'fsm') {
         const messages = _tryMessages.map(m => m.trim()).filter(Boolean);
@@ -939,6 +982,7 @@ export function onInput(e) {
 
 export function onChange(e) {
     const ds = e?.target?.dataset;
+    if (ds?.try === 'count') { const n = _num(e.target.value); if (Number.isInteger(n) && n >= 1 && n <= AUTO_MAX) { _autoCount = n; _renderTryComposer(); } return; }
     if (ds?.diffSel === 'a' || ds?.diffSel === 'b') _diffSel[ds.diffSel] = _num(e.target.value);
 }
 

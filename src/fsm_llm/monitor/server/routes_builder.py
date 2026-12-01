@@ -482,7 +482,8 @@ async def api_builder_command(req: BuilderCommandRequest) -> dict[str, Any]:
     unbuilt command, a bad argument or a session that is not a design session, 404 for an unknown
     session, 409 while a send or another command runs. Every command takes the same slot and
     bound as a send: only ``fix``, ``suggest_more``, ``apply_idea`` and ``ask`` (and ``try`` of an FSM, which
-    chats with the draft) call a model.
+    chats with the draft; ``try`` with ``auto`` writes scripts and plays them within its own 210 s budget, so it ends
+    inside the bound) call a model.
     """
     call = parse_command(req.command, req.args)  # a bad request takes no slot
     agent, _ = await _claim_session(req.session_id, design_only=True)
