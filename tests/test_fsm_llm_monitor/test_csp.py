@@ -1,10 +1,12 @@
-"""Plan bae35b90 step 10 (D-011): the monitor CSP.
+"""Plan bae35b90 step 10 (D-011) and its completion fix 10.1 (D-016): the
+monitor CSP.
 
-The dashboard fonts live on fonts.gstatic.com and the strict policy had no
-``font-src``, so the browser blocked them; the FastAPI docs pages run CDN
-scripts and an inline script, so the strict policy left them blank. The
-dashboard keeps ``script-src 'self'``; only ``/api/docs`` and ``/redoc`` get a
-relaxed copy.
+The dashboard fonts live on fonts.gstatic.com and the first policy had no
+``font-src``, so the browser blocked them: ``font-src`` stays. The FastAPI docs
+pages (``/api/docs``, ``/redoc``) load third-party CDN scripts, but they share
+the dashboard's origin, whose API key sits in ``sessionStorage``, so no CDN
+may be allowed on them: they stay under the one strict policy (and render
+blank in a browser; ``/openapi.json`` is the contract).
 
 Doubles only: no model, no network, no browser.
 """
@@ -77,34 +79,45 @@ class TestStrictPolicy:
             assert resp.headers[name] == value
 
 
-class TestDocsPagesHaveTheirOwnPolicy:
-    def test_swagger_ui_page_answers_and_allows_the_cdn(self):
-        resp = _client().get("/api/docs")
-        assert resp.status_code == 200
-        d = _directives(resp)
-        assert "https://cdn.jsdelivr.net" in d["script-src"]
-        assert "'unsafe-inline'" in d["script-src"]
-        assert "https://cdn.jsdelivr.net" in d["style-src"]
-        assert "https://fastapi.tiangolo.com" in d["img-src"]
-        assert d["font-src"] == ["'self'", "https://fonts.gstatic.com"]
+class TestDocsPagesStayUnderTheStrictPolicy:
+    """The docs pages share the dashboard origin (and its API key in
+    sessionStorage): the same one policy, no CDN, no inline script."""
 
-    def test_swagger_page_keeps_the_framing_and_object_rules(self):
-        d = _directives(_client().get("/api/docs"))
+    @pytest.mark.parametrize("path", ["/api/docs", "/redoc"])
+    def test_script_src_is_self_only(self, path):
+        resp = _client().get(path)
+        assert resp.status_code == 200
+        assert _directives(resp)["script-src"] == ["'self'"]
+
+    @pytest.mark.parametrize("path", ["/api/docs", "/redoc"])
+    def test_docs_policy_equals_the_dashboard_policy(self, path):
+        client = _client()
+        docs = client.get(path).headers["content-security-policy"]
+        page = client.get("/").headers["content-security-policy"]
+        assert docs == page
+
+    @pytest.mark.parametrize("path", ["/api/docs", "/redoc"])
+    def test_no_cdn_and_no_extra_directive_in_any_header(self, path):
+        resp = _client().get(path)
+        for name, value in resp.headers.items():
+            assert "jsdelivr" not in value, name
+            assert "googleapis" not in value, name
+            assert "tiangolo" not in value, name
+        d = _directives(resp)
+        assert "'unsafe-inline'" not in d["script-src"]
+        assert d["style-src"] == ["'self'", "'unsafe-inline'"]
+        assert d["img-src"] == ["'self'", "data:"]
+        assert d["font-src"] == ["'self'", "https://fonts.gstatic.com"]
+        assert "worker-src" not in d
+
+    @pytest.mark.parametrize("path", ["/api/docs", "/redoc"])
+    def test_keeps_the_framing_and_object_rules(self, path):
+        d = _directives(_client().get(path))
         assert d["frame-ancestors"] == ["'none'"]
         assert d["object-src"] == ["'none'"]
         assert d["base-uri"] == ["'self'"]
         assert d["form-action"] == ["'self'"]
         assert d["connect-src"] == ["'self'", "ws:", "wss:"]
-
-    def test_redoc_page_allows_the_cdn_script_and_a_blob_worker(self):
-        resp = _client().get("/redoc")
-        assert resp.status_code == 200
-        d = _directives(resp)
-        assert "https://cdn.jsdelivr.net" in d["script-src"]
-        assert "'unsafe-inline'" not in d["script-src"]
-        assert "https://fonts.googleapis.com" in d["style-src"]
-        assert d["worker-src"] == ["blob:"]
-        assert d["frame-ancestors"] == ["'none'"]
 
     @pytest.mark.parametrize("path", ["/api/docs", "/redoc"])
     def test_other_security_headers_unchanged(self, path):
@@ -112,12 +125,14 @@ class TestDocsPagesHaveTheirOwnPolicy:
         for name, value in _OTHER_HEADERS.items():
             assert resp.headers[name] == value
 
-    def test_only_the_two_docs_pages_are_relaxed(self):
+    def test_no_path_carries_a_cdn(self):
         client = _client()
         for path in (
             "/",
+            "/api/docs",
             "/api/docs/",
             "/api/docs/x",
+            "/redoc",
             "/api/instances",
             "/openapi.json",
         ):

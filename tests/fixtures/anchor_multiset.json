@@ -1739,6 +1739,11 @@
       "delta": 2,
       "reason": "plan bae35b90 step 14: new anchor D-013 in monitor/static/pages/builder_design.js (a read-only draft keeps undo, redo, goto and Edit JSON) and builder.js (a graph reply paints only while it is the latest request); two tokens",
       "token": "plan-2026-12-01T144430-bae35b90/D-013"
+    },
+    {
+      "delta": 1,
+      "reason": "plan bae35b90 step 10.1: new anchor D-016 beside D-011 in monitor/server/application.py (the CSP relaxation of the docs pages is revoked: one strict policy)",
+      "token": "plan-2026-12-01T144430-bae35b90/D-016"
     }
   ]
 }
