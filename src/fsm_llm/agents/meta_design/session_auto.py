@@ -87,6 +87,11 @@ class AutoMixin(_SessionSurface):
         refused = self._unrunnable(current)
         if refused is not None:
             return refused
+        with self.progress.call("write"):  # one call: its seconds are the whole try's
+            return self._auto_run(current, count)
+
+    def _auto_run(self, current: DraftVersion, count: int) -> DesignReply:
+        """The writer call and the plays of ``try_auto`` (a refused draft was turned away)."""
         # DECISION plan-2026-11-30T235344-030aea07/D-027
         # The simulated users are model-written TEXT played as typed messages: the writer is called
         # once through `write_scenarios` (purpose `simulate`; twice only when the first call gave no
@@ -111,6 +116,7 @@ class AutoMixin(_SessionSurface):
             if left < _MIN_PLAY_SECONDS:
                 skipped = len(scripts) - index
                 break
+            self.progress.stage("run", k=index + 1, n=len(scripts), word="script")
             report = self._play(
                 port,
                 current.artifact,

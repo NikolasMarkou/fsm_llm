@@ -16,10 +16,13 @@ conversation is involved. Workflow and agent edits stay with ``MetaBuilderAgent.
 
 Interface contract
 ------------------
-``EditLane(llm, *, temperature=None, max_tokens=None, clock=time.monotonic)``
+``EditLane(llm, *, temperature=None, max_tokens=None, clock=time.monotonic, on_stage=None)``
   ``llm`` is any ``LLMInterface``: the one call is ``llm.complete(CompletionRequest)`` with the
   structured op schema and no tools (``None`` keeps the interface's own temperature and token
-  limit). ``clock`` is read for the seconds bound.
+  limit). ``clock`` is read for the seconds bound. ``on_stage(stage, round, rounds)`` is an
+  observer (``progress.Progress.lane``), called with ``edit`` or ``repair`` before each model call
+  and ``judge`` before the checker reads a reply; it decides nothing and a failure of it is not
+  caught here (the holder it is meant for never raises for a legal stage).
 ``edit(spec, change, *, kind="fsm", max_rounds=..., max_seconds=..., registry=None, requirement="")
 -> EditResult``
   ``spec`` is a compact FSM spec (``decompile(...).spec`` of an ``editable`` document); it is never
@@ -44,6 +47,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -166,7 +170,9 @@ class EditLane:
         temperature: float | None = None,
         max_tokens: int | None = None,
         clock: Any = time.monotonic,
+        on_stage: Callable[[str, int, int], None] | None = None,
     ) -> None:
+        self._on_stage = on_stage
         self._llm = llm
         self._temperature = temperature
         self._max_tokens = max_tokens
@@ -308,6 +314,8 @@ class EditLane:
                 rounds < max_rounds
                 and self._clock() - started + last_call < max_seconds
             )
+            if self._on_stage is not None:
+                self._on_stage("repair" if rounds else "edit", rounds, max_rounds)
             called = self._clock()
             try:
                 reply = self._llm.complete(
@@ -332,6 +340,8 @@ class EditLane:
                 break
             last_call = self._clock() - called
             text = reply.text or ""
+            if self._on_stage is not None:
+                self._on_stage("judge", rounds, max_rounds)
             current = self._round(spec, text, reply.truncated, more)
             if current.kind == MetaBuildOutcome.REPAIR:
                 best = current

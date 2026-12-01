@@ -55,6 +55,11 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
 ``try_auto(count=3)``
   step 20 (``session_auto``): ONE scenario-writer call for up to ``count`` user scripts, each played on
   an FSM draft through the typed try's port, one ``AutoReport`` kept with its version (D-027).
+``progress``
+  step 21 (``progress``): the ``Progress`` holder of the stage of the call in flight (collect, build,
+  repair round k of n, edit, judge, run, write, ask, ideas). The session sets it around each model
+  call and hands the agent and the op lane the hooks that move it; a reader (the monitor route,
+  the CLI chat) calls ``progress.current()`` or ``progress.listen`` and never the session.
 ``suggestions()``, ``fix(numbers=None, all=False)``, ``fix_run()``, ``try_run(messages=(), inputs=None)``,
 ``load(name, kind=None)``, ``library_entries()``, ``adopt_document(document)``, ``save(name=None, *, allow_invalid=False)``
   step 11, as mixins (``session_fix``, ``session_run``, ``session_library``, ``session_save``); the
@@ -105,6 +110,7 @@ from .editlane import EditLane, EditOutcome
 from .history import HISTORY_CAP, DraftHistory, DraftVersion
 from .ideas import IDEAS_NOTE
 from .ops import apply_ops
+from .progress import Progress
 from .reply import DesignReply, DesignSnapshot, ReplyKind
 from .save_port import SavePort
 from .session_ask import AskMixin
@@ -211,6 +217,8 @@ class DesignSession(AutoMixin, AskMixin, IdeasMixin, TryMixin, LibraryMixin, Sav
                 config, registry=registry, allow_executables=self._only, **kwargs
             )
         )
+        self.progress = Progress()
+        self._agent.stage_hook = self.progress.agent_round
         self._llm = llm_interface
         self._registry = registry
         self._adapter = adapter
@@ -249,7 +257,8 @@ class DesignSession(AutoMixin, AskMixin, IdeasMixin, TryMixin, LibraryMixin, Sav
         ``artifact_type`` (``fsm``, ``workflow`` or ``agent``) fixes the type of the first build, as
         ``--type`` does for ``run``; ``MetaBuilderError`` for another value.
         """
-        text = self._agent.start(first_message, artifact_type=artifact_type)
+        with self.progress.call("collect"):
+            text = self._agent.start(first_message, artifact_type=artifact_type)
         return self._reply(text, ReplyKind.COLLECT)
 
     def send(self, message: str) -> DesignReply:
@@ -278,7 +287,8 @@ class DesignSession(AutoMixin, AskMixin, IdeasMixin, TryMixin, LibraryMixin, Sav
         return self._history.versions
 
     def _collect(self, message: str) -> DesignReply:
-        text = self._agent.send(message)
+        with self.progress.call("collect"):
+            text = self._agent.send(message)
         draft = self._agent.get_draft() if self._agent.is_complete() else None
         if draft is None:
             return self._reply(text, ReplyKind.COLLECT)
@@ -311,9 +321,10 @@ class DesignSession(AutoMixin, AskMixin, IdeasMixin, TryMixin, LibraryMixin, Sav
         change = safe_text(message, MetaDefaults.REFINE_CHANGE_CHARS)
         if not change.strip():
             return self._reply("Say what to change.", ReplyKind.NOT_APPLIED)
-        if current.kind == "fsm":
-            return self._edit_fsm(current, change, source, carry)
-        return self._edit_refine(current, change, source, carry)
+        with self.progress.call("edit"):
+            if current.kind == "fsm":
+                return self._edit_fsm(current, change, source, carry)
+            return self._edit_refine(current, change, source, carry)
 
     def _edit_fsm(
         self, current: DraftVersion, change: str, source: str, carry: str | None
@@ -465,6 +476,7 @@ class DesignSession(AutoMixin, AskMixin, IdeasMixin, TryMixin, LibraryMixin, Sav
                 self._model(),
                 temperature=config.temperature,
                 max_tokens=config.max_tokens,
+                on_stage=self.progress.lane,
             )
         return self._lane
 

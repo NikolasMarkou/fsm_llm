@@ -114,6 +114,8 @@ class RunMixin(_MetaBuilderSurface):
                 and _clock() - started + last_call < config.max_repair_seconds
             )
             api.update_context(conversation_id, {_K.REPAIR_OPEN: more})
+            if self.stage_hook is not None:
+                self.stage_hook(rounds, config.max_repair_rounds)
             called = _clock()
             try:
                 self._advance_build(api, conversation_id)

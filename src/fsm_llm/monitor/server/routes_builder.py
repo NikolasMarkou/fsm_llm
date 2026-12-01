@@ -501,14 +501,27 @@ async def api_builder_command(req: BuilderCommandRequest) -> dict[str, Any]:
 async def api_builder_progress(session_id: str) -> dict[str, Any]:
     """The stage of the call a session runs, for a page that polls while it waits.
 
-    No progress channel exists yet (a later step builds one), so ``progress`` is always ``null``
-    for a known session; 404 for an unknown one. It reads no session state and holds no slot.
+    ``progress`` is ``null`` when the session runs no call (and always for a session that is not
+    a design session), else ``{stage, detail, seconds, stage_seconds}``: a word of the fixed
+    vocabulary of ``meta_design.progress.STAGES``, a detail of the form ``round 1 of 2`` or
+    ``script 2 of 3`` (or empty) and the seconds the call and the stage have run. Nothing in it
+    is model text. 404 for an unknown session, as the other builder routes answer.
     """
+    # DECISION plan-2026-11-30T235344-030aea07/D-032
+    # This route reads the ``Progress`` holder of a design session and nothing else: it does not
+    # claim the busy slot (a send or a command holds it for the whole call, and the stage is
+    # wanted exactly then), does not call the agent (not re-entrant, mutated by the worker) and
+    # does not wait for the session. The builder lock is held for one dict lookup, never across
+    # an await. Do NOT take the slot or ``_claim_session`` here (it would answer 409 while the
+    # call runs, the one moment it is asked), and do NOT read ``agent.get_internal_state()``
+    # for a stage (it is the LAST finished build, and the agent is being mutated).
     async with _get_builder_lock():
-        known = session_id in _builder_sessions
-    if not known:
+        entry = _builder_sessions.get(session_id)
+    if entry is None:
         raise HTTPException(status_code=404, detail="Builder session not found")
-    return {"session_id": session_id, "progress": None}
+    agent = entry[0]
+    stage = agent.progress.current() if isinstance(agent, DesignSession) else None
+    return {"session_id": session_id, "progress": stage}
 
 
 def _builder_result_fields(agent: Any) -> dict[str, Any]:

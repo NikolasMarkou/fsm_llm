@@ -61,14 +61,15 @@ class TryMixin(_SessionSurface):
             else TRY_SECONDS[current.kind]
         )
         try:
-            report = self._port(current.kind).run(
-                current.kind,
-                current.artifact,
-                name=self._loaded_name or self._last_saved or "draft",
-                messages=tuple(messages),
-                inputs=dict(inputs) if inputs else None,
-                max_seconds=seconds,
-            )
+            with self.progress.call("run"):
+                report = self._port(current.kind).run(
+                    current.kind,
+                    current.artifact,
+                    name=self._loaded_name or self._last_saved or "draft",
+                    messages=tuple(messages),
+                    inputs=dict(inputs) if inputs else None,
+                    max_seconds=seconds,
+                )
         except Exception as e:  # a port must not raise; one that does is a report
             report = RunReport.errored(current.kind, f"{type(e).__name__}: {e}")
         self._run = (current, report)

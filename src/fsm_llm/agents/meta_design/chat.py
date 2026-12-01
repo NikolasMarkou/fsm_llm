@@ -21,7 +21,10 @@ overwrite=False, show_working=False, clock=time.monotonic) -> int``
   same to the error channel (default: ``write``) for the errors, the interrupt notice and the
   unsaved-draft notice. ``library`` and ``model`` are labels for the banner; ``overwrite`` is the
   ``--overwrite`` of the command line (``/save NAME`` may replace a name this session did not
-  create); ``show_working`` prints one line before a command that calls a model; ``clock`` times
+  create); ``show_working`` prints one line before a command that calls a model and, on ``notice``,
+  one line each time the stage of that call changes (``  ... Repairing the draft (round 1 of 2), 34 s
+  in``; the fixed words of ``progress.line``, never model text); the CLI sets it when stdin is a
+  terminal, so a scripted or piped transcript is never touched (D-031). ``clock`` times
   them (a call of one second or more is followed by ``(took N s)``).
   Returns the exit code: 0 after ``/quit`` or the end of the input, 130 after ``KeyboardInterrupt``
   (the notice ``Interrupted.`` is printed first). Nothing else leaves the loop: an error a command
@@ -45,6 +48,7 @@ from fsm_llm.text import strip_unsafe_text
 
 from .auto import AUTO_DEFAULT
 from .checks import plain
+from .progress import line as stage_words
 from .reply import DesignReply, ReplyKind
 from .session import DesignSession
 from .session_surface import canon
@@ -171,14 +175,35 @@ class _Chat:
 
     def slow(self, call: Callable[[], DesignReply]) -> DesignReply:
         """``call()`` printed, with the elapsed time after a call that took a while."""
+        # DECISION plan-2026-11-30T235344-030aea07/D-031
+        # Stage lines go to the error channel ONLY when ``show_working`` is on (the CLI sets it when
+        # stdin is a terminal): a piped or scripted transcript, a test and ``--request`` mode stay
+        # byte for byte what they were, with no flag to forget. The seconds in a line come from the
+        # session's own clock, never from ``self.clock`` (a scripted clock counts its reads). Do NOT
+        # print stage lines for a pipe "so a log shows them", do NOT write them to stdout (it is the
+        # transcript) and do NOT add a second stage printer to ``meta_cli``.
+        stop = None
         if self.show_working:
             self.error(_WORKING)
+            stop = self.session.progress.listen(self.stage_line)
         began = self.clock()
-        reply = self.say(call())
+        try:
+            reply = self.say(call())
+        finally:
+            if stop is not None:
+                stop()
         took = self.clock() - began
         if took >= _SLOW_SECONDS:
             self.write(f"(took {took:.0f} s)")
         return reply
+
+    def stage_line(self, stage: str, detail: str) -> None:
+        """One line on the error channel when the stage of the call in flight changes: the fixed
+        words of ``progress.line`` and the seconds the call has run (the session's own clock, never
+        this loop's, so a scripted ``clock`` sees no extra read)."""
+        now = self.session.progress.current()
+        seconds = f", {now['seconds']:.0f} s in" if now else ""
+        self.error(f"  ... {stage_words(stage, detail)}{seconds}")
 
     # ------------------------------------------------------------------ the loop
 

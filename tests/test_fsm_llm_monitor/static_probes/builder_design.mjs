@@ -26,7 +26,7 @@ const mk = (over = {}) => ({
 });
 const fields = (over = {}) => ({ is_complete: true, artifact: FSM, artifact_json: JSON.stringify(FSM, null, 2), artifact_type: 'fsm', is_valid: true, runnable: true, ...over });
 
-let startReply, sendReply, commandReply, progressReply, commandGate = null, progressGate = null;
+let startReply, sendReply, commandReply, progressReply, commandGate = null, progressGate = null, progressFail = null;
 const log = { commands: [], starts: [], progress: 0 };
 serve(async (url, opts) => {
     if (url === '/api/builder/start') { log.starts.push(JSON.parse(opts.body)); return typeof startReply === 'function' ? startReply() : startReply; }
@@ -37,7 +37,7 @@ serve(async (url, opts) => {
         if (commandGate) await commandGate;
         return typeof commandReply === 'function' ? commandReply(body) : commandReply;
     }
-    if (url.startsWith('/api/builder/progress/')) { log.progress++; if (progressGate) await progressGate; return { progress: progressReply }; }
+    if (url.startsWith('/api/builder/progress/')) { log.progress++; if (progressGate) await progressGate; if (progressFail) return progressFail; return { progress: progressReply }; }
     if (url === '/api/library') return { fsms: [{ name: 'saved <b>one</b>', states: 2, valid: true }, { name: 'ro', states: 3, valid: true, editable: false, editable_reason: 'hand logic' }], executables: [{ name: 'wf1', kind: 'workflow', valid: true }, { name: 'ag1', kind: 'pattern', valid: true }] };
     if (url === '/api/builder/sessions') return { sessions: [{ name: 'draft-a', kind: 'fsm', versions: 3, saved_at: '2026-12-01' }] };
     if (url.startsWith('/api/fsm/visualize')) return { nodes: [], edges: [] };
@@ -221,6 +221,42 @@ result.progress.ended = { shown: shown('builder-progress'), showOn: !chipOff('sh
 releasePoll(); progressGate = null;
 await sleep(1500);
 result.progress.stopped = { pollsAfterEnd: log.progress - after, latePaint: html('builder-progress').includes('late poll') };
+
+// --- 11b. every stage word the server sends is painted with its fixed text, and a 404 of one session stops no later one
+await begin(); await say('build it', 60);
+let finish2;
+sendReply = new Promise(r => { finish2 = r; });
+const words = {};
+await say('change it', 10);
+for (const [stage, detail] of [['edit', ''], ['write', ''], ['run', 'script 2 of 3'], ['ideas', ''], ['build', ''], ['repair', 'round 2 of 2'], ['<img src=x onerror=alert(1)>', 'x']]) {
+    progressReply = { stage, detail };
+    await sleep(1300);
+    words[stage] = html('builder-progress');
+}
+finish2({ session_id: 's1', response: 'done', internal_state: {}, ...fields(), design: mk() });
+await sleep(40);
+result.stages = words;
+progressFail = { fail: 'Builder session not found', status: 404 };
+let finish3;
+sendReply = new Promise(r => { finish3 = r; });
+await say('again', 10);
+await sleep(1450);
+const pollsDuring404 = log.progress;
+await sleep(1450);
+result.pollOff = { stoppedAfterFirst404: log.progress === pollsDuring404 };
+finish3({ session_id: 's1', response: 'done', internal_state: {}, ...fields(), design: mk() });
+await sleep(40);
+progressFail = null;
+await begin(); await say('build it', 60);
+let finish4;
+sendReply = new Promise(r => { finish4 = r; });
+progressReply = { stage: 'ask', detail: '' };
+log.progress = 0;
+await say('change it', 10);
+await sleep(1450);
+result.pollOff.afterResetPolls = log.progress;
+finish4({ session_id: 's1', response: 'done', internal_state: {}, ...fields(), design: mk() });
+await sleep(40);
 
 // --- 12. a read-only artifact: notice with the reason, no refine, no write command, read commands allowed
 await begin(mk({ editable: false, editable_reason: `hand logic ${HOSTILE}`, loaded_name: 'ro', versions: [versions[0]], can_undo: false, suggestions: [], check: null }), null);

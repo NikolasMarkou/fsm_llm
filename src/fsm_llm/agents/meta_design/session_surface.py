@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from .checks import DraftCheck
     from .history import DraftHistory, DraftVersion
     from .ideas import Idea
+    from .progress import Progress
     from .reply import DesignReply, ReplyKind
     from .save_port import SavePort
     from .tryrun import RunPort, RunReport
@@ -64,6 +65,7 @@ class _SessionSurface:
         run_ports: dict[str, RunPort]
         save_port: SavePort | None
         _ideas: tuple[DraftVersion, tuple[Idea, ...]] | None
+        progress: Progress
 
         def _reply(
             self, text: str, kind: ReplyKind, *, diff: dict[str, Any] | None = None

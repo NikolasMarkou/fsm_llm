@@ -60,10 +60,9 @@ class TestEveryRouteThePageCallsExists:
         paths = self._paths()
         assert {"/api/library", "/api/fsm/validate", "/api/fsm/launch"} <= paths
 
-    # Routes the Builder design workspace calls that the server step of plan 030aea07 (step 14) adds.
-    # That step empties this set; until then the page polls a route an older server answers 404 for
-    # (builder_design.js treats a 404 as "no progress channel" and the page degrades to today's layout).
-    _PENDING_SERVER_ROUTES: frozenset[str] = frozenset({"/api/builder/progress/x"})
+    # Routes a page calls that no server route answers yet: none (the progress route exists since
+    # plan 030aea07 step 14 and carries the stage since step 21).
+    _PENDING_SERVER_ROUTES: frozenset[str] = frozenset()
 
     def test_every_literal_matches_a_route(self):
         routes = [r for r in app.routes if hasattr(r, "path_regex")]

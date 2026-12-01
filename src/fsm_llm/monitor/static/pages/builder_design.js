@@ -25,10 +25,13 @@ const OPS = ['added', 'removed', 'changed'];
 const STAGES = {
     collect: 'Collecting requirements',
     build: 'Building the draft',
+    edit: 'Writing the change',
     repair: 'Repairing the draft',
     judge: 'Checking the draft',
     run: 'Running the try',
+    write: 'Writing user scripts',
     ask: 'Thinking about your question',
+    ideas: 'Thinking of more ideas',
 };
 // What the status line says while a command is in flight (the model-free ones finish at once).
 const VERBS = {
@@ -39,6 +42,7 @@ const VERBS = {
 // A read-only artifact refuses these; the others never change the draft.
 const WRITE_COMMANDS = ['undo', 'redo', 'goto', 'fix', 'adopt', 'apply_idea', 'suggest_more'];
 const PROGRESS_POLL_MS = 1200;
+const FIRST_POLL_MS = 250;
 const MAX_CARDS = 40;
 const MAX_IDEAS = 8;
 const MAX_TRY_ROWS = 8;
@@ -179,6 +183,7 @@ function unmount() {
 /** A new or reset session: forget everything of the old one. */
 export function reset() {
     _stopProgress();
+    _pollOff = false;       // a 404 of the old session (deleted, expired) says nothing of the next one
     _design = null;
     _busy = false;
     _tab = 'draft';
@@ -744,6 +749,7 @@ export function onRequestStart(token) {
     const gen = ++_progressGen;
     clearInterval(_pollTimer); clearInterval(_clockTimer);
     if (!_pollOff) _pollTimer = setInterval(() => _poll(gen, token), PROGRESS_POLL_MS);
+    if (!_pollOff) setTimeout(() => _poll(gen, token), FIRST_POLL_MS);  // the stage word shows within a quarter second, not after a full interval
     _clockTimer = setInterval(_paintProgress, 1000);
 }
 
@@ -775,7 +781,7 @@ async function _poll(gen, token) {
             _paintProgress();
         }
     } catch (e) {
-        if (e?.status === 404) _pollOff = true;  // an older server: the elapsed timer is all there is
+        if (e?.status === 404) { _pollOff = true; clearInterval(_pollTimer); }  // an older server, or the session is gone: the elapsed timer is all there is
     } finally {
         if (gen === _progressGen) _pollInFlight = false;
     }

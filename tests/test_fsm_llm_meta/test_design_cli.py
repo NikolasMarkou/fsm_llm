@@ -157,6 +157,38 @@ class TestChat:
             saved["states"]["ask"]["response_instructions"] == "Ask which size you want"
         )
 
+    def test_a_terminal_chat_prints_the_stage_of_each_call_to_stderr(
+        self, chat, monkeypatch
+    ):
+        class Terminal(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        llm = CountingLLM(
+            intents=["fsm"], builds=[_clean(), _ops(_say_start("Ask which size"))]
+        )
+        run = chat(llm)
+        monkeypatch.setattr(
+            sys, "stdin", Terminal("a bot that asks a size\nbuild it\nAsk which size\n")
+        )
+        code, out, err = run("--chat")
+        assert code == 0
+        lines = [e for e in err.splitlines() if e.startswith("  ...")]
+        words = [e.split("...", 1)[1].split(",")[0].strip() for e in lines]
+        assert "Building the draft" in words and "Writing the change" in words
+        assert "Checking the draft" in words
+        assert not any(
+            e.startswith("  ...") for e in out.splitlines()
+        )  # stdout is clean
+
+    def test_a_piped_chat_prints_no_stage_line(self, chat):
+        llm = CountingLLM(intents=["fsm"], builds=[_clean()])
+        code, _, err = chat(llm, "a bot\nbuild it\n/quit\n")("--chat")
+        assert code == 0
+        assert (
+            "  ..." not in err and "Working" not in err
+        )  # a transcript is deterministic
+
     def test_the_end_of_the_input_exits_zero_and_notes_an_unsaved_draft(self, chat):
         run = chat(CountingLLM(intents=["fsm"], builds=[_clean()]), "x\nbuild it\n")
         code, out, err = run("--chat")

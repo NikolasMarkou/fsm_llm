@@ -100,21 +100,22 @@ class IdeasMixin(FixMixin):
         config = self._agent.meta_config
         llm = self._model()
         try:
-            reply = llm.complete(
-                CompletionRequest(
-                    messages=[
-                        {
-                            "role": "user",
-                            "content": ideas_prompt(
-                                current.kind, shown, current.requirements, listed
-                            ),
-                        }
-                    ],
-                    response_format=IDEAS_FORMAT,
-                    temperature=config.temperature,
-                    max_tokens=config.max_tokens,
+            with self.progress.call("ideas"):
+                reply = llm.complete(
+                    CompletionRequest(
+                        messages=[
+                            {
+                                "role": "user",
+                                "content": ideas_prompt(
+                                    current.kind, shown, current.requirements, listed
+                                ),
+                            }
+                        ],
+                        response_format=IDEAS_FORMAT,
+                        temperature=config.temperature,
+                        max_tokens=config.max_tokens,
+                    )
                 )
-            )
         except LLMResponseError as e:
             return self._reply(
                 f"The model could not be reached, so there are no ideas: "

@@ -1003,11 +1003,31 @@ class TestBuilderDesignWorkspace:
 
     def test_progress_is_polled_while_a_request_runs_and_stops_with_it(self, probe):
         out = probe("builder_design")["progress"]
-        assert out["polls"] == 1  # one poll in 1.45 s: the interval is 1.2 s
+        # two polls in 1.45 s: one at 0.25 s (the stage shows at once) and one at the 1.2 s interval
+        assert out["polls"] == 2
         assert "Repairing the draft" in out["line"] and "round 1 of 2" in out["line"]
         assert out["shown"] is True and out["chipsOff"] is True
         assert out["ended"] == {"shown": False, "showOn": True}
         assert out["stopped"] == {"pollsAfterEnd": 0, "latePaint": False}
+
+    def test_every_stage_word_is_painted_with_its_fixed_text_and_detail(self, probe):
+        out = probe("builder_design")["stages"]
+        assert "Writing the change" in out["edit"]
+        assert "Writing user scripts" in out["write"]
+        assert "Running the try" in out["run"] and "script 2 of 3" in out["run"]
+        assert "Thinking of more ideas" in out["ideas"]
+        assert "Building the draft" in out["build"]
+        assert (
+            "Repairing the draft" in out["repair"] and "round 2 of 2" in out["repair"]
+        )
+        # a stage outside the table is painted as plain Working, and its markup is escaped
+        hostile = out["<img src=x onerror=alert(1)>"]
+        assert "Working" in hostile and "<img" not in hostile
+
+    def test_a_404_stops_the_poll_of_that_session_only(self, probe):
+        out = probe("builder_design")["pollOff"]
+        assert out["stoppedAfterFirst404"] is True
+        assert out["afterResetPolls"] >= 1  # a new session polls again
 
     def test_a_read_only_artifact_says_why_and_refuses_every_write(self, probe):
         out = probe("builder_design")["readonly"]

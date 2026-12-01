@@ -1378,7 +1378,7 @@ class TestResultAndProgress:
             not in rig.client.get(f"/api/builder/result/{sid}").json()["artifact_json"]
         )
 
-    def test_progress_is_null_while_no_progress_channel_exists(self, rig):
+    def test_progress_is_null_while_the_session_runs_no_call(self, rig):
         sid = rig.start()["session_id"]
         assert rig.client.get(f"/api/builder/progress/{sid}").json() == {
             "session_id": sid,

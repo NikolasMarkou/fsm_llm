@@ -67,23 +67,26 @@ class AskMixin(_SessionSurface):
         config = self._agent.meta_config
         llm = self._model()
         try:
-            reply = llm.complete(
-                CompletionRequest(
-                    messages=[
-                        {
-                            "role": "user",
-                            "content": ask_prompt(
-                                current.kind,
-                                self._ask_draft(current),
-                                self._check_of(current).render(_FINDINGS_RENDER_CHARS),
-                                question.strip(),
-                            ),
-                        }
-                    ],
-                    temperature=config.temperature,
-                    max_tokens=config.max_tokens,
+            with self.progress.call("ask"):
+                reply = llm.complete(
+                    CompletionRequest(
+                        messages=[
+                            {
+                                "role": "user",
+                                "content": ask_prompt(
+                                    current.kind,
+                                    self._ask_draft(current),
+                                    self._check_of(current).render(
+                                        _FINDINGS_RENDER_CHARS
+                                    ),
+                                    question.strip(),
+                                ),
+                            }
+                        ],
+                        temperature=config.temperature,
+                        max_tokens=config.max_tokens,
+                    )
                 )
-            )
         except LLMResponseError as e:
             return self._reply(
                 f"The model could not be reached, so there is no answer: "

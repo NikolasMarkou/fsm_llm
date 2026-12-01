@@ -7,7 +7,7 @@ The class is a shell (construction and the session attributes) composed of six m
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from fsm_llm import API
@@ -84,6 +84,7 @@ class MetaBuilderAgent(
             else MetaBuilderConfig.from_agent_config(config)
         )
         self._api_kwargs = api_kwargs
+        self.stage_hook: Callable[[int, int], None] | None = None
         # The executables a workflow step may run and the patterns an agent may extend come from
         # this registry (the built-ins when none is given, loaded on the first workflow or agent
         # build); ``allow_executables`` keeps only the named ids as workflow step targets.
