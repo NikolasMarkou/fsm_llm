@@ -219,7 +219,12 @@ class TransitionsMixin(_PipelineSurface):
         # See decisions.md D-006.
         llm = self.llm_interface
         interface_model = getattr(llm, "model", None)
-        own_model = model if model and model != interface_model else None
+        # A blank or whitespace-only entry model counts as unset, as an empty
+        # one does (Classifier would refuse it with a ValueError that fails
+        # every turn of the state).
+        own_model = (
+            model if model and model.strip() and model != interface_model else None
+        )
         # DECISION plan-2026-10-01T093600-944e2692/D-046: an interface without
         # `complete` cannot classify, which is an outage of this turn's
         # classification, not a bug: ClassificationError (a tie stays, a field

@@ -2557,3 +2557,57 @@ class TestClassifierSoftFailsOnlyOnItsOwnErrors:
 
         with pytest.raises(ClassificationResponseError):
             Classifier(_INTENTS, llm_interface=_Custom(unreadable)).classify("buy")
+
+
+class TestBlankClassificationModelCountsAsUnset:
+    """A classification entry whose ``model`` is blank or whitespace only is
+    unset (as ``""`` already was): the classifier sends through the
+    conversation's interface instead of building a private one that refuses
+    the model on every turn (plan 0bcc06f1, step 3)."""
+
+    @staticmethod
+    def _pipeline(llm: Any) -> MessagePipeline:
+        pipe = MessagePipeline.__new__(MessagePipeline)
+        pipe.llm_interface = llm
+        pipe._classifier_cache = {}
+        pipe._classifier_cache_lock = threading.Lock()
+        return pipe
+
+    @pytest.mark.parametrize("blank", ["   ", "\t\n", " ", "", None])
+    def test_blank_model_uses_the_conversation_interface(self, blank):
+        llm = _Custom(_outage)
+        classifier = self._pipeline(llm)._get_classifier(
+            _schema("a", "b"), None, model=blank
+        )
+        assert classifier._llm is llm
+
+    def test_blank_model_shares_the_cache_entry_of_no_model(self):
+        pipe = self._pipeline(_Custom(_outage))
+        schema = _schema("a", "b")
+        first = pipe._get_classifier(schema, None, model="  ")
+        second = pipe._get_classifier(schema, None, model=None)
+        assert first is second
+        assert len(pipe._classifier_cache) == 1
+
+    def test_a_real_other_model_still_gets_its_own_classifier(self):
+        llm = _Custom(_outage)
+        classifier = self._pipeline(llm)._get_classifier(
+            _schema("a", "b"), None, model="gpt-4o"
+        )
+        assert classifier._llm is not llm
+        assert classifier._llm.model == "gpt-4o"
+
+    @pytest.mark.parametrize("blank", ["   ", "\t\n"])
+    def test_a_turn_with_a_blank_model_classifies_and_moves(self, blank):
+        def buy(request: Any) -> CompletionResponse:
+            return CompletionResponse(
+                kind="final",
+                text=json.dumps({"reasoning": "r", "intent": "buy", "confidence": 0.9}),
+            )
+
+        fsm = _classifying_fsm()
+        fsm["states"]["triage"]["classification_extractions"][0]["model"] = blank
+        api = API.from_definition(fsm, llm_interface=_Custom(buy))
+        conv_id, _ = api.start_conversation()
+        api.converse("I want to buy it", conv_id)
+        assert api.get_current_state(conv_id) == "done"
