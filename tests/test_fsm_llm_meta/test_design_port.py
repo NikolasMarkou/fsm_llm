@@ -27,6 +27,7 @@ from fsm_llm.agents.meta_design.run_port import (
     _Drain,
     _last_json_object,
 )
+from tests.conftest import symlink_or_skip
 
 _OK_REPORT = {
     "id": "x",
@@ -470,10 +471,7 @@ class TestTemporaryLibrary:
         lib = self._library(tmp_path)
         outside = tmp_path / "outside.json"
         outside.write_text("{}", encoding="utf-8")
-        try:
-            (lib / "executables" / "link.json").symlink_to(outside)
-        except (OSError, NotImplementedError):
-            pytest.skip("symbolic links are not available here")
+        symlink_or_skip(lib / "executables" / "link.json", outside)
         spawner = Spawner(stdout=_json(_OK_REPORT))
         _go(_port(spawner, library_dir=lib))
         assert "link.json" not in spawner.listing
@@ -506,10 +504,7 @@ class TestTemporaryLibrary:
         target.mkdir()
         lib = tmp_path / "lib2"
         lib.mkdir()
-        try:
-            (lib / "executables").symlink_to(target, target_is_directory=True)
-        except (OSError, NotImplementedError):
-            pytest.skip("symbolic links are not available here")
+        symlink_or_skip(lib / "executables", target, target_is_directory=True)
         report = _go(_port(Spawner(), library_dir=lib))
         assert report.status == "error" and "library" in report.error
 
