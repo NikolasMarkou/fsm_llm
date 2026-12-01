@@ -15,12 +15,18 @@ Modules so far:
 - ``diff`` - ``diff_artifacts`` and ``ArtifactDiff``: what changed between two drafts of one
   kind, as data and as bounded plain text (pure Python, no model call)
 
+- ``checks`` - ``check_draft`` and ``DraftCheck``: the one place a draft is judged, with the
+  allow-list a library save uses (``check_fsm`` or ``check_executable`` at origin ``model``)
+- ``suggest`` - ``suggestions_from`` and ``change_for``: numbered suggestions derived by code from
+  the findings, and one change text for ``fix N`` or ``fix all`` (no model call)
+
 Later steps add the session, the suggestions, the run ports and the chat loop here and extend
 the static ``__all__``.
 """
 
 from __future__ import annotations
 
+from .checks import DraftCheck, DraftFinding, check_draft, save_policy
 from .diff import ArtifactDiff, Change, FieldChange, diff_artifacts
 from .history import (
     HISTORY_CAP,
@@ -28,14 +34,22 @@ from .history import (
     DraftVersion,
     VersionEntry,
 )
+from .suggest import Suggestion, change_for, suggestions_from
 
 __all__ = [
     "HISTORY_CAP",
     "ArtifactDiff",
     "Change",
+    "DraftCheck",
+    "DraftFinding",
     "DraftHistory",
     "DraftVersion",
     "FieldChange",
+    "Suggestion",
     "VersionEntry",
+    "change_for",
+    "check_draft",
     "diff_artifacts",
+    "save_policy",
+    "suggestions_from",
 ]
