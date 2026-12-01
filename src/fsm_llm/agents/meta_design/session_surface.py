@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from fsm_llm.llm import LLMInterface
 
     from .checks import DraftCheck
+    from .editlane import EditLane
     from .history import DraftHistory, DraftVersion
     from .ideas import Idea
     from .progress import Progress
@@ -81,6 +82,8 @@ class _SessionSurface:
         ) -> DesignReply: ...
 
         def _no_change(self) -> DesignReply: ...
+
+        def _edit_lane(self) -> EditLane: ...
 
         def _model(self) -> LLMInterface: ...
 

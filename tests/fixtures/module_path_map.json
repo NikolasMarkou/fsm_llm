@@ -1051,6 +1051,7 @@
     "fsm_llm.agents.meta_design.session_ask",
     "fsm_llm.agents.meta_design.session_auto",
     "fsm_llm.agents.meta_design.session_durable",
+    "fsm_llm.agents.meta_design.session_edit",
     "fsm_llm.agents.meta_design.session_fix",
     "fsm_llm.agents.meta_design.session_ideas",
     "fsm_llm.agents.meta_design.session_library",

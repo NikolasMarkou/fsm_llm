@@ -91,15 +91,12 @@ The session writes no file but through ``save`` and its ``SavePort``; no model h
 from __future__ import annotations
 
 import copy
-import json
 import time
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.exceptions import MetaBuilderError
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.core.fsm_library import LibraryError, safe_name
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -107,24 +104,29 @@ from fsm_llm.llm import LiteLLMInterface, LLMInterface, resolve_model
 from fsm_llm.text import safe_text
 
 from .checks import DraftCheck, check_draft, plain
-from .decompile import decompile, spec_text
 from .diff import NO_CHANGE_TEXT, diff_artifacts
-from .editlane import EditLane, EditOutcome
+from .editlane import EditLane
 from .history import HISTORY_CAP, DraftHistory, DraftVersion
 from .ideas import IDEAS_NOTE
-from .ops import apply_ops
 from .progress import Progress
 from .reply import DesignReply, DesignSnapshot, ReplyKind
 from .save_port import SavePort
 from .session_ask import AskMixin
 from .session_auto import AutoMixin
 from .session_durable import DurableMixin
+from .session_edit import (
+    CHANGE_CARRY_CHARS,
+    FIRST_REQUEST_CHARS,
+    KEPT_CHANGES,
+    MAX_REQUIREMENT_CHARS,
+    EditMixin,
+    _carry,
+)
 from .session_ideas import IdeasMixin
 from .session_library import LibraryMixin
 from .session_run import TryMixin
 from .session_save import SaveMixin
 from .session_surface import NO_DRAFT as _NO_DRAFT
-from .session_surface import canon as _canon
 from .show import show_draft
 from .suggest import suggestions_from
 from .tryrun import RunPort
@@ -137,23 +139,11 @@ __all__ = [
     "DesignSession",
 ]
 
-FIRST_REQUEST_CHARS = 600
-CHANGE_CARRY_CHARS = 190
-KEPT_CHANGES = 7
-_JOIN = " ; "
-# what the carried lines add to a prompt, at most: the lane joins them into one requirement of
-# at most REFINE_CHANGE_CHARS (a test holds the sum below that cap)
-MAX_REQUIREMENT_CHARS = (
-    FIRST_REQUEST_CHARS + KEPT_CHANGES * CHANGE_CARRY_CHARS + KEPT_CHANGES * len(_JOIN)
-)
-_PROBLEMS = 3
-_PROBLEM_CHARS = 300
 # the paragraph ``meta_prompts`` ends a finished build with, and what a design session says instead
 _AGENT_CLOSING = "This build is finished."
 _CHAT_CLOSING = (
     "This is version 1. Say what to change, or use /show, /check, /try and /save."
 )
-_UNREADABLE = "the draft cannot be read as the builder's own spec"
 
 
 def _safe_names(names: Iterable[str]) -> list[str]:
@@ -175,20 +165,15 @@ def _build_text(text: str) -> str:
     return f"{body.rstrip()}\n\n{_CHAT_CLOSING}"
 
 
-def _carry(lines: Iterable[str]) -> tuple[str, ...]:
-    """The request lines a later change carries: the first, then the last ``KEPT_CHANGES``."""
-    items = [str(x) for x in lines if str(x).strip()]
-    if not items:
-        return ()
-    first, rest = items[0], items[1:][-KEPT_CHANGES:]
-    return (
-        first[:FIRST_REQUEST_CHARS],
-        *(line[:CHANGE_CARRY_CHARS] for line in rest),
-    )
-
-
 class DesignSession(
-    DurableMixin, AutoMixin, AskMixin, IdeasMixin, TryMixin, LibraryMixin, SaveMixin
+    DurableMixin,
+    EditMixin,
+    AutoMixin,
+    AskMixin,
+    IdeasMixin,
+    TryMixin,
+    LibraryMixin,
+    SaveMixin,
 ):
     """A design chat over one ``MetaBuilderAgent``; see the module contract."""
 
@@ -321,159 +306,6 @@ class DesignSession(
 
     # ------------------------------------------------------------------ one change
 
-    def _edit(
-        self, message: str, *, source: str = "refine", carry: str | None = None
-    ) -> DesignReply:
-        # DECISION plan-2026-11-30T235344-030aea07/D-004
-        # After a build every free-text message is ONE change request, never guessed to be a
-        # question or a command (a regex router already had negation bugs, D-044 of plan
-        # 944e2692, and a per-turn classifier costs a model call): what is not a change is a
-        # method of this class. Do NOT add intent routing here, and do NOT let a message that
-        # looks like a question skip the edit; a wrong guess costs only a visible "No change".
-        current = self._history.current
-        assert current is not None
-        change = safe_text(message, MetaDefaults.REFINE_CHANGE_CHARS)
-        if not change.strip():
-            return self._reply("Say what to change.", ReplyKind.NOT_APPLIED)
-        with self.progress.call("edit"):
-            if current.kind == "fsm":
-                return self._edit_fsm(current, change, source, carry)
-            return self._edit_refine(current, change, source, carry)
-
-    def _edit_fsm(
-        self, current: DraftVersion, change: str, source: str, carry: str | None
-    ) -> DesignReply:
-        spec, why = self._fsm_spec(current)
-        if spec is None:
-            return self._not_applied([why])
-        config = self._agent.meta_config
-        result = self._edit_lane().edit(
-            spec,
-            change,
-            requirement=_JOIN.join(current.requirements),
-            max_rounds=config.max_repair_rounds,
-            max_seconds=config.max_repair_seconds,
-        )
-        if result.outcome is EditOutcome.UNCHANGED:
-            return self._no_change()
-        if result.outcome is EditOutcome.OUTAGE:
-            return self._not_applied(list(result.errors), model_down=True)
-        if result.outcome is not EditOutcome.APPLIED:
-            return self._not_applied(list(result.errors))
-        assert result.artifact is not None and result.spec is not None
-        if _canon(result.artifact) == _canon(current.artifact):
-            return self._no_change()
-        return self._accept(
-            current,
-            change,
-            result.artifact,
-            spec_text(result.spec),
-            result.warnings,
-            True,
-            result.note,
-            source,
-            carry,
-        )
-
-    def _edit_refine(
-        self, current: DraftVersion, change: str, source: str, carry: str | None
-    ) -> DesignReply:
-        seed, why = self._seed_text(current)
-        if seed is None:
-            return self._not_applied([why])
-        agent = self._agent
-        try:
-            agent.adopt(
-                current.artifact,
-                artifact_type=current.kind,
-                spec=seed,
-                requirements=current.requirements,
-                warnings=current.warnings,
-                is_valid=current.is_valid,
-            )
-            stored = agent.get_draft()
-            assert stored is not None
-            text = agent.refine(change)
-        except MetaBuilderError as e:
-            return self._not_applied([str(e)])
-        draft = agent.get_draft()
-        assert draft is not None
-        if len(draft.requirements) != len(stored.requirements) + 1:
-            # refine keeps the session and adds the change to the requirements only when it
-            # applied: the lines after its first one are the problems it found
-            return self._not_applied(text.splitlines()[1:])
-        if _canon(draft.artifact) == _canon(current.artifact):
-            return self._no_change()
-        return self._accept(
-            current,
-            change,
-            draft.artifact,
-            draft.spec or None,
-            draft.warnings,
-            draft.is_valid,
-            "",
-            source,
-            carry,
-        )
-
-    def _accept(
-        self,
-        current: DraftVersion,
-        change: str,
-        artifact: dict[str, Any],
-        spec: str | None,
-        warnings: Iterable[str],
-        is_valid: bool,
-        note: str,
-        source: str,
-        carry: str | None,
-    ) -> DesignReply:
-        # DECISION plan-2026-11-30T235344-030aea07/D-018
-        # A change that code composed from a finding or from a test run (``fix``, ``fix_run``)
-        # is NEVER carried as a requirement: it quotes text of a document or of a model reply, and
-        # ``<requirement>`` sits outside the data fences of every later prompt. ``carry`` is code's
-        # own line for it. Do NOT carry ``change`` for a fix "like any other change", and do NOT
-        # drop the version's own ``change`` (the user reads it in /versions, defanged).
-        version = self._history.append(
-            kind=current.kind,
-            artifact=artifact,
-            spec=spec,
-            requirements=_carry([*current.requirements, carry or change]),
-            change=change,
-            source=source,
-            warnings=[plain(w) for w in warnings],
-            is_valid=is_valid,
-        )
-        said = f" {plain(note)}" if plain(note) else ""
-        text = f"Version {version.number} is the draft now.{said}"
-        if version.warnings:
-            text += f"\n{len(version.warnings)} warning(s); /check lists them."
-        return self._reply(text, ReplyKind.EDIT)
-
-    def _no_change(self) -> DesignReply:
-        return self._reply(
-            "No change: that gives the draft it already is.", ReplyKind.NO_CHANGE
-        )
-
-    def _not_applied(
-        self, problems: list[str], *, model_down: bool = False
-    ) -> DesignReply:
-        lines = [
-            f"- {plain(p.strip().removeprefix('- '), _PROBLEM_CHARS)}"
-            for p in problems
-            if p.strip()
-        ][:_PROBLEMS]
-        head = (
-            "The model could not be reached; the draft is unchanged."
-            if model_down
-            else "The change was not applied; the draft is unchanged."
-        )
-        return self._reply("\n".join([head, *lines]), ReplyKind.NOT_APPLIED)
-
-    def _carry_lines(self, lines: Iterable[str]) -> tuple[str, ...]:
-        """The request lines a restored version carries (see ``_carry``)."""
-        return _carry(lines)
-
     def _model(self) -> LLMInterface:
         """The interface of the model calls this session makes itself (the op lane, the ideas): the
         injected one, else one built once for the configured model (``ModelNotConfiguredError``
@@ -497,31 +329,6 @@ class DesignSession(
                 on_stage=self.progress.lane,
             )
         return self._lane
-
-    def _fsm_spec(self, version: DraftVersion) -> tuple[dict[str, Any] | None, str]:
-        """The compact spec an FSM edit starts from: the one the build kept when the op lane
-        reads it, else the document decompiled; ``(None, reason)`` when neither is editable."""
-        if version.spec:
-            try:
-                kept = json.loads(version.spec)
-                if isinstance(kept, dict):
-                    apply_ops(kept, [])
-                    return kept, ""
-            except (ValueError, TypeError):
-                pass
-        read = decompile("fsm", version.artifact)
-        if read.editable:
-            return read.spec, ""
-        return None, plain(read.editable_reason or _UNREADABLE, _PROBLEM_CHARS)
-
-    def _seed_text(self, version: DraftVersion) -> tuple[str | None, str]:
-        """The spec text a refine of a workflow or agent starts from (``adopt(spec=)``)."""
-        if version.spec:
-            return version.spec, ""
-        read = decompile(version.kind, version.artifact, registry=self._registry)
-        if read.editable:
-            return read.spec_text, ""
-        return None, plain(read.editable_reason or _UNREADABLE, _PROBLEM_CHARS)
 
     # ------------------------------------------------------------------ commands (no model)
 
