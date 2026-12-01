@@ -305,6 +305,8 @@ _ConfigT = TypeVar("_ConfigT", bound=AgentConfig)
 def default_agent_config(
     llm_interface: Any = None,
     config_cls: type[_ConfigT] = AgentConfig,  # type: ignore[assignment]
+    *,
+    model_owned_elsewhere: bool = False,
 ) -> _ConfigT:
     """The config an agent gets when the caller passed none.
 
@@ -312,8 +314,11 @@ def default_agent_config(
     ``ConfiguredAgentBuilder``, ``MetaBuilderAgent``):
         - ``llm_interface``: the interface injected into the agent, or ``None``.
         - ``config_cls``: ``AgentConfig`` or a subclass.
-        - No interface: ``config_cls()``, which raises ``ModelNotConfiguredError``
-          when no ``LLM_MODEL`` is set.
+        - ``model_owned_elsewhere``: the caller holds an interface it has not
+          built yet (a ``RunContext.llm_factory``, which must not be called an
+          extra time); it counts as an interface for the model only.
+        - No interface and not owned elsewhere: ``config_cls()``, which raises
+          ``ModelNotConfiguredError`` when no ``LLM_MODEL`` is set.
         - An interface: its own ``model`` string, else ``LLM_MODEL`` when set,
           else ``PLACEHOLDER_MODEL``; never raises for the model, because the
           interface, not this config, decides which model answers.
@@ -323,7 +328,7 @@ def default_agent_config(
     # interface: with no built-in model it would raise for a user test that
     # passes only a double. Do NOT read a model from the interface any other
     # way than ``interface_model`` (a mock attribute is not a model).
-    if llm_interface is None:
+    if llm_interface is None and not model_owned_elsewhere:
         return config_cls()
     return config_cls(model=interface_model(llm_interface) or model_or_placeholder())
 

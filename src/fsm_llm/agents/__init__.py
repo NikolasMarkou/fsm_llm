@@ -282,7 +282,11 @@ def create_agent(
             if config is not None
             else default_agent_config(
                 kwargs.get("llm_interface")
-                or getattr(kwargs.get("context"), "llm_interface", None)
+                or getattr(kwargs.get("context"), "llm_interface", None),
+                # a context factory owns the model: do not call it an extra time
+                model_owned_elsewhere=(
+                    getattr(kwargs.get("context"), "llm_factory", None) is not None
+                ),
             ),
             instructions=system_prompt,
         )

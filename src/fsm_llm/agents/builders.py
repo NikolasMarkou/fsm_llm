@@ -157,18 +157,21 @@ class ConfiguredAgentBuilder:
         # AgentConfig defaults and ``set_config_option("max_turns", n)`` would
         # be refused. The pattern name is normalised as create_agent does.
         pattern = self._pattern.strip().lower() if self._pattern else None
+        # A model set on the builder is the model: build the base with it so
+        # an unset LLM_MODEL is not consulted (``config_with`` applies it again).
+        model = self._config_options.get("model")
         if pattern == "meta_builder":
+            config_cls: type[AgentConfig] = MetaBuilderConfig
+        else:
+            config_cls = AgentConfig
+        if self._config:
             base: AgentConfig = (
                 MetaBuilderConfig.from_agent_config(self._config)
-                if self._config
-                else default_agent_config(
-                    self._options.get("llm_interface"), MetaBuilderConfig
-                )
+                if pattern == "meta_builder"
+                else self._config.model_copy()
             )
+        elif model is not None:
+            base = config_cls(model=model)
         else:
-            base = (
-                self._config.model_copy()
-                if self._config
-                else default_agent_config(self._options.get("llm_interface"))
-            )
+            base = default_agent_config(self._options.get("llm_interface"), config_cls)
         return config_with(base, **self._config_options)
