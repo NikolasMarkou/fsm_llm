@@ -423,6 +423,28 @@ class TestBudgets:
         assert "Invalid next state" in result.detail["error"]
 
     @HOW
+    async def test_a_step_that_routes_to_its_own_id_is_a_budget_stop(
+        self, how: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A self-routing step never moves the instance, but the id exists: the engine refused the
+        next step, a spent budget (review of plan d8354ea3, B1.4 repair)."""
+        from fsm_llm.workflows.models import WorkflowStepResult
+        from fsm_llm.workflows.steps.routing import AutoStep
+
+        real = AutoStep.execute
+
+        async def execute(self: Any, context: Any) -> Any:
+            if self.step_id == "s2":
+                return WorkflowStepResult(success=True, next_step_id="s2")
+            return await real(self, context)
+
+        monkeypatch.setattr(AutoStep, "execute", execute)
+        executable = _executable(_document(_chain(3)))
+        result = await _go(how, executable, context=RunContext(max_steps=3))
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+        assert result.detail["steps"] == 3
+
+    @HOW
     async def test_the_default_cap_bounds_a_run_with_no_limit(self, how: str) -> None:
         executable = _executable(_document(_chain(DEFAULT_EXECUTABLE_MAX_STEPS + 1)))
         result = await _go(how, executable)
