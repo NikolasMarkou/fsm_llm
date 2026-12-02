@@ -304,7 +304,10 @@ forgets them, they are kept in memory only (a `/resume` does not bring them back
 edges the draft already has does not end as "No change": the change is reported as not applied, with the
 original refusal lines and the edges named beside them. The
 model that writes the edit is told what an edge with no condition does (it is taken on the very next
-message) and how to hold a state until the user asks to go on, with a key of its own gated by `exists`;
+message) and how to hold a state until the user asks to go on, with a key of its own gated by `exists` (to make an
+existing open edge wait, the edit removes it with `remove_transition` first and adds it again with the
+condition: a gated edge added beside the old one changes nothing, and the checker's `redundant-gate` warning
+gives the model a repair round when an edit leaves both);
 the checker's `narration-state` note (see [the check codes](api_reference.md#check-an-fsm-check_fsm))
 shows a state that moves on at once, as an `info` suggestion, and [A State the User Can
 Discuss](fsm_design.md#a-state-the-user-can-discuss) gives the pattern. The model sees the first request and the last seven messages of the chat (the requirements chat before the
