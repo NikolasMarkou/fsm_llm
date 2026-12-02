@@ -164,6 +164,10 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "{at} waits for data that is already there",
         "Remove the wait in {at}. {hint} {detail}",
     ),
+    "narration-state": (
+        "{at} moves on at once",
+        "In {at}, let the user talk before the state moves on. {hint} {detail}",
+    ),
     # the load steps of a workflow or agent document (check_executable)
     "body": (
         "The body of the draft has a problem in {at}",

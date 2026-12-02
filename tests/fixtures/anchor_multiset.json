@@ -1774,6 +1774,11 @@
       "delta": 1,
       "reason": "plan 0bcc06f1 step 8.2: one D-010 anchor in engine/api/forks.py (_add_restored_frame: an interrupt in a child frame rebuild runs no END handler)",
       "token": "plan-2026-12-01T194323-0bcc06f1/D-010"
+    },
+    {
+      "delta": 1,
+      "reason": "plan-2026-12-02T201646-fbd481b2/D-002: narration-state note rule",
+      "token": "plan-2026-12-02T201646-fbd481b2/D-002"
     }
   ]
 }

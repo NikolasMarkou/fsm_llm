@@ -326,6 +326,13 @@ FSM_TRIGGERS: dict[str, Callable[[], Any]] = {
             "end": END,
         }
     ),
+    "narration-state": lambda: _fsm(
+        {
+            "a": _state("a", transitions=[_edge("b")]),
+            "b": _state("b", transitions=[_edge("end")]),
+            "end": END,
+        }
+    ),
     "pass-through-gate": lambda: _fsm(
         {
             "a": _state(
@@ -426,6 +433,14 @@ def test_an_fsm_with_the_defect_gets_a_suggestion_for_its_code(code):
     suggestions = [s for s in suggestions_from(check) if s.code == code]
     assert suggestions  # a document-level code may carry several findings, so several
     _assert_well_formed(suggestions[0], code)
+
+
+def test_a_narration_state_is_a_note_not_a_repair():
+    """Plan fbd481b2 step 1 (D-002): the finding is shown, never sent back to the model."""
+    check = check_draft("fsm", FSM_TRIGGERS["narration-state"]())
+    assert not check.needs_repair
+    (suggestion,) = [s for s in suggestions_from(check) if s.code == "narration-state"]
+    assert (suggestion.severity, suggestion.where) == ("info", "b")
 
 
 @pytest.mark.parametrize("code", sorted(EXECUTABLE_TRIGGERS))

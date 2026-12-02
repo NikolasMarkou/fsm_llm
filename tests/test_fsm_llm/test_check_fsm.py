@@ -6,6 +6,7 @@ bot whose edges were all unconditional) and the ones the analyses are known for.
 
 from __future__ import annotations
 
+import ast
 import json
 from pathlib import Path
 from typing import Any
@@ -237,8 +238,11 @@ class TestFindings:
 
     def test_a_long_path_is_shown_and_never_asked_for_repair(self):
         names = [f"s{i}" for i in range(45)]
+        # each state asks something: a chain of bare narration states is a `narration-state`
+        # note per state (plan fbd481b2 step 1), which this row is not about
         states = [
-            _state(n, edges=[_edge(names[i + 1])]) for i, n in enumerate(names[:-1])
+            _state(n, reply="What next?", edges=[_edge(names[i + 1])])
+            for i, n in enumerate(names[:-1])
         ]
         report = check_fsm(_fsm(*states, _state(names[-1])))
         assert _codes(report) == [("warning", "path-exceeds-budget", "s0")]
@@ -611,7 +615,7 @@ class TestPassThroughGate:
     def test_a_key_gated_two_states_back_is_still_collected(self):
         fsm = _fsm(
             _state("start", edges=[_edge("a", "size")]),
-            _state("a", edges=[_edge("mid")]),
+            _state("a", reply="Which one?", edges=[_edge("mid")]),
             _state("mid", edges=[_edge("done", "size")]),
             _state("done"),
         )
@@ -922,3 +926,194 @@ class TestNegationOperands:
             assert "negation-operands" not in {
                 f.code for f in check_fsm(data).findings
             }, path
+
+
+def _narrates(report: CheckReport) -> list[str]:
+    return [f.state for f in report.findings if f.code == "narration-state"]
+
+
+def _story(middle: dict[str, Any], *extra: dict[str, Any]) -> dict[str, Any]:
+    """``a`` (first) -> ``mid`` -> ``end``; ``mid`` is the state under test."""
+    return _fsm(
+        _state("a", edges=[_edge("mid")]),
+        {"id": "mid", "description": "mid", "purpose": "mid", **middle},
+        _state("end"),
+        *extra,
+    )
+
+
+def _mid(reply: str = "Tell the next scene", **extra: Any) -> dict[str, Any]:
+    return {
+        "response_instructions": reply,
+        "transitions": [_edge("end")],
+        **extra,
+    }
+
+
+class TestNarrationState:
+    """Plan fbd481b2 step 1 (D-002): a non-initial state that only narrates and whose winning
+    edge has no gate moves on at the user's next message, so it cannot be discussed. A note,
+    never an error, never repaired, never in ``FSMValidator.validate()``."""
+
+    def test_a_middle_state_that_only_narrates_is_flagged_once(self):
+        report = check_fsm(_story(_mid()))
+        found = [f for f in report.findings if f.code == "narration-state"]
+        assert [(f.severity, f.state) for f in found] == [("warning", "mid")]
+        assert "'end'" in found[0].message and "next message" in found[0].message
+        assert found[0].fix
+
+    def test_the_first_state_is_never_flagged(self):
+        # `a` narrates and has an open edge, and is the initial state
+        assert _narrates(check_fsm(_story(_mid()))) == ["mid"]
+
+    def test_a_terminal_state_is_never_flagged(self):
+        assert "end" not in _narrates(check_fsm(_story(_mid())))
+
+    @pytest.mark.parametrize(
+        "middle",
+        [
+            _mid("Describe the scene. What do you think?"),
+            _mid("Describe the scene, then ask the user how it feels"),
+            _mid("ASK about the wolf"),
+            _mid(extraction_instructions="Read the opinion"),
+            _mid(required_context_keys=["opinion"]),
+            _mid(
+                field_extractions=[
+                    {
+                        "field_name": "opinion",
+                        "field_type": "str",
+                        "extraction_instructions": "The opinion",
+                    }
+                ]
+            ),
+            _mid(
+                classification_extractions=[
+                    {
+                        "field_name": "mood",
+                        "intents": [
+                            {"name": "happy", "description": "glad"},
+                            {"name": "sad", "description": "unhappy"},
+                        ],
+                        "fallback_intent": "sad",
+                    }
+                ]
+            ),
+            {
+                "response_instructions": "Tell the next scene",
+                "transitions": [
+                    _edge("mid", priority=10),
+                    _edge("end", "k", priority=20),
+                ],
+            },
+            {
+                "response_instructions": "Tell the next scene",
+                "transitions": [_edge("end", "k", priority=10)],
+            },
+            {
+                "response_instructions": "Tell the next scene",
+                "transitions": [
+                    _edge("end", priority=10),
+                    _edge("other", "k", priority=10),
+                ],
+            },
+            {
+                "response_instructions": "Tell the next scene",
+                "transitions": [_edge("end", priority=10), _edge("other", priority=10)],
+            },
+        ],
+        ids=[
+            "question-mark",
+            "word-ask",
+            "word-ask-any-case",
+            "extraction-instructions",
+            "required-keys",
+            "field-extractions",
+            "classification",
+            "self-loop-open-edge",
+            "every-edge-gated",
+            "gated-tie",
+            "open-tie",
+        ],
+    )
+    def test_a_state_that_waits_asks_or_extracts_is_not_flagged(self, middle):
+        other = _state("other")
+        assert _narrates(check_fsm(_story(middle, other))) == []
+
+    def test_the_word_ask_is_a_whole_word(self):
+        # "task" and "asking" are not the word "ask"
+        for reply in ("Describe the task", "Describe the asking price"):
+            assert _narrates(check_fsm(_story(_mid(reply)))) == ["mid"], reply
+
+    def test_a_gated_edge_at_a_lower_priority_does_not_hold_the_state(self):
+        # the open edge wins whenever the gate fails: still a narration state
+        middle = {
+            "response_instructions": "Tell the next scene",
+            "transitions": [_edge("other", "k", priority=5), _edge("end", priority=10)],
+        }
+        assert _narrates(check_fsm(_story(middle, _state("other")))) == ["mid"]
+
+    def test_it_is_a_note_never_repaired_and_never_invalid(self):
+        report = check_fsm(_story(_mid()))
+        assert [f.code for f in report.findings] == ["narration-state"]
+        assert report.is_valid and not report.needs_repair
+        assert report.repair_text() == ""
+        assert report.errors == [] and len(report.warnings) == 1
+
+    def test_the_validator_alone_never_says_it(self):
+        data = _story(_mid())
+        verdict = FSMValidator(data).validate()
+        assert not any("narrat" in m for m in (*verdict.warnings, *verdict.errors))
+        assert len(check_fsm(data).warnings) == len(verdict.warnings) + 1
+
+    def test_the_validate_verdict_lists_it_without_flipping_is_valid(self):
+        verdict = check_fsm(_story(_mid())).as_verdict()
+        assert verdict["is_valid"] is True and verdict["errors"] == []
+        assert [(c["code"], c["state"]) for c in verdict["check"]] == [
+            ("narration-state", "mid")
+        ]
+        assert any("only narrates" in w for w in verdict["warnings"])
+
+
+def _fsm_literals_of(path: Path) -> list[dict[str, Any]]:
+    """Every pure dict literal of ``path`` that holds ``initial_state`` and ``states``."""
+    found = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if not isinstance(node, ast.Dict):
+            continue
+        keys = {k.value for k in node.keys if isinstance(k, ast.Constant)}
+        if {"initial_state", "states"} <= keys:
+            try:
+                found.append(ast.literal_eval(node))
+            except ValueError:  # a literal with a name or a call inside: skipped
+                continue
+    return found
+
+
+def _narration_hits() -> set[tuple[str, str]]:
+    hits: set[tuple[str, str]] = set()
+    for path in _example_fsms():
+        data = json.loads(path.read_text(encoding="utf-8"))
+        hits |= {
+            (path.relative_to(REPO).as_posix(), s) for s in _narrates(check_fsm(data))
+        }
+    for path in sorted((REPO / "examples").rglob("*.py")):
+        for data in _fsm_literals_of(path):
+            hits |= {
+                (path.relative_to(REPO).as_posix(), s)
+                for s in _narrates(check_fsm(data))
+            }
+    return hits
+
+
+class TestNarrationStateCorpus:
+    """The rule over the shipped examples, pinned: a later change of the heuristic shows here."""
+
+    def test_the_examples_corpus_has_exactly_the_measured_hits(self):
+        assert _narration_hits() == {
+            ("examples/basic/story_time/fsm.json", "wolf_attacks_straw"),
+            ("examples/basic/story_time/fsm.json", "wolf_attacks_sticks"),
+            ("examples/basic/story_time/fsm.json", "wolf_attacks_brick"),
+            ("examples/basic/story_time/fsm.json", "conclusion"),
+            ("examples/advanced/e_commerce/run.py", "general_help"),
+            ("examples/advanced/e_commerce/run.py", "delegate_to_product_specialist"),
+        }

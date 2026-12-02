@@ -45,8 +45,9 @@ _FLOW_ERRORS = frozenset(
 )
 # A warning that is shown and never asked of the model again (a long path is a design note;
 # a required key that no edge gates on is not a defect: the engine extracts the keys of the
-# outgoing edges, and a model keeps its design, so a round on it is spent for nothing).
-_NOT_REPAIRED = frozenset({"path-exceeds-budget", "ungated-key"})
+# outgoing edges, and a model keeps its design, so a round on it is spent for nothing; a
+# narration state is a note, see `_narration`).
+_NOT_REPAIRED = frozenset({"path-exceeds-budget", "ungated-key", "narration-state"})
 _UNGATED_KEY = "that no transition condition gates on"
 # The codes the validator itself gives (the rest are flow and rule findings of this module).
 _VALIDATOR_CODES = frozenset(
@@ -60,6 +61,7 @@ _FIXES = (
         "every state except the first must be the target of some edge",
     ),
 )
+_ASK_WORD = re.compile(r"\bask\b", re.IGNORECASE)
 _STATE_IN_MESSAGE = re.compile(r"[Ss]tate '([^']*)'")
 # The validator's own wording of the hollow shape (structure.py); `hollow-state` replaces it.
 _VALIDATOR_HOLLOW = "no transitions with conditions requiring these keys"
@@ -345,6 +347,68 @@ def _pass_through(
     return found
 
 
+# DECISION plan-2026-12-02T201646-fbd481b2/D-002
+# `narration-state` is a WARNING that is never repaired (`_NOT_REPAIRED`, shown as `info` by the
+# design chat) and lives here, in `check_fsm`, only. Do NOT make it an error (a story that moves on
+# is legal and `--strict` already fails every warning), do NOT send it to a repair round (a model
+# that keeps its design would waste the round), do NOT move it into `FSMValidator.validate()` (never
+# stricter than the loader), and do NOT widen it to every open edge (29% of the examples corpus:
+# a greeting that asks and then moves on is fine). The hits over `examples/` are pinned by
+# `TestNarrationState` in tests/test_fsm_llm/test_check_fsm.py.
+def _narration(definition: FSMDefinition) -> list[CheckFinding]:
+    """``narration-state``: a conversation state, not the first, that only narrates and whose
+    winning edge is open, so it moves on at the user's next message whatever that says.
+
+    The winning edge is open when the edges with no gate name exactly one target at their lowest
+    priority ``P``, that target is not the state itself and no gated edge at ``P`` names another
+    target (a gated tie, a self-loop or an open tie is a state that can stay or ask the
+    classifier). The state only narrates when its ``response_instructions`` hold no ``?`` and no
+    whole word ``ask`` and it declares no extraction of any kind. Static: no condition is
+    evaluated. The rule is the one of ``findings/fsm-runtime-interactivity.md`` (4), rule D."""
+    found: list[CheckFinding] = []
+    for sid, state in definition.states.items():
+        edges = state.transitions or []
+        if sid == definition.initial_state or not edges:
+            continue
+        if kind_of(state).name != "conversation":
+            continue
+        open_edges = [e for e in edges if not _gated(e)]
+        if not open_edges:
+            continue
+        floor = min(e.priority for e in open_edges)
+        targets = {e.target_state for e in open_edges if e.priority == floor}
+        if len(targets) != 1:
+            continue
+        (target,) = targets
+        if target == sid or any(
+            e.priority == floor and e.target_state != target for e in edges if _gated(e)
+        ):
+            continue
+        reply = state.response_instructions or ""
+        if "?" in reply or _ASK_WORD.search(reply):
+            continue
+        if (
+            state.extraction_instructions
+            or state.required_context_keys
+            or state.field_extractions
+            or state.classification_extractions
+        ):
+            continue
+        found.append(
+            CheckFinding(
+                "warning",
+                "narration-state",
+                sid,
+                f"state '{sid}' only narrates and its edge to '{target}' has no condition, "
+                "so the conversation moves on at the user's next message whatever it says "
+                "and the user cannot ask about or discuss this state first",
+                f"make the edge to '{target}' wait for the user (a condition on a key that "
+                f"'{sid}' sets only when the user asks to go on), or have '{sid}' ask a question",
+            )
+        )
+    return found
+
+
 def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
     """Check the FSM definition ``data`` (a dict as loaded from JSON) as a whole.
 
@@ -360,7 +424,10 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
         (``!`` or ``!!`` with more than one operand: ``!`` reads only the first, ``!!`` is
         always false) and
         ``pass-through-gate`` (every edge out of a non-initial state waits only for keys
-        that every path into it already collected). A gate on
+        that every path into it already collected) and ``narration-state`` (a non-initial
+        state that only narrates, no ``?`` or word "ask" and no extraction, whose winning
+        edge has no gate, so it moves on at the user's next message; a note: never repaired,
+        never an error, never in ``FSMValidator.validate()``). A gate on
         ``exists`` is a gate. The flow and rule findings run only on a definition that
         loads. Never raises.
     """
@@ -403,6 +470,7 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
         ]
         extra += _rules(definition.states)
         extra += _pass_through(definition, inputs)
+        extra += _narration(definition)
     hollow = {f.state for f in extra if f.code == "hollow-state"}
     for severity, message in raw:
         match = _STATE_IN_MESSAGE.search(message)
