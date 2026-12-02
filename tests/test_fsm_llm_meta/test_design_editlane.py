@@ -300,6 +300,43 @@ class TestRepair:
         assert repair.count(REPAIR_END) == 1 and "<b>" not in repair
         assert "(CHECK REPORT END)" in repair
 
+    # D-004 of this plan: the repair turn of the lane tells what the build path cannot
+    def test_a_refused_round_says_nothing_of_the_list_was_kept(self):
+        edit, llm = lane(reply(REFUSED), reply(GREET))
+        edit.edit(_spec(), "greet")
+        repair = _text(llm.requests[1], 2)
+        assert "Nothing of your last list was kept" in repair
+        assert "whole corrected list" in repair
+        assert "complete corrected JSON object" not in repair
+
+    def test_an_invalid_round_says_nothing_of_the_list_was_kept(self):
+        edit, llm = lane(
+            reply(ORPHAN),
+            reply([*ORPHAN, {"op": "remove_state", "state_id": "lonely"}]),
+        )
+        edit.edit(_spec(), "add a lonely state")
+        repair = _text(llm.requests[1], 2)
+        assert "Nothing of your last list was kept" in repair
+        assert "whole corrected list" in repair
+        assert "complete corrected JSON object" not in repair
+
+    def test_a_warning_round_asks_for_the_whole_list_too(self):
+        edit, llm = lane(reply(GREET_WARN), reply(GREET_WARN))
+        edit.edit(_spec(), "greet", max_rounds=1)
+        repair = _text(llm.requests[1], 2)
+        assert "whole corrected list" in repair
+        assert "complete corrected JSON object" not in repair
+
+    def test_the_build_repair_message_keeps_its_own_ending(self):
+        from fsm_llm.agents.meta_prompts import repair_message
+
+        text = repair_message("line one")
+        assert text.endswith(
+            f"{REPAIR_END}\nFix every finding and answer with the complete "
+            "corrected JSON object only."
+        )
+        assert "Nothing of your last list" not in text
+
     def test_a_warning_the_edit_introduced_takes_a_round_while_one_is_open(self):
         spec = _spec()
         edit, llm = lane(reply(GREET_WARN), reply(GREET_WARN))

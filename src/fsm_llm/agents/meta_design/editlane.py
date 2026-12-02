@@ -7,7 +7,8 @@ for the operations only (``ops.py``), code applies them to the decompiled spec, 
 judged exactly as a build is: the real assembly compiles the spec and ``check_fsm`` judges the
 document (``HandlersMixin._judge_build_reply``, the build judge of ``MetaBuilderAgent``, no copy of it). A refused list
 or a failed check gets at most ``max_rounds`` repair rounds, each one re-sending the SAME edit
-prompt with the model's last reply and the builder's own ``repair_message`` of the findings. This
+prompt with the model's last reply and the builder's own ``repair_message`` of the findings (its
+ending says nothing of the last list was kept and asks for the whole list again). This
 is the loop contract of ``MetaBuilderAgent._build_loop`` (rounds and seconds decided BEFORE each
 call, a warning-only build takes a round while one is open, a round that ends worse than an
 earlier valid build leaves that build, an outage keeps the last result) over one model call per
@@ -95,6 +96,14 @@ _WORSE = (MetaBuildOutcome.INVALID, MetaBuildOutcome.MALFORMED)
 # what a round that never reached the judge is called (the op list or the reply was refused)
 _REFUSED = "refused"
 _UNCHANGED = "unchanged"
+# The closing instruction of a repair turn. Every round re-applies the model's list to the ORIGINAL
+# spec, so nothing of the last list was kept: say so, and ask for the whole list again, not for the
+# build path's "complete corrected JSON object" (the build path's own default text is unchanged).
+_REPAIR_ENDING = (
+    "Nothing of your last list was kept: the FSM is still the one above. Answer with the "
+    "whole corrected list of operations, every operation the change needs and not only the "
+    "ones the lines name, as one JSON object with note and ops."
+)
 
 
 class EditOutcome(str, Enum):
@@ -452,7 +461,8 @@ class EditLane:
                     "content": repair_message(
                         current.repair
                         if current.repair is not None
-                        else _BuildJudge._repair_text(current.data)
+                        else _BuildJudge._repair_text(current.data),
+                        ending=_REPAIR_ENDING,
                     ),
                 },
             ]
