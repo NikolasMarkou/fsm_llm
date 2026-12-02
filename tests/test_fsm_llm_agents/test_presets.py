@@ -1340,6 +1340,147 @@ class TestPresetFilesNeedNoOrder:
         assert "secret-token" not in repr(report)
         assert {"filebase", "third"} <= {e.id for e in registry.list()}
 
+    def test_an_item_that_raises_an_executable_error_is_reported_with_its_message(
+        self,
+    ):
+        # Plan 0bcc06f1 step 13.6 (D-016, reviewer pass 5 concern 5): the text says "by class
+        # name" for any other exception and the registry's own text for an `ExecutableError`
+        # raised when the item is added (the same text an invalid document gets).
+        from fsm_llm.core.names import NameRegistry
+        from fsm_llm.engine.executables import ExecutableError
+
+        class BadId:
+            @property
+            def id(self) -> str:
+                raise ExecutableError("registry-own-text")
+
+        class BadValue:
+            @property
+            def id(self) -> str:
+                raise ValueError("secret-token-789")
+
+        sources: NameRegistry[Any] = NameRegistry("executable_sources")
+        sources.register("one", lambda: [BadId(), BadValue()])
+        registry = ExecutableRegistry(sources=sources)
+
+        report = registry.load_sources()
+
+        assert sorted(report.failed["one"]) == ["ValueError", "registry-own-text"]
+        assert "secret-token" not in repr(report)
+
+
+class TestDocumentedResidualsOfPresetBinding:
+    """Plan 0bcc06f1 step 13.6 (D-016): a dependent preset is bound to its base BEFORE the pass
+    knows which entry the registry finally serves for that id. Each row pins a layout that the
+    docs and the CHANGELOG name as a documented residual. A row is NOT a desirable behaviour: if
+    the code ever binds the served entry in one of these layouts, update the row and the text
+    together (the permanent one of step 13.5, `dup` 2 defined by a later preset, is
+    `test_a_greater_base_version_defined_by_a_later_preset_is_not_followed` above)."""
+
+    @staticmethod
+    def _tag(registry: ExecutableRegistry, doc_id: str) -> Any:
+        return registry.get(doc_id).envelope.body.options["classification"]
+
+    @pytest.mark.parametrize(("kept", "other"), [("2", "1"), ("abc", "1")])
+    def test_a_waiting_file_that_keeps_serving_its_entry_leaves_the_dependent_elsewhere(
+        self, tmp_path, kept, other
+    ):
+        """Documented residual (D-016), layout 1: `a.json` served `x` and now waits for a base
+        that does not exist, so it fails at the stall and keeps serving its old entry, while
+        `b.json` defines `x` with another version; `g` is built on `b.json`. With the label
+        `abc` the registry refuses `b.json` and `g` stays built on the refused entry."""
+        _write(
+            tmp_path, "a.json", dict(_base_file("x", classification=True), version=kept)
+        )
+        registry = ExecutableRegistry([tmp_path])
+        registry.reload()
+        _write(tmp_path, "a.json", dict(_preset("x", "missing"), version=kept))
+        _write(
+            tmp_path,
+            "b.json",
+            dict(_base_file("x", classification=False), version=other),
+        )
+        _write(tmp_path, "g.json", _preset("g", "x"))
+
+        for _ in range(2):  # the same on every reload of the unchanged files
+            report = registry.reload()
+
+            assert [Path(k).name for k in report.failed] == ["a.json"]
+            assert (registry.get("x").version, self._tag(registry, "x")) == (kept, True)
+            assert self._tag(registry, "g") is False
+            assert len(report.collisions) == (1 if kept == "abc" else 0)
+        fresh = ExecutableRegistry([tmp_path])
+        fresh.reload()
+        assert (fresh.get("x").version, self._tag(fresh, "g")) == (other, False)
+
+    @pytest.mark.parametrize(
+        ("name", "served", "pid", "pversion", "bid", "bversion"),
+        [
+            ("case", ("X", "1"), "X", "1", "x", "2"),
+            ("label", ("x", "abc"), "x", "abc", "x", "1"),
+            ("same-version", ("x", "1"), "x", "1", "x", "1"),
+        ],
+    )
+    def test_a_variant_of_the_base_defined_by_a_later_preset_leaves_the_dependent_on_the_plain_file(
+        self, tmp_path, name, served, pid, pversion, bid, bversion
+    ):
+        """Documented residual (D-016), layout 2: `a.json` is a preset that defines the base id
+        (a case variant, a label beside a numeric version, the same version from an earlier
+        file) and loads in a later round than `third`, which binds the plain `b.json`; the
+        registry refuses `b.json` in the same reload and serves `a.json`'s entry."""
+        _write(tmp_path, "a.json", dict(_preset(pid, "y"), version=pversion))
+        _write(
+            tmp_path,
+            "b.json",
+            dict(_base_file(bid, classification=False), version=bversion),
+        )
+        _write(tmp_path, "c.json", _preset("third", "x"))
+        _write(tmp_path, "d.json", _preset("y", "z"))
+        _write(tmp_path, "e.json", _base_file("z", classification=True))
+        registry = ExecutableRegistry([tmp_path])
+
+        for _ in range(2):  # the first load and a reload of the same files
+            report = registry.reload()
+
+            assert report.failed == {}, name
+            assert len(report.collisions) == 1, name
+            assert "b.json" in report.collisions[0], name
+            entry = registry.get(served[0])
+            assert (entry.id, entry.version) == served, name
+            assert self._tag(registry, served[0]) is True
+            assert self._tag(registry, "third") is False
+
+    def test_a_kept_base_refused_in_the_reload_that_bound_it_is_rebound_by_the_next_reload(
+        self, tmp_path
+    ):
+        """Documented residual (D-016), layout 3: `b_f.json` (the base `x`) breaks, so its kept
+        entry is offered to `g` in round 1; `a_c.json`, which sorts first, defines the same id
+        and version as a preset in round 2, and the assembly of the SAME reload refuses the kept
+        entry. `g` stays on the refused entry in that reload; the next reload, with no file
+        change, finds no kept entry and binds the entry now served."""
+        _write(tmp_path, "b_f.json", _base_file("x", classification=False))
+        _write(tmp_path, "c_g.json", _preset("g", "x"))
+        _write(tmp_path, "e_z.json", _base_file("z", classification=True))
+        registry = ExecutableRegistry([tmp_path])
+        assert registry.reload().failed == {}
+        assert (self._tag(registry, "x"), self._tag(registry, "g")) == (False, False)
+
+        (tmp_path / "b_f.json").write_text("{ half", encoding="utf-8")
+        _write(tmp_path, "a_c.json", _preset("x", "y"))
+        _write(tmp_path, "d_y.json", _preset("y", "z"))
+
+        second = registry.reload()
+        assert [Path(k).name for k in second.failed] == ["b_f.json"]
+        assert len(second.collisions) == 1
+        assert Path(registry.source_of("x")).name == "a_c.json"
+        assert (self._tag(registry, "x"), self._tag(registry, "g")) == (True, False)
+
+        for _ in range(2):
+            third = registry.reload()
+            assert [Path(k).name for k in third.failed] == ["b_f.json"]
+            assert third.collisions == ()
+            assert (self._tag(registry, "x"), self._tag(registry, "g")) == (True, True)
+
 
 class TestAMemberThatIsNotARegularFileIsNotRead:
     """Plan 0bcc06f1 step 13b (audit claim 4): a FIFO named x.json hung the load."""

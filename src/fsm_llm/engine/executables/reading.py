@@ -1,6 +1,9 @@
 """Reading and assembling the path sources of ``ExecutableRegistry`` (``ReadingMixin``): the
 files of a path source are read and validated, a preset file binds its base from what the same
-pass loaded, and the entries a snapshot serves are assembled, first source wins.
+pass loaded, and the entries a snapshot serves are assembled, first source wins. A preset is
+bound before the pass knows which entry the registry finally serves for its base id, and is
+never rebuilt inside the pass: the residual layouts are listed in the docstring of ``registry``
+(D-016 of plan 0bcc06f1).
 
 Layer ``engine`` (plan 0bcc06f1, steps 12.1 and 13.5): split out of ``registry.py`` so the
 registry keeps its headroom under the module size cap and the whole reading logic sits in one
@@ -79,9 +82,9 @@ def _in_rounds(
     settled (added, or refused and reported by *attempt* itself) and the problem text when it
     failed; *fail* records that problem. A preset whose base *has_base* does not hold yet is
     deferred; each round attempts the deferred presets in list order, so a chain resolves in
-    any order. A round that settles nothing ends the loop: every preset still deferred has its
-    base nowhere (a cycle, or no such item), each is attempted once for its own problem and
-    only then reported as failed, so no one of them is ever offered as a base to another
+    any order. A round that settles nothing ends the loop: every preset still deferred has no
+    base the pass can bind (a cycle, or no such item), each is attempted once for its own
+    problem and only then reported as failed, so no one of them is ever offered as a base to another
     (D-013, D-015 of plan 0bcc06f1). Bounded: every round settles at least one item, else the
     loop ends.
     """
@@ -293,7 +296,9 @@ class ReadingMixin:
         of the files that FAILED HARD in this pass (*keep*, read live), in the order `reload`
         assembles them (memory first, then the files in FILE order, *order*); `_assemble`
         refuses what it refuses and `_Snapshot.latest` picks the greatest version, so the base
-        is the entry that `get` serves.
+        is the entry that `get` would serve among those known when a preset is bound; a
+        definition of the id that a later round stages, or the kept entry of a file that only
+        fails at the stall, is not known then (D-016 of plan 0bcc06f1).
         """
         at = {label: i for i, label in enumerate(order)}
         held: dict[
@@ -316,7 +321,10 @@ class ReadingMixin:
         # read a file entry of the previous snapshot for a label NOT in `keep` (a file removed or
         # replaced in this pass: the preset must follow the file as it is now, or fail when it
         # is gone), do NOT keep a second version ranking or a second first-wins rule next to
-        # `_assemble` (a base the registry refuses is never the base: D-014), do NOT make a
+        # `_assemble` (a base the registry refuses, among the entries known when the dependent
+        # is bound, is never the base: D-014), do NOT add a rebuild-until-stable loop (D-016
+        # of plan 0bcc06f1: unprototyped, and the hold-back machinery it would resemble failed
+        # in four review rounds; the residual layouts are documented and pinned), do NOT make a
         # preset wait on other files (the phases of `_in_rounds` replace the hold-back), and do
         # NOT take a second lock here: `reload` keeps the one atomic swap (D-059 of plan
         # ace7a8c8). A staged entry competes by FILE order, not by the round it loaded in.
