@@ -354,6 +354,33 @@ class TestTheLockAndTheConversationAreReleasedEveryWay:
 
         _nothing_open(engine)
 
+    def test_a_stream_first_stepped_on_a_worker_and_closed_elsewhere_frees_the_lock(
+        self,
+    ) -> None:
+        # A guard, not a fix (audit B1.6, plan d8354ea3 step 16): ``SolveLock.release`` by any
+        # thread unlocks, as ``threading.Lock``, so a stream first stepped on one thread may be
+        # closed from another. An owner check on release would leak the lock for good here.
+        engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
+        stream = engine.solve_problem_stream(_PROBLEM)
+        errors: list[BaseException] = []
+
+        def step() -> None:
+            try:
+                next(stream)
+            except BaseException as error:
+                errors.append(error)
+
+        worker = threading.Thread(target=step)
+        worker.start()
+        worker.join()
+        assert errors == []
+        assert engine._solve_lock.locked()
+
+        stream.close()  # on the main thread, not the one that took the lock
+
+        _nothing_open(engine)
+        assert engine.solve_problem(_PROBLEM)[0] == _VALID_SCRIPT["final_solution"]
+
     def test_a_dropped_stream_releases_the_lock_and_ends_the_conversation(self) -> None:
         engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
         stream = engine.solve_problem_stream(_PROBLEM)

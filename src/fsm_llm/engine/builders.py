@@ -78,8 +78,16 @@ def refuse_named_options(
         method = hint.get(name) or (
             f"set_{name}" if hasattr(owner, f"set_{name}") else None
         )
-        use = f"use {method}()" if method else "use the builder's typed setter"
-        errors.append(f"option {name!r} names a constructor parameter; {use}")
+        if method:
+            errors.append(
+                f"option {name!r} names a constructor parameter; use {method}()"
+            )
+        else:
+            errors.append(
+                f"option {name!r} names a constructor parameter that "
+                f"{owner.__name__} has no setter for; pass it to "
+                f"{getattr(target, '__name__', 'the constructor')}() directly"
+            )
     if errors:
         raise BuildError(
             f"Cannot build {owner.__name__}: " + "; ".join(errors), errors=errors

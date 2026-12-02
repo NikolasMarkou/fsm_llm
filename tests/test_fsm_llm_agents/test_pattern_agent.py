@@ -20,6 +20,7 @@ from fsm_llm.agents import ReactAgent, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_inputs as pi
 from fsm_llm.agents.base import BaseAgent, accepts_tools
+from fsm_llm.agents.base.helpers import caller_prompt_keys
 from fsm_llm.agents.definitions import AgentResult, AgentTrace
 from fsm_llm.agents.fsm_definitions import build_react_fsm
 from fsm_llm.agents.handlers.context import HandlerContext
@@ -478,3 +479,42 @@ class TestNothingPerRunIsKept:
         _react(hitl=runs._hitl(), use_classification=True).run("find it")
 
         assert envelope.model_dump(mode="json") == before
+
+
+class TestReactFsmIsTheEnvelopesFsm:
+    """``ReactAgent._fsm_for_run`` builds through ``build_react_fsm`` and not through
+    ``self.envelope`` (audit claim A17, plan d8354ea3 step 16). The two paths are byte-identical
+    today; this row is a GUARD that passes on the parent (nothing is red by nature) and fails
+    the day the two drift, for the three classes that share the ``react`` loop."""
+
+    @pytest.mark.parametrize("hitl_on", [False, True], ids=["plain", "hitl"])
+    @pytest.mark.parametrize(
+        "cls_name", ["ReactAgent", "VerifiedReactAgent", "AutoMemoryReactAgent"]
+    )
+    def test_the_run_fsm_equals_pattern_fsm_of_the_envelope(self, cls_name, hitl_on):
+        from fsm_llm import agents as agents_pkg
+
+        cls = getattr(agents_pkg, cls_name)
+        kw: dict[str, Any] = {"hitl": runs._hitl()} if hitl_on else {}
+        agent = cls(
+            runs._tools(flagged=False),
+            config=runs._config(),
+            llm_interface=runs.ScriptedModel(),
+            **kw,
+        )
+        task = "find it"
+        ctx = {"caller_key": "x"}
+        got = agent._fsm_for_run(task, ctx)
+        want = PatternAgent._fsm_for_run(agent, task, ctx)
+        assert got == want
+        assert ("await_approval" in got["states"]) is hitl_on
+        assert got == pi.pattern_fsm(
+            agent.envelope,
+            tools=agent.tools,
+            task_description=task,
+            approval=agent._hitl_active,
+            options=agent._options,
+            output_schema=agent.config.output_schema,
+            context_keys=caller_prompt_keys(ctx),
+            variables=agent._text_variables(),
+        )

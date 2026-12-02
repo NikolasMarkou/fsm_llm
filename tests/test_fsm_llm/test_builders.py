@@ -220,6 +220,22 @@ class TestAPIBuilder:
         assert method in str(exc.value)
         assert exc.value.errors
 
+    @pytest.mark.parametrize("name", ["context", "executors", "targets"])
+    def test_option_without_a_builder_setter_names_the_constructor(self, name):
+        from fsm_llm import APIBuilder
+
+        b = (
+            APIBuilder()
+            .set_definition(_definition_dict())
+            .set_llm_option(name, object())
+        )
+        with pytest.raises(BuildError) as exc:
+            b.build()
+        assert name in str(exc.value)
+        assert "no setter" in str(exc.value)
+        assert "API()" in str(exc.value)
+        assert "typed setter" not in str(exc.value)
+
     def test_every_conflicting_option_is_listed(self):
         from fsm_llm import APIBuilder
 

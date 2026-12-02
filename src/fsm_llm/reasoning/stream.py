@@ -32,8 +32,9 @@ class SolveLock:
     ``with lock:`` as for ``threading.Lock``. One difference: a BLOCKING ``acquire`` (and ``with``)
     by the thread that already holds it raises ``ReasoningExecutionError`` instead of waiting for
     itself; ``acquire(blocking=False)`` by that thread answers ``False`` as a ``Lock`` does; another
-    thread waits its turn. ``release`` by a thread that does not hold the lock is the ``Lock``
-    error (``RuntimeError``).
+    thread waits its turn. ``release`` by any thread unlocks, as ``threading.Lock`` does (a stream
+    first stepped on one thread may be closed from another); releasing an unlocked lock raises
+    ``RuntimeError``.
     """
 
     def __init__(self) -> None:

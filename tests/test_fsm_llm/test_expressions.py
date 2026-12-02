@@ -9,7 +9,7 @@ real FSM transitions.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -31,6 +31,7 @@ from fsm_llm.core.expressions import (
     registry,
     soft_equals,
 )
+from fsm_llm.core.expressions.access import get_var
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.logging import logger
 from tests.test_fsm_llm.support import _a2_state, _gate_fsm, _Prov
@@ -1580,3 +1581,32 @@ class TestChainsStopAtTheFirstBrokenPair:
         _CountingProbe.touched = 0
         assert fn(first, second, *[_CountingProbe() for _ in range(2000)]) is False
         assert _CountingProbe.touched == 0
+
+
+class TestGetVarIndexing:
+    """The indexing rules of ``get_var`` that its docstring states (audit B3.4, plan d8354ea3
+    step 16): PINS of the json-logic-py behaviour, green on the parent by nature."""
+
+    _DATA: ClassVar[dict[str, Any]] = {
+        "code": "abc",
+        "items": [1, 2, 3],
+        "keyed": {"0": "zero-key"},
+    }
+
+    @pytest.mark.parametrize(
+        ("path", "expected"),
+        [
+            ("code.0", "a"),
+            ("code.-1", "c"),
+            ("items.0", 1),
+            ("items.-1", 3),
+            ("items.+1", 2),
+            ("keyed.0", "zero-key"),
+        ],
+    )
+    def test_numeric_segments_index_sequences_and_strings(self, path, expected):
+        assert get_var(self._DATA, path, "NF") == expected
+
+    @pytest.mark.parametrize("path", ["items.3", "items.-4", "code.9", "items.x"])
+    def test_an_index_out_of_range_or_not_a_number_is_not_found(self, path):
+        assert get_var(self._DATA, path, "NF") == "NF"

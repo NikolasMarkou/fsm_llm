@@ -398,6 +398,8 @@ class EventLog(ToolEventsMixin):
         ``API`` objects share one ``EventLog`` and so one writer: the lock cannot tell them
         apart). ``LogCorruptError`` for a damaged log (the lock is released again),
         ``EventPayloadError`` for a bad id, ``LogWriteError`` for a closed log or an OS failure.
+        The writer is not pinned: under a small ``max_open_writers`` an append of another
+        conversation can evict it and so lose the lock taken before the read.
         """
         check_conversation_id(conversation_id)
         # DECISION plan-2026-11-18T071726-5a6a1f80/D-007

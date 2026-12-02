@@ -36,6 +36,12 @@ def get_var(data: dict[str, Any], var_name: str, not_found: Any = None) -> Any:
         - Supports both dictionary key access and list index access
         - Numeric keys are automatically converted for list indexing
         - Returns not_found value for any access failures
+        - Each segment is tried as the string key first, then as ``int(segment)`` on any
+          sequence, so a numeric segment also indexes a STRING (``code.0`` is its first
+          character), a negative index counts from the end (``items.-1`` is the last item,
+          ``items.-4`` of three items is not found), and Python's ``int()`` leniency applies
+          (``items.+1`` is ``items.1``, a segment with surrounding spaces or ``_`` digit
+          separators converts too). This is the json-logic-py behaviour, kept as it is.
     """
     if var_name == "" or var_name is None:
         return data
