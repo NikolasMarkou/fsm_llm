@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import os
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +41,7 @@ from fsm_llm.agents.meta_output import build_report, format_summary
 from fsm_llm.agents.meta_prompts import build_artifact_prompt
 from fsm_llm.core.definitions.executable_workflow import executable_step_keys
 from fsm_llm.engine.executables.directory import load_directory_registry
-from tests.conftest import symlink_or_skip
+from tests.conftest import run_unless_fifo_blocks, symlink_or_skip
 from tests.test_fsm_llm_meta.conftest import (
     ScriptedMetaLLM,
     agent_reply,
@@ -888,24 +887,12 @@ class TestSkipKindsNeverReadsALinkOrAFifo:
         directory = tmp_path / "docs"
         directory.mkdir()
         symlink_or_skip(directory / "fifo_link.json", fifo)
-        done = threading.Event()
 
-        def load() -> None:
-            load_directory_registry(
+        finished = run_unless_fifo_blocks(
+            lambda: load_directory_registry(
                 directory, [], prog="probe", skip_kinds=("workflow",)
-            )
-            done.set()
+            ),
+            fifo,
+        )
 
-        thread = threading.Thread(target=load, daemon=True)
-        thread.start()
-        try:
-            assert done.wait(5), "the load blocked on a FIFO behind a symbolic link"
-        finally:
-            if (
-                thread.is_alive()
-            ):  # release a reader stuck in open(); no-op when it ended
-                try:
-                    os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
-                except OSError:
-                    pass
-                thread.join(2)
+        assert finished, "the load blocked on a FIFO behind a symbolic link"

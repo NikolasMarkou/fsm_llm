@@ -40,6 +40,7 @@ from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
+from tests.conftest import run_unless_fifo_blocks
 
 #: ``task_template`` and ``config_overrides`` of the deleted ``BUILTIN_SOPS`` (``str.format`` text).
 OLD_SOPS: dict[str, tuple[str, dict[str, Any], dict[str, Any]]] = {
@@ -982,7 +983,6 @@ class TestAMemberThatIsNotARegularFileIsNotRead:
 
     def test_a_fifo_is_skipped_with_a_report_and_the_other_files_load(self, tmp_path):
         import os
-        import threading
 
         if not hasattr(os, "mkfifo"):
             pytest.skip("no os.mkfifo on this platform")
@@ -991,21 +991,12 @@ class TestAMemberThatIsNotARegularFileIsNotRead:
         os.mkfifo(fifo)
         outcome: list[Any] = []
 
-        def load() -> None:
-            outcome.append(ExecutableRegistry.from_paths([tmp_path]).reload())
+        finished = run_unless_fifo_blocks(
+            lambda: outcome.append(ExecutableRegistry.from_paths([tmp_path]).reload()),
+            fifo,
+        )
 
-        worker = threading.Thread(target=load, daemon=True)
-        worker.start()
-        worker.join(5)
-        if worker.is_alive():
-            # release a reader blocked in open(): a writer end lets it return
-            try:
-                fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
-                os.close(fd)
-            except OSError:
-                pass
-            worker.join(5)
-            pytest.fail("loading a directory with a FIFO member blocked")
+        assert finished, "loading a directory with a FIFO member blocked"
         report = outcome[0]
         assert {"filebase"} == {i for i, _ in report.ids}
         assert report.failed == {

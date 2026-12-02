@@ -8,7 +8,9 @@ import math
 import os
 import socket
 import sys
+import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NoReturn
 from unittest.mock import Mock
@@ -108,6 +110,43 @@ def symlink_or_skip(
         link.symlink_to(target, target_is_directory=is_dir)
     except (OSError, NotImplementedError):
         pytest.skip("symlinks are not supported here")
+
+
+def run_unless_fifo_blocks(
+    work: Callable[[], object], fifo: Path, *, seconds: float = 5.0
+) -> bool:
+    """Run ``work`` on a daemon thread; free a reader stuck on ``fifo`` when it outlives ``seconds``.
+
+    Interface contract (the one watchdog of a test that must not hang on a FIFO; create the
+    FIFO with ``os.mkfifo`` under a ``hasattr(os, "mkfifo")`` skip first):
+        - Parameters: the no-argument callable under test, the FIFO path it may open, and the
+          wait in seconds (default 5).
+        - Returns ``True`` when ``work`` ended within ``seconds``, ``False`` when it was still
+          blocked: the reader is then released through a non-blocking writer end (a no-op error
+          is ignored) and given 2 more seconds, so no thread outlives the test.
+        - Failure mode: an exception raised by ``work`` is re-raised in the caller.
+    """
+    failure: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            work()
+        except BaseException as error:  # re-raised in the caller
+            failure.append(error)
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(seconds)
+    finished = not worker.is_alive()
+    if not finished:
+        try:  # a writer end lets a reader blocked in open() return
+            os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+        except OSError:
+            pass
+        worker.join(2)
+    if failure:
+        raise failure[0]
+    return finished
 
 
 #: ``OSError.winerror`` values Windows gives a file name it cannot hold (invalid name,
