@@ -248,14 +248,19 @@ class ConversationExtractionMixin(_ConversationSurface):
                     f"missing={missing_names}"
                 )
 
-                if missing_field_configs:
+                # One call per field: each sees the turn's values of the fields
+                # listed BEFORE it (what its first prompt could see), never one
+                # listed after it.
+                listed = list(cfg_by_name)
+                for missing in missing_field_configs:
+                    earlier = listed[: listed.index(missing.field_name)]
                     retry_results = await self._aexecute_field_extractions(
                         instance,
                         user_message,
-                        missing_field_configs,
+                        [missing],
                         conversation_id,
                         memo,
-                        seed=field_values,
+                        seed={n: field_values[n] for n in earlier if n in field_values},
                     )
                     for result in retry_results:
                         if result.is_valid and result.value is not None:

@@ -174,3 +174,68 @@ class TestRetrySeededWithTheTurnsFieldValues:
         # the retry's own earlier field, as in any single pass)
         assert _already(prompts["beta"][0]) == {}
         assert _already(prompts["beta"][1]) == {"alpha": _ALPHA}
+
+
+class TestWhatASeededRetryMaySee:
+    """Plan 0bcc06f1 step 15.1: probes of the seed (completion fix). PINS of the behaviour of
+    HEAD unless a row says otherwise: a retry shows a field the values the same field's first
+    prompt could have shown."""
+
+    def test_a_narrow_context_keys_field_never_sees_a_later_listed_field(self):
+        fsm = _fsm(
+            [
+                _field("alpha"),
+                _field("beta", context_keys=["alpha"]),
+                _field("gamma"),
+            ]
+        )
+        script = {"alpha": [_ALPHA], "beta": [None, "BETA-VAL"], "gamma": ["GAMMA-VAL"]}
+        with _Scripted(fsm, script) as p:
+            p.api.converse("hello there", p.cid)
+            beta = p.prompts["beta"]
+        assert len(beta) == 2
+        assert _already(beta[0]) == {"alpha": _ALPHA}  # the first prompt (control)
+        assert _already(beta[1]) == {"alpha": _ALPHA}  # the retry: no gamma
+
+    def test_a_field_without_context_keys_never_sees_a_later_listed_field(self):
+        fsm = _fsm([_field("alpha"), _field("beta"), _field("gamma")])
+        script = {"alpha": [_ALPHA], "beta": [None, "BETA-VAL"], "gamma": ["GAMMA-VAL"]}
+        with _Scripted(fsm, script) as p:
+            p.api.converse("hello there", p.cid)
+            beta = p.prompts["beta"]
+        assert _already(beta[0]) == {"alpha": _ALPHA}
+        assert _already(beta[1]) == {"alpha": _ALPHA}
+
+    def test_a_seeded_secret_looking_value_never_enters_a_retry_prompt(self):
+        secret = "sk-live-0123456789abcdefghijklmnop"
+        fsm = _fsm(
+            [
+                _field("api_token"),
+                _field("beta", context_keys=["api_token"]),
+            ]
+        )
+        script = {"api_token": [secret], "beta": [None, "BETA-VAL"]}
+        with _Scripted(fsm, script) as p:
+            p.api.converse("hello there", p.cid)
+            beta = p.prompts["beta"]
+        assert len(beta) == 2
+        assert all(secret not in prompt for prompt in beta)
+
+    def test_a_seeded_handler_only_value_is_shown_as_in_the_first_pass(self):
+        fsm = _fsm([_field("hid"), _field("beta", context_keys=["hid"])])
+        fsm["handler_only_keys"] = ["hid"]
+        script = {"hid": ["HID-VAL"], "beta": [None, "BETA-VAL"]}
+        with _Scripted(fsm, script) as p:
+            p.api.converse("hello there", p.cid)
+            beta, data = p.prompts["beta"], dict(p.api.get_data(p.cid))
+        assert "hid" not in data  # the field channel drops a handler-only key
+        # whatever the first prompt showed, the retry shows the same
+        assert _already(beta[0]) == _already(beta[1])
+
+    def test_an_empty_string_value_is_not_seeded(self):
+        fsm = _fsm([_field("alpha"), _field("beta", context_keys=["alpha"])])
+        script = {"alpha": [""], "beta": [None, "BETA-VAL"]}
+        with _Scripted(fsm, script) as p:
+            p.api.converse("hello there", p.cid)
+            beta = p.prompts["beta"]
+        assert _already(beta[0]) == _already(beta[1])
