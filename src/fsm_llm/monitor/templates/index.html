@@ -154,10 +154,10 @@
                                 <button class="viz-dtab active" data-action="switch-viz-detail" data-detail="info">Info</button>
                                 <button class="viz-dtab" data-action="switch-viz-detail" data-detail="transitions">Transitions</button>
                             </div>
-                            <div class="viz-details-content" id="viz-detail-info">
+                            <div class="viz-details-content" id="viz-detail-info" data-detail-panel="info">
                                 <div class="viz-info-flow" id="viz-info"></div>
                             </div>
-                            <div class="viz-details-content" id="viz-detail-transitions" style="display:none">
+                            <div class="viz-details-content" id="viz-detail-transitions" data-detail-panel="transitions" style="display:none">
                                 <table class="viz-trans-table"><caption class="sr-only">FSM transitions</caption><thead><tr><th>From</th><th>To</th><th>Pri</th><th>Description</th></tr></thead><tbody id="viz-trans-body"></tbody></table>
                             </div>
                         </div>
@@ -165,56 +165,74 @@
                 </div>
             </div>
 
-            <!-- TAB: AGENTS -->
+            <!-- TAB: AGENTS (split-pane like the FSM tab: definition | graph) -->
             <div id="tab-agents" class="tab-content">
-                <div class="panel">
-                    <div class="viz-select-row">
-                        <label for="viz-agent-type">Agent Type:</label>
-                        <select id="viz-agent-type" class="flex-1">
-                        </select>
+                <div class="viz-split">
+                    <div class="viz-editor-pane panel">
+                        <div class="viz-editor-header">
+                            <span class="panel-title" style="margin:0">Agent</span>
+                            <select id="viz-agent-type" class="flex-1">
+                            </select>
+                        </div>
+                        <textarea id="viz-agent-json" readonly placeholder="The graph of the selection appears here" spellcheck="false"></textarea>
                     </div>
-                    <div id="viz-agent-container" class="viz-container">
-                        <svg id="viz-agent-svg" width="100%" height="500" class="d-block"></svg>
-                    </div>
-                </div>
-                <div class="grid-2">
-                    <div class="panel">
-                        <div class="panel-title">Agent Info</div>
-                        <div class="kv" id="viz-agent-info"><span class="key">Select an agent type to visualize</span><span class="val"></span></div>
-                    </div>
-                    <div class="panel">
-                        <div class="panel-title">Transitions</div>
-                        <table><caption class="sr-only">Agent transitions</caption><thead><tr><th>From</th><th>To</th><th>Description</th></tr></thead><tbody id="viz-agent-trans-body"></tbody></table>
+                    <div class="viz-divider"></div>
+                    <div class="viz-graph-pane">
+                        <div id="viz-agent-container" class="viz-container">
+                            <div id="viz-agent-empty-hint" class="viz-empty-hint">Select an agent type to visualize</div>
+                            <svg id="viz-agent-svg" width="100%" height="100%"></svg>
+                        </div>
+                        <div class="viz-details panel" id="viz-agent-details" style="display:none">
+                            <div class="viz-details-tabs">
+                                <button class="viz-dtab active" data-action="switch-viz-detail" data-detail="info">Info</button>
+                                <button class="viz-dtab" data-action="switch-viz-detail" data-detail="transitions">Transitions</button>
+                            </div>
+                            <div class="viz-details-content" data-detail-panel="info">
+                                <div class="viz-info-flow" id="viz-agent-info"></div>
+                            </div>
+                            <div class="viz-details-content" data-detail-panel="transitions" style="display:none">
+                                <table class="viz-trans-table"><caption class="sr-only">Agent transitions</caption><thead><tr><th>From</th><th>To</th><th>Description</th></tr></thead><tbody id="viz-agent-trans-body"></tbody></table>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
 
-            <!-- TAB: WORKFLOWS -->
+            <!-- TAB: WORKFLOWS (split-pane like the FSM tab: definition | graph) -->
             <div id="tab-workflows" class="tab-content">
-                <div class="panel">
-                    <div class="viz-select-row">
-                        <label for="viz-wf-type">Workflow:</label>
-                        <select id="viz-wf-type" class="flex-1">
-                            <option value="">-- Select Workflow --</option>
-                            <option value="order_processing">Order Processing</option>
-                            <option value="data_pipeline">Data Pipeline</option>
-                            <option value="approval_flow">Approval Flow</option>
-                            <option value="parallel_processing">Parallel Processing</option>
-                            <option value="timer_wait">Timer &amp; Event Wait</option>
-                        </select>
+                <div class="viz-split">
+                    <div class="viz-editor-pane panel">
+                        <div class="viz-editor-header">
+                            <span class="panel-title" style="margin:0">Workflow</span>
+                            <select id="viz-wf-type" class="flex-1">
+                                <option value="">-- Select Workflow --</option>
+                                <option value="order_processing">Order Processing</option>
+                                <option value="data_pipeline">Data Pipeline</option>
+                                <option value="approval_flow">Approval Flow</option>
+                                <option value="parallel_processing">Parallel Processing</option>
+                                <option value="timer_wait">Timer &amp; Event Wait</option>
+                            </select>
+                        </div>
+                        <textarea id="viz-wf-json" readonly placeholder="The graph of the selection appears here" spellcheck="false"></textarea>
                     </div>
-                    <div id="viz-wf-container" class="viz-container">
-                        <svg id="viz-wf-svg" width="100%" height="500" class="d-block"></svg>
-                    </div>
-                </div>
-                <div class="grid-2">
-                    <div class="panel">
-                        <div class="panel-title">Workflow Info</div>
-                        <div class="kv" id="viz-wf-info"><span class="key">Select a workflow to visualize</span><span class="val"></span></div>
-                    </div>
-                    <div class="panel">
-                        <div class="panel-title">Transitions</div>
-                        <table><caption class="sr-only">Workflow transitions</caption><thead><tr><th>From</th><th>To</th><th>Description</th></tr></thead><tbody id="viz-wf-trans-body"></tbody></table>
+                    <div class="viz-divider"></div>
+                    <div class="viz-graph-pane">
+                        <div id="viz-wf-container" class="viz-container">
+                            <div id="viz-wf-empty-hint" class="viz-empty-hint">Select a workflow to visualize</div>
+                            <svg id="viz-wf-svg" width="100%" height="100%"></svg>
+                        </div>
+                        <div class="viz-details panel" id="viz-wf-details" style="display:none">
+                            <div class="viz-details-tabs">
+                                <button class="viz-dtab active" data-action="switch-viz-detail" data-detail="info">Info</button>
+                                <button class="viz-dtab" data-action="switch-viz-detail" data-detail="transitions">Transitions</button>
+                            </div>
+                            <div class="viz-details-content" data-detail-panel="info">
+                                <div class="viz-info-flow" id="viz-wf-info"></div>
+                            </div>
+                            <div class="viz-details-content" data-detail-panel="transitions" style="display:none">
+                                <table class="viz-trans-table"><caption class="sr-only">Workflow transitions</caption><thead><tr><th>From</th><th>To</th><th>Description</th></tr></thead><tbody id="viz-wf-trans-body"></tbody></table>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -296,7 +314,7 @@
                     <button class="log-jump-btn" id="log-jump-btn" data-action="log-jump-latest">&#8595; Jump to latest</button>
                 </div>
             </div>
-            <div class="panel">
+            <div class="panel" id="eventlog-panel" style="display:none">
                 <div class="panel-title panel-title-flex"><span>Event log</span><button class="btn btn-sm" data-action="refresh-eventlog">Refresh</button></div>
                 <div id="eventlog-list" class="btn-row"></div>
                 <div id="eventlog-view"></div>

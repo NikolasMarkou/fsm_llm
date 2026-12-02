@@ -8,6 +8,7 @@ import {
     submitApiKeyModal, cancelApiKeyModal, isApiKeyModalOpen,
 } from './services/auth.js';
 import { $, openDialog, closeDialog } from './utils/dom.js';
+import { initJsonCopy } from './utils/json_copy.js';
 
 // Page modules
 import * as dashboard from './pages/dashboard.js';
@@ -348,6 +349,7 @@ dashboard.refreshInstances();
 dashboard.refreshActivityTable();
 visualizer.initVizDivider();
 visualizer.initVizEditor();
+initJsonCopy();
 setInterval(updateClock, 1000);
 updateClock();
 

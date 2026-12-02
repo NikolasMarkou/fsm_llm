@@ -626,7 +626,7 @@ const asks = () => calls.filter(c => c.startsWith('GET /api/eventlog'));
 
 // --- the empty dropdown option clears the view, and a late reply cannot paint over the clear ---
 {
-    const view = (svgId, infoId, rowsId) => ({ svg: el(svgId).innerHTML, info: el(infoId).innerHTML, rows: el(rowsId).innerHTML });
+    const view = (svgId, infoId, rowsId, detailsId) => ({ svg: el(svgId).innerHTML, info: el(infoId).innerHTML, rows: el(rowsId).innerHTML, details: detailsId ? el(detailsId).style.display : undefined });
     const wfGates = {};
     const graphFor = id => ({ nodes: [{ id: 'a', is_initial: true }, { id: 'b' }], edges: [{ from: 'a', to: 'b', label: 'go' }], info: { name: 'WF ' + id } });
     reset();
@@ -636,7 +636,7 @@ const asks = () => calls.filter(c => c.startsWith('GET /api/eventlog'));
         if (url.startsWith('/api/agent/visualize')) return { ...graphFor('agent'), info: { name: 'AG<' } };
         return undefined;
     };
-    const wf = () => view('viz-wf-svg', 'viz-wf-info', 'viz-wf-trans-body');
+    const wf = () => view('viz-wf-svg', 'viz-wf-info', 'viz-wf-trans-body', 'viz-wf-details');
     const drawn = await visualizer.visualizeGraph('workflow', 'order_processing');
     const afterDraw = wf();
     const cleared = await visualizer.visualizeGraph('workflow', '');
@@ -646,12 +646,16 @@ const asks = () => calls.filter(c => c.startsWith('GET /api/eventlog'));
         drew: afterDraw.svg.includes('<rect') && afterDraw.info.includes('WF order_processing') && afterDraw.rows.includes('<tr>'),
         svg: afterClear.svg, rows: afterClear.rows,
         info: afterClear.info,
+        // the empty view of the shared layout: the hint is back and the details panel is hidden
+        hint: el('viz-wf-empty-hint').textContent, hint_display: el('viz-wf-empty-hint').style.display,
+        details_after_draw: afterDraw.details, details_after_clear: el('viz-wf-details').style.display,
+        source_after_clear: el('viz-wf-json').value,
     };
     const ag = () => view('viz-agent-svg', 'viz-agent-info', 'viz-agent-trans-body');
     await visualizer.visualizeGraph('agent', 'react');
     const agDrawn = ag().info.includes('AG&lt;');
     await visualizer.visualizeGraph('agent', '');
-    result.viz_empty_agent = { drew: agDrawn, svg: ag().svg, rows: ag().rows, info: ag().info };
+    result.viz_empty_agent = { drew: agDrawn, svg: ag().svg, rows: ag().rows, info: ag().info, hint: el('viz-agent-empty-hint').textContent, details: el('viz-agent-details').style.display };
 
     // a reply that lands after the empty option was chosen does not bring the old graph back
     wfGates.slow = gate();

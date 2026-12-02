@@ -1409,7 +1409,8 @@ class TestEventLogView:
 
     def test_the_list_says_when_there_is_no_log_and_escapes_ids(self, probe):
         out = probe("eventlog_view")
-        assert out["unavailable"] is True
+        # the whole panel is hidden while the monitor has no event log, and shown once it has one
+        assert out["unavailable"] == "none" and out["available_panel"] == ""
         assert out["list"] == [True, True, False]
 
     def test_the_timeline_is_escaped_summarised_and_says_when_cut(self, probe):
@@ -1778,14 +1779,18 @@ class TestVisualizerEmptyOption:
         out = probe("stale_state")["viz_empty_workflow"]
         assert out["drawn"] is True and out["drew"] is True and out["cleared"] is None
         assert out["svg"] == "" and out["rows"] == ""
-        assert out["info"] == (
-            '<span class="key">Select a workflow to visualize</span><span class="val"></span>'
-        )
+        # The tab has the layout of the FSM tab: an empty view shows the hint over the graph and hides the
+        # details panel (the info panel used to carry the words; the markup it pinned is gone with it).
+        assert out["info"] == "" and out["source_after_clear"] == ""
+        assert out["hint"] == "Select a workflow to visualize"
+        assert out["hint_display"] == ""
+        assert out["details_after_draw"] == "" and out["details_after_clear"] == "none"
 
     def test_the_agent_twin_clears_too(self, probe):
         out = probe("stale_state")["viz_empty_agent"]
         assert out["drew"] is True and out["svg"] == "" and out["rows"] == ""
-        assert "Select an agent type to visualize" in out["info"]
+        assert out["info"] == "" and out["details"] == "none"
+        assert out["hint"] == "Select an agent type to visualize"
 
     def test_a_reply_that_lands_after_the_clear_paints_nothing(self, probe):
         out = probe("stale_state")["viz_late_after_clear"]

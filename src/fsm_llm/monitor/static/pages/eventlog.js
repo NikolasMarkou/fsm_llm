@@ -13,9 +13,10 @@ export async function loadEventLogs() {
         const data = await fetchJson('/api/eventlog');
         const buttons = data.conversations.map(id =>
             `<button class="btn btn-sm" data-action="open-eventlog" data-conv-id="${esc(id)}">${esc(id)}</button>`);
-        list.innerHTML = !data.available
-            ? '<span class="text-dim">No event log: start the monitor with --event-log DIR, or attach an API that has one.</span>'
-            : buttons.join(' ') || '<span class="text-dim">No logs yet</span>';
+        // The panel exists only when the monitor has an event log (--event-log DIR or an attached API that has one).
+        const panel = $('eventlog-panel');
+        if (panel) panel.style.display = data.available ? '' : 'none';
+        list.innerHTML = buttons.join(' ') || '<span class="text-dim">No logs yet</span>';
     } catch (e) {
         list.innerHTML = failure(e);
     }

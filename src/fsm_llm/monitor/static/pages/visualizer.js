@@ -9,8 +9,14 @@ import { renderGraph } from '../utils/graph.js';
 let _vizStatusTimer = null;
 let _filledFrom = null;  // the state.agentTypes rows the select was filled from
 const _vizSeq = {};      // per type: the latest request, so a late reply cannot paint over a newer view or a clear
-// Info text of an empty view (the same words as templates/index.html).
-const EMPTY_INFO = { agent: 'Select an agent type to visualize', workflow: 'Select a workflow to visualize' };
+// The hint of an empty view (the same words as templates/index.html).
+const EMPTY_HINT = { agent: 'Select an agent type to visualize', workflow: 'Select a workflow to visualize' };
+// The three tabs share one layout (source pane, divider, graph, details): the element ids of each.
+const VIEW = {
+    fsm: { svg: 'viz-svg', info: 'viz-info', trans: 'viz-trans-body', details: 'viz-details', hint: 'viz-empty-hint', json: null },
+    agent: { svg: 'viz-agent-svg', info: 'viz-agent-info', trans: 'viz-agent-trans-body', details: 'viz-agent-details', hint: 'viz-agent-empty-hint', json: 'viz-agent-json' },
+    workflow: { svg: 'viz-wf-svg', info: 'viz-wf-info', trans: 'viz-wf-trans-body', details: 'viz-wf-details', hint: 'viz-wf-empty-hint', json: 'viz-wf-json' },
+};
 
 /**
  * Render a graph. Returns true on success, false on failure (a toast is
@@ -22,9 +28,7 @@ export async function visualizeGraph(type, typeValue) {
         agent: { get: '/api/agent/visualize?agent_type=' },
         workflow: { get: '/api/workflow/visualize?workflow_id=' },
     };
-    const svgIds = { fsm: 'viz-svg', agent: 'viz-agent-svg', workflow: 'viz-wf-svg' };
-    const infoIds = { fsm: 'viz-info', agent: 'viz-agent-info', workflow: 'viz-wf-info' };
-    const transIds = { fsm: 'viz-trans-body', agent: 'viz-agent-trans-body', workflow: 'viz-wf-trans-body' };
+    const view = VIEW[type];
     const styles = {
         fsm: { colorVar: 'var(--primary-dim)', rx: 4, nodeClass: 'fsm' },
         agent: { colorVar: 'var(--yellow)', arrowColor: 'var(--yellow)', rx: 16, nodeClass: 'agent' },
@@ -48,39 +52,35 @@ export async function visualizeGraph(type, typeValue) {
             }
         } else {
             if (!typeValue) {  // the empty option: back to the empty view, not the previous graph
-                renderGraph(svgIds[type], { nodes: [], edges: [] });
-                const emptyInfo = $(infoIds[type]);
-                if (emptyInfo) emptyInfo.innerHTML = `<span class="key">${EMPTY_INFO[type]}</span><span class="val"></span>`;
-                const emptyRows = $(transIds[type]);
-                if (emptyRows) emptyRows.innerHTML = '';
+                renderGraph(view.svg, { nodes: [], edges: [] });
+                _showEmptyView(type);
                 return null;
             }
             data = await fetchJson(`${endpoints[type].get}${encodeURIComponent(typeValue)}`);
         }
         if (seq !== _vizSeq[type]) return null;
 
-        renderGraph(svgIds[type], data, styles[type]);
+        renderGraph(view.svg, data, styles[type]);
+
+        // Source pane (agents and workflows: the graph the server drew, read only; the FSM pane is the user's own text)
+        if (view.json) _setReadOnlySource(view.json, JSON.stringify(data, null, 2));
 
         // Info panel
         const info = data.info || data.fsm || {};
-        const infoEl = $(infoIds[type]);
+        const infoEl = $(view.info);
         if (infoEl) {
             const fields = { Name: info.name, Description: info.description, States: info.state_count || info.step_count, Version: info.version, Initial: info.initial_state };
             let html = '';
             for (const k in fields) {
                 if (fields[k] !== undefined && fields[k] !== '') {
-                    if (type === 'fsm') {
-                        html += `<span class="viz-info-item"><span class="key">${k}</span><span class="val">${esc(fields[k])}</span></span>`;
-                    } else {
-                        html += `<span class="key">${k}:</span><span class="val">${esc(fields[k])}</span>`;
-                    }
+                    html += `<span class="viz-info-item"><span class="key">${k}</span><span class="val">${esc(fields[k])}</span></span>`;
                 }
             }
             infoEl.innerHTML = html;
         }
 
         // Transitions table
-        const tbody = $(transIds[type]);
+        const tbody = $(view.trans);
         if (tbody && data.edges) {
             let rows = '';
             for (const e of data.edges) {
@@ -91,12 +91,10 @@ export async function visualizeGraph(type, typeValue) {
             tbody.innerHTML = rows;
         }
 
-        if (type === 'fsm') {
-            const hint = $('viz-empty-hint');
-            if (hint) hint.style.display = 'none';
-            const details = $('viz-details');
-            if (details) details.style.display = '';
-        }
+        const hint = $(view.hint);
+        if (hint) hint.style.display = 'none';
+        const details = $(view.details);
+        if (details) details.style.display = '';
         return true;
     } catch (e) {
         if (seq !== _vizSeq[type]) return null;  // a newer request owns the view
@@ -104,6 +102,28 @@ export async function visualizeGraph(type, typeValue) {
         showToast(`Visualization failed: ${e.message || e}`, 'error');
         return false;
     }
+}
+
+/** The empty view of an agent or workflow tab: no graph, no details, the hint again (the source pane and both tables are cleared). */
+function _showEmptyView(type) {
+    const view = VIEW[type];
+    const infoEl = $(view.info);
+    if (infoEl) infoEl.innerHTML = '';
+    const rows = $(view.trans);
+    if (rows) rows.innerHTML = '';
+    if (view.json) _setReadOnlySource(view.json, '');
+    const hint = $(view.hint);
+    if (hint) { hint.textContent = EMPTY_HINT[type]; hint.style.display = ''; }
+    const details = $(view.details);
+    if (details) details.style.display = 'none';
+}
+
+/** Put text in a read-only source pane and let its colour overlay follow (the overlay listens to `input`). */
+function _setReadOnlySource(id, text) {
+    const area = $(id);
+    if (!area) return;
+    area.value = text;
+    if (typeof area.dispatchEvent === 'function' && typeof Event === 'function') area.dispatchEvent(new Event('input'));
 }
 
 /** Fill the agent select from the drawable rows of GET /api/agent/types (default `react`) and draw the selected one. */
@@ -146,13 +166,12 @@ function _showVizStatus(text, type) {
 }
 
 export function switchVizDetail(tab, btn) {
-    const infoPanel = $('viz-detail-info');
-    const transPanel = $('viz-detail-transitions');
-    if (!infoPanel || !transPanel) return;
-    infoPanel.style.display = tab === 'info' ? '' : 'none';
-    transPanel.style.display = tab === 'transitions' ? '' : 'none';
-    const tabs = btn.parentElement.querySelectorAll('.viz-dtab');
-    tabs.forEach(t => t.classList.remove('active'));
+    const details = btn.closest('.viz-details');
+    if (!details) return;
+    details.querySelectorAll('.viz-details-content').forEach(p => {
+        p.style.display = p.dataset.detailPanel === tab ? '' : 'none';
+    });
+    details.querySelectorAll('.viz-dtab').forEach(t => t.classList.remove('active'));
     btn.classList.add('active');
 }
 
@@ -213,15 +232,18 @@ export async function useFSMPreset(presetId) {
 
 // --- Split-Pane Resize ---
 
-/** Colour the FSM source editor (the textarea stays the editable text). */
+/** Colour the source editors (the FSM textarea stays the editable text; the other two are read only). */
 export function initVizEditor() {
-    attachJsonOverlay($('viz-fsm-json'));
+    for (const id of ['viz-fsm-json', 'viz-agent-json', 'viz-wf-json']) attachJsonOverlay($(id));
 }
 
+/** Make every split pane resizable: the divider sets the width of the source pane before it. */
 export function initVizDivider() {
-    const divider = $('viz-divider');
-    if (!divider) return;
+    document.querySelectorAll('.viz-divider').forEach(_initOneDivider);
+    loadFSMPresets();
+}
 
+function _initOneDivider(divider) {
     const editorPane = divider.previousElementSibling;
     const container = divider.parentElement;
 
@@ -249,6 +271,4 @@ export function initVizDivider() {
         document.addEventListener('mousemove', onMouseMove);
         document.addEventListener('mouseup', onMouseUp);
     });
-
-    loadFSMPresets();
 }

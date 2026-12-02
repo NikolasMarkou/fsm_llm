@@ -1856,8 +1856,8 @@ button.btn.btn-warning:hover {
 
 .viz-split {
     display: flex;
-    height: calc(100vh - 200px);
-    min-height: 400px;
+    flex: 1 1 0;
+    min-height: 0;
     gap: 0;
 }
 
@@ -1989,7 +1989,7 @@ button.btn.btn-warning:hover {
 
 /* The graph fits its pane (the viewBox scales it), as in the builder: the shared renderer's minimum size
    would make the svg wider than the pane, so the scaled graph sat off-centre, clipped, behind a scrollbar. */
-.viz-graph-pane #viz-svg {
+.viz-graph-pane .viz-container svg {
     min-width: 0 !important;
     min-height: 0 !important;
 }
@@ -2117,8 +2117,8 @@ button.btn.btn-warning:hover {
 .viz-trans-table tr:nth-child(even) td { background: rgba(34, 38, 54, 0.4); }
 .viz-trans-table tr:hover td { background: rgba(34, 38, 54, 0.8); }
 .viz-trans-table td:nth-child(1),
-.viz-trans-table td:nth-child(2) { font-family: var(--font-mono); font-size: var(--text-xs); white-space: nowrap; }
-.viz-trans-table td:last-child { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viz-trans-table td:nth-child(2) { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.viz-trans-table td:last-child { max-width: 200px; overflow-wrap: anywhere; }
 
 @media (max-width: 900px) {
     .viz-split {
@@ -2138,18 +2138,6 @@ button.btn.btn-warning:hover {
     .viz-graph-pane {
         min-height: 400px;
     }
-}
-
-#tab-agents .viz-container,
-#tab-workflows .viz-container {
-    min-height: 500px;
-}
-
-.viz-select-row {
-    display: flex;
-    gap: var(--space-2);
-    margin-bottom: var(--space-3);
-    align-items: center;
 }
 
 .filter-bar {
@@ -2229,7 +2217,32 @@ button.btn.btn-warning:hover {
     font-weight: 500;
 }
 
-.log-stream-full { max-height: calc(100vh - 240px); }
+/* The Logs page fills the content area exactly (no page scrollbar): the log panel takes the free height and
+   only the log stream scrolls. The Event log panel, when there is one, keeps its own height below. */
+/* Logs, Visualizer and Builder fill the content area; none of them scrolls the page. */
+.content:has(> :is(#page-logs, #page-visualizer, #page-builder).active) {
+    display: flex;
+    flex-direction: column;
+}
+:is(#page-logs, #page-visualizer, #page-builder).active {
+    flex: 1 1 0;
+    min-height: 0;
+}
+#page-logs.active {
+    display: flex;
+    flex-direction: column;
+    min-height: 320px;
+}
+#page-logs .page-header, #page-logs > .panel { flex: none; }
+#page-logs > .page-header + .panel {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+#page-logs .filter-bar { flex: none; }
+#page-logs .log-stream-wrapper { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+#page-logs .log-stream-full { flex: 1 1 0; min-height: 0; max-height: none; }
 
 .log-stream-wrapper {
     position: relative;
@@ -2632,10 +2645,11 @@ button.btn.btn-warning:hover {
     padding: var(--space-3);
     font-family: var(--font-mono);
     font-size: var(--text-xs);
-    overflow-x: auto;
+    overflow-x: hidden;
     max-height: 400px;
     overflow-y: auto;
-    white-space: pre;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     color: var(--text);
     margin: var(--space-2) 0;
 }
@@ -2778,10 +2792,11 @@ button.btn.btn-warning:hover {
     padding: var(--space-2) var(--space-3);
     font-family: var(--font-mono);
     font-size: var(--text-xs);
-    overflow-x: auto;
+    overflow-x: hidden;
     max-width: 100%;
     margin: var(--space-2) 0;
-    white-space: pre;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 .md-body ul {
@@ -3180,3 +3195,46 @@ button.btn > span:only-child { vertical-align: baseline; }
 .builder-design-on .builder-result-graph .graph-svg { min-width: 0 !important; }
 .builder-open-panel #builder-open-body { max-height: 280px; overflow-y: auto; }
 .dkv-empty { color: var(--text-tertiary); font-style: italic; }
+
+/* The Visualizer page is a column: header, tab bar, then the active tab fills the rest. */
+#page-visualizer.active { display: flex; flex-direction: column; }
+#page-visualizer > .page-header, #page-visualizer > .tab-bar, #page-visualizer > .tabs { flex: none; }
+#page-visualizer > .tab-content.active { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+@media (min-width: 901px) { #page-visualizer .viz-split { min-height: 0; } }
+
+/* The Builder before a design session: the conversation row takes the height the cards above leave. */
+#page-builder.active:not(.builder-design-on) { display: flex; flex-direction: column; }
+#page-builder:not(.builder-design-on) > * { flex: none; }
+#page-builder:not(.builder-design-on) > .builder-split-row {
+    flex: 1 1 0;
+    min-height: 140px;
+    grid-template-rows: minmax(0, 1fr);
+}
+#page-builder:not(.builder-design-on) .builder-chat-panel,
+#page-builder:not(.builder-design-on) .builder-state-panel {
+    display: flex; flex-direction: column; min-height: 0; margin-bottom: 0;
+}
+#page-builder:not(.builder-design-on) .builder-chat-scroll,
+#page-builder:not(.builder-design-on) .builder-state-content { flex: 1 1 0; min-height: 0; max-height: none; }
+
+/* The divider is as tall as the panes beside it: the panes take no bottom margin inside a split. */
+.viz-split > .viz-editor-pane, .viz-graph-pane > .viz-details { margin-bottom: 0; }
+.viz-graph-pane > .viz-container { margin-bottom: var(--space-3); }
+
+/* Text and JSON wrap everywhere: a long line breaks at the edge, never a horizontal scrollbar. */
+pre, code, textarea, .json-view, .step-data { overflow-wrap: anywhere; }
+pre { white-space: pre-wrap; }
+
+/* Scrolling boxes scroll vertically only: their text wraps. */
+.ws-pane, .event-log, .viz-details-content, .builder-state-content, .chat-container, .builder-summary-wrap { overflow-x: hidden; }
+.viz-details-content, .ws-pane { overflow-wrap: anywhere; }
+.viz-trans-table { table-layout: auto; width: 100%; }
+
+/* The copy button that floats over any JSON view on hover (utils/json_copy.js). */
+.json-copy-btn {
+    position: fixed;
+    z-index: 900;
+    opacity: 0.92;
+    box-shadow: var(--shadow-md);
+}
+.json-copy-btn[hidden] { display: none; }
