@@ -862,6 +862,40 @@ class TestPresetFilesNeedNoOrder:
         third = registry.get("third").envelope.body.options["classification"]
         assert third is served
 
+    @pytest.mark.parametrize(
+        ("v1_name", "v2_name"),
+        [
+            (
+                "a.json",
+                "d.json",
+            ),  # the greater version sits AFTER the preset: fails on the parent
+            ("a.json", "b.json"),  # control: both versions sit before the preset
+            ("d.json", "a.json"),  # control: the greater version sits first
+        ],
+        ids=["greater-after-preset", "greater-before-preset", "greater-first"],
+    )
+    def test_a_preset_binds_the_greatest_version_of_its_base_whatever_the_file_order(
+        self, tmp_path, v1_name, v2_name
+    ):
+        # Plan 0bcc06f1 step 13.3 (D-013): two files hold `dup` at versions 1 and 2 and `third`
+        # (c.json) extends it. The registry serves version 2, so `third` must be built on it
+        # wherever the files sit, not on the version that happened to load before the preset.
+        v1, v2 = (
+            _base_file("dup", classification=False),
+            _base_file("dup", classification=True),
+        )
+        v1["version"], v2["version"] = "1", "2"
+        _write(tmp_path, v1_name, v1)
+        _write(tmp_path, v2_name, v2)
+        _write(tmp_path, "c.json", _preset("third", "dup"))
+
+        registry = ExecutableRegistry([tmp_path])
+        report = registry.reload()
+
+        assert report.failed == {} and report.collisions == ()
+        assert registry.get("dup").version == "2"
+        assert registry.get("third").envelope.body.options["classification"] is True
+
     def test_register_during_a_reload_is_neither_an_error_nor_lost(
         self, tmp_path, monkeypatch
     ):

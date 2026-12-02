@@ -379,8 +379,10 @@ class ExecutableRegistry(ResolutionMixin):
         executable, read live), the memory entries of the current snapshot and the kept entries
         of the files that FAILED in this pass (*keep*, read live), greatest version of an id;
         of one (id, version) the first source in FILE order (*order*) wins, as in `_assemble`."""
-        entries = builtins.list(self._snapshot.entries.values())
-        memory = [e.executable for e in entries if e.source == _MEMORY]
+        at = {label: i for i, label in enumerate(order)}
+        held: dict[str, list[tuple[str, Any]]] = {}  # id: (source, executable)
+        for e in self._snapshot.entries.values():
+            held.setdefault(e.executable.id, []).append((e.source, e.executable))
 
         # DECISION plan-2026-12-01T194323-0bcc06f1/D-013
         # A base file that is present but fails in this pass (half-saved JSON) is still SERVED
@@ -393,22 +395,21 @@ class ExecutableRegistry(ResolutionMixin):
         # after a plain file): sort the sources by file position, the strict `>` below keeps the
         # first of a tie, the one `_assemble` serves. Do NOT take the last or the first staged.
         def lookup(ident: str) -> PatternEnvelope | None:
-            at = {label: i for i, label in enumerate(order)}
-            pool = [(-1, e) for e in memory]
-            pool += [(at.get(label, len(at)), e) for label, e in staged.items()]
-            for e in entries:
+            pool = [(at[lab], e) for lab, e in staged.items() if e.id == ident]
+            for source, e in held.get(ident, ()):
                 owner = [
-                    k for k in keep if e.source == k or e.source.startswith(k + os.sep)
+                    k for k in keep if source == k or source.startswith(k + os.sep)
                 ]
-                if e.source != _MEMORY and owner:
-                    pool.append((at.get(owner[0], len(at)), e.executable))
+                if source == _MEMORY:
+                    pool.append((-1, e))
+                elif owner:
+                    pool.append((at[owner[0]], e))
             best: Any = None
             best_key: tuple[int, ...] = ()
             for _, executable in sorted(pool, key=lambda p: p[0]):
-                if executable.id == ident:
-                    key = _version_key(executable.version) or ()
-                    if best is None or key > best_key:
-                        best, best_key = executable, key
+                key = _version_key(executable.version) or ()
+                if best is None or key > best_key:
+                    best, best_key = executable, key
             return _as_base(best)
 
         return lookup
@@ -589,16 +590,17 @@ class ExecutableRegistry(ResolutionMixin):
                     documents.append((label, data))
         bases = self._staged_bases(loaded, keep, order)
 
+        defined: dict[str, list[str]] = {}
+        for lab, doc in documents:
+            defined.setdefault(str(doc.get("id")), []).append(lab)
+
         def awaits(item: tuple[str, dict[str, Any]]) -> bool:
-            # a preset waits for its base, and for an EARLIER file of the same id that is still
-            # deferred (it would win the id by file order, so binding now binds the loser)
+            # D-013: wait while ANY other file of this pass that defines the base id is neither
+            # loaded nor failed (any file position, any version: it may hold the greatest one)
             ext = _extends_of(item[1])
-            if ext is None or bases(ext) is None:
-                return ext is not None
-            earlier = documents[: documents.index(item)]
-            return any(
-                d.get("id") == ext and lab not in loaded and lab not in failed
-                for lab, d in earlier
+            return ext is not None and any(
+                lab != item[0] and lab not in loaded and lab not in failed
+                for lab in defined.get(ext, ())
             )
 
         def attempt(item: tuple[str, dict[str, Any]]) -> bool:
