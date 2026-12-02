@@ -256,6 +256,7 @@ class ReadingMixin:
         _paths: tuple[Path, ...]
         _sources: NameRegistry[Callable[[], Iterable[Any]]]
         _lock: threading.Lock
+        _load_lock: threading.RLock
         _snapshot: _Snapshot
         _called: set[str]
 
@@ -347,22 +348,27 @@ class ReadingMixin:
         return lookup
 
     def load_sources(self) -> ReloadReport:
-        """Call each not-yet-called source factory once and add what it returns."""
+        """Call each not-yet-called source factory once and add what it returns.
+
+        Concurrent calls are serialized by ``_load_lock`` (re-entrant, taken before ``_lock``
+        and never the reverse): a second caller returns after the first one's factories ran,
+        so the names it sees as called are registered."""
         self._sources.load_entry_points()
         failed: dict[str, list[str]] = {}
         refused: list[str] = []
-        for name, factory in self._sources.items():
-            with self._lock:
-                if name in self._called:
+        with self._load_lock:
+            for name, factory in self._sources.items():
+                with self._lock:
+                    if name in self._called:
+                        continue
+                    self._called.add(name)
+                try:
+                    produced = list(factory())
+                except Exception as error:
+                    # The class name only: a factory's exception text may carry a secret.
+                    failed[name] = [type(error).__name__]
                     continue
-                self._called.add(name)
-            try:
-                produced = list(factory())
-            except Exception as error:
-                # The class name only: a factory's exception text may carry a secret.
-                failed[name] = [type(error).__name__]
-                continue
-            self._add_batch(name, produced, failed, refused)
+                self._add_batch(name, produced, failed, refused)
         for name, messages in failed.items():
             logger.warning(f"executable source {name!r}: {'; '.join(messages)}")
         return self._report(failed, refused)

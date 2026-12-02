@@ -196,6 +196,9 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
         self._pins: dict[str, int] = {}
         self._aliases: dict[str, AliasSpec] = {}
         self._called: set[str] = set()
+        # Serializes `load_sources` (a factory runs outside `_lock`); order `_load_lock -> _lock`
+        # only, re-entrant so a factory may call `load_sources()` or `reload()` itself.
+        self._load_lock = threading.RLock()
 
     @classmethod
     def from_paths(

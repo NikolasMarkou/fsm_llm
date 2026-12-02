@@ -752,6 +752,74 @@ class TestSources:
         assert report.failed == {"docs": ("TypeError",)}
         assert warned and all("s3cret" not in w for w in warned)
 
+    def test_a_second_load_sources_waits_for_a_factory_still_running(
+        self, timing_factor: float
+    ) -> None:
+        """Two threads call ``load_sources`` while the first factory is still running: the
+        second does not return before the names are registered (it used to return at once with
+        an empty list, the name already counted as called). Kills: ``_called`` filled and the
+        lock dropped before the factory runs."""
+        sources: NameRegistry[Any] = NameRegistry("executable_sources")
+        entered = threading.Event()
+        release = threading.Event()
+        calls: list[str] = []
+
+        def slow() -> list[Any]:
+            calls.append("slow")
+            entered.set()
+            release.wait(10 * timing_factor)
+            return [_doc("late")]
+
+        sources.register("slow", slow)
+        registry = ExecutableRegistry(sources=sources)
+        seen: dict[str, list[str]] = {}
+
+        def load(label: str) -> None:
+            registry.load_sources()
+            seen[label] = [e.id for e in registry.list()]
+
+        first = threading.Thread(target=load, args=("first",), daemon=True)
+        second = threading.Thread(target=load, args=("second",), daemon=True)
+        try:
+            first.start()
+            assert entered.wait(10 * timing_factor)
+            second.start()
+            second.join(0.5 * timing_factor)
+            assert second.is_alive(), (
+                "the second load_sources returned before the factory"
+            )
+            assert seen == {}
+        finally:
+            release.set()
+            first.join(10 * timing_factor)
+            second.join(10 * timing_factor)
+        assert not first.is_alive() and not second.is_alive()
+        assert seen == {"first": ["late"], "second": ["late"]}
+        assert calls == ["slow"] and len(registry.list()) == 1
+
+    def test_a_factory_that_calls_load_sources_on_its_own_thread_does_not_deadlock(
+        self, timing_factor: float
+    ) -> None:
+        """``_load_lock`` is re-entrant: a factory (or a hook it runs) that calls
+        ``load_sources()`` or ``reload()`` itself returns instead of waiting for itself. Kills:
+        a plain ``Lock``."""
+        sources: NameRegistry[Any] = NameRegistry("executable_sources")
+        inner: list[Any] = []
+
+        def reentrant() -> list[Any]:
+            inner.append(registry.load_sources())
+            inner.append(registry.reload())
+            return [_doc("again")]
+
+        sources.register("reentrant", reentrant)
+        registry = ExecutableRegistry(sources=sources)
+        worker = threading.Thread(target=registry.load_sources, daemon=True)
+        worker.start()
+        worker.join(10 * timing_factor)
+        assert not worker.is_alive(), "load_sources deadlocked on its own lock"
+        assert len(inner) == 2
+        assert [e.id for e in registry.list()] == ["again"]
+
     def test_a_file_whose_adapter_raises_is_reported_and_the_rest_load(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
