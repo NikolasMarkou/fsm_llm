@@ -18,7 +18,11 @@ from unittest.mock import Mock
 import pytest
 
 from fsm_llm.constants import ENV_LLM_MODEL
-from fsm_llm.core.definitions import FSMDefinition, ResponseGenerationResponse
+from fsm_llm.core.definitions import (
+    ConversationBusyError,
+    FSMDefinition,
+    ResponseGenerationResponse,
+)
 from fsm_llm.llm import LLMInterface
 from fsm_llm.testing import MockLLM2Interface
 from tests.clocks import (
@@ -120,11 +124,14 @@ def run_unless_fifo_blocks(
     Interface contract (the one watchdog of a test that must not hang on a FIFO; create the
     FIFO with ``os.mkfifo`` under a ``hasattr(os, "mkfifo")`` skip first):
         - Parameters: the no-argument callable under test, the FIFO path it may open, and the
-          wait in seconds (default 5).
-        - Returns ``True`` when ``work`` ended within ``seconds``, ``False`` when it was still
+          wait in seconds (default 5, multiplied by ``current_timing_factor()``).
+        - Returns ``True`` when ``work`` ended within the wait, ``False`` when it was still
           blocked: the reader is then released through a non-blocking writer end (a no-op error
-          is ignored) and given 2 more seconds, so no thread outlives the test.
-        - Failure mode: an exception raised by ``work`` is re-raised in the caller.
+          is ignored) and given 2 more seconds, so no thread outlives the test. A blocked
+          outcome is ``False`` even when ``work`` then raises: that exception is an artifact of
+          the release, and the caller's own assertion on ``False`` is the real message.
+        - Failure mode: an exception raised by ``work`` that ended within the wait is re-raised
+          in the caller.
     """
     failure: list[BaseException] = []
 
@@ -136,17 +143,40 @@ def run_unless_fifo_blocks(
 
     worker = threading.Thread(target=run, daemon=True)
     worker.start()
-    worker.join(seconds)
-    finished = not worker.is_alive()
-    if not finished:
+    worker.join(seconds * current_timing_factor())
+    if worker.is_alive():
         try:  # a writer end lets a reader blocked in open() return
             os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
         except OSError:
             pass
         worker.join(2)
+        return False
     if failure:
         raise failure[0]
-    return finished
+    return True
+
+
+def refuse_end_once(manager: Any, conversation_id: str) -> None:
+    """Make ``manager.end_conversation`` refuse the FIRST end of ``conversation_id``, then work.
+
+    Interface contract (the tests of a pop that settle must retry: an ended child that stays on
+    the stack):
+        - Parameters: the ``FSMManager`` (``api.fsm_manager``), and the id of the frame whose
+          first end is refused.
+        - Returns ``None``. Replaces the instance attribute ``end_conversation`` (undone only
+          with the manager): the first call for that id raises ``ConversationBusyError``, every
+          other call (that id again, any other id) goes to the real method with its arguments.
+    """
+    real_end = manager.end_conversation
+    refused: list[str] = []
+
+    def refuse_once(target_id: str, *args: Any, **kwargs: Any) -> Any:
+        if target_id == conversation_id and not refused:
+            refused.append(target_id)
+            raise ConversationBusyError("refused", conversation_id=target_id)
+        return real_end(target_id, *args, **kwargs)
+
+    manager.end_conversation = refuse_once
 
 
 #: ``OSError.winerror`` values Windows gives a file name it cannot hold (invalid name,

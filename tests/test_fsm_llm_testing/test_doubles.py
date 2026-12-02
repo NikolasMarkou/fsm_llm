@@ -14,6 +14,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import inspect
+import os
 import subprocess
 import sys
 import threading
@@ -791,3 +792,68 @@ async def _outcome_async(llm: Any, name: str, request: Any) -> tuple[Any, ...]:
         return ("ok", await getattr(llm, f"a{name}")(request))
     except Exception as exc:
         return ("raised", type(exc), str(exc))
+
+
+class TestRunUnlessFifoBlocks:
+    """Plan 0bcc06f1 step 14.2: the watchdog helper of ``tests/conftest.py``."""
+
+    def test_work_that_finished_in_time_returns_true(self, tmp_path: Path) -> None:
+        ran: list[int] = []
+        assert conftest.run_unless_fifo_blocks(lambda: ran.append(1), tmp_path / "f")
+        assert ran == [1]
+
+    def test_an_exception_of_finished_work_propagates(self, tmp_path: Path) -> None:
+        def work() -> None:
+            raise ValueError("boom")
+
+        with pytest.raises(ValueError, match="boom"):
+            conftest.run_unless_fifo_blocks(work, tmp_path / "f")
+
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no os.mkfifo here")
+    def test_blocked_then_released_is_false_even_if_the_worker_then_raises(
+        self, tmp_path: Path
+    ) -> None:
+        fifo = tmp_path / "f"
+        os.mkfifo(fifo)
+
+        def work() -> None:
+            os.close(os.open(fifo, os.O_RDONLY))  # blocks until a writer end opens
+            raise RuntimeError("an artifact of the release")
+
+        assert conftest.run_unless_fifo_blocks(work, fifo, seconds=0.2) is False
+
+    def test_the_wait_is_scaled_by_the_timing_factor(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv(conftest.TIMING_FACTOR_ENV, "40")
+        done = threading.Event()
+        # 0.05 s x 40 = 2 s: work that takes 0.3 s finishes inside a scaled wait
+        finished = conftest.run_unless_fifo_blocks(
+            lambda: done.wait(0.3), tmp_path / "f", seconds=0.05
+        )
+        assert finished is True
+
+
+class TestRefuseEndOnce:
+    """Plan 0bcc06f1 step 14.2: the one refuse-the-first-end patch of ``tests/conftest.py``."""
+
+    def test_the_first_end_of_the_id_is_refused_and_every_other_call_is_real(
+        self,
+    ) -> None:
+        from fsm_llm.core.definitions import ConversationBusyError
+
+        class Manager:
+            def __init__(self) -> None:
+                self.ended: list[str] = []
+
+            def end_conversation(self, conversation_id: str, flag: bool = False) -> str:
+                self.ended.append(conversation_id)
+                return f"ended {conversation_id} {flag}"
+
+        manager = Manager()
+        conftest.refuse_end_once(manager, "child")
+        assert manager.end_conversation("other") == "ended other False"
+        with pytest.raises(ConversationBusyError):
+            manager.end_conversation("child")
+        assert manager.end_conversation("child", flag=True) == "ended child True"
+        assert manager.ended == ["other", "child"]

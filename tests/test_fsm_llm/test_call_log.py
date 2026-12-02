@@ -34,11 +34,12 @@ from unittest import mock
 import pytest
 
 from fsm_llm import API, FileSessionStore, create_handler
-from fsm_llm.core.definitions import ConversationBusyError, FSMError
+from fsm_llm.core.definitions import FSMError
 from fsm_llm.handlers import clear_keys_on_entry
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.stores import fold_stack, jsonl
 from fsm_llm.testing import ScriptedLLM
+from tests.conftest import refuse_end_once
 from tests.test_fsm_llm.event_log_support import _Dead
 from tests.test_fsm_llm.test_call_settle import (
     _TARGET,
@@ -661,16 +662,7 @@ class TestARunLoopSettlesAnEndedCallChild:
         await flow.api.aadvance(flow.cid)  # the request, the push
         child = flow.child_frame()
         manager = flow.api.fsm_manager
-        real_end = manager.end_conversation
-        refusals: list[str] = []
-
-        def refuse_once(conversation_id: str, *args: Any, **kwargs: Any) -> None:
-            if conversation_id == child and not refusals:
-                refusals.append(conversation_id)
-                raise ConversationBusyError("refused", conversation_id=conversation_id)
-            return real_end(conversation_id, *args, **kwargs)
-
-        manager.end_conversation = refuse_once  # type: ignore[method-assign]
+        refuse_end_once(manager, child)
         # the child's last step; its pop is refused and the committed step is not lost (D-026)
         step = await flow.api.aadvance(flow.cid)
         assert step.state_after == "c2"

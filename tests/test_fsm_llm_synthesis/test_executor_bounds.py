@@ -21,7 +21,6 @@ from typing import Any
 import pytest
 
 from fsm_llm.core.definitions import (
-    ConversationBusyError,
     FSMDefinition,
     FSMError,
     LLMResponseError,
@@ -37,6 +36,7 @@ from fsm_llm.synthesis import (
 )
 from fsm_llm.synthesis import executor as executor_module
 from fsm_llm.testing import ScriptedLLM
+from tests.conftest import refuse_end_once
 from tests.test_fsm_llm_synthesis.conftest import ScriptedRunnerLLM
 from tests.test_fsm_llm_synthesis.rig import (
     CANARIES,
@@ -348,16 +348,7 @@ class TestExemptStatesOfARunOnAnEndedSynthesizedChild:
         assert rig.depth == 2
         child = rig.api.get_sub_conversation_id(rig.conv)
         manager = rig.api.fsm_manager
-        real_end = manager.end_conversation
-        refusals: list[str] = []
-
-        def refuse_once(conversation_id: str, *args: Any, **kwargs: Any) -> Any:
-            if conversation_id == child and not refusals:
-                refusals.append(conversation_id)
-                raise ConversationBusyError("refused", conversation_id=conversation_id)
-            return real_end(conversation_id, *args, **kwargs)
-
-        manager.end_conversation = refuse_once  # type: ignore[method-assign]
+        refuse_end_once(manager, child)
         rig.converse("forty-two")  # the child's last step; its pop is refused
         assert rig.depth == 2 and rig.api.has_conversation_ended(rig.conv)
         return rig

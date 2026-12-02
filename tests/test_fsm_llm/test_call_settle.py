@@ -36,7 +36,7 @@ from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.handlers import HandlerTiming
 from fsm_llm.runtime import EventLog, EventType
 from fsm_llm.testing import ScriptedLLM
-from tests.conftest import current_timing_factor
+from tests.conftest import current_timing_factor, refuse_end_once
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.test_async_cancel import _gate_is_free
 from tests.test_fsm_llm.test_call_state import (
@@ -959,16 +959,7 @@ class TestOnePopOneMerge:
         await flow.api.aadvance(flow.cid)  # the request, the push
         child = flow.child_frame()
         manager = flow.api.fsm_manager
-        real_end = manager.end_conversation
-        refusals = []
-
-        def refuse_once(conversation_id: str, *args: Any, **kwargs: Any) -> None:
-            if conversation_id == child and not refusals:
-                refusals.append(conversation_id)
-                raise ConversationBusyError("refused", conversation_id=conversation_id)
-            return real_end(conversation_id, *args, **kwargs)
-
-        manager.end_conversation = refuse_once  # type: ignore[method-assign]
+        refuse_end_once(manager, child)
         # the child's last step: its pop is refused AFTER the merge; the committed step is
         # returned (a warning, not an error: D-026 (5)) and the next entry retries the end
         step = await flow.api.aadvance(flow.cid)
@@ -1461,16 +1452,7 @@ class TestExemptStatesOfARunOnAnEndedCallChild:
         await flow.api.aadvance(flow.cid)  # the request and the push
         child = flow.child_frame()
         manager = flow.api.fsm_manager
-        real_end = manager.end_conversation
-        refusals: list[str] = []
-
-        def refuse_once(conversation_id: str, *args: Any, **kwargs: Any) -> None:
-            if conversation_id == child and not refusals:
-                refusals.append(conversation_id)
-                raise ConversationBusyError("refused", conversation_id=conversation_id)
-            return real_end(conversation_id, *args, **kwargs)
-
-        manager.end_conversation = refuse_once  # type: ignore[method-assign]
+        refuse_end_once(manager, child)
         await flow.api.aadvance(flow.cid)  # the child's last step; its pop is refused
         assert flow.depth() == 2 and flow.api.has_conversation_ended(flow.cid)
         return flow
