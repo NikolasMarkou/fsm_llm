@@ -10,7 +10,7 @@ check that the old hollow build also passes shows up as a number, not a hope.
 Skipped by default (`real_llm`, and no network call at all unless
 ``FSM_LLM_LIVE_BUILD_MODEL`` names a model). Also a script::
 
-    python tests/test_fsm_llm_meta/test_live_build.py --runs 3 --model ollama_chat/bonsai-2:9b \
+    python tests/test_fsm_llm_meta/test_live_build.py --runs 3 --model ollama_chat/frob/ternary-bonsai-2.5 \
         --repair-rounds 0,2 --paths cli --out DIR
     python tests/test_fsm_llm_meta/test_live_build.py --summarize DIR/results.jsonl
 

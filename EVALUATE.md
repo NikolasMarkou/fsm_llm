@@ -8,7 +8,7 @@ This document defines the evaluation methodology for testing FSM-LLM examples ag
 
 ```bash
 # Automated parallel evaluation (recommended when the server can serve requests in parallel)
-fsm-llm-eval examples --model ollama_chat/bonsai-2:27b --workers 4
+fsm-llm-eval examples --model ollama_chat/frob/ternary-bonsai-2.5 --workers 4
 
 # One worker: use it when the server has ONE slot (for example OLLAMA_NUM_PARALLEL=1)
 fsm-llm-eval examples --workers 1

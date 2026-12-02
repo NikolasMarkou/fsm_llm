@@ -10,7 +10,7 @@ loading, a shared server) is an outage and makes the run UNVERIFIED, never a fai
 Skipped by default (``real_llm``, and no network call at all unless ``FSM_LLM_LIVE_DESIGN_MODEL``
 names a model). Also a script that prints one line per turn with the seconds::
 
-    FSM_LLM_LIVE_DESIGN_MODEL=ollama_chat/bonsai-2:27b python tests/test_fsm_llm_meta/test_live_design.py
+    FSM_LLM_LIVE_DESIGN_MODEL=ollama_chat/frob/ternary-bonsai-2.5 python tests/test_fsm_llm_meta/test_live_design.py
 
 What the first live reading of this plan found, and the unit rows that pin it (D-021 and D-022 of
 plan 030aea07): an edit that adds a state after one that has a retry self-loop was refused in all

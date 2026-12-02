@@ -10,7 +10,7 @@ sentence asks for (read from the new spec, not from the model's note). A call th
 Skipped by default (``real_llm``, and no network call at all unless ``FSM_LLM_LIVE_EDIT_MODEL``
 names a model). Also a script that prints one JSON record per task with the produced spec::
 
-    FSM_LLM_LIVE_EDIT_MODEL=ollama_chat/bonsai-2:27b python tests/test_fsm_llm_meta/test_live_edit.py
+    FSM_LLM_LIVE_EDIT_MODEL=ollama_chat/frob/ternary-bonsai-2.5 python tests/test_fsm_llm_meta/test_live_edit.py
 
 Runs are strictly sequential: one ollama server, one call at a time.
 """

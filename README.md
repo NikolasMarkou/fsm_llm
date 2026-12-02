@@ -489,7 +489,7 @@ You can describe what you want in plain language and let a local model write the
 | `python -m fsm_llm.synthesis --goal TEXT --return-key K` | Compile a goal into a gated FSM at run time; `--save-fsm NAME --fsm-library DIR` keeps the result |
 
 ```bash
-export LLM_MODEL=ollama_chat/bonsai-2:27b
+export LLM_MODEL=ollama_chat/frob/ternary-bonsai-2.5
 
 # 1. Build an FSM from a request and save it
 fsm-llm-meta --request "collect a name and an email, then confirm both" \

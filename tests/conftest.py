@@ -36,7 +36,7 @@ from tests.cputime import (  # noqa: F401  (re-exported: the one import path)
 #: Ollama tag the live suites expect to be pulled (a model name without its
 #: ``ollama_chat/`` provider prefix). The package has no default model: live
 #: suites pass the model explicitly, and this is the one place the tag lives.
-OLLAMA_MODEL_TAG = "bonsai-2:27b"
+OLLAMA_MODEL_TAG = "frob/ternary-bonsai-2.5"
 #: Where a stock Ollama daemon publishes its model list.
 OLLAMA_TAGS_URL = "http://localhost:11434/api/tags"
 

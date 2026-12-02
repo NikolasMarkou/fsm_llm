@@ -1526,7 +1526,7 @@ Runtime FSM synthesis: a model compiles a goal into an FSM, gates decide whether
 from fsm_llm.synthesis import FSMLibrary, FSMSynthesizer, SynthesisPolicy
 
 synth = FSMSynthesizer(
-    model="ollama_chat/bonsai-2:27b",           # or llm=<anything implementing complete>
+    model="ollama_chat/frob/ternary-bonsai-2.5",   # or llm=<anything implementing complete>
     library=FSMLibrary("./procedures"),
     policy=SynthesisPolicy(max_states=8),
 )
