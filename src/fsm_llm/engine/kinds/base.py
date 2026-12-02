@@ -145,7 +145,8 @@ class StateExecutor:
 
         Called after the pop, on the executor of the parent state's kind; ``record`` is the
         FINAL record the pop wrote (``ok``, ``failed`` or ``aborted``). Informational, as
-        ``on_pushed``.
+        ``on_pushed``. It also runs once when the child's END handler raised after the
+        teardown (the frame is gone and the merge landed), just before that error is raised.
         """
         return None
 

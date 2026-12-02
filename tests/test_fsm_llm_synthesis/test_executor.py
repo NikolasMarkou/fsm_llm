@@ -138,6 +138,41 @@ class TestAPassTwoFailureAfterAnObtain:
         assert rig.library.get_record(rig.digest).stats == {"runs": 1, "successes": 1}
 
 
+class TestAChildEndHandlerThatRaisesAfterTheTeardown:
+    """The merge landed and the frame is gone: the executor still hears of the pop."""
+
+    def test_the_run_is_counted_the_tables_are_empty_and_the_pop_is_traced(
+        self, valid_fsm, tmp_path
+    ):
+        rig = _rig(valid_fsm, tmp_path)
+
+        def boom(ctx: Any) -> None:
+            raise RuntimeError("END boom")
+
+        rig.api.register_handler(
+            fsm_llm.create_handler("boom")
+            .at(fsm_llm.HandlerTiming.END_CONVERSATION)
+            .when(
+                lambda t, c, u: (
+                    "answer" in c.data
+                    and "topic" in c.data
+                    and c.data.get("synthesis_result") is None
+                )
+            )
+            .critical()
+            .do(boom)
+        )
+        try:
+            rig.run(30)
+        except Exception:
+            pass  # the run reports the end failure however the driver surfaces it
+
+        assert "popped" in rig.names
+        assert rig.library is not None
+        assert rig.library.get_record(rig.digest).stats == {"runs": 1, "successes": 1}
+        assert len(rig.executor._runs) == 0 and len(rig.executor._depths) == 0
+
+
 class TestTheChildGreetingAndTheNextMessage:
     def test_converse_the_greeting_is_the_arrival_reply_and_the_next_message_is_the_childs(
         self, valid_fsm

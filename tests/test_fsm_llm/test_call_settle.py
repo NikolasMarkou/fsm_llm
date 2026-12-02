@@ -941,6 +941,75 @@ class TestStreamsAndReplies:
         assert flow.depth() == 2
 
 
+class TestTheHookAfterAnEndThatRaisedLate:
+    """The child's END handler raised after the teardown (the merge landed, the frame is
+    gone, nothing can retry): ``on_ended`` is heard once, and the hook cannot mask the error."""
+
+    @staticmethod
+    def _hearing(fail_hook: bool = False) -> tuple[list[str], Any]:
+        heard: list[str] = []
+
+        class Hearing(CallExecutor):
+            async def on_pushed(self, root_id, parent_id, child_id, state, record):
+                heard.append("pushed")
+
+            async def on_ended(self, root_id, parent_id, child_id, state, record):
+                heard.append("ended")
+                assert record["status"] == "ok"
+                if fail_hook:
+                    raise ValueError("the hook failed")
+
+        return heard, Hearing()
+
+    @staticmethod
+    def _fail_late(flow: Any, *, after: Any = None) -> None:
+        manager = flow.api.fsm_manager
+        real_end = manager.end_conversation
+
+        def late_failure(conversation_id: str, *args: Any, **kwargs: Any) -> None:
+            real_end(conversation_id, *args, **kwargs)
+            if after is not None:
+                after()
+            raise RuntimeError("raised after the teardown")
+
+        manager.end_conversation = late_failure  # type: ignore[method-assign]
+
+    async def test_the_executor_hears_ended_once(self):
+        heard, executor = self._hearing()
+        flow = await _flow(steps=1, api_kwargs={"executors": [executor]})
+        await flow.api.aadvance(flow.cid)  # the request and the push
+        self._fail_late(flow)
+        await flow.api.aadvance(flow.cid)  # the child's last step; its pop fails late
+        assert heard == ["pushed", "ended"]
+        assert flow.depth() == 1 and flow.record() == _final("ok", None)
+
+    async def test_the_hook_that_fails_does_not_mask_the_end_error(self):
+        heard, executor = self._hearing(fail_hook=True)
+        flow = await _flow(steps=1, api_kwargs={"executors": [executor]})
+        await flow.api.aadvance(flow.cid)
+        self._fail_late(flow)
+        await flow.api.aadvance(flow.cid)
+        assert heard == ["pushed", "ended"]  # once, and the entry survived as before
+        assert flow.depth() == 1 and flow.api._call_marks.ending == set()
+
+    async def test_the_hook_runs_once_when_another_pop_took_the_frame(self):
+        """The D-012 branch of ``pop_fsm``: the frame is already off the stack when the end
+        raises, so the pop returns early; settle's one call is the only one."""
+        heard, executor = self._hearing()
+        flow = await _flow(steps=1, api_kwargs={"executors": [executor]})
+        await flow.api.aadvance(flow.cid)
+        child = flow.child_frame()
+
+        def another_pop() -> None:
+            with flow.api._stack_lock:
+                stack = flow.api.conversation_stacks[flow.cid]
+                stack[:] = [f for f in stack if f is not child]
+
+        self._fail_late(flow, after=another_pop)
+        await flow.api.aadvance(flow.cid)
+        assert heard == ["pushed", "ended"]
+
+
 class TestOnePopOneMerge:
     async def test_a_refused_end_after_the_merge_is_retried_without_a_second_merge(
         self,

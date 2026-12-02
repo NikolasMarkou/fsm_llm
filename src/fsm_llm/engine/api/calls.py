@@ -370,6 +370,8 @@ async def _try_pop(
             parent_definition=parent.fsm_definition,
         )
         final = context_to_return[config.result_key]
+    if final is None:
+        final = parent_data.get(result_key) or {}
     try:
         api.pop_fsm(root_id, context_to_return)
     except Exception:
@@ -390,9 +392,19 @@ async def _try_pop(
                 and not _is_request(landed, state.id)
             ):
                 api._call_marks.ending.add(top.conversation_id)
+        if not on_stack and not api.fsm_manager.has_instance(top.conversation_id):
+            # the frame is gone (an END handler raised after the teardown, the merge landed):
+            # nothing can retry, so the hook runs here, once, and cannot mask the error
+            try:
+                await executor.on_ended(
+                    root_id, parent.conversation_id, top.conversation_id, state, final
+                )
+            except Exception as hook_error:
+                logger.warning(
+                    f"on_ended of the popped child {top.conversation_id} failed: "
+                    f"{type(hook_error).__name__}"
+                )
         raise
-    if final is None:
-        final = parent_data.get(result_key) or {}
     await executor.on_ended(
         root_id, parent.conversation_id, top.conversation_id, state, final
     )
