@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import functools
 import inspect
 import time
@@ -240,11 +241,15 @@ class ToolRegistry:
                 if loop is not None:
                     import concurrent.futures
 
+                    # The caller's context variables go with the call, as on the
+                    # timeout path (call_with_timeout): copy before the pool.
+                    ctx = contextvars.copy_context()
                     with concurrent.futures.ThreadPoolExecutor() as pool:
                         # Create the coroutine inside the worker thread so it
                         # belongs to the new event loop, not the calling thread.
                         return pool.submit(
-                            lambda: asyncio.run(original_fn(*args, **kwargs))
+                            ctx.run,
+                            lambda: asyncio.run(original_fn(*args, **kwargs)),
                         ).result()
                 return asyncio.run(original_fn(*args, **kwargs))
 

@@ -121,8 +121,6 @@ def classify_result(result: ExampleResult) -> tuple[int, list[str]]:
     # ------------------------------------------------------------------
     if result.timed_out:
         failures.append("F-LOOP")
-        if len(result.stdout.strip()) > 200:
-            return 1, failures
         return 1, failures
 
     # ------------------------------------------------------------------

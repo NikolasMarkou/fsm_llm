@@ -6,6 +6,7 @@ and PlanExecute never re-runs such a step (plan 944e2692 review fixes D-032, D-0
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import math
 import threading
@@ -421,3 +422,22 @@ class TestTimedOutOutcomeIsUnknown:
             read, name="read", description="d", timeout_seconds=5.0
         )
         assert registry.execute(ToolCall(tool_name="read")).result == "caller"
+
+    def test_an_async_tool_with_no_timeout_in_a_loop_sees_the_callers_variables(self):
+        """B3.2: no timeout and a running loop sends the coroutine to a worker
+        thread; it runs in a copy of the caller's context variables."""
+        var: contextvars.ContextVar[str] = contextvars.ContextVar(
+            "v", default="DEFAULT"
+        )
+
+        async def read() -> str:
+            return var.get()
+
+        registry = ToolRegistry()
+        registry.register_function(read, name="read", description="d")
+
+        async def caller() -> str:
+            var.set("SET")
+            return str(registry.execute(ToolCall(tool_name="read")).result)
+
+        assert asyncio.run(caller()) == "SET"

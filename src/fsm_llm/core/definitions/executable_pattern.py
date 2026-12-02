@@ -544,7 +544,7 @@ def scan_holes(node: Any, where: str) -> tuple[set[str], list[str]]:
                 (child, f"{path}/{key}")
                 for key, child in reversed(list(current.items()))
             )
-        elif isinstance(current, list):
+        elif isinstance(current, (list, tuple)):
             stack.extend(
                 (child, f"{path}/{i}")
                 for i, child in reversed(list(enumerate(current)))
@@ -642,7 +642,7 @@ def fill_holes(
             for key, child in current.items():
                 target[key] = None
                 stack.append((child, target, key))
-        elif isinstance(current, list):
+        elif isinstance(current, (list, tuple)):
             target = parent[slot] = [None] * len(current)
             stack.extend((child, target, i) for i, child in enumerate(current))
         elif isinstance(current, str):

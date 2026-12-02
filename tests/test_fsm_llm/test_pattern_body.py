@@ -713,6 +713,24 @@ class TestTheInstanceIsAFreshOrderedDict:
             node = node[0]
         assert node == "LEAF"
 
+    def test_a_tuple_template_is_walked_like_a_list(self):
+        # B3.3: substitute_variables walks a tuple; the holes pass does too, and a
+        # tuple becomes a list in the copy (identity is JSON)
+        template = {"a": ({"$hole": "k"}, "{{tone}}", {"x": ("{{tone}}",)})}
+
+        out = ep.fill_holes(template, {"k": 1}, str.upper)
+
+        assert out == {"a": [1, "{{TONE}}", {"x": ["{{TONE}}"]}]}
+        assert out["a"][2] is not template["a"][2]
+        assert out["a"][2]["x"] is not template["a"][2]["x"]
+
+    def test_an_undeclared_hole_inside_a_tuple_is_reported(self):
+        names, problems = ep.scan_holes({"a": ({"$hole": "zzz"},)}, "x")
+
+        assert names == {"zzz"} and problems == []
+        _, bad = ep.scan_holes({"a": ({"$hole": 3},)}, "x")
+        assert len(bad) == 1 and "x/a/0" in bad[0]
+
     def test_the_instance_is_an_ordinary_loadable_definition(self):
         envelope = _envelope()
 
