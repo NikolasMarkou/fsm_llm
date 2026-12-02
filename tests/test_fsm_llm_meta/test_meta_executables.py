@@ -42,6 +42,7 @@ from fsm_llm.agents.meta_output import build_report, format_summary
 from fsm_llm.agents.meta_prompts import build_artifact_prompt
 from fsm_llm.core.definitions.executable_workflow import executable_step_keys
 from fsm_llm.engine.executables.directory import load_directory_registry
+from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_meta.conftest import (
     ScriptedMetaLLM,
     agent_reply,
@@ -861,10 +862,10 @@ class TestSkipKindsNeverReadsALinkOrAFifo:
     ):
         outside = tmp_path / "outside"
         outside.mkdir()
-        (outside / "real.json").write_text(json.dumps(_WORKFLOW_DOC))
+        (outside / "real.json").write_text(json.dumps(_WORKFLOW_DOC), encoding="utf-8")
         directory = tmp_path / "docs"
         directory.mkdir()
-        os.symlink(outside / "real.json", directory / "link.json")
+        symlink_or_skip(directory / "link.json", outside / "real.json")
         load_directory_registry(directory, [], prog="probe", skip_kinds=("workflow",))
         err = capsys.readouterr().err
         assert "link.json: a symbolic link is skipped" in err
@@ -872,7 +873,9 @@ class TestSkipKindsNeverReadsALinkOrAFifo:
     def test_a_regular_file_of_a_skipped_kind_still_has_its_warning_dropped(
         self, tmp_path, capsys
     ):
-        (tmp_path / "plain.json").write_text(json.dumps(_WORKFLOW_DOC))
+        (tmp_path / "plain.json").write_text(
+            json.dumps(_WORKFLOW_DOC), encoding="utf-8"
+        )
         load_directory_registry(tmp_path, [], prog="probe")
         assert "plain.json" in capsys.readouterr().err  # without skip_kinds: reported
         load_directory_registry(tmp_path, [], prog="probe", skip_kinds=("workflow",))
@@ -884,7 +887,7 @@ class TestSkipKindsNeverReadsALinkOrAFifo:
         os.mkfifo(fifo)
         directory = tmp_path / "docs"
         directory.mkdir()
-        os.symlink(fifo, directory / "fifo_link.json")
+        symlink_or_skip(directory / "fifo_link.json", fifo)
         done = threading.Event()
 
         def load() -> None:
