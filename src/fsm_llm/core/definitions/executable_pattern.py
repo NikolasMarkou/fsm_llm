@@ -120,6 +120,14 @@ _Scalar = str | int | float | bool | None
 _FiniteFloat = Annotated[StrictFloat, Field(allow_inf_nan=False)]
 
 
+#: The entry types an ``enum`` of each scalar option type may hold (a bool is never one).
+_ENUM_TYPES: dict[str, tuple[type, ...]] = {
+    "string": (str,),
+    "integer": (int,),
+    "number": (int, float),
+}
+
+
 class PatternBodyError(FSMError, ValueError):
     """A pattern template, option or variant was refused (the message never holds a value)."""
 
@@ -153,6 +161,15 @@ class _ScalarSpec(_Model):
             raise ValueError("maxLength bounds a string")
         if self.enum is not None and kind == "boolean":
             raise ValueError("enum does not apply to a boolean")
+        if self.enum is not None:
+            accepted = _ENUM_TYPES[kind]
+            for entry in self.enum:
+                # An entry matches by exact type, so one its own type never takes is dead.
+                if not isinstance(entry, accepted) or isinstance(entry, bool):
+                    raise ValueError(
+                        f"an enum entry of type {type(entry).__name__} can never "
+                        f"match a {kind} option"
+                    )
         low, high = self.minimum, self.maximum
         if low is not None and high is not None and low > high:
             raise ValueError("minimum is above maximum")

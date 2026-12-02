@@ -456,6 +456,47 @@ class TestOptionBoundsAreHonoured:
         with pytest.raises(ep.PatternBodyError):
             self._check(spec, 1.0)
 
+    @pytest.mark.parametrize(
+        ("spec", "entry"),
+        [
+            ({"type": "integer", "enum": [1.0]}, "float"),
+            ({"type": "string", "enum": ["a", 1]}, "int"),
+            ({"type": "number", "enum": ["x"]}, "str"),
+        ],
+    )
+    def test_an_enum_entry_its_type_can_never_match_is_refused(self, spec, entry):
+        problem = _only_problem(_doc(body=self._with_option(spec)))
+        assert "properties.n" in problem
+        assert f"enum entry of type {entry}" in problem
+        assert f"{spec['type']} option" in problem
+
+    def test_a_bool_enum_entry_is_refused_by_the_field_itself(self):
+        # Control: the enum field's union holds no bool, so this already failed on the parent.
+        problem = _refused(
+            _doc(body=self._with_option({"type": "integer", "enum": [1, True]}))
+        ).problems
+        assert problem and all("properties.n.enum.1" in line for line in problem)
+
+    def test_an_item_enum_follows_the_same_rule(self):
+        spec = {"type": "array", "items": {"type": "integer", "enum": [1.5]}}
+
+        problem = _only_problem(_doc(body=self._with_option(spec)))
+        assert "properties.n" in problem and "enum entry of type float" in problem
+
+    def test_enum_entries_of_the_option_type_load_and_match_by_exact_type(self):
+        for spec in (
+            {"type": "integer", "enum": [1, 2]},
+            {"type": "number", "enum": [1, 2.5]},
+            {"type": "string", "enum": ["a", "b"]},
+        ):
+            assert _envelope(body=self._with_option(spec))
+        number = {"type": "number", "enum": [1, 2.5]}
+        assert self._check(number, 1) == 1
+        assert self._check(number, 2.5) == 2.5
+        with pytest.raises(ep.PatternBodyError):
+            self._check(number, 1.0)
+        assert self._check({"type": "integer", "enum": [1, 2]}, 2) == 2
+
     def test_a_property_and_an_item_follow_the_same_bounds(self):
         item = {"type": "array", "items": {"type": "number"}}
         flat = {
