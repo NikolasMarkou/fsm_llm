@@ -56,6 +56,26 @@ class AssemblyMixin(_MetaBuilderSurface):
         validation. An empty or unparseable reply assembles nothing and is
         ``invalid`` (the model answered with no artifact).
         """
+        outcome, assembly_errors, builder_errors = cls._assemble_parts(
+            builder, artifact_type, text
+        )
+        return outcome, [*assembly_errors, *builder_errors]
+
+    @classmethod
+    def _assemble_parts(
+        cls,
+        builder: ArtifactBuilder,
+        artifact_type: ArtifactType,
+        text: str,
+    ) -> tuple[str, list[str], list[str]]:
+        """The body of ``_assemble_reply``: ``(outcome, assembly_errors, builder_errors)``.
+
+        ``assembly_errors`` are the items the assembly refused, ``builder_errors`` the one
+        ``builder.validate_complete()`` call (empty for ``malformed``, which assembles nothing).
+        The outcome rule is the caller's: ``invalid`` when either list has an item. A caller
+        that needs the two lists apart (``meta_design.decompile``) uses this, so the builder is
+        validated once.
+        """
         raw = extract_json_from_text(text) or {}
         if not raw:
             logger.warning("Build reply has no JSON spec; the build is incomplete")
@@ -65,15 +85,19 @@ class AssemblyMixin(_MetaBuilderSurface):
             # "properties","required"}) instead of a concrete artifact. Without
             # this guard, _assemble_fsm silently emits an empty stub ("Unnamed
             # FSM", states={}) and the build reports as nominally complete.
-            return MetaBuildOutcome.MALFORMED, [
-                f"LLM returned a JSON schema instead of a concrete "
-                f"{artifact_type.value.upper()} (keys={list(raw.keys())}). "
-                f"Expected an artifact with actual values, not a type definition."
-            ]
+            return (
+                MetaBuildOutcome.MALFORMED,
+                [
+                    f"LLM returned a JSON schema instead of a concrete "
+                    f"{artifact_type.value.upper()} (keys={list(raw.keys())}). "
+                    f"Expected an artifact with actual values, not a type definition."
+                ],
+                [],
+            )
         try:
             spec = _SPEC_MODELS[artifact_type].model_validate(raw)
         except ValidationError as e:
-            return MetaBuildOutcome.MALFORMED, _shape_errors(e)
+            return MetaBuildOutcome.MALFORMED, _shape_errors(e), []
         assembly_errors: list[str] = []
         if isinstance(spec, _FSMSpec) and isinstance(builder, FSMArtifactBuilder):
             assembly_errors = cls._assemble_fsm(spec, builder)
@@ -83,8 +107,13 @@ class AssemblyMixin(_MetaBuilderSurface):
             assembly_errors = cls._assemble_workflow(spec, builder)
         elif isinstance(spec, _AgentSpec) and isinstance(builder, AgentArtifactBuilder):
             assembly_errors = cls._assemble_agent(spec, builder)
-        errors = [*assembly_errors, *builder.validate_complete()]
-        return (MetaBuildOutcome.INVALID if errors else MetaBuildOutcome.VALID), errors
+        builder_errors = builder.validate_complete()
+        outcome = (
+            MetaBuildOutcome.INVALID
+            if assembly_errors or builder_errors
+            else MetaBuildOutcome.VALID
+        )
+        return outcome, assembly_errors, builder_errors
 
     @staticmethod
     def _assemble_fsm(spec: _FSMSpec, builder: FSMArtifactBuilder) -> list[str]:

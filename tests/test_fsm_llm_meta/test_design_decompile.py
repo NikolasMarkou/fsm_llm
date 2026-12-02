@@ -29,6 +29,11 @@ from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.meta_builder.assembly import AssemblyMixin
 from fsm_llm.agents.meta_builder.specs import _SPEC_MODELS
+from fsm_llm.agents.meta_builders import (
+    AgentArtifactBuilder,
+    FSMArtifactBuilder,
+    WorkflowArtifactBuilder,
+)
 from fsm_llm.agents.meta_builders.executables import (
     agent_bases,
     bases_lookup,
@@ -1056,3 +1061,73 @@ class TestMutants:
         before = copy.deepcopy(doc)
         decompile("fsm", doc)
         assert doc == before
+
+
+# --------------------------------------------------------------------------- (g) one validation
+
+
+class TestOneValidationPerDecompile:
+    """``decompile`` compiles through ``AssemblyMixin._assemble_parts``, so the builder is
+    validated once (it was twice: once inside ``_assemble_reply``, once again to split the
+    builder's own errors off the end of the list)."""
+
+    @pytest.mark.parametrize(
+        ("kind", "builder_cls", "make_doc"),
+        [
+            ("fsm", FSMArtifactBuilder, lambda: _fsm_doc()),
+            (
+                "workflow",
+                WorkflowArtifactBuilder,
+                lambda: _build("workflow", _wf_spec()),
+            ),
+            ("agent", AgentArtifactBuilder, lambda: _build("agent", _agent_spec())),
+        ],
+    )
+    def test_validate_complete_runs_once_per_decompile(
+        self, monkeypatch, kind, builder_cls, make_doc
+    ):
+        doc = make_doc()
+        calls: list[int] = []
+        real = builder_cls.validate_complete
+
+        def counted(self):
+            calls.append(1)
+            return real(self)
+
+        monkeypatch.setattr(builder_cls, "validate_complete", counted)
+        result = decompile(kind, doc)
+        assert result.editable, result.editable_reason
+        assert len(calls) == 1
+
+    @staticmethod
+    def _unknown_edge_text() -> str:
+        # an edge to an unknown state is an assembly error; the orphaned state it leaves is the
+        # builder's own
+        return json.dumps(
+            _fsm_spec(
+                states=[_state("start"), _state("x")],
+                transitions=[_edge("start", "nowhere")],
+            )
+        )
+
+    def test_assemble_reply_still_lists_assembly_errors_then_builder_errors(self):
+        atype = ArtifactType.FSM
+        outcome, errors = AssemblyMixin._assemble_reply(
+            AssemblyMixin._create_builder(atype), atype, self._unknown_edge_text()
+        )
+        assert outcome == "invalid"
+        assert len(errors) == 2
+        assert "'nowhere' not found" in errors[0]
+        assert "Orphaned states" in errors[1]
+
+    def test_assemble_parts_hands_the_two_lists_apart(self):
+        atype = ArtifactType.FSM
+        text = self._unknown_edge_text()
+        outcome, errors = AssemblyMixin._assemble_reply(
+            AssemblyMixin._create_builder(atype), atype, text
+        )
+        p_outcome, assembly, own = AssemblyMixin._assemble_parts(
+            AssemblyMixin._create_builder(atype), atype, text
+        )
+        assert len(assembly) == 1 and len(own) == 1
+        assert (outcome, errors) == (p_outcome, [*assembly, *own])

@@ -35,7 +35,7 @@ Interface contract
 The round-trip rule (what ``editable`` means)
 ---------------------------------------------
 A document is editable when the spec read from it, compiled again through the REAL assembly
-(``AssemblyMixin._assemble_reply`` on a fresh builder, the path the build judge uses, no model),
+(``AssemblyMixin._assemble_parts``, the body of ``_assemble_reply``, on a fresh builder, the path the build judge uses, no model),
 gives back the document, compared after ``NORM``: what only code writes is not compared (the
 version, an FSM's per-key extraction wrapper text, a gate's description, the id of a workflow or
 agent, the closing sentence of an agent's task text). Everything else is: states, edges, gates,
@@ -45,7 +45,7 @@ that differs, so a refine can never silently drop it. Decided with the owner (D-
 saved artifact for editing is part of the feature; do NOT widen ``editable`` by dropping a field
 from the comparison or by guessing a field the spec cannot say (an edit would then change a saved
 document in a part nobody looked at), and do NOT hand-write a second compiler here: the way
-forward is always ``_assemble_reply``.
+forward is always the real assembly (``_assemble_parts``).
 
 Two more refusals are not about the content: a document whose text, or whose spec text, is over
 ``MetaDefaults.REFINE_ARTIFACT_CHARS`` (the refine prompt would CUT it silently and the model
@@ -277,13 +277,12 @@ def _rebuild(
         )
         lookup = bases_lookup(registry) if kind == "agent" else None
     builder = AssemblyMixin._create_builder(atype, targets, lookup)
-    outcome, errors = AssemblyMixin._assemble_reply(
+    outcome, assembly_errors, _ = AssemblyMixin._assemble_parts(
         builder, atype, json.dumps(spec, ensure_ascii=False)
     )
     if outcome == MetaBuildOutcome.MALFORMED:
-        return None, list(errors)
-    own = builder.validate_complete()
-    return builder.to_dict(), list(errors)[: len(errors) - len(own)]
+        return None, list(assembly_errors)
+    return builder.to_dict(), list(assembly_errors)
 
 
 def spec_text(spec: dict[str, Any]) -> str:
