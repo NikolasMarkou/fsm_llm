@@ -1106,14 +1106,14 @@ def _narration_hits() -> set[tuple[str, str]]:
 
 
 class TestNarrationStateCorpus:
-    """The rule over the shipped examples, pinned: a later change of the heuristic shows here."""
+    """The rule over the shipped examples, pinned: a later change of the heuristic shows here.
+
+    The four `examples/basic/story_time` states left the set when that example got a
+    classification gate (plan 2026-12-02T201646-fbd481b2 D-006, step 2).
+    """
 
     def test_the_examples_corpus_has_exactly_the_measured_hits(self):
         assert _narration_hits() == {
-            ("examples/basic/story_time/fsm.json", "wolf_attacks_straw"),
-            ("examples/basic/story_time/fsm.json", "wolf_attacks_sticks"),
-            ("examples/basic/story_time/fsm.json", "wolf_attacks_brick"),
-            ("examples/basic/story_time/fsm.json", "conclusion"),
             ("examples/advanced/e_commerce/run.py", "general_help"),
             ("examples/advanced/e_commerce/run.py", "delegate_to_product_specialist"),
         }

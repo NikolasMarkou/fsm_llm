@@ -130,8 +130,21 @@ class TestGroundedExtraction:
         assert run.ended is False
 
 
+def _verdict(intent: str):
+    """One scripted classifier verdict (a queued `final_reply`)."""
+    return final_reply(
+        json.dumps({"reasoning": "scripted", "intent": intent, "confidence": 0.9})
+    )
+
+
 class TestRulesOnAStory:
-    """`basic/story_time`: rules answer the model's last reply."""
+    """`basic/story_time`: a per-state classification gate (`story_intent`).
+
+    Plan 2026-12-02T201646-fbd481b2 D-006: the story used to carry open edges,
+    so every message moved it on and no state could be discussed. Now each
+    state classifies the message (`continue_story` or `discuss`) and every
+    edge waits for `continue_story`; a `discuss` message stays and is answered.
+    """
 
     _DATA: ClassVar[dict] = {
         "user_opinion_straw": "weak",
@@ -140,10 +153,14 @@ class TestRulesOnAStory:
         "user_suggestion": "use the chimney",
         "user_feedback": "lovely",
     }
+    # the ten non-terminal states each classify the message once
+    _STATES_TO_END = 10
 
-    def test_a_rule_keeps_the_user_talking_until_the_end(self):
+    def test_a_user_who_always_continues_reaches_the_end_with_the_five_keys(self):
         llm = ScriptedLLM(
-            extraction_data=self._DATA, default_response="The story goes on."
+            [_verdict("continue_story")] * self._STATES_TO_END,
+            extraction_data=self._DATA,
+            default_response="The story goes on.",
         )
         api = _api("basic/story_time/fsm.json", llm)
         user = ScriptedUser(
@@ -158,9 +175,52 @@ class TestRulesOnAStory:
         assert_state(run, "end")
         assert run.ended is True
         assert len(run.messages) < 20
+        llm.assert_exhausted()
+
+    def test_a_question_in_a_narration_state_stays_and_is_answered(self):
+        llm = ScriptedLLM(
+            [
+                _verdict("continue_story"),  # introduction -> first_pig_house
+                _verdict("continue_story"),  # first_pig_house -> wolf_attacks_straw
+                _verdict("discuss"),  # a question: stay in wolf_attacks_straw
+            ],
+            extraction_data=self._DATA,
+            responses={"wolf_attacks_straw": "The wolf was hungry, little one."},
+            default_response="The story goes on.",
+        )
+        api = _api("basic/story_time/fsm.json", llm)
+        run = ScriptedUser(
+            ["Begin", "I think straw is weak", "Why is he so hungry?"]
+        ).run(api)
+        assert_path(
+            run,
+            [
+                "introduction",
+                "first_pig_house",
+                "wolf_attacks_straw",
+                "wolf_attacks_straw",
+            ],
+        )
+        assert_state(run, "wolf_attacks_straw")
+        assert run.ended is False
+        assert run.replies[-1] == "The wolf was hungry, little one."
+        llm.assert_exhausted()
+
+    def test_a_continue_verdict_after_a_question_moves_one_state(self):
+        llm = ScriptedLLM(
+            [_verdict("discuss"), _verdict("continue_story")],
+            extraction_data=self._DATA,
+            default_response="The story goes on.",
+        )
+        api = _api("basic/story_time/fsm.json", llm)
+        run = ScriptedUser(["Who are the pigs?", "ok, go on"]).run(api)
+        assert_path(run, ["introduction", "introduction", "first_pig_house"])
+        llm.assert_exhausted()
 
     def test_the_turn_cap_stops_a_user_that_never_runs_out(self):
-        llm = ScriptedLLM(default_response="The story goes on.")  # extracts nothing
+        llm = ScriptedLLM(
+            [_verdict("continue_story")] * 3, default_response="The story goes on."
+        )
         api = _api("basic/story_time/fsm.json", llm)
         run = ScriptedUser(["Tell me"], fallback="more", max_turns=3).run(api)
         assert len(run.messages) == 3

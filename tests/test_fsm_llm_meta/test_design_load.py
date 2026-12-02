@@ -303,7 +303,7 @@ def _readonly_library(root: Path) -> Path:
 
 
 READ_ONLY = [
-    ("story", "priority"),
+    ("story", "classification_extractions"),
     ("demo-linear", "callables"),
     ("demo-branching", "callables"),
     ("big", "cut its tail"),
@@ -750,7 +750,7 @@ class TestLibraryEntries:
         rows = {r["name"]: r for r in session.library_entries()}
         assert (
             rows["story"]["editable"] is False
-            and "priority" in rows["story"]["editable_reason"]
+            and "classification_extractions" in rows["story"]["editable_reason"]
         )
         assert rows["demo-linear"]["editable"] is False
         assert "callables" in rows["demo-linear"]["editable_reason"]
