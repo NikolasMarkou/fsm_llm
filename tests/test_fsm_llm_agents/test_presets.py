@@ -904,12 +904,11 @@ class TestPresetFilesNeedNoOrder:
     def test_presets_that_wait_on_each_other_in_a_cycle_all_load_in_any_name_order(
         self, tmp_path, dependent_name
     ):
-        # Plan 0bcc06f1 step 13.4 (D-014): `r` extends `x`, `x` extends `dup`, `dup` version 2
-        # extends `x` and `dup` version 1 is plain. The waits form a cycle (`x` and the version-2
-        # `dup` wait on each other), so the stall fallback runs: it must try ONE waiting file at
-        # a time and go back to the rounds after the first that loads, or `r` (name order first)
-        # is tried before `x` and fails although the same reload serves `x`. All four load at
-        # d3432345; with the dependent first by name this fails on a834e1e5.
+        # Plan 0bcc06f1 steps 13.4 and 13.5 (D-014, D-015): `r` extends `x`, `x` extends `dup`,
+        # `dup` version 2 extends `x` and `dup` version 1 is plain. The plain file loads first,
+        # then `x` binds `dup` 1, then `dup` 2 and `r` bind `x`, whatever the names: no file
+        # waits on another, so there is nothing to stall. All four load at d3432345; with the
+        # dependent first by name this fails on a834e1e5.
         _write(tmp_path, dependent_name, _preset("r", "x"))
         _write(tmp_path, "b.json", _preset("x", "dup"))
         dup2 = _preset("dup", "x")
@@ -993,7 +992,7 @@ class TestPresetFilesNeedNoOrder:
         assert registry.get("third").envelope.body.options["classification"] is True
 
     def test_a_source_batch_whose_waits_form_a_cycle_loads_every_item(self):
-        # The `load_sources` twin of the file cycle above: the same stall fallback applies.
+        # The `load_sources` twin of the file layout above: the plain item loads first.
         from fsm_llm.core.names import NameRegistry
 
         dup2 = _preset("dup", "x")
@@ -1152,6 +1151,194 @@ class TestPresetFilesNeedNoOrder:
             "d.json",
         ]
         assert registry.list() == []
+
+    @pytest.mark.parametrize("count", [2, 3, 200])
+    def test_a_cycle_written_over_served_plain_files_fails_every_member(
+        self, tmp_path, count
+    ):
+        # Plan 0bcc06f1 step 13.5 (D-015): the files used to be plain and are served; a
+        # reload that rewrites them as a cycle of presets reports every member and serves the
+        # old entries, as a fresh registry reports every member and serves none. At 0391e6e9
+        # the running registry loaded the whole cycle silently (a member bound the kept entry
+        # of the previous snapshot of another member).
+        for i in range(count):
+            _write(tmp_path, f"f{i:04d}.json", _base_file(f"p{i}"))
+        registry = ExecutableRegistry.from_paths([tmp_path])
+        before = {f"p{i}": registry.get(f"p{i}") for i in range(count)}
+        for i in range(count):
+            _write(tmp_path, f"f{i:04d}.json", _preset(f"p{i}", f"p{(i + 1) % count}"))
+
+        report = registry.reload()
+
+        assert len(report.failed) == count
+        assert all(registry.get(name) is old for name, old in before.items())
+        fresh = ExecutableRegistry([tmp_path])
+        assert len(fresh.reload().failed) == count
+        assert fresh.list() == []
+
+    def test_a_dependent_binds_the_new_base_not_the_kept_entry_of_a_waiting_file(
+        self, tmp_path
+    ):
+        # Plan 0bcc06f1 step 13.5 (D-015, reviewer pass 4 concern 2): `x` was plain and `g`
+        # extends it; in the next pass `x` becomes a preset of `y` and `y`, `dup` 2 and `dup`
+        # 1 wait on each other as in the layout above. `g` must be built on the NEW `x`, in
+        # the same reload and in the next one with no file changed.
+        def table(doc_id: str, extends: str, version: str | None = None):
+            document = _preset(doc_id, extends)
+            if version is not None:
+                document["version"] = version
+            return document
+
+        def classification(registry: ExecutableRegistry, doc_id: str) -> Any:
+            return registry.get(doc_id).envelope.body.options["classification"]
+
+        _write(tmp_path, "a.json", _base_file("x", classification=False))
+        _write(tmp_path, "b.json", _preset("g", "x"))
+        registry = ExecutableRegistry.from_paths([tmp_path])
+        assert classification(registry, "g") is False
+
+        _write(tmp_path, "a.json", table("x", "y"))
+        _write(tmp_path, "c.json", table("y", "dup"))
+        _write(tmp_path, "d.json", table("dup", "y", "2"))
+        dup1 = _base_file("dup", classification=True)
+        dup1["version"] = "1"
+        _write(tmp_path, "e.json", dup1)
+        for _ in range(3):
+            report = registry.reload()
+
+            assert report.failed == {}
+            assert classification(registry, "x") is True
+            assert classification(registry, "g") is True
+
+    def test_the_kept_entry_of_a_preset_that_waits_for_a_base_is_never_a_base(
+        self, tmp_path
+    ):
+        # Plan 0bcc06f1 step 13.5 (D-013, D-015): `x` was plain, `g` extends it; now `x`
+        # extends an id nobody defines, so `x` fails and keeps its old entry. `g` must not
+        # bind that old entry (it would be built on a file that no longer says that): it
+        # fails too and keeps its own.
+        _write(tmp_path, "a.json", _base_file("x"))
+        _write(tmp_path, "b.json", _preset("g", "x"))
+        registry = ExecutableRegistry.from_paths([tmp_path])
+        old_x, old_g = registry.get("x"), registry.get("g")
+
+        _write(tmp_path, "a.json", _preset("x", "nowhere"))
+        report = registry.reload()
+
+        assert sorted(Path(k).name for k in report.failed) == ["a.json", "b.json"]
+        assert registry.get("x") is old_x and registry.get("g") is old_g
+
+    def test_a_preset_that_fails_for_its_own_reason_still_serves_its_dependents(
+        self, tmp_path
+    ):
+        # Plan 0bcc06f1 step 13.5 (D-013, D-015): `mid` is rewritten into an invalid preset
+        # and fails HARD (not for want of a base), so it is served from its kept entry and
+        # `top`, which sorts before it, binds that entry in the next round of the same pass.
+        _write(tmp_path, "a_top.json", _preset("top", "mid"))
+        _write(tmp_path, "b_mid.json", _preset("mid", "filebase"))
+        _write(tmp_path, "c_base.json", _base_file())
+        registry = ExecutableRegistry.from_paths([tmp_path])
+        kept = registry.get("mid")
+
+        _write(tmp_path, "b_mid.json", _preset("mid", "filebase", variants={"v": {}}))
+        report = registry.reload()
+
+        assert [Path(k).name for k in report.failed] == ["b_mid.json"]
+        assert registry.get("mid") is kept
+        assert "top" in {e.id for e in registry.list()}
+
+    def test_a_greater_base_version_defined_by_a_later_preset_is_not_followed(
+        self, tmp_path
+    ):
+        # Plan 0bcc06f1 step 13.5 (D-015), the documented residual: `dup` 1 is plain and `dup`
+        # 2 is a preset of `q`; `third`, which sorts before it, is bound in the first round,
+        # when only `dup` 1 is there. The registry then serves `dup` 2 and `third` stays on
+        # `dup` 1, on every reload of the same files. Pinned so the text of the docs stays true.
+        _write(tmp_path, "a_third.json", _preset("third", "dup"))
+        dup1 = _base_file("dup", classification=False)
+        dup1["version"] = "1"
+        _write(tmp_path, "b_dup1.json", dup1)
+        _write(tmp_path, "y_dup2.json", dict(_preset("dup", "q"), version="2"))
+        _write(tmp_path, "z_q.json", _base_file("q", classification=True))
+
+        registry = ExecutableRegistry([tmp_path])
+        for _ in range(2):
+            assert registry.reload().failed == {}
+
+            assert registry.get("dup").version == "2"
+            assert (
+                registry.get("third").envelope.body.options["classification"] is False
+            )
+
+    def test_a_source_batch_that_is_a_cycle_reports_every_item_and_adds_none(self):
+        from fsm_llm.core.names import NameRegistry
+
+        sources: NameRegistry[Any] = NameRegistry("executable_sources")
+        sources.register(
+            "mine",
+            lambda: [_preset("a", "b"), _preset("b", "a"), _preset("c", "nowhere")],
+        )
+        registry = ExecutableRegistry(sources=sources)
+
+        report = registry.load_sources()
+
+        assert len(report.failed["mine"]) == 3
+        assert all("extends" in message for message in report.failed["mine"])
+        assert registry.list() == []
+
+    def test_a_casing_clash_is_never_the_base(self, tmp_path):
+        # Plan 0bcc06f1 step 13.5 (D-015, reviewer pass 4 concern 4): `X` (a preset of `q`) and
+        # `x` (plain) differ only in case; the registry serves `X` and refuses `x`, so `third`,
+        # which extends `x`, has no base and fails; it is not built on the refused file.
+        _write(tmp_path, "a.json", dict(_preset("X", "q"), version="1"))
+        _write(tmp_path, "b.json", dict(_base_file("x"), version="2"))
+        _write(tmp_path, "c.json", _preset("third", "x"))
+        _write(tmp_path, "e.json", _base_file("q"))
+
+        registry = ExecutableRegistry([tmp_path])
+        report = registry.reload()
+
+        assert [Path(k).name for k in report.failed] == ["c.json"]
+        assert (
+            len(report.collisions) == 1
+            and "differs only in case" in (report.collisions[0])
+        )
+        assert {e.id for e in registry.list()} == {"X", "q"}
+
+    @pytest.mark.parametrize("order", ["bad-last", "bad-first"])
+    def test_a_source_item_that_raises_is_reported_by_class_and_never_raised(
+        self, order
+    ):
+        # Plan 0bcc06f1 step 13.5 (D-015, reviewer pass 4 concern 3): an item whose `id` raises
+        # beside a preset whose base is held. `load_sources` reports the item by the class name
+        # (an exception text may carry a secret) and still adds the preset; at 0391e6e9 the
+        # check that decides whether the preset waits read the id outside the guard and the
+        # error escaped.
+        from collections.abc import Mapping
+
+        from fsm_llm.core.names import NameRegistry
+
+        class BadId:
+            @property
+            def id(self) -> str:
+                raise RuntimeError("secret-token-123")
+
+        class BadMapping(dict):
+            def get(self, key, default=None):
+                raise KeyError("secret-token-456")
+
+        assert isinstance(BadMapping(), Mapping)
+        items = [_preset("third", "filebase"), BadId(), BadMapping()]
+        sources: NameRegistry[Any] = NameRegistry("executable_sources")
+        sources.register("one", lambda: items if order == "bad-last" else items[::-1])
+        registry = ExecutableRegistry(sources=sources)
+        registry.add_document(_base_file())
+
+        report = registry.load_sources()
+
+        assert sorted(report.failed["one"]) == ["KeyError", "RuntimeError"]
+        assert "secret-token" not in repr(report)
+        assert {"filebase", "third"} <= {e.id for e in registry.list()}
 
 
 class TestAMemberThatIsNotARegularFileIsNotRead:

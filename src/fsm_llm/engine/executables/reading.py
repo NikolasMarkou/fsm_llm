@@ -2,14 +2,14 @@
 files of a path source are read and validated, a preset file binds its base from what the same
 pass loaded, and the entries a snapshot serves are assembled, first source wins.
 
-Layer ``engine`` (plan 0bcc06f1, step 12.1): split out of ``registry.py`` in a pure move (every
-function and method body is unchanged, ``ast.dump`` equal) so the registry keeps its headroom
-under the module size cap and the whole reading logic sits in one module. It holds the file
-reading (``_members``, ``_read_document``), the round logic of a pass (``_in_rounds``), the
-snapshot and its assembly (``_Snapshot``, ``_assemble``), and the methods ``load_sources``,
-``_read_paths``, ``_build_file``, ``_staged_bases``, ``_awaits_base`` and ``_add_from_source``.
-The contract of each method is in the docstring of ``registry``; the leaf ``_lock`` rule
-(D-059 of plan ace7a8c8) is anchored there and binds these methods too.
+Layer ``engine`` (plan 0bcc06f1, steps 12.1 and 13.5): split out of ``registry.py`` so the
+registry keeps its headroom under the module size cap and the whole reading logic sits in one
+module. It holds the file reading (``_members``, ``_read_document``), the two phases of a pass
+(``_in_rounds``: every item without ``extends`` first, then the presets in rounds), the snapshot
+and its assembly (``_Snapshot``, ``_assemble``), and the methods ``load_sources``,
+``_read_paths``, ``_build_file``, ``_staged_bases`` and ``_add_from_source``. The contract of
+each method is in the docstring of ``registry``; the leaf ``_lock`` rule (D-059 of plan
+ace7a8c8) is anchored there and binds these methods too.
 """
 
 from __future__ import annotations
@@ -65,59 +65,55 @@ def _as_base(found: Any) -> PatternEnvelope | None:
     return envelope if isinstance(envelope, PatternEnvelope) else None
 
 
-def _id_of(item: Any) -> object:
-    """The id of an item a source produced: a document's ``id`` or an executable's ``id``."""
-    return item.get("id") if isinstance(item, Mapping) else getattr(item, "id", None)
-
-
 def _in_rounds(
     items: Sequence[_T],
-    blocked: Callable[[_T], bool],
+    base_of: Callable[[_T], str | None],
+    has_base: Callable[[str], bool],
     attempt: Callable[[_T], str | None],
     fail: Callable[[_T, str], None],
-    retract: Callable[[_T, str], None],
 ) -> None:
-    """Attempt every item, holding back the *blocked* ones (a preset whose base is not there yet).
+    """Add every item in two phases: the items with no base first, then the presets in rounds.
 
-    *attempt* returns ``None`` when the item is settled (added, or refused and reported by
-    *attempt* itself) and the problem text when it failed; *fail* records that problem, which
-    stays visible to later attempts as a failed item. A held-back item is retried while a round
-    got at least one more item through, so a chain in any order resolves. When no round
-    progresses and items still wait (the waits form a cycle, or the base is no item at all), ONE
-    waiting item is attempted at a time in list order, a failure recorded as it happens; at the
-    first item that loads the failures of that scan are taken back (*retract*, they are retried)
-    and the rounds resume, so the items that waited on it are no longer held back (D-013, D-014
-    of plan 0bcc06f1). When the scan loads nothing each item has reported its own problem.
-    Bounded: every round settles at least one item, else the loop ends.
+    *base_of* gives the id an item extends (``None`` for a plain item; an item it raises on is
+    a failed item, reported by class name only). *attempt* returns ``None`` when the item is
+    settled (added, or refused and reported by *attempt* itself) and the problem text when it
+    failed; *fail* records that problem. A preset whose base *has_base* does not hold yet is
+    deferred; each round attempts the deferred presets in list order, so a chain resolves in
+    any order. A round that settles nothing ends the loop: every preset still deferred has its
+    base nowhere (a cycle, or no such item), each is attempted once for its own problem and
+    only then reported as failed, so no one of them is ever offered as a base to another
+    (D-013, D-015 of plan 0bcc06f1). Bounded: every round settles at least one item, else the
+    loop ends.
     """
-    pending: list[_T] = list(items)
-    while pending:
-        waiting: list[_T] = []
-        progress = False
-        for item in pending:
-            if blocked(item):
-                waiting.append(item)
+    deferred: list[tuple[_T, str]] = []
+    for item in items:
+        try:
+            base = base_of(item)
+        except Exception as error:
+            fail(item, type(error).__name__)
+            continue
+        if base is None:
+            problem = attempt(item)
+            if problem is not None:
+                fail(item, problem)
+        else:
+            deferred.append((item, base))
+    while deferred:
+        waiting: list[tuple[_T, str]] = []
+        for item, base in deferred:
+            if not has_base(base):
+                waiting.append((item, base))
                 continue
             problem = attempt(item)
-            if problem is None:
-                progress = True
-            else:
+            if problem is not None:
                 fail(item, problem)
-        if progress:
-            pending = waiting
-            continue
-        scan: list[tuple[_T, str]] = []
-        for index, item in enumerate(waiting):
-            problem = attempt(item)
-            if problem is None:
-                for earlier, text in scan:
-                    retract(earlier, text)
-                pending = waiting[:index] + waiting[index + 1 :]
-                break
-            fail(item, problem)
-            scan.append((item, problem))
-        else:
+        if len(waiting) == len(deferred):
+            problems = [(item, attempt(item)) for item, _ in waiting]
+            for item, problem in problems:
+                if problem is not None:
+                    fail(item, problem)
             return
+        deferred = waiting
 
 
 class _Entry(NamedTuple):
@@ -286,17 +282,18 @@ class ReadingMixin:
 
     def _staged_bases(
         self,
-        staged: Mapping[str, Any],
+        staged: Mapping[str, Mapping[str, Any]],
         keep: AbstractSet[str],
         order: Sequence[str],
     ) -> Callable[[str], PatternEnvelope | None]:
         """The base lookup of one reload pass: the entry the registry would serve for an id.
 
-        The candidates are what the pass staged (*staged*, label to executable, read live), the
-        memory entries of the current snapshot and the kept entries of the files that FAILED in
-        this pass (*keep*, read live), in the order `reload` assembles them (memory first, then
-        the files in FILE order, *order*); `_assemble` refuses what it refuses and
-        `_Snapshot.latest` picks the greatest version, so the base is the entry that `get` serves.
+        The candidates are what the pass staged (*staged*: casefolded id to label to
+        executable, read live), the memory entries of the current snapshot and the kept entries
+        of the files that FAILED HARD in this pass (*keep*, read live), in the order `reload`
+        assembles them (memory first, then the files in FILE order, *order*); `_assemble`
+        refuses what it refuses and `_Snapshot.latest` picks the greatest version, so the base
+        is the entry that `get` serves.
         """
         at = {label: i for i, label in enumerate(order)}
         held: dict[
@@ -308,26 +305,24 @@ class ReadingMixin:
             )
 
         # DECISION plan-2026-12-01T194323-0bcc06f1/D-013
-        # A base file that is present but fails in this pass (half-saved JSON) is still SERVED
-        # from its kept entry, so a preset built on it must keep loading: the third source below
-        # is the kept entry of a label in `keep`. Do NOT read a file entry of the previous
-        # snapshot for a label NOT in `keep` (a file removed or replaced in this pass: the preset
-        # must follow the file as it is now, or fail when it is gone), do NOT take a second lock
-        # here and keep the one atomic swap of `reload` (D-059 of plan ace7a8c8). A staged
-        # entry competes by FILE order, not by the round it loaded in (a preset loads a round
-        # after a plain file): sort the candidates by file position and give them to
-        # `_assemble`, whose first-wins rule and refusals (a collision, a label that is no
-        # integer dotted tuple beside another version, a casing clash) are the ones `reload`
-        # serves by. Do NOT keep a second version ranking or a second first-wins rule next to
-        # `_assemble` (a base the registry refuses is never the base: D-014 of this plan), and do NOT try
-        # every waiting file in one go when the waits stall (`_in_rounds` takes one at a time).
+        # A base file that is present but fails HARD in this pass (half-saved JSON, a document
+        # that does not validate) is still SERVED from its kept entry, so a preset built on it
+        # must keep loading: the third source below is the kept entry of a label in `keep`.
+        # `keep` holds only files that failed for their own reason: a preset that waits for a
+        # base is not in it until `_in_rounds` gives up on every waiting preset at once, so the
+        # kept entry of a WAITING file is never offered as a base (D-015: a provisional failure
+        # that was later taken back lent a stale base, and a cycle of presets written over
+        # plain files loaded). Do NOT add a provisional failure state or a retraction, do NOT
+        # read a file entry of the previous snapshot for a label NOT in `keep` (a file removed or
+        # replaced in this pass: the preset must follow the file as it is now, or fail when it
+        # is gone), do NOT keep a second version ranking or a second first-wins rule next to
+        # `_assemble` (a base the registry refuses is never the base: D-014), do NOT make a
+        # preset wait on other files (the phases of `_in_rounds` replace the hold-back), and do
+        # NOT take a second lock here: `reload` keeps the one atomic swap (D-059 of plan
+        # ace7a8c8). A staged entry competes by FILE order, not by the round it loaded in.
         def lookup(ident: str) -> PatternEnvelope | None:
             fold = ident.casefold()
-            pool = [
-                (at[lab], e, lab)
-                for lab, e in staged.items()
-                if e.id.casefold() == fold
-            ]
+            pool = [(at[lab], e, lab) for lab, e in staged.get(fold, {}).items()]
             for source, e in held.get(fold, ()):
                 owner = [
                     k for k in keep if source == k or source.startswith(k + os.sep)
@@ -371,47 +366,15 @@ class ReadingMixin:
         failed: dict[str, list[str]],
         refused: list[str],
     ) -> None:
-        """Add the items one source produced, in the rounds of ``_in_rounds`` (a preset waits for
-        its base, and for every item of the batch that defines the base id, D-014)."""
-        settled: set[int] = set()  # the items of this batch that were added or failed
-
-        def attempt(item: Any) -> str | None:
-            problem = self._add_from_source(name, item, refused=refused)
-            if problem is None:
-                settled.add(id(item))
-            return problem
-
-        def fail(item: Any, problem: str) -> None:
-            settled.add(id(item))
-            failed.setdefault(name, []).append(problem)
-
-        def retract(item: Any, problem: str) -> None:
-            settled.discard(id(item))
-            failed[name].remove(problem)
-            if not failed[name]:
-                del failed[name]
-
-        def unsettled(ext: str, item: Any) -> bool:
-            return any(
-                other is not item and id(other) not in settled and _id_of(other) == ext
-                for other in produced
-            )
-
+        """Add the items one source produced in the phases of ``_in_rounds``: the plain items,
+        then the presets in rounds, each bound to what the registry holds for its base id
+        (D-015 of plan 0bcc06f1). Every read of an item sits inside the per-item guard."""
         _in_rounds(
             produced,
-            lambda item: self._awaits_base(item, unsettled),
-            attempt,
-            fail,
-            retract,
-        )
-
-    def _awaits_base(self, item: Any, unsettled: Callable[[str, Any], bool]) -> bool:
-        """A preset document whose base this registry does not hold yet, or one that another
-        item of the batch (*unsettled* says which) defines and has not added: it may hold the
-        greatest version of the base id, which the registry then serves (D-013, D-014)."""
-        ext = _extends_of(item)
-        return ext is not None and (
-            self._base_envelope(ext) is None or unsettled(ext, item)
+            _extends_of,
+            lambda ext: self._base_envelope(ext) is not None,
+            lambda item: self._add_from_source(name, item, refused=refused),
+            lambda item, problem: failed.setdefault(name, []).append(problem),
         )
 
     def _add_from_source(
@@ -459,34 +422,27 @@ class ReadingMixin:
                     keep.add(label)
                 elif data is not None:
                     documents.append((label, data))
-        bases = self._staged_bases(loaded, keep, order)
-
-        defined: dict[str, list[str]] = {}
-        for lab, doc in documents:
-            defined.setdefault(str(doc.get("id")), []).append(lab)
-
-        def awaits(item: tuple[str, dict[str, Any]]) -> bool:
-            # D-013: wait while ANY other file of this pass that defines the base id is neither
-            # loaded nor failed (any file position, any version: it may hold the greatest one)
-            ext = _extends_of(item[1])
-            return ext is not None and any(
-                lab != item[0] and lab not in loaded and lab not in failed
-                for lab in defined.get(ext, ())
-            )
+        by_id: dict[str, dict[str, Any]] = {}  # the staged entries, by casefolded id
+        bases = self._staged_bases(by_id, keep, order)
 
         def attempt(item: tuple[str, dict[str, Any]]) -> str | None:
             label, data = item
-            return self._build_file(data, loaded, label, bases)
+            problem = self._build_file(data, loaded, label, bases)
+            if problem is None:
+                by_id.setdefault(loaded[label].id.casefold(), {})[label] = loaded[label]
+            return problem
 
         def fail(item: tuple[str, dict[str, Any]], problem: str) -> None:
             failed[item[0]] = [problem]
             keep.add(item[0])
 
-        def retract(item: tuple[str, dict[str, Any]], problem: str) -> None:
-            del failed[item[0]]
-            keep.discard(item[0])
-
-        _in_rounds(documents, awaits, attempt, fail, retract)
+        _in_rounds(
+            documents,
+            lambda item: _extends_of(item[1]),
+            lambda ext: bases(ext) is not None,
+            attempt,
+            fail,
+        )
         return loaded, order, keep, {k: failed[k] for k in order if k in failed}
 
     def _build_file(
