@@ -150,7 +150,12 @@ class LifecycleMixin(_ApiSurface):
         marks, delegated runs and temp definitions are released, and the event log gets one
         ``stack/pop`` per dropped frame and the ``run/end`` of each run it owed, as for a pop.
         Any other failure while reading the ended-conversation cache is
-        logged and the end proceeds without a cache entry.
+        logged and the end proceeds without a cache entry. An END handler that
+        raises (a critical one, or ``handler_error_mode="raise"``) fails the end
+        AFTER its frame was torn down: every frame is still ended, the cache and
+        bookkeeping are written and the writer is released, then the first such
+        error is raised, as ``FSMManager.end_conversation`` and ``pop_fsm`` do.
+        A frame whose instance was already gone stays a WARNING.
         """
         # DECISION plan-2026-09-21T203800-8a03483a/D-050
         # Read the cache, then end the frames, and only THEN drop the API
@@ -190,8 +195,9 @@ class LifecycleMixin(_ApiSurface):
             stack = list(self.conversation_stacks.get(conversation_id) or [])
         frame_ids = [f.conversation_id for f in reversed(stack)] or [conversation_id]
         ended: set[str] = set()
-        unstacked_error: Exception | None = None
+        end_error: Exception | None = None
         for frame_id in frame_ids:
+            present_before = self._frame_instance_present(frame_id)
             try:
                 self.fsm_manager.end_conversation(frame_id)
                 ended.add(frame_id)
@@ -221,8 +227,8 @@ class LifecycleMixin(_ApiSurface):
                         end_runs_of(self, conversation_id, frame.conversation_id)
                     raise
                 ended.add(frame_id)
-                if not stack:
-                    unstacked_error = e
+                if (present_before or not stack) and end_error is None:
+                    end_error = e  # raised after the teardown below
                 else:
                     logger.warning(f"Error ending FSM {frame_id}: {e!s}")
 
@@ -248,8 +254,6 @@ class LifecycleMixin(_ApiSurface):
         # never waited for), do NOT call the launcher under `_stack_lock`, and do NOT let a
         # launcher error fail an end that already tore the conversation down.
         cancel_delegated_runs(self._targets, conversation_id, frame_ids)
-        if unstacked_error is not None:
-            raise unstacked_error
 
         # D-011: pushed sub-FSM defs now live in _temp_fsm_definitions for the
         # frame's lifetime (the post-push pop was removed). This conversation's
@@ -258,6 +262,8 @@ class LifecycleMixin(_ApiSurface):
         self._release_unreferenced_temp_definitions()
         # The event log: a finished root conversation holds no writer, file or lock.
         release_event_writer(self, conversation_id)
+        if end_error is not None:
+            raise end_error
 
     def list_active_conversations(self) -> list[str]:
         """List all active conversation IDs."""
@@ -297,6 +303,10 @@ class LifecycleMixin(_ApiSurface):
                 logger.warning(
                     f"Failed to clean up stale conversation {conv_id}: {e!s}"
                 )
+                # An END handler that raised did so AFTER the teardown: the conversation is
+                # gone and counts as cleaned up (a refusal or a real failure keeps it listed).
+                if conv_id not in self.list_active_conversations():
+                    cleaned.append(conv_id)
 
         if cleaned:
             logger.info(f"Cleaned up {len(cleaned)} stale conversations")

@@ -117,7 +117,7 @@ The subscription check (`HandlerSystem.handlers_at`) is an optional fast-path ho
 duck-typed `handler_system` that only implements `execute_handlers` still works, it just
 skips the shortcut.
 
-Handlers marked `critical=True` always raise regardless of error mode. There are two ways to mark
+Handlers marked `critical=True` always raise regardless of error mode. `API.end_conversation` is no exception: an END handler error is raised after the teardown (every frame ended, the cache written, the event writer released), for one frame and for a stack. There are two ways to mark
 one -- a `BaseHandler` subclass, or `.critical()` on the fluent builder:
 
 ```python

@@ -3470,6 +3470,21 @@ class TestEndRunConversation:
         with pytest.raises(ConversationBusyError):
             BaseAgent._end_run_conversation(cast(API, api), "c-1")
 
+    def test_an_end_handler_error_after_the_teardown_is_raised(self):
+        """A2 caller verdict (plan d8354ea3): the conversation is gone when the END handler
+        error arrives, which the already-gone rule would log and drop."""
+        from fsm_llm.handlers import HandlerExecutionError
+
+        def end_handler_failed(conversation_id: str) -> None:
+            raise HandlerExecutionError("end_boom", RuntimeError("boom"))
+
+        api = SimpleNamespace(
+            end_conversation=end_handler_failed, list_active_conversations=lambda: []
+        )
+
+        with pytest.raises(HandlerExecutionError):
+            BaseAgent._end_run_conversation(cast(API, api), "c-1")
+
     def test_an_error_that_is_not_an_fsm_error_is_raised(self):
         def broken(conversation_id: str) -> None:
             raise RuntimeError("boom")

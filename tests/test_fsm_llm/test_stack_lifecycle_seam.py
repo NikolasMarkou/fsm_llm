@@ -365,6 +365,117 @@ class TestPopFinishesTheBookkeepingWhenTheEndFailsAfterTheTeardown:
         assert api.fsm_manager.instances == {}
 
 
+class _EndBoom:
+    """Counts END handler runs and raises on each (a handler list entry of ``API``)."""
+
+    @staticmethod
+    def handler(calls, *, critical):
+        from fsm_llm import HandlerTiming, create_handler
+
+        def boom(context):
+            calls.append(1)
+            raise RuntimeError("end handler boom")
+
+        builder = create_handler("end_boom").at(HandlerTiming.END_CONVERSATION)
+        return (builder.critical() if critical else builder).do(boom)
+
+
+class TestEndConversationRaisesTheEndHandlerErrorAfterTheTeardown:
+    """A2 (plan d8354ea3): ``API.end_conversation`` logged an END handler error for every live
+    conversation (the stack is never empty) and returned. A critical handler (or
+    ``handler_error_mode="raise"``) now fails it AFTER the whole teardown, as
+    ``FSMManager.end_conversation`` and ``pop_fsm`` already do; a frame whose instance was already
+    gone stays a WARNING."""
+
+    @staticmethod
+    def _api(tmp_path, calls, *, critical, mode):
+        from fsm_llm.runtime import EventLog
+
+        log = EventLog(tmp_path / "logs")
+        instance = API(
+            fsm_definition=_make_fsm("main"),
+            llm_interface=MockLLM2Interface(),
+            event_log=log,
+            handler_error_mode=mode,
+            handlers=[_EndBoom.handler(calls, critical=critical)],
+        )
+        return instance, log
+
+    @pytest.mark.parametrize("frames", [1, 2])
+    @pytest.mark.parametrize(
+        ("critical", "mode"), [(True, "continue"), (False, "raise")]
+    )
+    def test_the_error_is_raised_after_everything_was_torn_down(
+        self, tmp_path, frames, critical, mode
+    ):
+        from fsm_llm.core.definitions import FSMError
+        from fsm_llm.handlers import HandlerExecutionError
+
+        calls: list[int] = []
+        instance, log = self._api(tmp_path, calls, critical=critical, mode=mode)
+        try:
+            conv_id, _ = instance.start_conversation()
+            if frames == 2:
+                instance.push_fsm(conv_id, _make_fsm("sub1"))
+            with pytest.raises(HandlerExecutionError) as caught:
+                instance.end_conversation(conv_id)
+            assert isinstance(caught.value, FSMError)
+
+            assert (
+                len(calls) == frames
+            )  # every frame was ended, the first error is raised
+            assert instance.list_active_conversations() == []
+            assert instance.fsm_manager.instances == {}
+            assert instance._temp_fsm_definitions == {}
+            assert (
+                conv_id in instance._ended_conversations
+            )  # the cache entry is written
+            assert not log.has_writer(conv_id)  # and the writer is released
+        finally:
+            instance.close()
+            log.close()
+
+    def test_a_frame_that_was_already_gone_stays_a_warning(self, api):
+        from loguru import logger
+
+        conv_id, _ = api.start_conversation()
+        api.push_fsm(conv_id, _make_fsm("sub1"))
+        child_id = api.get_sub_conversation_id(conv_id)
+        api.fsm_manager.end_conversation(
+            child_id
+        )  # the instance is gone, the frame stays
+        seen: list[str] = []
+        logger.enable("fsm_llm")
+        sink = logger.add(lambda m: seen.append(str(m)), level="WARNING")
+        try:
+            api.end_conversation(conv_id)  # no raise
+        finally:
+            logger.remove(sink)
+            logger.disable("fsm_llm")
+        assert api.list_active_conversations() == []
+        assert any("Error ending FSM" in m for m in seen)
+
+    def test_an_unknown_conversation_still_raises_not_found(self, api):
+        with pytest.raises(FSMError):
+            api.end_conversation("no-such-conversation")
+
+    def test_the_stale_sweep_counts_a_torn_down_conversation_as_cleaned(self, tmp_path):
+        """Caller verdict (quiet): the sweep logs the error and carries on, and the id whose END
+        handler raised after the teardown is still listed as cleaned."""
+        calls: list[int] = []
+        instance, log = self._api(tmp_path, calls, critical=True, mode="continue")
+        try:
+            conv_id, _ = instance.start_conversation()
+            assert instance.cleanup_stale_conversations(max_idle_seconds=-1.0) == [
+                conv_id
+            ]
+            assert calls == [1]
+            assert instance.list_active_conversations() == []
+        finally:
+            instance.close()
+            log.close()
+
+
 class TestAnInterruptedEndIsJudgedByTheInstance:
     """M2 (D-006 of plan 8525c797): a ``BaseException`` from the end of the child (``Ctrl-C``)
     is not caught by ``except Exception``, so the old pop took it for "not refused" and removed

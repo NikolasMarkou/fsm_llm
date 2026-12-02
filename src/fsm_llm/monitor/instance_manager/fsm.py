@@ -14,6 +14,7 @@ from fsm_llm import API
 from fsm_llm.core.codes import MessageSource, Status, message_source
 from fsm_llm.core.definitions import DEFAULT_SYNTHESIS_RESULT_KEY, MissingExecutorError
 from fsm_llm.core.fsm_library import load_fsm
+from fsm_llm.handlers import HandlerExecutionError
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
 
@@ -274,7 +275,14 @@ class FsmMixin(_InstanceSurface):
             inst.ending_conversation_ids.add(conversation_id)
         try:
             self._cache_ended_conversation(inst.api, conversation_id, inst.instance_id)
-            inst.api.end_conversation(conversation_id)
+            try:
+                inst.api.end_conversation(conversation_id)
+            except HandlerExecutionError:
+                # An END handler failed AFTER the teardown: the conversation is gone, so it
+                # is recorded as ended and the error still reaches the caller.
+                if conversation_id not in inst.api.list_active_conversations():
+                    self._mark_conversation_ended(inst, conversation_id)
+                raise
             self._mark_conversation_ended(inst, conversation_id)
         finally:
             with self._lock:

@@ -34,6 +34,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.engine.context import RunCancelledError
+from fsm_llm.handlers import HandlerExecutionError
 from fsm_llm.logging import logger
 
 from .helpers import _prompt_overflow_error, _with_instructions
@@ -166,7 +167,8 @@ class RunsMixin(_AgentSurface):
         ``conversation_id`` is no longer an active conversation (a hook, another
         thread or a monitor ended it during the run). A refused end
         (``ConversationBusyError``) leaves the conversation active, so it is
-        re-raised.
+        re-raised, and so is a ``HandlerExecutionError`` (an END handler failed
+        after the teardown).
         """
         # DECISION plan-2026-09-30T062855-07ad3f8c/D-050: a conversation that
         # was ended from outside the run (the run itself stops cleanly, D-044)
@@ -175,6 +177,8 @@ class RunsMixin(_AgentSurface):
         # because the conversation is already gone is tolerated. See D-050.
         try:
             api.end_conversation(conversation_id)
+        except HandlerExecutionError:
+            raise  # an END handler failed after the teardown: the run must see it
         except FSMError:
             if conversation_id in api.list_active_conversations():
                 raise

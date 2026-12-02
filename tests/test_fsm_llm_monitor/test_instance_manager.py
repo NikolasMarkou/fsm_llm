@@ -1706,6 +1706,44 @@ class TestTerminalSendKeepsTheConversationOpenWhenEndFails:
         assert inst.ended_conversation_ids == set()
 
 
+class TestAnEndHandlerErrorAfterTheTeardownStillMarksTheConversationEnded:
+    """A2 caller verdict (plan d8354ea3): ``API.end_conversation`` raises an END handler error
+    AFTER the teardown. The conversation is gone, so the monitor records it as ended and
+    completes the instance; the error still reaches the caller."""
+
+    def _fsm(self, mgr: InstanceManager, *, still_active: bool) -> ManagedFSM:
+        from fsm_llm.handlers import HandlerExecutionError
+
+        inst = ManagedFSM(instance_id="f1", api=MagicMock())
+        inst.api.end_conversation.side_effect = HandlerExecutionError(
+            "end_boom", RuntimeError("boom")
+        )
+        inst.api.list_active_conversations.return_value = ["c1"] if still_active else []
+        inst.conversation_ids = ["c1"]
+        mgr._instances["f1"] = inst
+        return inst
+
+    def test_the_conversation_is_marked_ended_and_the_error_is_raised(self):
+        from fsm_llm.handlers import HandlerExecutionError
+
+        mgr = _manager()
+        inst = self._fsm(mgr, still_active=False)
+        with pytest.raises(HandlerExecutionError):
+            mgr.end_conversation("f1", "c1")
+        assert inst.ended_conversation_ids == {"c1"}
+        assert inst.status == "completed"
+        assert inst.ending_conversation_ids == set()
+
+    def test_a_conversation_that_is_still_active_is_not_marked(self):
+        from fsm_llm.handlers import HandlerExecutionError
+
+        mgr = _manager()
+        inst = self._fsm(mgr, still_active=True)
+        with pytest.raises(HandlerExecutionError):
+            mgr.end_conversation("f1", "c1")
+        assert inst.ended_conversation_ids == set()
+
+
 class TestOtelReenableDoesNotExportTwice:
     """F-MI-09: a wrapper another exporter has superseded stays inert."""
 
