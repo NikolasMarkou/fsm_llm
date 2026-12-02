@@ -146,6 +146,19 @@ class _TurnSnapshot:
             ),
         )
 
+    def restore_turn_records(self, instance: FSMInstance) -> None:
+        """Put back only ``last_transition_decision`` and ``last_response_generation``.
+
+        For a turn whose Pass 1 raised an ``Exception``: Pass 1 keeps what it
+        committed (the whole ``restore`` would wipe it), but these two records
+        are pure introspection the turn start already cleared, so the failed
+        turn leaves the previous turn's. A per-transition snapshot holds none
+        and this does nothing.
+        """
+        if self.working_memory is not _NOT_CAPTURED:
+            instance.last_transition_decision = self.last_transition_decision
+            instance.last_response_generation = self.last_response_generation
+
     def restore(self, instance: FSMInstance) -> None:
         instance.current_state = self.state
         instance.context.data.clear()
@@ -154,8 +167,7 @@ class _TurnSnapshot:
         if self.working_memory is not _NOT_CAPTURED:
             instance.context.working_memory = self.working_memory
             instance.last_extraction_response = self.last_extraction_response
-            instance.last_transition_decision = self.last_transition_decision
-            instance.last_response_generation = self.last_response_generation
+            self.restore_turn_records(instance)
             conversation = instance.context.conversation
             conversation.exchanges[:] = self.exchanges
             conversation.summary = self.summary

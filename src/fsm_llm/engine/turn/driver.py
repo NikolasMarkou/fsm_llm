@@ -253,13 +253,20 @@ class DriverMixin(_PipelineSurface):
                     raise
 
                 # Pass 1: Data extraction + transition evaluation + execution
-                (
-                    extraction_response,
-                    transition_occurred,
-                    previous_state,
-                ) = await self._aexecute_extraction_and_transition_pass(
-                    instance, user_message, conversation_id, turn=turn
-                )
+                try:
+                    (
+                        extraction_response,
+                        transition_occurred,
+                        previous_state,
+                    ) = await self._aexecute_extraction_and_transition_pass(
+                        instance, user_message, conversation_id, turn=turn
+                    )
+                except Exception:
+                    # Pass 1 keeps what it committed (the D-002 note above), but the
+                    # two records cleared at the turn start are introspection only:
+                    # the failed turn leaves the previous ones.
+                    snapshot.restore_turn_records(instance)
+                    raise
 
                 try:
                     # Execute post-processing handlers (after potential transition)
@@ -482,13 +489,18 @@ class DriverMixin(_PipelineSurface):
                 raise
 
             # Pass 1: Data extraction + transition (runs fully)
-            (
-                extraction_response,
-                transition_occurred,
-                previous_state,
-            ) = await self._aexecute_extraction_and_transition_pass(
-                instance, user_message, conversation_id
-            )
+            try:
+                (
+                    extraction_response,
+                    transition_occurred,
+                    previous_state,
+                ) = await self._aexecute_extraction_and_transition_pass(
+                    instance, user_message, conversation_id
+                )
+            except Exception:
+                # Same as process(): only the two cleared records come back.
+                snapshot.restore_turn_records(instance)
+                raise
 
             try:
                 # Execute post-processing handlers

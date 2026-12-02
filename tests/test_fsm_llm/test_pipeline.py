@@ -1412,6 +1412,70 @@ class TestIntrospectionRecordsBelongToTheTurn:
             assert instance.last_response_generation.message == "spoken"
             assert instance.last_transition_decision is None
 
+    @staticmethod
+    def _arm_failing_pre_transition(api, instance) -> None:
+        """A critical PRE_TRANSITION handler: it raises in Pass 1, which sits outside
+        the two restore arms of the turn driver (D-002 of plan 089d0ec7). `go` opens the
+        edge of the silent `billing`, so the handler fires on the next turn."""
+
+        def boom(context):
+            raise RuntimeError("pre-transition boom")
+
+        api.register_handler(
+            api.create_handler("boom")
+            .at(HandlerTiming.PRE_TRANSITION)
+            .critical()
+            .do(boom)
+        )
+        instance.context.data["go"] = True
+
+    def _assert_the_earlier_records_stand(self, instance, decision, reply) -> None:
+        assert instance.last_transition_decision is decision
+        assert instance.last_response_generation is reply
+
+    def test_a_pass_one_failure_keeps_both_records_sync(self):
+        """A5, review W1: Pass 1 raising an Exception left the two records cleared at
+        the turn start wiped; the failed turn must leave the previous turn's."""
+        with self._api_in_the_silent_state() as (api, conv_id, instance):
+            decision = instance.last_transition_decision
+            reply = instance.last_response_generation
+            assert decision is not None and reply is not None
+            self._arm_failing_pre_transition(api, instance)
+            with pytest.raises(Exception, match="pre-transition boom"):
+                api.converse("anything", conv_id)
+            self._assert_the_earlier_records_stand(instance, decision, reply)
+
+    def test_a_pass_one_failure_keeps_both_records_async(self):
+        import asyncio
+
+        with self._api_in_the_silent_state() as (api, conv_id, instance):
+            decision = instance.last_transition_decision
+            reply = instance.last_response_generation
+            self._arm_failing_pre_transition(api, instance)
+            with pytest.raises(Exception, match="pre-transition boom"):
+                asyncio.run(api.aconverse("anything", conv_id))
+            self._assert_the_earlier_records_stand(instance, decision, reply)
+
+    def test_a_pass_one_failure_keeps_both_records_stream(self):
+        with self._api_in_the_silent_state() as (api, conv_id, instance):
+            decision = instance.last_transition_decision
+            reply = instance.last_response_generation
+            self._arm_failing_pre_transition(api, instance)
+            with pytest.raises(Exception, match="pre-transition boom"):
+                list(api.converse_stream("anything", conv_id))
+            self._assert_the_earlier_records_stand(instance, decision, reply)
+
+    def test_a_pass_one_failure_keeps_the_committed_pass_one_data(self):
+        """The fix restores the two records only: the data Pass 1 committed before
+        the failure stays (TestPreTransitionContextUpdateRollback pins the scoped
+        rule), so the restore is not the whole snapshot."""
+        with self._api_in_the_silent_state() as (api, conv_id, instance):
+            instance.context.data["marker"] = "kept"
+            self._arm_failing_pre_transition(api, instance)
+            with pytest.raises(Exception, match="pre-transition boom"):
+                api.converse("anything", conv_id)
+            assert instance.context.data["marker"] == "kept"
+
 
 # ══════════════════════════════════════════════════════════════
 # 6. clean_context_keys()
