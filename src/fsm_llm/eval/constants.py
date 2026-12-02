@@ -128,6 +128,9 @@ EXAMPLE_TIMEOUTS: dict[str, int] = {
     "agents/architecture_review": 360,
     "agents/supply_chain_optimizer": 360,
     "agents/regulatory_compliance": 360,
+    # classifies every message: 10 scripted messages at the old 14.4 s per message
+    # (EVALUATE.md, 100.6 s for 7) and a third call each is about 216 s, plus a margin
+    "basic/story_time": 360,
     "intermediate/adaptive_quiz": 300,
     "meta/meta_review_loop": 240,
     "meta/meta_from_spec": 240,

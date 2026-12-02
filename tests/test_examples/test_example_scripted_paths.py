@@ -27,6 +27,7 @@ from fsm_llm.testing import (
     assert_result,
     assert_state,
     final_reply,
+    state_in_prompt,
     tool_call_reply,
 )
 
@@ -216,6 +217,45 @@ class TestRulesOnAStory:
         run = ScriptedUser(["Who are the pigs?", "ok, go on"]).run(api)
         assert_path(run, ["introduction", "introduction", "first_pig_house"])
         llm.assert_exhausted()
+
+    def test_the_reply_reads_the_stored_verdict_and_not_the_message(self):
+        """Plan fbd481b2 step 6.1 (review R7): the reply instructions of every non-terminal
+        state key on the stored `story_intent`, so the reply and the transition cannot
+        disagree about the same message (an opinion the classifier read as `continue_story`
+        advanced the story and the next state's reply used to re-judge it as a comment)."""
+        states = json.loads(
+            (_EXAMPLES / "basic/story_time/fsm.json").read_text(encoding="utf-8")
+        )["states"]
+        moving = {k: s for k, s in states.items() if s.get("transitions")}
+        assert len(moving) == self._STATES_TO_END
+        for name, state in moving.items():
+            text = state["response_instructions"]
+            assert "story_intent is discuss" in text, name
+            assert "continue_story" in text and "not set yet" in text, name
+            assert "latest message" not in text, name
+
+    def test_the_prompt_of_each_turn_carries_the_verdict_and_the_instruction(self):
+        llm = ScriptedLLM(
+            [_verdict("continue_story"), _verdict("discuss")],
+            extraction_data=self._DATA,
+            default_response="The story goes on.",
+        )
+        api = _api("basic/story_time/fsm.json", llm)
+        ScriptedUser(["Begin", "Why is he so hungry?"]).run(api)
+        greeting, entered, stayed = (
+            r.system_prompt for r in llm.calls("generate_response")
+        )
+        # the greeting runs before any verdict: the key is not set yet
+        assert '"story_intent":' not in greeting
+        # the entered state narrates its scene: the verdict is continue_story
+        assert state_in_prompt(entered) == "first_pig_house"
+        assert '"story_intent": "continue_story"' in entered
+        assert "Describe how the first little pig decided" in entered
+        assert "If story_intent is discuss" in entered
+        # a question stays and the reply is told to answer it
+        assert state_in_prompt(stayed) == "first_pig_house"
+        assert '"story_intent": "discuss"' in stayed
+        assert "answer the user's question or comment briefly in character" in stayed
 
     def test_the_turn_cap_stops_a_user_that_never_runs_out(self):
         llm = ScriptedLLM(

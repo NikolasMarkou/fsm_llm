@@ -32,7 +32,7 @@
           ]
         }
       ],
-      "response_instructions": "If the user's latest message is a question or a comment about the story so far, and not an answer or a request to go on, answer it briefly in character, using only what the story has told, then ask whether they want the tale to go on; do not narrate the next scene. Otherwise: Welcome the user to the interactive story of the Three Little Pigs. Introduce the setting: once upon a time, there were three little pigs who left home to seek their fortune. Ask if they're ready to begin the tale.",
+      "response_instructions": "Read story_intent in the current context. If story_intent is discuss, answer the user's question or comment briefly in character, using only what the story has told so far, then ask whether they want the tale to go on; do not narrate a new scene. Otherwise (story_intent is continue_story, or it is not set yet): Welcome the user to the interactive story of the Three Little Pigs. Introduce the setting: once upon a time, there were three little pigs who left home to seek their fortune. Ask if they're ready to begin the tale.",
       "classification_extractions": [
         {
           "field_name": "story_intent",
@@ -78,7 +78,7 @@
           "priority": 100
         }
       ],
-      "response_instructions": "If the user's latest message is a question or a comment about the story so far, and not an answer or a request to go on, answer it briefly in character, using only what the story has told, then ask whether they want the tale to go on; do not narrate the next scene. Otherwise: Describe how the first little pig decided to build a house of straw because it was quick and easy. Ask the user what they think about this choice.",
+      "response_instructions": "Read story_intent in the current context. If story_intent is discuss, answer the user's question or comment briefly in character, using only what the story has told so far, then ask whether they want the tale to go on; do not narrate a new scene. Otherwise (story_intent is continue_story, or it is not set yet): Describe how the first little pig decided to build a house of straw because it was quick and easy. Ask the user what they think about this choice.",
       "classification_extractions": [
         {
           "field_name": "story_intent",
@@ -131,7 +131,7 @@
           ]
         }
       ],
-      "response_instructions": "If the user's latest message is a question or a comment about the story so far, and not an answer or a request to go on, answer it briefly in character, using only what the story has told, then ask whether they want the tale to go on; do not narrate the next scene. Otherwise: Narrate how the big bad wolf came to the straw house, said the classic 'Little pig, little pig, let me in' line, threatened to huff and puff, and then blew the house down. The first pig escapes and runs to his brother's house. Reference the user's earlier opinion about the straw house if available in the context.",
+      "response_instructions": "Read story_intent in the current context. If story_intent is discuss, answer the user's question or comment briefly in character, using only what the story has told so far, then ask whether they want the tale to go on; do not narrate a new scene. Otherwise (story_intent is continue_story, or it is not set yet): Narrate how the big bad wolf came to the straw house, said the classic 'Little pig, little pig, let me in' line, threatened to huff and puff, and then blew the house down. The first pig escapes and runs to his brother's house. Reference the user's earlier opinion about the straw house if available in the context.",
       "classification_extractions": [
         {
           "field_name": "story_intent",
@@ -177,7 +177,7 @@
           "priority": 100
         }
       ],
-      "response_instructions": "If the user's latest message is a question or a comment about the story so far, and not an answer or a request to go on, answer it briefly in character, using only what the story has told, then ask whether they want the tale to go on; do not narrate the next scene. Otherwise: Describe how the second little pig built a slightly stronger house made of sticks. Ask the user if they think this will be strong enough to keep the wolf out.",
+      "response_instructions": "Read story_intent in the current context. If story_intent is discuss, answer the user's question or comment briefly in character, using only what the story has told so far, then ask whether they want the tale to go on; do not narrate a new scene. Otherwise (story_intent is continue_story, or it is not set yet): Describe how the second little pig built a slightly stronger house made of sticks. Ask the user if they think this will be strong enough to keep the wolf out.",
       "classification_extractions": [
         {
           "field_name": "story_intent",
@@ -230,7 +230,7 @@
           ]
         }
       ],
-      "response_instructions": "If the user's latest message is a question or a comment about the story so far, and not an answer or a request to go on, answer it briefly in character, using only what the story has told, then ask whether they want the tale to go on; do not narrate the next scene. Otherwise: Narrate how the wolf found the two pigs in the stick house, repeated his threats, and blew down the stick house as well. Both pigs escaped and ran to their brother's house. Reference the user's opinion about the stick house if available in the context.",
+      "response_instructions": "Read story_intent in the current context. If story_intent is discuss, answer the user's question or comment briefly in character, using only what the story has told so far, then ask whether they want the tale to go on; do not narrate a new scene. Otherwise (story_intent is continue_story, or it is not set yet): Narrate how the wolf found the two pigs in the stick house, repeated his threats, and blew down the stick house as well. Both pigs escaped and ran to their brother's house. Reference the user's opinion about the stick house if available in the context.",
       "classification_extractions": [
         {
           "field_name": "story_intent",
@@ -276,7 +276,7 @@
           "priority": 100
         }
       ],
-      "response_instructions": "If the user's latest message is a question or a comment about the story so far, and not an answer or a request to go on, answer it briefly in character, using only what the story has told, then ask whether they want the tale to go on; do not narrate the next scene. Otherwise: Describe how the third little pig built a strong house of bricks, taking much more time and effort than his brothers. All three pigs are now in this house. Ask the user to predict whether the wolf will be able to blow down this brick house.",
+      "response_instructions": "Read story_intent in the current context. If story_intent is discuss, answer the user's question or comment briefly in character, using only what the story has told so far, then ask whether they want the tale to go on; do not narrate a new scene. Otherwise (story_intent is continue_story, or it is not set yet): Describe how the third little pig built a strong house of bricks, taking much more time and effort than his brothers. All three pigs are now in this house. Ask the user to predict whether the wolf will be able to blow down this brick house.",
       "classification_extractions": [
         {
           "field_name": "story_intent",
@@ -329,7 +329,7 @@
           ]
         }
       ],
-      "response_instructions": "If the user's latest message is a question or a comment about the story so far, and not an answer or a request to go on, answer it briefly in character, using only what the story has told, then ask whether they want the tale to go on; do not narrate the next scene. Otherwise: Narrate how the wolf arrived at the brick house, made his threats, and huffed and puffed with all his might but couldn't blow the house down. Reference the user's prediction from the context. Explain that the wolf, frustrated by his failure, began looking for another way in.",
+      "response_instructions": "Read story_intent in the current context. If story_intent is discuss, answer the user's question or comment briefly in character, using only what the story has told so far, then ask whether they want the tale to go on; do not narrate a new scene. Otherwise (story_intent is continue_story, or it is not set yet): Narrate how the wolf arrived at the brick house, made his threats, and huffed and puffed with all his might but couldn't blow the house down. Reference the user's prediction from the context. Explain that the wolf, frustrated by his failure, began looking for another way in.",
       "classification_extractions": [
         {
           "field_name": "story_intent",
@@ -375,7 +375,7 @@
           "priority": 100
         }
       ],
-      "response_instructions": "If the user's latest message is a question or a comment about the story so far, and not an answer or a request to go on, answer it briefly in character, using only what the story has told, then ask whether they want the tale to go on; do not narrate the next scene. Otherwise: Explain that the wolf decided to climb onto the roof and enter through the chimney. Ask the user what they think the pigs should do now.",
+      "response_instructions": "Read story_intent in the current context. If story_intent is discuss, answer the user's question or comment briefly in character, using only what the story has told so far, then ask whether they want the tale to go on; do not narrate a new scene. Otherwise (story_intent is continue_story, or it is not set yet): Explain that the wolf decided to climb onto the roof and enter through the chimney. Ask the user what they think the pigs should do now.",
       "classification_extractions": [
         {
           "field_name": "story_intent",
@@ -428,7 +428,7 @@
           ]
         }
       ],
-      "response_instructions": "If the user's latest message is a question or a comment about the story so far, and not an answer or a request to go on, answer it briefly in character, using only what the story has told, then ask whether they want the tale to go on; do not narrate the next scene. Otherwise: Narrate how the pigs (possibly incorporating user suggestions) had placed a large pot of boiling water in the fireplace. When the wolf came down the chimney, he fell into the pot, jumped out in pain, and ran away, never to bother the three little pigs again. Emphasize the moral of the story about hard work and building things properly. Reference the user's suggestion from the context.",
+      "response_instructions": "Read story_intent in the current context. If story_intent is discuss, answer the user's question or comment briefly in character, using only what the story has told so far, then ask whether they want the tale to go on; do not narrate a new scene. Otherwise (story_intent is continue_story, or it is not set yet): Narrate how the pigs (possibly incorporating user suggestions) had placed a large pot of boiling water in the fireplace. When the wolf came down the chimney, he fell into the pot, jumped out in pain, and ran away, never to bother the three little pigs again. Emphasize the moral of the story about hard work and building things properly. Reference the user's suggestion from the context.",
       "classification_extractions": [
         {
           "field_name": "story_intent",
@@ -474,7 +474,7 @@
           "priority": 100
         }
       ],
-      "response_instructions": "If the user's latest message is a question or a comment about the story so far, and not an answer or a request to go on, answer it briefly in character, using only what the story has told, then ask whether they want the tale to go on; do not narrate the next scene. Otherwise: Thank the user for experiencing the interactive story of the Three Little Pigs. Ask them how they enjoyed the story and if they'd like to hear another tale in the future.",
+      "response_instructions": "Read story_intent in the current context. If story_intent is discuss, answer the user's question or comment briefly in character, using only what the story has told so far, then ask whether they want the tale to go on; do not narrate a new scene. Otherwise (story_intent is continue_story, or it is not set yet): Thank the user for experiencing the interactive story of the Three Little Pigs. Ask them how they enjoyed the story and if they'd like to hear another tale in the future.",
       "classification_extractions": [
         {
           "field_name": "story_intent",

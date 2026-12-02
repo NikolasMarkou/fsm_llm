@@ -214,9 +214,10 @@ _E1F63A9_IDS: dict[str, str] = {
     ),
     "examples/basic/simple_greeting/fsm.json": "fsm_Simple Greeting FSM_51af6495",
     # Re-pinned on purpose: plan 2026-12-02T201646-fbd481b2 D-006 reworked this
-    # example with a per-state classification gate (was ..._aae22383).
+    # example with a per-state classification gate (was ..._aae22383), and step 6.1
+    # (D-009) made its reply instructions read the stored story_intent (was ..._dea5138d).
     "examples/basic/story_time/fsm.json": (
-        "fsm_Three Little Pigs Interactive Story_dea5138d"
+        "fsm_Three Little Pigs Interactive Story_7a753bde"
     ),
     "examples/classification/classified_transitions/fsm.json": (
         "fsm_Classified Transitions Demo_1eea499b"

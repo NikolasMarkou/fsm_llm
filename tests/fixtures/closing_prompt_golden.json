@@ -32,12 +32,12 @@
   "none/plain": "ae2e740bec06f26c26f8ff4651a48de575cc4043c6f74c92281a767d389a0ff9"
  },
  "examples/basic/story_time/fsm.json": {
-  "''/json": "671259ea65f85f023df2c0026fbcce4741bf752283c8087d55660273f66512c5",
-  "''/plain": "66ca6373946c2b938237e957f9a536f5e20a84c48aced850209b5615e6220f13",
-  "'hello'/json": "53209fea8b5a81565916df8bfa1cbcab7f00f521a2b8dba798276539a9ecea19",
-  "'hello'/plain": "7315b06eb81d8a6d42f3c365512dec7221fdad4efed384c1cfe56081736ddb34",
-  "none/json": "f2f9a312e0252b9b6278ab1172716be79f952b2a5894aa6709f8f6c061c2a641",
-  "none/plain": "48d992005726418adb8af1a06ae9ef7a70da0e196366857ce5331224f3fbf992"
+  "''/json": "e8dea021677289be1643821faaae1b5d20d43b08352fcd6f8e6a3b1e8d7d9927",
+  "''/plain": "e6cda8c6b71af34cba4d2303ca22d00037243917aec7744241972d184d69ab0e",
+  "'hello'/json": "a70dc44c3f7cd20e7aa3c71762098d42ab665e5416c71c4eae66b85d42a5dde3",
+  "'hello'/plain": "87d8517e3fc39f733a8e391dfc36838154e490f48811a6d70bf10d240a0ba6c4",
+  "none/json": "4cac83151d887eed8b1276dc7eb8780914bd52585811d8d0ff083ebab46588cf",
+  "none/plain": "ff24d09cd65c07814511cce7816deb44908ab6fa1f33f41534793938b4ab3da1"
  },
  "examples/classification/classified_transitions/fsm.json": {
   "''/json": "a3c76c6b7d330d5bc429826b196d15016da1199142488b54a88b41566f7e894b",

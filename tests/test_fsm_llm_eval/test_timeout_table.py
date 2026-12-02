@@ -24,6 +24,7 @@ from fsm_llm.agents.constants import Defaults
 from fsm_llm.eval.config import EvalConfig
 from fsm_llm.eval.constants import (
     CATEGORY_TIMEOUTS,
+    EXAMPLE_INPUTS,
     EXAMPLE_SCRIPT_NAMES,
     EXAMPLE_TIMEOUTS,
 )
@@ -129,3 +130,41 @@ class TestHarnessOutlastsTheAgentBudget:
     def test_no_example_ties_its_budget_exactly(self):
         ties = [b.example for b in _SCAN.budgets if _harness(b) == b.seconds]
         assert ties == []
+
+
+class TestStoryTimeHasRoomForItsClassifierCalls:
+    """Plan fbd481b2 step 6.1 (review R6, D-009): ``basic/story_time`` classifies every
+    message, so its scripted run is longer than the 120 s default allowed.
+
+    Measured before the rework (``EVALUATE.md``): 7 scripted messages in 70.9 s to 100.6 s
+    solo, so up to 14.4 s per message at about two model calls each (one extraction, one
+    reply). The reworked story adds one classifier call per message (a third call, so the
+    per-message time grows by half). A timeout scores 1, so the harness limit must exceed the
+    scaled estimate with a margin.
+    """
+
+    OLD_SECONDS, OLD_MESSAGES = 100.6, 7
+    CALL_GROWTH = 3 / 2
+
+    def _messages(self) -> int:
+        lines = EXAMPLE_INPUTS["basic/story_time"].split("\n")
+        return len([line for line in lines if line.strip() and line != "quit"])
+
+    def test_the_example_has_its_own_entry_above_the_default(self):
+        assert EXAMPLE_TIMEOUTS["basic/story_time"] > _DEFAULT_TIMEOUT
+        assert (
+            get_timeout(
+                "basic/story_time",
+                "basic",
+                _DEFAULT_TIMEOUT,
+                EXAMPLE_TIMEOUTS,
+                CATEGORY_TIMEOUTS,
+            )
+            == EXAMPLE_TIMEOUTS["basic/story_time"]
+        )
+
+    def test_the_limit_exceeds_the_scaled_old_runtime_with_a_margin(self):
+        per_message = self.OLD_SECONDS / self.OLD_MESSAGES
+        estimate = self._messages() * per_message * self.CALL_GROWTH
+        assert self._messages() >= 10  # the script walks the whole story
+        assert EXAMPLE_TIMEOUTS["basic/story_time"] >= 1.5 * estimate
