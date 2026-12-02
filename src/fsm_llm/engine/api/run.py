@@ -29,7 +29,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.engine.fsm.budget import EndedFrameOffer, _check_run_budgets
 
-from .calls import pops_ended_call_child, settle
+from .calls import pops_ended_child, settle
 from .helpers import context_run
 from .surface import _ApiSurface
 
@@ -504,7 +504,7 @@ class RunMixin(_ApiSurface):
         ids are checked only if it is a pushed frame and ``before_step`` is
         given (the hook may pop it, D-052), against the frames below it; an
         ended run that steps nothing is not checked, unless the top is a
-        ``call`` child that settle pops (``pops_ended_call_child``): the run
+        ``call`` or ``synthesize`` child that settle pops (``pops_ended_child``): the run
         goes on on the parent, so the ids are checked against the frames
         below it even with no hook. An unknown conversation
         ID raises ``ValueError`` (from ``_get_current_fsm_conversation_id``:
@@ -516,7 +516,7 @@ class RunMixin(_ApiSurface):
         if (
             ended
             and before_step is None
-            and not pops_ended_call_child(self, conversation_id)
+            and not pops_ended_child(self, conversation_id)
         ):
             return exempt
         if not ended:

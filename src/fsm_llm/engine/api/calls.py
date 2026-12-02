@@ -73,7 +73,7 @@ from fsm_llm.core.definitions import (
     handler_only_names,
 )
 from fsm_llm.core.state_kinds import kind_of
-from fsm_llm.engine.kinds import executor_for
+from fsm_llm.engine.kinds import StateExecutor, executor_for
 from fsm_llm.engine.kinds.call import (
     chosen_target,
     final_record,
@@ -280,10 +280,12 @@ async def _round(api: _ApiSurface, root_id: str, greetings: list[str]) -> bool:
     return await _try_push(api, root_id, frames, peek[0], greetings)
 
 
-def _pop_request(api: _ApiSurface, parent: FSMStackFrame, top: FSMStackFrame) -> Any:
+def _pop_request(
+    api: _ApiSurface, parent: FSMStackFrame, top: FSMStackFrame
+) -> tuple[State, str, StateExecutor, dict[str, Any], Any, bool] | None:
     """``None``, or ``(state, result_key, executor, parent_data, record, retry)`` when the
-    call record of ``parent`` is one that ``top`` answers: the one test of whether settle pops
-    ``top`` once it has ended, shared by ``_try_pop`` and ``pops_ended_call_child``."""
+    record of ``parent`` is one that ``top`` answers: the one test of whether settle pops
+    ``top`` once it has ended, shared by ``_try_pop`` and ``pops_ended_child``."""
     parent_peek = api.fsm_manager.peek_turn(parent.conversation_id)
     state = _settled_state(parent, parent_peek[0]) if parent_peek else None
     result_key = kind_of(state).result_key(state) if state else None
@@ -302,13 +304,12 @@ def _pop_request(api: _ApiSurface, parent: FSMStackFrame, top: FSMStackFrame) ->
     return None
 
 
-def pops_ended_call_child(api: _ApiSurface, root_id: str) -> bool:
-    """True when the top of ``root_id``'s stack is a child of a ``call`` state that settle pops
-    once it has ended (False for a shallow or closed stack; the stack lock is held for the copy)."""
+def pops_ended_child(api: _ApiSurface, root_id: str) -> bool:
+    """True when the top of ``root_id``'s stack is a child of a ``call`` or ``synthesize`` state
+    that settle pops once it has ended (False for a shallow or closed stack)."""
     with api._stack_lock:
         frames = list(api.conversation_stacks.get(root_id) or ())
-    request = _pop_request(api, *frames[-2:]) if len(frames) >= 2 else None
-    return request is not None and kind_of(request[0]).name == "call"
+    return len(frames) >= 2 and _pop_request(api, *frames[-2:]) is not None
 
 
 async def _try_pop(

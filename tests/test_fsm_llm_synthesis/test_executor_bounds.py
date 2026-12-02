@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 
 from fsm_llm.core.definitions import (
+    ConversationBusyError,
     FSMDefinition,
     FSMError,
     LLMResponseError,
@@ -333,3 +334,77 @@ class TestTheTraceIsValueFree:
 
         assert quiet.result["status"] == "aborted"
         assert quiet.stream == []
+
+
+class TestExemptStatesOfARunOnAnEndedSynthesizedChild:
+    """Plan 0bcc06f1 step 14.1 (the step 14 probe for the other kind that pushes a frame): a
+    run whose top is an ENDED CHILD OF A SYNTHESIZE STATE goes on, because ``_run_rounds`` lets
+    ``settle`` pop it first, so the ids of ``seconds_exempt_states`` are checked against the
+    frames below it even with no ``before_step`` (as for a ``call`` child)."""
+
+    def _ended_child(self, valid_fsm: dict[str, Any]) -> Rig:
+        rig = make_rig(valid_fsm)
+        rig.converse("hello")  # the arrival obtains and settle pushes the child
+        assert rig.depth == 2
+        child = rig.api.get_sub_conversation_id(rig.conv)
+        manager = rig.api.fsm_manager
+        real_end = manager.end_conversation
+        refusals: list[str] = []
+
+        def refuse_once(conversation_id: str, *args: Any, **kwargs: Any) -> Any:
+            if conversation_id == child and not refusals:
+                refusals.append(conversation_id)
+                raise ConversationBusyError("refused", conversation_id=conversation_id)
+            return real_end(conversation_id, *args, **kwargs)
+
+        manager.end_conversation = refuse_once  # type: ignore[method-assign]
+        rig.converse("forty-two")  # the child's last step; its pop is refused
+        assert rig.depth == 2 and rig.api.has_conversation_ended(rig.conv)
+        return rig
+
+    def test_an_unknown_id_is_refused_naming_it(self, valid_fsm):
+        """RED on the parent: the run was accepted and went on on the parent frame."""
+        rig = self._ended_child(valid_fsm)
+        with pytest.raises(ValueError, match="no_such_state"):
+            rig.api.run_until_terminal(
+                rig.conv, max_steps=10, seconds_exempt_states=["no_such_state"]
+            )
+        assert rig.depth == 2  # refused at call time: nothing was popped
+
+    def test_a_state_of_the_parent_is_accepted_and_the_run_goes_on(self, valid_fsm):
+        """Control, passes on the parent too."""
+        rig = self._ended_child(valid_fsm)
+        rig.api.run_until_terminal(
+            rig.conv, max_steps=10, seconds_exempt_states=["apology"]
+        )
+        assert rig.depth == 1
+
+    def test_an_ended_pushed_frame_that_is_no_synthesized_child_is_not_checked(
+        self, valid_fsm
+    ):
+        """Control, passes on the parent: a frame the host pushed is no request of the parent's
+        record, so no run would pop it and nothing is checked."""
+        rig = make_rig(valid_fsm)
+        leaf = FSMDefinition.model_validate(
+            {
+                "name": "Leaf",
+                "description": "d",
+                "initial_state": "leaf_done",
+                "states": {
+                    "leaf_done": {
+                        "id": "leaf_done",
+                        "description": "d",
+                        "purpose": "p",
+                        "response_instructions": "r",
+                    }
+                },
+            }
+        )
+        rig.api.push_fsm(rig.conv, leaf)
+        assert rig.depth == 2 and rig.api.has_conversation_ended(rig.conv)
+        assert (
+            rig.api.run_until_terminal(
+                rig.conv, max_steps=10, seconds_exempt_states=["no_such_state"]
+            )
+            == ()
+        )
