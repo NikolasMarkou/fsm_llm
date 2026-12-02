@@ -1750,6 +1750,28 @@ class TestLimits:
         assert skill is not None and skill.resources == ("top.txt",)
         assert catalog.incomplete == ("resources-truncated",)
 
+    def test_a_branch_past_the_depth_bound_does_not_hide_its_siblings(
+        self, tmp_path: Path
+    ) -> None:
+        """B1.1: the depth bound prunes one branch and still flags the walk as cut,
+        but the directories left on the stack (``references``, ``scripts``) are listed."""
+        deep = "/".join(["a_deep"] * (skills_module.SKILL_MAX_DEPTH + 2)) + "/leaf.txt"
+        _mk(
+            tmp_path,
+            "sib",
+            files={
+                "top.txt": "x",
+                deep: "x",
+                "references/guide.md": "x",
+                "scripts/run.sh": "x",
+            },
+        )
+        catalog = load_skills(tmp_path)
+        skill = catalog.get("sib")
+        assert skill is not None
+        assert skill.resources == ("references/guide.md", "scripts/run.sh", "top.txt")
+        assert catalog.incomplete == ("resources-truncated",)
+
     def test_many_directories_without_files_are_bounded_by_the_visit_budget(
         self, tmp_path: Path
     ) -> None:

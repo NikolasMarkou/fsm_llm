@@ -880,6 +880,30 @@ class TestSkipKindsNeverReadsALinkOrAFifo:
         load_directory_registry(tmp_path, [], prog="probe", skip_kinds=("workflow",))
         assert "plain.json" not in capsys.readouterr().err
 
+    def test_a_file_grown_after_the_stat_is_not_read_whole(self, tmp_path, monkeypatch):
+        """B2.1 sibling: ``_kind_of`` reads at most the document bound, so a file grown past
+        it after the listing yields no kind instead of being read whole."""
+        from fsm_llm.engine.executables import directory as directory_module
+        from fsm_llm.engine.executables.registry import MAX_DOCUMENT_BYTES
+
+        grown = tmp_path / "grown.json"
+        grown.write_bytes(
+            json.dumps(_WORKFLOW_DOC).encode() + b" " * (MAX_DOCUMENT_BYTES + 5000)
+        )
+        real = Path.stat
+
+        def stat(self, *args, **kwargs):
+            result = real(self, *args, **kwargs)
+            if self == grown:
+                return os.stat_result((*result[:6], 10, *result[7:10]))
+            return result
+
+        monkeypatch.setattr(Path, "stat", stat)
+        assert directory_module._kind_of(str(grown)) is None
+        small = tmp_path / "small.json"
+        small.write_text(json.dumps(_WORKFLOW_DOC), encoding="utf-8")
+        assert directory_module._kind_of(str(small)) == "workflow"
+
     @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
     def test_a_link_to_a_fifo_does_not_block_the_load(self, tmp_path):
         fifo = tmp_path / "outside.fifo"

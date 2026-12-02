@@ -48,6 +48,7 @@ from fsm_llm.cli_support import (
     run_cli,
 )
 from fsm_llm.constants import CLI_EXIT_FAILURE, CLI_EXIT_OK, DEFAULT_RUN_MAX_SECONDS
+from fsm_llm.context.filtering import redacting_json_default
 from fsm_llm.core.definitions import ModelNotConfiguredError
 from fsm_llm.core.definitions.executable import ExecutableError
 from fsm_llm.core.executable_library import executables_dir, list_executables
@@ -240,7 +241,7 @@ def _run(args: argparse.Namespace) -> int:
         raise ExecutableError(f"{executable.id!r}: {exc}") from exc
     report = _report(executable, result, model, time.monotonic() - started)
     if args.json:
-        print(json.dumps(report, default=str))
+        print(json.dumps(report, default=redacting_json_default))
         print(_show(report), file=sys.stderr)
     else:
         print(_show(report))

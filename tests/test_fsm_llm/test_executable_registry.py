@@ -47,7 +47,12 @@ from fsm_llm.engine.executables import (
 from fsm_llm.engine.executables import reading as reading_module
 from fsm_llm.engine.executables import registry as registry_module
 from fsm_llm.testing import ScriptedLLM
-from tests.conftest import posix_only, skip_if_root, symlink_or_skip
+from tests.conftest import (
+    posix_only,
+    run_unless_fifo_blocks,
+    skip_if_root,
+    symlink_or_skip,
+)
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.test_async_engine import _Gated
 from tests.test_fsm_llm_regression.workflow_support import passthrough_env
@@ -394,6 +399,58 @@ class TestPaths:
         _write(tmp_path / "f.json", _doc("f"))
         registry.reload()
         assert registry.get("mine") is mine and registry.get("f")
+
+
+def _stat_says_small(monkeypatch: pytest.MonkeyPatch, target: Path) -> None:
+    """Make ``Path.stat`` report 10 bytes for *target*: a file that grew after the stat."""
+    real = Path.stat
+
+    def stat(self: Path, *args: Any, **kwargs: Any) -> os.stat_result:
+        result = real(self, *args, **kwargs)
+        if self == target:
+            return os.stat_result((*result[:6], 10, *result[7:10]))
+        return result
+
+    monkeypatch.setattr(Path, "stat", stat)
+
+
+class TestReadDocumentIsBounded:
+    """B2.1: ``_read_document`` reads one regular file, at most one byte past the bound,
+    and refuses what it read past the bound whatever a stat said earlier."""
+
+    def test_a_document_grown_past_the_bound_after_the_stat_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        grown = tmp_path / "grown.json"
+        grown.write_bytes(b'{"a": 1}' + b" " * (MAX_DOCUMENT_BYTES + 5000))
+        _stat_says_small(monkeypatch, grown)
+        data, problem = reading_module._read_document(grown)
+        assert data is None
+        assert problem == f"larger than {MAX_DOCUMENT_BYTES} bytes"
+
+    def test_a_document_of_exactly_the_bound_is_read(self, tmp_path: Path) -> None:
+        exact = tmp_path / "exact.json"
+        exact.write_bytes(b'{"a": 1}' + b" " * (MAX_DOCUMENT_BYTES - 8))
+        assert reading_module._read_document(exact) == ({"a": 1}, None)
+
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
+    def test_a_special_file_reached_past_the_member_check_is_refused_without_blocking(
+        self, tmp_path: Path
+    ) -> None:
+        fifo = tmp_path / "pipe.json"
+        os.mkfifo(fifo)
+        results: list[Any] = []
+        finished = run_unless_fifo_blocks(
+            lambda: results.append(reading_module._read_document(fifo)), fifo
+        )
+        assert finished, "_read_document blocked on a FIFO"
+        assert results == [(None, "unreadable: OSError")]
+
+    def test_a_symbolic_link_is_not_followed(self, tmp_path: Path) -> None:
+        real = _write(tmp_path / "real.json", {"a": 1})
+        link = tmp_path / "link.json"
+        symlink_or_skip(link, real)
+        assert reading_module._read_document(link) == (None, "unreadable: OSError")
 
 
 class TestAtomicReload:

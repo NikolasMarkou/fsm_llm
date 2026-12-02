@@ -408,6 +408,7 @@ def _list_resources(
     a bound or *deadline* ends the walk with ``resources-truncated``."""
     found: list[str] = []
     links, first_link, unsafe, unreadable, bad, visited, cut = 0, "", 0, 0, "", 0, False
+    too_deep = False  # the depth bound prunes one branch; the other directories are still walked
     budget = limits.max_resources_per_skill * SKILL_SCAN_FACTOR
     stack: list[tuple[Path, tuple[str, ...], int]] = [(skill_dir, (), 0)]
     while stack and not cut:
@@ -437,7 +438,7 @@ def _list_resources(
                     if depth < SKILL_MAX_DEPTH:
                         subdirs.append((Path(entry.path), here, depth + 1))
                     else:
-                        cut = True
+                        too_deep = True
                 elif entry.is_file(follow_symlinks=False) and here != (_SKILL_MD,):
                     if len(found) >= limits.max_resources_per_skill:
                         cut = True
@@ -452,7 +453,7 @@ def _list_resources(
         _note(issues, "resource-name-unsafe", folder, f"{unsafe} not listed")
     if unreadable:
         _note(issues, "dir-unreadable", bad, f"{unreadable} directories")
-    if cut:
+    if cut or too_deep:
         _note(issues, "resources-truncated", folder)
     return tuple(sorted(found))
 

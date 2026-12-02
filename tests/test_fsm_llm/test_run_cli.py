@@ -605,6 +605,19 @@ class TestARunDoesNotFollowALink:
         assert interfaces.llm.requests == []
 
 
+class TestTheJsonReportIsDumpedThroughTheRedactingHook:
+    """B2.2: ``--json`` dumps the report through ``redacting_json_default``, never ``str``.
+
+    No behaviour to make red: the report is ``model_dump(mode="json")`` first, so the
+    ``default=`` hook is never called and the output is unchanged. This is a source row,
+    exempt from the red-on-parent rule by nature."""
+
+    def test_run_cli_has_no_default_str(self) -> None:
+        source = Path(run_cli.__file__).read_text(encoding="utf-8")
+        assert "default=str" not in source
+        assert "default=redacting_json_default" in source
+
+
 class TestExecutablesDir:
     def test_none_when_absent_the_path_when_present_and_never_created(self, tmp_path):
         assert executables_dir(tmp_path) is None

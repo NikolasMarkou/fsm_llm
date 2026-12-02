@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.core.names import NameRegistry
+from fsm_llm.frontmatter import read_bytes
 from fsm_llm.logging import logger
 from fsm_llm.security import resolve_within
 
@@ -192,11 +193,14 @@ def _assemble(
 def _read_document(target: Path) -> tuple[dict[str, Any] | None, str | None]:
     """The JSON object of one file, or the problem that stops it: ``(data, problem)``."""
     try:
-        if target.stat().st_size > MAX_DOCUMENT_BYTES:
+        # the pattern of skills/catalog.py _read_file: a regular file, opened with no
+        # final symlink and no block on a special file, read at most one byte past the bound
+        if not stat.S_ISREG(os.lstat(target).st_mode):
+            raise OSError("not a regular file")
+        raw = read_bytes(target, MAX_DOCUMENT_BYTES)
+        if len(raw) > MAX_DOCUMENT_BYTES:
             return None, f"larger than {MAX_DOCUMENT_BYTES} bytes"
-        with target.open("rb") as handle:
-            text = handle.read(MAX_DOCUMENT_BYTES + 1).decode("utf-8-sig")
-        data = json.loads(text)
+        data = json.loads(raw.decode("utf-8-sig"))
     except (OSError, UnicodeDecodeError, ValueError, RecursionError) as error:
         return None, f"unreadable: {type(error).__name__}"
     if not isinstance(data, dict):

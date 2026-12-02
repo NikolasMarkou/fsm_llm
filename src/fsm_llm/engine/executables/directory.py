@@ -21,6 +21,7 @@ from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
 
 from fsm_llm.cli_support import report_error
+from fsm_llm.frontmatter import read_bytes
 from fsm_llm.text import capped_line
 
 from .protocol import Executable
@@ -60,9 +61,11 @@ def _kind_of(label: str) -> str | None:
         path = Path(label)
         if path.is_symlink() or not path.is_file():
             return None  # skipped by the registry, never read here
-        if path.stat().st_size > MAX_DOCUMENT_BYTES:
+        # bounded: a file that grew after the listing is not read whole
+        raw = read_bytes(path, MAX_DOCUMENT_BYTES)
+        if len(raw) > MAX_DOCUMENT_BYTES:
             return None
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        data = json.loads(raw.decode("utf-8-sig"))
     except (OSError, ValueError, RecursionError):
         return None
     kind = data.get("kind") if isinstance(data, dict) else None
