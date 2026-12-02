@@ -16,16 +16,15 @@ nothing in it passes the V7 allow-list, so the directory is as trusted as the co
 
 from __future__ import annotations
 
-import json
 from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
 
 from fsm_llm.cli_support import report_error
-from fsm_llm.frontmatter import read_bytes
 from fsm_llm.text import capped_line
 
 from .protocol import Executable
-from .registry import MAX_DOCUMENT_BYTES, ExecutableRegistry
+from .reading import _read_document
+from .registry import ExecutableRegistry
 
 
 def load_directory_registry(
@@ -57,16 +56,8 @@ def load_directory_registry(
 
 def _kind_of(label: str) -> str | None:
     """The ``kind`` a failed file's document declares, ``None`` when it cannot be read as one."""
-    try:
-        path = Path(label)
-        if path.is_symlink() or not path.is_file():
-            return None  # skipped by the registry, never read here
-        # bounded: a file that grew after the listing is not read whole
-        raw = read_bytes(path, MAX_DOCUMENT_BYTES)
-        if len(raw) > MAX_DOCUMENT_BYTES:
-            return None
-        data = json.loads(raw.decode("utf-8-sig"))
-    except (OSError, ValueError, RecursionError):
-        return None
-    kind = data.get("kind") if isinstance(data, dict) else None
+    data, _ = _read_document(
+        Path(label)
+    )  # a regular file, bounded; a problem is no kind
+    kind = data.get("kind") if data is not None else None
     return kind if isinstance(kind, str) else None
