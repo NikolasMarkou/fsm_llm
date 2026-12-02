@@ -671,7 +671,9 @@ class TestTranscript:
             clock=lambda: 0.0,
         )
         assert chat.code == 0 and chat.err == []
-        assert chat.text == EXPECTED.replace("{TMP}", str(tmp_path))
+        # The header prints the library as the OS spells it; the save line prints it with forward slashes.
+        expected = EXPECTED.replace("{TMP}/", tmp_path.as_posix() + "/")
+        assert chat.text == expected.replace("{TMP}", str(tmp_path))
 
 
 EXPECTED = """\
