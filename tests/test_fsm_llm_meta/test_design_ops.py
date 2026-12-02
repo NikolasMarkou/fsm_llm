@@ -729,6 +729,47 @@ class TestRefusals:
         assert result.errors == () and result.applied == 1 and len(result.already) == 1
         assert ("ask_address", "done") not in _edges(result.spec)
 
+    def test_a_remove_transition_of_an_edge_an_earlier_op_added_voids_the_list(self):
+        # Plan fbd481b2 step 7.1 (pass 2, concern 2): remove_transition removes EVERY edge
+        # between the two states, the gated one just added included, so add-then-remove ends
+        # with no edge at all and a state with no way out.
+        spec = _spec("pizza")
+        add = {
+            "op": "add_transition",
+            "from_state": "ask_address",
+            "target_state": "done",
+            "description": "Address given",
+            "when": {"key": "skip", "op": "exists", "value": ""},
+        }
+        drop = {
+            "op": "remove_transition",
+            "from_state": "ask_address",
+            "target_state": "done",
+        }
+        result = apply_ops(spec, [add, drop])
+        assert result.errors == (
+            "op #1 (remove_transition): the edge from 'ask_address' to 'done' was added by "
+            "op #0 of this list, and remove_transition removes every edge between the two "
+            "states, the new one too; put the remove_transition BEFORE the add_transition",
+        )
+        assert result.applied == 0 and result.spec == spec
+        # the other order is the recipe and is applied
+        fine = apply_ops(spec, [drop, add])
+        assert fine.errors == () and fine.applied == 2
+        assert _edges(fine.spec).count(("ask_address", "done")) == 1
+
+    def test_a_remove_transition_of_another_pair_after_an_add_is_fine(self):
+        spec = _spec("pizza")
+        add = {**_DUP, "when": {"key": "skip", "op": "exists", "value": ""}}
+        first = spec["transitions"][0]
+        assert (first["from_state"], first["target_state"]) != ("ask_address", "done")
+        gone = {
+            "op": "remove_transition",
+            "from_state": first["from_state"],
+            "target_state": first["target_state"],
+        }
+        assert apply_ops(spec, [add, gone]).errors == ()
+
     def test_an_unknown_state_beside_duplicates_still_voids_the_whole_list(self):
         # the owner's list: one remove_state of a state that never existed, two duplicates
         spec = _spec("pizza")
@@ -1057,6 +1098,16 @@ class TestPrompt:
             '{"op":"add_transition","from_state":"story","target_state":"next",'
         )
         assert pair in flat
+        assert self._prompt().count("Example:\n") == 1
+
+    def test_the_prompt_says_the_order_matters_and_what_a_wrong_order_does(self):
+        # Plan fbd481b2 step 7.1 (pass 2, concern 2)
+        flat = " ".join(self._prompt().split())
+        assert (
+            "Order matters: remove_transition comes BEFORE add_transition for the same "
+            "two states, because remove_transition also removes an edge added earlier "
+            "in the list, and a list that does that is refused." in flat
+        )
         assert self._prompt().count("Example:\n") == 1
 
     def test_the_shared_when_rules_say_two_edges_to_one_state_hold_nothing(self):

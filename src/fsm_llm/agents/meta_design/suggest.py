@@ -171,7 +171,9 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "redundant-gate": (
         "A condition in {at} decides nothing",
         "In {at}, make the condition decide: remove the edge to the same state that has no "
-        "condition (remove_transition), so the conditional edge holds the state. {hint} {detail}",
+        "condition (remove_transition), so the conditional edge holds the state. Do not delete "
+        "the edge that has the condition instead: its key is no longer collected. "
+        "{hint} {detail}",
     ),
     # the load steps of a workflow or agent document (check_executable)
     "body": (

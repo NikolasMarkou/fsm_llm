@@ -100,7 +100,7 @@
         {
           "field_name": "user_opinion_straw",
           "field_type": "str",
-          "extraction_instructions": "Extract the user's opinion about the straw house and store it in the 'user_opinion_straw' context variable."
+          "extraction_instructions": "Extract the user's opinion about the straw house and store it in the 'user_opinion_straw' context variable. Fill it only when the user states their own opinion in this message. If the message asks a question, leave it unset."
         }
       ]
     },
@@ -199,7 +199,7 @@
         {
           "field_name": "user_opinion_sticks",
           "field_type": "str",
-          "extraction_instructions": "Extract the user's opinion about the stick house and store it in the 'user_opinion_sticks' context variable."
+          "extraction_instructions": "Extract the user's opinion about the stick house and store it in the 'user_opinion_sticks' context variable. Fill it only when the user states their own opinion in this message. If the message asks a question, leave it unset."
         }
       ]
     },
@@ -298,7 +298,7 @@
         {
           "field_name": "user_prediction",
           "field_type": "str",
-          "extraction_instructions": "Extract the user's prediction about whether the wolf can blow down the brick house and store it in the 'user_prediction' context variable."
+          "extraction_instructions": "Extract the user's prediction about whether the wolf can blow down the brick house and store it in the 'user_prediction' context variable. Fill it only when the user states their own prediction in this message. If the message asks a question, leave it unset."
         }
       ]
     },
@@ -397,7 +397,7 @@
         {
           "field_name": "user_suggestion",
           "field_type": "str",
-          "extraction_instructions": "Extract the user's suggestion for what the pigs should do and store it in the 'user_suggestion' context variable."
+          "extraction_instructions": "Extract the user's suggestion for what the pigs should do and store it in the 'user_suggestion' context variable. Fill it only when the user states their own suggestion in this message. If the message asks a question, leave it unset."
         }
       ]
     },
@@ -496,7 +496,7 @@
         {
           "field_name": "user_feedback",
           "field_type": "str",
-          "extraction_instructions": "Extract the user's feedback about the story and store it in the 'user_feedback' context variable."
+          "extraction_instructions": "Extract the user's feedback about the story and store it in the 'user_feedback' context variable. Fill it only when the user states their own feedback in this message. If the message asks a question, leave it unset."
         }
       ]
     },

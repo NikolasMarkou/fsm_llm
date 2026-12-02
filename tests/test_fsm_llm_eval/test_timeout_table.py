@@ -133,22 +133,31 @@ class TestHarnessOutlastsTheAgentBudget:
 
 
 class TestStoryTimeHasRoomForItsClassifierCalls:
-    """Plan fbd481b2 step 6.1 (review R6, D-009): ``basic/story_time`` classifies every
-    message, so its scripted run is longer than the 120 s default allowed.
+    """Plan fbd481b2 steps 6.1 and 7.1 (review R6 and pass 2 concern 6, D-009):
+    ``basic/story_time`` classifies every message, so its scripted run is longer than the
+    120 s default allowed.
 
-    Measured before the rework (``EVALUATE.md``): 7 scripted messages in 70.9 s to 100.6 s
-    solo, so up to 14.4 s per message at about two model calls each (one extraction, one
-    reply). The reworked story adds one classifier call per message (a third call, so the
-    per-message time grows by half). A timeout scores 1, so the harness limit must exceed the
-    scaled estimate with a margin.
+    Measured before the rework (``EVALUATE.md``): 7 scripted messages in 100.6 s solo (the
+    slowest of the runs, 70.9 s the fastest), at 15 model calls (a greeting reply, then one
+    extraction and one reply per message), so 6.7 s per call. The reworked story makes, per
+    scripted message, one classification, one reply and up to a few field extractions: a
+    count of the scripted run (pass 2 of the review, an extractor that always or never
+    answers) is 26 to 36 calls for the 10 messages, the greeting reply included. The
+    worst case is priced at the old per-call rate and a timeout scores 1, so the harness
+    limit must exceed it with a 1.5 margin.
     """
 
-    OLD_SECONDS, OLD_MESSAGES = 100.6, 7
-    CALL_GROWTH = 3 / 2
+    OLD_SECONDS, OLD_CALLS = 100.6, 15
+    # extractions of the five `user_*` fields over the run, upper end of the counted 5 to 15
+    WORST_EXTRACTIONS = 15
 
     def _messages(self) -> int:
         lines = EXAMPLE_INPUTS["basic/story_time"].split("\n")
         return len([line for line in lines if line.strip() and line != "quit"])
+
+    def _worst_calls(self) -> int:
+        # one reply per message and one for the greeting, one classification per message
+        return (self._messages() + 1) + self._messages() + self.WORST_EXTRACTIONS
 
     def test_the_example_has_its_own_entry_above_the_default(self):
         assert EXAMPLE_TIMEOUTS["basic/story_time"] > _DEFAULT_TIMEOUT
@@ -163,8 +172,8 @@ class TestStoryTimeHasRoomForItsClassifierCalls:
             == EXAMPLE_TIMEOUTS["basic/story_time"]
         )
 
-    def test_the_limit_exceeds_the_scaled_old_runtime_with_a_margin(self):
-        per_message = self.OLD_SECONDS / self.OLD_MESSAGES
-        estimate = self._messages() * per_message * self.CALL_GROWTH
+    def test_the_limit_exceeds_the_worst_call_count_at_the_old_rate_with_a_margin(self):
         assert self._messages() >= 10  # the script walks the whole story
+        assert self._worst_calls() == 36  # the upper end of the counted 26 to 36
+        estimate = self._worst_calls() * self.OLD_SECONDS / self.OLD_CALLS
         assert EXAMPLE_TIMEOUTS["basic/story_time"] >= 1.5 * estimate

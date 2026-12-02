@@ -176,6 +176,10 @@ class TestRulesOnAStory:
         assert_state(run, "end")
         assert run.ended is True
         assert len(run.messages) < 20
+        # the five keys run.py and the eval scorer read are set (pass 2, concern 8)
+        data = api.get_data(run.conversation_id)
+        for key, value in self._DATA.items():
+            assert data.get(key) == value, key
         llm.assert_exhausted()
 
     def test_a_question_in_a_narration_state_stays_and_is_answered(self):
@@ -256,6 +260,39 @@ class TestRulesOnAStory:
         assert state_in_prompt(stayed) == "first_pig_house"
         assert '"story_intent": "discuss"' in stayed
         assert "answer the user's question or comment briefly in character" in stayed
+
+    def test_a_field_extraction_is_told_not_to_fill_a_key_from_a_question(self):
+        """Plan fbd481b2 step 7.1 (pass 2, concern 3): a plain field extraction does not read
+        the classifier verdict and never overwrites a set key, so a discuss message that reads
+        like an opinion ("I think that is odd, why straw?") used to fill `user_opinion_straw`
+        and the user's real answer was never extracted. Each of the five fields now says to
+        fill only a view the user states and to leave it unset on a question."""
+        states = json.loads(
+            (_EXAMPLES / "basic/story_time/fsm.json").read_text(encoding="utf-8")
+        )["states"]
+        fields = {
+            f["field_name"]: f["extraction_instructions"]
+            for state in states.values()
+            for f in state.get("field_extractions", [])
+        }
+        assert sorted(fields) == sorted(self._DATA)
+        for name, text in fields.items():
+            assert "only when the user states their own" in text, name
+            assert "If the message asks a question, leave it unset." in text, name
+
+    def test_the_extraction_prompt_of_a_scene_carries_the_question_sentence(self):
+        llm = ScriptedLLM(
+            [_verdict("continue_story")],
+            extraction_data={},
+            default_response="The story goes on.",
+        )
+        api = _api("basic/story_time/fsm.json", llm)
+        ScriptedUser(["Begin"]).run(api)
+        prompts = [r.system_prompt for r in llm.calls("extract_field")]
+        assert prompts, "the entered scene extracts its field"
+        assert any(
+            "If the message asks a question, leave it unset." in p for p in prompts
+        )
 
     def test_the_turn_cap_stops_a_user_that_never_runs_out(self):
         llm = ScriptedLLM(

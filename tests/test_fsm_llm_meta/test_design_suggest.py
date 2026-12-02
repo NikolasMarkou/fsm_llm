@@ -463,6 +463,10 @@ def test_a_redundant_gate_is_a_warning_the_fix_names_the_edge_to_remove():
     assert (suggestion.severity, suggestion.where) == ("warning", "b")
     assert "remove_transition" in suggestion.change
     assert "no condition" in suggestion.change
+    # Plan fbd481b2 step 7.1 (pass 2, concern 4): deleting the gated edge instead would stop
+    # collecting the key its condition requires, so the change says not to
+    assert "Do not delete the edge that has the condition" in suggestion.change
+    assert "no longer collected" in suggestion.change
 
 
 @pytest.mark.parametrize("code", sorted(EXECUTABLE_TRIGGERS))

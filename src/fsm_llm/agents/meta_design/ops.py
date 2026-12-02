@@ -30,7 +30,9 @@ Interface contract
   Refused: more than ``MAX_OPS`` ops, an op that is not an object or outside the list, an unknown,
   missing or wrong-typed argument, a text over ``MAX_TEXT_CHARS``, an unknown or duplicate state,
   an edge to a state that does not exist, removing the initial state, removing an edge that is not
-  there, an ``update_state`` with nothing to change.
+  there, a ``remove_transition`` of a pair an earlier op of the same list ADDED an edge to (it
+  removes every edge between the two states, the new one too: remove first, then add; D-017), an
+  ``update_state`` with nothing to change.
   Not refused, a reported no-op (D-001 of plan fbd481b2): an ``add_transition`` of an edge that
   already exists (same ends and same gate, the gate compared by what ``compile_when`` makes of it,
   so ``18`` and ``"18.0"`` are one; edges with different gates between the same two states are
@@ -245,6 +247,9 @@ def edit_prompt(spec_text: str, change: str, requirement: str = "") -> str:
         'met. The pair: {"op":"remove_transition","from_state":"story","target_state":"next"}, '
         '{"op":"add_transition","from_state":"story","target_state":"next","description":"The '
         'user asks to go on","when":{"key":"ready_after_story","op":"exists","value":""}}. '
+        "Order matters: remove_transition comes BEFORE add_transition for the same two states, "
+        "because remove_transition also removes an edge added earlier in the list, and a list "
+        "that does that is refused. "
         "A state a transition names must exist when the op runs. An edge that is already in the "
         "FSM is not added again, and naming a state that is not in the FSM above and was not "
         "added by an earlier op refuses the whole list. Use only these ops and only "
@@ -375,10 +380,16 @@ class _Already(str):
     return of ``_apply_one`` that is neither a refusal (a plain ``str``) nor an applied op (None)."""
 
 
-def _apply_one(work: dict[str, Any], op: dict[str, Any], label: str) -> str | None:
-    """Apply one checked op to ``work`` in place. Returns the refusal text, ``None`` when the op
-    changed the spec, or an ``_Already`` line when the edge it adds was there and nothing changed."""
+def _apply_one(
+    work: dict[str, Any], op: dict[str, Any], i: int, added: dict[tuple[str, str], int]
+) -> str | None:
+    """Apply op #``i`` (already checked) to ``work`` in place. Returns the refusal text, ``None``
+    when the op changed the spec, or an ``_Already`` line when the edge it adds was there and
+    nothing changed. ``added`` maps the (from, target) pair of every edge an earlier op of the list
+    really added to the number of that op (``apply_ops`` owns it, a pair a ``remove_transition``
+    names is refused when it is in it: D-017, the new edge would go too)."""
     name = op["op"]
+    label = f"op #{i} ({name})"
     states, edges = work["states"], work["transitions"]
     if name == "add_state":
         state_id = op["state_id"].strip()
@@ -470,6 +481,7 @@ def _apply_one(work: dict[str, Any], op: dict[str, Any], label: str) -> str | No
         # loop, which the checker then called a shadowing edge. A gated edge that is not itself a
         # fallback goes in front of the first fallback of its source state. Do NOT sort the whole
         # list or reorder edges the ops do not name.
+        added.setdefault((source, target), i)
         if "when" in edge and target != source:
             at = next(
                 (
@@ -485,6 +497,22 @@ def _apply_one(work: dict[str, Any], op: dict[str, Any], label: str) -> str | No
             edges.append(edge)
     elif name == "remove_transition":
         source, target = op["from_state"].strip(), op["target_state"].strip()
+        # The closed-list rule of D-017 (the anchor above), applied to the order of two ops
+        # (plan fbd481b2, step 7.1; no new anchor token, the rule is that anchor's):
+        # `remove_transition` removes EVERY edge between the two states, so one that follows an
+        # op of the same list that ADDED an edge between them would remove that edge too and
+        # leave the state with no way out; the lane then accepted the version after two repair
+        # rounds spent on the hollow state. The whole list is void like any refusal and the line
+        # names the order (remove first, then add). Do NOT make the remove spare the new edge
+        # (the model said remove the pair), and do NOT refuse the remove of an edge that was
+        # only a reported no-op (`already`: nothing was added).
+        if (source, target) in added:
+            return (
+                f"{label}: the edge from '{_plain(source)}' to '{_plain(target)}' was added "
+                f"by op #{added[(source, target)]} of this list, and remove_transition "
+                "removes every edge between the two states, the new one too; put the "
+                "remove_transition BEFORE the add_transition"
+            )
         kept = [
             t
             for t in edges
@@ -529,11 +557,12 @@ def apply_ops(spec: dict[str, Any], ops: Any) -> ApplyResult:
     work.setdefault("transitions", [])
     errors: list[str] = []
     already: list[str] = []
+    added: dict[tuple[str, str], int] = {}
     good = 0
     for i, op in enumerate(ops):
         if not _check_op(i, op, errors):
             continue
-        problem = _apply_one(work, op, f"op #{i} ({op['op']})")
+        problem = _apply_one(work, op, i, added)
         if isinstance(problem, _Already):
             already.append(problem)
         elif problem:

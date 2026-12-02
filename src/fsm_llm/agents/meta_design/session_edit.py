@@ -55,6 +55,11 @@ _PROBLEM_CHARS = 300
 _NEXT_STEP = "Next: say the change again in other words or in smaller parts; /show prints the draft."
 
 _UNREADABLE = "the draft cannot be read as the builder's own spec"
+# the line of a change whose first reply only restated edges the draft has, after a refusal
+_RESTATED = (
+    "the model only restated edges the draft already has, so the request was not done; "
+    "your earlier words stay in view of your next change"
+)
 
 
 def _carry(lines: Iterable[str]) -> tuple[str, ...]:
@@ -145,6 +150,22 @@ class EditMixin(_SessionSurface):
             return self._not_applied(
                 list(result.errors), rounds=result.rounds_used, already=result.already
             )
+        if (
+            result.outcome is EditOutcome.UNCHANGED
+            and result.already
+            and self._held_for(current, carry)
+        ):
+            # Plan fbd481b2 step 7.1 (pass 2, concern 1): words of a refused change were sent
+            # and the model answered with edges the draft already has only: the same failure as
+            # a repair round of only duplicates (it did not do what was asked), one message
+            # later, so it is not a settled "No change" and it does not spend the held words.
+            # An EMPTY list stays a no-change (the model says nothing is needed), and so does a
+            # list of only duplicates when no words were held (the user asked for what the draft
+            # already is). Do NOT report this as a no-change, and do NOT drop the words.
+            self._hold(current, change, carry)
+            return self._not_applied(
+                [_RESTATED], rounds=result.rounds_used, already=result.already
+            )
         self._spend(carry)
         if result.outcome is EditOutcome.UNCHANGED:
             return self._no_change(result.already)
@@ -218,6 +239,12 @@ class EditMixin(_SessionSurface):
         if carry is not None or pending is None or pending[0] is not current:
             return ()
         return tuple(words for words in pending[1] if words != change)
+
+    def _held_for(self, current: DraftVersion, carry: str | None) -> bool:
+        """True when refused words of the user are held for ``current`` and a change of the user
+        (``carry`` is None) read them: the words ``_held`` sends, or the very same message again."""
+        pending = self._refused
+        return carry is None and pending is not None and pending[0] is current
 
     def _hold(self, current: DraftVersion, change: str, carry: str | None) -> None:
         # DECISION plan-2026-12-02T201646-fbd481b2/D-003

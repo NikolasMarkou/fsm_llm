@@ -302,12 +302,15 @@ stored as a requirement of the new version. `/undo`, `/redo`, `/goto`, `/load`, 
 forgets them, they are kept in memory only (a `/resume` does not bring them back), and a change that
 `/fix`, `/fixrun` or `/apply` composed neither reads nor changes them. A repair round that only restates
 edges the draft already has does not end as "No change": the change is reported as not applied, with the
-original refusal lines and the edges named beside them. The
+original refusal lines and the edges named beside them. The same holds for the first reply of a change that follows a
+refused one: with words held, a list of only existing edges is reported as not applied (the request was not done) and the
+held words stay (at most three), and with no words held it stays "No change". The
 model that writes the edit is told what an edge with no condition does (it is taken on the very next
 message) and how to hold a state until the user asks to go on, with a key of its own gated by `exists` (to make an
 existing open edge wait, the edit removes it with `remove_transition` first and adds it again with the
-condition: a gated edge added beside the old one changes nothing, and the checker's `redundant-gate` warning
-gives the model a repair round when an edit leaves both);
+condition: a gated edge added beside the old one changes nothing, the order matters because `remove_transition` takes
+every edge between the two states, so a list that removes a pair after adding an edge to it is refused, and the
+checker's `redundant-gate` warning gives the model a repair round when an edit leaves both);
 the checker's `narration-state` note (see [the check codes](api_reference.md#check-an-fsm-check_fsm))
 shows a state that moves on at once, as an `info` suggestion, and [A State the User Can
 Discuss](fsm_design.md#a-state-the-user-can-discuss) gives the pattern. The model sees the first request and the last seven messages of the chat (the requirements chat before the

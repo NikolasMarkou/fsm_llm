@@ -58,6 +58,11 @@ _STALE = [
         id="api-doc-resume-name-answers-400",
     ),
     pytest.param(
+        "src/fsm_llm/agents/meta_design/AGENTS.md",
+        "`/goto` (when the version moved)",
+        id="meta-design-agents-goto-clears-only-when-moved",
+    ),
+    pytest.param(
         "docs/api_reference.md",
         "(durable sessions are a later step)",
         id="api-doc-durable-sessions-later",

@@ -903,6 +903,54 @@ class TestRefusedChangeIsCarried:
         session.send("then this")
         assert self.ASKED not in _requirement(_prompt(llm))
 
+    def test_a_first_reply_of_only_existing_edges_keeps_the_words_and_says_not_done(
+        self,
+    ):
+        # Plan fbd481b2 step 7.1 (pass 2, concern 1): the owner's flow. A refused change, then
+        # "yes, do that" answered with edges the draft already has: the request was not done, so it
+        # is neither a settled "No change" nor a reason to drop the held words.
+        session, llm = _fsm(self._refused(), _ops(_DUP), _ops(say("Welcome")))
+        session.send(self.ASKED)
+        reply = session.send("yes, do that")
+        assert reply.kind is ReplyKind.NOT_APPLIED and _numbers(session) == [1]
+        assert "No change" not in reply.text
+        assert "the request was not done" in reply.text
+        assert "Already in the draft, not added again:" in reply.text
+        assert session._refused is not None
+        assert session._refused[1] == (self.ASKED, "yes, do that")
+        assert session.send("please try again").kind is ReplyKind.EDIT
+        asked = _requirement(_prompt(llm))
+        assert self.ASKED in asked and "yes, do that" in asked
+
+    def test_the_same_request_again_that_only_restates_edges_keeps_the_words(self):
+        session, _ = _fsm(self._refused(), _ops(_DUP))
+        session.send(self.ASKED)
+        reply = session.send(self.ASKED)
+        assert reply.kind is ReplyKind.NOT_APPLIED
+        assert session._refused is not None and session._refused[1] == (self.ASKED,)
+
+    def test_restated_edges_beside_held_words_keep_at_most_three(self):
+        session, _ = _fsm(self._refused(), *[_ops(_DUP)] * 3)
+        session.send(self.ASKED)
+        for words in ("one", "two", "three"):
+            assert session.send(words).kind is ReplyKind.NOT_APPLIED
+        assert session._refused is not None
+        assert session._refused[1] == ("one", "two", "three")
+
+    def test_restated_edges_with_no_held_words_stay_a_no_change(self):
+        session, _ = _fsm(_ops(_DUP))
+        reply = session.send("connect ask to done")
+        assert reply.kind is ReplyKind.NO_CHANGE and session._refused is None
+
+    def test_a_goto_to_the_current_version_forgets_the_words_too(self):
+        # the held words go on ANY successful /goto, not only when the version moved
+        session, llm = _fsm(self._refused(), _ops(say("Two")))
+        session.send(self.ASKED)
+        assert session.goto(1).kind is ReplyKind.COMMAND  # version 1 is the current one
+        assert session._refused is None
+        session.send("next")
+        assert self.ASKED not in _requirement(_prompt(llm))
+
     def test_an_outage_keeps_the_words_for_the_next_attempt(self):
         session, llm = _fsm(self._refused(), LLMResponseError("down"), _ops(say("Two")))
         session.send(self.ASKED)

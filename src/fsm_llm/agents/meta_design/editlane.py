@@ -73,7 +73,7 @@ from fsm_llm.agents.meta_builder.handlers import HandlersMixin
 from fsm_llm.agents.meta_builder.runs import RunMixin
 from fsm_llm.agents.meta_prompts import repair_message
 from fsm_llm.core.definitions import CompletionRequest, LLMResponseError
-from fsm_llm.core.verify.check import CheckReport, check_fsm
+from fsm_llm.core.verify.check import CheckFinding, CheckReport, check_fsm
 from fsm_llm.llm import LLMInterface
 
 from .checks import plain
@@ -171,11 +171,27 @@ class _Round:
     already: tuple[str, ...] = ()
 
 
-class _Baseline(NamedTuple):
-    """What the input spec already had: the ``(code, state)`` of each finding of its compiled
-    document and the error texts of its build verdict."""
+# the codes a state can carry once per TARGET: a finding of one is told apart from another of the
+# same state by its message (which names the target), so an edit that moves it to another
+# target is introduced, not inherited (plan fbd481b2 step 7.1, pass 2 concern 5)
+_PER_TARGET = frozenset({"redundant-gate"})
 
-    keys: frozenset[tuple[str, str]]
+
+def _key(finding: CheckFinding) -> tuple[str, str, str]:
+    """What a finding is called in the baseline: its code and state, and for a code of
+    ``_PER_TARGET`` its message too."""
+    return (
+        finding.code,
+        finding.state,
+        finding.message if finding.code in _PER_TARGET else "",
+    )
+
+
+class _Baseline(NamedTuple):
+    """What the input spec already had: the ``_key`` of each finding of its compiled document
+    and the error texts of its build verdict."""
+
+    keys: frozenset[tuple[str, str, str]]
     errors: tuple[str, ...]
 
 
@@ -269,18 +285,18 @@ class EditLane:
         artifact = data.get(_K.ARTIFACT)
         if not isinstance(artifact, dict):
             return _Baseline(frozenset(), ())
-        keys = frozenset((f.code, f.state) for f in check_fsm(artifact).findings)
+        keys = frozenset(_key(f) for f in check_fsm(artifact).findings)
         errors = tuple(str(e) for e in data.get(_K.VALIDATION_ERRORS) or ())
         return _Baseline(keys, errors)
 
     @staticmethod
     def _introduced(
-        artifact: Any, baseline: frozenset[tuple[str, str]]
+        artifact: Any, baseline: frozenset[tuple[str, str, str]]
     ) -> CheckReport | None:
         """The check of ``artifact`` cut to the findings the input did not have, ``None`` when
         it holds no finding worth a repair round."""
         report = check_fsm(artifact)
-        new = tuple(f for f in report.findings if (f.code, f.state) not in baseline)
+        new = tuple(f for f in report.findings if _key(f) not in baseline)
         fresh = CheckReport(report.fsm_name, new, report.info)
         return fresh if fresh.needs_repair else None
 

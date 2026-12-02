@@ -1163,6 +1163,17 @@ class TestRedundantGate:
         assert "'end'" in found[0].message and "decides nothing" in found[0].message
         assert "no condition" in found[0].fix
 
+    def test_the_fix_does_not_offer_to_delete_the_gated_edge_silently(self):
+        # Plan fbd481b2 step 7.1 (pass 2, concern 4): a gated edge mints the extraction of the
+        # keys its condition requires, so deleting it stops collecting them.
+        report = check_fsm(
+            _hold(_edge("end", "ready", priority=10), _edge("end", priority=20))
+        )
+        (found,) = [f for f in report.findings if f.code == "redundant-gate"]
+        assert "or delete the one with the condition" not in found.fix
+        assert "no longer collected" in found.fix
+        assert "no longer collected" in report.repair_text()
+
     def test_it_is_repaired_and_never_invalid(self):
         report = check_fsm(
             _hold(_edge("end", "ready", priority=10), _edge("end", priority=20))

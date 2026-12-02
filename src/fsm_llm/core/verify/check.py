@@ -462,12 +462,10 @@ def _redundant_gates(definition: FSMDefinition) -> list[CheckFinding]:
                     "warning",
                     "redundant-gate",
                     sid,
-                    f"state '{sid}' has an edge to '{target}' with a condition and another "
-                    f"edge to '{target}' with none, so it goes to '{target}' whether or not "
-                    "the condition holds and the condition decides nothing",
-                    f"remove the edge from '{sid}' to '{target}' that has no condition (the "
-                    "one with the condition then holds the state), or delete the one with "
-                    "the condition",
+                    f"state '{sid}' has edges to '{target}' with and without a condition, "
+                    f"so it goes to '{target}' either way and the condition decides nothing",
+                    "remove the edge that has no condition; if you delete the conditional "
+                    "one instead, its key is no longer collected",
                 )
             )
     return found

@@ -382,6 +382,107 @@ class TestRepair:
         assert [("when" in t) for t in edges] == [True]
         assert not any(w for w in result.warnings if "decides nothing" in w)
 
+    def test_a_gate_added_before_the_remove_is_refused_and_the_round_says_the_order(
+        self,
+    ):
+        """Plan fbd481b2 step 7.1 (pass 2, concern 2): `remove_transition` removes every edge
+        between the two states, so a list that adds the gated edge first and then removes the
+        pair used to apply cleanly and leave `ask_day` with no way out (accepted after two
+        repair rounds spent on a warning). It is refused, the round names the order, and the
+        corrected list is applied."""
+        spec = _spec()
+        del spec["transitions"][1]["when"]  # ask_day -> done is open
+        spec["transitions"].insert(
+            1,
+            {
+                "from_state": "ask_name",
+                "target_state": "done",
+                "description": "User wants to stop",
+                "when": {"key": "stop", "op": "exists", "value": ""},
+            },
+        )
+        gate = {
+            "op": "add_transition",
+            "from_state": "ask_day",
+            "target_state": "done",
+            "description": "The user asks to go on",
+            "when": {"key": "ready_after_ask_day", "op": "exists", "value": ""},
+        }
+        drop = {
+            "op": "remove_transition",
+            "from_state": "ask_day",
+            "target_state": "done",
+        }
+        edit, llm = lane(reply([gate, drop]), reply([drop, gate]))
+        result = edit.edit(spec, "let the user talk in ask_day before it moves on")
+        assert result.outcome is EditOutcome.APPLIED and result.rounds_used == 1
+        repair = _text(llm.requests[1], 2)
+        assert "was added by op #0 of this list" in repair
+        assert "put the remove_transition BEFORE the add_transition" in repair
+        edges = [t for t in result.spec["transitions"] if t["from_state"] == "ask_day"]
+        assert [("when" in t) for t in edges] == [True]
+
+    def test_a_second_redundant_gate_in_a_state_that_had_one_takes_a_round(self):
+        """Plan fbd481b2 step 7.1 (pass 2, concern 5): the baseline of inherited warnings was
+        keyed by (code, state), so an edit that moved the redundant gate of a state to ANOTHER
+        target (a new one, with no condition-free answer to it) got no repair round."""
+        spec = _spec()
+        spec["transitions"] = [
+            t for t in spec["transitions"] if t["from_state"] != "ask_day"
+        ] + [
+            {
+                "from_state": "ask_day",
+                "target_state": "done",
+                "description": "Day given",
+                "when": {"key": "day", "op": "exists", "value": ""},
+            },
+            {"from_state": "ask_day", "target_state": "done", "description": "Else"},
+        ]
+        # the input already carries the warning: an unrelated edit opens no round for it
+        edit, llm = lane(reply(GREET))
+        quiet = edit.edit(spec, "greet")
+        assert len(llm.requests) == 1
+        assert any("decides nothing" in w for w in quiet.warnings)
+        move = [
+            {
+                "op": "remove_transition",
+                "from_state": "ask_day",
+                "target_state": "done",
+            },
+            {
+                "op": "add_state",
+                "state_id": "extra",
+                "description": "d",
+                "purpose": "p",
+                "response_instructions": "Say it",
+            },
+            {
+                "op": "add_transition",
+                "from_state": "ask_day",
+                "target_state": "extra",
+                "description": "Day given",
+                "when": {"key": "day", "op": "exists", "value": ""},
+            },
+            {
+                "op": "add_transition",
+                "from_state": "ask_day",
+                "target_state": "extra",
+                "description": "Else",
+            },
+            {
+                "op": "add_transition",
+                "from_state": "extra",
+                "target_state": "done",
+                "description": "Go",
+            },
+        ]
+        fixed = [m for i, m in enumerate(move) if i != 3]
+        edit, llm = lane(reply(move), reply(fixed))
+        result = edit.edit(spec, "ask one more thing", max_rounds=1)
+        assert len(llm.requests) == 2 and result.outcome is EditOutcome.APPLIED
+        assert "redundant-gate (ask_day)" in _text(llm.requests[1], 2)
+        assert not any("decides nothing" in w for w in result.warnings)
+
     # D-017 baseline rule (step 10): a warning the INPUT already had opens no round
     def test_a_warning_the_input_already_had_opens_no_round(self):
         spec = _spec()
