@@ -94,10 +94,11 @@ def _ok(
     )
 
 
-def _failed(status: str = "error") -> RunReport:
+def _failed(status: str = "error", reason: str = "") -> RunReport:
     return RunReport(
         kind="fsm",
         status=status,
+        reason=reason,
         states=("ask",),
         final_state="ask",
         error=f"{MARK} the run stopped",
@@ -344,6 +345,42 @@ class TestReport:
             ).status
             == "error"
         )
+
+    def test_a_failed_script_makes_the_aggregate_failed_and_is_named(self):
+        report = build_report(
+            ["ask"],
+            self._runs(_ok(), _failed("failed", "child_failed")),
+            written=2,
+            skipped=0,
+            seconds=1,
+        )
+        assert report.status == "failed" and report.reason == "child_failed"
+        assert "Script 2 failed." in report.summary
+        assert report.error.startswith("Script 2: ")
+        # an error still outranks it, and it outranks a timeout
+        late, err = _failed("timeout"), _failed("error")
+        failed = _failed("failed")
+        both = self._runs(late, failed)
+        assert (
+            build_report([], both, written=2, skipped=0, seconds=1).status == "failed"
+        )
+        worst = self._runs(failed, err)
+        assert (
+            build_report([], worst, written=2, skipped=0, seconds=1).status == "error"
+        )
+
+    def test_the_reason_is_a_defect_unless_every_failed_script_spent_its_budget(self):
+        spent = _failed("failed", "budget_spent")
+        real = _failed("failed", "child_failed")
+        only = build_report(
+            [], self._runs(_ok(), spent), written=2, skipped=0, seconds=1
+        )
+        assert only.status == "failed" and only.reason == "budget_spent"
+        mixed = build_report(
+            [], self._runs(spent, real), written=2, skipped=0, seconds=1
+        )
+        assert mixed.reason == "child_failed"
+        assert mixed.first_failed().number == 2  # type: ignore[union-attr]
 
     def test_a_failing_script_is_named_in_the_summary_and_the_error(self):
         report = build_report(
@@ -928,6 +965,24 @@ class TestFixRun:
         session.send("another change")
         assert MARK not in _prompt(llm).split("[CHANGE REQUEST BEGIN")[0]
         assert MARK not in " ".join(session.current.requirements)  # type: ignore[union-attr]
+
+    def test_a_failed_script_is_fixed_like_an_error(self):
+        port = SeqPort(_ok(), _failed("failed", "child_failed"), _ok())
+        session, llm, _ = _session(THREE, _ops(say("Welcome")), port=port)
+        session.try_auto()
+        reply = session.fix_run()
+        assert reply.kind is ReplyKind.EDIT
+        change = _prompt(llm).split("[CHANGE REQUEST BEGIN")[1]
+        assert "Script 2 of 3 (invalid_answer)" in change and MARK in change
+
+    def test_a_failed_script_that_spent_the_try_budget_is_not_fixed(self):
+        port = SeqPort(_ok(), _failed("failed", "budget_spent"), _ok())
+        session, llm, _ = _session(THREE, port=port)
+        session.try_auto()
+        before = _sent(llm)
+        reply = session.fix_run()
+        assert reply.kind is ReplyKind.REFUSED and "nothing to fix" in reply.text
+        assert _sent(llm) == before
 
     def test_a_clean_auto_try_has_nothing_to_fix(self):
         session, llm, _ = _session(THREE)

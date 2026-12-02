@@ -89,7 +89,10 @@ _ASKED_BEGIN = (
 )
 _ASKED_END = "[REQUEST END]"
 _MARKERS = frozenset({_DRAFT_BEGIN, _DRAFT_END, _ASKED_BEGIN, _ASKED_END})
+# the statuses ``/fix run`` may repair; ``session_fix`` imports this one tuple
 _FIXABLE = ("failed", "error", "timeout")
+# the reason of a run that ended on the try's own budget, not on a defect of the draft
+_BUDGET_REASON = "budget_spent"
 
 
 def count_refusal(count: object) -> str:
@@ -250,11 +253,19 @@ class AutoReport(RunReport):
 
     def first_failed(self) -> ScriptRun | None:
         """The first script that ended in an error (the one ``/fix run`` fixes), else the first
-        that failed or timed out: a script stopped by the time bound is the try's own limit, not
-        a defect of the draft, so it never comes before a real error (L4)."""
+        that failed on something other than the try's own budget, else the first that failed or
+        timed out: a script stopped by a bound is the try's own limit, not a defect of the draft,
+        so it never comes before a real error or a real failure (L4)."""
         return next(
             (s for s in self.scripts if s.report.status == "error"),
-            next((s for s in self.scripts if s.report.status in _FIXABLE), None),
+            next(
+                (
+                    s
+                    for s in self.scripts
+                    if s.report.status == "failed" and s.report.reason != _BUDGET_REASON
+                ),
+                next((s for s in self.scripts if s.report.status in _FIXABLE), None),
+            ),
         )
 
     def render(self, cap: int = 4000) -> str:
@@ -279,9 +290,20 @@ def _aggregate_status(runs: Sequence[ScriptRun]) -> str:
     statuses = [r.report.status for r in runs]
     if "error" in statuses:
         return "error"
+    if "failed" in statuses:
+        return "failed"
     if "timeout" in statuses:
         return "timeout"
     return "ok"
+
+
+def _failed_reason(runs: Sequence[ScriptRun]) -> str:
+    """The reason the aggregate of failed scripts carries: that of the first script that failed
+    on something other than the try's own budget, else ``budget_spent`` when every failed script
+    ended on it (so ``/fix run`` does not offer a spent budget as a defect of the draft)."""
+    failed = [r.report for r in runs if r.report.status == "failed"]
+    own = next((f.reason for f in failed if f.reason != _BUDGET_REASON), None)
+    return own if own is not None else (failed[0].reason if failed else "")
 
 
 def _summary(
@@ -323,6 +345,8 @@ def _summary(
         status = r.report.status
         if status == "error":
             parts.append(f"Script {r.number} ended with an error.")
+        elif status == "failed":
+            parts.append(f"Script {r.number} failed.")
         elif status == "timeout":
             parts.append(f"Script {r.number} was stopped by the time bound.")
         elif status == "refused":
@@ -357,10 +381,12 @@ def build_report(
         if failed and failed.report.error
         else ""
     )
+    status = _aggregate_status(runs)
     return AutoReport(
         kind="fsm",
-        status=_aggregate_status(runs),
+        status=status,
         seconds=seconds,
+        reason=_failed_reason(runs) if status == "failed" else "",
         error=error,
         model=model or (runs[0].report.model if runs else ""),
         states=reached,

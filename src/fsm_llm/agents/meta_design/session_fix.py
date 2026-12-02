@@ -36,6 +36,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from .auto import _BUDGET_REASON, _FIXABLE
 from .checks import plain
 from .reply import DesignReply, ReplyKind
 from .session_surface import NO_DRAFT, _SessionSurface, count
@@ -48,8 +49,6 @@ _STILL_OPEN = 3
 _HEAD_CHARS = 400
 _LISTED_CHARS = 2000
 _RUN_DIGEST_CHARS = 600
-_FIXABLE = ("failed", "error", "timeout")
-_BUDGET_REASON = "budget_spent"
 # What a later change carries as the requirement of a fix: code's own line, never the text of a
 # finding or of a run (those come from a document or a model reply, and ``<requirement>`` is outside
 # the data fences of a prompt).
