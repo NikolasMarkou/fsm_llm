@@ -901,19 +901,19 @@ class TestPresetFilesNeedNoOrder:
     ):
         import threading
 
-        from fsm_llm.engine.executables import registry as registry_module
+        from fsm_llm.engine.executables import reading as reading_module
 
         _write(tmp_path, "a.json", _base_file())
         registry = ExecutableRegistry([tmp_path])
         reading, release = threading.Event(), threading.Event()
-        real_read = registry_module._read_document
+        real_read = reading_module._read_document
 
         def held_read(target):
             reading.set()  # the pass is reading files and holds no lock
             release.wait(5)
             return real_read(target)
 
-        monkeypatch.setattr(registry_module, "_read_document", held_read)
+        monkeypatch.setattr(reading_module, "_read_document", held_read)
         outcome: list[Any] = []
 
         def run() -> None:

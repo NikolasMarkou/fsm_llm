@@ -44,6 +44,7 @@ from fsm_llm.engine.executables import (
     make_alias,
     pick_route,
 )
+from fsm_llm.engine.executables import reading as reading_module
 from fsm_llm.engine.executables import registry as registry_module
 from fsm_llm.testing import ScriptedLLM
 from tests.conftest import posix_only, skip_if_root, symlink_or_skip
@@ -152,8 +153,8 @@ class TestLookup:
     def test_a_version_label_with_a_trailing_newline_is_not_an_integer_tuple(
         self, label: str
     ) -> None:
-        assert registry_module._version_key(label) is None
-        assert registry_module._version_key(label.strip()) is not None
+        assert reading_module._version_key(label) is None
+        assert reading_module._version_key(label.strip()) is not None
 
     @pytest.mark.parametrize("order", [("alpha", "1"), ("1", "alpha")])
     def test_an_unparseable_label_is_allowed_only_alone(
@@ -322,7 +323,7 @@ class TestPaths:
                 raise PermissionError("the share went away")
             return listdir(path)
 
-        monkeypatch.setattr(registry_module.os, "listdir", failing)
+        monkeypatch.setattr(reading_module.os, "listdir", failing)
         report = registry.reload()
         # the source failed as a whole, so what it served stays served
         assert {e.id: e for e in registry.list()} == before
@@ -531,13 +532,13 @@ class TestAtomicReload:
             guard("load", registry_module.load_executable),
         )
         monkeypatch.setattr(
-            registry_module.json, "loads", guard("json", registry_module.json.loads)
+            reading_module.json, "loads", guard("json", reading_module.json.loads)
         )
-        monkeypatch.setattr(registry_module.os, "listdir", guard("listdir", os.listdir))
+        monkeypatch.setattr(reading_module.os, "listdir", guard("listdir", os.listdir))
         monkeypatch.setattr(
-            registry_module,
+            reading_module,
             "resolve_within",
-            guard("confine", registry_module.resolve_within),
+            guard("confine", reading_module.resolve_within),
         )
         monkeypatch.setattr(
             registry_module.logger,

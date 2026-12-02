@@ -434,6 +434,7 @@ class TestImportWorkflowsRegistersNothing:
             "fsm_llm.engine.executables.code_backed",
             "fsm_llm.engine.executables.namespaces",
             "fsm_llm.engine.executables.protocol",
+            "fsm_llm.engine.executables.reading",
             "fsm_llm.engine.executables.registry",
             "fsm_llm.engine.executables.resolution",
             "fsm_llm.engine.executables.runs",
