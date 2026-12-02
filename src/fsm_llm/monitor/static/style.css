@@ -1987,6 +1987,13 @@ button.btn.btn-warning:hover {
     min-height: 180px;
 }
 
+/* The graph fits its pane (the viewBox scales it), as in the builder: the shared renderer's minimum size
+   would make the svg wider than the pane, so the scaled graph sat off-centre, clipped, behind a scrollbar. */
+.viz-graph-pane #viz-svg {
+    min-width: 0 !important;
+    min-height: 0 !important;
+}
+
 /* Empty state hint centered in graph area */
 .viz-empty-hint {
     position: absolute;
