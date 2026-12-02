@@ -45,6 +45,7 @@ Interface contract:
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -298,6 +299,7 @@ class ForkMixin(_ApiSurface):
         )
         child_id: str | None = None
         pending: str | None = None  # the id THIS call counted in flight
+        interrupted = False
         try:
             with self._stack_lock:
                 register_pending_push(self, fsm_id, prepared.definition)
@@ -341,9 +343,18 @@ class ForkMixin(_ApiSurface):
                 release_pending_push(self, fsm_id)
                 pending = None
                 depth = len(stack)
+        except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
+            interrupted = True
+            raise
         finally:
             if pending is not None:
-                self._rollback_push(pending, child_id)
+                # DECISION plan-2026-12-01T194323-0bcc06f1/D-010
+                # An interrupt or a cancel in the rebuild cleans the half-built child WITHOUT
+                # its END handlers (as `_restore_conversation` does for the root); an ordinary
+                # Exception ends it through `end_conversation`, as a failed push does. Do NOT
+                # pass `run_end_handlers=False` for an Exception, and do NOT change the default
+                # of `_rollback_push`: `push_fsm` keeps running END handlers on its own failure.
+                self._rollback_push(pending, child_id, run_end_handlers=not interrupted)
         if keep_id:
             return
         record_restored_frame(

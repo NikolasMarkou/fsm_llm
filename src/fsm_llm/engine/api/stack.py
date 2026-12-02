@@ -332,28 +332,48 @@ class StackMixin(_ApiSurface):
         return initial_context
 
     def _rollback_push(
-        self, pending_id: str | None, new_conversation_id: str | None
+        self,
+        pending_id: str | None,
+        new_conversation_id: str | None,
+        *,
+        run_end_handlers: bool = True,
     ) -> None:
-        """Clean up after a failed push; *pending_id* is the id THIS attempt counted in flight."""
+        """Clean up after a failed push; *pending_id* is the id THIS attempt counted in flight.
+
+        Contract: the child *new_conversation_id* (if any) is ended through ``end_conversation``
+        (its END handlers run, the push path), or, with ``run_end_handlers=False`` (the restore
+        rebuild of ``fork`` and ``resume`` after an interrupt, D-010 of plan 0bcc06f1), dropped
+        through ``FSMManager._cleanup_conversation_resources`` with no handler. Either way the
+        in-flight count of *pending_id* is released and the unreferenced temporary definitions
+        go, even when the cleanup of the child is itself interrupted (the interrupt then
+        propagates). Only an ``Exception`` of the end is swallowed.
+        """
         # DECISION plan-2026-07-21T045419-9925aa3a/D-011
         # Do NOT unconditionally pop the temp definition of this push (`pending_id`)
         # here. A failed push can share its content-hash id with a live frame in
         # ANOTHER conversation (two conversations pushing the same sub-FSM); an
         # unconditional pop would evict a def that conversation still needs. Release by reference
         # instead — the helper drops the id iff no live frame references it.
-        if new_conversation_id:
+        try:
+            if new_conversation_id and not run_end_handlers:
+                self.fsm_manager._cleanup_conversation_resources(new_conversation_id)
+            elif new_conversation_id:
+                try:
+                    self.fsm_manager.end_conversation(new_conversation_id)
+                except Exception as cleanup_err:
+                    logger.debug(
+                        f"Failed to clean up orphaned conversation {new_conversation_id}: {cleanup_err}"
+                    )
+        finally:
+            # A failed push never appended a frame: uncount ITS in-flight mark (and only that one:
+            # the count is shared with other pushes of the same id) so the id can be released
+            # below. In a `finally`: a second interrupt in the cleanup above must not skip it.
             try:
-                self.fsm_manager.end_conversation(new_conversation_id)
-            except Exception as cleanup_err:
-                logger.debug(
-                    f"Failed to clean up orphaned conversation {new_conversation_id}: {cleanup_err}"
-                )
-        # A failed push never appended a frame: uncount ITS in-flight mark (and only that one: the
-        # count is shared with other pushes of the same id) so the id can be released below.
-        if pending_id is not None:
-            with self._stack_lock:
-                release_pending_push(self, pending_id)
-        self._release_unreferenced_temp_definitions()
+                if pending_id is not None:
+                    with self._stack_lock:
+                        release_pending_push(self, pending_id)
+            finally:
+                self._release_unreferenced_temp_definitions()
 
     def _release_unreferenced_temp_definitions(self) -> None:
         """Drop temp FSM definitions no live stack frame still references.

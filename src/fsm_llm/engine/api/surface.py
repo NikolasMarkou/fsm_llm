@@ -62,7 +62,11 @@ class _ApiSurface:
         def _release_unreferenced_temp_definitions(self) -> None: ...
 
         def _rollback_push(
-            self, pending_id: str | None, new_conversation_id: str | None
+            self,
+            pending_id: str | None,
+            new_conversation_id: str | None,
+            *,
+            run_end_handlers: bool = True,
         ) -> None: ...
 
         def _restore_conversation(

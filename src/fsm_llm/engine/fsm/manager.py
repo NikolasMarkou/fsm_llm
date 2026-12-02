@@ -402,7 +402,17 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     # ----------------------------------------------------------
 
     def _cleanup_conversation_resources(self, conversation_id: str) -> None:
-        """Remove instance and per-conversation lock. Thread-safe."""
+        """Drop the manager's records of one conversation, running no handler.
+
+        Contract: under ``_lock`` it pops the instance, the per-conversation gate and the turn
+        budget of *conversation_id*; an unknown id is a no-op and nothing raises. It runs no
+        END handler, writes no log line and knows nothing of a call mark or a delegated run
+        (those belong to the API stack, see ``API.end_conversation``). Callers: the failed-start
+        arms of ``starts.py``, ``end_conversation`` after its handlers, and, on purpose, the
+        API's interrupt teardown of a half-restored conversation (``_abandon_half_restored``
+        and ``_rollback_push(run_end_handlers=False)``, D-010 of plan 0bcc06f1), which must
+        run no handler. Thread-safe.
+        """
         with self._lock:
             self.instances.pop(conversation_id, None)
             self._conversation_locks.pop(conversation_id, None)

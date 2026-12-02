@@ -1040,6 +1040,105 @@ class TestAFailureAfterTheLockFreesIt:
         _nothing_left(api, log, frozenset({cid}))
         assert api.fork(cid, at_turn=2)  # the same fork works once the fault is gone
 
+    @pytest.mark.parametrize("mode", ["fork", "resume"])
+    @pytest.mark.parametrize(
+        "name", ["seed_restored_conversation", "set_conversation_state"]
+    )
+    @pytest.mark.parametrize(
+        "failure", [KeyboardInterrupt, SystemExit, asyncio.CancelledError, FSMError]
+    )
+    def test_a_failure_in_a_rebuilt_child_frame_runs_end_handlers_only_for_an_error(
+        self,
+        log: EventLog,
+        after_crash: Any,
+        mode: str,
+        name: str,
+        failure: type[BaseException],
+    ) -> None:
+        """D-010 of plan 0bcc06f1 on the child-frame rebuild of ``fork`` and ``resume``: an
+        interrupt or a cancel in the first pushed frame (the second call of the seed, the second
+        of the state set) cleans it with NO END handler and nothing is left; an ordinary error
+        keeps today's teardown (the child through ``end_conversation``, then the root: two END
+        handlers)."""
+        source = _logged_api(log)
+        cid = _stacked(source, depth=3)
+        if mode == "resume":
+            host_log = after_crash()
+            api = _logged_api(host_log)
+        else:
+            host_log = log
+            api = _logged_api(log)
+        ended: list[int] = []
+        api.register_handler(
+            api.create_handler("end-watch")
+            .at(HandlerTiming.END_CONVERSATION)
+            .do(lambda ctx: ended.append(1) or {})
+        )
+        boom = failure("injected")
+        real = getattr(FSMManager, name)
+        calls: list[int] = []
+
+        def flaky(*args: Any, **kw: Any) -> Any:
+            calls.append(1)
+            if (
+                len(calls) == 2
+            ):  # the root is the first call, the first pushed frame the second
+                raise boom
+            return real(*args, **kw)
+
+        with (
+            patch.object(FSMManager, name, flaky),
+            pytest.raises(failure) as caught,
+        ):
+            if mode == "resume":
+                api.resume(cid)
+            else:
+                api.fork(cid, at_turn=2)
+        assert caught.value is boom
+        assert len(ended) == (2 if failure is FSMError else 0)
+        _nothing_left(
+            api, host_log, frozenset({cid}) if mode == "fork" else frozenset()
+        )
+        if mode == "resume":
+            assert not host_log.has_writer(cid) and _lock_is_free(host_log.root, cid)
+
+    def test_a_second_interrupt_in_the_cleanup_of_a_child_frame_still_releases_its_push(
+        self, log: EventLog
+    ) -> None:
+        """``_rollback_push`` releases the in-flight count and the temporary definition of the
+        failed rebuild even when ending the child is itself interrupted."""
+        source = _logged_api(log)
+        cid = _stacked(source, depth=3)
+        api = _logged_api(log)
+        real_set = FSMManager.set_conversation_state
+        sets: list[int] = []
+
+        def failing_set(*args: Any, **kw: Any) -> Any:
+            sets.append(1)
+            if len(sets) == 2:
+                raise FSMError("injected")
+            return real_set(*args, **kw)
+
+        real_end = FSMManager.end_conversation
+        ends: list[int] = []
+
+        def interrupted_end(
+            self: FSMManager, conversation_id: str, *a: Any, **kw: Any
+        ) -> Any:
+            ends.append(1)
+            if len(ends) == 1:  # the cleanup of the child
+                raise KeyboardInterrupt("second")
+            return real_end(self, conversation_id, *a, **kw)
+
+        with (
+            patch.object(FSMManager, "set_conversation_state", failing_set),
+            patch.object(FSMManager, "end_conversation", interrupted_end),
+            pytest.raises(KeyboardInterrupt),
+        ):
+            api.fork(cid, at_turn=2)
+        assert not api._pending_push_ids and not api._temp_fsm_definitions
+        assert not api.conversation_stacks
+
     def test_a_definition_the_log_cannot_give_back_frees_the_lock(
         self, log: EventLog, after_crash: Any
     ) -> None:
