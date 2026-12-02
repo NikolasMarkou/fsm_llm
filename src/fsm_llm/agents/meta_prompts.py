@@ -137,7 +137,8 @@ _ARTIFACT_SCHEMAS: dict[ArtifactType, dict[str, Any]] = {
 # caller writes "... {key, op, value}: " before it, and it ends with a full stop. Plan
 # fbd481b2 D-005: it says what an edge with no `when` does (it fires on the very next message, so a
 # state that only narrates cannot be talked in) and gives the one holding pattern the closed grammar
-# can write, a key of the state's own gated by `exists`. Keep the sentence "the other branch of a
+# can write, a key of the state's own gated by `exists`, and (step 6.1, review R5) that a gated edge
+# beside an open edge to the same state holds nothing. Keep the sentence "the other branch of a
 # decision is that one edge with no when, tried last" verbatim (test_conditions pins it).
 WHEN_RULES = (
     f"op is one of {', '.join(META_WHEN_OPS)}; value is plain text (a number for the ordering "
@@ -150,7 +151,8 @@ WHEN_RULES = (
     "extraction_instructions set it only when the user asks to go on after this state's reply) "
     "and gate its edge with when {key: ready_after_<state_id>, op: exists}, a different key for "
     "each such state; while the gate is not met the conversation stays in the state and the "
-    "reply answers the user."
+    "reply answers the user. A when beside another edge with no when between the same two "
+    "states holds nothing: the edge with no when is taken whenever the when is not met."
 )
 
 # DECISION plan-2026-11-28T175224-276ef57a/D-070

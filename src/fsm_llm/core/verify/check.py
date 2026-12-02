@@ -363,7 +363,8 @@ def _narration(definition: FSMDefinition) -> list[CheckFinding]:
     priority ``P``, that target is not the state itself and no gated edge at ``P`` names another
     target (a gated tie, a self-loop or an open tie is a state that can stay or ask the
     classifier). The state only narrates when its ``response_instructions`` hold no ``?`` and no
-    whole word ``ask`` and it declares no extraction of any kind. Static: no condition is
+    whole word ``ask`` and it declares no extraction of any kind; a state with no
+    ``response_instructions`` at all is ``silent-state``'s and is skipped. Static: no condition is
     evaluated. The rule is the one of ``findings/fsm-runtime-interactivity.md`` (4), rule D."""
     found: list[CheckFinding] = []
     for sid, state in definition.states.items():
@@ -385,6 +386,8 @@ def _narration(definition: FSMDefinition) -> list[CheckFinding]:
         ):
             continue
         reply = state.response_instructions or ""
+        if not reply.strip():
+            continue  # a state that says nothing is `silent-state`, said once
         if "?" in reply or _ASK_WORD.search(reply):
             continue
         if (
@@ -409,6 +412,67 @@ def _narration(definition: FSMDefinition) -> list[CheckFinding]:
     return found
 
 
+# DECISION plan-2026-12-02T201646-fbd481b2/D-008
+# `redundant-gate` is a WARNING that is repaired (the fix is one `remove_transition` of the open
+# edge) and lives in `check_fsm` only. It says a gate decides nothing: the state also has an open
+# edge to the SAME target that is reached whenever the gate fails (the owner's hold-a-state edit
+# added the gated edge and left the old open one, so the state still moved on at every message).
+# Do NOT widen it to edges to different targets (a gated edge with an open fallback elsewhere is
+# the normal shape), do NOT report it when another edge can win between the two (the gate then
+# matters), do NOT report an open edge that an earlier open edge shadows (`shadowed-edge` says
+# it), and do NOT move it into `FSMValidator.validate()`. The hits over `examples/` are pinned by
+# `TestRedundantGateCorpus` in tests/test_fsm_llm/test_check_fsm.py.
+def _redundant_gates(definition: FSMDefinition) -> list[CheckFinding]:
+    """``redundant-gate``: a conversation state with an edge that has a gate and an edge that
+    has none, to the same target, where the open edge is tried at the same priority as the gate
+    or after it and nothing else can win in between, so the state goes to that target whether
+    the gate holds or not.
+
+    Per state and target: let ``P_o`` be the lowest priority number of the open edges to the
+    target and ``P_g`` that of a gated edge to it with ``P_g <= P_o`` (a gated edge tried after
+    the open one is ``shadowed-edge``'s). The gate is redundant when no edge to ANOTHER target
+    is open at ``P_o`` or lower (it would win, and the open edge is never reached) and none is
+    gated at a priority from ``P_g`` to ``P_o`` (it could win the turn the gate fails, so the gate
+    matters). Static: no condition is evaluated."""
+    found: list[CheckFinding] = []
+    for sid, state in definition.states.items():
+        edges = state.transitions or []
+        if kind_of(state).name != "conversation" or len(edges) < 2:
+            continue
+        for target in dict.fromkeys(e.target_state for e in edges):
+            open_to = [
+                e.priority for e in edges if e.target_state == target and not _gated(e)
+            ]
+            gated_to = [
+                e.priority for e in edges if e.target_state == target and _gated(e)
+            ]
+            if not open_to or not gated_to:
+                continue
+            reached = min(open_to)
+            holds = [p for p in gated_to if p <= reached]
+            if not holds:
+                continue
+            others = [e for e in edges if e.target_state != target]
+            if any(not _gated(e) and e.priority <= reached for e in others) or any(
+                _gated(e) and min(holds) <= e.priority <= reached for e in others
+            ):
+                continue
+            found.append(
+                CheckFinding(
+                    "warning",
+                    "redundant-gate",
+                    sid,
+                    f"state '{sid}' has an edge to '{target}' with a condition and another "
+                    f"edge to '{target}' with none, so it goes to '{target}' whether or not "
+                    "the condition holds and the condition decides nothing",
+                    f"remove the edge from '{sid}' to '{target}' that has no condition (the "
+                    "one with the condition then holds the state), or delete the one with "
+                    "the condition",
+                )
+            )
+    return found
+
+
 def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
     """Check the FSM definition ``data`` (a dict as loaded from JSON) as a whole.
 
@@ -427,7 +491,9 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
         that every path into it already collected) and ``narration-state`` (a non-initial
         state that only narrates, no ``?`` or word "ask" and no extraction, whose winning
         edge has no gate, so it moves on at the user's next message; a note: never repaired,
-        never an error, never in ``FSMValidator.validate()``). A gate on
+        never an error, never in ``FSMValidator.validate()``) and ``redundant-gate`` (a state with an
+        edge that has a condition and another edge to the SAME target that has none, nothing able
+        to win between them: the state goes there whether or not the condition holds). A gate on
         ``exists`` is a gate. The flow and rule findings run only on a definition that
         loads. Never raises.
     """
@@ -471,6 +537,7 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
         extra += _rules(definition.states)
         extra += _pass_through(definition, inputs)
         extra += _narration(definition)
+        extra += _redundant_gates(definition)
     hollow = {f.state for f in extra if f.code == "hollow-state"}
     for severity, message in raw:
         match = _STATE_IN_MESSAGE.search(message)

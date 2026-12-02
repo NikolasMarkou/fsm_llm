@@ -465,6 +465,16 @@ class TestAssemblyOfGatedEdges:
         assert "ready_after_" not in agent
         assert "whatever the user says" not in agent
 
+    def test_the_hint_says_a_when_beside_an_open_edge_to_the_same_state_holds_nothing(
+        self,
+    ):
+        # Plan fbd481b2 step 6.1 (review R5), the sentence of the shared WHEN_RULES.
+        hint = _TYPE_EXAMPLES[ArtifactType.FSM].split("Example:\n", 1)[0]
+        assert (
+            "beside another edge with no when between the same two states holds nothing"
+            in " ".join(hint.split())
+        )
+
     def test_the_fsm_hint_has_one_example_marker(self):
         assert _TYPE_EXAMPLES[ArtifactType.FSM].count("Example:\n") == 1
 

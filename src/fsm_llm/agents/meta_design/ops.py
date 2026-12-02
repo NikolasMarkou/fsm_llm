@@ -238,6 +238,13 @@ def edit_prompt(spec_text: str, change: str, requirement: str = "") -> str:
         f"{WHEN_RULES}\n"
         "- remove_transition: from_state, target_state (it removes every edge between them).\n"
         "- set_initial_state: state_id.\n"
+        "To make an existing edge wait for the user, first remove_transition that edge and then "
+        "add_transition it again with the when, in that order (and update_state the state's "
+        "extraction_instructions to set the key the when reads): a gated edge added beside the "
+        "old edge changes nothing, because the old edge is still taken whenever the gate is not "
+        'met. The pair: {"op":"remove_transition","from_state":"story","target_state":"next"}, '
+        '{"op":"add_transition","from_state":"story","target_state":"next","description":"The '
+        'user asks to go on","when":{"key":"ready_after_story","op":"exists","value":""}}. '
         "A state a transition names must exist when the op runs. An edge that is already in the "
         "FSM is not added again, and naming a state that is not in the FSM above and was not "
         "added by an earlier op refuses the whole list. Use only these ops and only "

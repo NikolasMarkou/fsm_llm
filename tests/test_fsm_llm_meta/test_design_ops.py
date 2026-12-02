@@ -1043,6 +1043,29 @@ class TestPrompt:
         assert "A state a transition names must exist when the op runs." in flat
         assert self._prompt().count("Example:\n") == 1
 
+    def test_the_prompt_says_to_remove_the_open_edge_before_gating_it(self):
+        # Plan fbd481b2 step 6.1 (review R5): a gated edge added beside the old open edge to
+        # the same state changes nothing, so the edit prompt names the order and shows the pair.
+        flat = " ".join(self._prompt().split())
+        assert (
+            "To make an existing edge wait for the user, first remove_transition that "
+            "edge and then add_transition it again with the when" in flat
+        )
+        assert "a gated edge added beside the old edge changes nothing" in flat
+        pair = (
+            '{"op":"remove_transition","from_state":"story","target_state":"next"}, '
+            '{"op":"add_transition","from_state":"story","target_state":"next",'
+        )
+        assert pair in flat
+        assert self._prompt().count("Example:\n") == 1
+
+    def test_the_shared_when_rules_say_two_edges_to_one_state_hold_nothing(self):
+        assert (
+            "beside another edge with no when between the same two states holds nothing"
+            in WHEN_RULES
+        )
+        assert "\n" not in WHEN_RULES and "  " not in WHEN_RULES
+
     def test_the_spec_is_between_the_markers(self):
         prompt = self._prompt()
         begin = prompt.index("[CURRENT FSM BEGIN")

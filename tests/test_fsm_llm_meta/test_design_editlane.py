@@ -353,6 +353,35 @@ class TestRepair:
         repair = _text(llm.requests[1], 2)
         assert "validator-warning" in repair and "'done'" in repair
 
+    def test_a_gate_added_beside_the_open_edge_takes_a_round_that_says_to_remove_it(
+        self,
+    ):
+        """Plan fbd481b2 step 6.1 (D-008, review R5): the hold edit as the owner would send
+        it (a gated edge beside the old open edge to the same state) is a `redundant-gate`
+        the edit introduced, so it gets a round, and the corrected list is applied."""
+        spec = _spec()
+        del spec["transitions"][1]["when"]  # ask_day -> done is open
+        gate = {
+            "op": "add_transition",
+            "from_state": "ask_day",
+            "target_state": "done",
+            "description": "The user asks to go on",
+            "when": {"key": "ready_after_ask_day", "op": "exists", "value": ""},
+        }
+        drop = {
+            "op": "remove_transition",
+            "from_state": "ask_day",
+            "target_state": "done",
+        }
+        edit, llm = lane(reply([gate]), reply([drop, gate]))
+        result = edit.edit(spec, "let the user talk in ask_day before it moves on")
+        assert result.outcome is EditOutcome.APPLIED and result.rounds_used == 1
+        repair = _text(llm.requests[1], 2)
+        assert "redundant-gate (ask_day)" in repair and "no condition" in repair
+        edges = [t for t in result.spec["transitions"] if t["from_state"] == "ask_day"]
+        assert [("when" in t) for t in edges] == [True]
+        assert not any(w for w in result.warnings if "decides nothing" in w)
+
     # D-017 baseline rule (step 10): a warning the INPUT already had opens no round
     def test_a_warning_the_input_already_had_opens_no_round(self):
         spec = _spec()

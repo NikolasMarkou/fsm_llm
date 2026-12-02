@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -1039,6 +1040,18 @@ class TestNarrationState:
         other = _state("other")
         assert _narrates(check_fsm(_story(middle, other))) == []
 
+    @pytest.mark.parametrize(
+        "reply", [None, "", "   "], ids=["unset", "empty", "blank"]
+    )
+    def test_a_silent_state_is_silent_state_only_never_narration_too(self, reply):
+        """Plan fbd481b2 step 6.1 (review R9): a state that says nothing is reported once."""
+        middle = {"transitions": [_edge("end")]}
+        if reply is not None:
+            middle["response_instructions"] = reply
+        report = check_fsm(_story(middle))
+        assert [(f.code, f.state) for f in report.findings] == [("silent-state", "mid")]
+        assert _narrates(report) == []
+
     def test_the_word_ask_is_a_whole_word(self):
         # "task" and "asking" are not the word "ask"
         for reply in ("Describe the task", "Describe the asking price"):
@@ -1117,3 +1130,202 @@ class TestNarrationStateCorpus:
             ("examples/advanced/e_commerce/run.py", "general_help"),
             ("examples/advanced/e_commerce/run.py", "delegate_to_product_specialist"),
         }
+
+
+def _hold(*edges: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    """``a`` (first) -> ``mid`` (the state under test) -> ``end`` and, when an edge names it,
+    ``other``."""
+    middle = {
+        "response_instructions": "Tell the next scene",
+        "transitions": list(edges),
+    }
+    others = (
+        [_state("other")] if any(e["target_state"] == "other" for e in edges) else []
+    )
+    return _story({**middle, **extra}, *others)
+
+
+def _redundant(report: CheckReport) -> list[str]:
+    return [f.state for f in report.findings if f.code == "redundant-gate"]
+
+
+class TestRedundantGate:
+    """Plan fbd481b2 step 6.1 (D-008, review R5): a gate beside an open edge to the SAME
+    target decides nothing, because the open edge is reached whenever the gate fails. A
+    warning that is repaired (the fix is one ``remove_transition`` of the open edge)."""
+
+    def test_a_gated_and_an_open_edge_to_one_target_is_flagged_once(self):
+        report = check_fsm(
+            _hold(_edge("end", "ready", priority=10), _edge("end", priority=20))
+        )
+        found = [f for f in report.findings if f.code == "redundant-gate"]
+        assert [(f.severity, f.state) for f in found] == [("warning", "mid")]
+        assert "'end'" in found[0].message and "decides nothing" in found[0].message
+        assert "no condition" in found[0].fix
+
+    def test_it_is_repaired_and_never_invalid(self):
+        report = check_fsm(
+            _hold(_edge("end", "ready", priority=10), _edge("end", priority=20))
+        )
+        assert report.is_valid and report.needs_repair
+        assert report.repair_text().startswith("redundant-gate [mid]:")
+        assert "no condition" in report.repair_text()
+
+    def test_the_hold_edit_of_the_owner_is_flagged_though_the_state_extracts(self):
+        # review R5: the state now extracts the flag (so narration-state is quiet) and the
+        # old open edge still moves it on
+        report = check_fsm(
+            _hold(
+                _edge("end", "ready_after_mid", priority=10),
+                _edge("end", priority=20),
+                extraction_instructions="Set ready_after_mid when the user asks to go on",
+            )
+        )
+        assert _redundant(report) == ["mid"]
+        assert _narrates(report) == []
+
+    def test_the_same_priority_is_flagged(self):
+        report = check_fsm(
+            _hold(_edge("end", "k", priority=10), _edge("end", priority=10))
+        )
+        assert _redundant(report) == ["mid"]
+
+    def test_an_edge_to_a_value_test_gate_is_a_gate_too(self):
+        report = check_fsm(
+            _hold(
+                _edge("end", logic=_COLOR_IS_RED, priority=10),
+                _edge("end", priority=20),
+            )
+        )
+        assert _redundant(report) == ["mid"]
+
+    def test_a_gated_edge_at_a_lower_priority_elsewhere_changes_nothing(self):
+        # the reflexion shape: a gated edge to another target first, then the pair
+        report = check_fsm(
+            _hold(
+                _edge("other", "k", priority=5),
+                _edge("end", "j", priority=10),
+                _edge("end", priority=20),
+            )
+        )
+        assert _redundant(report) == ["mid"]
+
+    @pytest.mark.parametrize(
+        "edges",
+        [
+            [_edge("end", "k", priority=10), _edge("other", priority=20)],
+            [_edge("end", "k", priority=10), _edge("other", "j", priority=20)],
+            [_edge("end", priority=10), _edge("other", priority=20)],
+            [_edge("end", "k", priority=10)],
+            [_edge("end", "k", priority=10), _edge("end", "j", priority=20)],
+            # the open edge is tried first: the gate is shadowed, `shadowed-edge` says that
+            [_edge("end", priority=10), _edge("end", "k", priority=20)],
+            # another edge can win between the gate and the open edge, so the gate matters
+            [
+                _edge("end", "k", priority=10),
+                _edge("other", "j", priority=15),
+                _edge("end", priority=20),
+            ],
+            [
+                _edge("end", "k", priority=10),
+                _edge("other", "j", priority=10),
+                _edge("end", priority=20),
+            ],
+            [
+                _edge("end", "k", priority=10),
+                _edge("other", "j", priority=20),
+                _edge("end", priority=20),
+            ],
+            # an open edge to another target wins first: the pair is never reached
+            [
+                _edge("other", priority=5),
+                _edge("end", "k", priority=10),
+                _edge("end", priority=20),
+            ],
+        ],
+        ids=[
+            "open-fallback-elsewhere",
+            "gated-elsewhere",
+            "two-open-targets",
+            "gate-only",
+            "two-gates",
+            "open-edge-first",
+            "gate-between",
+            "gated-tie-with-the-gate",
+            "gated-tie-with-the-open-edge",
+            "other-open-edge-first",
+        ],
+    )
+    def test_the_normal_shapes_are_not_flagged(self, edges):
+        assert _redundant(check_fsm(_hold(*edges))) == []
+
+    def test_the_validator_alone_never_says_it(self):
+        data = _hold(_edge("end", "k", priority=10), _edge("end", priority=20))
+        verdict = FSMValidator(data).validate()
+        assert not any(
+            "decides nothing" in m for m in (*verdict.warnings, *verdict.errors)
+        )
+        assert any("decides nothing" in w for w in check_fsm(data).warnings)
+
+    def test_the_validate_verdict_lists_it_as_a_warning(self):
+        verdict = check_fsm(
+            _hold(_edge("end", "k", priority=10), _edge("end", priority=20))
+        ).as_verdict()
+        assert verdict["is_valid"] is True
+        assert ("redundant-gate", "mid") in [
+            (c["code"], c["state"]) for c in verdict["check"]
+        ]
+
+
+class TestRedundantGateCorpus:
+    """The rule over the shipped examples and the FSM blocks of the docs, pinned: none.
+
+    The built-in agent patterns (``src/fsm_llm/agents/patterns``, their text fixtures under
+    ``tests/fixtures/executables/agents``) carry the catch-all idiom (a gate to a state and an
+    open edge at priority 900 to the same state, so a handler that sets no key cannot strand the
+    run); this rule would report it, and no consumer of ``check_fsm`` reads those bodies.
+    """
+
+    @staticmethod
+    def _blocks() -> list[tuple[str, dict[str, Any]]]:
+        found: list[tuple[str, dict[str, Any]]] = []
+        for path in sorted((REPO / "examples").rglob("*.json")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if isinstance(data, dict) and "states" in data:
+                found.append((path.relative_to(REPO).as_posix(), data))
+        for path in sorted((REPO / "examples").rglob("*.py")):
+            found += [
+                (path.relative_to(REPO).as_posix(), d) for d in _fsm_literals_of(path)
+            ]
+        docs = [
+            REPO / "README.md",
+            REPO / "AGENTS.md",
+            *sorted((REPO / "docs").glob("*.md")),
+        ]
+        for path in docs:
+            for block in re.findall(
+                r"```json\n(.*?)```", path.read_text(encoding="utf-8"), re.S
+            ):
+                if '"initial_state"' not in block:
+                    continue
+                try:
+                    found.append((path.relative_to(REPO).as_posix(), json.loads(block)))
+                except ValueError:
+                    continue  # a fragment, not a whole definition
+        return found
+
+    def test_the_corpus_is_read(self):
+        # a regression of the scan itself would pass the pin below with nothing in it
+        assert len(self._blocks()) >= 40
+
+    def test_no_shipped_example_or_doc_block_has_a_redundant_gate(self):
+        hits = {
+            (name, f.state)
+            for name, data in self._blocks()
+            for f in check_fsm(data).findings
+            if f.code == "redundant-gate"
+        }
+        assert hits == set()

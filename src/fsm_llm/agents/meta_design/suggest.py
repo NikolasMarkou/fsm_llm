@@ -168,6 +168,11 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "{at} moves on at once",
         "In {at}, let the user talk before the state moves on. {hint} {detail}",
     ),
+    "redundant-gate": (
+        "A condition in {at} decides nothing",
+        "In {at}, make the condition decide: remove the edge to the same state that has no "
+        "condition (remove_transition), so the conditional edge holds the state. {hint} {detail}",
+    ),
     # the load steps of a workflow or agent document (check_executable)
     "body": (
         "The body of the draft has a problem in {at}",

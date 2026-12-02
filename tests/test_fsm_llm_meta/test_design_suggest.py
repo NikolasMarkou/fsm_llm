@@ -333,6 +333,17 @@ FSM_TRIGGERS: dict[str, Callable[[], Any]] = {
             "end": END,
         }
     ),
+    "redundant-gate": lambda: _fsm(
+        {
+            "a": _state("a", transitions=[_edge("b")]),
+            "b": _state(
+                "b",
+                extraction_instructions="Set ready when the user asks to go on",
+                transitions=[_edge("end", 10, "ready"), _edge("end", 20)],
+            ),
+            "end": END,
+        }
+    ),
     "pass-through-gate": lambda: _fsm(
         {
             "a": _state(
@@ -441,6 +452,17 @@ def test_a_narration_state_is_a_note_not_a_repair():
     assert not check.needs_repair
     (suggestion,) = [s for s in suggestions_from(check) if s.code == "narration-state"]
     assert (suggestion.severity, suggestion.where) == ("info", "b")
+
+
+def test_a_redundant_gate_is_a_warning_the_fix_names_the_edge_to_remove():
+    """Plan fbd481b2 step 6.1 (D-008): repaired, unlike narration-state; the suggestion says
+    which edge goes (the one with no condition)."""
+    check = check_draft("fsm", FSM_TRIGGERS["redundant-gate"]())
+    assert check.needs_repair
+    (suggestion,) = [s for s in suggestions_from(check) if s.code == "redundant-gate"]
+    assert (suggestion.severity, suggestion.where) == ("warning", "b")
+    assert "remove_transition" in suggestion.change
+    assert "no condition" in suggestion.change
 
 
 @pytest.mark.parametrize("code", sorted(EXECUTABLE_TRIGGERS))

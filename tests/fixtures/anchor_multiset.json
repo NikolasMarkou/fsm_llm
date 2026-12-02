@@ -1789,6 +1789,11 @@
       "delta": 1,
       "reason": "plan-2026-12-02T201646-fbd481b2/D-003: the carry rule becomes a real anchor at _hold (completion fix 5.1, review concern 11)",
       "token": "plan-2026-12-02T201646-fbd481b2/D-003"
+    },
+    {
+      "delta": 1,
+      "reason": "plan-2026-12-02T201646-fbd481b2/D-008: redundant-gate rule in check_fsm",
+      "token": "plan-2026-12-02T201646-fbd481b2/D-008"
     }
   ]
 }
