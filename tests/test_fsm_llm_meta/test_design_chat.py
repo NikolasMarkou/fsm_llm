@@ -259,6 +259,16 @@ class TestEveryCommand:
             "The suggestions are the same as before (/suggest lists them)." in chat.text
         )
 
+    def test_a_load_resets_the_printed_suggestions_so_the_new_draft_prints_its_list(
+        self, tmp_path
+    ):
+        first, _ = _hollow_session(_ops(say("Ask the size")), library_dir=tmp_path)
+        Chat(first, [*BUILD, "/save h"], library="x")
+        session, _ = _hollow_session(_ops(say("Ask the size")), library_dir=tmp_path)
+        chat = Chat(session, [*BUILD, "/load h", "Ask the size"], library="x")
+        assert chat.text.count("2 suggestions:") == 2
+        assert "The suggestions are the same as before" not in chat.text
+
     def test_list_without_a_library_says_so(self):
         session, _ = _fsm_session()
         chat = Chat(session, ["/list"])

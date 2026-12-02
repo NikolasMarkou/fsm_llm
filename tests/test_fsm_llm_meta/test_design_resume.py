@@ -680,6 +680,47 @@ class TestOwnedEntries:
         # the FSM is still its own; the workflow of that name was never this session's
         assert fresh.save("pizza").kind is ReplyKind.COMMAND
 
+    @pytest.mark.parametrize(
+        ("last", "kind_of_draft", "changed_folder", "changed_kind"),
+        [
+            ("workflow", "fsm", "executables", "wf"),
+            ("fsm", "workflow", "fsms", "pizza"),
+        ],
+    )
+    def test_a_changed_entry_of_the_other_folder_keeps_the_name_of_the_draft(
+        self, tmp_path, last, kind_of_draft, changed_folder, changed_kind
+    ):
+        lib = _library(tmp_path)
+        _put(lib, "executables", "pizza", _doc("wf"))  # a workflow named pizza too
+        session, _ = _open(lib)
+        session.load("pizza", last)
+        session.load("pizza", kind_of_draft)  # owns both, the draft is `kind_of_draft`
+        assert session.save_session("k").kind is ReplyKind.COMMAND
+        other = _doc(changed_kind)
+        other["description"] = "edited elsewhere"
+        _put(lib, changed_folder, "pizza", other)
+        fresh, _ = _open(lib)
+        reply = fresh.resume("k")
+        assert reply.kind is ReplyKind.COMMAND, reply.text
+        assert reply.design["loaded_name"] == "pizza"
+        assert fresh.save().kind is ReplyKind.COMMAND
+
+    def test_both_folders_changed_names_the_entry_once(self, tmp_path):
+        lib = _library(tmp_path)
+        _put(lib, "executables", "pizza", _doc("wf"))
+        session, _ = _open(lib)
+        session.load("pizza", "workflow")
+        session.load("pizza", "fsm")
+        session.save_session("k")
+        for folder, source in (("fsms", "pizza"), ("executables", "wf")):
+            doc = _doc(source)
+            doc["description"] = "edited elsewhere"
+            _put(lib, folder, "pizza", doc)
+        fresh, _ = _open(lib)
+        reply = fresh.resume("k")
+        assert reply.text.count("The library entry 'pizza' changed since") == 1
+        assert reply.design["loaded_name"] is None
+
     def test_a_forged_owned_row_is_not_trusted_without_the_digest(self, tmp_path):
         _, _, lib = _kept(tmp_path)
         document = _design_file(lib)

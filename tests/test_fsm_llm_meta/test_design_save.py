@@ -330,6 +330,43 @@ class TestTheOverwriteRule:
             == "Hi"
         )
 
+    def test_a_load_forgets_the_name_saved_before_so_a_bare_save_goes_to_the_loaded_name(
+        self, tmp_path
+    ):
+        edit = _ops(
+            {"op": "update_state", "state_id": "start", "response_instructions": "Yo"}
+        )
+        session, _ = _built(tmp_path, edit)
+        assert session.save("alpha").kind is ReplyKind.COMMAND
+        alpha = (tmp_path / "fsms" / "alpha.json").read_bytes()
+        _put(tmp_path, "fsms", "beta")
+        assert session.load("beta").kind is ReplyKind.COMMAND
+        assert session.send("shorter greeting").kind is ReplyKind.EDIT
+        reply = session.save()
+        assert reply.kind is ReplyKind.COMMAND, reply.text
+        assert "Saved the fsm as 'beta'" in reply.text
+        assert (
+            _read(tmp_path, "fsms", "beta")["states"]["start"]["response_instructions"]
+            == "Yo"
+        )
+        assert (tmp_path / "fsms" / "alpha.json").read_bytes() == alpha
+
+    def test_the_earlier_saved_name_is_still_owned_and_still_guarded_by_its_digest(
+        self, tmp_path
+    ):
+        session, _ = _built(tmp_path)
+        session.save("alpha")
+        _put(tmp_path, "fsms", "beta")
+        session.load("beta")
+        # owned: an explicit save of the earlier name is not refused as foreign
+        assert session.save("alpha").kind is ReplyKind.COMMAND
+        # the digest rule still applies: somebody else changed alpha meanwhile
+        theirs = _put(tmp_path, "fsms", "alpha", source="appt")
+        before = theirs.read_bytes()
+        refused = session.save("alpha")
+        assert refused.kind is ReplyKind.REFUSED, refused.text
+        assert theirs.read_bytes() == before
+
     def test_another_existing_name_is_refused_and_the_file_is_untouched(self, tmp_path):
         theirs = _put(tmp_path, "fsms", "theirs")
         original = theirs.read_bytes()

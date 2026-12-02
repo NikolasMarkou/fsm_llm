@@ -240,6 +240,9 @@ class LibraryMixin(_SessionSurface):
         )
         self._remember_check(version, check)
         self._loaded_name = stem
+        # a new draft lineage: a bare /save goes to the name just loaded, not to the name saved
+        # before (the owned rows stay, so an explicit /save of that name still works)
+        self._last_saved = None
         folder = library_folder(kind)
         self._owned.add((folder, stem))
         self._own_entry(folder, stem, document)

@@ -421,6 +421,7 @@ class _Chat:
         current = self.session.current
         if reply.kind is ReplyKind.COMMAND and current is not None:
             self.saved = canon(current.artifact)
+            self.listed = None
 
     def do_list(self, arg: str) -> None:
         if self.library is None:

@@ -8,8 +8,10 @@ session that never calls ``save`` leaves the library as it found it.
 Interface contract
 ------------------
 ``save(name=None, *, allow_invalid=False, overwrite=False) -> DesignReply``
-  Saves the current draft. ``name`` defaults to the name this session saved before, else the name it
-  loaded; with neither the reply is ``refused`` and asks for one. The port is ``save_port`` when
+  Saves the current draft. ``name`` defaults to the name this session saved since the draft was
+  last loaded, else the name it loaded (a ``load`` forgets the earlier saved name: a bare ``save``
+  after ``load("beta")`` writes ``beta``, and an earlier name is saved again only when it is
+  given); with neither the reply is ``refused`` and asks for one. The port is ``save_port`` when
   given, else a ``LibrarySavePort`` over ``library_dir`` (with the session's registry,
   ``--allow-executable`` list and adapter), else the reply says there is no library.
 

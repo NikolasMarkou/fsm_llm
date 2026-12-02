@@ -258,10 +258,12 @@ class DurableMixin(_SessionSurface):
         self._loaded_name = saved.loaded_name
         self._last_saved = saved.last_saved
         changed = self._own_again(saved)
-        # a name whose library entry changed is no longer the name of THIS draft: /save asks for one
-        if self._loaded_name in changed:
+        # a name whose library entry changed is no longer the name of THIS draft: /save asks for
+        # one (an entry is told apart by folder and name: ``fsms/x`` and ``executables/x`` differ)
+        folder = library_folder(saved.kind)
+        if (folder, self._loaded_name) in changed:
             self._loaded_name = None
-        if self._last_saved in changed:
+        if (folder, self._last_saved) in changed:
             self._last_saved = None
         unvouched = self._drop_unvouched(saved.kind)
         self._design_name = saved.name
@@ -302,9 +304,9 @@ class DurableMixin(_SessionSurface):
         )
         return version, check
 
-    def _own_again(self, saved: SavedDesign) -> list[str]:
-        """Own the library entries the file recorded that are still as they were; the names of
-        the ones that changed (a missing one is none: a save creates it)."""
+    def _own_again(self, saved: SavedDesign) -> list[tuple[str, str]]:
+        """Own the library entries the file recorded that are still as they were; the
+        ``(folder, name)`` of the ones that changed (a missing one is none: a save creates it)."""
         # DECISION plan-2026-11-30T235344-030aea07/D-035
         # A library entry is owned again after a resume ONLY when it still has the digest the
         # session recorded when it loaded or saved it (so edit, keep, quit, resume and /save back
@@ -316,7 +318,7 @@ class DurableMixin(_SessionSurface):
         # draft), and do NOT compare by modified time (a copy or a restore moves it).
         self._owned = set()
         self._owned_digest = {}
-        changed: list[str] = []
+        changed: list[tuple[str, str]] = []
         root = self._library_dir
         for row in saved.owned:
             now = entry_digest(root, row.folder, row.name) if root is not None else None
@@ -324,7 +326,7 @@ class DurableMixin(_SessionSurface):
                 self._owned.add((row.folder, row.name))
                 self._owned_digest[(row.folder, row.name)] = now
             elif now is not None:
-                changed.append(row.name)
+                changed.append((row.folder, row.name))
         return changed
 
     def _drop_unvouched(self, kind: str) -> list[str]:
@@ -353,7 +355,7 @@ class DurableMixin(_SessionSurface):
         self,
         saved: SavedDesign,
         earlier: bool,
-        changed: list[str],
+        changed: list[tuple[str, str]],
         unvouched: list[str],
     ) -> str:
         current = self._history.current
@@ -368,7 +370,7 @@ class DurableMixin(_SessionSurface):
         if earlier:
             lines.append("The earlier draft and its versions were dropped.")
         lines.append(LibraryMixin._verdict(self._check_of(current)))
-        for name in changed[:_CHANGED_SHOWN]:
+        for name in list(dict.fromkeys(name for _, name in changed))[:_CHANGED_SHOWN]:
             lines.append(
                 f"The library entry {plain(name, 64)!r} changed since this session was kept, so "
                 f"it is no longer this draft's name and /save {plain(name, 64)} will not replace "
