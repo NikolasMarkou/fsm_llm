@@ -51,7 +51,7 @@ run with no turn in flight. They may read the conversation and call `update_cont
 run two model calls inside the call that is updating or ending it); a handler may start a turn of
 another conversation. The refusal covers the frame whose handler runs: a nested `API.converse`
 whose start settle first pushes a pending `call` child runs its turn on the child's own
-conversation id, which is not refused. START_CONVERSATION handlers are not covered by this refusal.
+conversation id, which is not refused. The END_CONVERSATION handlers of the cleanup of a failed start are covered too (a nested turn on the dying conversation is refused). START_CONVERSATION handlers are not covered by this refusal.
 
 ### PRE_TRANSITION / POST_TRANSITION -- Before/after state change
 ```python

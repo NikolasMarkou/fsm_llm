@@ -27,6 +27,7 @@ from .gate import TurnGate
 
 if TYPE_CHECKING:
     import threading
+    from contextlib import _GeneratorContextManager
 
     from fsm_llm.engine.turn import MessagePipeline
 
@@ -50,6 +51,10 @@ class StartsMixin:
         def _create_instance(self, fsm_id: str) -> FSMInstance: ...
 
         def _cleanup_conversation_resources(self, conversation_id: str) -> None: ...
+
+        def _handlers_out_of_turn(
+            self, conversation_id: str
+        ) -> _GeneratorContextManager[None]: ...
 
         def _execute_handlers(
             self,
@@ -259,11 +264,15 @@ class StartsMixin:
             log: Conversation-bound logger.
         """
         try:
-            self._execute_handlers(
-                HandlerTiming.END_CONVERSATION,
-                conversation_id,
-                current_state=instance.current_state,
-            )
+            # No turn is in flight and the dying conversation is still registered, so
+            # a handler that calls back into it is refused like at a normal end
+            # (START_CONVERSATION handlers stay unmarked). Takes no lock.
+            with self._handlers_out_of_turn(conversation_id):
+                self._execute_handlers(
+                    HandlerTiming.END_CONVERSATION,
+                    conversation_id,
+                    current_state=instance.current_state,
+                )
         except Exception as cleanup_err:
             # DECISION plan-2026-07-19T191147-4b664252/D-006 [STALE]
             # The CLEANUP exception wins; `original` becomes its `__cause__`.

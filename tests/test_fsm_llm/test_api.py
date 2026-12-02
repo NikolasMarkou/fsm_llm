@@ -1243,6 +1243,108 @@ class TestSameConversationReentrancyIsBounded:
             assert s.provider.calls == calls_before[0]
             assert not s.api.fsm_manager._out_of_turn_handlers
 
+    def test_end_handler_of_a_failed_start_cannot_run_a_turn_on_the_dying_conversation(
+        self,
+    ):
+        """The cleanup of a failed start dispatches END handlers with no turn in flight
+        and the conversation still registered, so a handler that calls
+        ``process_message`` on it is refused like at a normal end (the mark is set around
+        that dispatch only; START handlers stay unmarked). Mutant: no mark around the
+        dispatch: the nested turn runs a full turn (a second LLM call)."""
+        from fsm_llm.core.definitions import FSMError
+        from fsm_llm.handlers import HandlerSystem
+
+        outcome: dict[str, Any] = {}
+        llm = MockLLM2Interface()
+        calls = {"n": 0}
+        real = llm.generate_response
+
+        def generate(request):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("greeting outage")  # fails the start
+            return real(request)
+
+        llm.generate_response = generate
+        manager_ref: list[FSMManager] = []
+
+        def nested(ctx):
+            cid = ctx["_conversation_id"]
+            outcome["marked"] = cid in manager_ref[0]._out_of_turn_handlers
+            try:
+                outcome["reply"] = manager_ref[0].process_message(cid, "hi")
+            except FSMError as exc:
+                outcome["refused"] = str(exc)
+            return {}
+
+        system = HandlerSystem()
+        system.register_handler(
+            create_handler("nested").at(HandlerTiming.END_CONVERSATION).do(nested)
+        )
+        manager = FSMManager(
+            fsm_loader=lambda _id: _blocked_fsm(),
+            llm_interface=llm,
+            handler_system=system,
+        )
+        manager_ref.append(manager)
+        with pytest.raises(FSMError, match="greeting outage"):
+            manager.start_conversation("f")
+        assert outcome["marked"] is True
+        assert "already being processed" in outcome["refused"]
+        assert "reply" not in outcome
+        assert calls["n"] == 1  # the greeting only: no nested turn ran
+        assert manager.instances == {}
+        assert not manager._out_of_turn_handlers
+
+    def test_end_handler_of_a_failed_start_may_still_run_a_turn_on_another_conversation(
+        self,
+    ):
+        """Control of the row above: the mark is per id. An END handler of the failed
+        start may still run a turn on ANOTHER conversation (the parent) of the manager."""
+        from fsm_llm.core.definitions import FSMError
+        from fsm_llm.handlers import HandlerSystem
+
+        llm = MockLLM2Interface()
+        manager_ref: list[FSMManager] = []
+        outcome: dict[str, Any] = {}
+        state = {"fail": False}
+        real = llm.generate_response
+
+        def generate(request):
+            if state["fail"]:
+                state["fail"] = False  # only the greeting of the second start fails
+                state["failed"] = True
+                raise RuntimeError("greeting outage")
+            return real(request)
+
+        llm.generate_response = generate
+
+        def on_end(ctx):
+            if state.get("failed") and "reply" not in outcome:
+                try:
+                    outcome["reply"] = manager_ref[0].process_message(
+                        outcome["parent"], "hi"
+                    )
+                except Exception as exc:
+                    outcome["error"] = repr(exc)
+            return {}
+
+        system = HandlerSystem()
+        system.register_handler(
+            create_handler("other").at(HandlerTiming.END_CONVERSATION).do(on_end)
+        )
+        manager = FSMManager(
+            fsm_loader=lambda _id: _blocked_fsm(),
+            llm_interface=llm,
+            handler_system=system,
+        )
+        manager_ref.append(manager)
+        outcome["parent"], _ = manager.start_conversation("f")
+        state["fail"] = True
+        with pytest.raises(FSMError, match="greeting outage"):
+            manager.start_conversation("f")
+        assert outcome.get("reply"), outcome  # a full turn ran on the parent
+
     def test_error_handler_can_still_write_via_update_context(self):
         from fsm_llm.core.definitions import FSMError
 

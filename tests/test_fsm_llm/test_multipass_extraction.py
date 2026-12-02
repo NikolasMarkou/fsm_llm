@@ -386,6 +386,94 @@ class TestMultiPassExtraction:
         assert llm.extract_field.call_count == 2
         assert result.extracted_data == {"name": "Alice"}
 
+    @pytest.mark.parametrize(
+        ("seed", "expected_calls"),
+        [
+            ({}, 3),  # absent: the first ask and both retries
+            ({"user_intent": None}, 3),  # None is unset, as for the field retry
+            ({"user_intent": "browse"}, 1),  # a set key is asked once and never again
+        ],
+        ids=["absent", "seeded_none", "seeded_value"],
+    )
+    def test_classification_retry_asks_again_for_a_key_present_as_none(
+        self, seed, expected_calls
+    ):
+        """The classification half of the retry gate reads `.get() is None` like the
+        field half above, so a required key seeded as None is asked again on every
+        retry (cost: up to `extraction_retries` extra classifier calls). A classifier
+        below its threshold keeps the key unset. Mutant: `not in existing_context`
+        reads the None seed as set and asks once."""
+        from unittest.mock import patch
+
+        from fsm_llm import API
+        from fsm_llm.core.definitions import ClassificationResult
+        from fsm_llm.testing import MockLLM2Interface
+
+        class _Llm(MockLLM2Interface):
+            def complete(self, request):  # the classifier is patched below
+                raise AssertionError("never called")
+
+        definition = {
+            "name": "F",
+            "description": "d",
+            "version": "4.1",
+            "initial_state": "s",
+            "states": {
+                "s": {
+                    "id": "s",
+                    "description": "s",
+                    "purpose": "p",
+                    "response_instructions": "Reply.",
+                    "extraction_retries": 2,
+                    "classification_extractions": [
+                        {
+                            "field_name": "user_intent",
+                            "required": True,
+                            "intents": [
+                                {"name": "buy", "description": "buy"},
+                                {"name": "browse", "description": "browse"},
+                            ],
+                            "fallback_intent": "browse",
+                            "confidence_threshold": 0.7,
+                        }
+                    ],
+                    "transitions": [
+                        {
+                            "target_state": "e",
+                            "description": "x",
+                            "priority": 100,
+                            "conditions": [
+                                {
+                                    "description": "c",
+                                    "requires_context_keys": ["zzz"],
+                                }
+                            ],
+                        }
+                    ],
+                },
+                "e": {
+                    "id": "e",
+                    "description": "e",
+                    "purpose": "e",
+                    "response_instructions": "Bye.",
+                    "transitions": [],
+                },
+            },
+        }
+        classifier = MagicMock()
+        # below threshold and not the fallback: the intent is discarded, the key stays unset
+        classifier.classify.return_value = ClassificationResult(
+            reasoning="r", intent="buy", confidence=0.1
+        )
+        with patch(
+            "fsm_llm.engine.turn.transitions.Classifier", return_value=classifier
+        ):
+            api = API.from_definition(definition, llm_interface=_Llm())
+            cid, _ = api.start_conversation(initial_context=seed or None)
+            before = classifier.classify.call_count
+            api.converse("hi", cid)
+            assert classifier.classify.call_count - before == expected_calls
+
     def test_merge_preserves_existing_keys(self):
         """Retry should add new keys without removing pass-1 data."""
         llm = _make_mock_llm()

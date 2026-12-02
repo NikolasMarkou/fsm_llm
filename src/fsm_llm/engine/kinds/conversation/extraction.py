@@ -231,7 +231,7 @@ class ConversationExtractionMixin(_ConversationSurface):
                         for cfg in self._classification_configs(current_state, instance)
                         if cfg.required
                         and cfg.field_name not in extracted_data
-                        and cfg.field_name not in existing_context
+                        and existing_context.get(cfg.field_name) is None
                     ]
                     if has_classification_configs
                     else []
