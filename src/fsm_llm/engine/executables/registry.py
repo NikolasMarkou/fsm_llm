@@ -370,11 +370,15 @@ class ExecutableRegistry(ResolutionMixin):
         return _as_base(self._snapshot.latest.get(id))
 
     def _staged_bases(
-        self, staged: Mapping[str, Any], keep: AbstractSet[str]
+        self,
+        staged: Mapping[str, Any],
+        keep: AbstractSet[str],
+        order: Sequence[str],
     ) -> Callable[[str], PatternEnvelope | None]:
         """The base lookup of one reload pass: what the pass staged (*staged*, label to
         executable, read live), the memory entries of the current snapshot and the kept entries
-        of the files that FAILED in this pass (*keep*, read live), greatest version of an id."""
+        of the files that FAILED in this pass (*keep*, read live), greatest version of an id;
+        of one (id, version) the first source in FILE order (*order*) wins, as in `_assemble`."""
         entries = builtins.list(self._snapshot.entries.values())
         memory = [e.executable for e in entries if e.source == _MEMORY]
 
@@ -384,17 +388,23 @@ class ExecutableRegistry(ResolutionMixin):
         # is the kept entry of a label in `keep`. Do NOT read a file entry of the previous
         # snapshot for a label NOT in `keep` (a file removed or replaced in this pass: the preset
         # must follow the file as it is now, or fail when it is gone), do NOT take a second lock
-        # here and keep the one atomic swap of `reload` (D-059 of plan ace7a8c8).
+        # here and keep the one atomic swap of `reload` (D-059 of plan ace7a8c8). A staged
+        # entry competes by FILE order, not by the round it loaded in (a preset loads a round
+        # after a plain file): sort the sources by file position, the strict `>` below keeps the
+        # first of a tie, the one `_assemble` serves. Do NOT take the last or the first staged.
         def lookup(ident: str) -> PatternEnvelope | None:
-            kept = [
-                e.executable
-                for e in entries
-                if e.source != _MEMORY
-                and any(e.source == k or e.source.startswith(k + os.sep) for k in keep)
-            ]
+            at = {label: i for i, label in enumerate(order)}
+            pool = [(-1, e) for e in memory]
+            pool += [(at.get(label, len(at)), e) for label, e in staged.items()]
+            for e in entries:
+                owner = [
+                    k for k in keep if e.source == k or e.source.startswith(k + os.sep)
+                ]
+                if e.source != _MEMORY and owner:
+                    pool.append((at.get(owner[0], len(at)), e.executable))
             best: Any = None
             best_key: tuple[int, ...] = ()
-            for executable in [*memory, *staged.values(), *kept]:
+            for _, executable in sorted(pool, key=lambda p: p[0]):
                 if executable.id == ident:
                     key = _version_key(executable.version) or ()
                     if best is None or key > best_key:
@@ -577,7 +587,19 @@ class ExecutableRegistry(ResolutionMixin):
                     keep.add(label)
                 elif data is not None:
                     documents.append((label, data))
-        bases = self._staged_bases(loaded, keep)
+        bases = self._staged_bases(loaded, keep, order)
+
+        def awaits(item: tuple[str, dict[str, Any]]) -> bool:
+            # a preset waits for its base, and for an EARLIER file of the same id that is still
+            # deferred (it would win the id by file order, so binding now binds the loser)
+            ext = _extends_of(item[1])
+            if ext is None or bases(ext) is None:
+                return ext is not None
+            earlier = documents[: documents.index(item)]
+            return any(
+                d.get("id") == ext and lab not in loaded and lab not in failed
+                for lab, d in earlier
+            )
 
         def attempt(item: tuple[str, dict[str, Any]]) -> bool:
             label, data = item
@@ -587,13 +609,7 @@ class ExecutableRegistry(ResolutionMixin):
                 keep.add(label)
             return problem is None
 
-        _in_rounds(
-            documents,
-            lambda item: (
-                (ext := _extends_of(item[1])) is not None and bases(ext) is None
-            ),
-            attempt,
-        )
+        _in_rounds(documents, awaits, attempt)
         return loaded, order, keep, {k: failed[k] for k in order if k in failed}
 
     def _build_file(

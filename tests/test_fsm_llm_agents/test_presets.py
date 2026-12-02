@@ -831,6 +831,36 @@ class TestPresetFilesNeedNoOrder:
         assert Path(registry.source_of("dup")).name == winner
         assert len(report.collisions) == 1 and "'dup'" in report.collisions[0]
 
+    @pytest.mark.parametrize(
+        ("preset_name", "plain_name"),
+        [("a", "b"), ("b", "a")],
+        ids=["preset-first", "plain-first-control"],
+    )
+    def test_a_preset_extending_a_colliding_id_binds_the_entry_the_registry_serves(
+        self, tmp_path, preset_name, plain_name
+    ):
+        # Plan 0bcc06f1 step 13.2 (D-013): `dup` is a preset in one file and a plain pattern in
+        # another; `third` extends `dup`. The staged base must be the file that WINS the id by
+        # file order (the entry the snapshot serves), not the one that loaded first. The
+        # preset-first arrangement fails on the parent (`third` bound to the staged loser); the
+        # plain-first arrangement is a control (the winner loads in round 1 anyway).
+        _write(tmp_path, f"{preset_name}.json", _preset("dup", "filebase"))
+        _write(tmp_path, f"{plain_name}.json", _base_file("dup", classification=True))
+        _write(tmp_path, "c.json", _preset("third", "dup"))
+        _write(tmp_path, "zz_base.json", _base_file(classification=False))
+
+        registry = ExecutableRegistry([tmp_path])
+        report = registry.reload()
+
+        winner = f"{min(preset_name, plain_name)}.json"
+        served = registry.get("dup").envelope.body.options["classification"]
+        assert report.failed == {}
+        assert Path(registry.source_of("dup")).name == winner
+        assert len(report.collisions) == 1 and "'dup'" in report.collisions[0]
+        assert served is (winner == f"{plain_name}.json")  # the plain file has True
+        third = registry.get("third").envelope.body.options["classification"]
+        assert third is served
+
     def test_register_during_a_reload_is_neither_an_error_nor_lost(
         self, tmp_path, monkeypatch
     ):
