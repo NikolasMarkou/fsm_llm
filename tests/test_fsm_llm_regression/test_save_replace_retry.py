@@ -4,7 +4,9 @@ CI run 43959038258 (Windows 3.15): 367 of 1,200 concurrent saves of one target r
 ``PermissionError: [WinError 5]`` because another writer's replace held it. The three
 save sites of the lockstep family (``FileSessionStore.save``, ``save_working_memory``,
 ``SemanticMemoryStore._save_locked``) carry a local bounded retry (plan d7719b03, D-010:
-no shared helper, the anchors of those sites refuse one). The tests simulate the
+no shared helper, the anchors of those sites refuse one); the library overwrite
+(``core.fsm_library._create``, plan d8354ea3 A11) is the fourth, with the same schedule
+and an ``io`` ``LibraryError`` as its failure (the helper below unwraps it to the cause). The tests simulate the
 platform (``sys.platform``) and the refusal (a patched ``os.replace``) on any OS; the
 real contention only exists on Windows and is checked by the CI leg.
 """
@@ -20,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from fsm_llm.agents import SemanticMemoryStore, load_working_memory, save_working_memory
+from fsm_llm.core.fsm_library import LibraryError, load_fsm, save_fsm
 from fsm_llm.engine.session import FileSessionStore, SessionState
 from fsm_llm.memory import BUFFER_CORE, WorkingMemory
 
@@ -64,10 +67,40 @@ def _semantic(tmp_path: Path) -> tuple[Callable[[], None], Path, Callable[[], ob
     )
 
 
+def _library(tmp_path: Path) -> tuple[Callable[[], None], Path, Callable[[], object]]:
+    definition = {
+        "name": "Bot",
+        "description": "d",
+        "initial_state": "start",
+        "persona": "p",
+        "states": {
+            "start": {
+                "id": "start",
+                "description": "d",
+                "purpose": "p",
+                "response_instructions": "Say hello",
+            }
+        },
+    }
+    target = tmp_path / "lib" / "fsms" / "bot.json"
+
+    def save() -> None:
+        # A failed write is ``LibraryError(code="io")`` chained from the OS error: unwrap it
+        # so the rows below see the same exception as at the other sites.
+        try:
+            save_fsm(tmp_path / "lib", "bot", definition, overwrite=True)
+        except LibraryError as exc:
+            assert exc.code == "io"
+            assert exc.__cause__ is not None
+            raise exc.__cause__ from None
+
+    return save, target, lambda: load_fsm(tmp_path / "lib", "bot")
+
+
 _SITES = pytest.mark.parametrize(
     "build",
-    [_session, _memory, _semantic],
-    ids=["session", "working-memory", "semantic"],
+    [_session, _memory, _semantic, _library],
+    ids=["session", "working-memory", "semantic", "library"],
 )
 
 

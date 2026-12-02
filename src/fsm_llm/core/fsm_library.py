@@ -36,6 +36,7 @@ import json
 import os
 import re
 import stat
+import sys
 import time
 import uuid
 from collections.abc import Iterable
@@ -125,11 +126,12 @@ def _confined(root: str | os.PathLike[str], rel: str) -> Path:
         # The plain path must be the resolved one: a symlink in the chain, even one that
         # stays inside the root, makes them differ. On Windows the answer for a file that
         # another thread is creating right now can differ for a moment too (the CI log
-        # showed the refusal with no exception behind it), so a mismatch is asked again;
-        # a real link stays different and is refused after the last try.
+        # showed the refusal with no exception behind it), so a mismatch is asked again
+        # there; a real link stays different and is refused after the last try. POSIX has
+        # no such transient: a mismatch is a link and is refused at once, with no sleep.
         if found == wanted:
             return found
-        if last:
+        if last or sys.platform != "win32":
             break
         time.sleep(_RESOLVE_PAUSE_SECONDS)
     raise LibraryError(
@@ -223,7 +225,23 @@ def _create(
             f.flush()
             os.fsync(f.fileno())
         if overwrite:
-            os.replace(tmp, path)
+            # Windows only: while another writer's os.replace holds the same target, this one
+            # raises PermissionError (WinError 5); retry with a short backoff (about 0.3 s in
+            # all). POSIX never retries: there PermissionError is a real permission problem.
+            # A local copy of the loop of the three save sites on purpose (plan d7719b03,
+            # D-010: no shared atomic-save helper); the failure still ends as ``io`` below.
+            delays = iter(
+                (0.001, 0.002, 0.004, 0.008, 0.016, 0.032, 0.05, 0.05, 0.05, 0.05, 0.05)
+            )
+            while True:
+                try:
+                    os.replace(tmp, path)
+                    break
+                except PermissionError:
+                    delay = next(delays, None) if sys.platform == "win32" else None
+                    if delay is None:
+                        raise
+                    time.sleep(delay)
         else:
             os.link(tmp, path)
     except FileExistsError as exc:

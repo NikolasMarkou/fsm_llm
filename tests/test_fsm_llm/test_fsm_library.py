@@ -518,8 +518,11 @@ class TestAResolveRefusedForAMoment:
         assert _code(exc) == "unsafe_path"
 
     def test_a_passing_mismatch_is_waited_out(self, tmp_path, monkeypatch):
+        """Windows only (plan d8354ea3 B2.3): the retry of a mismatch is gated on win32, so the
+        platform is patched; the Windows behaviour is proven only by the CI legs."""
         import fsm_llm.core.fsm_library as lib
 
+        monkeypatch.setattr(sys, "platform", "win32")
         real = lib.resolve_within
         calls = {"n": 0}
 
@@ -540,8 +543,30 @@ class TestAResolveRefusedForAMoment:
     ):
         import fsm_llm.core.fsm_library as lib
 
+        monkeypatch.setattr(sys, "platform", "win32")
         monkeypatch.setattr(lib, "resolve_within", lambda root, rel: None)
         monkeypatch.setattr(lib, "_RESOLVE_PAUSE_SECONDS", 0)
         with pytest.raises(LibraryError) as exc:
             save_fsm(tmp_path, "stuck", _single())
         assert _code(exc) == "unsafe_path"
+
+    @posix_only("the no-retry branch is the POSIX one")
+    def test_on_posix_a_symlinked_folder_fails_at_once_with_no_sleep(
+        self, tmp_path, monkeypatch
+    ):
+        """A mismatch on POSIX is a link, not a transient: no 19 sleeps of 25 ms (plan d8354ea3
+        B2.3). The sleeps are counted through the module's own binding."""
+        import fsm_llm.core.fsm_library as lib
+
+        sleeps: list[float] = []
+        monkeypatch.setattr(lib.time, "sleep", sleeps.append)
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        root = tmp_path / "root"
+        root.mkdir()
+        symlink_or_skip(root / "fsms", elsewhere)
+        with pytest.raises(LibraryError) as exc:
+            save_fsm(root, "linked", _single())
+        assert _code(exc) == "unsafe_path"
+        assert sleeps == []
+        assert list(elsewhere.iterdir()) == []
