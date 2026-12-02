@@ -39,10 +39,14 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
   a refused, invalid or failed change, a draft the builder cannot edit and an outage leave
   everything as it was (``not_applied``): every problem line the lane kept (at most its own cap of 20),
   for a refused or invalid lane edit also how many repair rounds ran and one next step. A change the
-  USER typed and the lane (or a refine) refused is held in memory with the version object it was
-  refused against and added to the next change of that same version as one request line, in the
-  user's own words only (plan fbd481b2 D-003; never a refusal line, a check finding or the model's
-  note, never a change code composed, and dropped when the current version changes). An empty
+  USER typed and the lane (or a refine) refused is held in memory (the last ``KEPT_REFUSALS``, 3,
+  oldest dropped) with the version object they were refused against, and they are added, in order,
+  to the prompt of the NEXT change the user types on that same version, once: that attempt spends
+  them (accepted, or no change), a refused attempt adds its own words to the list, and they are
+  never stored in the accepted version's requirement lines (plan fbd481b2 D-003; user words only,
+  never a refusal line, a check finding or the model's note; a change code composed, ``/fix``,
+  ``/fixrun`` and ``/apply``, neither reads nor changes them; ``undo``, ``redo`` and ``goto``
+  clear them). An empty
   message after a build is refused with no model call. ``MetaBuilderError`` of the agent
   propagates only from ``start`` and from a ``send`` BEFORE the first build (an unknown artifact
   type, an agent that is not started); an edit after the build never raises it: a refine that the
@@ -254,7 +258,7 @@ class DesignSession(
         self._run = None
         # the ideas of the last /suggest more and the version OBJECT they were made for
         self._ideas = None
-        # the last change the user typed and the lane refused, with the version OBJECT it was
+        # the last changes the user typed and the lane refused, with the version OBJECT they were
         # refused against (plan fbd481b2 D-003; see ``session_edit.EditMixin._hold``)
         self._refused = None
         self._default_ports = {}
@@ -426,6 +430,7 @@ class DesignSession(
             return self._reply(
                 "Nothing to undo: this is the oldest version.", ReplyKind.REFUSED
             )
+        self._refused = None  # D-003 of plan fbd481b2: a moved version forgets them
         return self._reply(f"Back to version {moved.number}.", ReplyKind.COMMAND)
 
     def redo(self) -> DesignReply:
@@ -437,6 +442,7 @@ class DesignSession(
             return self._reply(
                 "Nothing to redo: this is the newest version.", ReplyKind.REFUSED
             )
+        self._refused = None  # D-003 of plan fbd481b2: a moved version forgets them
         return self._reply(f"Forward to version {moved.number}.", ReplyKind.COMMAND)
 
     def goto(self, number: int) -> DesignReply:
@@ -446,6 +452,7 @@ class DesignSession(
         moved = self._history.goto(number)
         if moved is None:
             return self._reply(self._missing(number), ReplyKind.REFUSED)
+        self._refused = None  # D-003 of plan fbd481b2: a moved version forgets them
         return self._reply(f"Now at version {moved.number}.", ReplyKind.COMMAND)
 
     def versions(self) -> DesignReply:

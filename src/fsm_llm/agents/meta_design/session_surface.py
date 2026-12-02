@@ -66,7 +66,7 @@ class _SessionSurface:
         run_ports: dict[str, RunPort]
         save_port: SavePort | None
         _ideas: tuple[DraftVersion, tuple[Idea, ...]] | None
-        _refused: tuple[DraftVersion, str] | None
+        _refused: tuple[DraftVersion, tuple[str, ...]] | None
         progress: Progress
         _owned_digest: dict[tuple[str, str], str]
         _design_name: str | None

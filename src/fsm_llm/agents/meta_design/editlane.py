@@ -45,7 +45,10 @@ Interface contract
   had (empty for a valid result); ``rounds_used`` the repair rounds, ``seconds`` the wall time.
   ``already`` the edges the standing round asked to add that the FSM already had (one defanged
   line each, D-001 of plan fbd481b2: a reported no-op, never a refusal; set for ``applied`` and
-  ``unchanged``, empty otherwise).
+  ``unchanged``, and beside the errors of a ``refused`` or ``invalid`` edit whose last repair
+  round restated only edges the FSM had: that edit did not do what was asked, so it is the
+  refusal of the round before it and never ``unchanged``; a FIRST reply of only such edges, and
+  a repair round with an empty list, are ``unchanged``).
 
 An input that does not check (a saved or hand-edited FSM with errors) is still editable, and the
 edit is not refused for the errors it did not cause (D-044): a result is APPLIED when every error
@@ -60,7 +63,7 @@ import json
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any, NamedTuple
 
@@ -77,7 +80,7 @@ from .checks import plain
 from .decompile import spec_text
 from .ops import RESPONSE_FORMAT, apply_ops, edit_prompt, parse_reply
 
-__all__ = ["EditLane", "EditOutcome", "EditResult"]
+__all__ = ["MAX_ERRORS", "EditLane", "EditOutcome", "EditResult"]
 
 _K = MetaContextKeys
 
@@ -91,7 +94,8 @@ class _BuildJudge(HandlersMixin, AssemblyMixin, RunMixin):
 
 _NOTE_CHARS = 300
 _ERROR_CHARS = 300
-_MAX_ERRORS = 20
+# the most refusal or finding lines a round keeps (and the reply of a refused edit shows)
+MAX_ERRORS = 20
 _WORSE = (MetaBuildOutcome.INVALID, MetaBuildOutcome.MALFORMED)
 # what a round that never reached the judge is called (the op list or the reply was refused)
 _REFUSED = "refused"
@@ -204,10 +208,10 @@ def _inherits(errors: list[str], old: tuple[str, ...]) -> bool:
 
 
 def _lines(items: Any) -> tuple[str, ...]:
-    """Findings as defanged lines, at most ``_MAX_ERRORS``."""
+    """Findings as defanged lines, at most ``MAX_ERRORS``."""
     return tuple(
         plain(str(x), _ERROR_CHARS)
-        for x in list(dict.fromkeys(items or ()))[:_MAX_ERRORS]
+        for x in list(dict.fromkeys(items or ()))[:MAX_ERRORS]
     )
 
 
@@ -471,6 +475,12 @@ class EditLane:
             current.kind in _WORSE or current.kind in (_REFUSED, _UNCHANGED)
         ):
             current = best  # the last round broke the build: the earlier one stands
+        elif current.kind == _UNCHANGED and previous is not None and current.already:
+            # a repair round that only restated edges the FSM has did not do the request: the
+            # refusal of the round before it stands, with those lines beside it (never "no
+            # change"). An EMPTY list after a refusal stays unchanged: the model says nothing is
+            # needed.
+            current = replace(previous, already=current.already)
         return self._finish(current, len(history) // 2, started)
 
     def _finish(self, final: _Round, rounds: int, started: float) -> EditResult:
@@ -516,7 +526,6 @@ class EditLane:
         inherited: tuple[str, ...] = (),
     ) -> EditResult:
         applied = outcome is EditOutcome.APPLIED and final is not None
-        standing = outcome in (EditOutcome.APPLIED, EditOutcome.UNCHANGED)
         return EditResult(
             outcome=outcome,
             artifact=artifact if applied and isinstance(artifact, dict) else None,
@@ -528,5 +537,5 @@ class EditLane:
             seconds=round(self._clock() - started, 1),
             warnings=warnings,
             inherited_errors=inherited if applied else (),
-            already=_lines(final.already) if standing and final is not None else (),
+            already=_lines(final.already) if final is not None else (),
         )

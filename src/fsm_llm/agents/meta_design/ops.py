@@ -363,11 +363,14 @@ def _check_op(i: int, op: Any, errors: list[str]) -> bool:
     return ok
 
 
-def _apply_one(
-    work: dict[str, Any], op: dict[str, Any], label: str, already: list[str]
-) -> str | None:
-    """Apply one checked op to ``work`` in place; the refusal text, or None. An edge that is
-    already there adds its line to ``already`` and changes nothing."""
+class _Already(str):
+    """The line of an ``add_transition`` that changed nothing because the edge was there: a
+    return of ``_apply_one`` that is neither a refusal (a plain ``str``) nor an applied op (None)."""
+
+
+def _apply_one(work: dict[str, Any], op: dict[str, Any], label: str) -> str | None:
+    """Apply one checked op to ``work`` in place. Returns the refusal text, ``None`` when the op
+    changed the spec, or an ``_Already`` line when the edge it adds was there and nothing changed."""
     name = op["op"]
     states, edges = work["states"], work["transitions"]
     if name == "add_state":
@@ -439,20 +442,20 @@ def _apply_one(
         # DECISION plan-2026-12-02T201646-fbd481b2/D-001
         # An add_transition of an edge that already exists (same ends, same gate as _gate_key
         # compares it) is a reported no-op: the end state it asks for already holds, so it voids
-        # nothing and is named to the user as already in the draft. Do NOT widen this to any other
-        # refusal (an unknown state, an edge to a missing state, a different gate, a remove_state
-        # of a state that never existed: those stay refusals that void the whole list, D-017 and
-        # D-003 of plan 276ef57a), and do NOT drop it silently (it is listed in `already`).
+        # nothing and is named to the user as already in the draft. A different gate between the
+        # same two states is a NEW edge and is added, not a duplicate. Do NOT widen this no-op to
+        # any refusal (an unknown state, an edge to a missing state, a remove_state of a state
+        # that never existed: those stay refusals that void the whole list, D-017 and D-003 of
+        # plan 276ef57a), and do NOT drop it silently (it is listed in `already`).
         if any(
             (t.get("from_state"), t.get("target_state"), _gate_key(t.get("when")))
             == (source, target, new_gate)
             for t in edges
         ):
-            already.append(
+            return _Already(
                 f"{label}: the edge from '{_plain(source)}' to '{_plain(target)}' with "
                 "that gate is already in the FSM; not added again"
             )
-            return None
         # DECISION plan-2026-11-30T235344-030aea07/D-021
         # Edge order inside a state is the priority order, and a retry edge (a self-loop or an
         # ungated edge) must stay LAST: the first live 27b chat (step 13) lost an "add a state
@@ -523,11 +526,12 @@ def apply_ops(spec: dict[str, Any], ops: Any) -> ApplyResult:
     for i, op in enumerate(ops):
         if not _check_op(i, op, errors):
             continue
-        seen = len(already)
-        problem = _apply_one(work, op, f"op #{i} ({op['op']})", already)
-        if problem:
+        problem = _apply_one(work, op, f"op #{i} ({op['op']})")
+        if isinstance(problem, _Already):
+            already.append(problem)
+        elif problem:
             errors.append(problem)
-        elif len(already) == seen:
+        else:
             good += 1
     if errors:
         return ApplyResult(untouched, 0, tuple(errors), tuple(already))

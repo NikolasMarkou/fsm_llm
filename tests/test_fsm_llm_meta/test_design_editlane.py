@@ -529,6 +529,34 @@ class TestOutcomes:
         )
         assert result.already == ()
 
+    # completion fix 5.1 (R4): a repair round that restates only edges the FSM has did not do
+    # the request, so the refusal of the round before it stands, never "unchanged"
+    def test_a_repair_round_of_only_duplicates_keeps_the_refusal_of_the_round_before(
+        self,
+    ):
+        unknown = {"op": "remove_state", "state_id": "discuss_current_state"}
+        edit, llm = lane(reply([unknown, DUPLICATE]), reply([DUPLICATE]))
+        result = edit.edit(_spec(), "let the user discuss", max_rounds=2)
+        assert result.outcome is EditOutcome.REFUSED and result.rounds_used == 1
+        assert result.errors == (
+            "op #0 (remove_state): state 'discuss_current_state' does not exist",
+        )
+        assert len(result.already) == 1 and result.already[0].startswith("op #0 ")
+        assert len(llm.requests) == 2  # the duplicates ended the rounds: no third call
+
+    def test_a_repair_round_of_only_duplicates_after_an_invalid_round_stays_invalid(
+        self,
+    ):
+        edit, _ = lane(reply(ORPHAN), reply([DUPLICATE]))
+        result = edit.edit(_spec(), "add a lonely state", max_rounds=2)
+        assert result.outcome is EditOutcome.INVALID and result.rounds_used == 1
+        assert any("Orphaned" in e for e in result.errors) and len(result.already) == 1
+
+    def test_a_first_round_of_only_duplicates_is_still_unchanged(self):
+        edit, _ = lane(reply([DUPLICATE]))
+        result = edit.edit(_spec(), "again", max_rounds=2)
+        assert result.outcome is EditOutcome.UNCHANGED and result.rounds_used == 0
+
     def test_an_empty_op_list_is_unchanged(self):
         edit, llm = lane(reply([], "already so"))
         result = edit.edit(_spec(), "make it a booking bot")

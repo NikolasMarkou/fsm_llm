@@ -657,6 +657,30 @@ class TestNoChangeAndNotApplied:
             "- op #0 (remove_state): state 'discuss_current_state' does not exist"
         ]
 
+    def test_a_repair_round_of_only_duplicates_is_not_a_no_change(self):
+        # the owner's list refused in round 0, then a round that restates only the two edges
+        bad = {"op": "remove_state", "state_id": "discuss_current_state"}
+        asked = "let the user discuss before moving on"
+        session, llm = _fsm(
+            _ops(bad, _DUP, _DUP),
+            _ops(_DUP, _DUP),
+            _ops(say("x")),
+            max_repair_rounds=2,
+        )
+        reply = session.send(asked)
+        assert reply.kind is ReplyKind.NOT_APPLIED and _numbers(session) == [1]
+        assert "No change" not in reply.text
+        lines = reply.text.splitlines()
+        assert (
+            "- op #0 (remove_state): state 'discuss_current_state' does not exist"
+            in lines
+        )
+        assert "Already in the draft, not added again:" in lines
+        assert "1 repair round ran." in lines
+        # the request was not done, so its words are kept for the next change
+        assert session.send("yes, restate it").kind is ReplyKind.EDIT
+        assert asked in _requirement(_prompt(llm))
+
     def test_ops_that_compile_to_the_same_document_add_no_version(self):
         # trailing spaces change the spec text and not the compiled document
         session, _ = _fsm(_ops(say("Reply in ask   ")))
@@ -710,7 +734,7 @@ class TestNoChangeAndNotApplied:
     def test_the_lines_shown_are_the_lanes_own_cap(self):
         from fsm_llm.agents.meta_design import editlane, session_edit
 
-        assert session_edit._PROBLEMS == editlane._MAX_ERRORS == 20
+        assert session_edit._PROBLEMS == editlane.MAX_ERRORS == 20
         many = _ops(*[{"op": "remove_state", "state_id": f"n{i}"} for i in range(24)])
         session, _ = _fsm(many)
         lines = session.send("remove them").text.splitlines()
@@ -785,9 +809,9 @@ class TestNoChangeAndNotApplied:
 
 
 class TestRefusedChangeIsCarried:
-    """Plan fbd481b2 D-003: a refused change typed by the user stays in view of the next change of
-    the SAME version, as the user's own words (D-018 of plan 030aea07: never a refusal line, a
-    check finding or the model's note)."""
+    """Plan fbd481b2 D-003: the changes the user typed and the lane refused stay in view of the NEXT
+    change of the same version, once, as the user's own words (D-018 of plan 030aea07: never a
+    refusal line, a check finding or the model's note), and never become a standing requirement."""
 
     ASKED = "add a discuss step after intro"
 
@@ -803,31 +827,109 @@ class TestRefusedChangeIsCarried:
         assert "does not exist" not in asked and "MODELNOTE" not in asked
         assert "nowhere" not in asked
 
-    def test_the_accepted_version_keeps_both_lines_in_order(self):
+    def test_the_accepted_version_stores_only_the_change_the_user_made(self):
         session, _ = _fsm(self._refused(), _ops(say("Welcome")))
         session.send(self.ASKED)
         session.send("yes, do that")
         v = session.current
         assert v is not None
-        assert v.requirements == (REQUEST, self.ASKED, "yes, do that")
+        assert v.requirements == (REQUEST, "yes, do that")
 
-    def test_an_accepted_version_clears_it(self):
+    def test_the_next_change_spends_the_words(self):
         session, llm = _fsm(self._refused(), _ops(say("One")), _ops(say("Two")))
         session.send(self.ASKED)
         session.send("first")
-        session.send("second")
-        assert self.ASKED in _requirement(_prompt(llm, -2))
-        # carried once, as part of the version; the pending slot itself is empty
+        assert self.ASKED in _requirement(_prompt(llm))
         assert session._refused is None
+        session.send("second")
+        assert self.ASKED not in _requirement(_prompt(llm))
 
-    def test_an_undo_or_goto_leaves_the_refused_words_behind(self):
-        for move in (lambda s: s.undo(), lambda s: s.goto(1)):
+    def test_an_abandoned_request_is_not_a_standing_requirement(self):
+        # the refused request is dropped by the user: an unrelated accepted change is a version
+        # that stores its own words only, and no later prompt carries the dropped request
+        session, llm = _fsm(self._refused(), _ops(say("One")), _ops(say("Two")))
+        session.send(self.ASKED)
+        session.send("never mind, reword the question")
+        v = session.current
+        assert v is not None and self.ASKED not in " ".join(v.requirements)
+        session.send("another change")
+        assert self.ASKED not in _requirement(_prompt(llm))
+        assert self.ASKED not in " ".join(session.current.requirements)
+
+    def test_two_refusals_in_a_row_are_both_carried_then_accepted_once(self):
+        session, llm = _fsm(
+            self._refused(), self._refused(), _ops(say("Welcome")), _ops(say("Two"))
+        )
+        assert session.send(self.ASKED).kind is ReplyKind.NOT_APPLIED
+        assert session.send("yes, do that").kind is ReplyKind.NOT_APPLIED
+        assert session.send("please try again").kind is ReplyKind.EDIT
+        asked = _requirement(_prompt(llm))
+        # the original request is still there, before the follow-up, in the user's order
+        assert asked.index(self.ASKED) < asked.index("yes, do that")
+        v = session.current
+        assert v is not None and v.requirements == (REQUEST, "please try again")
+        session.send("later")
+        assert self.ASKED not in _requirement(_prompt(llm))
+
+    def test_the_second_refused_prompt_carries_the_first_refusal(self):
+        session, llm = _fsm(self._refused(), self._refused())
+        session.send(self.ASKED)
+        session.send("yes, do that")
+        assert self.ASKED in _requirement(_prompt(llm))
+        assert "yes, do that" not in _requirement(
+            _prompt(llm)
+        )  # it is the change block
+
+    def test_only_the_last_three_refusals_are_kept_in_order(self):
+        from fsm_llm.agents.meta_design.session_edit import KEPT_REFUSALS
+
+        assert KEPT_REFUSALS == 3
+        session, llm = _fsm(*[self._refused()] * 4, _ops(say("Welcome")))
+        for n in range(4):
+            session.send(f"request {n}")
+        session.send("do it")
+        asked = _requirement(_prompt(llm))
+        assert "request 0" not in asked
+        assert (
+            asked.index("request 1")
+            < asked.index("request 2")
+            < asked.index("request 3")
+        )
+
+    def test_a_no_change_attempt_spends_the_words_too(self):
+        session, llm = _fsm(self._refused(), _ops(), _ops(say("Two")))
+        session.send(self.ASKED)
+        assert session.send("yes").kind is ReplyKind.NO_CHANGE
+        session.send("then this")
+        assert self.ASKED not in _requirement(_prompt(llm))
+
+    def test_an_outage_keeps_the_words_for_the_next_attempt(self):
+        session, llm = _fsm(self._refused(), LLMResponseError("down"), _ops(say("Two")))
+        session.send(self.ASKED)
+        assert session.send("yes").kind is ReplyKind.NOT_APPLIED
+        session.send("again")
+        assert self.ASKED in _requirement(_prompt(llm))
+
+    def test_an_undo_redo_or_goto_leaves_the_refused_words_behind(self):
+        for move in (
+            lambda s: s.undo(),
+            lambda s: s.goto(1),
+            lambda s: (s.undo(), s.redo()),
+            lambda s: (s.goto(1), s.goto(2)),
+        ):
             session, llm = _fsm(_ops(say("One")), self._refused(), _ops(say("Two")))
             session.send("first")
             session.send(self.ASKED)
             move(session)
             session.send("next")
             assert self.ASKED not in _requirement(_prompt(llm))
+
+    def test_a_move_that_goes_nowhere_keeps_the_words(self):
+        session, llm = _fsm(self._refused(), _ops(say("Two")))
+        session.send(self.ASKED)
+        assert session.undo().kind is ReplyKind.REFUSED  # already the oldest version
+        session.send("next")
+        assert self.ASKED in _requirement(_prompt(llm))
 
     def test_the_same_message_again_is_not_carried_twice(self):
         session, llm = _fsm(self._refused(), _ops(say("Welcome")))
@@ -837,15 +939,41 @@ class TestRefusedChangeIsCarried:
         assert self.ASKED not in _requirement(_prompt(llm))
         assert _prompt(llm).count(self.ASKED) == 1
 
-    def test_a_refused_fix_is_not_carried(self):
-        session, llm = _fsm(self._refused(), _ops(say("Welcome")))
+    @pytest.mark.parametrize("source", ["fix", "idea"])
+    def test_a_code_composed_change_neither_reads_nor_spends_the_words(self, source):
+        session, llm = _fsm(self._refused(), _ops(say("Welcome")), _ops(say("Two")))
+        session.send(self.ASKED)
+        session._edit("fix the thing code composed", source=source, carry="code's line")
+        assert self.ASKED not in _requirement(_prompt(llm))
+        assert session._refused is not None and session._refused[1] == (self.ASKED,)
+        session.send("a real change")
+        assert self.ASKED not in _requirement(
+            _prompt(llm)
+        )  # the fix spent a model reply
+
+    def test_a_refused_fix_is_not_carried_and_adds_nothing(self):
+        session, llm = _fsm(self._refused(), self._refused(), _ops(say("Welcome")))
+        session.send(self.ASKED)
         session._edit("fix the thing code composed", source="fix", carry="code's line")
+        assert session._refused is not None and session._refused[1] == (self.ASKED,)
         session.send("a real change")
         assert "fix the thing code composed" not in _requirement(_prompt(llm))
+        assert self.ASKED in _requirement(_prompt(llm))
+
+    def test_a_fix_that_makes_a_new_version_leaves_the_words_of_the_old_one_behind(
+        self,
+    ):
+        session, llm = _fsm(self._refused(), _ops(say("Welcome")), _ops(say("Two")))
+        session.send(self.ASKED)
+        session._edit("fix the thing code composed", source="fix", carry="code's line")
+        # the accepted fix made a new version: the words were for the old one and are not read
+        session.send("a real change")
+        assert self.ASKED not in _requirement(_prompt(llm))
 
     def test_the_carry_stays_inside_the_requirement_ceiling(self):
-        session, llm = _fsm(self._refused(), _ops(say("Welcome")))
-        session.send("w" * 3000)
+        session, llm = _fsm(*[self._refused()] * 4, _ops(say("Welcome")))
+        for _ in range(4):
+            session.send("w" * 3000)
         session.send("next")
         assert len(_requirement(_prompt(llm))) <= MAX_REQUIREMENT_CHARS
 
@@ -857,6 +985,8 @@ class TestRefusedChangeIsCarried:
         assert session.send("break it").kind is ReplyKind.NOT_APPLIED
         session.send("yes, add a critique step")
         assert "break it" in _prompt(llm)
+        v = session.current
+        assert v is not None and "break it" not in " ".join(v.requirements)
 
 
 # --------------------------------------------------------------------------- (f) caps

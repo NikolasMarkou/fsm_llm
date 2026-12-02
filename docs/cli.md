@@ -285,8 +285,8 @@ with up to two repair rounds); one refused operation voids the whole list, excep
 `add_transition` of an edge the draft already has (same source, same target, same condition) is skipped,
 not counted as a change, and named in the reply under "Already in the draft, not added again" (a list that
 holds only such edges answers "No change" and names them). Every other refusal still voids the list: an
-unknown state, an edge to a state that does not exist, an operation outside the list, a different
-condition for an existing pair. A repair round tells the model that nothing of its last list was kept and
+unknown state, an edge to a state that does not exist, an operation outside the list; an edge with a
+different condition for an existing pair is a new edge and is added. A repair round tells the model that nothing of its last list was kept and
 asks for the whole corrected list. A new edge the model gave no
 description gets the text `Go to <state>`. A workflow or agent change is a whole-spec rewrite
 (`MetaBuilderAgent.refine`). A change that comes out equal to the draft says "no change" and adds no
@@ -294,11 +294,15 @@ version; a change that is refused, invalid, unreadable or met an outage leaves t
 says why. The reply of a refused or invalid FSM change lists every refusal line the lane kept (at most
 20, each cut at 300 characters), how many repair rounds ran and one next step (say the change again in
 other words or in smaller parts; `/show` prints the draft); a read-only draft and an outage keep their
-own short text. The change you typed that was refused is remembered for the next change of the same
-version, as one line of your own words (never the refusal lines, a check finding or the model's note), so a
-follow-up such as "yes, do that" still says what "that" is; an accepted change, `/undo`, `/redo`, `/goto`,
-`/load`, `/resume` or a new draft forgets it, it is kept in memory only (a `/resume` does not bring it
-back), and a change that `/fix`, `/fixrun` or `/apply` composed is never remembered this way. The
+own short text. The last three changes you typed that were refused are remembered for the next change you type on the
+same version, in your own words (never the refusal lines, a check finding or the model's note), so a
+follow-up such as "yes, do that" still says what "that" is, also after a second refusal. They go into
+that one prompt only: the change after it, accepted or giving no change, uses them up, and they are never
+stored as a requirement of the new version. `/undo`, `/redo`, `/goto`, `/load`, `/resume` or a new draft
+forgets them, they are kept in memory only (a `/resume` does not bring them back), and a change that
+`/fix`, `/fixrun` or `/apply` composed neither reads nor changes them. A repair round that only restates
+edges the draft already has does not end as "No change": the change is reported as not applied, with the
+original refusal lines and the edges named beside them. The
 model that writes the edit is told what an edge with no condition does (it is taken on the very next
 message) and how to hold a state until the user asks to go on, with a key of its own gated by `exists`;
 the checker's `narration-state` note (see [the check codes](api_reference.md#check-an-fsm-check_fsm))
