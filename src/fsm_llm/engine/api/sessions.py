@@ -8,6 +8,7 @@ that does).
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from typing import Any
 
@@ -23,7 +24,7 @@ from fsm_llm.logging import logger
 from fsm_llm.memory import WorkingMemory
 from fsm_llm.runtime.stores.session import public_context
 
-from .events import record_restored
+from .events import record_restored, release_event_writer
 from .surface import _ApiSurface
 
 
@@ -207,8 +208,9 @@ class SessionsMixin(_ApiSurface):
         teardown guard, so a raise ends the half-built conversation); *conversation_id*
         keeps an id (``resume``) and is forwarded as ``_conversation_id`` only when
         given. Returns the new id. Any exception after the start ends the conversation
-        (END handlers fire on purpose) and re-raises the original; a failed start raises
-        as ``start_conversation`` does and leaves nothing behind.
+        (END handlers fire on purpose) and re-raises the original; an interrupt or a cancel
+        tears it down with no handler (D-010 below); a failed start raises as
+        ``start_conversation`` does and leaves nothing behind.
         """
         # Start conversation with saved context. H9: _suppress_start=True skips
         # the START_CONVERSATION handlers and the Pass-2 greeting so a resume
@@ -258,8 +260,8 @@ class SessionsMixin(_ApiSurface):
         # any failed conversation setup fires END on teardown. Do NOT suppress END
         # handlers here — that would diverge from the failed-start precedent.
         # An interrupt (KeyboardInterrupt, SystemExit) or a cancel is a failed setup
-        # too: the arm below is BaseException, so it tears down the same way and
-        # re-raises the original.
+        # too, but it tears down WITHOUT END handlers (D-010 below); the original is
+        # re-raised.
         try:
             # DECISION plan-2026-09-22T080837-8b258a25/D-005
             # All four seeds (summary, history, provenance, H10 WorkingMemory)
@@ -290,26 +292,73 @@ class SessionsMixin(_ApiSurface):
             # names the old id and the last event the fold read). A write failure raises
             # here, so the teardown below ends the conversation.
             record(conv_id)
-        except BaseException:
-            # Best-effort teardown of the just-created conversation. end_conversation
-            # removes conv_id from conversation_stacks and
-            # ends the FSM instance (fsm_manager.instances). Swallow any teardown
-            # error so it never masks the original failure.
+        except BaseException as failure:
             try:
-                self.end_conversation(conv_id)
-            except Exception as teardown_error:
-                logger.warning(
-                    "restore_session teardown of half-restored conversation "
-                    f"'{conv_id}' failed: {teardown_error!s}"
-                )
-            with self._stack_lock:
-                if prior is None:
-                    self._ended_conversations.pop(conv_id, None)
+                if isinstance(
+                    failure, (KeyboardInterrupt, SystemExit, asyncio.CancelledError)
+                ):
+                    # DECISION plan-2026-12-01T194323-0bcc06f1/D-010
+                    # An interrupt or a cancel tears the half-restored conversation down
+                    # WITHOUT END handlers, as the failed-start path does (`starts.py`: the
+                    # interrupt arms call `_cleanup_conversation_resources` and nothing
+                    # else) and as a turn interrupt does. Do NOT run END handlers for it:
+                    # a handler that sends an email would fire on Ctrl-C. Do NOT write a
+                    # second manager teardown: `_abandon_half_restored` reuses the start
+                    # path's `_cleanup_conversation_resources`. An ordinary Exception keeps
+                    # the `end_conversation` branch below (the e3131cc2 D-003 anchor).
+                    self._abandon_half_restored(conv_id)
                 else:
-                    self._ended_conversations[conv_id] = prior
+                    # Best-effort teardown of the just-created conversation.
+                    # end_conversation removes conv_id from conversation_stacks and
+                    # ends the FSM instance (fsm_manager.instances). Swallow any teardown
+                    # error so it never masks the original failure.
+                    try:
+                        self.end_conversation(conv_id)
+                    except Exception as teardown_error:
+                        logger.warning(
+                            "restore_session teardown of half-restored conversation "
+                            f"'{conv_id}' failed: {teardown_error!s}"
+                        )
+                    except BaseException:
+                        # A second interrupt inside the teardown (an END handler that
+                        # raises one) skips the per-frame bookkeeping of
+                        # `end_conversation`: finish it without handlers and let the
+                        # interrupt propagate.
+                        self._abandon_half_restored(conv_id)
+                        raise
+            finally:
+                # Whatever happened above, a second interrupt included, the ended
+                # cache is back as it was before this restore.
+                with self._stack_lock:
+                    if prior is None:
+                        self._ended_conversations.pop(conv_id, None)
+                    else:
+                        self._ended_conversations[conv_id] = prior
             raise
 
         return conv_id
+
+    def _abandon_half_restored(self, conv_id: str) -> None:
+        """Drop a half-restored conversation after an interrupt, running no handler.
+
+        Contract: *conv_id* is the root id the restore just started. Every frame of its stack
+        (a ``resume`` may have rebuilt pushed frames) loses its manager instance, gate and
+        turn budget through ``FSMManager._cleanup_conversation_resources``, the failed-start
+        cleanup; the stack entry, the idle stamp, the temporary definitions no live frame
+        uses and the event log writer go too. Never raises for a missing entry, so it is
+        safe after a teardown that already ran part of this.
+        """
+        with self._stack_lock:
+            frame_ids = [
+                f.conversation_id for f in self.conversation_stacks.get(conv_id, [])
+            ]
+        for frame_id in dict.fromkeys([*reversed(frame_ids), conv_id]):
+            self.fsm_manager._cleanup_conversation_resources(frame_id)
+        with self._stack_lock:
+            self.conversation_stacks.pop(conv_id, None)
+            self._last_accessed.pop(conv_id, None)
+        self._release_unreferenced_temp_definitions()
+        release_event_writer(self, conv_id)
 
     def _restorable_internal(self, state: SessionState) -> dict[str, Any] | None:
         """The internal context entries a restore may seed: only the keys the RUNNING

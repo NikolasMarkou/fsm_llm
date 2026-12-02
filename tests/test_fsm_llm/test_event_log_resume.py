@@ -13,6 +13,7 @@ sequences, never timing.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import threading
 import uuid
@@ -264,16 +265,19 @@ class TestOneRestoreBody:
         if kept:  # the kept id is free again
             api.start_conversation(_suppress_start=True, _conversation_id=kept)
 
-    @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize(
+        "interrupt", [KeyboardInterrupt, SystemExit, asyncio.CancelledError]
+    )
     @pytest.mark.parametrize("stage", ["seed", "set_state", "record"])
     @pytest.mark.parametrize("kept", [None, "kept-6"])
     @pytest.mark.parametrize("prior", [False, True], ids=["no-prior", "prior-entry"])
-    def test_an_interrupt_tears_the_conversation_down_like_an_error(
+    def test_an_interrupt_tears_the_conversation_down_and_runs_no_end_handler(
         self, tmp_path, interrupt: type[BaseException], stage: str, kept, prior: bool
     ):
-        """Claim 7 (D-006 of plan 0bcc06f1): a KeyboardInterrupt or SystemExit in the setup
-        leaves nothing behind, fires the END handlers once (deliberate, as for an error),
-        keeps the ended cache as it was and re-raises the interrupt itself."""
+        """Claim 7 (D-010 of plan 0bcc06f1, superseding D-006): an interrupt or a cancel in
+        the setup leaves nothing behind, runs NO END handler (as a failed start and a turn
+        interrupt run none), keeps the ended cache as it was and re-raises the interrupt
+        itself."""
         api = _api(tmp_path)
         source, state = _saved(api)
         ended: list[int] = []
@@ -311,17 +315,19 @@ class TestOneRestoreBody:
         assert list(api.conversation_stacks) == [source]
         assert set(api.fsm_manager._conversation_locks) == locks_before
         assert api._ended_conversations == cache_before
-        assert len(ended) == 1  # END handlers fire on the teardown, on purpose
+        assert ended == []  # no END handler runs for an interrupt (D-010)
         again = api._restore_conversation(state, lambda cid: None, conversation_id=kept)
         assert api.get_current_state(again) == state.current_state
 
-    def test_a_failing_teardown_never_masks_an_interrupt(self, tmp_path):
-        """The inner swallow stays ``Exception`` only: the original interrupt is what
-        propagates when the teardown fails with an ordinary error."""
+    def test_an_interrupt_never_calls_end_conversation(self, tmp_path):
+        """The interrupt branch reuses no ``end_conversation``: the original interrupt
+        propagates even when ending would be refused."""
         api = _api(tmp_path)
         _, state = _saved(api)
+        refused: list[str] = []
 
         def refuse_end(conversation_id: str) -> None:
+            refused.append(conversation_id)
             raise FSMError("teardown refused")
 
         with patch.object(api, "end_conversation", refuse_end):
@@ -330,6 +336,79 @@ class TestOneRestoreBody:
                     state,
                     lambda cid: (_ for _ in ()).throw(KeyboardInterrupt()),
                 )
+        assert refused == []
+
+    @pytest.mark.parametrize("prior", [False, True], ids=["no-prior", "prior-entry"])
+    @pytest.mark.parametrize(
+        "first",
+        [RuntimeError("setup boom"), KeyboardInterrupt()],
+        ids=["error-then-interrupt", "interrupt-then-interrupt"],
+    )
+    def test_a_second_interrupt_in_the_teardown_leaves_the_ended_cache_restored(
+        self, tmp_path, first: BaseException, prior: bool
+    ):
+        """A second Ctrl-C inside the teardown (D-010 of plan 0bcc06f1): the ended cache is
+        restored, nothing stays registered, and the SECOND interrupt propagates with the
+        first as its ``__context__``."""
+        api = _api(tmp_path)
+        source, state = _saved(api)
+        kept = "kept-7"
+        if prior:
+            api.start_conversation(_suppress_start=True, _conversation_id=kept)
+            api.end_conversation(kept)
+        cache_before = dict(api._ended_conversations)
+        second = KeyboardInterrupt()
+        real = api._release_unreferenced_temp_definitions
+        seen: list[int] = []
+
+        def interrupted() -> None:
+            # the first call comes after the cache write of an error teardown, or from the
+            # abandon of an interrupt: either way the second Ctrl-C lands there once
+            seen.append(1)
+            if len(seen) == 1:
+                raise second
+            real()
+
+        def record(conversation_id: str) -> None:
+            raise first
+
+        with (
+            patch.object(api, "_release_unreferenced_temp_definitions", interrupted),
+            pytest.raises(KeyboardInterrupt) as caught,
+        ):
+            api._restore_conversation(state, record, conversation_id=kept)
+        assert caught.value is second and second.__context__ is first
+        assert api._ended_conversations == cache_before
+        assert api.list_active_conversations() == [source]
+        assert set(api.fsm_manager.instances) == {source}
+        assert list(api.conversation_stacks) == [source]
+        again = api._restore_conversation(state, lambda cid: None, conversation_id=kept)
+        assert api.get_current_state(again) == state.current_state
+
+    def test_a_second_interrupt_from_an_end_handler_removes_the_stack_entry(
+        self, tmp_path
+    ):
+        """An END handler that raises KeyboardInterrupt during the Exception teardown skips
+        the per-frame bookkeeping of ``end_conversation``: the fallback still removes the
+        stack entry and the second interrupt propagates."""
+        api = _api(tmp_path)
+        source, state = _saved(api)
+        second = KeyboardInterrupt()
+
+        def handler(ctx: Any) -> dict[str, Any]:
+            raise second
+
+        api.register_handler(
+            api.create_handler("end-int").at(HandlerTiming.END_CONVERSATION).do(handler)
+        )
+        with pytest.raises(KeyboardInterrupt) as caught:
+            api._restore_conversation(
+                state, lambda cid: (_ for _ in ()).throw(RuntimeError("boom"))
+            )
+        assert caught.value is second
+        assert api.list_active_conversations() == [source]
+        assert list(api.conversation_stacks) == [source]
+        assert set(api.fsm_manager.instances) == {source}
 
     def test_a_failing_teardown_never_masks_the_original_error(self, tmp_path):
         api = _api(tmp_path)
@@ -904,6 +983,62 @@ class TestAFailureAfterTheLockFreesIt:
         assert not again.has_writer(cid) and _lock_is_free(again.root, cid)
         resumed, _ = api2.resume(cid)  # not "is live in this API"
         assert resumed == cid
+
+    @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
+    def test_an_interrupt_in_resume_runs_no_end_handler_and_an_error_does(
+        self,
+        log: EventLog,
+        after_crash: Any,
+        interrupt: type[BaseException],
+    ) -> None:
+        """D-010 of plan 0bcc06f1: a resume that fails after its frames were rebuilt ends
+        them with END handlers for an error and with none for an interrupt."""
+        api = _logged_api(log)
+        cid = _stacked(api, depth=3)
+        counts: dict[str, int] = {}
+        for name, error in (
+            ("error", FSMError("injected")),
+            ("interrupt", interrupt()),
+        ):
+            again = after_crash()
+            api2 = _logged_api(again)
+            ended: list[int] = []
+            api2.register_handler(
+                api2.create_handler("end-watch")
+                .at(HandlerTiming.END_CONVERSATION)
+                .do(lambda ctx, ended=ended: ended.append(1) or {})
+            )
+            target = "fsm_llm.engine.api.forks.record_resumed"
+            with patch(target, side_effect=error), pytest.raises(type(error)):
+                api2.resume(cid)
+            _nothing_left(api2, again)
+            assert not again.has_writer(cid) and _lock_is_free(again.root, cid)
+            counts[name] = len(ended)
+            again.close()
+        assert counts["error"] > 0 and counts["interrupt"] == 0
+
+    @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
+    def test_an_interrupt_in_fork_tears_down_every_frame_with_no_end_handler(
+        self, log: EventLog, interrupt: type[BaseException]
+    ) -> None:
+        source = _logged_api(log)
+        cid = _stacked(source, depth=3)
+        api = _logged_api(log)
+        ended: list[int] = []
+        api.register_handler(
+            api.create_handler("end-watch")
+            .at(HandlerTiming.END_CONVERSATION)
+            .do(lambda ctx: ended.append(1) or {})
+        )
+        boom = interrupt()
+        with (
+            patch("fsm_llm.engine.api.forks.record_forked", side_effect=boom),
+            pytest.raises(interrupt) as caught,
+        ):
+            api.fork(cid, at_turn=2)
+        assert caught.value is boom and ended == []
+        _nothing_left(api, log, frozenset({cid}))
+        assert api.fork(cid, at_turn=2)  # the same fork works once the fault is gone
 
     def test_a_definition_the_log_cannot_give_back_frees_the_lock(
         self, log: EventLog, after_crash: Any
