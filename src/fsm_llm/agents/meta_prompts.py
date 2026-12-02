@@ -131,6 +131,28 @@ _ARTIFACT_SCHEMAS: dict[ArtifactType, dict[str, Any]] = {
     ArtifactType.AGENT: _AGENT_SCHEMA,
 }
 
+# The rules of the `when` gate, one text for the two prompts that teach it: the FSM build hint
+# below and `meta_design.ops.edit_prompt` (the same sentences were written twice and could drift).
+# Contract: one line of plain text (no newline, no double space), it starts at "op is one of" so a
+# caller writes "... {key, op, value}: " before it, and it ends with a full stop. Plan
+# fbd481b2 D-005: it says what an edge with no `when` does (it fires on the very next message, so a
+# state that only narrates cannot be talked in) and gives the one holding pattern the closed grammar
+# can write, a key of the state's own gated by `exists`. Keep the sentence "the other branch of a
+# decision is that one edge with no when, tried last" verbatim (test_conditions pins it).
+WHEN_RULES = (
+    f"op is one of {', '.join(META_WHEN_OPS)}; value is plain text (a number for the ordering "
+    "ops, comma separated words for in, anything for exists, which only waits for the key to be "
+    "given). A transition with no when is taken on the very next message whatever the user says, "
+    "and required_context_keys only says what to extract and holds nothing, so leave when off "
+    "only for a state that has nothing to wait for, and at most one per state; the other branch "
+    "of a decision is that one edge with no when, tried last. To let the user ask or talk in a "
+    "state before it moves on, give that state its own key such as ready_after_<state_id> (its "
+    "extraction_instructions set it only when the user asks to go on after this state's reply) "
+    "and gate its edge with when {key: ready_after_<state_id>, op: exists}, a different key for "
+    "each such state; while the gate is not met the conversation stays in the state and the "
+    "reply answers the user."
+)
+
 # DECISION plan-2026-11-28T175224-276ef57a/D-070
 # The FSM text says a confirmation state is for a task that asks the user to approve something, and that
 # telling the user a result is the reply of the last state: after D-067 taught the `confirmed` key, both
@@ -146,12 +168,7 @@ _TYPE_EXAMPLES: dict[ArtifactType, str] = {
         "extraction_instructions what to take from the user's message (only if the user "
         "states it in that message, else leave it unset), and every state "
         "says in response_instructions what the bot replies. A transition out of such a "
-        "state carries a when gate {key, op, value}: op is one of "
-        f"{', '.join(META_WHEN_OPS)}; value is plain text (a number for the ordering "
-        "ops, comma separated words for in, anything for exists, which only waits for "
-        "the key to be given). A transition with no when is always taken, so leave it "
-        "off only where nothing is collected, and at most one per state; the other branch of "
-        "a decision is that one edge with no when, tried last. "
+        f"state carries a when gate {{key, op, value}}: {WHEN_RULES} "
         "To ask the user to confirm, the state lists one key, such as confirmed, in "
         "required_context_keys and its gate is when {key: confirmed, op: ==, value: true}; "
         "never name a key yes or no. Do this only when the task asks the user to approve or "

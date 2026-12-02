@@ -57,6 +57,7 @@ from typing import Any
 from fsm_llm.agents.constants import META_WHEN_OPS, MetaDefaults
 from fsm_llm.agents.exceptions import BuilderError
 from fsm_llm.agents.meta_builder.conditions import compile_when
+from fsm_llm.agents.meta_prompts import WHEN_RULES
 from fsm_llm.llm.json_extraction import extract_json_from_text
 from fsm_llm.text import safe_text
 
@@ -232,16 +233,14 @@ def edit_prompt(spec_text: str, change: str, requirement: str = "") -> str:
         "- update_state: state_id and only the fields to change (description, purpose, "
         "extraction_instructions, response_instructions, required_context_keys).\n"
         "- remove_state: state_id (every edge into it goes with it; its own edges go too; the "
-        "initial state cannot be removed).\n"
+        'initial state cannot be removed), as {"op":"remove_state","state_id":"ask_phone"}.\n'
         "- add_transition: from_state, target_state, description and when {key, op, value}: "
-        f"op is one of {', '.join(META_WHEN_OPS)}; value is plain text (a number for the "
-        "ordering ops, comma separated words for in, anything for exists, which only waits for "
-        "the key to be given). A transition with no when is always taken, so leave it off only "
-        "where nothing is collected, and at most one per state; the other branch of a decision "
-        "is that one edge with no when, tried last.\n"
+        f"{WHEN_RULES}\n"
         "- remove_transition: from_state, target_state (it removes every edge between them).\n"
         "- set_initial_state: state_id.\n"
-        "A state a transition names must exist when the op runs. Use only these ops and only "
+        "A state a transition names must exist when the op runs. An edge that is already in the "
+        "FSM is not added again, and naming a state that is not in the FSM above and was not "
+        "added by an earlier op refuses the whole list. Use only these ops and only "
         "these arguments.\nExample:\n"
         f"{_EXAMPLE}\nDo NOT output the whole FSM. Do NOT output type definitions.</instructions>"
     )

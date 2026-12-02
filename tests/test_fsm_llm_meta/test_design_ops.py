@@ -27,6 +27,7 @@ from typing import Any
 import pytest
 
 from fsm_llm.agents.constants import META_WHEN_OPS, MetaDefaults
+from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.meta_design import ApplyResult, apply_ops, decompile
 from fsm_llm.agents.meta_design.decompile import spec_text
 from fsm_llm.agents.meta_design.ops import (
@@ -39,6 +40,7 @@ from fsm_llm.agents.meta_design.ops import (
     edit_prompt,
     parse_reply,
 )
+from fsm_llm.agents.meta_prompts import _TYPE_EXAMPLES, WHEN_RULES
 
 _MODULE = sys.modules["fsm_llm.agents.meta_design.ops"]
 
@@ -1015,6 +1017,31 @@ class TestPrompt:
             assert f"- {op}:" in prompt
         assert "Example:" in prompt and "ask_phone" in prompt
         assert ", ".join(META_WHEN_OPS) in prompt
+
+    def test_the_prompt_shares_the_when_rules_with_the_build_hint(self):
+        # Plan fbd481b2 D-005: one constant, two call sites, so the texts cannot drift.
+        flat = " ".join(self._prompt().split())
+        assert "leave it off only where nothing is collected" not in flat
+        assert WHEN_RULES in flat
+        hint = " ".join(_TYPE_EXAMPLES[ArtifactType.FSM].split())
+        assert WHEN_RULES in hint
+        assert "taken on the very next message whatever the user says" in flat
+        assert "ready_after_<state_id>" in flat
+        assert (
+            "the other branch of a decision is that one edge with no when, tried last"
+            in flat
+        )
+
+    def test_the_prompt_has_a_remove_state_example_and_the_refusal_sentence(self):
+        flat = " ".join(self._prompt().split())
+        assert '{"op":"remove_state","state_id":"ask_phone"}' in flat
+        assert "An edge that is already in the FSM is not added again" in flat
+        assert (
+            "naming a state that is not in the FSM above and was not added by an earlier "
+            "op refuses the whole list" in flat
+        )
+        assert "A state a transition names must exist when the op runs." in flat
+        assert self._prompt().count("Example:\n") == 1
 
     def test_the_spec_is_between_the_markers(self):
         prompt = self._prompt()

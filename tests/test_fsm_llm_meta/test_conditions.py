@@ -443,6 +443,31 @@ class TestAssemblyOfGatedEdges:
             in " ".join(hint.split())
         )
 
+    def test_the_prompt_says_what_an_edge_with_no_when_does_and_how_to_hold_a_state(
+        self,
+    ):
+        # Plan fbd481b2 D-005: the story FSM advanced on every message because the old text
+        # said "leave it off only where nothing is collected" and never said what the edge does.
+        hint, _ = _TYPE_EXAMPLES[ArtifactType.FSM].split("Example:\n", 1)
+        flat = " ".join(hint.split())
+        assert "leave it off only where nothing is collected" not in flat
+        assert "taken on the very next message whatever the user says" in flat
+        assert (
+            "required_context_keys only says what to extract and holds nothing" in flat
+        )
+        assert "ready_after_<state_id>" in flat
+        assert "{key: ready_after_<state_id>, op: exists}" in flat
+        assert "a different key for each such state" in flat
+        assert "the reply answers the user" in flat
+        prompt = " ".join(build_artifact_prompt(ArtifactType.FSM, "a bot").split())
+        assert "ready_after_<state_id>" in prompt
+        agent = build_artifact_prompt(ArtifactType.AGENT, "a bot")
+        assert "ready_after_" not in agent
+        assert "whatever the user says" not in agent
+
+    def test_the_fsm_hint_has_one_example_marker(self):
+        assert _TYPE_EXAMPLES[ArtifactType.FSM].count("Example:\n") == 1
+
     def test_the_prompt_says_the_closing_state_has_no_edge_out(self):
         # Live (plan 276ef57a step 1.1): without this sentence 27b gave the closing
         # state a self-loop on every build and the loader refused all of them.
