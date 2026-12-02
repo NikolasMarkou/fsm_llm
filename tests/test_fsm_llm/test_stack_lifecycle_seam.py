@@ -459,6 +459,56 @@ class TestEndConversationRaisesTheEndHandlerErrorAfterTheTeardown:
         with pytest.raises(FSMError):
             api.end_conversation("no-such-conversation")
 
+    def test_ending_an_id_another_api_holds_leaves_its_event_writer_alone(
+        self, tmp_path
+    ):
+        """W3 of the iteration review: two APIs share one ``EventLog`` and B owns the id. A's end
+        of it raises not-found BEFORE the writer release, so B's writer and file lock stay."""
+        from fsm_llm.runtime import EventLog
+
+        log = EventLog(tmp_path / "logs")
+        other = API(
+            fsm_definition=_make_fsm("main"),
+            llm_interface=MockLLM2Interface(),
+            event_log=log,
+        )
+        mine = API(
+            fsm_definition=_make_fsm("main"),
+            llm_interface=MockLLM2Interface(),
+            event_log=log,
+        )
+        try:
+            conv_id, _ = other.start_conversation()
+            assert log.has_writer(conv_id)
+            with pytest.raises(FSMError):
+                mine.end_conversation(conv_id)
+            assert log.has_writer(conv_id)
+            assert other.list_active_conversations() == [conv_id]
+        finally:
+            other.close()
+            mine.close()
+            log.close()
+
+    @pytest.mark.parametrize(
+        "error", [FSMError("not found (a racing end won)"), TypeError("not a handler")]
+    )
+    def test_only_an_end_handler_error_is_raised_a_racing_or_other_failure_stays_a_warning(
+        self, api, error
+    ):
+        """Note 6 of the review: the frame is torn down by another end (or the end fails with an
+        error that is no END handler error) and the stacked end keeps the old WARNING."""
+        conv_id, _ = api.start_conversation()
+        manager_end = api.fsm_manager.end_conversation
+
+        def end_then_fail(frame_id, *args, **kwargs):
+            manager_end(frame_id, *args, **kwargs)  # the winner of the race ended it
+            raise error
+
+        api.fsm_manager.end_conversation = end_then_fail  # type: ignore[method-assign]
+        api.end_conversation(conv_id)  # no raise
+        assert api.list_active_conversations() == []
+        assert api.fsm_manager.instances == {}
+
     def test_the_stale_sweep_counts_a_torn_down_conversation_as_cleaned(self, tmp_path):
         """Caller verdict (quiet): the sweep logs the error and carries on, and the id whose END
         handler raised after the teardown is still listed as cleaned."""

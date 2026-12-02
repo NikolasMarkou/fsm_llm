@@ -13,6 +13,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.core.definitions import ConversationBusyError, FSMError
+from fsm_llm.handlers import HandlerExecutionError
 from fsm_llm.logging import logger
 
 from .delegated import cancel_delegated_runs, end_runs_of
@@ -155,7 +156,11 @@ class LifecycleMixin(_ApiSurface):
         AFTER its frame was torn down: every frame is still ended, the cache and
         bookkeeping are written and the writer is released, then the first such
         error is raised, as ``FSMManager.end_conversation`` and ``pop_fsm`` do.
-        A frame whose instance was already gone stays a WARNING.
+        Only an END handler error (``HandlerExecutionError``) is raised that way: a frame
+        whose instance was already gone (an end that raced this one) and any other failure
+        of a frame's end stay a WARNING. An id with no stack (unknown, already ended, or
+        held by another API on a shared event log) raises its error at once, before the
+        writer release, so it never closes a writer this API did not open.
         """
         # DECISION plan-2026-09-21T203800-8a03483a/D-050
         # Read the cache, then end the frames, and only THEN drop the API
@@ -196,8 +201,8 @@ class LifecycleMixin(_ApiSurface):
         frame_ids = [f.conversation_id for f in reversed(stack)] or [conversation_id]
         ended: set[str] = set()
         end_error: Exception | None = None
+        unstacked_error: Exception | None = None
         for frame_id in frame_ids:
-            present_before = self._frame_instance_present(frame_id)
             try:
                 self.fsm_manager.end_conversation(frame_id)
                 ended.add(frame_id)
@@ -227,8 +232,10 @@ class LifecycleMixin(_ApiSurface):
                         end_runs_of(self, conversation_id, frame.conversation_id)
                     raise
                 ended.add(frame_id)
-                if (present_before or not stack) and end_error is None:
+                if isinstance(e, HandlerExecutionError) and end_error is None:
                     end_error = e  # raised after the teardown below
+                elif not stack:
+                    unstacked_error = e  # no stack: raised below
                 else:
                     logger.warning(f"Error ending FSM {frame_id}: {e!s}")
 
@@ -254,6 +261,11 @@ class LifecycleMixin(_ApiSurface):
         # never waited for), do NOT call the launcher under `_stack_lock`, and do NOT let a
         # launcher error fail an end that already tore the conversation down.
         cancel_delegated_runs(self._targets, conversation_id, frame_ids)
+        if unstacked_error is not None:
+            # An id this API never held (unknown, ended, or owned by another API on a shared event
+            # log) has nothing of this API's to tear down: raise before the writer release, which
+            # would close the writer the owner of that id holds.
+            raise unstacked_error
 
         # D-011: pushed sub-FSM defs now live in _temp_fsm_definitions for the
         # frame's lifetime (the post-push pop was removed). This conversation's
