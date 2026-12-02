@@ -173,8 +173,20 @@ class _ScalarSpec(_Model):
         low, high = self.minimum, self.maximum
         if low is not None and high is not None and low > high:
             raise ValueError("minimum is above maximum")
+        if self.enum is not None:
+            # The value check itself (one source of truth) says which entry its bounds refuse.
+            bounded = TypeAdapter(self._bounded_annotation(kind))
+            for entry in self.enum:
+                try:
+                    bounded.validate_python(entry)
+                except ValidationError:
+                    raise ValueError(
+                        f"an enum entry of type {type(entry).__name__} is outside the "
+                        f"bounds of its {kind} option, so it can never match"
+                    ) from None
 
-    def scalar_annotation(self, kind: str) -> Any:
+    def _bounded_annotation(self, kind: str) -> Any:
+        """The annotation of a ``kind`` value with its bounds and without the ``enum`` list."""
         base: Any
         if kind == "string":
             # maxLength 0 is a bound (the empty text only), not "unset": test ``is None``.
@@ -185,6 +197,10 @@ class _ScalarSpec(_Model):
         else:
             number = StrictInt if kind == "integer" else _FiniteFloat | StrictInt
             base = Annotated[number, Field(ge=self.minimum, le=self.maximum)]
+        return base
+
+    def scalar_annotation(self, kind: str) -> Any:
+        base = self._bounded_annotation(kind)
         if self.enum is not None:
             allowed = self.enum
 

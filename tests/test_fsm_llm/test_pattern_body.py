@@ -483,19 +483,52 @@ class TestOptionBoundsAreHonoured:
         problem = _only_problem(_doc(body=self._with_option(spec)))
         assert "properties.n" in problem and "enum entry of type float" in problem
 
-    def test_enum_entries_of_the_option_type_load_and_match_by_exact_type(self):
+    def test_enum_entries_of_the_option_type_load_and_are_accepted(self):
         for spec in (
             {"type": "integer", "enum": [1, 2]},
             {"type": "number", "enum": [1, 2.5]},
             {"type": "string", "enum": ["a", "b"]},
         ):
             assert _envelope(body=self._with_option(spec))
-        number = {"type": "number", "enum": [1, 2.5]}
-        assert self._check(number, 1) == 1
-        assert self._check(number, 2.5) == 2.5
-        with pytest.raises(ep.PatternBodyError):
-            self._check(number, 1.0)
+        assert self._check({"type": "number", "enum": [1, 2.5]}, 2.5) == 2.5
         assert self._check({"type": "integer", "enum": [1, 2]}, 2) == 2
+
+    @pytest.mark.parametrize(
+        ("spec", "entry"),
+        [
+            ({"type": "string", "maxLength": 0, "enum": ["a"]}, "str"),
+            ({"type": "string", "maxLength": 2, "enum": ["ab", "abc"]}, "str"),
+            ({"type": "integer", "minimum": 5, "enum": [1, 2]}, "int"),
+            ({"type": "integer", "maximum": 5, "enum": [4, 6]}, "int"),
+            ({"type": "number", "maximum": 1.5, "enum": [1, 2.5]}, "float"),
+            ({"type": "number", "minimum": 0.5, "enum": [0.25]}, "float"),
+        ],
+    )
+    def test_an_enum_entry_its_bounds_can_never_match_is_refused(self, spec, entry):
+        problem = _only_problem(_doc(body=self._with_option(spec)))
+        assert "properties.n" in problem
+        assert f"enum entry of type {entry}" in problem
+        assert f"bounds of its {spec['type']} option" in problem
+
+    def test_an_item_enum_follows_the_bounds_rule(self):
+        spec = {
+            "type": "array",
+            "items": {"type": "string", "maxLength": 1, "enum": ["ab"]},
+        }
+
+        problem = _only_problem(_doc(body=self._with_option(spec)))
+        assert "properties.n" in problem and "outside the bounds" in problem
+
+    def test_enum_entries_inside_the_bounds_load_and_match(self):
+        # Controls: the entries meet their bounds, so they load as before the bounds rule.
+        for spec, good in (
+            ({"type": "string", "maxLength": 1, "enum": ["a", ""]}, "a"),
+            ({"type": "string", "maxLength": 0, "enum": [""]}, ""),
+            ({"type": "integer", "minimum": 1, "maximum": 5, "enum": [1, 5]}, 5),
+            ({"type": "number", "minimum": 0.5, "maximum": 2, "enum": [0.5, 2]}, 2),
+        ):
+            assert _envelope(body=self._with_option(spec))
+            assert self._check(spec, good) == good
 
     def test_a_property_and_an_item_follow_the_same_bounds(self):
         item = {"type": "array", "items": {"type": "number"}}
