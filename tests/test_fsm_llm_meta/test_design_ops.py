@@ -610,6 +610,57 @@ class TestRefusals:
             "already exists",
         )
 
+    def _gated_spec(self, op: str, value: Any) -> dict[str, Any]:
+        spec = _spec("pizza")
+        spec["transitions"].append(
+            {
+                "from_state": "start",
+                "target_state": "done",
+                "description": "Gated",
+                "when": {"key": "age", "op": op, "value": value},
+            }
+        )
+        return spec
+
+    def _again(self, spec: dict[str, Any], op: str, value: Any) -> ApplyResult:
+        edge = {
+            "op": "add_transition",
+            "from_state": "start",
+            "target_state": "done",
+            "description": "Again",
+            "when": {"key": "age", "op": op, "value": value},
+        }
+        return apply_ops(spec, [edge])
+
+    @pytest.mark.parametrize("value", [18, "18", "18.0", " 18 ", 18.0])
+    def test_a_numeric_gate_written_another_way_is_a_duplicate(self, value):
+        # the decompiled spec holds the number 18, the model answers text (A7 of plan d8354ea3)
+        result = self._again(self._gated_spec(">=", 18), ">=", value)
+        assert result.errors == (
+            "op #0 (add_transition): the edge from 'start' to 'done' with that gate "
+            "already exists",
+        )
+        assert result.applied == 0
+
+    def test_an_in_gate_with_other_spacing_is_a_duplicate(self):
+        result = self._again(self._gated_spec("in", "a,b"), "in", "a, b")
+        assert result.errors == (
+            "op #0 (add_transition): the edge from 'start' to 'done' with that gate "
+            "already exists",
+        )
+
+    def test_a_really_different_gate_is_still_applied(self):
+        spec = self._gated_spec(">=", 18)
+        assert self._again(spec, ">=", "19").errors == ()
+        assert self._again(spec, ">", "18").errors == ()
+        assert self._again(spec, ">=", "18").errors != ()
+        assert self._again(self._gated_spec("in", "a,b"), "in", "a,c").errors == ()
+
+    def test_an_uncompilable_gate_is_compared_by_its_json(self):
+        spec = self._gated_spec(">=", "many")
+        assert self._again(spec, ">=", "many").errors != ()
+        assert self._again(spec, ">=", "much").errors == ()
+
     def test_a_second_edge_between_two_states_with_another_gate_is_fine(self):
         other = {"key": "size", "op": "==", "value": "large"}
         edge = {

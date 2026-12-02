@@ -28,7 +28,8 @@ Interface contract
   Refused: more than ``MAX_OPS`` ops, an op that is not an object or outside the list, an unknown,
   missing or wrong-typed argument, a text over ``MAX_TEXT_CHARS``, an unknown or duplicate state,
   an edge to a state that does not exist, removing the initial state, removing an edge that is not
-  there, an edge that already exists (same ends and same gate: a second one adds nothing; edges
+  there, an edge that already exists (same ends and same gate, the gate compared by what
+  ``compile_when`` makes of it, so ``18`` and ``"18.0"`` are one: a second one adds nothing; edges
   with different gates between the same two states are fine), an ``update_state`` with nothing to
   change.
   ``remove_state`` takes every edge into and out of the state with it (what the prompt says and
@@ -45,10 +46,13 @@ Interface contract
 from __future__ import annotations
 
 import copy
+import json
 from dataclasses import dataclass
 from typing import Any
 
 from fsm_llm.agents.constants import META_WHEN_OPS, MetaDefaults
+from fsm_llm.agents.exceptions import BuilderError
+from fsm_llm.agents.meta_builder.conditions import compile_when
 from fsm_llm.llm.json_extraction import extract_json_from_text
 from fsm_llm.text import safe_text
 
@@ -284,6 +288,30 @@ def _bad_when(when: Any) -> str | None:
     return None
 
 
+def _gate_key(when: Any) -> Any:
+    """What a gate means, for the duplicate-edge compare of ``add_transition``: ``None`` for no
+    gate, else the keys and the logic ``compile_when`` writes (so ``18``, ``"18"``, ``"18.0"``,
+    ``" 18 "`` and ``"a, b"`` against ``"a,b"`` are one gate). A gate that does not compile
+    falls back to its canonical JSON (assembly refuses it later anyway)."""
+    if not when:
+        return None
+    try:
+        condition = compile_when(when)
+    except BuilderError:
+        return json.dumps(when, sort_keys=True, default=str)
+    logic = condition.get("logic")
+    if logic:
+        # ``"18.0"`` compiles to the float 18.0 and ``"18"`` to the int 18: one number, one gate
+        logic = {
+            op: [var, int(x) if isinstance(x, float) and x.is_integer() else x]
+            for op, (var, x) in logic.items()
+        }
+    return (
+        tuple(condition["requires_context_keys"]),
+        json.dumps(logic, sort_keys=True),
+    )
+
+
 def _bad_arg(arg: str, value: Any) -> str | None:
     """Why the argument ``arg`` is refused (the ending of 'argument X ...'), or None."""
     if arg == "when":
@@ -400,9 +428,10 @@ def _apply_one(work: dict[str, Any], op: dict[str, Any], label: str) -> str | No
         when = op.get("when")
         if when and any(str(v).strip() for v in when.values()):
             edge["when"] = dict(when)
+        new_gate = _gate_key(edge.get("when"))
         if any(
-            (t.get("from_state"), t.get("target_state"), t.get("when"))
-            == (source, target, edge.get("when"))
+            (t.get("from_state"), t.get("target_state"), _gate_key(t.get("when")))
+            == (source, target, new_gate)
             for t in edges
         ):
             return (
