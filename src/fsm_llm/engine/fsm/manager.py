@@ -466,14 +466,16 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         # this thread never acquired. The caller may retry once the turn ends.
         if conv_lock is not None:
             self._acquire_or_refuse(conv_lock, conversation_id)
-            # Plan 0bcc06f1 step 10. The wait for the gate is where another
-            # end_conversation of this id may have ended it (or ended it and
-            # started the id again): re-check, lock-free, that `instances` still
-            # holds the very instance looked up above, like the readers
-            # (`_require_registered`). Do NOT skip it: a second end then ran the
-            # END handlers again and tore down a NEW conversation under a reused
-            # id. Do NOT take `_lock` here (it would invert the
-            # `_lock -> conv_lock` order).
+            # DECISION plan-2026-12-01T194323-0bcc06f1/D-011
+            # The wait for the gate is where another end_conversation of this id may
+            # have ended it (or ended it and started the id again): re-check,
+            # lock-free, that `instances` still holds the very instance looked up
+            # above, like the readers (`_require_registered`). Do NOT skip it: a
+            # second end then ran the END handlers again and tore down a NEW
+            # conversation under a reused id. Do NOT take `_lock` here, under
+            # `conv_lock`: it inverts the `_lock -> conv_lock` order (D-005 of plan
+            # 9925aa3a, pinned by test_fsm_lock_order.py). Keep the identity read
+            # lock-free, as `_require_registered` does for the readers.
             try:
                 _require_registered(self, conversation_id, instance)
             except FSMError:

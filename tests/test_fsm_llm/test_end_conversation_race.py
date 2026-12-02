@@ -13,22 +13,16 @@ from __future__ import annotations
 
 import asyncio
 import threading
-import time
 
 import pytest
 
-from fsm_llm.core.definitions import FSMDefinition, FSMError
+from fsm_llm.core.definitions import FSMError
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.handlers import HandlerTiming, create_handler
-from fsm_llm.testing import ScriptedLLM
-from tests.test_fsm_llm.test_fsm_lock_order import _FSM
+from tests.test_fsm_llm.test_event_log_resume import _manager
+from tests.test_fsm_llm.test_turn_gate import _wait_queued
 
 _BOUND = 10  # seconds: a wait that would hang fails instead
-
-
-def _manager() -> FSMManager:
-    llm = ScriptedLLM(responses={"chat": "ok", "done": "bye"})
-    return FSMManager(fsm_loader=lambda i: FSMDefinition(**_FSM), llm_interface=llm)
 
 
 def _end(manager: FSMManager, conversation_id: str, results: dict, name: str) -> None:
@@ -37,16 +31,6 @@ def _end(manager: FSMManager, conversation_id: str, results: dict, name: str) ->
         results[name] = None
     except BaseException as error:  # the row reads what the thread saw
         results[name] = error
-
-
-def _wait_until_queued(lock: object, waiting: int = 1) -> None:
-    """Wait (bounded) until ``waiting`` threads are queued on the gate."""
-    deadline = time.monotonic() + _BOUND
-    while time.monotonic() < deadline:
-        if len(getattr(lock, "_queue", ())) >= waiting:
-            return
-        time.sleep(0.005)
-    raise AssertionError("the second end never queued on the gate")
 
 
 class TestConcurrentEnd:
@@ -75,7 +59,7 @@ class TestConcurrentEnd:
             target=_end, args=(manager, cid, results, "second"), name="second"
         )
         second.start()
-        _wait_until_queued(manager._conversation_locks[cid])
+        _wait_queued(manager._conversation_locks[cid], 1)
         release.set()
         first.join(_BOUND)
         second.join(_BOUND)

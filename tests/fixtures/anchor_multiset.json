@@ -1764,6 +1764,11 @@
       "delta": 1,
       "reason": "plan 0bcc06f1 D-012 anchor added (pop_fsm: a frame already popped by another pop is not this call's pop)",
       "token": "plan-2026-12-01T194323-0bcc06f1/D-012"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 0bcc06f1 D-011 anchor added (end_conversation re-check after the gate takes no _lock)",
+      "token": "plan-2026-12-01T194323-0bcc06f1/D-011"
     }
   ]
 }
