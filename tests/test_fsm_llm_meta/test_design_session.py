@@ -696,12 +696,71 @@ class TestNoChangeAndNotApplied:
         assert reply.kind is ReplyKind.NOT_APPLIED
         assert "Orphaned states" in reply.text and _numbers(session) == [1]
 
-    def test_at_most_three_problems_are_listed_each_capped(self):
+    def test_every_refusal_line_the_lane_kept_is_listed_each_capped(self):
+        # plan fbd481b2 D-003: the reply used to show the first three lines of up to twenty
         many = _ops(*[{"op": "remove_state", "state_id": f"n{i}"} for i in range(8)])
         session, _ = _fsm(many)
         reply = session.send("remove them")
-        assert len(reply.text.splitlines()) <= 4
-        assert all(len(line) <= 310 for line in reply.text.splitlines())
+        lines = reply.text.splitlines()
+        assert [x for x in lines if x.startswith("- op #")] == [
+            f"- op #{i} (remove_state): state 'n{i}' does not exist" for i in range(8)
+        ]
+        assert all(len(line) <= 310 for line in lines)
+
+    def test_the_lines_shown_are_the_lanes_own_cap(self):
+        from fsm_llm.agents.meta_design import editlane, session_edit
+
+        assert session_edit._PROBLEMS == editlane._MAX_ERRORS == 20
+        many = _ops(*[{"op": "remove_state", "state_id": f"n{i}"} for i in range(24)])
+        session, _ = _fsm(many)
+        lines = session.send("remove them").text.splitlines()
+        assert len([x for x in lines if x.startswith("- ")]) == 20
+
+    def test_a_refusal_names_the_repair_rounds_and_one_next_step(self):
+        refused = _ops({"op": "remove_state", "state_id": "nowhere"})
+        session, _ = _fsm(refused)
+        lines = session.send("remove it").text.splitlines()
+        assert lines[-2] == "0 repair rounds ran."
+        assert lines[-1] == (
+            "Next: say the change again in other words or in smaller parts; "
+            "/show prints the draft."
+        )
+
+    def test_the_rounds_line_counts_the_rounds_that_ran(self):
+        refused = _ops({"op": "remove_state", "state_id": "nowhere"})
+        session, llm = _fsm(refused, refused, refused, max_repair_rounds=2)
+        reply = session.send("remove it")
+        assert reply.text.splitlines()[-2] == "2 repair rounds ran."
+        assert llm.builds == []
+
+    def test_an_invalid_result_also_names_the_rounds_and_the_next_step(self):
+        orphan = _ops(
+            {
+                "op": "add_state",
+                "state_id": "lonely",
+                "description": "d",
+                "purpose": "p",
+            }
+        )
+        session, _ = _fsm(orphan, orphan, max_repair_rounds=1)
+        lines = session.send("add a lonely state").text.splitlines()
+        assert "1 repair round ran." in lines
+        assert lines[-1].startswith("Next: say the change again")
+
+    def test_an_outage_and_a_read_only_draft_keep_their_text(self):
+        session, _ = _fsm(LLMResponseError("connection refused"))
+        text = session.send("change it").text
+        assert "repair round" not in text and "Next:" not in text
+        llm = ScriptedMetaLLM(intents=["workflow"], builds=[_wf()])
+        wf = _built(llm)
+        v = wf.current
+        assert v is not None
+        wf._history.reset()
+        wf._history.append(
+            kind="fsm", artifact={"states": 1}, spec=None, source="build"
+        )
+        read_only = wf.send("change it").text
+        assert "repair round" not in read_only and "Next:" not in read_only
 
     def test_an_outage_leaves_the_draft_and_says_the_model_was_down(self):
         session, _ = _fsm(LLMResponseError("connection refused"))
@@ -723,6 +782,81 @@ class TestNoChangeAndNotApplied:
         assert session.send("bad").kind is ReplyKind.NOT_APPLIED
         assert session.send("good").kind is ReplyKind.EDIT
         assert _numbers(session) == [1, 2]
+
+
+class TestRefusedChangeIsCarried:
+    """Plan fbd481b2 D-003: a refused change typed by the user stays in view of the next change of
+    the SAME version, as the user's own words (D-018 of plan 030aea07: never a refusal line, a
+    check finding or the model's note)."""
+
+    ASKED = "add a discuss step after intro"
+
+    def _refused(self, note: str = "MODELNOTE"):
+        return _ops({"op": "remove_state", "state_id": "nowhere"}, note=note)
+
+    def test_the_next_change_carries_the_refused_words_and_nothing_else(self):
+        session, llm = _fsm(self._refused(), _ops(say("Welcome")))
+        assert session.send(self.ASKED).kind is ReplyKind.NOT_APPLIED
+        assert session.send("yes, do that").kind is ReplyKind.EDIT
+        asked = _requirement(_prompt(llm))
+        assert self.ASKED in asked and REQUEST in asked
+        assert "does not exist" not in asked and "MODELNOTE" not in asked
+        assert "nowhere" not in asked
+
+    def test_the_accepted_version_keeps_both_lines_in_order(self):
+        session, _ = _fsm(self._refused(), _ops(say("Welcome")))
+        session.send(self.ASKED)
+        session.send("yes, do that")
+        v = session.current
+        assert v is not None
+        assert v.requirements == (REQUEST, self.ASKED, "yes, do that")
+
+    def test_an_accepted_version_clears_it(self):
+        session, llm = _fsm(self._refused(), _ops(say("One")), _ops(say("Two")))
+        session.send(self.ASKED)
+        session.send("first")
+        session.send("second")
+        assert self.ASKED in _requirement(_prompt(llm, -2))
+        # carried once, as part of the version; the pending slot itself is empty
+        assert session._refused is None
+
+    def test_an_undo_or_goto_leaves_the_refused_words_behind(self):
+        for move in (lambda s: s.undo(), lambda s: s.goto(1)):
+            session, llm = _fsm(_ops(say("One")), self._refused(), _ops(say("Two")))
+            session.send("first")
+            session.send(self.ASKED)
+            move(session)
+            session.send("next")
+            assert self.ASKED not in _requirement(_prompt(llm))
+
+    def test_the_same_message_again_is_not_carried_twice(self):
+        session, llm = _fsm(self._refused(), _ops(say("Welcome")))
+        session.send(self.ASKED)
+        session.send(self.ASKED)
+        # the words sit in the change block once and not again in the requirement
+        assert self.ASKED not in _requirement(_prompt(llm))
+        assert _prompt(llm).count(self.ASKED) == 1
+
+    def test_a_refused_fix_is_not_carried(self):
+        session, llm = _fsm(self._refused(), _ops(say("Welcome")))
+        session._edit("fix the thing code composed", source="fix", carry="code's line")
+        session.send("a real change")
+        assert "fix the thing code composed" not in _requirement(_prompt(llm))
+
+    def test_the_carry_stays_inside_the_requirement_ceiling(self):
+        session, llm = _fsm(self._refused(), _ops(say("Welcome")))
+        session.send("w" * 3000)
+        session.send("next")
+        assert len(_requirement(_prompt(llm))) <= MAX_REQUIREMENT_CHARS
+
+    def test_a_refused_refine_is_carried_too(self):
+        llm = ScriptedMetaLLM(
+            intents=["workflow"], builds=[_wf(), "not json", _wf("b")]
+        )
+        session = _built(llm)
+        assert session.send("break it").kind is ReplyKind.NOT_APPLIED
+        session.send("yes, add a critique step")
+        assert "break it" in _prompt(llm)
 
 
 # --------------------------------------------------------------------------- (f) caps

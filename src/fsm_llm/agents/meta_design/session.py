@@ -37,7 +37,12 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
   version (``adopt``) so undo, redo and goto cannot leave it on another draft. An accepted change
   adds a version; a result equal to the current draft (canonical JSON) adds none (``no_change``);
   a refused, invalid or failed change, a draft the builder cannot edit and an outage leave
-  everything as it was (``not_applied``), with the first problems in plain words. An empty
+  everything as it was (``not_applied``): every problem line the lane kept (at most its own cap of 20),
+  for a refused or invalid lane edit also how many repair rounds ran and one next step. A change the
+  USER typed and the lane (or a refine) refused is held in memory with the version object it was
+  refused against and added to the next change of that same version as one request line, in the
+  user's own words only (plan fbd481b2 D-003; never a refusal line, a check finding or the model's
+  note, never a change code composed, and dropped when the current version changes). An empty
   message after a build is refused with no model call. ``MetaBuilderError`` of the agent
   propagates only from ``start`` and from a ``send`` BEFORE the first build (an unknown artifact
   type, an agent that is not started); an edit after the build never raises it: a refine that the
@@ -249,6 +254,9 @@ class DesignSession(
         self._run = None
         # the ideas of the last /suggest more and the version OBJECT they were made for
         self._ideas = None
+        # the last change the user typed and the lane refused, with the version OBJECT it was
+        # refused against (plan fbd481b2 D-003; see ``session_edit.EditMixin._hold``)
+        self._refused = None
         self._default_ports = {}
         self._history = DraftHistory(history_cap, clock)
         self._lane: EditLane | None = None

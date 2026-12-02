@@ -21,11 +21,12 @@ from fsm_llm.text import safe_text
 
 from .checks import plain
 from .decompile import decompile, spec_text
+from .editlane import _MAX_ERRORS as _LANE_ERRORS
 from .editlane import EditOutcome
 from .history import DraftVersion
 from .ops import apply_ops
 from .reply import DesignReply, ReplyKind
-from .session_surface import _SessionSurface
+from .session_surface import _SessionSurface, count
 from .session_surface import canon as _canon
 
 __all__ = [
@@ -45,8 +46,11 @@ _JOIN = " ; "
 MAX_REQUIREMENT_CHARS = (
     FIRST_REQUEST_CHARS + KEPT_CHANGES * CHANGE_CARRY_CHARS + KEPT_CHANGES * len(_JOIN)
 )
-_PROBLEMS = 3
+# every refusal line the lane kept is shown (plan fbd481b2 D-003): one cap, the lane's own, so the
+# two cannot drift
+_PROBLEMS = _LANE_ERRORS
 _PROBLEM_CHARS = 300
+_NEXT_STEP = "Next: say the change again in other words or in smaller parts; /show prints the draft."
 
 _UNREADABLE = "the draft cannot be read as the builder's own spec"
 
@@ -61,6 +65,12 @@ def _carry(lines: Iterable[str]) -> tuple[str, ...]:
         first[:FIRST_REQUEST_CHARS],
         *(line[:CHANGE_CARRY_CHARS] for line in rest),
     )
+
+
+def _requirements(current: DraftVersion, held: str | None) -> tuple[str, ...]:
+    """The request lines of ``current`` and the refused change held for it, carried by the one
+    rule (first request, last ``KEPT_CHANGES``) so the ceiling ``MAX_REQUIREMENT_CHARS`` holds."""
+    return _carry([*current.requirements, held]) if held else current.requirements
 
 
 def _already_text(lines: tuple[str, ...]) -> str:
@@ -118,10 +128,11 @@ class EditMixin(_SessionSurface):
         if spec is None:
             return self._not_applied([why])
         config = self._agent.meta_config
+        held = self._held(current, change)
         result = self._edit_lane().edit(
             spec,
             change,
-            requirement=_JOIN.join(current.requirements),
+            requirement=_JOIN.join(_requirements(current, held)),
             max_rounds=config.max_repair_rounds,
             max_seconds=config.max_repair_seconds,
         )
@@ -130,7 +141,8 @@ class EditMixin(_SessionSurface):
         if result.outcome is EditOutcome.OUTAGE:
             return self._not_applied(list(result.errors), model_down=True)
         if result.outcome is not EditOutcome.APPLIED:
-            return self._not_applied(list(result.errors))
+            self._hold(current, change, carry)
+            return self._not_applied(list(result.errors), rounds=result.rounds_used)
         assert result.artifact is not None and result.spec is not None
         if _canon(result.artifact) == _canon(current.artifact):
             return self._no_change(result.already)
@@ -145,6 +157,7 @@ class EditMixin(_SessionSurface):
             source,
             carry,
             result.already,
+            held,
         )
 
     def _edit_refine(
@@ -154,12 +167,13 @@ class EditMixin(_SessionSurface):
         if seed is None:
             return self._not_applied([why])
         agent = self._agent
+        held = self._held(current, change)
         try:
             agent.adopt(
                 current.artifact,
                 artifact_type=current.kind,
                 spec=seed,
-                requirements=current.requirements,
+                requirements=_requirements(current, held),
                 warnings=current.warnings,
                 is_valid=current.is_valid,
             )
@@ -173,6 +187,7 @@ class EditMixin(_SessionSurface):
         if len(draft.requirements) != len(stored.requirements) + 1:
             # refine keeps the session and adds the change to the requirements only when it
             # applied: the lines after its first one are the problems it found
+            self._hold(current, change, carry)
             return self._not_applied(text.splitlines()[1:])
         if _canon(draft.artifact) == _canon(current.artifact):
             return self._no_change()
@@ -186,7 +201,28 @@ class EditMixin(_SessionSurface):
             "",
             source,
             carry,
+            held=held,
         )
+
+    def _held(self, current: DraftVersion, change: str) -> str | None:
+        """The refused change of the user held for ``current`` (this very version object), or
+        ``None``: the words of the same change again are not carried twice."""
+        pending = self._refused
+        if pending is None or pending[0] is not current or pending[1] == change:
+            return None
+        return pending[1]
+
+    def _hold(self, current: DraftVersion, change: str, carry: str | None) -> None:
+        # Plan fbd481b2 D-003 (a plain comment: the plan placed no anchor for it). A change the
+        # USER typed and the lane refused stays in view of the next change of the SAME version,
+        # as that user's own words (one requirement line), so "yes, do that" still says
+        # what "that" is. Keyed by the version object, so /undo, /goto, /load, /adopt and /resume
+        # drop it with no reset code; held in memory only (the design file format is unchanged).
+        # Do NOT carry a refusal line, a check finding or the model's note (D-018 of plan
+        # 030aea07: ``<requirement>`` sits outside the data fences), and do NOT hold a change code
+        # composed (``carry`` is not None: /fix, /fixrun, /apply).
+        if carry is None:
+            self._refused = (current, change)
 
     def _accept(
         self,
@@ -200,6 +236,7 @@ class EditMixin(_SessionSurface):
         source: str,
         carry: str | None,
         already: tuple[str, ...] = (),
+        held: str | None = None,
     ) -> DesignReply:
         # DECISION plan-2026-11-30T235344-030aea07/D-018
         # A change that code composed from a finding or from a test run (``fix``, ``fix_run``)
@@ -211,7 +248,9 @@ class EditMixin(_SessionSurface):
             kind=current.kind,
             artifact=artifact,
             spec=spec,
-            requirements=_carry([*current.requirements, carry or change]),
+            requirements=_carry(
+                [*current.requirements, *([held] if held else []), carry or change]
+            ),
             change=change,
             source=source,
             warnings=[plain(w) for w in warnings],
@@ -228,6 +267,7 @@ class EditMixin(_SessionSurface):
         if version.warnings:
             text += f"\n{len(version.warnings)} warning(s); /check lists them."
         text += _already_text(already)
+        self._refused = None
         return self._reply(text, ReplyKind.EDIT)
 
     def _no_change(self, already: tuple[str, ...] = ()) -> DesignReply:
@@ -237,8 +277,15 @@ class EditMixin(_SessionSurface):
         )
 
     def _not_applied(
-        self, problems: list[str], *, model_down: bool = False
+        self,
+        problems: list[str],
+        *,
+        model_down: bool = False,
+        rounds: int | None = None,
     ) -> DesignReply:
+        """The reply of a change that was not applied: the head line, the problem lines (at most
+        ``_PROBLEMS``), and, for a lane outcome (``rounds`` is the repair rounds that ran), that
+        count and one next step. A read-only draft and an outage pass no ``rounds``."""
         lines = [
             f"- {plain(p.strip().removeprefix('- '), _PROBLEM_CHARS)}"
             for p in problems
@@ -249,6 +296,8 @@ class EditMixin(_SessionSurface):
             if model_down
             else "The change was not applied; the draft is unchanged."
         )
+        if rounds is not None:
+            lines += [f"{count(rounds, 'repair round')} ran.", _NEXT_STEP]
         return self._reply("\n".join([head, *lines]), ReplyKind.NOT_APPLIED)
 
     def _carry_lines(self, lines: Iterable[str]) -> tuple[str, ...]:
