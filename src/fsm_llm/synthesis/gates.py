@@ -245,7 +245,8 @@ def _negation_operands(definition: FSMDefinition) -> list[GateFinding]:
             "negation-operands",
             sid,
             f"edge '{sid}' -> '{e.target_state}' gives '!' or '!!' more than one operand "
-            "and only the first is read: use one operand, or 'and' or 'or'",
+            "('!' reads only the first operand, '!!' is always false with more than one "
+            "operand): use one operand, or 'and' or 'or'",
         )
         for sid, state in definition.states.items()
         for e in state.transitions or []

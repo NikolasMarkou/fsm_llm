@@ -175,12 +175,10 @@ def generate_compact_ascii_diagram(
 
         # Add outgoing transitions if not a terminal state
         if state_id not in terminal_states:
-            targets = graph.get(state_id, [])
+            # Drop self-loops for compactness BEFORE the closing connector is chosen,
+            # so the last DRAWN edge gets it.
+            targets = [t for t in graph.get(state_id, []) if t[0] != state_id]
             for j, (target, desc, required_keys) in enumerate(targets):
-                # Skip self-loops for compactness
-                if target == state_id:
-                    continue
-
                 # Determine prefix based on position
                 if j == len(targets) - 1:
                     t_prefix = "    └─"
@@ -245,18 +243,14 @@ def generate_minimal_ascii_diagram(
         diagram_lines.append(label)
 
         # Add immediate transitions with simple arrows
-        targets = graph.get(state_id, [])
-        if not targets:
-            continue
-
+        # Self-loops and backward references are left out for clarity, BEFORE the
+        # closing connector is chosen, so the last DRAWN edge gets it.
+        targets = [
+            t
+            for t in graph.get(state_id, [])
+            if t[0] != state_id and t[0] not in state_positions
+        ]
         for j, (target, _desc, required_keys) in enumerate(targets):
-            # Skip self-loops and backward references for clarity
-            if target == state_id or (
-                target in state_positions
-                and state_positions[target] < len(diagram_lines)
-            ):
-                continue
-
             prefix = "  ├→" if j < len(targets) - 1 else "  └→"
             target_label = f"{prefix} {target}"
 

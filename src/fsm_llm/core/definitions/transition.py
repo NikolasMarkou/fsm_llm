@@ -197,7 +197,8 @@ def logic_has_unresolvable_reads(logic: Any) -> bool:
 def logic_has_extra_negation_operands(logic: Any) -> bool:
     """True when a `!` or `!!` node of `logic` holds two or more operands.
 
-    The evaluator reads only the first, so the second does nothing. Contract: `logic`
+    `!` reads only its first operand, so the second does nothing; `!!` with more than
+    one operand is always false (`bool()` refuses the extra arguments). Contract: `logic`
     is a `TransitionCondition.logic` value; None or malformed logic is False.
     """
     try:

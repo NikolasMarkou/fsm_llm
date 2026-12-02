@@ -488,6 +488,13 @@ class TestLogicalNotArgumentArity:
             evaluate_logic({"!!": [True, False]})
         assert any("!!" in r for r in records)
 
+    def test_double_negation_with_extra_operands_is_always_false(self):
+        """A8 pin (passes on the parent): the `negation-operands` text says `!!` is
+        always false with more than one operand, so the result must stay that."""
+        assert evaluate_logic({"!!": [True, True]}) is False
+        assert evaluate_logic({"!!": [False, True]}) is False
+        assert evaluate_logic({"!!": [True]}) is True
+
     def test_extra_args_still_return_the_negation_of_the_first(self):
         """SC-20: the RESULT is unchanged — this is observability, not semantics."""
         assert evaluate_logic({"!": [True, False]}) is False

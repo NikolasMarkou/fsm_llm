@@ -865,6 +865,10 @@ class TestNegationOperands:
         (found,) = [f for f in report.findings if f.code == "negation-operands"]
         assert (found.severity, found.state) == ("warning", "ask")
         assert "'ask' -> 'email'" in found.message
+        # A8: the text says what each operator really does
+        assert "'!' reads only the first operand" in found.message
+        assert "'!!' is always false with more than one operand" in found.message
+        assert "only the first is read" not in found.message
         assert report.is_valid and report.needs_repair
         line = report.repair_text()
         assert line.startswith("negation-operands [ask]:")

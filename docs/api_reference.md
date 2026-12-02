@@ -627,7 +627,7 @@ report.repair_text(2000)                   # one control-stripped, defanged line
 | `shadowed-edge`, `permanent-tie` | error | An edge that can never be chosen, or two unconditional edges that tie at the lowest priority |
 | `hollow-state` | warning | A state declares `required_context_keys` and every edge out of it is unconditional, so it moves on without the data |
 | `silent-state` | warning | A conversation state has no `response_instructions`, so the bot says nothing there; a router (no extraction and every edge tests a value with `logic`) is exempt, its silence is the design |
-| `negation-operands` | warning | An edge's `logic` gives `!` or `!!` more than one operand; the evaluator reads only the first, so the others do nothing (`{"!": [a, b]}` is `not a`) |
+| `negation-operands` | warning | An edge's `logic` gives `!` or `!!` more than one operand; `!` reads only the first operand (`{"!": [a, b]}` is `not a`) and `!!` is always false with more than one operand |
 | `pass-through-gate` | warning | A state that is not the first waits only on keys every path into it has already collected, so it passes on the first message in it; the repair line says to delete the state and point the edge into it at the state's own target |
 | `ungated-key`, `validator-warning`, `bulk-extraction`, `path-exceeds-budget` | warning | A required key no edge gates on, any other validator warning, extraction instructions with no declared key, a route longer than the turn budget |
 

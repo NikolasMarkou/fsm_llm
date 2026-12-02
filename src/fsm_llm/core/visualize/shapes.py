@@ -139,7 +139,7 @@ def _require_initial_state(states: dict[str, Any], initial_state: str) -> None:
         initial_state: the FSM's declared ``initial_state`` id.
 
     Raises:
-        ValueError: naming both fields, if the id is absent.
+        ValueError: naming both fields, if the id is absent or is not text.
     """
     # DECISION plan-2026-07-19T191147-4b664252/D-021 [STALE]
     # This guard belongs HERE, ahead of `build_graph_representation`, and NOT in
@@ -151,6 +151,12 @@ def _require_initial_state(states: dict[str, Any], initial_state: str) -> None:
     # rendered by `visualize_fsm_from_file` as the useless `"Error: 'start'"`. Do NOT
     # "fix" this instead by skipping unknown ids while sorting: that hides a malformed
     # definition behind a plausible-looking diagram. See decisions.md D-021.
+    # A non-text id (a list or a dict is unhashable) is the same documented ValueError,
+    # never the TypeError of the `in` test below.
+    if not isinstance(initial_state, str):
+        raise ValueError(
+            f"'initial_state' must be text, got {type(initial_state).__name__}"
+        )
     if initial_state in states:
         return
     raise ValueError(
@@ -166,7 +172,8 @@ def _require_valid_transition_targets(states: dict[str, Any]) -> None:
         states: the FSM's ``states`` mapping.
 
     Raises:
-        ValueError: naming both the source state and the missing target.
+        ValueError: naming both the source state and the missing target, or the
+            source state when a ``target_state`` is not text.
     """
     # DECISION plan-2026-07-20T040150-876e7164/D-013 [STALE]
     # Placement mirrors `_require_initial_state` (D-021) for the SAME measured reason:
@@ -196,6 +203,13 @@ def _require_valid_transition_targets(states: dict[str, Any]) -> None:
     for state_id, state in states.items():
         for transition in _transitions_of(state):
             target = transition.get("target_state", "")
+            # Same rule as `_require_initial_state`: a list or dict target is the
+            # documented ValueError, not the TypeError of an unhashable `in` test.
+            if not isinstance(target, str):
+                raise ValueError(
+                    f"'target_state' of a transition of state {state_id!r} must be "
+                    f"text, got {type(target).__name__}"
+                )
             if target in states:
                 continue
             raise ValueError(

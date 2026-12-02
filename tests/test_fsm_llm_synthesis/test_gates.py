@@ -800,6 +800,10 @@ class TestNegationOperands:
         found = [f for f in report.findings if f.code == "negation-operands"]
         assert [(f.gate, f.state) for f in found] == [("G6a", "ask")]
         assert "'ask' -> 'email'" in found[0].message
+        # A8: the text says what each operator really does
+        assert "'!' reads only the first operand" in found[0].message
+        assert "'!!' is always false with more than one operand" in found[0].message
+        assert "only the first is read" not in found[0].message
         assert not report.passed and report.verdicts["G6a"] == "fail"
         assert "G6a negation-operands [ask]:" in report.repair_text()
         assert "use one operand" in report.repair_text()

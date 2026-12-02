@@ -251,7 +251,8 @@ def _rules(states: dict[str, State]) -> list[CheckFinding]:
                 "negation-operands",
                 sid,
                 f"edge '{sid}' -> '{e.target_state}' gives '!' or '!!' more than one "
-                "operand and only the first is read",
+                "operand: '!' reads only the first operand and '!!' is always false "
+                "with more than one operand",
                 "use one operand, or combine the tests with 'and' or 'or'",
             )
             for e in edges
@@ -356,7 +357,8 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
         rules ``hollow-state`` (a state declares required_context_keys and every edge out of
         it is unconditional), ``silent-state`` (no response_instructions; a router that
         extracts nothing and tests a value on every edge is exempt), ``negation-operands``
-        (``!`` or ``!!`` with more than one operand: only the first is read) and
+        (``!`` or ``!!`` with more than one operand: ``!`` reads only the first, ``!!`` is
+        always false) and
         ``pass-through-gate`` (every edge out of a non-initial state waits only for keys
         that every path into it already collected). A gate on
         ``exists`` is a gate. The flow and rule findings run only on a definition that

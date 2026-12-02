@@ -2068,6 +2068,31 @@ class TestBuildFsmGraphRefusesMalformedShapes:
                 },
                 "'transitions' of state 'a' must be a list",
             ),
+            # B1.7: an unhashable id was the TypeError of the `in` test
+            (
+                {"name": "n", "initial_state": ["a"], "states": {"a": {}}},
+                "'initial_state' must be text, got list",
+            ),
+            (
+                {"name": "n", "initial_state": {"a": 1}, "states": {"a": {}}},
+                "'initial_state' must be text, got dict",
+            ),
+            (
+                {
+                    "name": "n",
+                    "initial_state": "a",
+                    "states": {"a": {"transitions": [{"target_state": ["a"]}]}},
+                },
+                "'target_state' of a transition of state 'a' must be text, got list",
+            ),
+            (
+                {
+                    "name": "n",
+                    "initial_state": "a",
+                    "states": {"a": {"transitions": [{"target_state": {"x": 1}}]}},
+                },
+                "'target_state' of a transition of state 'a' must be text, got dict",
+            ),
         ],
     )
     def test_malformed_shape_is_a_value_error(self, definition, message):
@@ -2092,6 +2117,14 @@ class TestBuildFsmGraphRefusesMalformedShapes:
             (
                 {"a": {"transitions": [{"target_state": "a", "conditions": [1]}]}},
                 "A condition of state 'a' must be a mapping",
+            ),
+            (
+                {"a": {"transitions": [{"target_state": ["a"]}]}},
+                "'target_state' of a transition of state 'a' must be text, got list",
+            ),
+            (
+                {"a": {"transitions": [{"target_state": {"a": 1}}]}},
+                "'target_state' of a transition of state 'a' must be text, got dict",
             ),
         ],
     )
@@ -2214,3 +2247,64 @@ class TestAsciiStylesRefuseNonTextFields:
                     main_cli()
         assert exit_info.value.code == 1
         assert f"Error: {message}" in buffer.getvalue()
+
+
+def _three_state_fsm() -> dict:
+    """``a -> b, c, a`` (the last edge is a self-loop), ``b -> c, a`` (the last edge is
+    a backward edge), ``c`` terminal."""
+
+    def state(state_id, targets=()):
+        data = {
+            "id": state_id,
+            "description": "d",
+            "purpose": "p",
+            "response_instructions": "hi",
+        }
+        if targets:
+            data["transitions"] = [
+                {"target_state": t, "description": f"to {t}", "priority": p}
+                for t, p in targets
+            ]
+        return data
+
+    return {
+        "name": "Connectors",
+        "description": "d",
+        "initial_state": "a",
+        "persona": "p",
+        "states": {
+            "a": state("a", [("b", 1), ("c", 2), ("a", 3)]),
+            "b": state("b", [("c", 1), ("a", 2)]),
+            "c": state("c"),
+        },
+    }
+
+
+class TestTreeConnectorClosesTheLastDrawnEdge:
+    """Audit A16: the closing connector was chosen from the raw target list, before the
+    self-loops and backward edges the style leaves out, so the last DRAWN edge of a state
+    kept the open connector."""
+
+    @staticmethod
+    def _compact_edges() -> list[str]:
+        lines = visualize_fsm_ascii(_three_state_fsm(), style="compact").splitlines()
+        return [
+            line.strip().split(":")[0]
+            for line in lines
+            if line.lstrip().startswith(("├─", "└─"))
+        ]
+
+    def test_compact_closes_the_edge_before_a_trailing_self_loop(self):
+        # a: b, c (the self-loop is not drawn); b: c, a (a backward edge, drawn)
+        assert self._compact_edges() == [
+            "├─ → b",
+            "└─ → c",
+            "├─ → c",
+            "└─ → a",
+        ]
+
+    def test_minimal_closes_the_last_edge_that_is_really_drawn(self):
+        lines = visualize_fsm_ascii(_three_state_fsm(), style="minimal").splitlines()
+        drawn = [line.strip() for line in lines if "→" in line]
+        # a: b, c (self-loop dropped); b: c (backward edge to a dropped)
+        assert drawn == ["├→ b", "└→ c", "└→ c"]
