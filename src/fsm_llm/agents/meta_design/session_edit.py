@@ -63,6 +63,16 @@ def _carry(lines: Iterable[str]) -> tuple[str, ...]:
     )
 
 
+def _already_text(lines: tuple[str, ...]) -> str:
+    """The reply lines for the edges an edit asked to add that the draft already had (D-001 of
+    plan fbd481b2): the lines are the lane's own, already defanged and capped."""
+    if not lines:
+        return ""
+    return "\nAlready in the draft, not added again:\n" + "\n".join(
+        f"- {line}" for line in lines
+    )
+
+
 def _drop_blank_whens(spec: dict[str, Any]) -> None:
     """Drop the ``when`` of an edge that is null or has no key, op and value: the assembly reads
     that as NO gate (``_FSMWhen.is_blank``), the op lane tests ``"when" in edge``, and a kept spec
@@ -116,14 +126,14 @@ class EditMixin(_SessionSurface):
             max_seconds=config.max_repair_seconds,
         )
         if result.outcome is EditOutcome.UNCHANGED:
-            return self._no_change()
+            return self._no_change(result.already)
         if result.outcome is EditOutcome.OUTAGE:
             return self._not_applied(list(result.errors), model_down=True)
         if result.outcome is not EditOutcome.APPLIED:
             return self._not_applied(list(result.errors))
         assert result.artifact is not None and result.spec is not None
         if _canon(result.artifact) == _canon(current.artifact):
-            return self._no_change()
+            return self._no_change(result.already)
         return self._accept(
             current,
             change,
@@ -134,6 +144,7 @@ class EditMixin(_SessionSurface):
             result.note,
             source,
             carry,
+            result.already,
         )
 
     def _edit_refine(
@@ -188,6 +199,7 @@ class EditMixin(_SessionSurface):
         note: str,
         source: str,
         carry: str | None,
+        already: tuple[str, ...] = (),
     ) -> DesignReply:
         # DECISION plan-2026-11-30T235344-030aea07/D-018
         # A change that code composed from a finding or from a test run (``fix``, ``fix_run``)
@@ -215,11 +227,13 @@ class EditMixin(_SessionSurface):
             )
         if version.warnings:
             text += f"\n{len(version.warnings)} warning(s); /check lists them."
+        text += _already_text(already)
         return self._reply(text, ReplyKind.EDIT)
 
-    def _no_change(self) -> DesignReply:
+    def _no_change(self, already: tuple[str, ...] = ()) -> DesignReply:
         return self._reply(
-            "No change: that gives the draft it already is.", ReplyKind.NO_CHANGE
+            "No change: that gives the draft it already is." + _already_text(already),
+            ReplyKind.NO_CHANGE,
         )
 
     def _not_applied(

@@ -488,6 +488,16 @@ class TestUntouchedParts:
 # --------------------------------------------------------------------------- (c) refusals
 
 
+# D-001 of plan fbd481b2: only an exact duplicate edge is a no-op; every other refusal voids
+_DUP: dict[str, Any] = {
+    "op": "add_transition",
+    "from_state": "ask_address",
+    "target_state": "done",
+    "description": "Address given",
+    "when": {"key": "address", "op": "exists", "value": ""},
+}
+
+
 class TestRefusals:
     def _errors(self, ops: Any, name: str = "pizza") -> tuple[str, ...]:
         return apply_ops(_spec(name), ops).errors
@@ -582,7 +592,9 @@ class TestRefusals:
             "op #0 (remove_transition): there is no edge from 'start' to 'done'",
         )
 
-    def test_an_edge_that_already_exists_is_refused(self):
+    def test_an_edge_that_already_exists_is_a_reported_no_op(self):
+        # D-001 of plan fbd481b2: the end state the op asks for already holds, so nothing is
+        # refused, nothing is added and the line is named
         gate = {"key": "address", "op": "exists", "value": ""}
         again = {
             "op": "add_transition",
@@ -591,9 +603,14 @@ class TestRefusals:
             "description": "Address given",
             "when": gate,
         }
-        assert self._errors([again]) == (
+        spec = _spec("pizza")
+        result = apply_ops(spec, [again])
+        assert result.errors == ()
+        assert result.applied == 0
+        assert result.spec == spec
+        assert result.already == (
             "op #0 (add_transition): the edge from 'ask_address' to 'done' with that gate "
-            "already exists",
+            "is already in the FSM; not added again",
         )
         spec = _spec("pizza")
         spec["transitions"].append(
@@ -605,9 +622,11 @@ class TestRefusals:
             "target_state": "done",
             "description": "x",
         }
-        assert apply_ops(spec, [plain]).errors == (
+        result = apply_ops(spec, [plain])
+        assert result.errors == () and result.applied == 0 and result.spec == spec
+        assert result.already == (
             "op #0 (add_transition): the edge from 'start' to 'done' with that gate "
-            "already exists",
+            "is already in the FSM; not added again",
         )
 
     def _gated_spec(self, op: str, value: Any) -> dict[str, Any]:
@@ -635,31 +654,97 @@ class TestRefusals:
     @pytest.mark.parametrize("value", [18, "18", "18.0", " 18 ", 18.0])
     def test_a_numeric_gate_written_another_way_is_a_duplicate(self, value):
         # the decompiled spec holds the number 18, the model answers text (A7 of plan d8354ea3)
-        result = self._again(self._gated_spec(">=", 18), ">=", value)
-        assert result.errors == (
+        spec = self._gated_spec(">=", 18)
+        result = self._again(spec, ">=", value)
+        assert result.errors == ()
+        assert result.already == (
             "op #0 (add_transition): the edge from 'start' to 'done' with that gate "
-            "already exists",
+            "is already in the FSM; not added again",
         )
-        assert result.applied == 0
+        assert result.applied == 0 and result.spec == spec
 
     def test_an_in_gate_with_other_spacing_is_a_duplicate(self):
-        result = self._again(self._gated_spec("in", "a,b"), "in", "a, b")
-        assert result.errors == (
+        spec = self._gated_spec("in", "a,b")
+        result = self._again(spec, "in", "a, b")
+        assert result.errors == () and result.spec == spec
+        assert result.already == (
             "op #0 (add_transition): the edge from 'start' to 'done' with that gate "
-            "already exists",
+            "is already in the FSM; not added again",
         )
 
     def test_a_really_different_gate_is_still_applied(self):
         spec = self._gated_spec(">=", 18)
-        assert self._again(spec, ">=", "19").errors == ()
-        assert self._again(spec, ">", "18").errors == ()
-        assert self._again(spec, ">=", "18").errors != ()
-        assert self._again(self._gated_spec("in", "a,b"), "in", "a,c").errors == ()
+        for op, value in ((">=", "19"), (">", "18")):
+            result = self._again(spec, op, value)
+            assert result.errors == () and result.already == ()
+            assert result.applied == 1 and result.spec != spec
+        assert self._again(spec, ">=", "18").already != ()
+        result = self._again(self._gated_spec("in", "a,b"), "in", "a,c")
+        assert result.errors == () and result.already == () and result.applied == 1
 
     def test_an_uncompilable_gate_is_compared_by_its_json(self):
         spec = self._gated_spec(">=", "many")
-        assert self._again(spec, ">=", "many").errors != ()
-        assert self._again(spec, ">=", "much").errors == ()
+        assert self._again(spec, ">=", "many").already != ()
+        assert self._again(spec, ">=", "much").already == ()
+        assert self._again(spec, ">=", "much").applied == 1
+
+    def test_a_real_op_beside_a_duplicate_is_applied_and_only_it_is_counted(self):
+        spec = _spec("pizza")
+        extra = {
+            "op": "add_transition",
+            "from_state": "start",
+            "target_state": "done",
+            "description": "Skip",
+            "when": {"key": "skip", "op": "exists", "value": ""},
+        }
+        result = apply_ops(spec, [_DUP, extra])
+        assert result.errors == () and result.applied == 1
+        assert len(result.already) == 1 and result.already[0].startswith("op #0 ")
+        assert len(result.spec["transitions"]) == len(spec["transitions"]) + 1
+        # the edge order is the one the same list without the duplicate gives (Pre-Mortem 3)
+        assert result.spec == apply_ops(spec, [extra]).spec
+
+    def test_a_duplicate_of_an_edge_an_earlier_op_added_is_a_no_op(self):
+        new = {
+            "op": "add_transition",
+            "from_state": "start",
+            "target_state": "done",
+            "description": "Skip",
+            "when": {"key": "skip", "op": "exists", "value": ""},
+        }
+        result = apply_ops(_spec("pizza"), [new, new])
+        assert result.errors == () and result.applied == 1
+        assert result.already[0].startswith("op #1 (add_transition)")
+        assert _edges(result.spec).count(("start", "done")) == 1
+
+    def test_a_duplicate_then_remove_transition_of_the_pair_removes_it(self):
+        gone = {
+            "op": "remove_transition",
+            "from_state": "ask_address",
+            "target_state": "done",
+        }
+        result = apply_ops(_spec("pizza"), [_DUP, gone])
+        assert result.errors == () and result.applied == 1 and len(result.already) == 1
+        assert ("ask_address", "done") not in _edges(result.spec)
+
+    def test_an_unknown_state_beside_duplicates_still_voids_the_whole_list(self):
+        # the owner's list: one remove_state of a state that never existed, two duplicates
+        spec = _spec("pizza")
+        bad = {"op": "remove_state", "state_id": "discuss_current_state"}
+        result = apply_ops(spec, [bad, _DUP, _DUP])
+        assert result.errors == (
+            "op #0 (remove_state): state 'discuss_current_state' does not exist",
+        )
+        assert result.applied == 0 and result.spec == spec
+        assert len(result.already) == 2  # still reported beside the refusal
+
+    def test_an_edge_to_a_missing_state_is_still_a_refusal(self):
+        edge = {**_DUP, "target_state": "nowhere"}
+        result = apply_ops(_spec("pizza"), [edge])
+        assert result.errors == (
+            "op #0 (add_transition): target_state 'nowhere' does not exist",
+        )
+        assert result.already == ()
 
     def test_a_second_edge_between_two_states_with_another_gate_is_fine(self):
         other = {"key": "size", "op": "==", "value": "large"}
@@ -1067,7 +1152,9 @@ class TestMutants:
             "description": "again",
             "when": {"key": "address", "op": "exists", "value": ""},
         }
-        assert apply_ops(_spec("pizza"), [edge]).errors
+        result = apply_ops(_spec("pizza"), [edge])
+        assert result.already and result.applied == 0
+        assert result.spec == _spec("pizza")
 
     def test_mutant_removing_the_initial_state(self):
         assert apply_ops(

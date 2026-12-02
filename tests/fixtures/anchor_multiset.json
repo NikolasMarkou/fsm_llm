@@ -1779,6 +1779,11 @@
       "delta": 1,
       "reason": "plan-2026-12-02T201646-fbd481b2/D-002: narration-state note rule",
       "token": "plan-2026-12-02T201646-fbd481b2/D-002"
+    },
+    {
+      "delta": 1,
+      "reason": "plan-2026-12-02T201646-fbd481b2/D-001: duplicate add_transition no-op anchor",
+      "token": "plan-2026-12-02T201646-fbd481b2/D-001"
     }
   ]
 }

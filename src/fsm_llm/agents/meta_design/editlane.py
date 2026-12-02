@@ -42,6 +42,9 @@ Interface contract
   ended a refused or invalid edit, defanged. ``warnings`` the check's warnings of an applied
   one. ``inherited_errors`` the check errors an APPLIED result still has that its input already
   had (empty for a valid result); ``rounds_used`` the repair rounds, ``seconds`` the wall time.
+  ``already`` the edges the standing round asked to add that the FSM already had (one defanged
+  line each, D-001 of plan fbd481b2: a reported no-op, never a refusal; set for ``applied`` and
+  ``unchanged``, empty otherwise).
 
 An input that does not check (a saved or hand-edited FSM with errors) is still editable, and the
 edit is not refused for the errors it did not cause (D-044): a result is APPLIED when every error
@@ -129,6 +132,7 @@ class EditResult:
     seconds: float
     warnings: tuple[str, ...]
     inherited_errors: tuple[str, ...] = ()
+    already: tuple[str, ...] = ()
 
     @property
     def applied(self) -> bool:
@@ -151,6 +155,7 @@ class _Round:
     reply: str
     repair: str | None = None
     inherited: tuple[str, ...] = ()
+    already: tuple[str, ...] = ()
 
 
 class _Baseline(NamedTuple):
@@ -293,7 +298,7 @@ class EditLane:
             data = _failed(MetaBuildOutcome.INVALID, list(applied.errors))
             return _Round(_REFUSED, data, None, note, 0, text)
         if applied.spec == base:
-            return _Round(_UNCHANGED, {}, None, note, 0, text)
+            return _Round(_UNCHANGED, {}, None, note, 0, text, already=applied.already)
         shown = len(spec_text(applied.spec))
         if shown > MetaDefaults.REFINE_ARTIFACT_CHARS:
             data = _failed(
@@ -338,7 +343,17 @@ class EditLane:
                 data = {**data, _K.BUILD_OUTCOME: kind}
             else:
                 repair = fresh.repair_text()
-        return _Round(kind, data, spec, note, applied.applied, text, repair, inherited)
+        return _Round(
+            kind,
+            data,
+            spec,
+            note,
+            applied.applied,
+            text,
+            repair,
+            inherited,
+            applied.already,
+        )
 
     # ------------------------------------------------------------------ the loop
 
@@ -491,6 +506,7 @@ class EditLane:
         inherited: tuple[str, ...] = (),
     ) -> EditResult:
         applied = outcome is EditOutcome.APPLIED and final is not None
+        standing = outcome in (EditOutcome.APPLIED, EditOutcome.UNCHANGED)
         return EditResult(
             outcome=outcome,
             artifact=artifact if applied and isinstance(artifact, dict) else None,
@@ -502,4 +518,5 @@ class EditLane:
             seconds=round(self._clock() - started, 1),
             warnings=warnings,
             inherited_errors=inherited if applied else (),
+            already=_lines(final.already) if standing and final is not None else (),
         )

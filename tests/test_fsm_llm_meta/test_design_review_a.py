@@ -523,7 +523,11 @@ class TestTheCarriedRequestLines:
 
 
 class TestABlankGateIsNoGate:
-    def test_a_kept_spec_with_a_blank_when_refuses_a_duplicate_ungated_edge(self):
+    def test_a_kept_spec_with_a_blank_when_sees_a_duplicate_ungated_edge_as_present(
+        self,
+    ):
+        # a blank gate is no gate (so the new ungated edge IS the edge already there); since
+        # D-001 of plan fbd481b2 that is a reported no-op, not a refusal
         blank = {
             **_edge("ask", "done"),
             "when": {"key": "", "op": "", "value": ""},
@@ -545,8 +549,11 @@ class TestABlankGateIsNoGate:
         )
         session = _built(llm)
         result = session.send("add another way to done")
-        assert result.kind is ReplyKind.NOT_APPLIED
-        assert "already exists" in result.text
+        assert result.kind is ReplyKind.NO_CHANGE and result.version == 1
+        assert "Already in the draft, not added again:" in result.text
+        assert "the edge from 'ask' to 'done' with that gate is already in the FSM" in (
+            result.text
+        )
 
 
 # --------------------------------------------------------------------------- (c) diff

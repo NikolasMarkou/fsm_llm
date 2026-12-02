@@ -129,6 +129,14 @@ REASON = [
         "when": {"key": "reason", "op": "exists", "value": ""},
     },
 ]
+# an edge the spec already has (same ends, same gate)
+DUPLICATE = {
+    "op": "add_transition",
+    "from_state": "ask_name",
+    "target_state": "ask_day",
+    "description": "Name given",
+    "when": {"key": "name", "op": "exists", "value": ""},
+}
 # GREET plus an edit that INTRODUCES a warning: 'done' collects a key no edge gates on
 WARN = {"op": "update_state", "state_id": "done", "required_context_keys": ["name"]}
 GREET_WARN = [*GREET, WARN]
@@ -454,6 +462,35 @@ class TestOutcomes:
         edit, _ = lane(reply(GREET), reply(REFUSED), LLMResponseError("boom"))
         result = edit.edit(spec, "greet")
         assert result.outcome is EditOutcome.APPLIED
+
+    # D-001 of plan fbd481b2: an edge the FSM already has is a reported no-op, never a refusal
+    def test_a_list_of_only_a_duplicate_edge_is_unchanged_and_names_it(self):
+        edit, llm = lane(reply([DUPLICATE]))
+        result = edit.edit(_spec(), "add the edge again")
+        assert result.outcome is EditOutcome.UNCHANGED and result.errors == ()
+        assert result.ops_applied == 0
+        assert result.already == (
+            "op #0 (add_transition): the edge from 'ask_name' to 'ask_day' with that gate "
+            "is already in the FSM; not added again",
+        )
+        assert len(llm.requests) == 1  # no repair round for a no-op
+
+    def test_a_duplicate_beside_a_real_change_is_applied_and_named(self):
+        edit, llm = lane(reply([*GREET, DUPLICATE]))
+        result = edit.edit(_spec(), "greet")
+        assert result.outcome is EditOutcome.APPLIED and result.ops_applied == 1
+        assert len(result.already) == 1 and result.already[0].startswith("op #1 ")
+        assert len(llm.requests) == 1
+
+    def test_a_refused_list_does_not_carry_the_already_lines(self):
+        unknown = {"op": "remove_state", "state_id": "discuss_current_state"}
+        edit, _ = lane(reply([unknown, DUPLICATE]))
+        result = edit.edit(_spec(), "x", max_rounds=0)
+        assert result.outcome is EditOutcome.REFUSED
+        assert result.errors == (
+            "op #0 (remove_state): state 'discuss_current_state' does not exist",
+        )
+        assert result.already == ()
 
     def test_an_empty_op_list_is_unchanged(self):
         edit, llm = lane(reply([], "already so"))

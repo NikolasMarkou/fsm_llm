@@ -610,6 +610,16 @@ class TestCommandsMakeNoModelCall:
 # --------------------------------------------------------------------------- (e) no change, not applied
 
 
+# D-001 of plan fbd481b2: an edge the draft already has is named, never a refusal
+_DUP: dict[str, Any] = {
+    "op": "add_transition",
+    "from_state": "ask",
+    "target_state": "done",
+    "description": "go",
+    "when": {"key": "size", "op": "exists", "value": ""},
+}
+
+
 class TestNoChangeAndNotApplied:
     def test_an_empty_op_list_adds_no_version(self):
         session, _ = _fsm(_ops())
@@ -617,6 +627,35 @@ class TestNoChangeAndNotApplied:
         assert reply.kind is ReplyKind.NO_CHANGE and reply.version == 1
         assert reply.text == "No change: that gives the draft it already is."
         assert _numbers(session) == [1]
+
+    def test_a_duplicate_edge_beside_a_real_change_is_applied_and_named(self):
+        session, _ = _fsm(_ops(say("Reply again"), _DUP))
+        reply = session.send("reword it and connect ask to done")
+        assert reply.kind is ReplyKind.EDIT and reply.version == 2
+        assert "Already in the draft, not added again:" in reply.text
+        assert (
+            "- op #1 (add_transition): the edge from 'ask' to 'done' with that gate is "
+            "already in the FSM; not added again"
+        ) in reply.text
+
+    def test_a_list_of_only_a_duplicate_edge_is_no_change_and_names_it(self):
+        session, _ = _fsm(_ops(_DUP))
+        reply = session.send("connect ask to done")
+        assert reply.kind is ReplyKind.NO_CHANGE and reply.version == 1
+        assert reply.text.startswith("No change: that gives the draft it already is.")
+        assert "Already in the draft, not added again:" in reply.text
+        assert _numbers(session) == [1]
+
+    def test_the_owners_list_gives_one_refusal_line(self):
+        # a remove_state of a state that never existed beside two edges the draft has
+        bad = {"op": "remove_state", "state_id": "discuss_current_state"}
+        session, _ = _fsm(_ops(bad, _DUP, _DUP))
+        reply = session.send("let the user discuss before moving on")
+        assert reply.kind is ReplyKind.NOT_APPLIED
+        lines = [x for x in reply.text.splitlines() if x.startswith("- ")]
+        assert lines == [
+            "- op #0 (remove_state): state 'discuss_current_state' does not exist"
+        ]
 
     def test_ops_that_compile_to_the_same_document_add_no_version(self):
         # trailing spaces change the spec text and not the compiled document
