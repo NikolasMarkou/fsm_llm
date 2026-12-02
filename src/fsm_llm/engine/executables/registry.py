@@ -22,9 +22,10 @@ Interface contract:
 - ``reload() -> ReloadReport``: re-reads the path sources. A file that fails keeps its previous
   entries (reported), a file that is gone drops out, memory entries stay, the first source in
   registration order wins a duplicate ``(id, version)`` (reported). A preset file (``extends``)
-  binds its base from what the SAME pass loaded and from the memory entries, never from a file
-  entry of the previous snapshot, and a preset read before its base is retried after it, so no
-  file order is needed. A directory member that is not a regular file is reported and not read.
+  binds its base from what the SAME pass loaded, from the memory entries and from the kept entry
+  of a base file that FAILED in the pass (D-013 of plan 0bcc06f1), never from a file entry of the
+  previous snapshot for a file that was removed or replaced, and a preset read before its base is
+  retried after it, so no file order is needed. A directory member that is not a regular file is reported and not read.
 - ``source_of(id) -> str | None``: the file label that serves *id* (``None`` for a registered or
   code-backed entry, so ``None`` and a missing id are not told apart: ask ``get`` first).
 - ``get(id, version=None)`` (greatest version by integer tuple; an unparseable label only as the
@@ -72,6 +73,7 @@ import stat
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -368,20 +370,31 @@ class ExecutableRegistry(ResolutionMixin):
         return _as_base(self._snapshot.latest.get(id))
 
     def _staged_bases(
-        self, staged: Mapping[str, Any]
+        self, staged: Mapping[str, Any], keep: AbstractSet[str]
     ) -> Callable[[str], PatternEnvelope | None]:
         """The base lookup of one reload pass: what the pass staged (*staged*, label to
-        executable, read live) and the memory entries of the current snapshot, greatest version
-        of an id; a file entry of the previous snapshot is never consulted, so a preset follows
-        the base file as it is now (or fails when it is gone)."""
-        memory = [
-            e.executable for e in self._snapshot.entries.values() if e.source == _MEMORY
-        ]
+        executable, read live), the memory entries of the current snapshot and the kept entries
+        of the files that FAILED in this pass (*keep*, read live), greatest version of an id."""
+        entries = builtins.list(self._snapshot.entries.values())
+        memory = [e.executable for e in entries if e.source == _MEMORY]
 
+        # DECISION plan-2026-12-01T194323-0bcc06f1/D-013
+        # A base file that is present but fails in this pass (half-saved JSON) is still SERVED
+        # from its kept entry, so a preset built on it must keep loading: the third source below
+        # is the kept entry of a label in `keep`. Do NOT read a file entry of the previous
+        # snapshot for a label NOT in `keep` (a file removed or replaced in this pass: the preset
+        # must follow the file as it is now, or fail when it is gone), do NOT take a second lock
+        # here and keep the one atomic swap of `reload` (D-059 of plan ace7a8c8).
         def lookup(ident: str) -> PatternEnvelope | None:
+            kept = [
+                e.executable
+                for e in entries
+                if e.source != _MEMORY
+                and any(e.source == k or e.source.startswith(k + os.sep) for k in keep)
+            ]
             best: Any = None
             best_key: tuple[int, ...] = ()
-            for executable in [*memory, *staged.values()]:
+            for executable in [*memory, *staged.values(), *kept]:
                 if executable.id == ident:
                     key = _version_key(executable.version) or ()
                     if best is None or key > best_key:
@@ -564,7 +577,7 @@ class ExecutableRegistry(ResolutionMixin):
                     keep.add(label)
                 elif data is not None:
                     documents.append((label, data))
-        bases = self._staged_bases(loaded)
+        bases = self._staged_bases(loaded, keep)
 
         def attempt(item: tuple[str, dict[str, Any]]) -> bool:
             label, data = item

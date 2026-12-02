@@ -762,6 +762,112 @@ class TestPresetFilesNeedNoOrder:
         assert "filebase" not in {e.id for e in registry.list()}
         assert registry.get("pre") is before  # a failed file keeps its entry
 
+    def test_a_base_file_broken_in_a_reload_still_serves_its_presets(self, tmp_path):
+        # Plan 0bcc06f1 D-013: the base is present but unreadable in this pass (half-saved
+        # JSON), so it is served from its kept entry and the preset built on it keeps loading.
+        base = _write(tmp_path, "a_base.json", _base_file(classification=False))
+        preset = _write(tmp_path, "b_preset.json", _preset("pre", "filebase"))
+        registry = ExecutableRegistry.from_paths([tmp_path])
+        kept_base = registry.get("filebase")
+
+        base.write_text("{ broken", encoding="utf-8")
+        # the preset file changes in the same pass: it must be rebuilt, not just kept
+        _write(
+            tmp_path,
+            preset.name,
+            _preset(
+                "pre",
+                "filebase",
+                **_added(flavour="string"),
+                options={"flavour": "mint"},
+            ),
+        )
+        report = registry.reload()
+
+        assert [Path(k).name for k in report.failed] == ["a_base.json"]
+        assert registry.get("filebase") is kept_base
+        assert registry.get("pre").envelope.body.options["flavour"] == "mint"
+
+    def test_a_removed_base_still_fails_the_preset_of_the_same_pass(self, tmp_path):
+        # control (D-013): the kept entry of a base file that was DELETED is never consulted
+        base = _write(tmp_path, "a_base.json", _base_file())
+        _write(tmp_path, "b_preset.json", _preset("pre", "filebase"))
+        registry = ExecutableRegistry.from_paths([tmp_path])
+
+        base.unlink()
+        report = registry.reload()
+
+        assert [Path(k).name for k in report.failed] == ["b_preset.json"]
+
+    def test_a_base_fixed_in_the_next_reload_is_followed_by_its_preset(self, tmp_path):
+        base = _write(tmp_path, "z_base.json", _base_file(classification=False))
+        _write(tmp_path, "a_preset.json", _preset("pre", "filebase"))
+        registry = ExecutableRegistry.from_paths([tmp_path])
+        base.write_text("{ broken", encoding="utf-8")
+        assert [Path(k).name for k in registry.reload().failed] == ["z_base.json"]
+
+        _write(tmp_path, base.name, _base_file(classification=True))
+        report = registry.reload()
+
+        assert report.failed == {}
+        assert registry.get("filebase").envelope.body.options["classification"] is True
+        assert registry.get("pre").envelope.body.options["classification"] is True
+
+    @pytest.mark.parametrize(("preset_name", "plain_name"), [("a", "b"), ("b", "a")])
+    def test_a_preset_file_and_a_plain_file_of_one_id_go_by_file_name_order(
+        self, tmp_path, preset_name, plain_name
+    ):
+        # Plan 0bcc06f1 step 13.1 probe: the first file name wins whichever kind it is, the
+        # other is one reported collision (the same rule as two plain files).
+        _write(tmp_path, f"{preset_name}.json", _preset("dup", "filebase"))
+        _write(tmp_path, f"{plain_name}.json", _base_file("dup"))
+        _write(tmp_path, "zz_base.json", _base_file())
+
+        registry = ExecutableRegistry([tmp_path])
+        report = registry.reload()
+
+        winner = f"{min(preset_name, plain_name)}.json"
+        assert report.failed == {}
+        assert Path(registry.source_of("dup")).name == winner
+        assert len(report.collisions) == 1 and "'dup'" in report.collisions[0]
+
+    def test_register_during_a_reload_is_neither_an_error_nor_lost(
+        self, tmp_path, monkeypatch
+    ):
+        import threading
+
+        from fsm_llm.engine.executables import registry as registry_module
+
+        _write(tmp_path, "a.json", _base_file())
+        registry = ExecutableRegistry([tmp_path])
+        reading, release = threading.Event(), threading.Event()
+        real_read = registry_module._read_document
+
+        def held_read(target):
+            reading.set()  # the pass is reading files and holds no lock
+            release.wait(5)
+            return real_read(target)
+
+        monkeypatch.setattr(registry_module, "_read_document", held_read)
+        outcome: list[Any] = []
+
+        def run() -> None:
+            try:
+                outcome.append(registry.reload())
+            except Exception as error:  # pragma: no cover - the failure being probed
+                outcome.append(error)
+
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+        assert reading.wait(5)
+        registry.add_document(_base_file("memory_one"))  # a register mid-pass
+        release.set()
+        worker.join(5)
+
+        assert not worker.is_alive()
+        assert not isinstance(outcome[0], Exception) and outcome[0].failed == {}
+        assert {"filebase", "memory_one"} <= {e.id for e in registry.list()}
+
     def test_a_memory_base_is_found_from_the_snapshot(self, tmp_path):
         registry = _registry()  # the built-in react is a memory entry
         _write(tmp_path, "a.json", _preset("pre", "react"))

@@ -1749,6 +1749,11 @@
       "delta": 1,
       "reason": "plan bae35b90 step 9.1: new anchor D-018 in monitor/server/application.py (the /ws tick gather has its own small thread pool, not the default executor)",
       "token": "plan-2026-12-01T144430-bae35b90/D-018"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 0bcc06f1 D-013 anchor added (registry preset base lookup)",
+      "token": "plan-2026-12-01T194323-0bcc06f1/D-013"
     }
   ]
 }
