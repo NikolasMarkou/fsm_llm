@@ -471,12 +471,17 @@ class StackMixin(_ApiSurface):
                         f"absent from stack {conversation_id}; nothing to remove"
                     )
                     if end_error is not None:
+                        # DECISION plan-2026-12-01T194323-0bcc06f1/D-012
                         # Another pop took this frame off the stack and tore it down (the end
                         # above found no instance): its pop already released the frame, wrote
-                        # the `stack/pop` and ended the runs, so this loser does none of that
-                        # again (a second `stack/pop` would fold as a phantom pop). The merge
-                        # into the parent above already happened and is not undone: claiming
-                        # the frame before the merge is the full fix (out of scope, D-001).
+                        # the `stack/pop` and ended the runs. Do NOT count this frame as
+                        # this call's pop: no second `stack/pop` (it would fold as a phantom
+                        # pop), no `release_dropped_frames`, no `end_runs_of`. Never hold
+                        # `_stack_lock` across a manager call to close the race (D-001 of plan
+                        # d9092060, anchored above). The merge into the parent above already
+                        # happened and is not undone: claiming the frame before the merge is
+                        # the full fix (it would reorder D-056 of baa37f40 and D-006 of
+                        # 8525c797), out of scope.
                         raise end_error
                 # the depth this pop logs: the stack right after ITS removal
                 stack_depth = len(inner_stack)
