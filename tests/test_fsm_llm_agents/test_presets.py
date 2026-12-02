@@ -896,6 +896,148 @@ class TestPresetFilesNeedNoOrder:
         assert registry.get("dup").version == "2"
         assert registry.get("third").envelope.body.options["classification"] is True
 
+    @pytest.mark.parametrize(
+        "dependent_name",
+        ["a.json", "e.json"],
+        ids=["dependent-first", "dependent-last-control"],
+    )
+    def test_presets_that_wait_on_each_other_in_a_cycle_all_load_in_any_name_order(
+        self, tmp_path, dependent_name
+    ):
+        # Plan 0bcc06f1 step 13.4 (D-014): `r` extends `x`, `x` extends `dup`, `dup` version 2
+        # extends `x` and `dup` version 1 is plain. The waits form a cycle (`x` and the version-2
+        # `dup` wait on each other), so the stall fallback runs: it must try ONE waiting file at
+        # a time and go back to the rounds after the first that loads, or `r` (name order first)
+        # is tried before `x` and fails although the same reload serves `x`. All four load at
+        # d3432345; with the dependent first by name this fails on a834e1e5.
+        _write(tmp_path, dependent_name, _preset("r", "x"))
+        _write(tmp_path, "b.json", _preset("x", "dup"))
+        dup2 = _preset("dup", "x")
+        dup2["version"] = "2"
+        _write(tmp_path, "c.json", dup2)
+        dup1 = _base_file("dup", classification=True)
+        dup1["version"] = "1"
+        _write(tmp_path, "d.json", dup1)
+
+        registry = ExecutableRegistry([tmp_path])
+        for _ in range(2):  # the first reload and a reload over the loaded snapshot
+            report = registry.reload()
+
+            assert report.failed == {} and report.collisions == ()
+            assert sorted(f"{e.id}@{e.version}" for e in registry.list()) == [
+                "dup@1",
+                "dup@2",
+                "r@1",
+                "x@1",
+            ]
+
+    @pytest.mark.parametrize(
+        ("first_label", "second_label"),
+        [
+            ("abc", "2"),
+            ("1.0.0-rc1", "1"),
+            ("2", "abc"),
+        ],
+        ids=["abc-then-2", "rc1-then-1", "2-then-abc-control"],
+    )
+    @pytest.mark.parametrize(
+        "preset_name", ["0.json", "c.json"], ids=["preset-first", "preset-last"]
+    )
+    def test_a_preset_binds_the_entry_served_when_the_version_labels_are_mixed(
+        self, tmp_path, first_label, second_label, preset_name
+    ):
+        # Plan 0bcc06f1 step 13.4 (D-014): a label that is not an integer dotted tuple is
+        # allowed only as the sole version of its id, so the registry refuses the second file as
+        # a collision and serves the first. The preset must be built on that served entry (the
+        # staged ranking used to pick the refused file). The "2 then abc" layout is a control:
+        # the integer label is served wherever it sits.
+        first = _base_file("dup", classification=False)
+        first["version"] = first_label
+        second = _base_file("dup", classification=True)
+        second["version"] = second_label
+        _write(tmp_path, "a.json", first)
+        _write(tmp_path, "b.json", second)
+        _write(tmp_path, preset_name, _preset("third", "dup"))
+
+        registry = ExecutableRegistry([tmp_path])
+        report = registry.reload()
+
+        served = registry.get("dup")
+        assert report.failed == {}
+        assert len(report.collisions) == 1 and "'dup'" in report.collisions[0]
+        assert served.version == first_label  # a.json wins the id by file order
+        third = registry.get("third").envelope.body.options["classification"]
+        assert third is served.envelope.body.options["classification"]
+
+    def test_a_source_that_yields_a_preset_before_a_greater_base_version_binds_the_greater(
+        self,
+    ):
+        # Plan 0bcc06f1 step 13.4 (D-014): `load_sources` waits for the items of the batch that
+        # define the base id, so the preset binds what the registry serves, version 2, and not
+        # the memory entry of version 1 it found first.
+        from fsm_llm.core.names import NameRegistry
+
+        v2 = _base_file("dup", classification=True)
+        v2["version"] = "2"
+        sources: NameRegistry[Any] = NameRegistry("executable_sources")
+        sources.register("mine", lambda: [_preset("third", "dup"), v2])
+        registry = ExecutableRegistry(sources=sources)
+        v1 = _base_file("dup", classification=False)
+        v1["version"] = "1"
+        registry.add_document(v1)
+
+        report = registry.load_sources()
+
+        assert report.failed == {} and report.collisions == ()
+        assert registry.get("dup").version == "2"
+        assert registry.get("third").envelope.body.options["classification"] is True
+
+    def test_a_source_batch_whose_waits_form_a_cycle_loads_every_item(self):
+        # The `load_sources` twin of the file cycle above: the same stall fallback applies.
+        from fsm_llm.core.names import NameRegistry
+
+        dup2 = _preset("dup", "x")
+        dup2["version"] = "2"
+        dup1 = _base_file("dup", classification=True)
+        dup1["version"] = "1"
+        sources: NameRegistry[Any] = NameRegistry("executable_sources")
+        sources.register(
+            "mine", lambda: [_preset("r", "x"), _preset("x", "dup"), dup2, dup1]
+        )
+        registry = ExecutableRegistry(sources=sources)
+
+        report = registry.load_sources()
+
+        assert report.failed == {} and report.collisions == ()
+        assert sorted(f"{e.id}@{e.version}" for e in registry.list()) == [
+            "dup@1",
+            "dup@2",
+            "r@1",
+            "x@1",
+        ]
+
+    def test_a_source_preset_binds_the_served_entry_when_the_version_labels_are_mixed(
+        self,
+    ):
+        from fsm_llm.core.names import NameRegistry
+
+        numeric = _base_file("dup", classification=True)
+        numeric["version"] = "2"
+        sources: NameRegistry[Any] = NameRegistry("executable_sources")
+        sources.register("mine", lambda: [_preset("third", "dup"), numeric])
+        registry = ExecutableRegistry(sources=sources)
+        word = _base_file("dup", classification=False)
+        word["version"] = "abc"
+        registry.add_document(
+            word
+        )  # the sole version of its id: the registry serves it
+
+        report = registry.load_sources()
+
+        assert registry.get("dup").version == "abc"
+        assert len(report.collisions) == 1 and "'dup'" in report.collisions[0]
+        assert registry.get("third").envelope.body.options["classification"] is False
+
     def test_register_during_a_reload_is_neither_an_error_nor_lost(
         self, tmp_path, monkeypatch
     ):

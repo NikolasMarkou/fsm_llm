@@ -18,14 +18,24 @@ Interface contract:
   adds a code-backed entry under the same collision rule.
 - ``load_sources() -> ReloadReport``: calls each factory of the sources namespace that this
   registry has not called yet, once; a factory returns an iterable of executables or envelope
-  documents; a failing factory or item is reported, never raised.
+  documents; a failing factory or item is reported, never raised. Within one batch a preset item
+  waits until its base is held and every other item of the batch that defines the base id was
+  added or failed, so it binds the entry the registry then serves for that id (D-014 of plan
+  0bcc06f1); a batch whose waits stall is tried one item at a time in the order it was yielded.
+  A preset is built when it is added and is not rebuilt when its base changes later.
 - ``reload() -> ReloadReport``: re-reads the path sources. A file that fails keeps its previous
   entries (reported), a file that is gone drops out, memory entries stay, the first source in
   registration order wins a duplicate ``(id, version)`` (reported). A preset file (``extends``)
   binds its base from what the SAME pass loaded, from the memory entries and from the kept entry
   of a base file that FAILED in the pass (D-013 of plan 0bcc06f1), never from a file entry of the
   previous snapshot for a file that was removed or replaced, and a preset read before its base is
-  retried after it, so no file order is needed. A directory member that is not a regular file is reported and not read.
+  retried after it, so no file order is needed. The base it binds is the entry the registry would
+  serve for that id: the candidates go through ``_assemble`` and the greatest-version rule of
+  ``get`` (integer dotted tuples, a label that is not one only as the sole version, the first
+  source winning one version), so an entry the registry refuses is never the base; the preset
+  waits while any other file of the pass that defines its base id is still to load, and when the
+  waits stall each waiting file is tried alone in file order, the rounds resuming after the first
+  that loads (D-013, D-014 of plan 0bcc06f1). A directory member that is not a regular file is reported and not read.
 - ``source_of(id) -> str | None``: the file label that serves *id* (``None`` for a registered or
   code-backed entry, so ``None`` and a missing id are not told apart: ask ``get`` first).
 - ``get(id, version=None)`` (greatest version by integer tuple; an unparseable label only as the

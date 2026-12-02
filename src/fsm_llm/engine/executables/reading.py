@@ -22,7 +22,6 @@ import stat
 import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
@@ -66,32 +65,59 @@ def _as_base(found: Any) -> PatternEnvelope | None:
     return envelope if isinstance(envelope, PatternEnvelope) else None
 
 
+def _id_of(item: Any) -> object:
+    """The id of an item a source produced: a document's ``id`` or an executable's ``id``."""
+    return item.get("id") if isinstance(item, Mapping) else getattr(item, "id", None)
+
+
 def _in_rounds(
     items: Sequence[_T],
     blocked: Callable[[_T], bool],
-    attempt: Callable[[_T], bool],
+    attempt: Callable[[_T], str | None],
+    fail: Callable[[_T, str], None],
+    retract: Callable[[_T, str], None],
 ) -> None:
     """Attempt every item, holding back the *blocked* ones (a preset whose base is not there yet).
 
-    A held-back item is retried while a round got at least one more item through (*attempt*
-    returns whether it did), so a chain in any order resolves; when no round progresses the rest
-    are attempted once, unblocked, so each reports its own problem. Bounded by ``len(items)``
-    rounds: a round with no success ends the loop.
+    *attempt* returns ``None`` when the item is settled (added, or refused and reported by
+    *attempt* itself) and the problem text when it failed; *fail* records that problem, which
+    stays visible to later attempts as a failed item. A held-back item is retried while a round
+    got at least one more item through, so a chain in any order resolves. When no round
+    progresses and items still wait (the waits form a cycle, or the base is no item at all), ONE
+    waiting item is attempted at a time in list order, a failure recorded as it happens; at the
+    first item that loads the failures of that scan are taken back (*retract*, they are retried)
+    and the rounds resume, so the items that waited on it are no longer held back (D-013, D-014
+    of plan 0bcc06f1). When the scan loads nothing each item has reported its own problem.
+    Bounded: every round settles at least one item, else the loop ends.
     """
-    pending: Sequence[_T] = items
+    pending: list[_T] = list(items)
     while pending:
         waiting: list[_T] = []
         progress = False
         for item in pending:
             if blocked(item):
                 waiting.append(item)
+                continue
+            problem = attempt(item)
+            if problem is None:
+                progress = True
             else:
-                progress = attempt(item) or progress
-        if not progress:
-            for item in waiting:
-                attempt(item)
+                fail(item, problem)
+        if progress:
+            pending = waiting
+            continue
+        scan: list[tuple[_T, str]] = []
+        for index, item in enumerate(waiting):
+            problem = attempt(item)
+            if problem is None:
+                for earlier, text in scan:
+                    retract(earlier, text)
+                pending = waiting[:index] + waiting[index + 1 :]
+                break
+            fail(item, problem)
+            scan.append((item, problem))
+        else:
             return
-        pending = waiting
 
 
 class _Entry(NamedTuple):
@@ -264,14 +290,22 @@ class ReadingMixin:
         keep: AbstractSet[str],
         order: Sequence[str],
     ) -> Callable[[str], PatternEnvelope | None]:
-        """The base lookup of one reload pass: what the pass staged (*staged*, label to
-        executable, read live), the memory entries of the current snapshot and the kept entries
-        of the files that FAILED in this pass (*keep*, read live), greatest version of an id;
-        of one (id, version) the first source in FILE order (*order*) wins, as in `_assemble`."""
+        """The base lookup of one reload pass: the entry the registry would serve for an id.
+
+        The candidates are what the pass staged (*staged*, label to executable, read live), the
+        memory entries of the current snapshot and the kept entries of the files that FAILED in
+        this pass (*keep*, read live), in the order `reload` assembles them (memory first, then
+        the files in FILE order, *order*); `_assemble` refuses what it refuses and
+        `_Snapshot.latest` picks the greatest version, so the base is the entry that `get` serves.
+        """
         at = {label: i for i, label in enumerate(order)}
-        held: dict[str, list[tuple[str, Any]]] = {}  # id: (source, executable)
+        held: dict[
+            str, list[tuple[str, Any]]
+        ] = {}  # casefolded id: (source, executable)
         for e in self._snapshot.entries.values():
-            held.setdefault(e.executable.id, []).append((e.source, e.executable))
+            held.setdefault(e.executable.id.casefold(), []).append(
+                (e.source, e.executable)
+            )
 
         # DECISION plan-2026-12-01T194323-0bcc06f1/D-013
         # A base file that is present but fails in this pass (half-saved JSON) is still SERVED
@@ -281,25 +315,31 @@ class ReadingMixin:
         # must follow the file as it is now, or fail when it is gone), do NOT take a second lock
         # here and keep the one atomic swap of `reload` (D-059 of plan ace7a8c8). A staged
         # entry competes by FILE order, not by the round it loaded in (a preset loads a round
-        # after a plain file): sort the sources by file position, the strict `>` below keeps the
-        # first of a tie, the one `_assemble` serves. Do NOT take the last or the first staged.
+        # after a plain file): sort the candidates by file position and give them to
+        # `_assemble`, whose first-wins rule and refusals (a collision, a label that is no
+        # integer dotted tuple beside another version, a casing clash) are the ones `reload`
+        # serves by. Do NOT keep a second version ranking or a second first-wins rule next to
+        # `_assemble` (a base the registry refuses is never the base: D-014 of this plan), and do NOT try
+        # every waiting file in one go when the waits stall (`_in_rounds` takes one at a time).
         def lookup(ident: str) -> PatternEnvelope | None:
-            pool = [(at[lab], e) for lab, e in staged.items() if e.id == ident]
-            for source, e in held.get(ident, ()):
+            fold = ident.casefold()
+            pool = [
+                (at[lab], e, lab)
+                for lab, e in staged.items()
+                if e.id.casefold() == fold
+            ]
+            for source, e in held.get(fold, ()):
                 owner = [
                     k for k in keep if source == k or source.startswith(k + os.sep)
                 ]
                 if source == _MEMORY:
-                    pool.append((-1, e))
+                    pool.append((-1, e, source))
                 elif owner:
-                    pool.append((at[owner[0]], e))
-            best: Any = None
-            best_key: tuple[int, ...] = ()
-            for _, executable in sorted(pool, key=lambda p: p[0]):
-                key = _version_key(executable.version) or ()
-                if best is None or key > best_key:
-                    best, best_key = executable, key
-            return _as_base(best)
+                    pool.append((at[owner[0]], e, source))
+            entries, _ = _assemble(
+                [(e, source) for _, e, source in sorted(pool, key=lambda p: p[0])]
+            )
+            return _as_base(_Snapshot(entries).latest.get(ident))
 
         return lookup
 
@@ -319,29 +359,70 @@ class ReadingMixin:
                 # The class name only: a factory's exception text may carry a secret.
                 failed[name] = [type(error).__name__]
                 continue
-            _in_rounds(
-                produced,
-                self._awaits_base,
-                partial(self._add_from_source, name, failed=failed, refused=refused),
-            )
+            self._add_batch(name, produced, failed, refused)
         for name, messages in failed.items():
             logger.warning(f"executable source {name!r}: {'; '.join(messages)}")
         return self._report(failed, refused)
 
-    def _awaits_base(self, item: Any) -> bool:
-        """A preset document whose base this registry does not hold yet."""
+    def _add_batch(
+        self,
+        name: str,
+        produced: list[Any],
+        failed: dict[str, list[str]],
+        refused: list[str],
+    ) -> None:
+        """Add the items one source produced, in the rounds of ``_in_rounds`` (a preset waits for
+        its base, and for every item of the batch that defines the base id, D-014)."""
+        settled: set[int] = set()  # the items of this batch that were added or failed
+
+        def attempt(item: Any) -> str | None:
+            problem = self._add_from_source(name, item, refused=refused)
+            if problem is None:
+                settled.add(id(item))
+            return problem
+
+        def fail(item: Any, problem: str) -> None:
+            settled.add(id(item))
+            failed.setdefault(name, []).append(problem)
+
+        def retract(item: Any, problem: str) -> None:
+            settled.discard(id(item))
+            failed[name].remove(problem)
+            if not failed[name]:
+                del failed[name]
+
+        def unsettled(ext: str, item: Any) -> bool:
+            return any(
+                other is not item and id(other) not in settled and _id_of(other) == ext
+                for other in produced
+            )
+
+        _in_rounds(
+            produced,
+            lambda item: self._awaits_base(item, unsettled),
+            attempt,
+            fail,
+            retract,
+        )
+
+    def _awaits_base(self, item: Any, unsettled: Callable[[str, Any], bool]) -> bool:
+        """A preset document whose base this registry does not hold yet, or one that another
+        item of the batch (*unsettled* says which) defines and has not added: it may hold the
+        greatest version of the base id, which the registry then serves (D-013, D-014)."""
         ext = _extends_of(item)
-        return ext is not None and self._base_envelope(ext) is None
+        return ext is not None and (
+            self._base_envelope(ext) is None or unsettled(ext, item)
+        )
 
     def _add_from_source(
         self,
         name: str,
         item: Any,
         *,
-        failed: dict[str, list[str]],
         refused: list[str],
-    ) -> bool:
-        """Add one item a source produced; ``True`` when it was added, else report it."""
+    ) -> str | None:
+        """Add one item a source produced: ``None`` when it was added or refused as a collision
+        (reported in *refused*), else the problem text of a failure."""
         try:
             if isinstance(item, Mapping):
                 self.add_document(item)
@@ -350,13 +431,11 @@ class ReadingMixin:
         except ExecutableCollisionError as error:
             refused.append(f"source {name!r}: {error}")
         except ExecutableError as error:
-            failed.setdefault(name, []).append(str(error))
+            return str(error)
         except Exception as error:
             # An adapter or an item that is not an engine error: the class only.
-            failed.setdefault(name, []).append(type(error).__name__)
-        else:
-            return True
-        return False
+            return type(error).__name__
+        return None
 
     def _read_paths(
         self,
@@ -395,15 +474,19 @@ class ReadingMixin:
                 for lab in defined.get(ext, ())
             )
 
-        def attempt(item: tuple[str, dict[str, Any]]) -> bool:
+        def attempt(item: tuple[str, dict[str, Any]]) -> str | None:
             label, data = item
-            problem = self._build_file(data, loaded, label, bases)
-            if problem is not None:
-                failed[label] = [problem]
-                keep.add(label)
-            return problem is None
+            return self._build_file(data, loaded, label, bases)
 
-        _in_rounds(documents, awaits, attempt)
+        def fail(item: tuple[str, dict[str, Any]], problem: str) -> None:
+            failed[item[0]] = [problem]
+            keep.add(item[0])
+
+        def retract(item: tuple[str, dict[str, Any]], problem: str) -> None:
+            del failed[item[0]]
+            keep.discard(item[0])
+
+        _in_rounds(documents, awaits, attempt, fail, retract)
         return loaded, order, keep, {k: failed[k] for k in order if k in failed}
 
     def _build_file(
