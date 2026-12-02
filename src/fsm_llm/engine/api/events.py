@@ -25,7 +25,9 @@ Interface contract (callers: ``conversation.py`` and ``lifecycle.py``; *api* is 
     - ``arecord_started(api, conversation_id)``: appends the ``context/record`` (``source:
       "start"``) with the state after the greeting; when the log cannot be written the
       conversation is ended and the error raised, so the caller never holds an id whose every turn
-      would refuse.
+      would refuse. A cancel or an interrupt (``KeyboardInterrupt``, ``SystemExit``) on that write
+      abandons the half-started conversation through ``_abandon_half_restored``: nothing stays
+      registered, no END handler runs, and it is raised as it came.
     - ``start_event_id(api, suppress_start, given_id) -> str | None`` and
       ``start_event_scope(api, conversation_id)``: the greeting of a logged ``start_conversation``
       (a ``restore_session`` and a ``resume`` keep their own paths). With the log on, no
@@ -371,8 +373,14 @@ async def arecord_started(api: _ApiSurface, conversation_id: str) -> None:
         return
     try:
         await arecord_state(api.fsm_manager, log, conversation_id, source="start")
-    except (Exception, asyncio.CancelledError):
-        # a cancel on the record hop is a cancelled start: nothing may stay registered
+    except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
+        # a cancel or an interrupt on the record hop is an abandoned start: nothing may stay
+        # registered and no END handler may run (the rule of the greeting hop and of
+        # `_abandon_half_restored`: a handler that sends mail must not fire on Ctrl-C)
+        api._abandon_half_restored(conversation_id)
+        raise
+    except Exception:
+        # the log cannot be written: end the conversation (END handlers run) and raise
         with suppress(Exception):
             api.end_conversation(conversation_id)
         raise

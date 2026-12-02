@@ -61,6 +61,8 @@ class _ApiSurface:
 
         def _release_unreferenced_temp_definitions(self) -> None: ...
 
+        def _abandon_half_restored(self, conv_id: str) -> None: ...
+
         def _rollback_push(
             self,
             pending_id: str | None,

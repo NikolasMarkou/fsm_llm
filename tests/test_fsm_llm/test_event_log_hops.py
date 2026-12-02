@@ -30,6 +30,7 @@ import pytest
 from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.engine import events as engine_events
+from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.runtime import EventLog, LogWriteError
 from fsm_llm.runtime import scope as scope_module
@@ -338,6 +339,102 @@ class TestTheSweepOfTheStartHops:
                 hops.arm(-1)
                 await api.astart_conversation()
                 api.close()
+
+
+class TestAnAbandonedStartRunsNoEndHandler:
+    """A3 (plan d8354ea3): a cancel or an interrupt at the record hop of a logged start leaves
+    nothing registered and runs no END handler, as the greeting hop and a restore do; a plain
+    ``Exception`` of the log keeps the ``end_conversation`` of ``arecord_started``."""
+
+    @staticmethod
+    def _api(root: Path) -> tuple[API, list[int]]:
+        calls: list[int] = []
+        api = _plain_start_api(root)
+        api.register_handler(
+            create_handler("end_recorder")
+            .at(HandlerTiming.END_CONVERSATION)
+            .do(lambda context: calls.append(1) or {})
+        )
+        return api, calls
+
+    @staticmethod
+    def _nothing_is_left(api: API, calls: list[int]) -> None:
+        manager = api.fsm_manager
+        assert calls == []
+        assert api._ended_conversations == {}
+        assert manager.instances == {}
+        assert manager._conversation_locks == {}
+        assert manager._turn_budgets == {}
+        assert api.conversation_stacks == {}
+        assert api._last_accessed == {}
+
+    async def test_a_cancel_parked_at_the_record_hop_runs_no_end_handler(
+        self, tmp_path: Path
+    ) -> None:
+        """Kills: ``except (Exception, CancelledError)`` ending the conversation, which ran
+        the END handler and left an entry in ``_ended_conversations`` for a conversation the
+        caller never got."""
+        hops = Hops()
+        with hops.installed():
+            api, calls = self._api(tmp_path / "count")
+            hops.arm(-1)
+            await api.astart_conversation()
+            n = hops.count
+            api.close()
+            assert n == 3, n  # the greeting request, its reply, the start record
+            api, calls = self._api(tmp_path / "k")
+            hops.arm(n)
+            task = await _cancel_at(hops, api.astart_conversation())
+            assert task.cancelled()
+            assert await asyncio.to_thread(hops.ran.wait, CAP_SECONDS)
+            (root,) = api.event_log.conversation_ids()
+            await _barrier(api.event_log, root)
+            self._nothing_is_left(api, calls)
+            assert not api.event_log.has_writer(root)
+            hops.arm(-1)
+            await api.astart_conversation()  # the API is usable again
+            api.close()
+
+    @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
+    async def test_an_interrupt_at_the_record_hop_leaves_nothing_registered(
+        self, tmp_path: Path, interrupt: type[BaseException]
+    ) -> None:
+        """Kills: an interrupt on the record write that no arm caught, which left the instance
+        and the stack entry of a start nobody holds."""
+        api, calls = self._api(tmp_path / "log")
+
+        async def interrupted(*args: Any, **kwargs: Any) -> None:
+            raise interrupt("stop")
+
+        with (
+            mock.patch("fsm_llm.engine.api.events.arecord_state", interrupted),
+            pytest.raises(interrupt),
+        ):
+            await api.astart_conversation()
+        self._nothing_is_left(api, calls)
+        (root,) = api.event_log.conversation_ids()
+        assert not api.event_log.has_writer(root)
+        api.close()
+
+    async def test_a_log_that_cannot_be_written_still_ends_the_conversation(
+        self, tmp_path: Path
+    ) -> None:
+        """Pins the unchanged arm: an ``Exception`` at the record hop ends the conversation
+        (the END handler runs once) and raises."""
+        api, calls = self._api(tmp_path / "log")
+
+        async def unwritable(*args: Any, **kwargs: Any) -> None:
+            raise LogWriteError("the log is unwritable")
+
+        with (
+            mock.patch("fsm_llm.engine.api.events.arecord_state", unwritable),
+            pytest.raises(LogWriteError),
+        ):
+            await api.astart_conversation()
+        assert calls == [1]
+        assert api.fsm_manager.instances == {}
+        assert api.conversation_stacks == {}
+        api.close()
 
 
 class TestAnOrphanAndTheRelease:
