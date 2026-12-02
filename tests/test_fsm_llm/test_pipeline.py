@@ -1294,6 +1294,125 @@ class TestProcessStreamPass2FailureIsAtomic:
         assert instance.last_response_generation is previous
 
 
+class TestIntrospectionRecordsBelongToTheTurn:
+    """`last_transition_decision` and `last_response_generation` describe the LAST
+    turn: a silent state runs no Pass 2 and a BLOCKED turn runs no classifier, so the
+    records of an earlier turn must not stay visible beside a cleared
+    `transition_classification` (plan d8354ea3, A5). The rollback rows above and
+    `test_a_rolled_back_stream_turn_restores_the_previous_reply_record` keep the
+    prior records on a failed turn: the clear sits after the snapshot."""
+
+    @staticmethod
+    def _fsm() -> dict:
+        def state(sid, reply, transitions):
+            data = {
+                "id": sid,
+                "description": sid,
+                "purpose": sid,
+                "transitions": transitions,
+            }
+            # an empty string is a silent state; an absent key is not
+            data["response_instructions"] = reply
+            return data
+
+        def edge(target, priority=100, gated=False):
+            data = {
+                "target_state": target,
+                "description": f"to {target}",
+                "priority": priority,
+            }
+            if gated:
+                data["conditions"] = [
+                    {
+                        "description": "go is set",
+                        "requires_context_keys": ["go"],
+                        "logic": {"==": [{"var": "go"}, True]},
+                    }
+                ]
+            return data
+
+        return {
+            "name": "Records",
+            "description": "records of the last turn",
+            "version": "4.1",
+            "initial_state": "hub",
+            "states": {
+                "hub": state("hub", "Reply.", [edge("billing"), edge("support")]),
+                # silent, and every edge gated: a turn here is BLOCKED
+                "billing": state(
+                    "billing",
+                    "",
+                    [edge("done", gated=True), edge("support", 200, gated=True)],
+                ),
+                "support": state("support", "Reply.", []),
+                "done": state("done", "Bye.", []),
+            },
+        }
+
+    @contextmanager
+    def _api_in_the_silent_state(self):
+        """Yield `(api, conversation_id, instance)` after an AMBIGUOUS turn from the
+        speaking `hub` into the silent `billing`, with both records standing."""
+        from unittest.mock import AsyncMock
+
+        from fsm_llm.core.definitions import ClassificationResult
+
+        result = ClassificationResult(reasoning="r", intent="billing", confidence=0.95)
+        classifier = MagicMock()
+        classifier.classify.return_value = result
+        classifier.aclassify = AsyncMock(return_value=result)
+        with patch(
+            "fsm_llm.engine.turn.transitions.Classifier", return_value=classifier
+        ):
+            api = API.from_definition(
+                self._fsm(), llm_interface=MockLLM2Interface(response_text="spoken")
+            )
+            conv_id, _ = api.start_conversation()
+            instance = api.fsm_manager.instances[conv_id]
+            assert api.converse("hello", conv_id) == ""
+            assert api.get_current_state(conv_id) == "billing"
+            assert instance.last_transition_decision.intent == "billing"
+            # the earlier reply, as a pre-fix silent turn left it standing
+            instance.last_response_generation = ResponseGenerationResponse(
+                message="earlier reply", message_type="response", reasoning="old"
+            )
+            yield api, conv_id, instance
+
+    def test_a_silent_blocked_sync_turn_clears_both_records(self):
+        with self._api_in_the_silent_state() as (api, conv_id, instance):
+            assert api.converse("anything", conv_id) == ""
+            assert api.get_current_state(conv_id) == "billing"
+            assert instance.last_transition_decision is None
+            assert instance.last_response_generation is None
+            complete = api.fsm_manager.get_complete_conversation(conv_id)
+            assert complete["last_transition_decision"] is None
+            assert complete["last_response_generation"] is None
+
+    def test_a_silent_blocked_async_turn_clears_both_records(self):
+        import asyncio
+
+        with self._api_in_the_silent_state() as (api, conv_id, instance):
+            assert asyncio.run(api.aconverse("anything", conv_id)) == ""
+            assert api.get_current_state(conv_id) == "billing"
+            assert instance.last_transition_decision is None
+            assert instance.last_response_generation is None
+
+    def test_a_silent_blocked_stream_turn_clears_the_transition_decision(self):
+        with self._api_in_the_silent_state() as (api, conv_id, instance):
+            assert list(api.converse_stream("anything", conv_id)) == []
+            assert api.get_current_state(conv_id) == "billing"
+            assert instance.last_transition_decision is None
+            assert instance.last_response_generation is None
+
+    def test_a_speaking_turn_still_reports_its_own_reply(self):
+        with self._api_in_the_silent_state() as (api, conv_id, instance):
+            api.fsm_manager.instances[conv_id].context.data["go"] = True
+            assert api.converse("anything", conv_id) == "spoken"
+            assert api.get_current_state(conv_id) == "done"
+            assert instance.last_response_generation.message == "spoken"
+            assert instance.last_transition_decision is None
+
+
 # ══════════════════════════════════════════════════════════════
 # 6. clean_context_keys()
 # ══════════════════════════════════════════════════════════════

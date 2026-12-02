@@ -185,6 +185,14 @@ class DriverMixin(_PipelineSurface):
                 # to the turn that produced it (after the snapshot: a rolled-back
                 # turn restores the prior one).
                 instance.context.data.pop(CONTEXT_KEY_CUT_OFF, None)
+                # The two introspection records belong to the turn that wrote
+                # them too: a silent state runs no Pass 2 and a BLOCKED or
+                # DETERMINISTIC turn runs no classifier, so without this clear
+                # an earlier turn's reply and tie decision would show as this
+                # turn's (after the snapshot: a rolled-back turn restores the
+                # prior ones).
+                instance.last_transition_decision = None
+                instance.last_response_generation = None
 
                 # DECISION plan-2026-09-12T065608-089d0ec7/D-002
                 # Widened turn-atomicity: PRE_PROCESSING and POST_PROCESSING handler
@@ -440,6 +448,8 @@ class DriverMixin(_PipelineSurface):
             # turn's reply must not stay visible as this turn's (D-010 of plan 8525c797;
             # after the snapshot: a rolled-back turn restores the prior one).
             instance.last_response_generation = None
+            # The tie decision of an earlier turn is not this turn's either.
+            instance.last_transition_decision = None
 
             # DECISION plan-2026-09-12T065608-089d0ec7/D-002
             # Widened turn-atomicity, streaming mirror of process()'s guard
