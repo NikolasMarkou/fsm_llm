@@ -400,6 +400,29 @@ class TestBudgets:
         assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
 
     @HOW
+    async def test_a_last_allowed_step_that_routes_to_no_step_is_a_failure_not_a_budget(
+        self, how: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The engine refuses an id the workflow lacks and leaves the instance on its last step: the
+        adapter must not read that as a refused next step (audit of plan d8354ea3, B1.4)."""
+        from fsm_llm.workflows.models import WorkflowStepResult
+        from fsm_llm.workflows.steps.routing import AutoStep
+
+        real = AutoStep.execute
+
+        async def execute(self: Any, context: Any) -> Any:
+            if self.step_id == "s3":
+                return WorkflowStepResult(success=True, next_step_id="nowhere")
+            return await real(self, context)
+
+        monkeypatch.setattr(AutoStep, "execute", execute)
+        executable = _executable(_document(_chain(3)))
+        result = await _go(how, executable, context=RunContext(max_steps=3))
+        assert (result.status, result.reason) == (Status.FAILED, None)
+        assert result.detail["steps"] == 3
+        assert "Invalid next state" in result.detail["error"]
+
+    @HOW
     async def test_the_default_cap_bounds_a_run_with_no_limit(self, how: str) -> None:
         executable = _executable(_document(_chain(DEFAULT_EXECUTABLE_MAX_STEPS + 1)))
         result = await _go(how, executable)

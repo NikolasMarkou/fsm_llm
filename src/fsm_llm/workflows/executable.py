@@ -33,8 +33,8 @@ Interface contract:
   CANCELLED, or any instance that is not COMPLETED while the token is set, is ``aborted/cancelled``;
   a deadline (``max_seconds``) is ``aborted/budget_spent`` with ``budget`` ``max_seconds``; FAILED
   after as many steps (every step the engine ran, a failed one included) as the engine limit, the
-  last of them routed on, is ``aborted/budget_spent`` with ``budget`` ``max_steps`` (the engine
-  refused the next step); any other FAILED is ``failed`` (no reason, the error text capped in ``detail``); an instance still RUNNING or
+  last of them routed on to an existing step (the instance moved onto it), is
+  ``aborted/budget_spent`` with ``budget`` ``max_steps`` (the engine refused the next step); any other FAILED is ``failed`` (no reason, the error text capped in ``detail``); an instance still RUNNING or
   WAITING after ``start`` is ``failed`` with ``detail.workflow_status`` (the factory refuses pausing
   steps; this is the guard). ``handle`` is the instance id.
 - A shared ledger already spent refuses the run before its first step (``aborted/budget_spent``, no instance, plan
@@ -327,12 +327,14 @@ class WorkflowBodyInstance:
         """Start the one instance and map how it ended."""
         steps_done = 0
         refused = False  # the engine counts every step it ran and refused the next one
+        last_step = ""
         ledger: RunBudgetExceededError | None = None
 
         def hook(event: str, instance: WorkflowInstance, data: dict[str, Any]) -> None:
-            nonlocal steps_done, refused
+            nonlocal steps_done, refused, last_step
             if event == "step_completed":
                 steps_done += 1
+                last_step = data.get("step_id") or ""
                 refused = steps_done >= engine.max_steps and bool(
                     data.get("next_step_id")
                 )
@@ -359,6 +361,9 @@ class WorkflowBodyInstance:
         if instance.status is WorkflowStatus.FAILED:
             if (refusal := context.last_refusal()) is not before:
                 ledger = refusal
+        # A refused next step has moved the instance onto it; a step that routed to an id the
+        # workflow lacks left the instance on its last step: a failure, not a spent budget.
+        refused = refused and instance.current_step_id != last_step
         return self._ended(
             instance, identity, context, steps_done, engine, timed_out, refused, ledger
         )
