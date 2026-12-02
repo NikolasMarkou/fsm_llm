@@ -165,11 +165,12 @@ class ConversationBulkMixin(_ConversationSurface):
             # no-config fallback. `is_admin`-style undeclared gate keys are
             # closed ONLY when the author lists them in `handler_only_keys`
             # (D-033, opt-in; LV2-04 stays the default). An internal-prefixed
-            # key is dropped here too, at the source (plan 0bcc06f1 step 5):
-            # `clean_context_keys` strips it from the context later, but its
-            # name would first reach `rejected_corrections` and the event log
-            # `executor/result.extracted_keys`. Guard this path, never re-add a
-            # warning to `FSMContext.update` (D-026 of plan 0068b055).
+            # key is dropped here too, at the source: `clean_context_keys`
+            # strips it from the context later, but its name would first
+            # reach `rejected_corrections` and the event log
+            # `executor/result.extracted_keys`. D-026 of plan 0068b055 (see
+            # `FSMContext.update`) makes this accidental-write path guard
+            # itself: Do NOT re-add a warning to `FSMContext.update` instead.
             handler_only = self._handler_only_keys(instance)
             return {
                 k: v
