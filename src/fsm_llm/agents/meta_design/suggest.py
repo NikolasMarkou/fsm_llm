@@ -17,12 +17,13 @@ Interface contract
   apart by its message, so two refused executables stay two); at most ``cap`` are returned.
   ``ValueError`` for a ``cap`` below 1.
 ``change_for(suggestions, which) -> str``
-  ``which`` is ``"all"`` (every error and warning; notes only when named) or an iterable of
+  ``which`` is ``"all"`` (every error and warning; the notes only once no error or warning is
+  left, so one ``/fix all`` after another reaches them) or an iterable of
   suggestion numbers. One line of at most ``CHANGE_CHARS`` characters, with no control character,
   no ``[ ] < >`` and no backtick, so it cannot spell a fence or a marker line of the refine prompt.
   When the items do not all fit, the first ones are kept and a closing clause counts the rest.
   ``ValueError`` (a plain message) for no suggestions, an unknown number, an empty choice, a
-  non-number, or ``"all"`` with only notes.
+  non-number.
 ``Suggestion`` (frozen)
   ``number``, ``severity`` (``error``, ``warning`` or ``info``), ``code``, ``where``, ``title``
   (templated, a plain sentence), ``detail`` (the finding's message, defanged), ``change`` (the
@@ -290,11 +291,8 @@ def _numbers(which: str | Iterable[int], by_number: dict[int, Suggestion]) -> li
                 f"say 'all' or a list of suggestion numbers, not {plain(which, 30)!r}"
             )
         wanted = [n for n, s in by_number.items() if s.severity != "info"]
-        if not wanted:
-            raise ValueError(
-                "nothing to fix: only notes are left (name a note by its number to apply it)"
-            )
-        return wanted
+        # With no error or warning left, "all" is every note: refusing it made the user name each number.
+        return wanted or list(by_number)
     chosen: list[int] = []
     for n in which:
         if isinstance(n, bool) or not isinstance(n, int):

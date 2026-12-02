@@ -679,10 +679,24 @@ class TestFixText:
         with pytest.raises(ValueError, match="nothing to fix"):
             change_for((), "all")
 
-    def test_all_with_only_notes_is_refused(self):
-        got = suggestions_from(_check(_finding("path-exceeds-budget", "p")))
-        with pytest.raises(ValueError, match="only notes are left"):
-            change_for(got, "all")
+    def test_all_with_only_notes_applies_the_notes(self):
+        # "all" used to be refused here and the user had to name every note by its number
+        got = suggestions_from(
+            _check(
+                _finding("path-exceeds-budget", "p"),
+                _finding("path-exceeds-budget", "q"),
+            )
+        )
+        assert [s.severity for s in got] == ["info", "info"]
+        change = change_for(got, "all")
+        assert "state 'p'" in change and "state 'q'" in change
+
+    def test_all_leaves_the_notes_while_an_error_or_warning_is_open(self):
+        got = suggestions_from(
+            _check(_finding("path-exceeds-budget", "p"), _finding(where="a"))
+        )
+        change = change_for(got, "all")
+        assert "state 'a'" in change and "state 'p'" not in change
 
     def test_a_generator_of_numbers_is_accepted(self):
         got = suggestions_from(_check(_finding(where="a"), _finding(where="b")))
