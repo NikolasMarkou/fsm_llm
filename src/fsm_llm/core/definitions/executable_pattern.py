@@ -120,7 +120,8 @@ _Scalar = str | int | float | bool | None
 _FiniteFloat = Annotated[StrictFloat, Field(allow_inf_nan=False)]
 
 
-#: The entry types an ``enum`` of each scalar option type may hold (a bool is never one).
+#: The entry types an ``enum`` of each scalar option type may hold (a bool never reaches this
+#: table: the ``enum`` field's own union holds no bool and refuses it first).
 _ENUM_TYPES: dict[str, tuple[type, ...]] = {
     "string": (str,),
     "integer": (int,),
@@ -165,7 +166,7 @@ class _ScalarSpec(_Model):
             accepted = _ENUM_TYPES[kind]
             for entry in self.enum:
                 # An entry matches by exact type, so one its own type never takes is dead.
-                if not isinstance(entry, accepted) or isinstance(entry, bool):
+                if not isinstance(entry, accepted):
                     raise ValueError(
                         f"an enum entry of type {type(entry).__name__} can never "
                         f"match a {kind} option"
