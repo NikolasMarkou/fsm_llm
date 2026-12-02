@@ -6,7 +6,7 @@ The design session of the meta-builder, at `src/fsm_llm/agents/meta_design`: tal
 
 `fsm-llm-meta` used to be a conversation that ended at the first build: to change what it made you started again or edited JSON by hand. A `DesignSession` wraps one `MetaBuilderAgent` and keeps the draft alive. After the first build, every plain line you type is one change request; everything else is a command that starts with `/`, and a command that is not a change never guesses what you meant.
 
-- Versions: every accepted change is a version, with `/undo`, `/redo` and `/goto N`; a change that gives the draft it already was adds none.
+- Versions: every accepted change is a version, with `/undo`, `/redo` and `/goto N`; a change that gives the draft it already was adds none. A change the draft cannot take is refused with every reason, the repair rounds that ran and a next step, and what you typed is remembered for the next change of that version, so "yes, do that" still says what "that" is.
 - Look: `/show` draws the draft, `/diff` says what changed between two versions, `/check` and `/suggest` give the checker's findings as numbered suggestions, and `/fix N` or `/fix all` sends them back to the builder as one change.
 - Try: `/try` runs the draft (an FSM in process against the messages you type, a workflow or agent in a killable child process), `/try auto` plays model-written user scripts on an FSM, and `/fixrun` turns a failed run into one change.
 - Ask: `/ask QUESTION` is the model's reading of the draft, labelled as such, never a change. `/suggest more` is the model's own ideas, labelled its opinion, applied only by `/apply N`.

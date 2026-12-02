@@ -281,11 +281,29 @@ version, no draft yet) says why in one plain line and changes nothing.
 How a change is made: an FSM change is the op lane (the model answers a closed list of operations,
 `add_state`, `update_state`, `remove_state`, `add_transition`, `remove_transition`, `set_initial_state`,
 code applies them to a copy of the spec, and the real loader, validator and flow checks judge the result,
-with up to two repair rounds); one refused operation voids the whole list. A new edge the model gave no
+with up to two repair rounds); one refused operation voids the whole list, except one case: an
+`add_transition` of an edge the draft already has (same source, same target, same condition) is skipped,
+not counted as a change, and named in the reply under "Already in the draft, not added again" (a list that
+holds only such edges answers "No change" and names them). Every other refusal still voids the list: an
+unknown state, an edge to a state that does not exist, an operation outside the list, a different
+condition for an existing pair. A repair round tells the model that nothing of its last list was kept and
+asks for the whole corrected list. A new edge the model gave no
 description gets the text `Go to <state>`. A workflow or agent change is a whole-spec rewrite
 (`MetaBuilderAgent.refine`). A change that comes out equal to the draft says "no change" and adds no
 version; a change that is refused, invalid, unreadable or met an outage leaves the draft as it was and
-says why. The model sees the first request and the last seven messages of the chat (the requirements chat before the
+says why. The reply of a refused or invalid FSM change lists every refusal line the lane kept (at most
+20, each cut at 300 characters), how many repair rounds ran and one next step (say the change again in
+other words or in smaller parts; `/show` prints the draft); a read-only draft and an outage keep their
+own short text. The change you typed that was refused is remembered for the next change of the same
+version, as one line of your own words (never the refusal lines, a check finding or the model's note), so a
+follow-up such as "yes, do that" still says what "that" is; an accepted change, `/undo`, `/redo`, `/goto`,
+`/load`, `/resume` or a new draft forgets it, it is kept in memory only (a `/resume` does not bring it
+back), and a change that `/fix`, `/fixrun` or `/apply` composed is never remembered this way. The
+model that writes the edit is told what an edge with no condition does (it is taken on the very next
+message) and how to hold a state until the user asks to go on, with a key of its own gated by `exists`;
+the checker's `narration-state` note (see [the check codes](api_reference.md#check-an-fsm-check_fsm))
+shows a state that moves on at once, as an `info` suggestion, and [A State the User Can
+Discuss](fsm_design.md#a-state-the-user-can-discuss) gives the pattern. The model sees the first request and the last seven messages of the chat (the requirements chat before the
 first build counts as messages; the words that only ask for the build, such as "build it", are not carried),
 never the whole chat, so a long session does not grow the prompt. A draft that already has check errors
 (a hand-written or older file) takes a change that adds none: an unrelated edit and a partial `/fix N` are

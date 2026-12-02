@@ -195,6 +195,35 @@ Classification is built into the core (`fsm_llm.Classifier`). Use it with `class
 
 Inside a conversation the classifier uses the conversation's own LLM interface, so a custom `llm_interface` given to `API` also answers the classification calls. An entry that sets its own `model` gets a separate interface for that model (no connection settings are copied to it).
 
+### A State the User Can Discuss
+
+An edge with no condition is taken on the user's very next message, whatever it says, and `required_context_keys` never holds a state (it only tells Pass 1 what to extract). A state that only narrates and has one unconditional edge out of it therefore moves on before the user can ask about it: a story whose scenes all end that way cannot be talked about. `check_fsm` (and the design chat's `/check`) reports this shape as the warning `narration-state`; it is a note, never repaired by the builder's repair rounds and never raised by `fsm-llm-validate`, and a `fsm-llm-meta --strict` build fails on it as it does on any warning. The initial state, a terminal state, a state that asks a question, a state with any extraction and a state whose edges all have a condition are not reported.
+
+To make a state discussable, gate its edge on a decision made for every message. The pattern used by `examples/basic/story_time` classifies the message in each scene and advances only on one intent:
+
+```json
+{
+  "classification_extractions": [
+    {"field_name": "story_intent",
+     "intents": [
+       {"name": "continue_story", "description": "The user answers the narrator, gives an opinion, or says to go on"},
+       {"name": "discuss", "description": "The user asks a question or wants to talk about the scene first"}],
+     "fallback_intent": "discuss",
+     "confidence_threshold": 0.0}
+  ],
+  "transitions": [
+    {"target_state": "next_scene", "description": "The user wants the story to go on",
+     "conditions": [{"description": "The user wants the story to go on",
+                     "requires_context_keys": ["story_intent"],
+                     "logic": {"==": [{"var": "story_intent"}, "continue_story"]}}]}
+  ]
+}
+```
+
+While the verdict is `discuss` the conversation stays in the state, and the `response_instructions` should say to answer the user's question before narrating. The cost is one classifier call per turn. Keep `confidence_threshold` at `0.0` in this pattern: with a higher threshold a low-confidence verdict for a non-fallback intent is discarded, the key then keeps the value of the previous turn (the log says it stays unset, but a stale `continue_story` still passes the gate) and the story can advance on a message that was not a go-ahead. A classifier outage also keeps the previous value (a soft failure). Both are known limits of this pattern, not fixed: a JSON-only FSM cannot clear the key on entry (`clear_keys_on_entry` is a handler).
+
+The meta-builder cannot write a classification gate (its `when` grammar is key, op and value). It is told what an edge with no `when` does and how to hold a state with a key of its own: a state `ready_after_<state_id>` whose extraction sets the key only when the user asks to go on after that state's reply, and an edge gated with `op: exists` on it, a different key for each such state. That pattern can still advance one turn late when the extraction of the entering message fills the next state's key, so for a story the classification gate above is the reliable form.
+
 ## Tool Calling and Structured Turns (`completion`)
 
 A state may declare the optional `completion` field. Its Pass 1 is then one native tool-calling call (`tools`) or one JSON-schema call (`response_format_key`, an internal context key holding the response format), never both, over `[system(instructions)] + context[messages_key]`. The result `{kind, text, calls}` lands in `result_key` (default `completion_result`), and transitions route on `<result_key>.kind`:
@@ -345,6 +374,7 @@ For agent-style flows that accumulate intermediate results across turns, `Workin
 | Dead End | Error state with no transitions out | Add recovery/retry transitions |
 | Infinite Loop | State transitions back to itself | Add max retry logic or a fallback transition |
 | Context Blackhole | Too many `required_context_keys` at once | Collect progressively across states |
+| Runaway Narrator | A state that only narrates, with an unconditional edge out: it moves on at the next message | Gate the edge on a decision (see [A State the User Can Discuss](#a-state-the-user-can-discuss)) or ask a question |
 
 ## Testing FSMs
 
