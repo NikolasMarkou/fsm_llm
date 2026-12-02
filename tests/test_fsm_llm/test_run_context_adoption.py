@@ -26,6 +26,8 @@ The version is part of the identity of a code-backed executable, so the three ``
 
 A second deliberate delta (D-080 of plan 276ef57a, step 20.1): `analytical` gained the read key `relationships` at its last state, so 12 leaves of `PG-reasoning` `analytical_ok` moved and only those: the two identities of one event (`instance_identity`, `template_identity`), the `fsm_id` of two events (the content hash of the file), and the seven request hashes of the last state (`requests[53]` to `requests[59]`, the prompt now shows that key). A script compared every other leaf of the three cases that differ from the golden and found only the hooked-solve leaves (`hook`, `steps`) of the first delta.
 
+A third deliberate delta (plan 2026-12-01T194323-0bcc06f1 step 15, audit claim 10, D-007 of that plan): the retry of a still-missing field extraction is now seeded with the field values of the same turn, so a dependent field's retry prompt shows the value its first prompt showed. Two request hashes moved and only those: `PG-reasoning` `calculator_ok` `requests[7]` (`domain_indicators`, which now sees `problem_domain`) and `never_ending_7` `requests[3]` (`problem_components`, which now sees `problem_type`). They were rewritten in place from the tree after a script compared the prompts of the base and the tree (the only difference is that one context key); every other leaf is still the base's.
+
 The file also holds one class per runner (the agent, the reasoning engine) and the cross-runner
 acceptance (step 8): ``TestOneLog``, ``TestOneCancel``, ``TestOneBudget``,
 ``TestOneBudgetOverARunLoop``, ``TestThreeThreadsOneLedger`` and ``TestNoGrant`` run an agent, a

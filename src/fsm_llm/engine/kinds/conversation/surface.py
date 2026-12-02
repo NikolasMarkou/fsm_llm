@@ -68,6 +68,8 @@ class _ConversationSurface:
             field_configs: list[FieldExtractionConfig],
             conversation_id: str,
             memo: dict[tuple[str, str], FieldExtractionResponse] | None = None,
+            *,
+            seed: dict[str, Any] | None = None,
         ) -> list[FieldExtractionResponse]: ...
 
         def _handler_only_keys(self, instance: FSMInstance) -> frozenset[str]: ...

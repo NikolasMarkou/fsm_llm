@@ -302,14 +302,19 @@ class TestOllamaNullExtractionMemo:
     def test_the_default_single_retry_no_longer_doubles_a_null_field(self):
         assert _field_calls("ollama_chat/qwen3.5:9b", 1) == (3, 3)
 
-    def test_one_success_still_retries_the_others_once_with_the_new_context(self):
-        # first pass 3 calls; retry 1 re-asks k2 and k3 with a different prompt
-        # (k1 is no longer in the dynamic context); retry 2 and 3 hit the memo
-        assert _field_calls("ollama_chat/qwen3.5:9b", 3, succeed="k1") == (5, 5)
+    def test_one_success_seeds_the_retry_so_the_null_prompts_hit_the_memo(self):
+        # first pass 3 calls (k1 succeeds, k2 and k3 are null and their prompts
+        # carry k1). The retry is seeded with the same-turn k1 (plan 0bcc06f1
+        # step 15), so the retry prompts of k2 and k3 equal the first ones and
+        # every retry hits the D-035 memo: 3 calls, 3 unique prompts. Before the
+        # seed the retry prompt lost k1 and cost 2 more calls (5, 5).
+        assert _field_calls("ollama_chat/qwen3.5:9b", 3, succeed="k1") == (3, 3)
 
     def test_a_non_ollama_provider_keeps_every_retry_as_a_resample(self):
         assert _field_calls("gpt-4o", 3) == (12, 3)
-        assert _field_calls("gpt-4o", 3, succeed="k1") == (9, 5)
+        # 3 first-pass calls + 3 retry rounds of the 2 null fields; the seeded
+        # retry prompts repeat the first ones, so 3 unique prompts (was 5)
+        assert _field_calls("gpt-4o", 3, succeed="k1") == (9, 3)
 
     def test_a_lookalike_model_name_is_not_treated_as_ollama(self):
         assert _field_calls("openai/my-ollama-proxy", 3) == (12, 3)

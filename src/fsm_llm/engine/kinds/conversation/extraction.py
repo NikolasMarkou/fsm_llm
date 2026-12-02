@@ -148,6 +148,10 @@ class ConversationExtractionMixin(_ConversationSurface):
         cfg_by_name: dict[str, FieldExtractionConfig] = {}
         # Bound on every path: the retry loop below reads it.
         memo: dict[tuple[str, str], FieldExtractionResponse] | None = None
+        # The field values of this turn so far (no bulk or classification
+        # value): the retry is seeded with them so a dependent field sees the
+        # value its first prompt saw.
+        field_values: dict[str, Any] = {}
 
         # --- Field extractions ---
         if has_field_configs:
@@ -183,6 +187,7 @@ class ConversationExtractionMixin(_ConversationSurface):
             for result in results:
                 if result.is_valid and result.value is not None:
                     extracted_data[result.field_name] = result.value
+                    field_values[result.field_name] = result.value
                     confidences.append(result.confidence)
 
             log.debug(
@@ -250,10 +255,12 @@ class ConversationExtractionMixin(_ConversationSurface):
                         missing_field_configs,
                         conversation_id,
                         memo,
+                        seed=field_values,
                     )
                     for result in retry_results:
                         if result.is_valid and result.value is not None:
                             extracted_data[result.field_name] = result.value
+                            field_values[result.field_name] = result.value
                             confidences.append(result.confidence)
 
                 if missing_class_configs:

@@ -187,11 +187,13 @@ class ConversationFieldsMixin(_ConversationSurface):
         field_configs: list[FieldExtractionConfig],
         conversation_id: str,
         memo: dict[tuple[str, str], FieldExtractionResponse] | None = None,
+        *,
+        seed: dict[str, Any] | None = None,
     ) -> list[FieldExtractionResponse]:
         """``run_sync`` over ``_aexecute_field_extractions``, the one body."""
         return run_sync(
             self._aexecute_field_extractions(
-                instance, user_message, field_configs, conversation_id, memo
+                instance, user_message, field_configs, conversation_id, memo, seed=seed
             )
         )
 
@@ -202,6 +204,8 @@ class ConversationFieldsMixin(_ConversationSurface):
         field_configs: list[FieldExtractionConfig],
         conversation_id: str,
         memo: dict[tuple[str, str], FieldExtractionResponse] | None = None,
+        *,
+        seed: dict[str, Any] | None = None,
     ) -> list[FieldExtractionResponse]:
         """Execute targeted field extractions for a list of configs.
 
@@ -218,11 +222,16 @@ class ConversationFieldsMixin(_ConversationSurface):
         ``memo`` (D-035, ``None`` = disabled) maps ``(field_name, built prompt
         + "|" + message)`` to a previous NULL result; it is only ever handed an
         Ollama interface's dict by ``_execute_data_extraction``.
+
+        ``seed`` is the field values an earlier pass of the same turn already
+        extracted (not yet committed to the context): the retry of the
+        still-missing fields starts from them, so a dependent field sees the
+        value its first prompt saw. ``None`` starts empty.
         """
         log = logger.bind(conversation_id=conversation_id)
         results: list[FieldExtractionResponse] = []
         # Accumulate extracted values so later fields can see earlier ones
-        extracted_so_far: dict[str, Any] = {}
+        extracted_so_far: dict[str, Any] = dict(seed or {})
 
         for field_config in field_configs:
             log.debug(
