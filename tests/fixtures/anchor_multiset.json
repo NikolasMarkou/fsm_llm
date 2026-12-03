@@ -1814,6 +1814,21 @@
       "delta": 1,
       "reason": "plan f6945fe6 D-002 D-004 D-011 D-012",
       "token": "plan-2026-12-03T061049-f6945fe6/D-012"
+    },
+    {
+      "delta": 1,
+      "reason": "plan f6945fe6 D-001 D-002 D-004: anchors of the new skills/editing.py (the one skills writer)",
+      "token": "plan-2026-12-03T061049-f6945fe6/D-001"
+    },
+    {
+      "delta": 1,
+      "reason": "plan f6945fe6 D-001 D-002 D-004: anchors of the new skills/editing.py (the one skills writer)",
+      "token": "plan-2026-12-03T061049-f6945fe6/D-002"
+    },
+    {
+      "delta": 1,
+      "reason": "plan f6945fe6 D-001 D-002 D-004: anchors of the new skills/editing.py (the one skills writer)",
+      "token": "plan-2026-12-03T061049-f6945fe6/D-004"
     }
   ]
 }

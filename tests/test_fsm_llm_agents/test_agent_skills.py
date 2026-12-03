@@ -663,7 +663,7 @@ os.spawnl(0, 'x')""".splitlines():
 
     @pytest.mark.parametrize(
         "module",
-        "frontmatter skills skills.catalog skills.cli agents.agent_skills".split(),
+        "frontmatter skills skills.catalog skills.cli skills.editing agents.agent_skills".split(),
     )
     def test_no_new_module_can_execute_anything(self, module: str):
         path = importlib.import_module(f"fsm_llm.{module}").__file__

@@ -1,10 +1,11 @@
 """
 Agent Skills: folders with a ``SKILL.md`` (YAML frontmatter plus markdown body).
 
-The format layer, read-only: a tolerant parser, bounded loading and a
-progressive-disclosure catalog. Skill text is untrusted prose: content never raises
-(a defect becomes a ``SkillIssue``), nothing in a skill folder is executed or
-imported, ``allowed-tools`` is reported, never enforced, the body is never kept.
+The format layer's reading half (``editing`` is the writer): a tolerant parser,
+bounded loading and a progressive-disclosure catalog. Skill text is untrusted
+prose: content never raises (a defect becomes a ``SkillIssue``), nothing in a skill
+folder is executed or imported, ``allowed-tools`` is reported, never enforced, the
+body is never kept.
 
 Spec status: the open standard at agentskills.io, read on 2026-10-23, unversioned
 and mutable. Names are ASCII (``[a-z0-9]`` and single hyphens), as Anthropic's docs

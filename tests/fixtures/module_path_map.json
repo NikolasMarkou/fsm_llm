@@ -1241,6 +1241,7 @@
     "fsm_llm.simulation.simulator",
     "fsm_llm.simulation.stats",
     "fsm_llm.skills",
+    "fsm_llm.skills.editing",
     "fsm_llm.synthesis",
     "fsm_llm.synthesis.__main__",
     "fsm_llm.synthesis.__version__",

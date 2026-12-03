@@ -603,8 +603,8 @@ bundle. Every command except `export` takes `--max-seconds`.
 
 Entry point: `fsm_llm.skills.cli:main_cli`.
 
-Reads Agent Skills folders (`SKILL.md`). It is read-only and runs nothing from a skill. Calls
-no model.
+Reads Agent Skills folders (`SKILL.md`). It only reads (the writer is the Python API
+`fsm_llm.skills.editing`) and runs nothing from a skill. Calls no model.
 
 ```bash
 fsm-llm-skills <validate|list|show> PATH...

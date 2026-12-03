@@ -593,8 +593,9 @@ class TestConstantsAndError:
             "__init__.py",
             "catalog.py",
             "cli.py",
+            "editing.py",
         }
-        for path in modules:  # the package is three modules: read every one
+        for path in modules:  # the package is four modules: read every one
             text = path.read_text(encoding="utf-8")
             assert text.isascii(), path
             assert text.index('"""') < text.index("from __future__ import annotations")
