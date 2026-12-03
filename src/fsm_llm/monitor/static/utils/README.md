@@ -47,7 +47,7 @@ renderGraph('viz-svg', {
 
 ## Things to know
 
-- `renderMarkdown` supports fenced and inline code, `#`/`##`/`###` headings (rendered as bold text, not real headings), bold (`**x**` or `__x__`), italic (`*x*` or `_x_`), `-`/`*` bullet lists, numbered lists (`<ol>`), and horizontal rules. The inside of a code block or inline code is left as typed. Links and tables are not supported.
+- `renderMarkdown` supports fenced and inline code, `#`/`##`/`###` headings (rendered as bold text, not real headings), bold (`**x**` or `__x__`), italic (`*x*` or `_x_`), `-`/`*` bullet lists, numbered lists (`<ol>`), horizontal rules, GitHub style tables (a header row, a delimiter row such as `| --- | :-: |`, body rows; alignment from the colons) and `>` blockquotes (a list or a table inside a quote renders too). The inside of a code block or inline code is left as typed, and a pipe inside inline code stays in its table cell. Links and images are not supported.
 - `renderGraph(svgId, data, opts)`: nodes take `id`, optional `label`, `is_initial`, `is_terminal`, `step_type` and `description`; edges take `from`, `to` and optional `label`. `opts` may set `colorVar`, `arrowColor`, `rx` and `nodeClass`. The initial node (else the first one) starts the layout, and layouts of more than 5 layers wrap into rows. It changes the node objects you pass in: it writes `x` and `y` onto each one.
 - Nodes the layout cannot reach from the initial node all go in one extra layer at the end.
 - `showToast` shows a success style only when the type is exactly `'success'`; any other type gets the error style. It also copies the text into the `#toast-live` element so screen readers announce it.

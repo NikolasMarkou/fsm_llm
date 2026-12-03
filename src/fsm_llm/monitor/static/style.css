@@ -2821,6 +2821,41 @@ button.btn.btn-warning:hover {
     margin: var(--space-3) 0;
 }
 
+/* Tables and quotes of renderMarkdown (tokens only; a wide table scrolls inside its own box) */
+.md-body .md-table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+    margin: var(--space-2) 0;
+    font-size: var(--text-sm);
+}
+
+.md-body .md-table th,
+.md-body .md-table td {
+    border: 1px solid var(--border);
+    padding: var(--space-1) var(--space-2);
+    text-align: left;
+    vertical-align: top;
+}
+
+.md-body .md-table th {
+    background: var(--surface-alt);
+    color: var(--text);
+    font-weight: 600;
+}
+
+.md-body .md-table .md-al-left { text-align: left; }
+.md-body .md-table .md-al-center { text-align: center; }
+.md-body .md-table .md-al-right { text-align: right; }
+
+.md-body .md-quote {
+    margin: var(--space-2) 0;
+    padding: var(--space-1) var(--space-3);
+    border-left: 3px solid var(--border-bright);
+    color: var(--text-secondary);
+}
+
 @media (max-width: 600px) {
     .sidebar { display: none; }
     .mobile-nav { display: flex; }

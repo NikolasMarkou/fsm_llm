@@ -2031,6 +2031,165 @@ class TestMarkdownStarEmphasisAndRule:
         assert probe("markdown_fences")["fuzz"] == {"unpaired": 0, "rawTag": 0}
 
 
+class TestMarkdownBlocks:
+    """Plan f6945fe6 step 6: GFM tables and `>` blockquotes, after the escape (probe
+    `markdown_tables.mjs`; `markdown.mjs`, `markdown_blocks.mjs` and `markdown_fences.mjs`
+    stay as they were)."""
+
+    TABLE = '<table class="md-table">'
+    QUOTE = '<blockquote class="md-quote">'
+
+    @staticmethod
+    def _table(head, rows=None):
+        body = "".join(rows or [])
+        return (
+            f'<table class="md-table"><thead>{head}</thead>'
+            + (f"<tbody>{body}</tbody>" if rows else "")
+            + "</table>"
+        )
+
+    def test_a_table_has_a_head_and_a_body(self, probe):
+        html = probe("markdown_tables")["html"]
+        expected = self._table(
+            "<tr><th>a</th><th>b</th></tr>", ["<tr><td>1</td><td>2</td></tr>"]
+        )
+        assert html["table_basic"] == expected
+        assert html["table_no_outer_pipes"] == expected
+
+    def test_the_alignment_comes_from_the_delimiter_as_a_fixed_class(self, probe):
+        html = probe("markdown_tables")["html"]
+        assert html["table_align"] == self._table(
+            '<tr><th class="md-al-left">l</th><th class="md-al-center">c</th>'
+            '<th class="md-al-right">r</th><th>n</th></tr>',
+            [
+                '<tr><td class="md-al-left">1</td><td class="md-al-center">2</td>'
+                '<td class="md-al-right">3</td><td>4</td></tr>'
+            ],
+        )
+
+    def test_a_pipe_in_inline_code_or_escaped_stays_in_its_cell(self, probe):
+        html = probe("markdown_tables")["html"]
+        assert html["table_code_pipe"] == self._table(
+            "<tr><th>k</th><th>v</th></tr>",
+            ['<tr><td><code class="md-code-inline">a|b</code></td><td>x</td></tr>'],
+        )
+        assert html["table_escaped_pipe"] == self._table(
+            "<tr><th>a | b</th><th>c</th></tr>"
+        )
+
+    def test_a_short_row_is_padded_and_a_long_row_is_cut(self, probe):
+        html = probe("markdown_tables")["html"]
+        assert html["table_short_row"] == self._table(
+            "<tr><th>a</th><th>b</th><th>c</th></tr>",
+            ["<tr><td>1</td><td></td><td></td></tr>"],
+        )
+        assert html["table_long_row"] == self._table(
+            "<tr><th>a</th><th>b</th></tr>", ["<tr><td>1</td><td>2</td></tr>"]
+        )
+        assert html["table_head_only"] == self._table("<tr><th>a</th></tr>")
+
+    def test_cells_get_bold_and_italic(self, probe):
+        assert probe("markdown_tables")["html"]["table_inline"] == self._table(
+            "<tr><th><strong>b</strong></th><th><em>i</em></th></tr>",
+            ["<tr><td><em>e</em></td><td><strong>s</strong></td></tr>"],
+        )
+
+    def test_a_table_between_text_closes_and_opens_paragraphs(self, probe):
+        out = probe("markdown_tables")
+        one = self._table("<tr><th>a</th></tr>", ["<tr><td>1</td></tr>"])
+        assert out["html"]["table_between_text"] == f"<p>before</p>{one}<p>after</p>"
+        assert out["html"]["table_blank_after"] == f"{one}<p>after</p>"
+        assert out["html"]["table_after_list"] == (
+            "<ul><li>x</li></ul>" + self._table("<tr><th>a</th></tr>")
+        )
+        assert out["balanced"]["table_between_text"] is True
+
+    def test_without_a_delimiter_row_of_as_many_cells_it_stays_text(self, probe):
+        html = probe("markdown_tables")["html"]
+        assert html["no_delimiter"] == "<p>a | b<br>c | d</p>"
+        assert html["delimiter_no_pipe"] == '<p>a | b<br><hr class="md-hr">'
+        assert html["count_mismatch"] == "<p>| a | b |<br>|---|</p>"
+        assert html["fence_pipe"] == (
+            '<pre class="md-code-block"><code>| a |\n|---|</code></pre>'
+        )
+
+    def test_consecutive_quote_lines_are_one_quote(self, probe):
+        html = probe("markdown_tables")["html"]
+        assert html["quote_simple"] == f"{self.QUOTE}<p>a<br>b</p></blockquote>"
+        assert html["quote_indented"] == f"{self.QUOTE}<p>a</p></blockquote>"
+        assert html["quote_code"] == (
+            f'{self.QUOTE}<p>use <code class="md-code-inline">x &gt; y</code></p>'
+            "</blockquote>"
+        )
+        assert html["not_quote"] == "<p>a &gt; b</p>"
+
+    def test_a_quote_renders_a_list_a_table_and_a_nested_quote(self, probe):
+        out = probe("markdown_tables")
+        html = out["html"]
+        assert html["quote_list"] == (
+            f"{self.QUOTE}<p>intro<ul><li>x</li><li>y</li></ul></blockquote>"
+        )
+        assert html["quote_table"] == (
+            self.QUOTE
+            + self._table("<tr><th>a</th></tr>", ["<tr><td>1</td></tr>"])
+            + "</blockquote>"
+        )
+        assert html["quote_nested"] == (
+            f"{self.QUOTE}<p>a</p>{self.QUOTE}<p>b</p></blockquote></blockquote>"
+        )
+        assert out["quote_inner_same"] is True
+
+    def test_text_around_a_quote_is_its_own_paragraph(self, probe):
+        html = probe("markdown_tables")["html"]
+        quote = f"{self.QUOTE}<p>q</p></blockquote>"
+        assert html["quote_then_text"] == f"{quote}<p>after</p>"
+        assert html["quote_blank_then_text"] == f"{quote}<p>after</p>"
+        assert html["text_then_quote"] == f"<p>para</p>{quote}"
+
+    def test_a_deep_quote_stops_nesting_and_keeps_the_rest_as_text(self, probe):
+        assert probe("markdown_tables")["deep"] == {"quotes": 8, "text": True}
+
+    def test_hostile_text_in_cells_and_quotes_renders_escaped(self, probe):
+        out = probe("markdown_tables")
+        hostile = (
+            "&lt;script&gt;alert(1)&lt;/script&gt; &lt;img src=x onerror=alert(1)&gt;"
+        )
+        for key in ("hostile_table", "hostile_quote", "hostile_align"):
+            assert "<script" not in out["html"][key]
+            assert "<img" not in out["html"][key]
+            assert "onclick=y>" not in out["html"][key]
+        assert out["html"]["hostile_table"].count(hostile) == 2
+        assert out["html"]["hostile_quote"].count(hostile) == 2
+        assert "&lt;b class=&quot;x&quot; onclick=y&gt;" in out["html"]["hostile_align"]
+        assert out["no_raw_tag"] is True and out["paired"] is True
+
+    def test_text_with_no_table_or_quote_renders_as_before(self, probe):
+        # Captured from the renderer before this step (the parent commit's markdown.js).
+        out = probe("markdown_tables")
+        assert out["plain"] == {
+            "a > b": "<p>a &gt; b</p>",
+            "x | y": "<p>x | y</p>",
+            "5 > 3 and 2 < 4 | ok": "<p>5 &gt; 3 and 2 &lt; 4 | ok</p>",
+            "a | b\nc | d": "<p>a | b<br>c | d</p>",
+            "a | b\n---": '<p>a | b<br><hr class="md-hr">',
+            "Title\n---": '<p>Title<br><hr class="md-hr">',
+            "| a |": "<p>| a |</p>",
+            "# H\n**b** _i_ `c|d`\n- l\n1. o\n\n```\nq | r\n```\nend": (
+                '<p><strong class="md-h1">H</strong><br><strong>b</strong> '
+                '<em>i</em> <code class="md-code-inline">c|d</code><ul><li>l</li>'
+                '</ul><p>1. o</p><pre class="md-code-block"><code>q | r</code>'
+                "</pre><p>end</p>"
+            ),
+            "x > y\n\n- a > b\n1. c | d": (
+                "<p>x &gt; y</p><ul><li>a &gt; b</li></ul><p>1. c | d</p>"
+            ),
+        }
+        assert out["fuzz"] == {
+            "a": "9af0f3cadbbdeefde4d8cf35348db94326c9f137",
+            "b": "0246ec49521e15fb335eb96bc8da0b65fd318aff",
+        }
+
+
 class TestDrawerDirectOpen:
     """A conversation opened straight in the drawer fetches no hidden detail."""
 
