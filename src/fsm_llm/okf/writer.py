@@ -238,13 +238,13 @@ def _atomic_write(
         fd = os.open(tmp, _TEMP_FLAGS, mode)
     try:
         with os.fdopen(fd, "wb") as handle:
-            if mode is not None and not exclusive:
+            handle.write(data)
+            handle.flush()
+            if mode is not None and not exclusive:  # after the write: it clears setuid
                 if hasattr(os, "fchmod"):
                     os.fchmod(handle.fileno(), mode)
                 else:  # Windows before 3.13: only the read-only bit exists there
                     os.chmod(tmp, mode)
-            handle.write(data)
-            handle.flush()
             os.fsync(handle.fileno())
         if exclusive:
             os.link(tmp, path)

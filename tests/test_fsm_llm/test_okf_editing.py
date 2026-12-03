@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 
+import fsm_llm.okf.editing as okf_editing
 import fsm_llm.okf.writer as okf_writer
 from fsm_llm.constants import FILE_EDIT_CODES, OKF_MAX_DEPTH, OKF_MAX_FILE_BYTES
 from fsm_llm.core.definitions import OKFError
@@ -817,3 +818,77 @@ class TestAtomicWriteOptions:
         path = tmp_path / "doc.md"
         okf_writer._atomic_write(path, b"data")
         assert stat.S_IMODE(os.lstat(path).st_mode) == 0o600
+
+
+class TestReviewFixes:
+    """Step 10 of plan f6945fe6, fix round A: each row failed on the parent commit."""
+
+    @posix_only("POSIX permission bits")
+    def test_a_read_only_file_opens_view_only_and_is_never_replaced(
+        self, root: Path, bundle: Path
+    ) -> None:
+        # A3: the replace needs only the folder's write bit; the file's own must count
+        skip_if_root()
+        target = bundle / "concepts" / "alpha.md"
+        target.chmod(0o444)
+        got = read_concept_file(bundle, "concepts/alpha")
+        assert got["editable"] is False and got["reason"] == "the file is read-only"
+        _refused(
+            root,
+            "io",
+            lambda: save_concept_file(
+                bundle, "concepts/alpha", _DOC, expected_digest=got["digest"]
+            ),
+        )
+
+    @posix_only("POSIX permission bits")
+    def test_a_file_in_a_read_only_folder_opens_view_only(self, bundle: Path) -> None:
+        skip_if_root()
+        folder = bundle / "concepts"
+        folder.chmod(0o555)
+        try:
+            got = read_concept_file(bundle, "concepts/alpha")
+        finally:
+            folder.chmod(0o755)
+        assert got["editable"] is False and got["reason"] == "the folder is read-only"
+
+    @posix_only("POSIX setuid and setgid bits")
+    def test_a_replace_keeps_the_setuid_bit(self, bundle: Path) -> None:
+        # A6: Linux clears setuid and setgid on a write, so the mode is set after it
+        target = bundle / "concepts" / "alpha.md"
+        target.chmod(0o4755)
+        if stat.S_IMODE(os.lstat(target).st_mode) != 0o4755:
+            pytest.skip("this file system does not keep a setuid bit")
+        got = read_concept_file(bundle, "concepts/alpha")
+        save_concept_file(
+            bundle, "concepts/alpha", got["text"] + "x\n", expected_digest=got["digest"]
+        )
+        assert stat.S_IMODE(os.lstat(target).st_mode) == 0o4755
+
+    def test_a_folder_swapped_for_a_link_after_the_check_is_refused(
+        self, bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A7: another process turns an existing folder into a link between the check
+        # and the write; the walk of the parents sees it (a window remains after it)
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        real = okf_editing._target
+
+        def swap(base: Path, concept_id: str, *, allow_reserved: bool) -> Path:
+            found = real(base, concept_id, allow_reserved=allow_reserved)
+            guides = base / "guides"
+            if guides.is_dir() and not guides.is_symlink():
+                shutil.rmtree(guides)
+                symlink_or_skip(guides, outside, target_is_directory=True)
+            return found
+
+        monkeypatch.setattr(okf_editing, "_target", swap)
+        with pytest.raises(OKFError) as caught:
+            save_concept_file(bundle, "guides/new", _DOC, expected_digest=None)
+        assert caught.value.details["code"] == "unsafe_path"
+        assert list(outside.iterdir()) == []
+
+    def test_the_module_source_holds_no_literal_bom(self) -> None:
+        # A11: an invisible character in the source is written as its escape
+        source = Path(okf_editing.__file__).read_text(encoding="utf-8")
+        assert chr(0xFEFF) not in source

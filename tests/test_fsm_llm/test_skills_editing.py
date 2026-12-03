@@ -676,9 +676,10 @@ class TestSaveRefusals:
             "---\nname: notes\ndescription: Claims it.\n---\n", encoding="utf-8"
         )
         got = read_skill_file(root, "notes", "SKILL.md")
+        # step 10 (A4): a check issue, `invalid` with `name-claimed`, no longer `exists`
         _refused(
             root,
-            "exists",
+            "invalid",
             lambda: save_skill_file(
                 root, "notes", "SKILL.md", got["text"], expected_digest=got["digest"]
             ),
@@ -1016,3 +1017,171 @@ class TestAtomicWrite:
         editing._atomic_write(path, b"new", exclusive=False, mode=0o775)
         assert stat.S_IMODE(os.lstat(path).st_mode) == 0o775
         assert path.read_bytes() == b"new"
+
+
+class TestReviewFixes:
+    """Step 10 of plan f6945fe6, fix round A: each row failed on the parent commit."""
+
+    @pytest.mark.parametrize("path", ["Skill.md/x.md", "SKILL.MD/a/b.md", "skill.md/x"])
+    def test_a_case_variant_of_skill_md_is_no_folder_name(
+        self, root: Path, path: str
+    ) -> None:
+        # A1: a folder named like SKILL.md would make the skill unloadable for good
+        _refused(
+            root,
+            "reserved",
+            lambda: save_skill_file(
+                root, "pdf-tools", path, "x\n", expected_digest=None
+            ),
+        )
+
+    def test_the_reserved_wording_is_not_the_delete_wording(self, root: Path) -> None:
+        # A10: a read of a case variant says the name is reserved, not "cannot be deleted"
+        refused = _refused(
+            root, "reserved", lambda: read_skill_file(root, "notes", "SKILL.MD")
+        )
+        assert "deleted" not in str(refused)
+        got = read_skill_file(root, "notes", "SKILL.md")
+        refused = _refused(
+            root,
+            "reserved",
+            lambda: delete_skill_file(
+                root, "notes", "SKILL.md", expected_digest=got["digest"]
+            ),
+        )
+        assert "cannot be deleted" in str(refused)
+
+    @posix_only("POSIX permission bits")
+    def test_a_read_only_file_opens_view_only_and_is_never_replaced(
+        self, root: Path
+    ) -> None:
+        # A3: the replace needs only the folder's write bit; the file's own must count
+        skip_if_root()
+        target = root / "pdf-tools" / "reference.md"
+        target.chmod(0o444)
+        got = read_skill_file(root, "pdf-tools", "reference.md")
+        assert got["editable"] is False and got["reason"] == "the file is read-only"
+        _refused(
+            root,
+            "io",
+            lambda: save_skill_file(
+                root,
+                "pdf-tools",
+                "reference.md",
+                "new\n",
+                expected_digest=got["digest"],
+            ),
+        )
+
+    @posix_only("POSIX permission bits")
+    def test_a_file_in_a_read_only_folder_opens_view_only(self, root: Path) -> None:
+        skip_if_root()
+        folder = root / "pdf-tools" / "scripts"
+        folder.chmod(0o555)
+        try:
+            got = read_skill_file(root, "pdf-tools", "scripts/extract.py")
+        finally:
+            folder.chmod(0o755)
+        assert got["editable"] is False and got["reason"] == "the folder is read-only"
+
+    @posix_only("POSIX setuid and setgid bits")
+    def test_a_replace_keeps_the_setuid_bit(self, root: Path) -> None:
+        # A6: Linux clears setuid and setgid on a write, so the mode is set after it
+        target = root / "pdf-tools" / "scripts" / "extract.py"
+        target.chmod(0o4755)
+        if stat.S_IMODE(os.lstat(target).st_mode) != 0o4755:
+            pytest.skip("this file system does not keep a setuid bit")
+        got = read_skill_file(root, "pdf-tools", "scripts/extract.py")
+        save_skill_file(
+            root,
+            "pdf-tools",
+            "scripts/extract.py",
+            got["text"] + "# x\n",
+            expected_digest=got["digest"],
+        )
+        assert stat.S_IMODE(os.lstat(target).st_mode) == 0o4755
+
+    def test_a_folder_swapped_for_a_link_after_the_check_is_refused(
+        self, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A7: another process turns an existing folder into a link between the check
+        # and the write; the walk of the parents sees it (a window remains after it)
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        real = editing._target
+
+        def swap(directory: Path, parts: tuple[str, ...]) -> Path:
+            found = real(directory, parts)
+            scripts = directory / "scripts"
+            if scripts.is_dir() and not scripts.is_symlink():
+                shutil.rmtree(scripts)
+                symlink_or_skip(scripts, outside, target_is_directory=True)
+            return found
+
+        monkeypatch.setattr(editing, "_target", swap)
+        with pytest.raises(SkillError) as caught:
+            save_skill_file(
+                root, "pdf-tools", "scripts/new.py", "x = 1\n", expected_digest=None
+            )
+        assert caught.value.details["code"] == "unsafe_path"
+        assert list(outside.iterdir()) == []
+
+    def test_create_skill_promises_no_error_not_no_issue(self, root: Path) -> None:
+        # A12: a folder name holding "claude" loads with the name-reserved warning
+        assert "no error" in (create_skill.__doc__ or "")
+        create_skill(root, "claude-notes")
+        catalog = load_skills(root)
+        assert catalog.get("claude-notes") is not None
+        assert [i for i in catalog.issues if i.severity == "error"] == []
+
+    def test_a_resource_needs_a_folder_that_holds_skill_md(self, root: Path) -> None:
+        # A2: a folder the loader does not read is no skill: no read, no write
+        (root / "orphan").mkdir()
+        (root / "orphan" / "note.md").write_text("x\n", encoding="utf-8")
+        _refused(root, "not_found", lambda: read_skill_file(root, "orphan", "note.md"))
+        _refused(
+            root,
+            "not_found",
+            lambda: save_skill_file(
+                root, "orphan", "new.md", "x\n", expected_digest=None
+            ),
+        )
+        _refused(
+            root,
+            "not_found",
+            lambda: delete_skill_file(
+                root, "orphan", "note.md", expected_digest=_digest(b"x\n")
+            ),
+        )
+
+    def test_a_linked_folder_with_no_skill_md_is_not_read(
+        self, root: Path, tmp_path: Path
+    ) -> None:
+        outside = tmp_path / "plain"
+        outside.mkdir()
+        (outside / "secret.txt").write_text("secret\n", encoding="utf-8")
+        symlink_or_skip(root / "slash", outside, target_is_directory=True)
+        _refused(
+            root, "not_found", lambda: read_skill_file(root, "slash", "secret.txt")
+        )
+
+    def test_an_earlier_claim_is_a_check_issue_and_an_invalid_save(
+        self, root: Path
+    ) -> None:
+        # A4: the claim is an error issue of the check, so a save is `invalid` with it
+        (root / "aaa").mkdir()
+        (root / "aaa" / "SKILL.md").write_text(
+            "---\nname: notes\ndescription: Claims it.\n---\n", encoding="utf-8"
+        )
+        got = read_skill_file(root, "notes", "SKILL.md")
+        found = check_skill_file("notes", "SKILL.md", got["text"], root=root)
+        assert [(i.code, i.severity) for i in found] == [("name-claimed", "error")]
+        assert check_skill_file("notes", "SKILL.md", got["text"]) == []
+        refused = _refused(
+            root,
+            "invalid",
+            lambda: save_skill_file(
+                root, "notes", "SKILL.md", got["text"], expected_digest=got["digest"]
+            ),
+        )
+        assert [i["code"] for i in refused.details["issues"]] == ["name-claimed"]

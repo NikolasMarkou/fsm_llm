@@ -77,7 +77,7 @@ _MESSAGES = {
     "bad_name": "the folder name or path is not allowed",
     "invalid": "the text does not load as this skill's SKILL.md",
     "unsafe_path": "the target is a link, a special file or not where it should be",
-    "reserved": "SKILL.md cannot be deleted, and names that differ from it only by case are reserved",
+    "reserved": "names that differ from SKILL.md only by case are reserved",
     "too_large": "the file is over the size limit",
     "not_text": "the text is not UTF-8 text without NUL bytes",
     "exists": "a file or folder with that name exists, or an earlier skill folder declares the name",
@@ -92,6 +92,7 @@ _MAX_BYTES = SKILL_MAX_FILE_BYTES  # the default ``SkillLimits().max_file_bytes`
 _LINKED = "the skill folder is a symbolic link"
 _ROOT_SKILL = "the root folder is itself one skill"
 _NOT_A_NAME = "the folder name is not a skill name"
+_NO_SKILL = "the folder holds no SKILL.md, so it is no skill"
 _TEMPLATE = (
     "---\n"
     "name: {folder}\n"
@@ -141,8 +142,8 @@ def _parts(path: object) -> tuple[str, ...]:
         raise _refuse("bad_name", "the path is not one the skill loader lists")
     if len(parts) - 1 > SKILL_MAX_DEPTH:
         raise _refuse("bad_name", "the path is nested too deeply")
-    if len(parts) == 1 and parts[0] != _SKILL_MD and parts[0].casefold() == "skill.md":
-        raise _refuse("reserved")
+    if parts[0].casefold() == "skill.md" and (len(parts) > 1 or parts[0] != _SKILL_MD):
+        raise _refuse("reserved")  # a folder of that name would hide SKILL.md for good
     return parts
 
 
@@ -227,10 +228,11 @@ def create_skill(root: str | os.PathLike[str], folder: str) -> Path:
     path.
 
     Interface contract: one exclusive ``os.mkdir`` (the umask applies), then an
-    exclusive create of ``SKILL.md``; the template loads with no issue. ``exists``
-    when the name is taken by anything, or an earlier folder declares it; a failed
-    file create removes the folder it made (``io``). The refusals of ``skill_path``
-    otherwise."""
+    exclusive create of ``SKILL.md``; the template loads with no error (a name
+    holding ``claude`` or ``anthropic`` gets the loader's ``name-reserved``
+    warning). ``exists`` when the name is taken by anything, or an earlier folder
+    declares it; a failed file create removes the folder it made (``io``). The
+    refusals of ``skill_path`` otherwise."""
     path = skill_path(root, folder)
     data = _TEMPLATE.format(folder=folder).encode("utf-8")
     with _LOCK:
@@ -282,6 +284,28 @@ def _readable_dir(
     return lexical, None if _is_skill_name(folder) else _NOT_A_NAME
 
 
+def _holds_skill_md(directory: Path) -> bool:
+    """Whether *directory* holds a regular ``SKILL.md`` (a folder the loader reads)."""
+    try:
+        return stat.S_ISREG(os.lstat(directory / _SKILL_MD).st_mode)
+    except OSError:
+        return False
+
+
+def _refuse_no_skill(directory: Path, parts: tuple[str, ...]) -> None:
+    """``not_found`` for a resource of a folder that is no skill (D-016)."""
+    if parts != (_SKILL_MD,) and not _holds_skill_md(directory):
+        raise _refuse("not_found", _NO_SKILL)
+
+
+def _write_blocked(target: Path) -> str | None:
+    """Why the stored file *target* cannot be replaced in place, or ``None``: the
+    rename needs the folder's write bit, and the file's own must count too."""
+    if not os.access(target.parent, os.W_OK):
+        return "the folder is read-only"
+    return None if os.access(target, os.W_OK) else "the file is read-only"
+
+
 def read_skill_file(
     root: str | os.PathLike[str], folder: str, path: str
 ) -> dict[str, Any]:
@@ -292,8 +316,10 @@ def read_skill_file(
     delete), ``text`` those bytes decoded as strict UTF-8, ``editable`` True and
     ``reason`` ``None``. View only, with the reason: a folder the loader follows but
     this module never writes (a symbolic link, the root that is one skill, a folder
-    name that is not a skill name), a file that is not UTF-8 (``text`` decoded with
-    replacement characters, for display only), a resource holding a NUL byte.
+    name that is not a skill name), a file or folder that is read-only, a file that
+    is not UTF-8 (``text`` decoded with replacement characters, for display only), a
+    resource holding a NUL byte. A resource of a folder holding no regular
+    ``SKILL.md`` is ``not_found`` (no skill: the loader does not read it).
     Refusals: ``bad_name`` (a path the loader does not list: a dot segment, a
     backslash, ``..``, ``node_modules``, deeper than ``SKILL_MAX_DEPTH`` folders),
     ``reserved`` (a case variant of ``SKILL.md``), ``unsafe_path`` (a link inside
@@ -301,7 +327,10 @@ def read_skill_file(
     ``SKILL_MAX_FILE_BYTES``), ``io``."""
     directory, reason = _readable_dir(root, folder)
     parts = _parts(path)
-    data = _read_stored(_target(directory, parts))
+    _refuse_no_skill(directory, parts)
+    target = _target(directory, parts)
+    data = _read_stored(target)
+    reason = reason or _write_blocked(target)
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
@@ -316,8 +345,15 @@ def read_skill_file(
     }
 
 
-def check_skill_file(folder: str, path: str, text: str) -> list[SkillIssue]:
-    """The issues of *text* saved as *path* of skill *folder*; pure, no file system.
+def check_skill_file(
+    folder: str,
+    path: str,
+    text: str,
+    *,
+    root: str | os.PathLike[str] | None = None,
+) -> list[SkillIssue]:
+    """The issues of *text* saved as *path* of skill *folder*; pure, no file system
+    unless *root* is given.
 
     Interface contract: never raises. The writer-side errors come first
     (``folder-unsafe``, ``path-unsafe``, ``path-reserved``, ``file-too-large`` over
@@ -325,10 +361,12 @@ def check_skill_file(folder: str, path: str, text: str) -> list[SkillIssue]:
     ``not-text`` for a NUL in a resource). For ``SKILL.md`` the issues of
     ``parse_skill_text`` follow (the loader's own parse); its ``name-missing`` and
     ``name-dir-mismatch`` warnings are errors here, because a saved ``SKILL.md``
-    must declare its folder name. Then one ``control-chars`` info when the text
-    holds control or format characters other than line ends, tabs and a leading
-    BOM (kept as written). A text over the byte cap is not parsed. A save is
-    refused when any issue is an error."""
+    must declare its folder name. With *root*, a ``SKILL.md`` whose folder name an
+    earlier folder of the loader declares gets the error ``name-claimed`` (the
+    loader would skip this one as a duplicate). Then one ``control-chars`` info
+    when the text holds control or format characters other than line ends, tabs
+    and a leading BOM (kept as written). A text over the byte cap is not parsed.
+    A save is refused when any issue is an error."""
     issues: list[SkillIssue] = []
     where = (
         f"{folder}/{path}"
@@ -364,6 +402,8 @@ def check_skill_file(folder: str, path: str, text: str) -> list[SkillIssue]:
             if issue.code in ("name-missing", "name-dir-mismatch"):
                 issue = issue.model_copy(update={"severity": "error"})
             issues.append(issue)
+        if root is not None and _is_skill_name(folder) and _claimed(root, folder):
+            issues.append(_claim_issue(folder))
     elif "\0" in text:
         error("not-text", "the file holds a NUL byte; the skill reader refuses it")
     plain = text.removeprefix("\ufeff").replace("\r\n", "\n")
@@ -377,6 +417,22 @@ def check_skill_file(folder: str, path: str, text: str) -> list[SkillIssue]:
             )
         )
     return issues
+
+
+def _claim_issue(folder: str) -> SkillIssue:
+    return SkillIssue(
+        severity="error",
+        code="name-claimed",
+        message="a skill folder the loader reads earlier declares this name",
+        path=f"{folder}/{_SKILL_MD}",
+    )
+
+
+def _claimed(root: str | os.PathLike[str], folder: str) -> bool:
+    try:
+        return _claimed_earlier(_root_dir(root), folder)
+    except (SkillError, OSError):
+        return False
 
 
 _ISSUE_CODES = {
@@ -441,9 +497,11 @@ def save_skill_file(
     existing name is ``exists``. A digest replaces: the stored file must be a
     regular text file (UTF-8, and no NUL in a resource) whose bytes hash to it
     (else ``conflict``, or ``not_text``), and it keeps its permission bits. A
-    ``SKILL.md`` is also refused (``exists``) when a folder the loader reads
-    earlier declares the same name. The skill folder must exist (``create_skill``)
-    and be editable (``skill_path``). Under one module lock with the check.
+    ``SKILL.md`` is also refused (``invalid``, the ``name-claimed`` issue) when a
+    folder the loader reads earlier declares the same name; a read-only file or
+    folder is ``io``; a resource of a folder with no ``SKILL.md`` is
+    ``not_found``. The skill folder must exist (``create_skill``) and be editable
+    (``skill_path``). Under one module lock with the check.
     Refusals, the disk unchanged: the errors of ``check_skill_file`` (``bad_name``,
     ``reserved``, ``too_large``, ``not_text``, ``invalid`` with
     ``details["issues"]``), ``unsafe_path``, ``not_found``, ``conflict``,
@@ -454,9 +512,11 @@ def save_skill_file(
     parts = _parts(path)
     data = _checked_bytes(folder, path, text)
     with _LOCK:
+        _refuse_no_skill(directory, parts)
         target = _target(directory, parts)
         if parts == (_SKILL_MD,) and _claimed_earlier(directory.parent, folder):
-            raise _refuse("exists")
+            issue = _claim_issue(folder)
+            raise _refuse("invalid", issue.message, issues=[issue.model_dump()])
         if expected_digest is None:
             if os.path.lexists(target):
                 raise _refuse("exists")
@@ -474,6 +534,8 @@ def save_skill_file(
             if parts != (_SKILL_MD,) and b"\0" in stored:
                 raise _refuse("not_text")
             mode = _kept_mode(target)
+            if (blocked := _write_blocked(target)) is not None:
+                raise _refuse("io", blocked)  # never renamed over a read-only file
         made: list[Path] = []
         try:
             made = _make_parents(directory, target)
@@ -500,8 +562,9 @@ def delete_skill_file(
     directory = _editable_dir(root, folder)
     parts = _parts(path)
     if parts == (_SKILL_MD,):
-        raise _refuse("reserved")
+        raise _refuse("reserved", "SKILL.md cannot be deleted")
     with _LOCK:
+        _refuse_no_skill(directory, parts)
         target = _target(directory, parts)
         stored = _read_stored(target)
         if not isinstance(expected_digest, str) or _digest(stored) != expected_digest:
@@ -542,9 +605,12 @@ def _make_parents(directory: Path, target: Path) -> list[Path]:
     """Create the missing folders above *target*, top first; return them."""
     missing = []
     for parent in target.parents:
-        if parent == directory or os.path.lexists(parent):
+        if parent == directory:
             break
-        missing.append(parent)
+        if os.path.islink(parent):  # a folder swapped for a link since `_target`
+            raise _refuse("unsafe_path")
+        if not os.path.lexists(parent):
+            missing.append(parent)
     made: list[Path] = []
     try:
         for folder in reversed(missing):
@@ -588,13 +654,13 @@ def _atomic_write(path: Path, data: bytes, *, exclusive: bool, mode: int) -> Non
     fd = os.open(tmp, _TEMP_FLAGS, mode)
     try:
         with os.fdopen(fd, "wb") as handle:
-            if not exclusive:
+            handle.write(data)
+            handle.flush()
+            if not exclusive:  # after the write, which clears setuid and setgid
                 if hasattr(os, "fchmod"):
                     os.fchmod(handle.fileno(), mode)
                 else:  # Windows before 3.13: only the read-only bit exists there
                     os.chmod(tmp, mode)
-            handle.write(data)
-            handle.flush()
             os.fsync(handle.fileno())
         if exclusive:
             os.link(tmp, path)

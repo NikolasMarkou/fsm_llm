@@ -244,13 +244,16 @@ def read_concept_file(
     ``reason`` ``None``; a reserved ``index`` or ``log`` file is read with
     ``editable`` False and reason ``reserved``, a file that is not UTF-8 with
     reason ``not UTF-8 text`` and ``text`` decoded with replacement characters
-    for display only (a save of it is refused). *bundle* is a directory path with
-    no symbolic link in it (``bundle_path``). Refusals: ``bad_name``,
+    for display only (a save of it is refused), a read-only file or folder with
+    ``the file is read-only`` or ``the folder is read-only``. *bundle* is a
+    directory path with no symbolic link in it (``bundle_path``). Refusals:
+    ``bad_name``,
     ``unsafe_path`` (a link, a FIFO, a device, a directory), ``not_found``,
     ``too_large`` (over ``OKF_MAX_FILE_BYTES``), ``io``."""
     target = _target(_bundle_dir(bundle), concept_id, allow_reserved=True)
     data = _read_stored(target)
-    reason = "reserved" if _is_reserved(concept_id.split("/")[-1]) else None
+    reserved = _is_reserved(concept_id.split("/")[-1])
+    reason = "reserved" if reserved else _write_blocked(target)
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
@@ -294,7 +297,7 @@ def check_concept_text(concept_id: str, text: str) -> list[OKFIssue]:
     if _fm.SURROGATE_RE.search(text):
         error("not-utf8", "the text holds a lone surrogate, which is not UTF-8")
     issues.extend(parse_concept_text(cid or "concept", text)[1])
-    plain = text.removeprefix("﻿").replace("\r\n", "\n")
+    plain = text.removeprefix("\ufeff").replace("\r\n", "\n")
     if strip_unsafe_text(plain, multiline=True) != plain:
         issues.append(
             OKFIssue(
@@ -348,9 +351,12 @@ def _make_parents(base: Path, target: Path) -> list[Path]:
     """Create the missing folders above *target*, top first; return them."""
     missing = []
     for parent in target.parents:
-        if parent == base or os.path.lexists(parent):
+        if parent == base:
             break
-        missing.append(parent)
+        if os.path.islink(parent):  # a folder swapped for a link since `_target`
+            raise _refuse("unsafe_path")
+        if not os.path.lexists(parent):
+            missing.append(parent)
     made: list[Path] = []
     try:
         for folder in reversed(missing):
@@ -384,9 +390,9 @@ def save_concept_file(
     the mode, missing folders are made (and removed again on a failure); an
     existing name, or a lookalike of an existing name in its folder, is
     ``exists``. A digest replaces: the stored file must be a regular UTF-8 file
-    whose bytes hash to it (else ``conflict``, or ``not_text``), and it keeps its
-    permission bits. Under one module lock with the check. Refusals, the disk
-    unchanged: the errors of ``check_concept_text`` (``bad_name``, ``reserved``,
+    whose bytes hash to it (else ``conflict``, or ``not_text``) and that this
+    process may write (else ``io``), and it keeps its permission bits. Under one
+    module lock with the check. Refusals, the disk unchanged: the errors of ``check_concept_text`` (``bad_name``, ``reserved``,
     ``too_large``, ``not_text``, ``invalid`` with ``details["issues"]``),
     ``unsafe_path`` (a link anywhere below the bundle, a FIFO, a directory or a
     file where a folder goes), ``not_found`` (no bundle), ``conflict``, ``exists``,
@@ -415,6 +421,8 @@ def save_concept_file(
             except UnicodeDecodeError as exc:
                 raise _refuse("not_text") from exc
             mode = _kept_mode(target)
+            if (blocked := _write_blocked(target)) is not None:
+                raise _refuse("io", blocked)  # never renamed over a read-only file
         made: list[Path] = []
         try:
             made = _make_parents(base, target)
@@ -437,6 +445,14 @@ def _read_stored_for_change(target: Path) -> bytes:
         if exc.details.get("code") == "not_found":
             raise _refuse("conflict") from exc
         raise
+
+
+def _write_blocked(target: Path) -> str | None:
+    """Why the stored file *target* cannot be replaced in place, or ``None``: the
+    rename needs the folder's write bit, and the file's own must count too."""
+    if not os.access(target.parent, os.W_OK):
+        return "the folder is read-only"
+    return None if os.access(target, os.W_OK) else "the file is read-only"
 
 
 def _kept_mode(target: Path) -> int:

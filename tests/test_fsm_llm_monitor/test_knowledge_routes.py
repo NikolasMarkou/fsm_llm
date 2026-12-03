@@ -23,9 +23,11 @@ removed).
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import shutil
 import sys
+import time
 from pathlib import Path
 from unittest import mock
 from urllib.parse import quote
@@ -1429,3 +1431,160 @@ class TestConcurrentSaves:
             encoding="utf-8"
         )
         assert stored in texts
+
+
+def _stride_text(stride: int) -> str:
+    """A file at the diff's line cap: 100 values, each line about 50 times (under
+    difflib's autojunk share), the worst case the routes review found (plan f6945fe6
+    step 10, R3)."""
+    lines = "".join(f"p{(i * stride) % 100}\n" for i in range(4997))
+    return f"---\ntype: Concept\n---\n{lines}"
+
+
+class TestReviewFixes:
+    """Step 10 of plan f6945fe6, fix round A, through the real HTTP path: each row failed
+    on the parent commit."""
+
+    def test_a_linked_folder_with_no_skill_md_reads_nothing(self, client, kb, tmp_path):
+        # A2: a link under the skills root to a directory that is no skill is not followed
+        symlink_or_skip(kb / "skills" / "slash", tmp_path, target_is_directory=True)
+        for path in ("outside.md", "outside-skill/secret.txt"):
+            resp = client.get("/api/skills/slash/file", params={"path": path})
+            assert resp.status_code == 404, resp.text
+            _clean(resp, tmp_path)
+        assert client.get("/api/skills/slash").status_code == 404
+
+    def test_a_real_folder_with_no_skill_md_has_no_resource(self, client, kb, tmp_path):
+        orphan = kb / "skills" / "orphan"
+        orphan.mkdir()
+        (orphan / "note.md").write_text("x\n", encoding="utf-8")
+        before = _tree(kb)
+        resp = client.get("/api/skills/orphan/file", params={"path": "note.md"})
+        assert resp.status_code == 404
+        resp = _save_skill(client, "new.md", "x\n", None, folder="orphan")
+        assert resp.status_code == 404
+        resp = client.post(
+            "/api/skills/orphan/validate", json={"path": "new.md", "text": "x\n"}
+        )
+        assert resp.status_code == 404
+        resp = client.delete(
+            "/api/skills/orphan/file",
+            params={"path": "note.md", "digest": _sha(b"x\n")},
+        )
+        assert resp.status_code == 404
+        assert _tree(kb) == before
+
+    def test_a_name_claimed_earlier_is_a_check_issue_never_a_409(self, client, kb):
+        # A4: validate shows the claim and a save answers it as a 400 with its issues
+        (kb / "skills" / "aaa").mkdir()
+        (kb / "skills" / "aaa" / "SKILL.md").write_text(
+            "---\nname: notes\ndescription: Claims it.\n---\n", encoding="utf-8"
+        )
+        detail = client.get("/api/skills/notes").json()
+        assert ("name-claimed", "error") in [
+            (i["code"], i["severity"]) for i in detail["issues"]
+        ]
+        verdict = client.post(
+            "/api/skills/notes/validate",
+            json={"path": "SKILL.md", "text": detail["text"]},
+        ).json()
+        assert verdict["valid"] is False
+        assert [i["code"] for i in verdict["issues"]] == ["name-claimed"]
+        before = _tree(kb)
+        resp = _save_skill(
+            client, "SKILL.md", detail["text"], detail["digest"], folder="notes"
+        )
+        assert resp.status_code == 400, resp.text
+        assert [i["code"] for i in resp.json()["issues"]] == ["name-claimed"]
+        assert _tree(kb) == before
+
+    @pytest.mark.parametrize("stride", [7, 51, 3])
+    def test_a_validate_of_a_repeated_line_text_is_fast(self, client, kb, stride):
+        # A5: the diff cuts the common head and tail and omits a middle over the cap
+        stored = _stride_text(1)
+        (kb / "okf" / "demo" / "concepts" / "big.md").write_text(
+            stored, encoding="utf-8"
+        )
+        start = time.perf_counter()
+        body = _validate_okf(client, "concepts/big", _stride_text(stride))
+        elapsed = time.perf_counter() - start
+        assert body["diff_omitted"] is True and body["diff"] is None
+        assert elapsed < 2.0, elapsed
+
+    def test_a_bad_name_create_makes_no_root(self, tmp_path):
+        # A8: the name is checked before the configured root is made
+        okf, skills = tmp_path / "later" / "okf", tmp_path / "later2" / "skills"
+        client = _serve(okf, skills)
+        assert client.post("/api/okf", json={"name": "../x"}).status_code == 400
+        assert (
+            client.post("/api/skills", json={"folder": "BAD NAME"}).status_code == 400
+        )
+        assert not (tmp_path / "later").exists()
+        assert not (tmp_path / "later2").exists()
+
+    def test_the_type_filter_matches_the_type_it_shows(self, client, kb):
+        # A9: a format character inside a type is stripped for the row AND the filter
+        (kb / "okf" / "demo" / "concepts" / "zw.md").write_text(
+            f"---\ntype: Con{chr(0x200B)}cept\ntitle: Hidden\n---\nZero width.\n",
+            encoding="utf-8",
+        )
+        for params in ({"type": "Concept"}, {"type": "Concept", "q": "zero width"}):
+            body = client.get("/api/okf/demo", params=params).json()
+            assert "concepts/zw" in [row["id"] for row in body["concepts"]], params
+
+    def test_a_read_of_a_skill_md_variant_has_read_wording(self, client):
+        # A10: the reserved detail of a read does not speak of deleting
+        resp = client.get("/api/skills/notes/file", params={"path": "SKILL.MD"})
+        assert resp.status_code == 400
+        assert "deleted" not in resp.json()["detail"]
+
+    @pytest.mark.parametrize(
+        "edit",
+        [
+            lambda ls: ["changed first\n", *ls[1:]],
+            lambda ls: [*ls[:1500], "inserted\n", *ls[1500:]],
+            lambda ls: [*ls[:700], *ls[701:1500], "x\n", *ls[1500:]],
+            lambda ls: [*ls[:-1], "changed last\n"],
+            lambda ls: [*ls[:4], *ls[5:]],
+            lambda ls: ls[:-3],
+        ],
+    )
+    def test_the_cut_diff_equals_the_whole_files_diff(self, client, kb, edit):
+        # A5: the cut of the common head and tail keeps the rows and the hunk numbers
+        lines = ["---\n", "type: Concept\n", "---\n"] + [
+            f"line {i}\n" for i in range(3000)
+        ]
+        stored, edited = "".join(lines), "".join(edit(lines))
+        (kb / "okf" / "demo" / "concepts" / "long.md").write_text(
+            stored, encoding="utf-8"
+        )
+        body = _validate_okf(client, "concepts/long", edited)
+        whole = list(
+            difflib.unified_diff(
+                stored.splitlines(keepends=True),
+                edited.splitlines(keepends=True),
+                lineterm="",
+            )
+        )[2:]
+        expected = [
+            {"kind": "hunk", "text": row}
+            if row.startswith("@")
+            else {
+                "kind": {"+": "add", "-": "del", " ": "ctx"}[row[0]],
+                "text": row[1:].removesuffix("\n"),
+            }
+            for row in whole
+        ]
+        assert body["diff_omitted"] is False and body["diff"] == expected
+
+    def test_two_edits_far_apart_in_a_long_file_omit_the_diff(self, client, kb):
+        # the named cost of A5: the cap counts the lines between the first and the last
+        # change, so two edits 2000 lines apart omit the diff (the issues still come)
+        lines = [f"line {i}\n" for i in range(3000)]
+        stored = "---\ntype: Concept\n---\n" + "".join(lines)
+        edited = stored.replace("line 10\n", "x\n").replace("line 2990\n", "y\n")
+        (kb / "okf" / "demo" / "concepts" / "long.md").write_text(
+            stored, encoding="utf-8"
+        )
+        body = _validate_okf(client, "concepts/long", edited)
+        assert body["diff_omitted"] is True and body["changed"] is True

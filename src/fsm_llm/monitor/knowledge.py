@@ -25,6 +25,7 @@ from __future__ import annotations
 import difflib
 import json
 import os
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -67,6 +68,7 @@ from fsm_llm.text import capped_line, strip_unsafe_text
 from .constants import (
     MAX_KNOWLEDGE_DIFF_INPUT_LINES,
     MAX_KNOWLEDGE_DIFF_LINES,
+    MAX_KNOWLEDGE_DIFF_WORK,
     MAX_KNOWLEDGE_LISTED,
     MAX_KNOWLEDGE_ROWS,
     MAX_KNOWLEDGE_VALUE_CHARS,
@@ -196,14 +198,16 @@ def okf_overview(
     issues = check_bundle(bundle)
     if query:
         hits = bundle.search(query, limit=max(len(bundle), 1), include_deprecated=True)
-        wanted = type.strip().casefold() if type else None
-        concepts = [
-            concept
-            for concept, _ in hits
-            if wanted is None or concept.type.casefold() == wanted
-        ]
+        found = [concept for concept, _ in hits]
     else:
-        concepts = bundle.list(type=type or None, include_deprecated=True)
+        found = bundle.list(include_deprecated=True)
+    # the filter reads the type as the row shows it (control-stripped), never the raw one
+    wanted = strip_unsafe_text(type).strip().casefold() if type else None
+    concepts = [
+        concept
+        for concept in found
+        if wanted is None or strip_unsafe_text(concept.type).casefold() == wanted
+    ]
     shown, cut = _rows(concepts)
     issue_rows, issues_cut = _issue_rows(issues)
     types = sorted({strip_unsafe_text(c.type) for c in bundle if c.type.strip()})
@@ -395,7 +399,7 @@ def skill_detail(root: Path, folder: str) -> dict[str, Any]:
     directory = root if os.path.lexists(root / _SKILL_MD) else (root / folder).resolve()
     loaded = next((s for s in catalog if s.directory == directory), None)
     files = list(catalog.files_under(loaded.name, "")) if loaded else []
-    issues = check_skill_file(folder, _SKILL_MD, text)
+    issues = check_skill_file(folder, _SKILL_MD, text, root=root)
     codes = {issue.code for issue in issues}
     issues += [
         issue
@@ -430,6 +434,8 @@ def skill_file(root: Path, folder: str, path: str) -> dict[str, Any]:
 # A stored file the validate diffs as empty: none yet, or a name the check reports itself.
 _NOT_STORED = frozenset({"not_found", "bad_name", "reserved"})
 _DIFF_KINDS = {"@": "hunk", "+": "add", "-": "del", " ": "ctx"}
+_HUNK = re.compile(r"@@ -(\d+)(,\d+)? \+(\d+)(,\d+)? @@")
+_DIFF_CONTEXT = 3  # the context lines of `difflib.unified_diff`, kept around the cut
 
 
 def _code(refused: Exception) -> object:
@@ -455,14 +461,33 @@ def _lines(text: str) -> list[str]:
     return [*lines, parts[-1]] if parts[-1] else lines
 
 
+def _trimmed(old: list[str], new: list[str]) -> tuple[int, int]:
+    """``(head, tail)``: the common leading and trailing lines to leave out of the
+    comparison, ``_DIFF_CONTEXT`` lines of each kept as the diff's context."""
+    limit = min(len(old), len(new))
+    head = 0
+    while head < limit and old[head] == new[head]:
+        head += 1
+    tail = 0
+    while tail < limit - head and old[-1 - tail] == new[-1 - tail]:
+        tail += 1
+    return max(head - _DIFF_CONTEXT, 0), max(tail - _DIFF_CONTEXT, 0)
+
+
 def _diff(stored: str, edited: str) -> tuple[list[dict[str, str]] | None, bool]:
     """``(rows, omitted)``: the unified diff of *stored* to *edited* as ``{kind, text}``
     rows (``kind`` in ``hunk``, ``add``, ``del``, ``ctx``, then one ``more`` row past
     ``MAX_KNOWLEDGE_DIFF_LINES``), each text one display line, control-stripped (D-017).
-    Over ``MAX_KNOWLEDGE_DIFF_INPUT_LINES`` lines on either side: ``(None, True)``
+    The common head and tail are cut first (hunk line numbers stay those of the whole
+    files). ``(None, True)`` over ``MAX_KNOWLEDGE_DIFF_INPUT_LINES`` lines on either side
+    or when the lines left on each side multiply past ``MAX_KNOWLEDGE_DIFF_WORK``
     (``difflib`` is quadratic in the worst case, D-018)."""
     old, new = _lines(stored), _lines(edited)
     if max(len(old), len(new)) > MAX_KNOWLEDGE_DIFF_INPUT_LINES:
+        return None, True
+    head, tail = _trimmed(old, new)
+    old, new = old[head : len(old) - tail], new[head : len(new) - tail]
+    if len(old) * len(new) > MAX_KNOWLEDGE_DIFF_WORK:
         return None, True
     rows: list[dict[str, str]] = []
     total = 0
@@ -472,6 +497,15 @@ def _diff(stored: str, edited: str) -> tuple[list[dict[str, str]] | None, bool]:
         total += 1
         if len(rows) < MAX_KNOWLEDGE_DIFF_LINES:
             kind = _DIFF_KINDS[line[0]]
+            if kind == "hunk" and head:
+                line = _HUNK.sub(
+                    lambda m: (
+                        f"@@ -{int(m[1]) + head}{m[2] or ''} "
+                        f"+{int(m[3]) + head}{m[4] or ''} @@"
+                    ),
+                    line,
+                    count=1,
+                )
             shown = line if kind == "hunk" else line[1:]
             shown = shown.removesuffix("\n").removesuffix("\r")
             rows.append(
@@ -518,10 +552,18 @@ def validate_okf(root: Path, name: str, concept_id: str, text: str) -> dict[str,
     return {"bundle": name, "id": concept_id, **_verdict(stored, text, issues)}
 
 
-def _make_root(root: Path, error: type[OKFError] | type[SkillError]) -> None:
+def _make_root(
+    root: Path, error: type[OKFError] | type[SkillError], check: Callable[[], Any]
+) -> None:
     """Make the configured root on the first create (the ``--library`` rule: a missing
     directory starts and the first write makes it); the root is the flag's, never a
-    request's (D-005)."""
+    request's (D-005). *check* is the package's path rule of the new name: it refuses a
+    bad name before the root is touched (its ``not_found`` is the missing root itself)."""
+    try:
+        check()
+    except (OKFError, SkillError) as refused:
+        if _code(refused) != "not_found":
+            raise
     try:
         root.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -534,7 +576,7 @@ def create_okf_bundle(root: Path, name: str) -> dict[str, Any]:
     """Create the empty bundle folder *name* (``okf.create_bundle``, the root made first
     when missing) and answer its overview (the ``okf_overview`` shape). Refusals:
     ``bad_name``, ``unsafe_path``, ``exists``, ``io``."""
-    _make_root(root, OKFError)
+    _make_root(root, OKFError, lambda: bundle_path(root, name))
     create_bundle(root, name)
     return okf_overview(root, name)
 
@@ -566,11 +608,14 @@ def delete_okf_concept(
     return {"bundle": name, "id": concept_id, "deleted": True}
 
 
-def _skill_dir(root: Path, folder: str) -> None:
+def _skill_dir(root: Path, folder: str, path: str) -> None:
     """The existing editable skill folder *folder* (``skills.skill_path`` checks the name,
-    a root that is one skill and a link), else ``not_found``."""
+    a root that is one skill and a link), else ``not_found``; for a resource the folder
+    must be a skill (its ``SKILL.md`` read by the package rules)."""
     if not skill_path(root, folder).is_dir():
         raise SkillError("no such skill or file", details={"code": "not_found"})
+    if path != _SKILL_MD:
+        read_skill_file(root, folder, _SKILL_MD)
 
 
 def validate_skill_file(
@@ -583,9 +628,9 @@ def validate_skill_file(
     stored_digest, changed, diff, diff_omitted}`` as for ``validate_okf``, the issues of
     ``skills.check_skill_file``. The folder must be an existing editable skill folder
     (``bad_name``, ``unsafe_path``, ``not_found``)."""
-    _skill_dir(root, folder)
+    _skill_dir(root, folder, path)
     stored = _stored(lambda: read_skill_file(root, folder, path))
-    issues = check_skill_file(folder, path, text)
+    issues = check_skill_file(folder, path, text, root=root)
     return {"folder": folder, "path": path, **_verdict(stored, text, issues)}
 
 
@@ -593,7 +638,7 @@ def create_skill_folder(root: Path, folder: str) -> dict[str, Any]:
     """Create skill *folder* with its template ``SKILL.md`` (``skills.create_skill``, the
     root made first when missing) and answer it in the ``skill_detail`` shape. Refusals:
     ``bad_name``, ``unsafe_path``, ``exists``, ``io``."""
-    _make_root(root, SkillError)
+    _make_root(root, SkillError, lambda: skill_path(root, folder))
     create_skill(root, folder)
     return skill_detail(root, folder)
 

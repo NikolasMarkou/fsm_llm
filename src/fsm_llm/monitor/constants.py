@@ -108,6 +108,10 @@ MAX_KNOWLEDGE_QUERY_CHARS = 4096
 # Lines of the stored or the edited text above which the validate route omits the diff
 # (`difflib` is quadratic in the worst case, D-018 of plan f6945fe6)
 MAX_KNOWLEDGE_DIFF_INPUT_LINES = 5000
+# Product of the line counts left on each side once the common head and tail are cut, above
+# which the diff is omitted too: the line cap alone let a repeated-line text cost seconds
+# (step 10 of plan f6945fe6, measured worst case at this cap about 0.2 s)
+MAX_KNOWLEDGE_DIFF_WORK = 1_000_000
 MAX_KNOWLEDGE_DIFF_LINES = (
     400  # diff rows one validate reply carries, then a `more` row
 )
