@@ -1088,6 +1088,8 @@ button.btn:disabled {
     font-size: var(--text-sm);
     line-height: 1.6;
 }
+.settings-side .shortcuts-list > div:last-child { grid-column: 1 / -1; }
+.settings-side .shortcuts-list kbd { flex-shrink: 0; }
 
 /* === MODAL === */
 
@@ -2171,6 +2173,44 @@ button.btn.btn-warning:hover {
 .conn-status {
     padding: var(--space-2);
     color: var(--text-dim);
+}
+
+/* === SETTINGS PAGE ===
+   The page fits one screen with no vertical scroll from 1280x720 up:
+   the form is a label | input | hint grid, the connection line sits under
+   System Info, and the shortcuts are a grid of columns. */
+#page-settings .page-header { margin-bottom: var(--space-3); }
+.settings-grid { align-items: start; }
+.settings-grid > .panel { margin-bottom: 0; padding: var(--space-4) var(--space-5); }
+.settings-grid .panel-title-spaced { margin-top: var(--space-4); }
+.settings-form {
+    display: grid;
+    grid-template-columns: max-content 9rem minmax(0, 1fr);
+    column-gap: var(--space-3);
+    row-gap: var(--space-2);
+    align-items: center;
+}
+.settings-form .form-row { display: contents; }
+.settings-form label { grid-column: 1; }
+.settings-form .form-row input,
+.settings-form .form-row select { width: 100%; }
+.settings-form .form-row input[type="checkbox"] { width: 16px; justify-self: start; }
+.settings-form .form-hint { margin-left: 0; line-height: 1.35; }
+.settings-grid .btn-row { align-items: center; }
+.settings-conn {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-2);
+    font-size: var(--text-sm);
+}
+.settings-conn-label { color: var(--text-dim); }
+.settings-conn .conn-status { padding: 0; }
+.settings-side .shortcuts-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: var(--space-2) var(--space-4);
+    line-height: 1.6;
 }
 
 .status-msg {

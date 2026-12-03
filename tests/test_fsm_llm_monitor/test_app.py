@@ -534,6 +534,48 @@ def _branching_fsm_dict():
     }
 
 
+class TestSettingsPageFitsOneScreen:
+    """Settings fits one screen with no vertical scroll from 1280x720 up.
+
+    Measured in headless Chromium (no CI browser): the page is two panels
+    side by side, the form a label | input | hint grid, the shortcuts a
+    grid of columns. These rows pin that structure, so a third stacked
+    section or a return to the flex rows shows up as a diff.
+    """
+
+    _MONITOR_DIR = Path(__file__).parent.parent.parent / "src" / "fsm_llm" / "monitor"
+
+    def _page(self) -> str:
+        html = (self._MONITOR_DIR / "templates" / "index.html").read_text(
+            encoding="utf-8"
+        )
+        start = html.index('<div id="page-settings"')
+        return html[start : html.index("</main>", start)]
+
+    def _css(self) -> str:
+        return (self._MONITOR_DIR / "static" / "style.css").read_text(encoding="utf-8")
+
+    def test_two_panels_and_every_section_kept(self):
+        page = self._page()
+        assert len(re.findall(r'class="panel[ "]', page)) == 2
+        assert 'class="grid-2 settings-grid"' in page
+        for marker in (
+            'id="settings-panel"',
+            'class="settings-form"',
+            'id="sys-info"',
+            'id="conn-status"',
+            'id="set-api-key"',
+            'class="shortcuts-list"',
+        ):
+            assert marker in page, marker
+
+    def test_form_rows_are_one_grid_and_shortcuts_are_columns(self):
+        css = self._css()
+        assert ".settings-form .form-row { display: contents; }" in css
+        assert ".settings-form label { grid-column: 1; }" in css
+        assert re.search(r"\.settings-side \.shortcuts-list \{[^}]*display: grid;", css)
+
+
 class TestFSMDictToSnapshot:
     """The info-panel snapshot of a definition dict (`/api/fsm/load`)."""
 
