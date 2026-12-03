@@ -4,6 +4,8 @@ Constants for fsm_llm.monitor package.
 
 from __future__ import annotations
 
+from fsm_llm.constants import OKF_MAX_BUNDLES_LISTED
+
 # --- Defaults ---
 DEFAULT_REFRESH_INTERVAL = 1.0  # seconds
 DEFAULT_MAX_EVENTS = 1000
@@ -90,6 +92,22 @@ MAX_ERROR_TEXT = 200  # error text exported as a span attribute is cut to this
 # --- Instance statuses ---
 TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 ACTIVE_AGENT_STATUSES = frozenset({"running", "cancelling"})
+
+# --- Knowledge page (`--okf DIR`, `--skills DIR`) ---
+# Bundles or skills one list route answers: the bundle cap of `okf.editing.list_bundles` is
+# the home of this number (`load_skills` stops at `SKILL_MAX_SKILLS` on its own)
+MAX_KNOWLEDGE_LISTED = OKF_MAX_BUNDLES_LISTED
+MAX_KNOWLEDGE_ROWS = (
+    1000  # concept rows or issues one bundle overview answers (`truncated`)
+)
+# Lines of the stored or the edited text above which the validate route omits the diff
+# (`difflib` is quadratic in the worst case, D-018 of plan f6945fe6)
+MAX_KNOWLEDGE_DIFF_INPUT_LINES = 5000
+MAX_KNOWLEDGE_DIFF_LINES = (
+    400  # diff rows one validate reply carries, then a `more` row
+)
+# the 504 text of a knowledge read or write (the form of `support.LIBRARY_TIMEOUT_DETAIL`)
+KNOWLEDGE_TIMEOUT_DETAIL = "knowledge operation timed out"
 
 # --- Visualizer page ---
 VIZ_EDGE_LABEL_CHARS = 30  # edge label shown on the graph and in its table

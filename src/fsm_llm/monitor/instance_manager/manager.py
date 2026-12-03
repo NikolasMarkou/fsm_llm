@@ -85,6 +85,10 @@ class InstanceManager(
         self._event_log: EventLog | None = None
         # The FSM library root given by `--library DIR` (the files are `core.fsm_library`'s)
         self._library: Path | None = None
+        # The Knowledge page roots given by `--okf DIR` and `--skills DIR` (the files are
+        # `fsm_llm.okf.editing`'s and `fsm_llm.skills.editing`'s; a request never names a path)
+        self._okf_root: Path | None = None
+        self._skills_root: Path | None = None
         # What the interfaces of torn-down FSM instances used (see _fold_usage)
         self._ended_usage: LLMUsage | None = None
 
@@ -198,6 +202,32 @@ class InstanceManager(
                 self._executables = (
                     None  # the self-built default: rebuilt with this library
                 )
+
+    @property
+    def okf_root(self) -> Path | None:
+        """The OKF root attached with ``attach_okf``, else None (the OKF routes answer 404)."""
+        with self._lock:
+            return self._okf_root
+
+    def attach_okf(self, root: str | Path) -> None:
+        """Serve the OKF bundles under *root* (each subfolder is one bundle; every read and
+        write is ``fsm_llm.okf.editing``'s, this class keeps only the resolved path and
+        creates nothing)."""
+        with self._lock:
+            self._okf_root = Path(root).resolve()
+
+    @property
+    def skills_root(self) -> Path | None:
+        """The skills root attached with ``attach_skills``, else None (the skills routes
+        answer 404)."""
+        with self._lock:
+            return self._skills_root
+
+    def attach_skills(self, root: str | Path) -> None:
+        """Serve the Agent Skills folders under *root* (every read and write is
+        ``fsm_llm.skills``'s, this class keeps only the resolved path and creates nothing)."""
+        with self._lock:
+            self._skills_root = Path(root).resolve()
 
     @property
     def executables(self) -> ExecutableRegistry | None:

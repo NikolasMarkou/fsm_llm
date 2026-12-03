@@ -117,6 +117,20 @@ def main_cli() -> None:
         "save, check and launch by name; library agents and workflows launch by name; created "
         "on the first save",
     )
+    parser.add_argument(
+        "--okf",
+        metavar="DIR",
+        default=None,
+        help="Browse and edit the OKF bundles in DIR on the Knowledge page (each subfolder is "
+        "one bundle; nothing is created until the first save)",
+    )
+    parser.add_argument(
+        "--skills",
+        metavar="DIR",
+        default=None,
+        help="Browse and edit the Agent Skills folders in DIR on the Knowledge page (each "
+        "subfolder holding SKILL.md is one skill; nothing in a skill is ever run)",
+    )
     add_env_file(parser)
     args = parser.parse_args()
 
@@ -159,6 +173,10 @@ def main_cli() -> None:
             and not os.path.isdir(args.library)
         ):
             raise FileNotFoundError(f"--library {args.library}: not a directory")
+        # The knowledge roots follow the library rule: a file is refused, a missing DIR starts
+        for flag, root in (("--okf", args.okf), ("--skills", args.skills)):
+            if root and os.path.exists(root) and not os.path.isdir(root):
+                raise FileNotFoundError(f"{flag} {root}: not a directory")
         if args.library or args.executables:
             # DECISION plan-2026-11-28T175224-276ef57a/D-058
             # One registry serves the agent rows, the library routes and the library workflow
@@ -245,6 +263,16 @@ def main_cli() -> None:
         from .server import get_manager
 
         get_manager().attach_library(args.library)
+
+    if args.okf:
+        from .server import get_manager
+
+        get_manager().attach_okf(args.okf)
+
+    if args.skills:
+        from .server import get_manager
+
+        get_manager().attach_skills(args.skills)
 
     url = _browser_url(args.host, args.port)
     print(f"FSM-LLM Monitor starting at {url}")
