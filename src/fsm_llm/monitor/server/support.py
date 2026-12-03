@@ -11,7 +11,7 @@ from typing import Any, NoReturn, TypeVar
 from fastapi import Depends, HTTPException
 from starlette.requests import Request
 
-from fsm_llm.core.definitions import ConversationBusyError
+from fsm_llm.core.definitions import ConversationBusyError, OKFError, SkillError
 from fsm_llm.core.fsm_library import LibraryError, LibraryFailure
 from fsm_llm.logging import logger
 
@@ -51,6 +51,25 @@ _LIBRARY_STATUS = {
     "not_found": 404,
 }
 
+# The status of a refused OKF or Agent Skills file operation by its `details["code"]` (the
+# vocabulary `fsm_llm.constants.FILE_EDIT_CODES`; a test holds the keys equal to it). Their
+# messages are fixed and name no path; `io` is a 500 with a generic detail.
+_KNOWLEDGE_STATUS = {
+    "bad_name": 400,
+    "invalid": 400,
+    "unsafe_path": 400,
+    "reserved": 400,
+    "too_large": 400,
+    "not_text": 400,
+    "not_found": 404,
+    "exists": 409,
+    "conflict": 409,
+    "io": 500,
+}
+# the 400 text of an OKFError or SkillError with no edit code (a loader refusal: its text
+# may name a path, so it is logged and never returned)
+KNOWLEDGE_REFUSED_DETAIL = "the knowledge request was refused"
+
 # What pydantic appends to a message: a documentation URL line and, at the end of each error
 # line, a `[type=..., input_value=..., input_type=...]` block that echoes the input (user
 # text); the block is cut to the end of its line, whatever the echo holds.
@@ -72,7 +91,9 @@ def _raise_http(e: Exception, action: str) -> NoReturn:
     KeyError -> 404, TypeError (wrong instance type) / ValueError -> 400 (the pydantic URL
     and input echo are stripped), LibraryError -> by its code (``_LIBRARY_STATUS``; ``io``
     is a 500 with a generic detail), the synthesis library's own LibraryError (a launched host's
-    compile store) -> 500 ``synthesis library error``, LibraryNotConfiguredError -> 404,
+    compile store) -> 500 ``synthesis library error``, OKFError / SkillError -> by their
+    ``details["code"]`` (``_KNOWLEDGE_STATUS``; ``io`` a 500 ``knowledge I/O error``, no code a
+    400 with a fixed detail), LibraryNotConfiguredError -> 404,
     ConversationEndingError / ConversationBusyError -> 409, MonitorCapacityError -> 429,
     NotImplementedError -> 501, anything else -> 500
     with a generic detail (the exception text is logged, never returned).
@@ -97,6 +118,16 @@ def _raise_http(e: Exception, action: str) -> NoReturn:
     if isinstance(e, LibraryFailure):
         logger.error(f"Failed to {action}: {e}")
         raise HTTPException(status_code=500, detail="synthesis library error") from e
+    if isinstance(e, OKFError | SkillError):  # FSMErrors, never ValueErrors
+        code = e.details.get("code") if isinstance(e.details, dict) else None
+        status = _KNOWLEDGE_STATUS.get(code, 0) if isinstance(code, str) else 0
+        if status in (0, 500):
+            logger.error(f"Failed to {action}: {e}")
+            raise HTTPException(
+                status_code=status or 400,
+                detail="knowledge I/O error" if status else KNOWLEDGE_REFUSED_DETAIL,
+            ) from e
+        raise HTTPException(status_code=status, detail=_clean_detail(str(e))) from e
     if isinstance(e, ConversationEndingError):  # before its base class below
         raise HTTPException(
             status_code=409, detail="conversation is already being ended"

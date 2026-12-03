@@ -839,6 +839,6 @@ name = the modules of fsm_llm.monitor.server import only downward: websocket, ro
 type = layers
 layers =
     fsm_llm.monitor.server.websocket
-    fsm_llm.monitor.server.routes_agent | fsm_llm.monitor.server.routes_builder | fsm_llm.monitor.server.routes_fsm | fsm_llm.monitor.server.routes_monitoring | fsm_llm.monitor.server.routes_visualize | fsm_llm.monitor.server.routes_workflow
+    fsm_llm.monitor.server.routes_agent | fsm_llm.monitor.server.routes_builder | fsm_llm.monitor.server.routes_fsm | fsm_llm.monitor.server.routes_knowledge | fsm_llm.monitor.server.routes_monitoring | fsm_llm.monitor.server.routes_visualize | fsm_llm.monitor.server.routes_workflow
     fsm_llm.monitor.server.support
     fsm_llm.monitor.server.application

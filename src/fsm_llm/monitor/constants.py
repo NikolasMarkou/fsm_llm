@@ -100,6 +100,11 @@ MAX_KNOWLEDGE_LISTED = OKF_MAX_BUNDLES_LISTED
 MAX_KNOWLEDGE_ROWS = (
     1000  # concept rows or issues one bundle overview answers (`truncated`)
 )
+# Characters of one frontmatter value shown in a view (a non-string as one-line JSON)
+MAX_KNOWLEDGE_VALUE_CHARS = 500
+# Characters of one query value of a knowledge route (an id, a path, a filter): the package
+# rules judge the value, this only bounds what reaches them (over it: 422)
+MAX_KNOWLEDGE_QUERY_CHARS = 4096
 # Lines of the stored or the edited text above which the validate route omits the diff
 # (`difflib` is quadratic in the worst case, D-018 of plan f6945fe6)
 MAX_KNOWLEDGE_DIFF_INPUT_LINES = 5000

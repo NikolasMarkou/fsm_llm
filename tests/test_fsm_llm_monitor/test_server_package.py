@@ -45,6 +45,7 @@ _ROUTE_MODULES = (
     "routes_agent",
     "routes_visualize",
     "routes_builder",
+    "routes_knowledge",
     "websocket",
 )
 _ALL_MODULES = ("application", "support", "design_wire", *_ROUTE_MODULES)
@@ -209,6 +210,12 @@ _ROUTES = [
     ("GET", "/api/builder/sessions"),
     ("GET", "/api/builder/result/{session_id}"),
     ("DELETE", "/api/builder/{session_id}"),
+    ("GET", "/api/okf"),
+    ("GET", "/api/okf/{bundle}"),
+    ("GET", "/api/okf/{bundle}/concept"),
+    ("GET", "/api/skills"),
+    ("GET", "/api/skills/{folder}"),
+    ("GET", "/api/skills/{folder}/file"),
     ("WebSocket", "/ws"),
 ]
 
@@ -223,6 +230,7 @@ _ROUTE_HOMES = (
     + ["routes_agent"] * 5
     + ["routes_visualize"] * 7
     + ["routes_builder"] * 7
+    + ["routes_knowledge"] * 6
     + ["websocket"]
 )
 
@@ -443,6 +451,7 @@ class TestSharedStateHasOneHome:
             "/api/workflow/x/instances",  # routes_workflow
             "/api/agent/x/status",  # routes_agent
             "/api/builder/result/x",  # routes_builder
+            "/api/okf",  # routes_knowledge
         ],
     )
     def test_the_api_key_set_by_configure_gates_a_route_of_every_module(self, path):
@@ -520,6 +529,7 @@ _SIBLING_IMPORTS = {
     "routes_agent": {"application", "support"},
     "routes_visualize": {"application", "support"},
     "routes_builder": {"application", "support", "design_wire"},
+    "routes_knowledge": {"application", "support"},
     "websocket": {"application", "routes_builder"},
 }
 

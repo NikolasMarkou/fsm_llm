@@ -16,8 +16,9 @@ Package layout (the old single module ``monitor/server.py``, same dotted path):
 - ``design_wire``: what the builder routes accept and say for a design session (the command
   arguments checked by name and type, the reply fields); pure functions, no route.
 - ``routes_monitoring``, ``routes_fsm``, ``routes_workflow``, ``routes_agent``,
-  ``routes_visualize``, ``routes_builder`` and ``websocket``: the other routes,
-  each module registering on the one ``app``.
+  ``routes_visualize``, ``routes_builder``, ``routes_knowledge`` (the OKF and Agent
+  Skills routes of the Knowledge page) and ``websocket``: the other routes, each
+  module registering on the one ``app``.
 
 The route modules register on ``app`` when they are imported, and FastAPI matches
 routes in registration order, so they are imported below in the order the old
@@ -42,6 +43,7 @@ from . import routes_workflow  # noqa: F401
 from . import routes_agent  # noqa: F401
 from . import routes_visualize  # noqa: F401
 from . import routes_builder  # noqa: F401
+from . import routes_knowledge  # noqa: F401
 from . import websocket  # noqa: F401
 
 # isort: on
