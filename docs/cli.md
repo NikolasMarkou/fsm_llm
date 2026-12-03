@@ -300,11 +300,14 @@ follow-up such as "yes, do that" still says what "that" is, also after a second 
 that one prompt only: the change after it, accepted or giving no change, uses them up, and they are never
 stored as a requirement of the new version. `/undo`, `/redo`, `/goto`, `/load`, `/resume` or a new draft
 forgets them, they are kept in memory only (a `/resume` does not bring them back), and a change that
-`/fix`, `/fixrun` or `/apply` composed neither reads nor changes them. A repair round that only restates
-edges the draft already has does not end as "No change": the change is reported as not applied, with the
-original refusal lines and the edges named beside them. The same holds for the first reply of a change that follows a
-refused one: with words held, a list of only existing edges is reported as not applied (the request was not done) and the
-held words stay (at most three), and with no words held it stays "No change". The
+`/fix`, `/fixrun` or `/apply` composed neither reads nor changes them. A repair round that lists operations and
+changes nothing (edges the draft already has, a state written again with the values it has) does not end as "No change":
+the change is reported as not applied, with the original refusal lines and the edges named beside them. The same holds
+for the first reply of a change that follows a refused one: with words held, a list that changes nothing is reported as
+not applied (the request was not done) and the held words stay (at most three), and with no words held, or with an empty
+list, it stays "No change". An accepted change that still leaves a state moving on at every message (the repair rounds
+did not clear a `redundant-gate`, or the change made a state that only narrates) says so after the version line, in
+`Still open:` lines that name the state and its `/fix` number. The
 model that writes the edit is told what an edge with no condition does (it is taken on the very next
 message) and how to hold a state until the user asks to go on, with a key of its own gated by `exists` (to make an
 existing open edge wait, the edit removes it with `remove_transition` first and adds it again with the

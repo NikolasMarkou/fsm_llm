@@ -261,12 +261,20 @@ class TestRulesOnAStory:
         assert '"story_intent": "discuss"' in stayed
         assert "answer the user's question or comment briefly in character" in stayed
 
-    def test_a_field_extraction_is_told_not_to_fill_a_key_from_a_question(self):
-        """Plan fbd481b2 step 7.1 (pass 2, concern 3): a plain field extraction does not read
-        the classifier verdict and never overwrites a set key, so a discuss message that reads
-        like an opinion ("I think that is odd, why straw?") used to fill `user_opinion_straw`
-        and the user's real answer was never extracted. Each of the five fields now says to
-        fill only a view the user states and to leave it unset on a question."""
+    _VIEWS: ClassVar[dict[str, str]] = {
+        "user_opinion_straw": "opinion",
+        "user_opinion_sticks": "opinion",
+        "user_prediction": "prediction",
+        "user_suggestion": "suggestion",
+        "user_feedback": "feedback",
+    }
+
+    def test_a_field_extraction_fills_from_a_view_stated_beside_a_question(self):
+        """Plan fbd481b2 step 8.1 (pass 3, concern 6; step 7.1 had told each field to stay unset
+        on ANY question). A message that asks something and also states the view ("Wasn't sticks
+        just as bad? Please continue") left the key empty, because the state is left at once.
+        Each of the five fields now fills from the view the user states even when the same
+        message also asks something, and stays unset only when the message states none."""
         states = json.loads(
             (_EXAMPLES / "basic/story_time/fsm.json").read_text(encoding="utf-8")
         )["states"]
@@ -276,11 +284,17 @@ class TestRulesOnAStory:
             for f in state.get("field_extractions", [])
         }
         assert sorted(fields) == sorted(self._DATA)
+        assert sorted(fields) == sorted(self._VIEWS)
         for name, text in fields.items():
-            assert "only when the user states their own" in text, name
-            assert "If the message asks a question, leave it unset." in text, name
+            noun = self._VIEWS[name]
+            assert f"Fill it from the {noun} the user states themselves" in text, name
+            assert "even when the same message also asks something" in text, name
+            assert f"leave it unset only when the message states no {noun}" in text, (
+                name
+            )
+            assert "If the message asks a question, leave it unset" not in text, name
 
-    def test_the_extraction_prompt_of_a_scene_carries_the_question_sentence(self):
+    def test_the_extraction_prompt_of_a_scene_carries_the_view_sentence(self):
         llm = ScriptedLLM(
             [_verdict("continue_story")],
             extraction_data={},
@@ -291,7 +305,7 @@ class TestRulesOnAStory:
         prompts = [r.system_prompt for r in llm.calls("extract_field")]
         assert prompts, "the entered scene extracts its field"
         assert any(
-            "If the message asks a question, leave it unset." in p for p in prompts
+            "even when the same message also asks something" in p for p in prompts
         )
 
     def test_the_turn_cap_stops_a_user_that_never_runs_out(self):

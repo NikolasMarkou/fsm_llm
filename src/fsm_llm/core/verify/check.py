@@ -54,6 +54,9 @@ _VALIDATOR_CODES = frozenset(
     {"schema", "structure", "validator-warning", "ungated-key"}
 )
 _PASSES_FIRST = "so it passes on the first message"
+# What the message and the fix of one repair line each keep (the whole line was cut at 300, so a
+# long state id in the message used to eat the fix: plan fbd481b2 step 8.1).
+_REPAIR_PART_CHARS = 300
 # What a repair line adds for a core message that names the defect and not the fix.
 _FIXES = (
     (
@@ -185,16 +188,21 @@ class CheckReport:
 
     def repair_text(self, cap: int = 2000) -> str:
         """The repairable findings as text for a repair turn: one line each,
-        ``CODE [state]: message``, at most ``cap`` characters, then ``and K more``.
+        ``CODE [state]: message (fix)``, at most ``cap`` characters, then ``and K more``.
         Control-stripped, one line each, ``[ ] < >`` defanged, so a quoted model-authored
-        name cannot spell a fence or tag. Never raises."""
+        name cannot spell a fence or tag. The message and the fix are each kept to
+        ``_REPAIR_PART_CHARS``, so a long state name in the message can never cut the fix away.
+        Never raises."""
         shown = self._repairable()
         lines: list[str] = []
         used = 0
         seen: set[str] = set()
         for i, f in enumerate(shown):
-            fixed = safe_text(
-                f"{f.message} ({f.fix})" if f.fix else with_fix(f.message)
+            fixed = (
+                f"{safe_text(f.message, _REPAIR_PART_CHARS)} "
+                f"({safe_text(f.fix, _REPAIR_PART_CHARS)})"
+                if f.fix
+                else safe_text(with_fix(f.message))
             )
             line = f"{safe_text(f.code)} [{safe_text(f.state)}]: {fixed}"
             if line in seen:
@@ -405,8 +413,10 @@ def _narration(definition: FSMDefinition) -> list[CheckFinding]:
                 f"state '{sid}' only narrates and its edge to '{target}' has no condition, "
                 "so the conversation moves on at the user's next message whatever it says "
                 "and the user cannot ask about or discuss this state first",
-                f"make the edge to '{target}' wait for the user (a condition on a key that "
-                f"'{sid}' sets only when the user asks to go on), or have '{sid}' ask a question",
+                # no state id here: the line already names it, and a long id would push the
+                # sentence past the 300 characters a prompt line keeps
+                f"make the edge to '{target}' wait for a key that this state sets only when "
+                "the user asks to go on, or have this state ask a question",
             )
         )
     return found
@@ -463,9 +473,12 @@ def _redundant_gates(definition: FSMDefinition) -> list[CheckFinding]:
                     "redundant-gate",
                     sid,
                     f"state '{sid}' has edges to '{target}' with and without a condition, "
-                    f"so it goes to '{target}' either way and the condition decides nothing",
-                    "remove the edge that has no condition; if you delete the conditional "
-                    "one instead, its key is no longer collected",
+                    "so the condition decides nothing",
+                    # the imperative first, naming the edge: a text cut at the cap keeps the
+                    # part that matters (plan fbd481b2 step 8.1)
+                    f"remove the edge to '{target}' that has no condition (remove_transition); "
+                    "do not delete the conditional edge instead, its key is then no longer "
+                    "collected",
                 )
             )
     return found

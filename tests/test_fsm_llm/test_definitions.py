@@ -217,9 +217,10 @@ _E1F63A9_IDS: dict[str, str] = {
     # example with a per-state classification gate (was ..._aae22383), and step 6.1
     # (D-009) made its reply instructions read the stored story_intent (was ..._dea5138d), and
     # step 7.1 (pass 2) told each user_* field extraction to stay unset on a question (was
-    # ..._7a753bde).
+    # ..._7a753bde), and step 8.1 (pass 3) reworded them to fill the key from a view stated
+    # beside a question and leave it unset only when the message states none (was ..._bb59f4e2).
     "examples/basic/story_time/fsm.json": (
-        "fsm_Three Little Pigs Interactive Story_bb59f4e2"
+        "fsm_Three Little Pigs Interactive Story_93b8703f"
     ),
     "examples/classification/classified_transitions/fsm.json": (
         "fsm_Classified Transitions Demo_1eea499b"

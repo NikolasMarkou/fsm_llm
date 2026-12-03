@@ -48,7 +48,7 @@ from fsm_llm.agents.meta_design.show import MAX_SHOW_CHARS
 from fsm_llm.core.definitions import LLMResponseError
 
 from .conftest import ScriptedMetaLLM, agent_reply, workflow_reply
-from .test_meta_fsm import _bad, _clean, _hollow
+from .test_meta_fsm import _bad, _clean, _fsm_reply, _go, _hollow
 
 REQUEST = "a bot that asks a size"
 
@@ -937,6 +937,66 @@ class TestRefusedChangeIsCarried:
         assert session._refused is not None
         assert session._refused[1] == ("one", "two", "three")
 
+    @staticmethod
+    def _same_text() -> dict[str, Any]:
+        """An update_state that writes the CURRENT reply instructions of ``ask`` back (the
+        scripted build gives ``ask`` the text ``Reply in ask``)."""
+        return {
+            "op": "update_state",
+            "state_id": "ask",
+            "response_instructions": "Reply in ask",
+        }
+
+    def test_a_state_restated_with_its_own_values_keeps_the_words_and_says_not_done(
+        self,
+    ):
+        # Plan fbd481b2 step 8.1 (pass 3, concern 2): "yes, do that" answered by an update_state
+        # that writes the current values back is the same failure as a restated edge: ops were
+        # applied and the draft is what it was, so the request was not done.
+        same = self._same_text()
+        session, llm = _fsm(self._refused(), _ops(same), _ops(say("Welcome")))
+        session.send(self.ASKED)
+        reply = session.send("yes, do that")
+        assert reply.kind is ReplyKind.NOT_APPLIED and _numbers(session) == [1]
+        assert "No change" not in reply.text
+        assert "the request was not done" in reply.text
+        assert session._refused is not None
+        assert session._refused[1] == (self.ASKED, "yes, do that")
+        assert session.send("please try again").kind is ReplyKind.EDIT
+        asked = _requirement(_prompt(llm))
+        assert self.ASKED in asked and "yes, do that" in asked
+
+    def test_a_restated_state_beside_a_restated_edge_is_the_same_failure(self):
+        session, _ = _fsm(self._refused(), _ops(self._same_text(), _DUP))
+        session.send(self.ASKED)
+        reply = session.send("yes, do that")
+        assert reply.kind is ReplyKind.NOT_APPLIED
+        assert "Already in the draft, not added again:" in reply.text
+        assert session._refused is not None
+        assert session._refused[1] == (self.ASKED, "yes, do that")
+
+    def test_restated_states_beside_held_words_keep_at_most_three(self):
+        same = _ops(self._same_text())
+        session, _ = _fsm(self._refused(), same, same, same)
+        session.send(self.ASKED)
+        for words in ("one", "two", "three"):
+            assert session.send(words).kind is ReplyKind.NOT_APPLIED
+        assert session._refused is not None
+        assert session._refused[1] == ("one", "two", "three")
+
+    def test_a_restated_state_with_no_held_words_stays_a_no_change(self):
+        session, _ = _fsm(_ops(self._same_text()))
+        reply = session.send("write the question as it is")
+        assert reply.kind is ReplyKind.NO_CHANGE and session._refused is None
+
+    def test_an_empty_list_after_a_refusal_is_still_a_no_change_that_spends_the_words(
+        self,
+    ):
+        session, _ = _fsm(self._refused(), _ops())
+        session.send(self.ASKED)
+        assert session.send("yes").kind is ReplyKind.NO_CHANGE
+        assert session._refused is None
+
     def test_restated_edges_with_no_held_words_stay_a_no_change(self):
         session, _ = _fsm(_ops(_DUP))
         reply = session.send("connect ask to done")
@@ -1035,6 +1095,117 @@ class TestRefusedChangeIsCarried:
         assert "break it" in _prompt(llm)
         v = session.current
         assert v is not None and "break it" not in " ".join(v.requirements)
+
+
+# --------------------------------------------------------------------------- (e2) still moves on
+
+
+def _story_session(
+    *edits: str, rounds: int = 0
+) -> tuple[DesignSession, ScriptedMetaLLM]:
+    """A built story ``start -> mid -> end`` whose ``mid`` only narrates (an open edge)."""
+    build = _fsm_reply(
+        ("start", (), True),
+        ("mid", (), True),
+        ("end", (), True),
+        edges=[_go("start", "mid"), _go("mid", "end")],
+    )
+    llm = ScriptedMetaLLM(intents=["fsm"], builds=[build, *edits])
+    return _built(llm, max_repair_rounds=rounds), llm
+
+
+# the hold edit as the owner wrote it: the gated edge beside the old open edge to the same state
+_HOLD = [
+    {
+        "op": "update_state",
+        "state_id": "mid",
+        "extraction_instructions": "Set ready_after_mid when the user asks to go on",
+    },
+    {
+        "op": "add_transition",
+        "from_state": "mid",
+        "target_state": "end",
+        "description": "The user asks to go on",
+        "when": {"key": "ready_after_mid", "op": "exists", "value": ""},
+    },
+]
+
+
+class TestStillMovesOn:
+    """Plan fbd481b2 step 8.1 (pass 3, concern 5): an accepted edit that leaves a state moving on
+    at every message says so in plain words, in the ``Still open`` style of ``/fix``."""
+
+    def test_a_hold_edit_that_keeps_the_open_edge_says_the_state_still_moves_on(self):
+        session, _ = _story_session(_ops(*_HOLD))
+        reply = session.send("let the user talk in mid before it moves on")
+        assert reply.kind is ReplyKind.EDIT and reply.version == 2
+        assert "Still open: state 'mid' still moves on at every message" in reply.text
+        assert "(/fix 1)" in reply.text and "warning(s)" in reply.text
+
+    def test_the_same_after_the_repair_rounds_ran_out(self):
+        # the model keeps writing the idiom: 3 calls, then the lane accepts it with the warning
+        again = _ops(*_HOLD)
+        session, llm = _story_session(again, again, again, rounds=2)
+        reply = session.send("let the user talk in mid before it moves on")
+        assert len(llm.build_requests()) == 4  # the build and three edit calls
+        assert reply.kind is ReplyKind.EDIT
+        assert "Still open: state 'mid' still moves on at every message" in reply.text
+
+    def test_a_state_a_change_turns_into_a_narration_note_is_told(self):
+        build = _fsm_reply(
+            ("start", (), True),
+            ("mid", ("opinion",), True),
+            ("end", (), True),
+            edges=[_go("start", "mid"), _go("mid", "end", "opinion")],
+        )
+        flatten = [
+            {
+                "op": "update_state",
+                "state_id": "mid",
+                "extraction_instructions": "",
+                "required_context_keys": [],
+            },
+            {"op": "remove_transition", "from_state": "mid", "target_state": "end"},
+            {
+                "op": "add_transition",
+                "from_state": "mid",
+                "target_state": "end",
+                "description": "go on",
+            },
+        ]
+        llm = ScriptedMetaLLM(intents=["fsm"], builds=[build, _ops(*flatten)])
+        session = _built(llm)
+        reply = session.send("mid does not need the opinion")
+        assert reply.kind is ReplyKind.EDIT
+        assert "Still open: state 'mid' only narrates and still moves on" in reply.text
+
+    def test_an_unrelated_change_on_a_draft_that_already_had_it_stays_quiet(self):
+        # the build itself is a narration note (`mid`); a change elsewhere says nothing of it
+        session, _ = _story_session(
+            _ops(
+                {
+                    "op": "update_state",
+                    "state_id": "start",
+                    "response_instructions": "Welcome",
+                }
+            )
+        )
+        reply = session.send("greet")
+        assert reply.kind is ReplyKind.EDIT and "Still open" not in reply.text
+
+    def test_a_clean_hold_edit_says_nothing_of_it(self):
+        drop = {"op": "remove_transition", "from_state": "mid", "target_state": "end"}
+        session, _ = _story_session(_ops(_HOLD[0], drop, _HOLD[1]))
+        reply = session.send("let the user talk in mid before it moves on")
+        assert reply.kind is ReplyKind.EDIT and "Still open" not in reply.text
+
+    def test_a_fix_reply_has_one_still_open_line_not_two(self):
+        # code-composed changes are told by `_after`, never twice
+        again = _ops(*_HOLD)
+        session, _ = _story_session(again, _ops())
+        session.send("hold mid")
+        reply = session.fix([1])
+        assert reply.text.count("Still open:") == 1
 
 
 # --------------------------------------------------------------------------- (f) caps

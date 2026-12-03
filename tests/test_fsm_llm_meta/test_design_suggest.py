@@ -465,8 +465,70 @@ def test_a_redundant_gate_is_a_warning_the_fix_names_the_edge_to_remove():
     assert "no condition" in suggestion.change
     # Plan fbd481b2 step 7.1 (pass 2, concern 4): deleting the gated edge instead would stop
     # collecting the key its condition requires, so the change says not to
-    assert "Do not delete the edge that has the condition" in suggestion.change
+    assert "do not delete the conditional edge" in suggestion.change
     assert "no longer collected" in suggestion.change
+    assert "'end'" in suggestion.change  # step 8.1: the target is named
+
+
+def _hold_fsm(source: str, target: str) -> dict[str, Any]:
+    """``a`` -> ``source`` (a hold edit gone wrong: a gated and an open edge to ``target``)."""
+    return _fsm(
+        {
+            "a": _state("a", transitions=[_edge(source)]),
+            source: _state(
+                source,
+                extraction_instructions="Set ready when the user asks to go on",
+                transitions=[_edge(target, 10, "ready"), _edge(target, 20)],
+            ),
+            target: _state(target),
+        }
+    )
+
+
+@pytest.mark.parametrize("size", [8, 25, 60, 70])
+def test_a_redundant_gate_change_names_the_target_and_is_not_cut_for_long_ids(size):
+    """Plan fbd481b2 step 8.1 (pass 3, concern 1): step 7.1 made the text longer than the 300
+    characters a suggestion keeps, so the change never named the target and ended mid-word.
+    The hint (the edge to remove) comes first and the sentence is whole for ids up to 70 (the
+    state a suggestion names is itself cut at 60 characters, ``checks._WHERE_CHARS``)."""
+    source, target = "s" * size, "t" * size
+    check = check_draft("fsm", _hold_fsm(source, target))
+    (suggestion,) = [s for s in suggestions_from(check) if s.code == "redundant-gate"]
+    change = suggestion.change
+    assert f"'{target}'" in change and f"'{source[:60]}'" in change
+    assert "remove_transition" in change and "no condition" in change
+    assert "no longer collected" in change
+    assert len(change) < 300 and change.endswith("collected.")
+    # and it reaches the model whole through /fix
+    sent = change_for([suggestion], [suggestion.number])
+    assert f"'{target}'" in sent and sent.endswith("collected.")
+
+
+def test_a_redundant_gate_change_still_names_the_target_when_an_id_is_very_long():
+    target = "t" * 100  # the loader's longest state id
+    check = check_draft("fsm", _hold_fsm("s" * 100, target))
+    (suggestion,) = [s for s in suggestions_from(check) if s.code == "redundant-gate"]
+    assert f"'{target}'" in suggestion.change and len(suggestion.change) <= 300
+
+
+@pytest.mark.parametrize("size", [25, 50, 60])
+def test_a_narration_note_keeps_its_fix_whole_for_long_ids(size):
+    source, target = "s" * size, "t" * size
+    check = check_draft(
+        "fsm",
+        _fsm(
+            {
+                "a": _state("a", transitions=[_edge("a2")]),
+                "a2": _state("a2", transitions=[_edge(source)]),
+                source: _state(source, transitions=[_edge(target)]),
+                target: _state(target),
+            }
+        ),
+    )
+    found = [s for s in suggestions_from(check) if s.where == source]
+    (suggestion,) = [s for s in found if s.code == "narration-state"]
+    assert f"'{target}'" in suggestion.change
+    assert "or have this state ask a question" in suggestion.change
 
 
 @pytest.mark.parametrize("code", sorted(EXECUTABLE_TRIGGERS))

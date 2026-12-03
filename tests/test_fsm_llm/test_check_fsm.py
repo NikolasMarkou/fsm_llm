@@ -967,6 +967,27 @@ class TestNarrationState:
         # `a` narrates and has an open edge, and is the initial state
         assert _narrates(check_fsm(_story(_mid()))) == ["mid"]
 
+    @pytest.mark.parametrize("size", [8, 25, 50, 60])
+    def test_the_fix_stays_whole_under_a_prompt_line_for_long_state_ids(self, size):
+        # Plan fbd481b2 step 8.1 (pass 3, concern 4): the fix repeated the state id twice and
+        # was cut at the 300 characters a line keeps once the ids were long
+        source, target = "s" * size, "t" * size
+        report = check_fsm(
+            _fsm(
+                _state("a", edges=[_edge("m")]),
+                _state("m", edges=[_edge(source)]),
+                _state(source, reply="Tell the next scene", edges=[_edge(target)]),
+                _state(target),
+            )
+        )
+        (found,) = [
+            f
+            for f in report.findings
+            if f.code == "narration-state" and f.state == source
+        ]
+        assert found.fix.endswith("or have this state ask a question")
+        assert f"'{target}'" in found.fix and len(found.fix) < 250
+
     def test_a_terminal_state_is_never_flagged(self):
         assert "end" not in _narrates(check_fsm(_story(_mid())))
 
@@ -1173,6 +1194,39 @@ class TestRedundantGate:
         assert "or delete the one with the condition" not in found.fix
         assert "no longer collected" in found.fix
         assert "no longer collected" in report.repair_text()
+
+    @pytest.mark.parametrize("size", [8, 25, 50, 100])
+    def test_a_long_state_id_never_cuts_the_fix_off_the_repair_line(self, size):
+        # Plan fbd481b2 step 8.1 (pass 3, concern 4): the message and the fix shared ONE 300
+        # character cap, so ids of 25 characters cut the second clause of the fix and ids of 50
+        # cut all of it ("...decides nothing (re"). Each part has its own cap now, and the fix
+        # names the edge to remove first.
+        source, target = "s" * size, "t" * size
+        report = check_fsm(
+            _fsm(
+                _state("a", edges=[_edge(source)]),
+                {
+                    **_state(
+                        source,
+                        reply="Tell the next scene",
+                        edges=[
+                            _edge(target, "ready", priority=10),
+                            _edge(target, priority=20),
+                        ],
+                    ),
+                    "extraction_instructions": "Set ready when the user asks to go on",
+                },
+                _state(target),
+            )
+        )
+        (line,) = [
+            x
+            for x in report.repair_text().splitlines()
+            if x.startswith("redundant-gate")
+        ]
+        assert f"remove the edge to '{target}' that has no condition" in line
+        assert "(remove_transition)" in line
+        assert line.endswith("no longer collected)")
 
     def test_it_is_repaired_and_never_invalid(self):
         report = check_fsm(

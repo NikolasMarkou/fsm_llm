@@ -415,3 +415,20 @@ def test_the_page_texts_say_what_the_page_does() -> None:
     assert "versions are kept" in page and "cannot stop the model call" in page
     html = _code("src/fsm_llm/monitor/templates/index.html")
     assert "after that it is kept" in html
+
+
+def test_the_session_contract_names_the_no_op_list_exception() -> None:
+    """Plan fbd481b2 step 8.1 (pass 3, concern 7): the module contract said the next attempt
+    "spends them (accepted, or no change)" with no word of the exception that AGENTS.md, docs/cli.md
+    and docs/api_reference.md carry."""
+    text = _text("src/fsm_llm/agents/meta_design/session.py")
+    assert "NON-EMPTY list that changes nothing" in text
+    assert "the held words stay" in text
+
+
+def test_the_meta_design_agents_page_states_no_line_count() -> None:
+    """The repo forbids stating a count of lines (the module size guard is a limit, not a figure):
+    the page named two modules and their sizes, and the sizes went stale in one plan."""
+    text = _text("src/fsm_llm/agents/meta_design/AGENTS.md")
+    assert "is 574 lines" not in text and "555, the largest" not in text
+    assert "no count is kept here" in text

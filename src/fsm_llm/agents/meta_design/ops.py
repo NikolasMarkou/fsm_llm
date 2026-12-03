@@ -434,6 +434,10 @@ def _apply_one(
             for t in edges
             if state_id not in (t.get("from_state"), t.get("target_state"))
         ]
+        # the edges of that state are gone, so the memory of having added them goes too (a
+        # later remove_transition of such a pair is then "no such edge", not an order problem)
+        for pair in [p for p in added if state_id in p]:
+            del added[pair]
     elif name == "add_transition":
         source, target = op["from_state"].strip(), op["target_state"].strip()
         for end, state_id in (("from_state", source), ("target_state", target)):

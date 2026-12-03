@@ -46,9 +46,12 @@ Interface contract
   ``already`` the edges the standing round asked to add that the FSM already had (one defanged
   line each, D-001 of plan fbd481b2: a reported no-op, never a refusal; set for ``applied`` and
   ``unchanged``, and beside the errors of a ``refused`` or ``invalid`` edit whose last repair
-  round restated only edges the FSM had: that edit did not do what was asked, so it is the
-  refusal of the round before it and never ``unchanged``; a FIRST reply of only such edges, and
-  a repair round with an empty list, are ``unchanged``).
+  round listed ops that changed nothing (edges the FSM had, a state restated as it was): that edit
+  did not do what was asked, so it is the refusal of the round before it and never ``unchanged``;
+  a FIRST reply of such ops, and a repair round with an empty list, are ``unchanged``).
+  ``ops_listed`` the number of ops of the reply an ``unchanged`` edit came from (0 for an empty
+  list and for every other outcome): a caller that held the user's earlier words reads a
+  non-zero value as "the model answered and did nothing" (plan fbd481b2 step 8.1).
 
 An input that does not check (a saved or hand-edited FSM with errors) is still editable, and the
 edit is not refused for the errors it did not cause (D-044): a result is APPLIED when every error
@@ -146,6 +149,7 @@ class EditResult:
     warnings: tuple[str, ...]
     inherited_errors: tuple[str, ...] = ()
     already: tuple[str, ...] = ()
+    ops_listed: int = 0
 
     @property
     def applied(self) -> bool:
@@ -169,6 +173,7 @@ class _Round:
     repair: str | None = None
     inherited: tuple[str, ...] = ()
     already: tuple[str, ...] = ()
+    ops_listed: int = 0
 
 
 # the codes a state can carry once per TARGET: a finding of one is told apart from another of the
@@ -327,7 +332,16 @@ class EditLane:
             data = _failed(MetaBuildOutcome.INVALID, list(applied.errors))
             return _Round(_REFUSED, data, None, note, 0, text)
         if applied.spec == base:
-            return _Round(_UNCHANGED, {}, None, note, 0, text, already=applied.already)
+            return _Round(
+                _UNCHANGED,
+                {},
+                None,
+                note,
+                0,
+                text,
+                already=applied.already,
+                ops_listed=len(ops),
+            )
         shown = len(spec_text(applied.spec))
         if shown > MetaDefaults.REFINE_ARTIFACT_CHARS:
             data = _failed(
@@ -491,11 +505,11 @@ class EditLane:
             current.kind in _WORSE or current.kind in (_REFUSED, _UNCHANGED)
         ):
             current = best  # the last round broke the build: the earlier one stands
-        elif current.kind == _UNCHANGED and previous is not None and current.already:
-            # a repair round that only restated edges the FSM has did not do the request: the
-            # refusal of the round before it stands, with those lines beside it (never "no
-            # change"). An EMPTY list after a refusal stays unchanged: the model says nothing is
-            # needed.
+        elif current.kind == _UNCHANGED and previous is not None and current.ops_listed:
+            # a repair round that listed ops and changed nothing (edges the FSM has, a state
+            # restated with the values it has) did not do the request: the refusal of the round
+            # before it stands, with the already lines beside it (never "no change"). An EMPTY
+            # list after a refusal stays unchanged: the model says nothing is needed.
             current = replace(previous, already=current.already)
         return self._finish(current, len(history) // 2, started)
 
@@ -554,4 +568,5 @@ class EditLane:
             warnings=warnings,
             inherited_errors=inherited if applied else (),
             already=_lines(final.already) if final is not None else (),
+            ops_listed=final.ops_listed if final is not None else 0,
         )

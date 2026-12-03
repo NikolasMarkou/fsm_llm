@@ -19,7 +19,7 @@ from __future__ import annotations
 import copy
 import json
 import sys
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -681,6 +681,36 @@ class TestOutcomes:
         result = edit.edit(_spec(), "add a lonely state", max_rounds=2)
         assert result.outcome is EditOutcome.INVALID and result.rounds_used == 1
         assert any("Orphaned" in e for e in result.errors) and len(result.already) == 1
+
+    # plan fbd481b2 step 8.1 (pass 3, concern 2): ANY non-empty list that changes nothing
+    SAME_TEXT: ClassVar[dict[str, Any]] = {
+        "op": "update_state",
+        "state_id": "ask_name",
+        "response_instructions": CLEAN["states"][0]["response_instructions"],
+    }
+
+    def test_a_repair_round_that_restates_a_state_keeps_the_refusal_of_the_round_before(
+        self,
+    ):
+        unknown = {"op": "remove_state", "state_id": "discuss_current_state"}
+        edit, llm = lane(reply([unknown]), reply([self.SAME_TEXT]))
+        result = edit.edit(_spec(), "let the user discuss", max_rounds=2)
+        assert result.outcome is EditOutcome.REFUSED and result.rounds_used == 1
+        assert result.errors == (
+            "op #0 (remove_state): state 'discuss_current_state' does not exist",
+        )
+        assert result.already == ()
+        assert len(llm.requests) == 2
+
+    def test_ops_listed_counts_the_ops_of_an_unchanged_reply(self):
+        result = lane(reply([self.SAME_TEXT, DUPLICATE]))[0].edit(_spec(), "x")
+        assert result.outcome is EditOutcome.UNCHANGED and result.ops_listed == 2
+        assert len(result.already) == 1
+
+    def test_ops_listed_is_zero_for_an_empty_list_and_for_an_applied_edit(self):
+        assert lane(reply([]))[0].edit(_spec(), "x").ops_listed == 0
+        applied = lane(reply(GREET))[0].edit(_spec(), "greet")
+        assert applied.outcome is EditOutcome.APPLIED and applied.ops_listed == 0
 
     def test_a_first_round_of_only_duplicates_is_still_unchanged(self):
         edit, _ = lane(reply([DUPLICATE]))

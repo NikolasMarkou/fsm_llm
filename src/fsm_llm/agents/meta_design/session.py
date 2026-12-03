@@ -42,7 +42,11 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
   USER typed and the lane (or a refine) refused is held in memory (the last ``KEPT_REFUSALS``, 3,
   oldest dropped) with the version object they were refused against, and they are added, in order,
   to the prompt of the NEXT change the user types on that same version, once: that attempt spends
-  them (accepted, or no change), a refused attempt adds its own words to the list, and they are
+  them (accepted, or no change), a refused attempt adds its own words to the list, and one
+  exception: when words were held and the model answers with a NON-EMPTY list that changes nothing
+  (edges the draft already has, a state restated with the values it has) the reply is
+  ``not_applied`` ("the request was not done"), the held words stay and the new ones are added (at
+  most three); an empty list, or a no-op list when no words were held, is a no-change. They are
   never stored in the accepted version's requirement lines (plan fbd481b2 D-003; user words only,
   never a refusal line, a check finding or the model's note; a change code composed, ``/fix``,
   ``/fixrun`` and ``/apply``, neither reads nor changes them; ``undo``, ``redo`` and ``goto``

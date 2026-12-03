@@ -758,6 +758,74 @@ class TestRefusals:
         assert fine.errors == () and fine.applied == 2
         assert _edges(fine.spec).count(("ask_address", "done")) == 1
 
+    def test_a_removed_then_re_added_state_forgets_the_edges_added_before_it(self):
+        # Plan fbd481b2 step 8.1 (pass 3, concern 3): the "added by op #N" memory is dropped with
+        # the state, so the line names the real cause (no such edge), never the order.
+        spec = _spec("pizza")
+        ops = [
+            {
+                "op": "add_state",
+                "state_id": "extra",
+                "description": "d",
+                "purpose": "p",
+            },
+            {
+                "op": "add_transition",
+                "from_state": "ask_address",
+                "target_state": "extra",
+                "description": "go",
+            },
+            {"op": "remove_state", "state_id": "extra"},
+            {
+                "op": "add_state",
+                "state_id": "extra",
+                "description": "d",
+                "purpose": "p",
+            },
+            {
+                "op": "remove_transition",
+                "from_state": "ask_address",
+                "target_state": "extra",
+            },
+        ]
+        result = apply_ops(spec, ops)
+        assert result.errors == (
+            "op #4 (remove_transition): there is no edge from 'ask_address' to 'extra'",
+        )
+
+    def test_an_edge_added_after_the_state_came_back_is_still_remembered(self):
+        spec = _spec("pizza")
+        edge = {
+            "op": "add_transition",
+            "from_state": "ask_address",
+            "target_state": "extra",
+            "description": "go",
+        }
+        ops = [
+            {
+                "op": "add_state",
+                "state_id": "extra",
+                "description": "d",
+                "purpose": "p",
+            },
+            edge,
+            {"op": "remove_state", "state_id": "extra"},
+            {
+                "op": "add_state",
+                "state_id": "extra",
+                "description": "d",
+                "purpose": "p",
+            },
+            edge,
+            {
+                "op": "remove_transition",
+                "from_state": "ask_address",
+                "target_state": "extra",
+            },
+        ]
+        (error,) = apply_ops(spec, ops).errors
+        assert "was added by op #4 of this list" in error
+
     def test_a_remove_transition_of_another_pair_after_an_add_is_fine(self):
         spec = _spec("pizza")
         add = {**_DUP, "when": {"key": "skip", "op": "exists", "value": ""}}

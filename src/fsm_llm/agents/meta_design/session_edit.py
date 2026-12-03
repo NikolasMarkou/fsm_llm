@@ -19,7 +19,7 @@ from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.agents.exceptions import MetaBuilderError
 from fsm_llm.text import safe_text
 
-from .checks import plain
+from .checks import DraftCheck, plain
 from .decompile import decompile, spec_text
 from .editlane import MAX_ERRORS, EditOutcome
 from .history import DraftVersion
@@ -27,6 +27,7 @@ from .ops import apply_ops
 from .reply import DesignReply, ReplyKind
 from .session_surface import _SessionSurface, count
 from .session_surface import canon as _canon
+from .suggest import suggestions_from
 
 __all__ = [
     "CHANGE_CARRY_CHARS",
@@ -54,10 +55,24 @@ _PROBLEMS = MAX_ERRORS
 _PROBLEM_CHARS = 300
 _NEXT_STEP = "Next: say the change again in other words or in smaller parts; /show prints the draft."
 
+# What a user is told when an accepted edit leaves a state that moves on at every message (plan
+# fbd481b2 step 8.1, pass 3 concern 5), by check code: the owner's original complaint, in words.
+_STILL_MOVES_ON = {
+    "redundant-gate": (
+        "state '{where}' still moves on at every message, whatever the user says: the edge "
+        "with no condition is still there beside the one with a condition"
+    ),
+    "narration-state": (
+        "state '{where}' only narrates and still moves on at every message, so the user "
+        "cannot discuss it first"
+    ),
+}
+_STILL_OPEN_SHOWN = 3
+
 _UNREADABLE = "the draft cannot be read as the builder's own spec"
-# the line of a change whose first reply only restated edges the draft has, after a refusal
+# the line of a change whose first reply listed ops that change nothing, after a refusal
 _RESTATED = (
-    "the model only restated edges the draft already has, so the request was not done; "
+    "the model only restated what the draft already has, so the request was not done; "
     "your earlier words stay in view of your next change"
 )
 
@@ -88,6 +103,30 @@ def _already_text(lines: tuple[str, ...]) -> str:
     return "\nAlready in the draft, not added again:\n" + "\n".join(
         f"- {line}" for line in lines
     )
+
+
+def _still_moves_on(before: DraftCheck, after: DraftCheck) -> str:
+    """The reply lines for the states a change leaves moving on at every message (a
+    ``redundant-gate`` the repair rounds did not clear, a ``narration-state``): only a finding
+    ``before`` did not already have, so a draft is told once and an unrelated change stays quiet.
+    ``Still open: ...`` lines in the style of ``/fix``, each with the number to ``/fix``; at most
+    ``_STILL_OPEN_SHOWN``, then a count. ``""`` when there is none."""
+    had = {(f.code, f.where, f.message) for f in before.findings}
+    new = {
+        (f.code, f.where)
+        for f in after.findings
+        if f.code in _STILL_MOVES_ON and (f.code, f.where, f.message) not in had
+    }
+    rows = [s for s in suggestions_from(after) if (s.code, s.where) in new]
+    if not rows:
+        return ""
+    lines = [
+        f"Still open: {_STILL_MOVES_ON[s.code].format(where=s.where)} (/fix {s.number})."
+        for s in rows[:_STILL_OPEN_SHOWN]
+    ]
+    if len(rows) > _STILL_OPEN_SHOWN:
+        lines.append(f"{len(rows) - _STILL_OPEN_SHOWN} more state(s) do the same.")
+    return "\n" + "\n".join(lines)
 
 
 def _drop_blank_whens(spec: dict[str, Any]) -> None:
@@ -152,16 +191,18 @@ class EditMixin(_SessionSurface):
             )
         if (
             result.outcome is EditOutcome.UNCHANGED
-            and result.already
+            and result.ops_listed
             and self._held_for(current, carry)
         ):
-            # Plan fbd481b2 step 7.1 (pass 2, concern 1): words of a refused change were sent
-            # and the model answered with edges the draft already has only: the same failure as
-            # a repair round of only duplicates (it did not do what was asked), one message
-            # later, so it is not a settled "No change" and it does not spend the held words.
-            # An EMPTY list stays a no-change (the model says nothing is needed), and so does a
-            # list of only duplicates when no words were held (the user asked for what the draft
-            # already is). Do NOT report this as a no-change, and do NOT drop the words.
+            # Plan fbd481b2 steps 7.1 and 8.1 (pass 2 concern 1, pass 3 concern 2): words of a
+            # refused change were sent and the model answered with a NON-EMPTY list that changes
+            # nothing (edges the draft already has, or a state restated with the values it has):
+            # the same failure as a repair round of such a list (it did not do what was asked),
+            # one message later, so it is not a settled "No change" and it does not spend the
+            # held words. An EMPTY list stays a no-change (the model says nothing is needed),
+            # and so does a no-op list when no words were held (the user asked for what the draft
+            # already is). Do NOT report this as a no-change, do NOT key it on `already` alone
+            # (edges only), and do NOT drop the words.
             self._hold(current, change, carry)
             return self._not_applied(
                 [_RESTATED], rounds=result.rounds_used, already=result.already
@@ -312,6 +353,9 @@ class EditMixin(_SessionSurface):
             )
         if version.warnings:
             text += f"\n{len(version.warnings)} warning(s); /check lists them."
+        if carry is None and current.kind == "fsm" and version.kind == "fsm":
+            # a change code composed is told with `Still open` by `_after`
+            text += _still_moves_on(self._check_of(current), self._check_of(version))
         text += _already_text(already)
         return self._reply(text, ReplyKind.EDIT)
 

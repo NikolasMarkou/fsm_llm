@@ -166,14 +166,17 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     ),
     "narration-state": (
         "{at} moves on at once",
-        "In {at}, let the user talk before the state moves on. {hint} {detail}",
+        # no `{detail}`: it repeats the two ids the hint names, and with a long id it would push
+        # the end of the hint (the fix) past the cap of one change (plan fbd481b2 step 8.1)
+        "In {at}, let the user talk first. {hint}.",
     ),
     "redundant-gate": (
         "A condition in {at} decides nothing",
-        "In {at}, make the condition decide: remove the edge to the same state that has no "
-        "condition (remove_transition), so the conditional edge holds the state. Do not delete "
-        "the edge that has the condition instead: its key is no longer collected. "
-        "{hint} {detail}",
+        # the hint (the checker's own fix) comes first: it names the edge to remove, so the
+        # target is still in the change when a long state id makes the text hit the cap
+        # No `{detail}`: it names the same two states again and a cut mid-word would end the
+        # sentence; the finding itself is still the `detail` of the suggestion.
+        "In {at}: {hint}.",
     ),
     # the load steps of a workflow or agent document (check_executable)
     "body": (
