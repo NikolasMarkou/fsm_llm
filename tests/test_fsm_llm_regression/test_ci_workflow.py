@@ -954,18 +954,18 @@ MUTANTS: list[tuple[str, Any, str]] = [
     ),
     (
         "timeout missing on the matrix job",
-        _edit("    timeout-minutes: 45\n", ""),
+        _edit("    timeout-minutes: 60\n", ""),
         "timeout",
     ),
     (
         "timeout too short for Windows",
-        _edit("    timeout-minutes: 45\n", "    timeout-minutes: 20\n"),
+        _edit("    timeout-minutes: 60\n", "    timeout-minutes: 20\n"),
         "timeout",
     ),
     (
         "timeout an expression",
         _edit(
-            "    timeout-minutes: 45\n",
+            "    timeout-minutes: 60\n",
             "    timeout-minutes: ${{ matrix.os == 'ubuntu-24.04' && 20 || 40 }}\n",
         ),
         "timeout",

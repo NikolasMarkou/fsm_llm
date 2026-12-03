@@ -133,10 +133,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     # One value for every leg. Measured: a Linux leg takes about 10 minutes (the suite alone is
     # ~15 min single-process on a developer box, ~8 min on the runners); the coverage leg adds
-    # about half again; Windows runners start and install slower (1.3 to 2x). 45 is
-    # ~2x the slowest expected leg and 8x tighter than the 360-minute default. Raise it if a leg
-    # legitimately outgrows it; do not remove it, an unbounded hang burns six hours per leg.
-    timeout-minutes: 45
+    # about half again; Windows runners start and install slower (1.3 to 2x). The Windows 3.15
+    # leg grew to 40 to 43 minutes of pytest alone (runs 47095258798, 47114438430: the second was
+    # cancelled at 45 in its post steps after a green pytest), so 60 leaves headroom and stays 6x
+    # tighter than the 360-minute default. Raise it if a leg legitimately outgrows it; do not
+    # remove it, an unbounded hang burns six hours per leg.
+    timeout-minutes: 60
     env:
       # Windows 3.11 to 3.14 default to cp1252 (UTF-8 is the default only from 3.15, PEP 686):
       # the code and tests pass `encoding="utf-8"` and this is the belt (D-018).
