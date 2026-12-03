@@ -238,6 +238,24 @@ export function showDrawerDetailView() {
     if (eventsWrapper) eventsWrapper.style.display = 'block';
 }
 
+const _lastHtml = new WeakMap();
+
+/**
+ * Set `node.innerHTML` only when `html` is not what this function wrote last. A poll that brings
+ * the same data must not rebuild a list: the rebuild drops the hover and the scroll anchor and
+ * replays the row transitions, which shows as a flicker. The last write is remembered per node
+ * (reading `innerHTML` back is not equal to what was written: the browser serialises it again).
+ * A write made by another path is still seen when `node.innerHTML` no longer matches the node
+ * emptied by it (`''`). Returns true when it wrote.
+ */
+export function setHtmlIfChanged(node, html) {
+    if (!node) return false;
+    if (_lastHtml.get(node) === html && (html === '' ? node.innerHTML === '' : node.innerHTML !== '')) return false;
+    node.innerHTML = html;
+    _lastHtml.set(node, html);
+    return true;
+}
+
 /** Quick hash for change detection on instance lists. */
 export function hashInstances(items) {
     let h = items.length;

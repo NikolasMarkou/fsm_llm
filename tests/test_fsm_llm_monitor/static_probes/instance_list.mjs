@@ -17,6 +17,7 @@ const gate = () => { let open; const p = new Promise(r => { open = r; }); return
 const toasts = () => (document.body.children || []).map(c => c.textContent);
 const clearToasts = () => { document.body.children = []; };
 const grid = () => el('instances-grid');
+const firstLoad = () => { grid().innerHTML = ''; delete grid().dataset.loaded; };   // a page that never loaded the list
 const SPINNER = 'loading-spinner';
 
 const inst = (id, extra = {}) => ({ instance_id: id, instance_type: 'fsm', label: id, status: 'running', ...extra });
@@ -45,7 +46,7 @@ r.empty_hint = el('instances-empty').style.display;
 
 // 3. an older, slower reply that lands after a newer one changes nothing
 state.instances = [];
-grid().innerHTML = '';
+firstLoad();
 let older = gate();
 route.gates = [older];                    // the first request waits, the second does not
 route.body = () => [inst('new')];
@@ -68,7 +69,7 @@ r.late_fail = { ids: state.instances.map(i => i.instance_id), toasts: toasts(), 
 
 // 3c. the latest request is the one that clears the spinner: the older one finishing last does not leave it
 state.instances = [];
-grid().innerHTML = '';
+firstLoad();
 clearToasts();
 older = gate();
 route.gates = [older];
@@ -80,7 +81,7 @@ r.latest_clears = { grid: grid().innerHTML, toasts: toasts() };
 
 // 3d. a superseded reply that lands while the latest request is still out leaves the spinner to it
 state.instances = [];
-grid().innerHTML = '';
+firstLoad();
 clearToasts();
 const g1 = gate(), g2 = gate();
 route.gates = [g1, g2];
@@ -98,7 +99,7 @@ const shown = () => ({
     table: el('ctrl-unified-body').innerHTML.match(/\d+ (?:convs?|active)/g),
 });
 state.instances = [];
-grid().innerHTML = '';
+firstLoad();
 route.gates = [];
 route.body = () => [inst('f1', { conversation_count: 0 }), inst('w1', { instance_type: 'workflow', active_workflows: 0 })];
 await dash.refreshInstances();
@@ -174,4 +175,46 @@ r.activity_rows = el('activity-table-body').innerHTML.split('<tr').slice(1).map(
     item: (h.match(/data-item-id="([^"]*)"/) || [])[1] ?? null,
     raw_tag: h.includes('<b>x'),
 }));
+
+// 8. a poll that brings the same data again writes nothing to the page (plan fbd481b2 step 11): a
+// rebuilt table or grid drops the hover and replays the row transitions, which shows as a flicker
+const writes = id => {
+    const node = el(id);
+    let html = node.innerHTML;
+    const w = { n: 0 };
+    Object.defineProperty(node, 'innerHTML', { get: () => html, set: v => { html = v; w.n++; }, configurable: true });
+    return w;
+};
+const rowsOf = [act('a1', 'agent_task', 'A1'), act('c2', 'fsm_conversation', 'F1')];
+serve(async url => (url === '/api/activity' ? rowsOf : url === '/api/instances' ? [inst('s1'), inst('s2')] : []));
+await dash.refreshActivityTable();
+const actWrites = writes('activity-table-body');
+await dash.refreshActivityTable();
+await dash.refreshActivityTable();
+r.same_activity_writes = actWrites.n;
+rowsOf[1] = act('c2', 'fsm_conversation', 'F1', { status: 'ended' });
+await dash.refreshActivityTable();
+r.changed_activity_writes = actWrites.n;
+// the grid with a search text typed: the hash early return is off, so the same list used to be rebuilt
+state.instances = [];
+await dash.refreshInstances();
+el('inst-search').value = 's';
+dash.onInstSearchInput();
+const gridWrites = writes('instances-grid');
+await dash.refreshInstances();
+await dash.refreshInstances();
+r.same_grid_search_writes = gridWrites.n;
+// 9. an EMPTY monitor polled again: the "Loading ..." spinner is for the first load only (it was
+// written and cleared on every poll, a flash of the spinner every 10 seconds)
+serve(async url => []);
+state.instances = [];
+await dash.refreshInstances();
+await dash.refreshActivityTable();
+const emptyGrid = writes('instances-grid');
+const emptyAct = writes('activity-table-body');
+await dash.refreshInstances();
+await dash.refreshInstances();
+await dash.refreshActivityTable();
+await dash.refreshActivityTable();
+r.empty_poll_writes = { grid: emptyGrid.n, activity: emptyAct.n };
 out(r);

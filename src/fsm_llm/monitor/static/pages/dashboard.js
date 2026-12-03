@@ -2,7 +2,7 @@
 
 import { state, scheduleRefresh } from '../services/state.js';
 import { fetchJson } from '../services/api.js';
-import { $, esc, statusBadge, hashInstances, showToast, levelClass, renderPagination } from '../utils/dom.js';
+import { $, esc, statusBadge, hashInstances, showToast, levelClass, renderPagination, setHtmlIfChanged } from '../utils/dom.js';
 import { formatTime, relativeTime, formatNumber } from '../utils/format.js';
 
 // --- Instance Grid State ---
@@ -239,7 +239,7 @@ export function renderInstanceGrid() {
     if (titleEl) titleEl.textContent = filtered.length;
 
     if (filtered.length === 0) {
-        grid.innerHTML = '';
+        setHtmlIfChanged(grid, '');
         if (empty) empty.style.display = 'block';
         if (paginationEl) paginationEl.style.display = 'none';
         return;
@@ -276,9 +276,7 @@ export function renderInstanceGrid() {
         }
         html += `</div>`;
     }
-    grid.innerHTML = html;
-
-    renderPagination(paginationEl, _instPage, totalPages, 'inst-page');
+    if (setHtmlIfChanged(grid, html)) renderPagination(paginationEl, _instPage, totalPages, 'inst-page');
 }
 
 export function instPagePrev() {
@@ -299,15 +297,18 @@ export function onInstSearchInput() {
 
 const _LOADING = '<div class="loading-spinner">Loading instances...</div>';
 let _instanceRequest = 0;
+// The spinner is for the first load only (`data-loaded` on the list, so a fresh page starts without it):
+// on a poll of an empty monitor it was written and cleared every 10 seconds, a flash.
 
 export async function refreshInstances() {
     const mine = ++_instanceRequest;
     const grid = $('instances-grid');
-    if (grid && state.instances.length === 0 && !grid.innerHTML) grid.innerHTML = _LOADING;
+    if (grid && !grid.dataset.loaded && state.instances.length === 0 && !grid.innerHTML) grid.innerHTML = _LOADING;
     try {
         const items = await fetchJson('/api/instances');
         if (mine !== _instanceRequest) return;
         state.instances = items;
+        if (grid) grid.dataset.loaded = '1';
         renderInstanceGrid();
     } catch (e) {
         if (mine !== _instanceRequest) return;
@@ -374,7 +375,7 @@ function _renderActivityTable() {
     if (countEl) countEl.textContent = filtered.length;
 
     if (filtered.length === 0) {
-        body.innerHTML = '';
+        setHtmlIfChanged(body, '');
         if (empty) empty.style.display = 'block';
         if (pagEl) pagEl.style.display = 'none';
         return;
@@ -408,18 +409,17 @@ function _renderActivityTable() {
         rows += `<td><span class="badge ${badge}${a.status === 'failed' ? ' badge-failed' : ''}">${esc(statusLabel)}</span></td>`;
         rows += `</tr>`;
     }
-    body.innerHTML = rows;
-
-    renderPagination(pagEl, _actPage, totalPages, 'activity-page');
+    if (setHtmlIfChanged(body, rows)) renderPagination(pagEl, _actPage, totalPages, 'activity-page');
 }
 
 export async function refreshActivityTable() {
     const body = $('activity-table-body');
-    if (body && _actData.length === 0 && !body.innerHTML) {
+    if (body && !body.dataset.loaded && _actData.length === 0 && !body.innerHTML) {
         body.innerHTML = '<tr><td colspan="5"><div class="loading-spinner">Loading activity...</div></td></tr>';
     }
     try {
         _actData = await fetchJson('/api/activity');
+        if (body) body.dataset.loaded = '1';
         _renderActivityTable();
     } catch (e) {
         console.error('refreshActivityTable:', e);

@@ -2124,6 +2124,16 @@ class TestInstanceList:
         ]
         assert not any(r["raw_tag"] for r in rows)
 
+    def test_a_poll_with_the_same_data_writes_nothing_to_the_page(self, probe):
+        """Plan fbd481b2 step 11: the 10 second poll rebuilt the activity table (and the grid
+        while a search is typed) every time, which drops the hover and flickers; a changed row
+        is still painted."""
+        out = probe("instance_list")
+        assert out["same_activity_writes"] == 0
+        assert out["changed_activity_writes"] == 1
+        assert out["same_grid_search_writes"] == 0
+        assert out["empty_poll_writes"] == {"grid": 0, "activity": 0}
+
     def test_the_websocket_gate_passes_a_count_change(self, probe):
         out = probe("instance_list")["ws_gate"]
         # first list, the same list again (gated), a count change, a new instance, its count change
