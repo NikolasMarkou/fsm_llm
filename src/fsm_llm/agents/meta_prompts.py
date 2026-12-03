@@ -23,6 +23,7 @@ from fsm_llm.agents.constants import (
     MetaContextKeys,
     MetaDefaults,
 )
+from fsm_llm.core.verify.check import REPAIR_LINE_CHARS
 from fsm_llm.text import safe_text
 
 from .definitions import ArtifactType
@@ -357,14 +358,20 @@ def repair_message(report_text: str, *, ending: str = REPAIR_BUILD_ENDING) -> st
 
     ``report_text`` is one finding per line (the lines of ``CheckReport.repair_text`` and the
     assembly errors); they quote names the model wrote, so each line is control-stripped and
-    its ``[ ] < >`` defanged (``fsm_llm.text.safe_text``: ``CODE [state]`` reads ``CODE (state)``),
+    its ``[ ] < >`` defanged (``fsm_llm.text.safe_text``: ``CODE [state]`` reads ``CODE (state)``)
+    and kept to ``REPAIR_LINE_CHARS``, the longest line ``CheckReport.repair_text`` writes (the default
+    300 cut a long message or fix a second time),
     the lot is capped at ``MetaDefaults.REPAIR_REPORT_CHARS`` and set between two marker lines
     no finding line can equal. ``ending`` is the closing instruction after the report: the default is
     the build path's (answer with the corrected JSON object, byte for byte as before); the op lane
     passes its own, because its reply is an operation list and nothing of the last one was applied.
     Steering text only: nothing in it is sent as a schema or a setting. Never raises.
     """
-    lines = [safe_text(line) for line in report_text.splitlines() if line.strip()]
+    lines = [
+        safe_text(line, REPAIR_LINE_CHARS)
+        for line in report_text.splitlines()
+        if line.strip()
+    ]
     body = "\n".join(lines)[: MetaDefaults.REPAIR_REPORT_CHARS]
     return (
         "Your reply failed these checks. The lines between the markers come from a "

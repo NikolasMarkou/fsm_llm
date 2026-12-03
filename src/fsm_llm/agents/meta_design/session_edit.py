@@ -17,11 +17,12 @@ from typing import Any
 
 from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.agents.exceptions import MetaBuilderError
+from fsm_llm.core.verify.check import CheckFinding
 from fsm_llm.text import safe_text
 
 from .checks import DraftCheck, plain
 from .decompile import decompile, spec_text
-from .editlane import MAX_ERRORS, EditOutcome
+from .editlane import MAX_ERRORS, EditOutcome, finding_key
 from .history import DraftVersion
 from .ops import apply_ops
 from .reply import DesignReply, ReplyKind
@@ -67,6 +68,12 @@ _STILL_MOVES_ON = {
         "cannot discuss it first"
     ),
 }
+# the same for a gated edge back to its own state beside an open one (a retry loop): the state
+# stays either way, so "moves on" would say the opposite (plan fbd481b2 step 9.1, pass 4 concern 4)
+_STILL_ITSELF = (
+    "state '{where}' still has an edge back to itself with a condition beside one with none, "
+    "so the condition decides nothing"
+)
 _STILL_OPEN_SHOWN = 3
 
 _UNREADABLE = "the draft cannot be read as the builder's own spec"
@@ -105,25 +112,37 @@ def _already_text(lines: tuple[str, ...]) -> str:
     )
 
 
+def _loops_to_itself(finding: CheckFinding) -> bool:
+    """True for a ``redundant-gate`` whose target is its own state (a retry loop: the message
+    names the target as ``edges to 'T'``)."""
+    return f"edges to '{finding.state}' with" in finding.message
+
+
 def _still_moves_on(before: DraftCheck, after: DraftCheck) -> str:
     """The reply lines for the states a change leaves moving on at every message (a
     ``redundant-gate`` the repair rounds did not clear, a ``narration-state``): only a finding
-    ``before`` did not already have, so a draft is told once and an unrelated change stays quiet.
+    ``before`` did not already have (``finding_key``: by code and state, and for a
+    ``redundant-gate`` by target too), so a draft is told once and an unrelated change, or an edit
+    that only moves a narration state's open edge to a new target, stays quiet.
     ``Still open: ...`` lines in the style of ``/fix``, each with the number to ``/fix``; at most
-    ``_STILL_OPEN_SHOWN``, then a count. ``""`` when there is none."""
-    had = {(f.code, f.where, f.message) for f in before.findings}
-    new = {
-        (f.code, f.where)
-        for f in after.findings
-        if f.code in _STILL_MOVES_ON and (f.code, f.where, f.message) not in had
-    }
+    ``_STILL_OPEN_SHOWN``, then a count. A ``redundant-gate`` of which every new finding is an edge
+    back to its own state says what is true there (the condition decides nothing; the state does
+    not move on). ``""`` when there is none."""
+    had = {finding_key(f) for f in before.report.findings}
+    new: dict[tuple[str, str], list[CheckFinding]] = {}
+    for f in after.report.findings:
+        if f.code in _STILL_MOVES_ON and finding_key(f) not in had:
+            new.setdefault((f.code, f.state), []).append(f)
     rows = [s for s in suggestions_from(after) if (s.code, s.where) in new]
     if not rows:
         return ""
-    lines = [
-        f"Still open: {_STILL_MOVES_ON[s.code].format(where=s.where)} (/fix {s.number})."
-        for s in rows[:_STILL_OPEN_SHOWN]
-    ]
+    lines = []
+    for s in rows[:_STILL_OPEN_SHOWN]:
+        loop = s.code == "redundant-gate" and all(
+            _loops_to_itself(f) for f in new[(s.code, s.where)]
+        )
+        text = _STILL_ITSELF if loop else _STILL_MOVES_ON[s.code]
+        lines.append(f"Still open: {text.format(where=s.where)} (/fix {s.number}).")
     if len(rows) > _STILL_OPEN_SHOWN:
         lines.append(f"{len(rows) - _STILL_OPEN_SHOWN} more state(s) do the same.")
     return "\n" + "\n".join(lines)
@@ -189,11 +208,14 @@ class EditMixin(_SessionSurface):
             return self._not_applied(
                 list(result.errors), rounds=result.rounds_used, already=result.already
             )
+        same = (
+            result.outcome is EditOutcome.APPLIED
+            and result.artifact is not None
+            and _canon(result.artifact) == _canon(current.artifact)
+        )
         if (
-            result.outcome is EditOutcome.UNCHANGED
-            and result.ops_listed
-            and self._held_for(current, carry)
-        ):
+            (result.outcome is EditOutcome.UNCHANGED and result.ops_listed) or same
+        ) and self._held_for(current, carry):
             # Plan fbd481b2 steps 7.1 and 8.1 (pass 2 concern 1, pass 3 concern 2): words of a
             # refused change were sent and the model answered with a NON-EMPTY list that changes
             # nothing (edges the draft already has, or a state restated with the values it has):
@@ -201,18 +223,20 @@ class EditMixin(_SessionSurface):
             # one message later, so it is not a settled "No change" and it does not spend the
             # held words. An EMPTY list stays a no-change (the model says nothing is needed),
             # and so does a no-op list when no words were held (the user asked for what the draft
-            # already is). Do NOT report this as a no-change, do NOT key it on `already` alone
-            # (edges only), and do NOT drop the words.
+            # already is). Plan fbd481b2 step 9.1 (pass 4, concern 2): a list that changes the
+            # spec and not the document (`same`: a trailing space, a repeated required key) is
+            # that case too, and the artifact compare happens BEFORE `_spend`, so the words are
+            # never spent on an outcome that is then a no-change. Do NOT report this as a
+            # no-change, do NOT key it on `already` alone (edges only), do NOT drop the words,
+            # and do NOT compare the artifacts after `_spend`.
             self._hold(current, change, carry)
             return self._not_applied(
                 [_RESTATED], rounds=result.rounds_used, already=result.already
             )
         self._spend(carry)
-        if result.outcome is EditOutcome.UNCHANGED:
+        if result.outcome is EditOutcome.UNCHANGED or same:
             return self._no_change(result.already)
         assert result.artifact is not None and result.spec is not None
-        if _canon(result.artifact) == _canon(current.artifact):
-            return self._no_change(result.already)
         return self._accept(
             current,
             change,

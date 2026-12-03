@@ -14,6 +14,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from fsm_llm.constants import SAFE_TEXT_CHARS
 from fsm_llm.core.definitions import (
     FSMDefinition,
     State,
@@ -57,6 +58,11 @@ _PASSES_FIRST = "so it passes on the first message"
 # What the message and the fix of one repair line each keep (the whole line was cut at 300, so a
 # long state id in the message used to eat the fix: plan fbd481b2 step 8.1).
 _REPAIR_PART_CHARS = 300
+# The longest repair line ``repair_text`` can write: the code and the state (each kept to the
+# default 300 of ``safe_text``), the message and the fix (``_REPAIR_PART_CHARS`` each) and the
+# 8 characters of ``" [", "]: ", " (", ")"``. A reader that sanitises a line again
+# (``meta_prompts.repair_message``) caps it at this, so it cannot cut what ``repair_text`` kept.
+REPAIR_LINE_CHARS = 2 * SAFE_TEXT_CHARS + 2 * _REPAIR_PART_CHARS + 8
 # What a repair line adds for a core message that names the defect and not the fix.
 _FIXES = (
     (
@@ -362,7 +368,7 @@ def _pass_through(
 # that keeps its design would waste the round), do NOT move it into `FSMValidator.validate()` (never
 # stricter than the loader), and do NOT widen it to every open edge (29% of the examples corpus:
 # a greeting that asks and then moves on is fine). The hits over `examples/` are pinned by
-# `TestNarrationState` in tests/test_fsm_llm/test_check_fsm.py.
+# `TestNarrationStateCorpus` in tests/test_fsm_llm/test_check_fsm.py.
 def _narration(definition: FSMDefinition) -> list[CheckFinding]:
     """``narration-state``: a conversation state, not the first, that only narrates and whose
     winning edge is open, so it moves on at the user's next message whatever that says.

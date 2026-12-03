@@ -984,6 +984,62 @@ class TestRefusedChangeIsCarried:
         assert session._refused is not None
         assert session._refused[1] == ("one", "two", "three")
 
+    @staticmethod
+    def _normalised(kind: str) -> dict[str, Any]:
+        """An update_state that changes the SPEC and not the compiled document: the assembly
+        strips a trailing space of a reply text and drops a repeated required key."""
+        if kind == "space":
+            return {
+                "op": "update_state",
+                "state_id": "ask",
+                "response_instructions": "Reply in ask ",
+            }
+        return {
+            "op": "update_state",
+            "state_id": "ask",
+            "required_context_keys": ["size", "size"],
+        }
+
+    @pytest.mark.parametrize("kind", ["space", "duplicate-key"])
+    def test_a_change_the_assembly_normalises_away_keeps_the_words_and_says_not_done(
+        self, kind
+    ):
+        # Plan fbd481b2 step 9.1 (pass 4, concern 2): the ops change the spec, the lane applies
+        # them, and the compiled document is the one the draft has. The session compared the
+        # artifacts only after `_spend`, so the reply was "No change" and the words were gone.
+        session, llm = _fsm(
+            self._refused(), _ops(self._normalised(kind)), _ops(say("Welcome"))
+        )
+        session.send(self.ASKED)
+        reply = session.send("yes, do that")
+        assert reply.kind is ReplyKind.NOT_APPLIED and _numbers(session) == [1]
+        assert "No change" not in reply.text
+        assert "the request was not done" in reply.text
+        assert session._refused is not None
+        assert session._refused[1] == (self.ASKED, "yes, do that")
+        assert session.send("please try again").kind is ReplyKind.EDIT
+        asked = _requirement(_prompt(llm))
+        assert self.ASKED in asked and "yes, do that" in asked
+
+    @pytest.mark.parametrize("kind", ["space", "duplicate-key"])
+    def test_a_normalised_away_change_with_no_held_words_stays_a_no_change(self, kind):
+        session, _ = _fsm(_ops(self._normalised(kind)))
+        reply = session.send("write the question as it is")
+        assert reply.kind is ReplyKind.NO_CHANGE and session._refused is None
+
+    def test_a_normalised_away_repair_round_keeps_the_refusal(self):
+        # the same one layer down: the repair round after a refused first round restates the
+        # state in a way the assembly normalises away; the refusal stands, never "No change"
+        session, _ = _fsm(
+            self._refused(), _ops(self._normalised("space")), max_repair_rounds=1
+        )
+        reply = session.send(self.ASKED)
+        assert reply.kind is ReplyKind.NOT_APPLIED and _numbers(session) == [1]
+        assert "No change" not in reply.text
+        assert "nowhere" in reply.text  # the refusal line of the first round
+        assert session._refused is not None
+        assert session._refused[1] == (self.ASKED,)
+
     def test_a_restated_state_with_no_held_words_stays_a_no_change(self):
         session, _ = _fsm(_ops(self._same_text()))
         reply = session.send("write the question as it is")
@@ -1178,6 +1234,76 @@ class TestStillMovesOn:
         reply = session.send("mid does not need the opinion")
         assert reply.kind is ReplyKind.EDIT
         assert "Still open: state 'mid' only narrates and still moves on" in reply.text
+
+    def test_moving_the_open_edge_of_a_narration_state_is_not_told_again(self):
+        # Plan fbd481b2 step 9.1 (pass 4, concern 3): `mid` only narrated in version 1 already; an
+        # edit that puts a state between it and `end` moves its open edge to a new target. The
+        # old key held the message, which names the target, so the note came back as new.
+        insert = [
+            {
+                "op": "add_state",
+                "state_id": "pause",
+                "description": "a pause",
+                "purpose": "pause",
+                "response_instructions": "Ask if they want more",
+            },
+            {"op": "remove_transition", "from_state": "mid", "target_state": "end"},
+            {
+                "op": "add_transition",
+                "from_state": "mid",
+                "target_state": "pause",
+                "description": "go",
+            },
+            {
+                "op": "add_transition",
+                "from_state": "pause",
+                "target_state": "end",
+                "description": "go",
+            },
+        ]
+        session, _ = _story_session(_ops(*insert))
+        reply = session.send("add a pause state after mid")
+        assert reply.kind is ReplyKind.EDIT and reply.version == 2
+        assert "Still open" not in reply.text
+
+    def test_a_gated_retry_loop_beside_an_open_one_does_not_say_the_state_moves_on(
+        self,
+    ):
+        # Plan fbd481b2 step 9.1 (pass 4, concern 4): for an edge back to its own state the state
+        # stays either way, so "still moves on at every message" said the opposite
+        build = _fsm_reply(
+            ("start", (), True),
+            ("mid", ("answer",), True),
+            ("end", (), True),
+            edges=[_go("start", "mid"), _go("mid", "end", "answer")],
+        )
+        again = [
+            {
+                "op": "update_state",
+                "state_id": "mid",
+                "extraction_instructions": "Extract answer; set retry to try again",
+            },
+            {
+                "op": "add_transition",
+                "from_state": "mid",
+                "target_state": "mid",
+                "description": "try again",
+                "when": {"key": "retry", "op": "exists", "value": ""},
+            },
+            {
+                "op": "add_transition",
+                "from_state": "mid",
+                "target_state": "mid",
+                "description": "stay",
+            },
+        ]
+        llm = ScriptedMetaLLM(intents=["fsm"], builds=[build, _ops(*again)])
+        session = _built(llm, max_repair_rounds=0)
+        reply = session.send("let mid retry")
+        assert reply.kind is ReplyKind.EDIT
+        assert "Still open: state 'mid' still has an edge back to itself" in reply.text
+        assert "decides nothing" in reply.text and "moves on" not in reply.text
+        assert "(/fix 1)" in reply.text
 
     def test_an_unrelated_change_on_a_draft_that_already_had_it_stays_quiet(self):
         # the build itself is a narration note (`mid`); a change elsewhere says nothing of it

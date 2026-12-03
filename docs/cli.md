@@ -301,7 +301,7 @@ that one prompt only: the change after it, accepted or giving no change, uses th
 stored as a requirement of the new version. `/undo`, `/redo`, `/goto`, `/load`, `/resume` or a new draft
 forgets them, they are kept in memory only (a `/resume` does not bring them back), and a change that
 `/fix`, `/fixrun` or `/apply` composed neither reads nor changes them. A repair round that lists operations and
-changes nothing (edges the draft already has, a state written again with the values it has) does not end as "No change":
+changes nothing (edges the draft already has, a state written again with the values it has, a change the assembly drops such as a trailing space or a repeated required key) does not end as "No change":
 the change is reported as not applied, with the original refusal lines and the edges named beside them. The same holds
 for the first reply of a change that follows a refused one: with words held, a list that changes nothing is reported as
 not applied (the request was not done) and the held words stay (at most three), and with no words held, or with an empty

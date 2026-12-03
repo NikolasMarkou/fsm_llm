@@ -1228,6 +1228,68 @@ class TestRedundantGate:
         assert "(remove_transition)" in line
         assert line.endswith("no longer collected)")
 
+    @pytest.mark.parametrize("size", [8, 25, 50, 100])
+    def test_the_model_reads_the_whole_redundant_gate_line(self, size):
+        # Plan fbd481b2 step 9.1 (pass 4, concern 1): repair_message ran safe_text on every
+        # line with the default 300 cap and cut what repair_text kept (ids of 20 to 35
+        # characters lost the "no longer collected" clause, ids of 50 never named the target).
+        # The row reads the text the model gets, not the report's.
+        from fsm_llm.agents.meta_prompts import repair_message
+
+        source, target = "s" * size, "t" * size
+        report = check_fsm(
+            _fsm(
+                _state("a", edges=[_edge(source)]),
+                {
+                    **_state(
+                        source,
+                        reply="Tell the next scene",
+                        edges=[
+                            _edge(target, "ready", priority=10),
+                            _edge(target, priority=20),
+                        ],
+                    ),
+                    "extraction_instructions": "Set ready when the user asks to go on",
+                },
+                _state(target),
+            )
+        )
+        sent = repair_message(report.repair_text())
+        (line,) = [x for x in sent.splitlines() if x.startswith("redundant-gate")]
+        assert f"remove the edge to '{target}' that has no condition" in line
+        assert line.endswith("no longer collected)")
+
+    @pytest.mark.parametrize("size", [8, 25, 50, 100])
+    def test_the_model_reads_the_whole_narration_line(self, size):
+        # The narration-state note is never sent for repair (_NOT_REPAIRED); a reader that
+        # writes its line the same way (a caller composing repair lines from the finding)
+        # gets it whole through repair_message too.
+        from fsm_llm.agents.meta_prompts import repair_message
+
+        source, target = "s" * size, "t" * size
+        report = check_fsm(
+            _fsm(
+                _state("a", edges=[_edge("m")]),
+                _state("m", edges=[_edge(source)]),
+                _state(source, reply="Tell the next scene", edges=[_edge(target)]),
+                _state(target),
+            )
+        )
+        (found,) = [
+            f
+            for f in report.findings
+            if f.code == "narration-state" and f.state == source
+        ]
+        assert "narration-state" not in report.repair_text()
+        line = f"{found.code} [{found.state}]: {found.message} ({found.fix})"
+        (sent,) = [
+            x
+            for x in repair_message(line).splitlines()
+            if x.startswith("narration-state")
+        ]
+        assert sent.endswith("or have this state ask a question)")
+        assert f"'{target}'" in sent
+
     def test_it_is_repaired_and_never_invalid(self):
         report = check_fsm(
             _hold(_edge("end", "ready", priority=10), _edge("end", priority=20))

@@ -34,7 +34,7 @@ Interface contract
   error: a ``kind`` other than ``fsm`` or a ``spec`` that is not a compact FSM spec.
 ``EditResult``
   frozen. ``outcome`` (``EditOutcome``): ``applied`` (``artifact`` is the compiled document,
-  ``spec`` the new compact spec), ``unchanged`` (the ops changed nothing: no new version),
+  ``spec`` the new compact spec), ``unchanged`` (the ops changed nothing, or nothing the assembly keeps: no new version),
   ``refused`` (no op list was ever applied: the reply was unreadable, an op was outside the list,
   the change was empty or the spec too long to show), ``invalid`` (the ops applied but the result
   does not assemble or check), ``outage`` (the first call failed: nothing changed; a later outage
@@ -82,8 +82,9 @@ from fsm_llm.llm import LLMInterface
 from .checks import plain
 from .decompile import spec_text
 from .ops import RESPONSE_FORMAT, apply_ops, edit_prompt, parse_reply
+from .session_surface import canon
 
-__all__ = ["MAX_ERRORS", "EditLane", "EditOutcome", "EditResult"]
+__all__ = ["MAX_ERRORS", "EditLane", "EditOutcome", "EditResult", "finding_key"]
 
 _K = MetaContextKeys
 
@@ -182,9 +183,11 @@ class _Round:
 _PER_TARGET = frozenset({"redundant-gate"})
 
 
-def _key(finding: CheckFinding) -> tuple[str, str, str]:
-    """What a finding is called in the baseline: its code and state, and for a code of
-    ``_PER_TARGET`` its message too."""
+def finding_key(finding: CheckFinding) -> tuple[str, str, str]:
+    """What a finding is called when two versions are compared (the lane's baseline and the
+    ``Still open`` lines of the session): its code and state, and for a code of ``_PER_TARGET``
+    its message too (it names the target). Every other code is told once per state, so an edit
+    that only moves its open edge to a new target does not make it new."""
     return (
         finding.code,
         finding.state,
@@ -198,6 +201,9 @@ class _Baseline(NamedTuple):
 
     keys: frozenset[tuple[str, str, str]]
     errors: tuple[str, ...]
+    document: str | None = (
+        None  # ``canon`` of the compiled document, None when it does not assemble
+    )
 
 
 _QUOTED = re.compile(r"'[^']*'")
@@ -290,9 +296,9 @@ class EditLane:
         artifact = data.get(_K.ARTIFACT)
         if not isinstance(artifact, dict):
             return _Baseline(frozenset(), ())
-        keys = frozenset(_key(f) for f in check_fsm(artifact).findings)
+        keys = frozenset(finding_key(f) for f in check_fsm(artifact).findings)
         errors = tuple(str(e) for e in data.get(_K.VALIDATION_ERRORS) or ())
-        return _Baseline(keys, errors)
+        return _Baseline(keys, errors, canon(artifact))
 
     @staticmethod
     def _introduced(
@@ -301,7 +307,7 @@ class EditLane:
         """The check of ``artifact`` cut to the findings the input did not have, ``None`` when
         it holds no finding worth a repair round."""
         report = check_fsm(artifact)
-        new = tuple(f for f in report.findings if _key(f) not in baseline)
+        new = tuple(f for f in report.findings if finding_key(f) not in baseline)
         fresh = CheckReport(report.fsm_name, new, report.info)
         return fresh if fresh.needs_repair else None
 
@@ -353,6 +359,22 @@ class EditLane:
             )
             return _Round(_REFUSED, data, None, note, 0, text)
         data = self._judge(applied.spec, repair_open)
+        compiled = data.get(_K.ARTIFACT)
+        if isinstance(compiled, dict) and canon(compiled) == baseline().document:
+            # Plan fbd481b2 step 9.1 (pass 4, concern 2): ops that change the spec and not the
+            # document (a trailing space the assembly strips, a repeated required key) did
+            # nothing: the same outcome as a list that changes the spec not at all, so the
+            # caller's held-words and repair-round rules see it. Do NOT report it applied.
+            return _Round(
+                _UNCHANGED,
+                {},
+                None,
+                note,
+                0,
+                text,
+                already=applied.already,
+                ops_listed=len(ops),
+            )
         kind = str(data.get(_K.BUILD_OUTCOME))
         spec = applied.spec if isinstance(data.get(_K.ARTIFACT), dict) else None
         repair: str | None = None
