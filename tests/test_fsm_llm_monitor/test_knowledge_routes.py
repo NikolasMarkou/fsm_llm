@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import os
 import shutil
 import sys
 import time
@@ -76,7 +77,7 @@ class TestKnowledgeFlags:
         self, flag, attr, tmp_path, monkeypatch, capsys
     ):
         target = tmp_path / "file.txt"
-        target.write_text("x", encoding="utf-8")
+        target.write_text("x", encoding="utf-8", newline="")
         before = _manager()
         configure(manager=before)
         spy = mock.Mock(wraps=configure)
@@ -220,15 +221,16 @@ def kb(tmp_path) -> Path:
     root = tmp_path / "kb"
     shutil.copytree(_FIXTURE, root)
     (tmp_path / "outside.md").write_text(
-        f"---\ntype: Concept\n---\n{_SECRET}\n", encoding="utf-8"
+        f"---\ntype: Concept\n---\n{_SECRET}\n", encoding="utf-8", newline=""
     )
     outside = tmp_path / "outside-skill"
     outside.mkdir()
     (outside / "SKILL.md").write_text(
         f"---\nname: outside-skill\ndescription: {_SECRET}\n---\n{_SECRET}\n",
         encoding="utf-8",
+        newline="",
     )
-    (outside / "secret.txt").write_text(_SECRET, encoding="utf-8")
+    (outside / "secret.txt").write_text(_SECRET, encoding="utf-8", newline="")
     return root
 
 
@@ -350,7 +352,7 @@ class TestErrorMapping:
 class TestOkfReads:
     def test_the_bundle_list(self, client, kb):
         (kb / "okf" / ".hidden").mkdir()
-        (kb / "okf" / "notes.txt").write_text("x", encoding="utf-8")
+        (kb / "okf" / "notes.txt").write_text("x", encoding="utf-8", newline="")
         (kb / "okf" / "Bad Name").mkdir()
         assert client.get("/api/okf").json() == {
             "bundles": [{"name": "demo"}],
@@ -485,7 +487,7 @@ class TestOkfReads:
             f"tags: ['{_HOSTILE}']\nweird: {{a: [1, '{_RLO}']}}\n---\n"
             f"<script>alert(1)</script>{_RLO}\n"
         )
-        (kb / "okf" / "demo" / "evil.md").write_text(text, encoding="utf-8")
+        (kb / "okf" / "demo" / "evil.md").write_text(text, encoding="utf-8", newline="")
         resp = client.get("/api/okf/demo/concept?id=evil")
         assert resp.headers["content-type"].startswith("application/json")
         body = resp.json()
@@ -582,7 +584,9 @@ class TestSkillsReads:
     def test_a_broken_skill_is_listed_with_its_errors_and_opens(self, client, kb):
         broken = kb / "skills" / "broken"
         broken.mkdir()
-        (broken / "SKILL.md").write_text("no frontmatter here\n", encoding="utf-8")
+        (broken / "SKILL.md").write_text(
+            "no frontmatter here\n", encoding="utf-8", newline=""
+        )
         body = client.get("/api/skills").json()
         row = next(r for r in body["skills"] if r["folder"] == "broken")
         assert row["name"] is None and row["description"] is None
@@ -613,7 +617,7 @@ class TestSkillsReads:
         odd = kb / "skills" / f"odd{_RLO}name"
         odd.mkdir()
         (odd / "SKILL.md").write_text(
-            "---\nname: oddname\ndescription: d\n---\n", encoding="utf-8"
+            "---\nname: oddname\ndescription: d\n---\n", encoding="utf-8", newline=""
         )
         body = client.get("/api/skills").json()
         assert body["hidden"] == 1
@@ -661,7 +665,7 @@ class TestSkillsReads:
         self, client, kb
     ):
         (kb / "skills" / "notes" / "SKILL.md").write_text(
-            "---\nname: other\ndescription: d\n---\n", encoding="utf-8"
+            "---\nname: other\ndescription: d\n---\n", encoding="utf-8", newline=""
         )
         issues = client.get("/api/skills/notes").json()["issues"]
         mismatch = [i for i in issues if i["code"] == "name-dir-mismatch"]
@@ -687,7 +691,7 @@ class TestSkillsReads:
         text = (
             f"---\nname: evil\ndescription: '{_HOSTILE}{_RLO}'\n---\n{_HOSTILE}{_RLO}\n"
         )
-        (evil / "SKILL.md").write_text(text, encoding="utf-8")
+        (evil / "SKILL.md").write_text(text, encoding="utf-8", newline="")
         rows = {r["folder"]: r for r in client.get("/api/skills").json()["skills"]}
         assert rows["evil"]["description"] == _HOSTILE
         detail = client.get("/api/skills/evil").json()
@@ -986,7 +990,8 @@ class TestOkfWrites:
         resp = _save_concept(client, "crlf", opened["text"], opened["digest"])
         assert resp.status_code == 200, resp.text
         assert target.read_bytes() == data
-        assert target.stat().st_mode & 0o777 == 0o640
+        if sys.platform != "win32":  # Windows keeps no POSIX permission bits
+            assert target.stat().st_mode & 0o777 == 0o640
         assert resp.json()["digest"] == opened["digest"] == _sha(data)
 
     def test_an_edited_save_writes_exactly_the_text_sent(self, client, kb):
@@ -1277,7 +1282,8 @@ class TestSkillWrites:
         resp = _save_skill(client, "scripts/extract.py", text, opened["digest"])
         assert resp.status_code == 200, resp.text
         assert target.read_bytes() == text.encode("utf-8")
-        assert target.stat().st_mode & 0o777 == 0o755
+        if sys.platform != "win32":  # Windows keeps no POSIX permission bits
+            assert target.stat().st_mode & 0o777 == 0o755
         body = resp.json()
         assert body == {
             **_open_skill_file(client, "scripts/extract.py"),
@@ -1297,7 +1303,7 @@ class TestSkillWrites:
     def test_a_stale_digest_is_409_and_the_disk_is_unchanged(self, client, kb):
         opened = _open_skill_file(client, "reference.md")
         (kb / "skills" / "pdf-tools" / "reference.md").write_text(
-            "changed\n", encoding="utf-8"
+            "changed\n", encoding="utf-8", newline=""
         )
         before = _tree(kb)
         resp = _save_skill(client, "reference.md", "mine\n", opened["digest"])
@@ -1457,7 +1463,7 @@ class TestReviewFixes:
     def test_a_real_folder_with_no_skill_md_has_no_resource(self, client, kb, tmp_path):
         orphan = kb / "skills" / "orphan"
         orphan.mkdir()
-        (orphan / "note.md").write_text("x\n", encoding="utf-8")
+        (orphan / "note.md").write_text("x\n", encoding="utf-8", newline="")
         before = _tree(kb)
         resp = client.get("/api/skills/orphan/file", params={"path": "note.md"})
         assert resp.status_code == 404
@@ -1478,7 +1484,9 @@ class TestReviewFixes:
         # A4: validate shows the claim and a save answers it as a 400 with its issues
         (kb / "skills" / "aaa").mkdir()
         (kb / "skills" / "aaa" / "SKILL.md").write_text(
-            "---\nname: notes\ndescription: Claims it.\n---\n", encoding="utf-8"
+            "---\nname: notes\ndescription: Claims it.\n---\n",
+            encoding="utf-8",
+            newline="",
         )
         detail = client.get("/api/skills/notes").json()
         assert ("name-claimed", "error") in [
@@ -1503,7 +1511,7 @@ class TestReviewFixes:
         # A5: the diff cuts the common head and tail and omits a middle over the cap
         stored = _stride_text(1)
         (kb / "okf" / "demo" / "concepts" / "big.md").write_text(
-            stored, encoding="utf-8"
+            stored, encoding="utf-8", newline=""
         )
         start = time.perf_counter()
         body = _validate_okf(client, "concepts/big", _stride_text(stride))
@@ -1527,6 +1535,7 @@ class TestReviewFixes:
         (kb / "okf" / "demo" / "concepts" / "zw.md").write_text(
             f"---\ntype: Con{chr(0x200B)}cept\ntitle: Hidden\n---\nZero width.\n",
             encoding="utf-8",
+            newline="",
         )
         for params in ({"type": "Concept"}, {"type": "Concept", "q": "zero width"}):
             body = client.get("/api/okf/demo", params=params).json()
@@ -1556,7 +1565,7 @@ class TestReviewFixes:
         ]
         stored, edited = "".join(lines), "".join(edit(lines))
         (kb / "okf" / "demo" / "concepts" / "long.md").write_text(
-            stored, encoding="utf-8"
+            stored, encoding="utf-8", newline=""
         )
         body = _validate_okf(client, "concepts/long", edited)
         whole = list(
@@ -1584,7 +1593,100 @@ class TestReviewFixes:
         stored = "---\ntype: Concept\n---\n" + "".join(lines)
         edited = stored.replace("line 10\n", "x\n").replace("line 2990\n", "y\n")
         (kb / "okf" / "demo" / "concepts" / "long.md").write_text(
-            stored, encoding="utf-8"
+            stored, encoding="utf-8", newline=""
         )
         body = _validate_okf(client, "concepts/long", edited)
         assert body["diff_omitted"] is True and body["changed"] is True
+
+
+@pytest.fixture
+def case_insensitive(kb, monkeypatch):
+    """Make the tree under *kb* behave like a case-insensitive file system (Windows,
+    macOS): ``lstat``, ``stat`` and ``open`` of another spelling find the stored entry,
+    and a listing gives the stored names, so the Linux run sees what the Windows legs
+    saw (``GET /api/skills/Pdf-Tools`` answered 200 there)."""
+    root = str(kb.resolve())
+    real_lstat, real_stat, real_open = os.lstat, os.stat, os.open
+
+    def fold(path):
+        text = os.fspath(path)
+        if isinstance(text, bytes) or not text.startswith(root + os.sep):
+            return path
+        here = root
+        for part in text[len(root) + 1 :].split(os.sep):
+            try:
+                names = os.listdir(here)
+            except OSError:
+                names = []
+            if part not in names:
+                part = next((n for n in names if n.casefold() == part.casefold()), part)
+            here = os.path.join(here, part)
+        return here
+
+    monkeypatch.setattr(os, "lstat", lambda p, *a, **k: real_lstat(fold(p), *a, **k))
+    monkeypatch.setattr(os, "stat", lambda p, *a, **k: real_stat(fold(p), *a, **k))
+    monkeypatch.setattr(os, "open", lambda p, *a, **k: real_open(fold(p), *a, **k))
+
+
+class TestWindowsNames:
+    """The Windows legs of CI run 47095258798: a name differing only by case found the
+    stored entry, and a name with a character Windows refuses was a 500. Each row failed
+    on the parent commit."""
+
+    def test_a_skill_folder_of_another_case_is_not_found(
+        self, client, case_insensitive
+    ):
+        for url in (
+            "/api/skills/Pdf-Tools",
+            "/api/skills/PDF-TOOLS/file?path=SKILL.md",
+        ):
+            assert client.get(url).status_code == 404, url
+        assert client.get("/api/skills/pdf-tools").status_code == 200
+
+    def test_a_resource_of_another_case_is_not_found(self, client, case_insensitive):
+        for path in ("Reference.md", "SCRIPTS/extract.py", "scripts/Extract.py"):
+            resp = client.get("/api/skills/pdf-tools/file", params={"path": path})
+            assert resp.status_code == 404, path
+
+    def test_a_save_under_another_case_never_writes_the_stored_file(
+        self, client, kb, case_insensitive
+    ):
+        target = kb / "skills" / "pdf-tools" / "reference.md"
+        before = target.read_bytes()
+        digest = _sha(before)
+        resp = _save_skill(client, "Reference.md", "changed\n", digest)
+        assert resp.status_code == 404, resp.text
+        resp = _save_skill(client, "Reference.md", "changed\n", None)
+        assert resp.status_code == 409, resp.text
+        assert target.read_bytes() == before
+        assert sorted(p.name for p in target.parent.iterdir()) == sorted(
+            ["SKILL.md", "reference.md", "scripts"]
+        )
+
+    def test_a_concept_of_another_case_is_not_found(self, client, kb, case_insensitive):
+        resp = client.get("/api/okf/demo/concept", params={"id": "concepts/Alpha"})
+        assert resp.status_code == 404, resp.text
+        target = kb / "okf" / "demo" / "concepts" / "alpha.md"
+        before = target.read_bytes()
+        text = "---\ntype: Concept\ntitle: Changed\n---\nchanged\n"
+        resp = _save_concept(client, "Concepts/alpha", text, _sha(before))
+        assert resp.status_code == 404, resp.text
+        assert target.read_bytes() == before
+        assert _open_concept(client, "concepts/alpha")["digest"] == _sha(before)
+
+    def test_a_folder_name_windows_cannot_hold_is_not_found(self, client, monkeypatch):
+        real_lstat = os.lstat
+
+        def lstat(path, *args, **kwargs):
+            if "<" in os.fspath(path):
+                exc = OSError(22, "The filename, directory name, or volume label")
+                exc.winerror = 123  # what Windows raises for < > : " | ? *
+                raise exc
+            return real_lstat(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "lstat", lstat)
+        for url in (
+            f"/api/skills/{quote(_HOSTILE, safe='')}",
+            f"/api/skills/{quote(_HOSTILE, safe='')}/file?path=SKILL.md",
+        ):
+            assert client.get(url).status_code == 404, url

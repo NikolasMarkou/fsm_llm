@@ -86,6 +86,7 @@ _MESSAGES = {
     "io": "the file system refused the operation",
 }
 _NOT_REGULAR = (errno.ELOOP, errno.EINVAL, errno.ENXIO, errno.EISDIR, errno.ENOTDIR)
+_ERROR_INVALID_NAME = 123  # the Windows error of a name with a reserved character
 _CREATE_MODE = 0o666  # the umask decides, as for any file the user writes
 _MAX_BYTES = SKILL_MAX_FILE_BYTES  # the default ``SkillLimits().max_file_bytes``
 # view-only reasons of ``read_skill_file`` (D-016: a folder the loader follows is shown)
@@ -147,11 +148,39 @@ def _parts(path: object) -> tuple[str, ...]:
     return parts
 
 
-def _target(directory: Path, parts: tuple[str, ...]) -> Path:
-    """The checked ``<directory>/<parts>`` (it need not exist)."""
+def _spelled_otherwise(path: Path) -> bool:
+    """True when the existing *path* is stored under another spelling: a
+    case-insensitive file system (Windows, macOS) finds ``readme.md`` for
+    ``README.MD``, and ``Path`` equality on Windows ignores case, so the lexical
+    checks do not see it. The loader lists the stored name, so that is the one name."""
+    try:
+        with os.scandir(path.parent) as entries:
+            return not any(entry.name == path.name for entry in entries)
+    except OSError:
+        return False
+
+
+def _invalid_name(exc: OSError) -> bool:
+    """A name the file system cannot hold (Windows ``ERROR_INVALID_NAME``: ``<``,
+    ``>``, ``:``, ``"``, ``|``, ``?``, ``*``): nothing of that name exists."""
+    return getattr(exc, "winerror", None) == _ERROR_INVALID_NAME
+
+
+def _target(
+    directory: Path, parts: tuple[str, ...], *, other_spelling: str = "not_found"
+) -> Path:
+    """The checked ``<directory>/<parts>`` (it need not exist). An existing segment
+    stored under another spelling is refused with *other_spelling*."""
     target = _confined(directory, parts)
     if target is None:
         raise _refuse("unsafe_path")
+    step = directory
+    for part in parts:
+        step = step / part
+        if not os.path.lexists(step):
+            break
+        if _spelled_otherwise(step):
+            raise _refuse(other_spelling)
     try:
         for ancestor in target.parents:
             if ancestor == directory:
@@ -277,9 +306,11 @@ def _readable_dir(
             raise _refuse("not_found")
     except FileNotFoundError as exc:
         raise _refuse("not_found") from exc
-    except (OSError, RuntimeError) as exc:
+    except OSError as exc:
+        raise _refuse("not_found" if _invalid_name(exc) else "io") from exc
+    except RuntimeError as exc:
         raise _refuse("io") from exc
-    if not stat.S_ISDIR(info.st_mode):
+    if not stat.S_ISDIR(info.st_mode) or _spelled_otherwise(lexical):
         raise _refuse("not_found")
     return lexical, None if _is_skill_name(folder) else _NOT_A_NAME
 
@@ -464,7 +495,7 @@ def _editable_dir(root: str | os.PathLike[str], folder: str) -> Path:
         raise _refuse("not_found") from exc
     except OSError as exc:
         raise _refuse("io") from exc
-    if not stat.S_ISDIR(info.st_mode):
+    if not stat.S_ISDIR(info.st_mode) or _spelled_otherwise(path):
         raise _refuse("not_found")
     return path
 
@@ -513,7 +544,11 @@ def save_skill_file(
     data = _checked_bytes(folder, path, text)
     with _LOCK:
         _refuse_no_skill(directory, parts)
-        target = _target(directory, parts)
+        target = _target(
+            directory,
+            parts,
+            other_spelling="exists" if expected_digest is None else "not_found",
+        )
         if parts == (_SKILL_MD,) and _claimed_earlier(directory.parent, folder):
             issue = _claim_issue(folder)
             raise _refuse("invalid", issue.message, issues=[issue.model_dump()])

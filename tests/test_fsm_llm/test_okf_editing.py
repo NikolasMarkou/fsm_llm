@@ -874,8 +874,8 @@ class TestReviewFixes:
         outside.mkdir()
         real = okf_editing._target
 
-        def swap(base: Path, concept_id: str, *, allow_reserved: bool) -> Path:
-            found = real(base, concept_id, allow_reserved=allow_reserved)
+        def swap(base: Path, concept_id: str, **kwargs) -> Path:
+            found = real(base, concept_id, **kwargs)
             guides = base / "guides"
             if guides.is_dir() and not guides.is_symlink():
                 shutil.rmtree(guides)

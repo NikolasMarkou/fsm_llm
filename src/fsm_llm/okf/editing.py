@@ -121,13 +121,40 @@ def _id_refusal(concept_id: object, *, allow_reserved: bool) -> OKFError | None:
     return None
 
 
-def _target(base: Path, concept_id: str, *, allow_reserved: bool) -> Path:
-    """The checked ``<base>/<id>.md`` (it need not exist)."""
+def _spelled_otherwise(path: Path) -> bool:
+    """True when the existing *path* is stored under another spelling: a
+    case-insensitive file system (Windows, macOS) finds ``alpha.md`` for
+    ``Alpha.md``, and ``Path`` equality on Windows ignores case, so the lexical
+    checks do not see it. A local copy of the skills helper (okf and skills never
+    import each other)."""
+    try:
+        with os.scandir(path.parent) as entries:
+            return not any(entry.name == path.name for entry in entries)
+    except OSError:
+        return False
+
+
+def _target(
+    base: Path,
+    concept_id: str,
+    *,
+    allow_reserved: bool,
+    other_spelling: str = "not_found",
+) -> Path:
+    """The checked ``<base>/<id>.md`` (it need not exist). An existing segment
+    stored under another spelling is refused with *other_spelling*."""
     if (refusal := _id_refusal(concept_id, allow_reserved=allow_reserved)) is not None:
         raise refusal
     rel = f"{concept_id}.md"
     if (problem := _target_problem(base, rel)) is not None:
         raise _refuse("unsafe_path", f"the target {problem}")
+    step = base
+    for part in rel.split("/"):
+        step = step / part
+        if not os.path.lexists(step):
+            break
+        if _spelled_otherwise(step):
+            raise _refuse(other_spelling)
     return base.joinpath(*rel.split("/"))
 
 
@@ -404,7 +431,12 @@ def save_concept_file(
         raise refusal
     data = _checked_bytes(concept_id, text)
     with _LOCK:
-        target = _target(base, concept_id, allow_reserved=False)
+        target = _target(
+            base,
+            concept_id,
+            allow_reserved=False,
+            other_spelling="exists" if expected_digest is None else "not_found",
+        )
         if expected_digest is None:
             if os.path.lexists(target):
                 raise _refuse("exists")

@@ -1110,8 +1110,8 @@ class TestReviewFixes:
         outside.mkdir()
         real = editing._target
 
-        def swap(directory: Path, parts: tuple[str, ...]) -> Path:
-            found = real(directory, parts)
+        def swap(directory: Path, parts: tuple[str, ...], **kwargs) -> Path:
+            found = real(directory, parts, **kwargs)
             scripts = directory / "scripts"
             if scripts.is_dir() and not scripts.is_symlink():
                 shutil.rmtree(scripts)
