@@ -100,7 +100,7 @@ mutating and sensitive routes; `--otel` exports monitor events as OpenTelemetry 
 
 ```bash
 fsm-llm-monitor [--host HOST] [--port PORT] [--no-browser] [--api-key KEY] [--otel] [--env-file PATH]
-                [--executables DIR] [--library DIR]
+                [--executables DIR] [--library DIR] [--okf DIR] [--skills DIR]
 ```
 
 `--library DIR` serves the library (`DIR/fsms/<name>.json` and `DIR/executables/<name>.json`, the
@@ -121,6 +121,17 @@ document is one `warning:` line on stderr and is skipped; a file whose id is a b
 refused the same way and never replaces it; a directory that does not exist, or is a file, is an
 `error:` line and exit 1 before the server starts. The files are operator input: the directory is as
 trusted as the command line.
+
+`--okf DIR` and `--skills DIR` open the Knowledge page (key `7`): the OKF bundles of DIR (each real
+subfolder is one bundle) and the Agent Skills folders of DIR (each subfolder holding `SKILL.md` is one
+skill), to view, check, edit and save one file at a time, and to create a bundle, a concept, a skill or
+a skill file and delete one concept or one skill file. A save writes exactly the text in the editor and
+carries the digest of the file it opened: if the file changed on disk meanwhile the save is refused
+and the text is kept (no Overwrite). Nothing in a skill folder is run. A DIR that exists and is not a
+directory is one stderr line and exit 1; a missing DIR starts, and the first create makes it. Without a
+flag the routes of that format answer 404 `okf not configured` or `skills not configured`. The routes
+and the limits are in the
+[API Reference](api_reference.md#knowledge-page-okf-and-skills).
 
 Also `--info` and `--version`, which print and exit.
 
@@ -604,7 +615,8 @@ bundle. Every command except `export` takes `--max-seconds`.
 Entry point: `fsm_llm.skills.cli:main_cli`.
 
 Reads Agent Skills folders (`SKILL.md`). It only reads (the writer is the Python API
-`fsm_llm.skills.editing`) and runs nothing from a skill. Calls no model.
+`fsm_llm.skills.editing`, which the Knowledge page of `fsm-llm-monitor --skills DIR` uses) and runs
+nothing from a skill. Calls no model.
 
 ```bash
 fsm-llm-skills <validate|list|show> PATH...

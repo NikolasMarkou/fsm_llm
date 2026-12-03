@@ -1319,6 +1319,84 @@ write is listed read-only with its reason.
 The files a session keeps are the third folder of the library, next to `fsms/` and `executables/`:
 [`fsm_llm.core.design_library`](#design-library-fsm_llmcoredesign_library).
 
+### Knowledge page (OKF and Skills)
+
+`fsm-llm-monitor --okf DIR` serves the OKF bundles of DIR (each real subfolder with a safe name is one
+bundle) and `--skills DIR` the Agent Skills folders of DIR (the `load_skills` root: each child folder
+holding `SKILL.md` is one skill) on the Knowledge page (`#knowledge`, key `7`), or
+`InstanceManager.attach_okf(root)` and `attach_skills(root)` with the read-only `okf_root` and
+`skills_root`. The manager keeps only the resolved root path; every read and write goes through
+[`fsm_llm.okf.editing`](#editing-one-concept) and
+[`fsm_llm.skills.editing`](#editing-one-skill-file), so their path rules, checks and refusals hold here
+too. A path that exists and is not a directory is one stderr line and exit 1 before the server starts;
+a missing DIR starts, and the first create of a bundle or a skill makes it (saves, deletes and reads
+still answer 404 for a missing root). Without its flag every route of that format answers 404
+`okf not configured` or `skills not configured`, and the page says the format is not configured.
+
+Every route below is gated by the API key and runs in a worker thread under the 120 second bound (a 504
+`knowledge operation timed out`). A request never carries a file-system path: a bundle name and a skill
+folder are path segments, and a concept id or a resource path (both may hold `/`) is a query value on a
+read or a delete and a body field on a validate or a save. A query value is at most 4096 characters (a
+422 over it). The request bodies are closed (a stray field is a 422), the 1 MiB body cap holds, and a
+`text` is at most the format's file cap (262,144 UTF-8 bytes, checked by the package).
+
+| Route | Body or query | Answer |
+| --- | --- | --- |
+| `GET /api/okf` | none | `{bundles: [{name}], skipped}` |
+| `GET /api/okf/{bundle}` | `?type=&q=` (a type filter, case-insensitive, and a search) | `{name, okf_version, index_text, incomplete, count, types, reserved, concepts: [{id, type, title, flags, trust}], truncated, issues, issues_truncated}` |
+| `GET /api/okf/{bundle}/concept` | `?id=` | `{bundle, id, text, digest, editable, reason, view, issues, issues_truncated, outgoing: [{id, title}], backlinks: [{id, title}]}` |
+| `POST /api/okf` | `{name}` | the overview of the new, empty bundle |
+| `POST /api/okf/{bundle}/validate` | `{id, text}` | the validate reply below, with `bundle` and `id`; writes nothing |
+| `POST /api/okf/{bundle}/concept` | `{id, text, expected_digest}` | the concept reply read after the save, plus `saved_digest` |
+| `DELETE /api/okf/{bundle}/concept` | `?id=&digest=` | `{bundle, id, deleted: true}` |
+| `GET /api/skills` | none | `{skills: [{folder, name, description, errors, warnings, editable, reason}], truncated, hidden, incomplete, skipped, issues, issues_truncated}` |
+| `GET /api/skills/{folder}` | none | `{folder, name, description, text, digest, editable, reason, frontmatter: [{key, value}], body, files, files_truncated, issues, issues_truncated}` |
+| `GET /api/skills/{folder}/file` | `?path=` (`SKILL.md` or a resource path) | `{folder, path, text, digest, editable, reason}` |
+| `POST /api/skills` | `{folder}` | the detail of the new skill (the folder and a template `SKILL.md`) |
+| `POST /api/skills/{folder}/validate` | `{path, text}` | the validate reply below, with `folder` and `path`; writes nothing |
+| `POST /api/skills/{folder}/file` | `{path, text, expected_digest}` | for `SKILL.md` the detail plus `path`, for a resource the file reply; both plus `saved_digest` |
+| `DELETE /api/skills/{folder}/file` | `?path=&digest=` | `{folder, path, deleted: true}` (`SKILL.md` is a 400) |
+
+`text` is the stored file exactly (the bytes decoded as strict UTF-8, a BOM and CR LF line ends kept),
+`digest` the sha256 hex of those bytes, and `editable` with its `reason` says whether the editor may
+write it (`index.md` and `log.md` of a bundle open with reason `reserved`; a file that is not UTF-8, a
+resource holding a NUL and a skill under a symbolic link or a root that is itself one skill open view
+only). Every display field (`view`, `title`, `frontmatter`, `body`, the issues, the diff rows) is
+control-stripped on the server and escaped again by the page; `text` is never stripped, and a check adds
+one `control-chars` info issue when it holds such characters. A skill row with `name` null is a folder
+whose `SKILL.md` does not load (its `errors` say why); it is listed so it can be opened and fixed.
+`allowed-tools` is a frontmatter row like any other: reported, never enforced. Lists stop at 500 bundles
+or skills and 1000 concept rows or issues, with a `truncated` flag.
+
+The validate reply is `{valid, issues, issues_truncated, exists, stored_digest, changed, diff,
+diff_omitted}`: `issues` are those of `check_concept_text` or `check_skill_file`, `valid` is no `error`
+among them (a save can still meet a conflict), `exists` and `stored_digest` describe the stored file, and
+`diff` is the unified diff of the stored text to the sent one as `{kind, text}` rows (`kind` is one of
+`hunk`, `add`, `del`, `ctx`, then one `more` row past 400 rows), against an empty text when no file is
+stored. Over 5000 lines on either side `diff` is null and `diff_omitted` true.
+
+The conflict rule. A save sends `expected_digest`: the digest the document was opened with replaces the
+file only if the stored bytes still hash to it, and `null` creates the file exclusively. A delete sends
+`digest` the same way. A stale digest, a create of a file that exists and a create of a bundle or skill
+name that is taken are 409, and the disk is unchanged. In one process the digest check and the write or
+unlink share one lock hold, so two saves with the same digest give one 200 and one 409. Across processes
+the window between the check and the replace stays open: an external editor that writes the file in it
+wins. The page has no Overwrite control: after a 409 it keeps the edited text and offers Reload, which
+discards the edit and shows the stored file.
+
+Refusals. A save the format check refuses answers 400 `{detail, issues}` (the issues of the check, at
+most 1000); every other refusal is `{detail}` with a fixed message that never names a path, by the
+editing code of `fsm_llm.constants.FILE_EDIT_CODES`: `bad_name`, `invalid`, `unsafe_path`, `reserved`,
+`too_large` and `not_text` are 400, `not_found` 404, `exists` and `conflict` 409, and `io` is 500
+`knowledge I/O error`. A loader refusal with no code is 400 `the knowledge request was refused` (its text
+is logged, never returned). A refused call leaves the disk unchanged.
+
+Line ends in the browser. A browser text box turns every CR LF into LF. The page keeps the text it opened
+and sends CR LF back on validate and save for a file that uses only CR LF, so such a file saves byte for
+byte; a file with mixed line endings opens view only in the page, with the reason `mixed line endings
+cannot round-trip through a browser text box` (the routes and the Python API still write it). Opening a
+CR LF file does not mark it edited.
+
 ## Open Knowledge Format (`fsm_llm.okf`)
 
 Open Knowledge Format (OKF) is a directory of markdown files with YAML frontmatter, one file per concept. The concept id is the file path minus `.md`; only a non-empty `type` is required. `fsm_llm.okf` reads, searches, validates and writes such bundles, `fsm_llm.agents` exposes them to agents, and `fsm-llm-okf` runs them from the shell.
