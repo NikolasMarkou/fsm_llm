@@ -38,6 +38,8 @@ flowchart LR
 - `builder_design.js` - the design workspace of the Builder: a chat on the left and the tabs Draft, Diagram, Diff, Checks, Try and Versions on the right, with command chips, suggestion cards, a typed `/command` bar, a stage line while a model call runs, and Open saved and Resume. It shows only when a reply carries a `design` object; otherwise the Builder looks as it always did.
 - `builder.js` - chat session with the meta-builder (with Cancel and an elapsed-time status), internal state panel, result summary, Edit JSON, copy, download, and launch (model, label and limits editable).
 - `eventlog.js` - the Event log panel of the Logs page (read only).
+- `knowledge.js` - the Knowledge page: OKF bundles and Agent Skills folders in two tabs, a list, the concepts or files of the open one, and the open document shown rendered beside its stored text.
+- `knowledge_views.js` - the OKF and Skills adapters of the Knowledge page: their URLs, list rows and views.
 - `logs.js` - log stream with pause buffer, level pills, search highlight, sidebar error badge.
 - `settings.js` - load, save, and reset monitor configuration; save or clear the API key.
 

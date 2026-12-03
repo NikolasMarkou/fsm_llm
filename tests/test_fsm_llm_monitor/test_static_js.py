@@ -3202,3 +3202,122 @@ class TestBuilderDiagramFollows:
     def test_a_late_graph_reply_does_not_fill_a_hidden_diagram(self, probe):
         out = probe("builder_diagram_follows")["lateAfterHide"]
         assert out == {"graph": "none", "drawn": ["a", "b"]}
+
+
+class TestKnowledgePage:
+    """Plan f6945fe6 step 7: the Knowledge page, viewer half (`knowledge_page.mjs`).
+
+    The lists, the bundle overview, the concept and skill views and the file tree run on the stub DOM through
+    the real modules: hostile names stay text everywhere, only the exact `<what> not configured` 404 is the
+    one-line empty state, every pane drops a reply that is not its latest, and ids and paths are encoded.
+    """
+
+    _TEMPLATE = (_STATIC.parent / "templates" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    _APP = (_STATIC / "app.js").read_text(encoding="utf-8")
+
+    def test_not_configured_is_one_line_only_for_the_exact_detail(self, probe):
+        out = probe("knowledge_page")
+        assert out["not_configured"] == {"okf": True, "skills": True}
+        assert out["other_404"] is True  # a 404 with another detail is an error line
+        assert out["empty"] == [True, True]
+
+    def test_a_failed_list_or_open_is_one_failure_line(self, probe):
+        out = probe("knowledge_page")
+        assert out["list_504"] == {"lines": 1, "text": True}
+        assert out["open_504"] == {"lines": 1, "text": True, "doc": None}
+
+    def test_hostile_names_stay_text_in_the_lists(self, probe):
+        lists = probe("knowledge_page")["lists"]
+        assert lists["okf"] == [True, True, False, True]
+        assert lists["skills"] == [True, True, False, True, True]
+        assert lists["issue_classes"] == [
+            "error"
+        ]  # an unknown severity falls back to the whitelist
+
+    def test_the_overview_renders_index_issues_rows_and_the_type_filter(self, probe):
+        out = probe("knowledge_page")["overview"]
+        assert out["index"] and out["issue"] and out["reserved"] and out["filter_shown"]
+        assert out["rows"] == [True, True, False, True]
+        # the options are built with textContent: the hostile type is option text, not markup
+        assert out["types"] == [
+            ["", "All types"],
+            ["note", "note"],
+            [_HOSTILE, _HOSTILE],
+        ]
+
+    def test_a_search_encodes_its_values_and_keeps_the_open_detail(self, probe):
+        out = probe("knowledge_page")["search"]
+        assert out == {
+            "url": "/api/okf/demo?type=note&q=a%26b%20c",
+            "detail_kept": True,
+            "rows": 1,
+        }
+
+    def test_the_concept_view(self, probe):
+        out = probe("knowledge_page")["concept"]
+        assert out["url"] == "/api/okf/demo/concept?id=concepts%2Falpha"
+        assert out["escaped"] and out["trust"] and out["table"] and out["back"]
+        assert out["links"] == [True, True, True, True]
+        assert out["editor"] == [
+            True,
+            True,
+        ]  # the stored text exactly (CRLF kept), readonly
+        assert out["doc"] == "d1"
+        assert probe("knowledge_page")["back_to_overview"] is True
+
+    def test_index_md_opens_view_only_with_no_save(self, probe):
+        assert probe("knowledge_page")["index"] == {
+            "view_only": True,
+            "no_save": True,
+            "readonly": True,
+            "editable": False,
+        }
+
+    def test_ids_and_paths_are_encoded(self, probe):
+        out = probe("knowledge_page")
+        assert out["encoded"] == "/api/okf/my%20b%2Fx/concept?id=a%2Fb%20c%26d"
+        assert (
+            out["file"]["url"]
+            == "/api/skills/pdf-tools/file?path=scripts%2Fextract%20x.py"
+        )
+
+    def test_a_slow_older_reply_never_replaces_a_newer_one(self, probe):
+        out = probe("knowledge_page")
+        assert out["list_newest_wins"] is True
+        assert out["overview_newest_wins"] is True
+        assert out["open_newest_wins"] is True
+
+    def test_the_skill_view_and_its_files(self, probe):
+        out = probe("knowledge_page")
+        skill = out["skill"]
+        assert (
+            skill["allowed"] and skill["escaped"] and skill["issue"] and skill["editor"]
+        )
+        assert skill["tree"] == [True, True, True]
+        assert skill["doc"] == {"folder": "pdf-tools", "path": "SKILL.md"}
+        assert out["file"]["editor"] is True and out["file"]["tree_kept"] is True
+        assert out["binary"] is True
+        assert out["no_ref"] == 0
+        assert out["active_tab"] == ["/api/skills"]
+
+    def test_the_page_is_wired_in_the_template_and_app(self):
+        html, app = self._TEMPLATE, self._APP
+        assert '<div id="page-knowledge" class="page">' in html
+        assert (
+            html.count('data-page="knowledge"') == 2
+        )  # the sidebar and the mobile nav
+        assert html.count("<kbd>7</kbd> Knowledge") == 2  # both shortcut lists
+        for tab in ("knowledge-tab-okf", "knowledge-tab-skills"):
+            assert f'data-tab="{tab}" data-action="switch-tab"' in html
+        assert "'knowledge'" in re.search(r"const VALID_PAGES = \[[^\]]*\]", app).group(
+            0
+        )
+        assert "knowledge: () => knowledge.loadKnowledge()" in app
+        assert "'knowledge':         (el) => knowledge.onAction(el)" in app
+        assert "'7': 'knowledge'" in app
+
+    def test_the_hidden_rule_is_scoped_to_the_page(self):
+        css = (_STATIC / "style.css").read_text(encoding="utf-8")
+        assert "#page-knowledge [hidden] { display: none !important; }" in css

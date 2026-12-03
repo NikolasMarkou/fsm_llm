@@ -58,6 +58,8 @@ class TestWebServer:
             "pages/logs.js",
             "pages/settings.js",
             "pages/builder.js",
+            "pages/knowledge.js",
+            "pages/knowledge_views.js",
         ]
         for module in modules:
             resp = self.client.get(f"/static/{module}")
@@ -353,6 +355,8 @@ class TestMonitorImports:
             "pages/logs.js",
             "pages/settings.js",
             "pages/builder.js",
+            "pages/knowledge.js",
+            "pages/knowledge_views.js",
         ]:
             assert (static / module).exists(), f"Missing {module}"
 

@@ -3273,3 +3273,61 @@ pre { white-space: pre-wrap; }
     box-shadow: var(--shadow-md);
 }
 .json-copy-btn[hidden] { display: none; }
+
+/* === KNOWLEDGE PAGE (plan f6945fe6 step 7, D-008) ===
+   OKF bundles and Agent Skills folders (pages/knowledge.js, pages/knowledge_views.js). Tokens only, stacks under
+   900 px, no motion under prefers-reduced-motion. Classes are prefixed knowledge-; the issue cards are .dfinding. */
+
+#page-knowledge [hidden] { display: none !important; }
+#page-knowledge .knowledge-split { gap: var(--space-4); align-items: flex-start; }
+.knowledge-list-pane { flex: none; width: 32%; min-width: 260px; max-width: 440px; margin-bottom: 0; }
+.knowledge-detail-pane { flex: 1 1 0; min-width: 0; margin-bottom: 0; }
+.knowledge-list { display: flex; flex-direction: column; gap: var(--space-1); max-height: 38vh; overflow-y: auto; overflow-x: hidden; }
+.knowledge-browse:not(:empty) { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.knowledge-list .library-row { flex-wrap: wrap; }
+.knowledge-list .library-name { min-width: 0; overflow-wrap: anywhere; }
+.knowledge-desc { flex: 1 1 100%; order: 5; overflow-wrap: anywhere; }
+.knowledge-filter { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+.knowledge-filter select, .knowledge-filter input { flex: 1 1 0; min-width: 0; }
+.knowledge-label { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase; color: var(--text-dim); }
+.knowledge-title { margin: 0 0 var(--space-1); font-size: var(--text-lg); color: var(--text); overflow-wrap: anywhere; }
+.knowledge-desc-text { margin-bottom: var(--space-2); color: var(--text-secondary); overflow-wrap: anywhere; }
+.knowledge-fields { margin: var(--space-2) 0 var(--space-3); }
+.knowledge-fields .dbadge { margin: 0 var(--space-1) var(--space-1) 0; }
+.knowledge-links { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.knowledge-file { font-family: var(--font-mono); max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+.knowledge-body { margin: var(--space-3) 0; padding: var(--space-3); background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.knowledge-doc-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); padding-bottom: var(--space-2); border-bottom: 1px solid var(--border); }
+.knowledge-doc-name { flex: 1 1 auto; min-width: 0; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--text); overflow-wrap: anywhere; }
+.knowledge-doc-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4); }
+.knowledge-view, .knowledge-raw { min-width: 0; }
+.knowledge-raw { display: flex; flex-direction: column; }
+.knowledge-raw .knowledge-label { margin-top: 0; }
+.knowledge-editor {
+    width: 100%;
+    min-height: 420px;
+    resize: vertical;
+    padding: var(--space-3);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    tab-size: 4;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+.knowledge-editor[readonly] { color: var(--text-secondary); }
+.knowledge-editor:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+@media (max-width: 1200px) {
+    .knowledge-doc-body { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+    .knowledge-list-pane { width: 100%; max-width: none; min-width: 0; }
+    .knowledge-detail-pane { width: 100%; }
+    .knowledge-list { max-height: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #page-knowledge.page { animation: none; }
+}

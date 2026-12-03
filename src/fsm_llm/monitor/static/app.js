@@ -21,10 +21,11 @@ import * as eventlog from './pages/eventlog.js';
 import * as settings from './pages/settings.js';
 import * as builder from './pages/builder.js';
 import * as design from './pages/builder_design.js';
+import * as knowledge from './pages/knowledge.js';
 
 // === NAVIGATION ===
 
-const VALID_PAGES = ['dashboard', 'control', 'visualizer', 'logs', 'builder', 'settings'];
+const VALID_PAGES = ['dashboard', 'control', 'visualizer', 'logs', 'builder', 'knowledge', 'settings'];
 
 // Data (re)load hooks run when a page is shown or a new API key is saved.
 const PAGE_REFRESH = {
@@ -33,6 +34,7 @@ const PAGE_REFRESH = {
     settings: () => settings.loadSettings(),
     control: () => control.refreshControlCenter(),
     builder: () => builder.onShowBuilder(),
+    knowledge: () => knowledge.loadKnowledge(),
 };
 
 function showPage(page) {
@@ -84,6 +86,7 @@ function switchTab(tabId, btn) {
     $(tabId)?.classList.add('active');
     btn?.classList.add('active');
     if (tabId === 'tab-agents') visualizer.showAgentGraph();
+    else if (tabId?.startsWith('knowledge-tab-')) knowledge.loadKnowledge();
 }
 
 function navigateFromHash() {
@@ -215,6 +218,9 @@ const ACTIONS = {
     'save-builder-library':  () => builder.saveBuilderToLibrary(),
     'design':                (el) => design.onAction(el),
 
+    // Knowledge (OKF bundles and Agent Skills): one action, routed by data-k
+    'knowledge':         (el) => knowledge.onAction(el),
+
     // Settings
     'save-settings':     () => settings.saveSettings(),
     'reset-settings':    () => settings.resetSettings(),
@@ -277,6 +283,7 @@ document.addEventListener('change', (e) => {
     else if (el.id === 'viz-wf-type') visualizer.visualizeGraph('workflow', el.value);
     else if (el.id === 'launch-agent-type') launch.onAgentTypeChange();
     else if (el.id === 'launch-fsm-source') launch.toggleLaunchFSMSource();
+    else if (el.id === 'knowledge-okf-type') knowledge.search();
 });
 
 // === KEYBOARD SHORTCUTS ===
@@ -300,6 +307,7 @@ document.addEventListener('keydown', (e) => {
             else if (e.target.id === 'log-filter') { logs.refreshLogs(); }
             else if (e.target.id === 'apikey-input') { e.preventDefault(); submitApiKeyModal(); }
             else if (e.target.id === 'set-api-key') { e.preventDefault(); settings.saveApiKeySetting(); }
+            else if (e.target.id === 'knowledge-okf-q') { e.preventDefault(); knowledge.search(); }
         }
         return;
     }
@@ -313,7 +321,7 @@ document.addEventListener('keydown', (e) => {
         return;
     }
     if (isApiKeyModalOpen()) return;
-    const pageKeys = { '1': 'dashboard', '2': 'control', '3': 'visualizer', '4': 'logs', '5': 'builder', '6': 'settings' };
+    const pageKeys = { '1': 'dashboard', '2': 'control', '3': 'visualizer', '4': 'logs', '5': 'builder', '6': 'settings', '7': 'knowledge' };
     if (pageKeys[e.key]) { showPage(pageKeys[e.key]); return; }
     if (e.key === '?') toggleShortcuts();
 });

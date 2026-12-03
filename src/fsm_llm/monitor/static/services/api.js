@@ -140,3 +140,39 @@ export function saveToLibrary(name, definition, overwrite, kind = 'fsm') {
 export function validateFsm(source) {
     return postJson('/api/fsm/validate', source);
 }
+
+/**
+ * One Knowledge list (`/api/okf` or `/api/skills`) as `{configured: true, ...shape(reply)}`. Only a 404 whose detail is
+ * exactly `<what> not configured` means the monitor was started without the flag: `{configured: false, ...shape({})}`.
+ * Any other failure, another 404 included, throws (`.status` set).
+ */
+async function _knowledgeList(url, what, shape) {
+    try {
+        return { configured: true, ...shape(await fetchJson(url)) };
+    } catch (e) {
+        if (e.status === 404 && e.message === `${what} not configured`) return { configured: false, ...shape({}) };
+        throw e;
+    }
+}
+
+const _rowsWith = (rows, key) => (Array.isArray(rows) ? rows : []).filter(r => r && typeof r[key] === 'string');
+
+/** The bundles of `fsm-llm-monitor --okf DIR` (GET /api/okf): `{configured, bundles: [{name}], skipped}`. */
+export function listOkfBundles() {
+    return _knowledgeList('/api/okf', 'okf', d => ({ bundles: _rowsWith(d?.bundles, 'name'), skipped: Number(d?.skipped) || 0 }));
+}
+
+/**
+ * The skills of `fsm-llm-monitor --skills DIR` (GET /api/skills): `{configured, skills: [{folder, name, description,
+ * errors, warnings, editable, reason}], truncated, hidden, incomplete, skipped, issues}`.
+ */
+export function listSkills() {
+    return _knowledgeList('/api/skills', 'skills', d => ({
+        skills: _rowsWith(d?.skills, 'folder'),
+        truncated: d?.truncated === true,
+        hidden: Number(d?.hidden) || 0,
+        incomplete: typeof d?.incomplete === 'string' ? d.incomplete : null,
+        skipped: typeof d?.skipped === 'string' ? d.skipped : null,
+        issues: Array.isArray(d?.issues) ? d.issues : [],
+    }));
+}
