@@ -56,6 +56,19 @@ const fuzz = alpha => Array.from({ length: 2000 }, () => {
 const runA = fuzz(['*', '-', ' ', 'a', '\n', '_', '1. ', '`', '#', '**', '---', '***', '<b>', '&', '```', ':', 'x > y']);
 const runB = fuzz(['|', ' ', 'a', '\n', '`', '*', '_', '\\|', ':', 'x > y', '|:', '#', '1. ']);
 const sha = list => createHash('sha1').update(JSON.stringify(list.map(t => r(t)))).digest('hex');
+// Review B1: one split per row and at most 64 columns, so a wide or a long table renders in linear time (each
+// row used to be split once per column: a 16000-column header took 99 s). Timed in this process, no clock mock.
+const timed = text => {
+    const t0 = performance.now(), h = r(text);
+    return { ms: performance.now() - t0, th: opens(h, 'th'), td: opens(h, 'td'), tr: opens(h, 'tr') };
+};
+const grid = (cols, rowCount) => ['| a '.repeat(cols) + '|', '|---'.repeat(cols) + '|', ...Array(rowCount).fill('| b '.repeat(cols) + '|')].join('\n');
+const capped = r(grid(70, 1));
+const big = {
+    wide: timed(grid(16000, 0)),    // one 64 KB header line of 16000 columns and its delimiter row
+    long: timed(grid(64, 3000)),    // 3000 rows of 64 columns, about 760 KB (a model reply has no size cap)
+    capped: { th: opens(capped, 'th'), td: opens(capped, 'td'), last: capped.includes('<th>a</th></tr>') },
+};
 const all = Object.values(html).concat([deep]);
 console.log(JSON.stringify({
     html,
@@ -67,4 +80,5 @@ console.log(JSON.stringify({
         r(t.split('\n').map(l => `> ${l}`).join('\n')) === `<blockquote class="md-quote">${r(t)}</blockquote>`),
     plain: Object.fromEntries(plain.map(t => [t, r(t)])),
     fuzz: { a: sha(runA), b: sha(runB) },
+    big,
 }));

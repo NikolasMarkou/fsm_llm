@@ -2189,6 +2189,27 @@ class TestMarkdownBlocks:
             "b": "0246ec49521e15fb335eb96bc8da0b65fd318aff",
         }
 
+    def test_a_wide_or_long_table_renders_in_linear_time(self, probe):
+        # Review B1: a row is split once and at most 64 columns are drawn. Before, every row
+        # was split once per column: 16000 columns took 99 s and 64 x 3000 rows about 2 s.
+        big = probe("markdown_tables")["big"]
+        assert big["wide"]["ms"] < 1000 and big["long"]["ms"] < 1000, big
+        assert (big["wide"]["th"], big["wide"]["td"], big["wide"]["tr"]) == (64, 0, 1)
+        assert (big["long"]["th"], big["long"]["td"], big["long"]["tr"]) == (
+            64,
+            192000,
+            3001,
+        )
+        # a 70-column table draws its first 64 columns, the rest dropped like extra cells
+        assert big["capped"] == {"th": 64, "td": 64, "last": True}
+
+    def test_the_stored_text_box_draws_no_ligatures(self):
+        # Review B1, measured in headless Chromium: with the mono font's ligatures the text box
+        # took 22 s to lay out a 64 KB table line, 0.24 s without (no probe can lay out text)
+        css = (_STATIC / "style.css").read_text(encoding="utf-8")
+        block = css[css.index(".knowledge-editor {") :]
+        assert "font-variant-ligatures: none;" in block[: block.index("}")]
+
 
 class TestDrawerDirectOpen:
     """A conversation opened straight in the drawer fetches no hidden detail."""
@@ -3342,9 +3363,8 @@ class TestKnowledgeEditor:
         crlf = out["crlf"]
         assert crlf["box_is_lf"] and crlf["eol"] == "crlf"
         assert crlf["dirty"] is False  # opening a CR LF file is not an edit
-        assert (
-            crlf["unchanged_save"] is True
-        )  # open then save: the stored bytes exactly
+        # open then check: the stored bytes exactly; an edit adds CR LF lines
+        assert crlf["unchanged_save"] is True
         assert crlf["digest"] == "d-crlf"
         assert crlf["keys"] == ["expected_digest", "id", "text"]
         assert out["crlf_edit"] == {"text": True, "digest": "d-saved"}
@@ -3385,11 +3405,57 @@ class TestKnowledgeEditor:
         assert probe("knowledge_editor")["validate_newest_wins"] is True
 
     def test_one_save_at_a_time(self, probe):
+        # the box stays editable during a save (review B2), only the button is disabled
         assert probe("knowledge_editor")["one_save"] == {
             "disabled": True,
-            "readonly": True,
+            "readonly": False,
             "posts": 1,
             "after": False,
+        }
+
+    def test_a_save_keeps_the_text_box_and_text_typed_during_it(self, probe):
+        # Review B2: the pane is not redrawn on a 200, so a browser keeps the focus, caret,
+        # selection and scroll; what was typed during the save stays an edit, against the new digest
+        assert probe("knowledge_editor")["save_in_place"] == {
+            "readonly": False,
+            "paints": 0,
+            "kept": True,
+            "dirty": True,
+            "mark": True,
+            "digest": "d-s1",
+            "status": True,
+            "next_digest": "d-s1",
+            "next_text": True,
+            "clean": True,
+        }
+
+    def test_typing_drops_a_validate_sent_for_older_text(self, probe):
+        # Review B3: onInput moves the check token
+        assert probe("knowledge_editor")["typing_drops_old_check"] is True
+
+    def test_a_save_stops_the_check_and_needs_an_edit(self, probe):
+        # Review B5: no validate during a save; Save or Ctrl+S with no edits sends nothing
+        assert probe("knowledge_editor")["save_rules"] == {
+            "validates_during_save": 0,
+            "no_edit_posts": 0,
+            "no_edit_line": True,
+        }
+
+    def test_create_and_delete_run_one_at_a_time(self, probe):
+        # Review B4: a repeat while one runs sends nothing; the deleted document closes
+        out = probe("knowledge_editor")
+        assert out["double_create"] == {
+            "posts": 1,
+            "busy": True,
+            "after": False,
+            "refused": False,
+        }
+        assert out["double_delete"] == {
+            "second_ask": False,
+            "deletes": 1,
+            "busy": True,
+            "refused": False,
+            "open": None,
         }
 
     def test_a_conflict_keeps_the_text_and_offers_reload(self, probe):
@@ -3494,6 +3560,20 @@ class TestKnowledgeEditor:
         assert (
             "knowledge.afterLeave(() => switchTab(tab, btn), null, [knowledge.activeTab()])"
             in app
+        )
+
+    def test_page_keys_and_page_changes_cancel_an_open_confirm(self):
+        # Review B5: app.js has no probe. A number key does nothing while the confirm is open,
+        # and every page change (click, key, hash change) answers an open confirm no first.
+        app = self._APP
+        keydown = app[app.index("document.addEventListener('keydown'") :]
+        guard = "if (isApiKeyModalOpen() || knowledge.confirmOpen()) return;"
+        assert guard in keydown
+        assert keydown.index(guard) < keydown.index("if (pageKeys[e.key])")
+        nav = app[app.index("function navigate(page) {") :]
+        nav = nav[: nav.index("\n}\n")]
+        assert nav.index("knowledge.answerConfirm(false);") < nav.index(
+            "showPage(page)"
         )
 
     def test_the_template_has_the_confirm_modal_and_the_create_rows(self):

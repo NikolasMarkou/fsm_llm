@@ -7,6 +7,8 @@ import { esc } from './dom.js';
 const MAX_QUOTE_DEPTH = 8;
 // Table alignment from the delimiter row to a fixed class set; no text of the input reaches a class attribute.
 const ALIGN_CLASS = { left: ' class="md-al-left"', center: ' class="md-al-center"', right: ' class="md-al-right"' };
+// A table draws at most this many columns; the cells past it are dropped like the cells past the header.
+const MAX_TABLE_COLUMNS = 64;
 
 export function renderMarkdown(text) {
     if (!text) return '';
@@ -26,6 +28,7 @@ export function renderMarkdown(text) {
 
 /** Bold then italic, the inline passes shared by the text and the table cells. */
 function inline(s) {
+    if (!/[*_]/.test(s)) return s;   // every pass below needs a star or an underscore (a table cell rarely holds one)
     // Bold
     s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/__(.+?)__/g, '<strong>$1</strong>');
@@ -62,9 +65,13 @@ function tables(s, hold) {
             out.push(lines[i]);
             continue;
         }
-        // A short row is padded with empty cells, the cells past the header are dropped.
-        const row = (tag, line) => `<tr>${align.map((a, k) =>
-            `<${tag}${ALIGN_CLASS[a] || ''}>${inline(cells(line)[k] ?? '')}</${tag}>`).join('')}</tr>`;
+        // A short row is padded with empty cells, the cells past the header (or past MAX_TABLE_COLUMNS) are dropped.
+        // Each row is split once: a split per column made a wide row quadratic (a 16000-column header took 99 s).
+        const cols = align.slice(0, MAX_TABLE_COLUMNS);
+        const row = (tag, line) => {
+            const c = cells(line);
+            return `<tr>${cols.map((a, k) => `<${tag}${ALIGN_CLASS[a] || ''}>${inline(c[k] ?? '')}</${tag}>`).join('')}</tr>`;
+        };
         let body = '';
         let j = i + 2;
         for (; j < lines.length && lines[j].includes('|') && lines[j].trim(); j++) body += row('td', lines[j]);

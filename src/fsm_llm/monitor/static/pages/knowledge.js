@@ -8,7 +8,8 @@
 //   check pane   #knowledge-<tab>-check    the issues and the diff of the last validate; #knowledge-<tab>-status the save
 // Every pane has its own request token: a reply that is not the latest for its pane is dropped, success and
 // failure alike. Opening a group moves the browse and the detail tokens, opening a document the detail token,
-// a search the browse token only (an open document stays), a validate the check token (moved by every paint).
+// a search the browse token only (an open document stays), a validate the check token (moved by every paint, edit
+// and save).
 // No Overwrite control anywhere (D-004): a save carries the digest the document opened with, a 409 keeps the text.
 
 import { fetchJson, postJson } from '../services/api.js';
@@ -16,7 +17,7 @@ import { $, esc, openDialog, closeDialog } from '../utils/dom.js';
 import { ADAPTERS, issuesHtml, diffHtml } from './knowledge_views.js';
 
 const TABS = ['okf', 'skills'];
-const _record = () => ({ list: 0, browse: 0, detail: 0, check: 0, timer: null, saving: false, group: null, overview: null, doc: null });
+const _record = () => ({ list: 0, browse: 0, detail: 0, check: 0, timer: null, saving: false, creating: false, deleting: false, group: null, overview: null, doc: null });
 const _state = { okf: _record(), skills: _record() };
 
 const VALIDATE_DELAY_MS = 400;
@@ -68,22 +69,26 @@ export async function loadKnowledge(tab = activeTab()) {
     if (mine === s.list) box.innerHTML = html;
 }
 
+/** The line-end style of a document read from the server; a mixed one is view only here (D-023). */
+function _prepare(doc) {
+    doc.eol = _eol(doc.text);
+    if (doc.editable && doc.eol === 'mixed') Object.assign(doc, { editable: false, reason: MIXED_REASON });
+    return doc;
+}
+
 function _paintDetail(tab, html, doc) {
     const s = _state[tab], pane = $(_id(tab, 'detail'));
-    s.doc = doc || null;
+    s.doc = doc ? _prepare(doc) : null;
     s.check++;   // a validate of the document painted before must not paint into this one
     clearTimeout(s.timer);
-    if (doc) {
-        doc.eol = _eol(doc.text);
-        if (doc.editable && doc.eol === 'mixed') Object.assign(doc, { editable: false, reason: MIXED_REASON });
-    }
     if (!pane) return;
     pane.innerHTML = doc ? _docHtml(tab, doc) : html;
     // The text box gets the stored text as a value, never through markup, so it is the reply byte for byte.
     if (doc) { const editor = $(_id(tab, 'editor')); if (editor) editor.value = doc.text; }
 }
 
-function _docHtml(tab, doc) {
+/** The head of a document (name, mode, Save, Delete, the name input of a new one), redrawn alone after a create. */
+function _headHtml(tab, doc) {
     const a = ADAPTERS[tab];
     const back = tab === 'okf' && _state.okf.overview != null
         ? '<button class="btn btn-sm" data-action="knowledge" data-k="overview">Bundle overview</button>' : '';
@@ -92,13 +97,17 @@ function _docHtml(tab, doc) {
     const tools = doc.editable
         ? `<span id="${_id(tab, 'dirty')}" class="dbadge knowledge-dirty" hidden>edited</span>`
             + `<button id="${_id(tab, 'save')}" class="btn btn-sm btn-primary" ${act('save')} title="Save (Ctrl+S)">Save</button>`
-            + (doc.isNew || !a.deletable(doc) ? '' : `<button class="btn btn-sm btn-danger" ${act('delete')}>Delete</button>`)
+            + (doc.isNew || !a.deletable(doc) ? '' : `<button id="${_id(tab, 'delete')}" class="btn btn-sm btn-danger" ${act('delete')}>Delete</button>`)
         : '';
     const ref = doc.isNew
         ? `<input type="text" id="${_id(tab, 'ref')}" class="knowledge-ref" placeholder="${esc(a.newDoc.refLabel)}" aria-label="${esc(a.newDoc.refLabel)}" spellcheck="false" autocomplete="off">` : '';
-    return `<div class="knowledge-doc-head"><span class="knowledge-doc-name">${esc(doc.label)}</span>${mode}${tools}${back}</div>${ref}`
+    return `<div class="knowledge-doc-head"><span class="knowledge-doc-name">${esc(doc.label)}</span>${mode}${tools}${back}</div>${ref}`;
+}
+
+function _docHtml(tab, doc) {
+    return `<div id="${_id(tab, 'head')}">${_headHtml(tab, doc)}</div>`
         + `<div id="${_id(tab, 'status')}" class="knowledge-status" role="status"></div>`
-        + `<div class="knowledge-doc-body"><section class="knowledge-view">${doc.viewHtml}</section>`
+        + `<div class="knowledge-doc-body"><section id="${_id(tab, 'view')}" class="knowledge-view">${doc.viewHtml}</section>`
         + `<section class="knowledge-raw"><label class="knowledge-label" for="${_id(tab, 'editor')}">Stored text</label>`
         + `<textarea id="${_id(tab, 'editor')}" class="knowledge-editor"${doc.editable ? '' : ' readonly'} spellcheck="false" autocomplete="off"></textarea>`
         + `<div id="${_id(tab, 'check')}" class="knowledge-check" aria-live="polite"></div></section></div>`;
@@ -195,6 +204,13 @@ export function onInput(el) {
     if (!m) return;
     const tab = m[1], s = _state[tab], mark = $(_id(tab, 'dirty'));
     if (mark) mark.hidden = !isDirty(tab);
+    _later(tab);
+}
+
+/** Validate after a pause; the check token moves now, so a reply for older text never paints (review B3). */
+function _later(tab) {
+    const s = _state[tab];
+    s.check++;
     clearTimeout(s.timer);
     s.timer = setTimeout(() => validate(tab), VALIDATE_DELAY_MS);
 }
@@ -202,7 +218,7 @@ export function onInput(el) {
 /** Send the text of the open document to the validate route; only the latest reply for that document paints. */
 export async function validate(tab) {
     const a = ADAPTERS[tab], s = _state[tab], doc = s.doc, editor = $(_id(tab, 'editor'));
-    if (!a || !doc?.editable || !editor) return;
+    if (!a || !doc?.editable || !editor || s.saving) return;   // a save in flight checks again when it ends
     const ref = _ref(tab, doc), mine = ++s.check, box = () => (mine === s.check ? $(_id(tab, 'check')) : null);
     if (!ref) { const b = box(); if (b) b.innerHTML = ''; return; }
     try {
@@ -219,24 +235,30 @@ export async function validate(tab) {
     }
 }
 
-/** Save the open document of `tab` with the digest it opened with (null creates); one save at a time per tab. */
+/**
+ * Save the open document of `tab` with the digest it opened with (null creates); one save at a time per tab, and
+ * nothing is sent for a document with no edits. The box stays editable during the save: what was sent is kept,
+ * so text typed meanwhile stays an edit against the new digest.
+ */
 export async function save(tab = activeTab()) {
     const a = ADAPTERS[tab], s = _state[tab], doc = s.doc, editor = $(_id(tab, 'editor'));
     if (!a || !doc?.editable || !editor || s.saving || _confirm) return;
+    if (!doc.isNew && !isDirty(tab)) { _status(tab, _line('No changes to save.', false)); return; }
     const ref = _ref(tab, doc);
     if (!ref) { _status(tab, _line(`Name the document first (${a.newDoc.refLabel.toLowerCase()}).`)); return; }
-    const mine = s.detail, button = $(_id(tab, 'save'));
+    const mine = s.detail, button = $(_id(tab, 'save')), sent = _lf(editor.value);
     s.saving = true;
+    s.check++;   // a validate in flight or due would compare against the digest this save replaces
+    clearTimeout(s.timer);
     if (button) button.disabled = true;
-    editor.readOnly = true;   // what is sent stays what is shown until the reply
     _status(tab, _line('Saving...', false));
     try {
-        const reply = await postJson(a.saveUrl(ref), a.saveBody(ref, _outgoing(doc, editor.value), doc.digest));
+        const reply = await postJson(a.saveUrl(ref), a.saveBody(ref, _outgoing(doc, sent), doc.digest));
         if (mine !== s.detail) return;
         const next = a.toDoc(reply, ref);
         if (typeof reply?.saved_digest === 'string') next.digest = reply.saved_digest;
-        _paintDetail(tab, '', next);
-        _status(tab, _line('Saved.', false));
+        _adopt(tab, doc, next);
+        _status(tab, _line(_lf(editor.value) === sent ? 'Saved.' : 'Saved. Edits made during the save are not saved yet.', false));
         if (doc.isNew) _refreshBrowse(tab);
     } catch (e) {
         if (mine !== s.detail) return;
@@ -248,36 +270,62 @@ export async function save(tab = activeTab()) {
     } finally {
         s.saving = false;
         if (mine === s.detail) {
-            const b = $(_id(tab, 'save')), ed = $(_id(tab, 'editor'));
+            const b = $(_id(tab, 'save'));
             if (b) b.disabled = false;
-            if (ed && s.doc?.editable) ed.readOnly = false;
+            if (_lf(editor.value) !== sent) _later(tab);   // typed during the save: check that text now
         }
     }
 }
 
-/** Delete the open document after a confirm, with its digest; then the group opens again. */
+// The text box is left alone after a 200: rebuilding it lost the focus, the caret, the selection and the scroll,
+// and the next digit typed changed the page (review B2). Only the record, the view, the mark and, for a created
+// document, the head change. A reply that is not editable any more is drawn whole.
+function _adopt(tab, doc, next) {
+    if (!_prepare(next).editable) { _paintDetail(tab, '', next); return; }
+    const s = _state[tab], set = (part, html) => { const box = $(_id(tab, part)); if (box) box.innerHTML = html; };
+    s.doc = next;
+    if (doc.isNew) set('head', _headHtml(tab, next));
+    set('view', next.viewHtml);
+    set('check', '');
+    const mark = $(_id(tab, 'dirty'));
+    if (mark) mark.hidden = !isDirty(tab);
+}
+
+/** Delete the open document after a confirm, with its digest; it closes and the group opens again. One at a time. */
 async function _delete(tab) {
     const a = ADAPTERS[tab], s = _state[tab], doc = s.doc;
-    if (!doc?.digest || doc.isNew || !a.deletable(doc)) return;
-    if (!(await _ask(`Delete ${doc.label}? The file is removed from disk.`, 'Delete')) || s.doc !== doc) return;
-    const mine = ++s.detail;
+    if (!doc?.digest || doc.isNew || !a.deletable(doc) || s.deleting) return;
+    s.deleting = true;
+    const button = $(_id(tab, 'delete'));
+    if (button) button.disabled = true;
     try {
-        await fetchJson(a.deleteUrl(doc.ref, doc.digest), { method: 'DELETE' });
-        if (mine === s.detail) await openGroup(tab, s.group);
-    } catch (e) {
-        if (mine !== s.detail) return;
-        _status(tab, e.status === 409
-            ? `${_line(CONFLICT)} <button class="btn btn-sm" data-action="knowledge" data-k="reload" data-tab="${tab}">Reload</button>`
-            : _line(`Not deleted: ${e.message || e}`));
+        if (!(await _ask(`Delete ${doc.label}? The file is removed from disk.`, 'Delete')) || s.doc !== doc) return;
+        const mine = ++s.detail;
+        try {
+            await fetchJson(a.deleteUrl(doc.ref, doc.digest), { method: 'DELETE' });
+            if (s.doc === doc) _paintDetail(tab, _note(`${doc.label} was deleted.`), null);   // never left open to edit
+            if (mine === s.detail) await openGroup(tab, s.group);
+        } catch (e) {
+            if (mine !== s.detail) return;
+            _status(tab, e.status === 409
+                ? `${_line(CONFLICT)} <button class="btn btn-sm" data-action="knowledge" data-k="reload" data-tab="${tab}">Reload</button>`
+                : _line(`Not deleted: ${e.message || e}`));
+        }
+    } finally {
+        s.deleting = false;
+        if (button) button.disabled = false;
     }
 }
 
 /** Create a bundle or a skill folder from the name in `#knowledge-<tab>-new`, then list and open it. */
 export async function createGroup(tab) {
-    const a = ADAPTERS[tab], input = $(_id(tab, 'new')), name = (input?.value || '').trim(), status = $(_id(tab, 'create-status'));
+    const a = ADAPTERS[tab], s = _state[tab], input = $(_id(tab, 'new')), name = (input?.value || '').trim(), status = $(_id(tab, 'create-status'));
     const say = text => { if (status) status.innerHTML = text ? _line(text) : ''; };
-    if (!a) return;
+    if (!a || s?.creating) return;   // one create at a time: a repeat would report the made folder as existing
     if (!name) { say('Type a name first.'); return; }
+    const button = $(_id(tab, 'create'));
+    s.creating = true;
+    if (button) button.disabled = true;
     try {
         await postJson(a.createUrl, a.createBody(name));
         say('');
@@ -286,6 +334,9 @@ export async function createGroup(tab) {
         await afterLeave(() => openGroup(tab, name), null, [tab]);
     } catch (e) {
         say(`Not created: ${e.message || e}`);
+    } finally {
+        s.creating = false;
+        if (button) button.disabled = false;
     }
 }
 

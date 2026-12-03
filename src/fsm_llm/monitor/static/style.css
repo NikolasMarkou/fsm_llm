@@ -3312,6 +3312,8 @@ pre { white-space: pre-wrap; }
     font-size: var(--text-sm);
     line-height: 1.5;
     tab-size: 4;
+    /* the stored characters as they are; with the mono font's ligatures a 64 KB line took 22 s to lay out */
+    font-variant-ligatures: none;
     color: var(--text);
     background: var(--bg);
     border: 1px solid var(--border);

@@ -34,15 +34,20 @@ const CRLF = '---\r\ntype: Concept\r\ntitle: Alpha\r\n---\r\nBody\r\n';
 routes['GET /api/okf/demo/concept?id=a'] = [200, concept('a', CRLF, 'd-crlf')];
 await knowledge.openDoc('okf', { bundle: 'demo', id: 'a' });
 const crlfOpen = { box_is_lf: editor.value === CRLF.replace(/\r\n/g, '\n'), dirty: knowledge.isDirty('okf'), eol: knowledge.openDocument('okf').eol };
+// open then check: the text sent is the stored bytes exactly (a save with no edits sends nothing, review B5)
+routes[VALIDATE] = () => [200, { valid: true, issues: [], exists: true, stored_digest: 'd-crlf', changed: false, diff: [], diff_omitted: false }];
+await knowledge.validate('okf');
+const unchanged = posts('/api/okf/demo/validate').at(-1).body.text === CRLF;
 routes[SAVE] = b => [200, { ...concept(b.id, b.text, 'd-new'), saved_digest: 'd-saved' }];
-await knowledge.save('okf');
-let body = posts('/api/okf/demo/concept').at(-1).body;
-result.crlf = { ...crlfOpen, unchanged_save: body.text === CRLF, digest: body.expected_digest, keys: Object.keys(body).sort() };
-result.after_save = { digest: knowledge.openDocument('okf').digest, dirty: knowledge.isDirty('okf'), status: el('knowledge-okf-status').innerHTML.includes('Saved.'), button: el('knowledge-okf-save').disabled, readonly: editor.readOnly };
 editor.value = `${editor.value}New line\n`;
 await knowledge.save('okf');
+let body = posts('/api/okf/demo/concept').at(-1).body;
+result.crlf = { ...crlfOpen, unchanged_save: unchanged && body.text === `${CRLF}New line\r\n`, digest: body.expected_digest, keys: Object.keys(body).sort() };
+result.after_save = { digest: knowledge.openDocument('okf').digest, dirty: knowledge.isDirty('okf'), status: el('knowledge-okf-status').innerHTML.includes('Saved.'), button: el('knowledge-okf-save').disabled, readonly: editor.readOnly === true };
+editor.value = `${editor.value}More\n`;
+await knowledge.save('okf');
 body = posts('/api/okf/demo/concept').at(-1).body;
-result.crlf_edit = { text: body.text === `${CRLF}New line\r\n`, digest: body.expected_digest };
+result.crlf_edit = { text: body.text === `${CRLF}New line\r\nMore\r\n`, digest: body.expected_digest };
 
 // --- An LF file saves as LF; a mixed file opens view only with the reason ---
 const LF = '---\ntype: Concept\ntitle: B\n---\nx\n';
@@ -72,15 +77,16 @@ routes[VALIDATE] = b => [200, {
         { kind: 'constructor', text: 'proto' }, { kind: '<b>x</b>', text: 'odd' }, { kind: 'more', text: 'and 3 more lines' }],
     diff_omitted: false,
 }];
+const v0 = posts('/api/okf/demo/validate').length;
 editor.value = `${editor.value}a`;
 knowledge.onInput(editor);
 editor.value = `${editor.value}b`;
 knowledge.onInput(editor);
 const marked = el('knowledge-okf-dirty').hidden === false;
 await sleep(40);
-const early = posts('/api/okf/demo/validate').length;
+const early = posts('/api/okf/demo/validate').length - v0;
 await sleep(500);
-const checks = posts('/api/okf/demo/validate'), check = el('knowledge-okf-check').innerHTML;
+const checks = posts('/api/okf/demo/validate').slice(v0), check = el('knowledge-okf-check').innerHTML;
 result.validate = {
     marked, early, count: checks.length, body: checks[0]?.body, crlf: checks[0]?.body.text === `${CRLF}ab`,
     escaped: check.includes('&lt;img src=x') && !raw(check),
@@ -106,7 +112,7 @@ delays[SAVE] = 60;
 editor.value = `${CRLF}one`;
 const n0 = posts('/api/okf/demo/concept').length;
 const first = knowledge.save('okf');
-const inFlight = { disabled: el('knowledge-okf-save').disabled, readonly: editor.readOnly };
+const inFlight = { disabled: el('knowledge-okf-save').disabled, readonly: editor.readOnly === true };
 await knowledge.save('okf');
 await knowledge.onAction({ dataset: { k: 'save', tab: 'okf' } });
 await first;
@@ -228,6 +234,105 @@ await skillDel;
 result.skills = {
     skill_md_save: skillHtml.includes('data-k="save"'), skill_md_delete: skillHtml.includes('data-k="delete"'),
     file_body: fileBody, delete_url: sent.filter(r => r.method === 'DELETE').at(-1).url,
+};
+
+// --- Review round B (step 10) ---
+const fresh = async (id, text, digest) => {
+    routes[`GET /api/okf/demo/concept?id=${id}`] = [200, concept(id, text, digest)];
+    await knowledge.openDoc('okf', { bundle: 'demo', id });
+    el('knowledge-okf-check').innerHTML = '';
+};
+const detail = el('knowledge-okf-detail');
+
+// B2: a 200 keeps the text box (no repaint of the pane, so a browser keeps its focus, caret, selection and scroll);
+// the box stays editable during the save, text typed meanwhile is kept and stays dirty against the new digest
+await fresh('a', CRLF, 'd-crlf');
+let paneHtml = detail.innerHTML, paints = 0;
+Object.defineProperty(detail, 'innerHTML', { get: () => paneHtml, set: v => { paints++; paneHtml = v; }, configurable: true });
+routes[SAVE] = b => [200, { ...concept(b.id, b.text, 'd-s1'), saved_digest: 'd-s1' }];
+delays[SAVE] = 40;
+editor.value = `${editor.value}one\n`;
+const inPlace = knowledge.save('okf');
+const savingBox = { readonly: editor.readOnly === true };
+editor.value = `${editor.value}two\n`;
+knowledge.onInput(editor);
+await inPlace;
+result.save_in_place = {
+    ...savingBox, paints, kept: editor.value === `${CRLF.replace(/\r\n/g, '\n')}one\ntwo\n`, dirty: knowledge.isDirty('okf'),
+    mark: el('knowledge-okf-dirty').hidden === false, digest: knowledge.openDocument('okf').digest,
+    status: el('knowledge-okf-status').innerHTML.includes('Saved.'),
+};
+delays[SAVE] = 0;
+routes[SAVE] = b => [200, { ...concept(b.id, b.text, 'd-s2'), saved_digest: 'd-s2' }];
+await knowledge.save('okf');
+body = posts('/api/okf/demo/concept').at(-1).body;
+Object.assign(result.save_in_place, { next_digest: body.expected_digest, next_text: body.text === `${CRLF}one\r\ntwo\r\n`, clean: !knowledge.isDirty('okf') });
+Object.defineProperty(detail, 'innerHTML', { value: paneHtml, writable: true, configurable: true });
+
+// B3: typing moves the check token, so a validate sent for the older text never paints over the newer text
+await fresh('a', 'x\n', 'd1');
+routes[VALIDATE] = b => [200, { valid: !b.text.includes('BAD'), issues: [], exists: true, stored_digest: 'd1', changed: true, diff: [], diff_omitted: false }];
+delays[VALIDATE] = 40;
+editor.value = 'x\nGOOD';
+const older = knowledge.validate('okf');
+await sleep(5);
+editor.value = 'x\nGOOD BAD';
+knowledge.onInput(editor);
+await older;
+result.typing_drops_old_check = el('knowledge-okf-check').innerHTML === '';
+delays[VALIDATE] = 0;
+
+// B5: a save clears the validate timer and drops a validate in flight; a save with no edits sends nothing
+await fresh('a', 'x\n', 'd1');
+routes[SAVE] = b => [200, { ...concept('a', b.text, 'd2'), saved_digest: 'd2' }];
+delays[SAVE] = 450;
+const vBefore = posts('/api/okf/demo/validate').length;
+editor.value = 'x\ny\n';
+knowledge.onInput(editor);
+await knowledge.save('okf');
+await sleep(30);
+const timerChecks = posts('/api/okf/demo/validate').length - vBefore;
+delays[SAVE] = 0;
+const sBefore = posts('/api/okf/demo/concept').length;
+await knowledge.save('okf');
+await knowledge.onAction({ dataset: { k: 'save', tab: 'okf' } });
+result.save_rules = {
+    validates_during_save: timerChecks, no_edit_posts: posts('/api/okf/demo/concept').length - sBefore,
+    no_edit_line: el('knowledge-okf-status').innerHTML.includes('No changes to save.'),
+};
+
+// B4: a second Create while one runs sends nothing, so the line never says a bundle that was made exists
+let creates = 0;
+routes['POST /api/okf'] = () => (++creates === 1 ? [200, { name: 'twice' }] : [409, { detail: 'a bundle with this name exists' }]);
+delays['POST /api/okf'] = 30;
+routes['GET /api/okf'] = [200, { bundles: [{ name: 'twice' }], skipped: 0 }];
+routes['GET /api/okf/twice'] = [200, { name: 'twice', concepts: [], types: [], issues: [], count: 0 }];
+el('knowledge-okf-new').value = 'twice';
+const c1 = knowledge.createGroup('okf'), c2 = knowledge.createGroup('okf');
+const createBusy = el('knowledge-okf-create').disabled;
+await Promise.all([c1, c2]);
+result.double_create = { posts: creates, busy: createBusy, after: el('knowledge-okf-create').disabled, refused: el('knowledge-okf-create-status').innerHTML.includes('Not created') };
+delays['POST /api/okf'] = 0;
+
+// B4: a second Delete while one runs asks nothing and sends nothing; the deleted document closes
+routes['GET /api/okf/demo'] = [200, { name: 'demo', concepts: [], types: [], issues: [], count: 0 }];
+await knowledge.openGroup('okf', 'demo');
+await fresh('e', 'y\n', 'de');
+let deletes = 0;
+routes['DELETE /api/okf/demo/concept?id=e&digest=de'] = () => (++deletes === 1 ? [200, { deleted: true }] : [404, { detail: 'concept not found' }]);
+delays['DELETE /api/okf/demo/concept?id=e&digest=de'] = 40;
+el('knowledge-okf-status').innerHTML = '';
+const d1 = knowledge.onAction({ dataset: { k: 'delete', tab: 'okf' } });
+knowledge.answerConfirm(true);
+await sleep(5);
+const deleteBusy = el('knowledge-okf-delete').disabled;
+const d2 = knowledge.onAction({ dataset: { k: 'delete', tab: 'okf' } });
+const secondAsk = knowledge.confirmOpen();
+knowledge.answerConfirm(true);
+await Promise.all([d1, d2]);
+result.double_delete = {
+    second_ask: secondAsk, deletes, busy: deleteBusy, refused: el('knowledge-okf-status').innerHTML.includes('Not deleted'),
+    open: knowledge.openDocument('okf')?.ref?.id ?? null,
 };
 
 out(result);

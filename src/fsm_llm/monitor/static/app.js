@@ -90,8 +90,10 @@ function switchTab(tabId, btn) {
 }
 
 // Leaving the Knowledge page with unsaved edits asks first (pages/knowledge.js afterLeave); a cancel stays and puts
-// the hash back, since a hash change has already moved it.
+// the hash back, since a hash change has already moved it. A confirm still open (a Back while Delete asks) is
+// answered no first, so it never stays on screen over another page.
 function navigate(page) {
+    knowledge.answerConfirm(false);
     if (state.currentPage !== 'knowledge' || page === 'knowledge') return showPage(page);
     return knowledge.afterLeave(() => showPage(page), () => history.replaceState(null, '', '#knowledge'));
 }
@@ -342,7 +344,7 @@ document.addEventListener('keydown', (e) => {
         e.target.click();
         return;
     }
-    if (isApiKeyModalOpen()) return;
+    if (isApiKeyModalOpen() || knowledge.confirmOpen()) return;   // a modal is open: no page key
     const pageKeys = { '1': 'dashboard', '2': 'control', '3': 'visualizer', '4': 'logs', '5': 'builder', '6': 'settings', '7': 'knowledge' };
     if (pageKeys[e.key]) { navigate(pageKeys[e.key]); return; }
     if (e.key === '?') toggleShortcuts();
