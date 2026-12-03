@@ -134,6 +134,12 @@ class DraftFinding:
         }
 
 
+def where_of(state: str) -> str:
+    """A state id as a suggestion names it (``Suggestion.where``): defanged and cut at
+    ``_WHERE_CHARS``. A reader that matches a ``CheckFinding`` to a suggestion keys it by this."""
+    return plain(state, _WHERE_CHARS)
+
+
 def _finding(f: CheckFinding) -> DraftFinding:
     fix = f.fix
     if not fix:  # a core message that names the defect and not the fix (``with_fix``)
@@ -143,7 +149,7 @@ def _finding(f: CheckFinding) -> DraftFinding:
     return DraftFinding(
         severity=f.severity,
         code=plain(f.code, 40),
-        where=plain(f.state, _WHERE_CHARS),
+        where=where_of(f.state),
         message=plain(f.message),
         fix=plain(fix),
         repairable=_repairable(f.code),

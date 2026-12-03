@@ -734,6 +734,16 @@ class TestOutcomes:
         )
         assert len(llm.requests) == 2
 
+    def test_a_repair_round_the_assembly_normalises_away_after_an_invalid_round(self):
+        # Plan fbd481b2 step 10.1 (pass 5, blind spot): the round before APPLIED an edit that
+        # failed the checks; a repair round that compiles back to the input is "nothing more to
+        # change": the repair outcome is the INVALID one of the round before, not a false APPLIED.
+        edit, llm = lane(reply(ORPHAN), reply([self.NORMALISED]))
+        result = edit.edit(_spec(), "add a lonely state", max_rounds=2)
+        assert result.outcome is EditOutcome.INVALID
+        assert any("Orphaned" in e for e in result.errors)
+        assert len(llm.requests) == 2
+
     @pytest.mark.parametrize(
         "size", [8, 25, 50, 64]
     )  # 64 is the longest id an op takes

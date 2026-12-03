@@ -20,7 +20,7 @@ from fsm_llm.agents.exceptions import MetaBuilderError
 from fsm_llm.core.verify.check import CheckFinding
 from fsm_llm.text import safe_text
 
-from .checks import DraftCheck, plain
+from .checks import DraftCheck, plain, where_of
 from .decompile import decompile, spec_text
 from .editlane import MAX_ERRORS, EditOutcome, finding_key
 from .history import DraftVersion
@@ -132,7 +132,8 @@ def _still_moves_on(before: DraftCheck, after: DraftCheck) -> str:
     new: dict[tuple[str, str], list[CheckFinding]] = {}
     for f in after.report.findings:
         if f.code in _STILL_MOVES_ON and finding_key(f) not in had:
-            new.setdefault((f.code, f.state), []).append(f)
+            # keyed as the suggestions are: a state id past the `where` cap would never match them
+            new.setdefault((f.code, where_of(f.state)), []).append(f)
     rows = [s for s in suggestions_from(after) if (s.code, s.where) in new]
     if not rows:
         return ""

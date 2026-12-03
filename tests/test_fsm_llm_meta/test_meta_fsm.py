@@ -1072,6 +1072,19 @@ class TestRepairMessageAndRequest:
         assert len(body) <= MetaDefaults.REPAIR_REPORT_CHARS
         assert "\x00" not in text and "\x1b" not in text
 
+    def test_a_report_that_is_too_long_keeps_whole_lines_and_counts_the_rest(self):
+        # Plan fbd481b2 step 10.1 (pass 5): a long first line used to push the later findings out
+        # with no word of it, and a cut in the middle of a line lost the fix.
+        lines = [f"- error e{i}: " + "y" * 900 + f" FIX{i}" for i in range(5)]
+        text = repair_message("\n".join(lines))
+        body = text.split("\n", 2)[2].rsplit("\n" + REPAIR_END, 1)[0]
+        assert len(body) <= MetaDefaults.REPAIR_REPORT_CHARS
+        assert "FIX0" in body and "FIX1" in body  # whole lines kept, in order
+        shown = sum(f"FIX{i}" in body for i in range(5))
+        assert f"(and {5 - shown} more not listed here)" in body
+        # a report that fits is unchanged
+        assert "more not listed" not in repair_message("\n".join(lines[:2]))
+
     def test_the_entry_handler_composes_the_prompt_and_the_history(self):
         history = [
             {"role": "assistant", "content": "first reply"},
