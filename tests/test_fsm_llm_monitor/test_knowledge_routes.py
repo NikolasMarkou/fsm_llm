@@ -11,6 +11,14 @@ or a 404 and never reads outside the root (a symlinked bundle included), hostile
 as data (the editor text faithful, the view fields control-stripped), and no error body names the
 root. The fixture tree ``tests/fixtures/knowledge/`` is copied to a temp directory first. No
 network, no model.
+
+Step 5, the write routes: every write is gated, refused from a foreign origin, capped at 1 MiB
+and closed to stray fields; a save carries the digest it opened (a stale one is a 409, a create
+of an existing name a 409, the disk unchanged), an unchanged save is byte-identical (CRLF, BOM,
+mode), a text the check refuses is a 400 with its issues and every other refusal is
+``{detail}``; a validate answers the issues and a bounded line diff and writes nothing; two
+saves racing on one digest give one 200 and one 409 (D-004: the row fails with the lock
+removed).
 """
 
 from __future__ import annotations
@@ -727,3 +735,697 @@ class TestSkillsReads:
         detail = client.get("/api/skills/pdf-tools").json()
         assert "leak.txt" not in detail["files"]
         _clean(client.get("/api/skills"), tmp_path)
+
+
+# --------------------------------------------------------------------------
+# Step 5: the write routes
+# --------------------------------------------------------------------------
+
+_DIGEST = "0" * 64
+# (method, url, json body, query params) of each write route on the fixture
+_OKF_WRITES = (
+    ("POST", "/api/okf", {"name": "fresh"}, None),
+    ("POST", "/api/okf/demo/validate", {"id": "concepts/alpha", "text": "x"}, None),
+    (
+        "POST",
+        "/api/okf/demo/concept",
+        {
+            "id": "concepts/new",
+            "text": "---\ntype: Note\n---\n",
+            "expected_digest": None,
+        },
+        None,
+    ),
+    (
+        "DELETE",
+        "/api/okf/demo/concept",
+        None,
+        {"id": "concepts/beta", "digest": _DIGEST},
+    ),
+)
+_SKILL_WRITES = (
+    ("POST", "/api/skills", {"folder": "fresh"}, None),
+    ("POST", "/api/skills/pdf-tools/validate", {"path": "SKILL.md", "text": "x"}, None),
+    (
+        "POST",
+        "/api/skills/pdf-tools/file",
+        {"path": "notes.md", "text": "n\n", "expected_digest": None},
+        None,
+    ),
+    (
+        "DELETE",
+        "/api/skills/pdf-tools/file",
+        None,
+        {"path": "reference.md", "digest": _DIGEST},
+    ),
+)
+
+
+def _send(client: TestClient, method, url, body=None, params=None, **kw):
+    if method == "DELETE":
+        return client.delete(url, params=params, **kw)
+    return client.post(url, json=body, params=params, **kw)
+
+
+def _tree(root: Path) -> dict[str, tuple[str, bytes | None, int]]:
+    """Every entry under *root*: its kind, bytes (files) and permission bits."""
+    found = {}
+    for path in sorted(root.rglob("*")):
+        info = path.lstat()
+        kind = "link" if path.is_symlink() else "dir" if path.is_dir() else "file"
+        data = path.read_bytes() if kind == "file" else None
+        found[path.relative_to(root).as_posix()] = (kind, data, info.st_mode & 0o7777)
+    return found
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _open_concept(client, cid: str) -> dict:
+    resp = client.get("/api/okf/demo/concept", params={"id": cid})
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _save_concept(client, cid: str, text: str, digest: str | None):
+    return client.post(
+        "/api/okf/demo/concept",
+        json={"id": cid, "text": text, "expected_digest": digest},
+    )
+
+
+class TestWriteRoutesGate:
+    @pytest.mark.parametrize(("method", "url", "body", "params"), _OKF_WRITES)
+    def test_every_okf_write_is_404_okf_not_configured(
+        self, method, url, body, params, kb
+    ):
+        before = _tree(kb)
+        resp = _send(_serve(skills=kb / "skills"), method, url, body, params)
+        assert resp.status_code == 404
+        assert resp.json() == {"detail": "okf not configured"}
+        assert _tree(kb) == before
+
+    @pytest.mark.parametrize(("method", "url", "body", "params"), _SKILL_WRITES)
+    def test_every_skills_write_is_404_skills_not_configured(
+        self, method, url, body, params, kb
+    ):
+        before = _tree(kb)
+        resp = _send(_serve(okf=kb / "okf"), method, url, body, params)
+        assert resp.status_code == 404
+        assert resp.json() == {"detail": "skills not configured"}
+        assert _tree(kb) == before
+
+    @pytest.mark.parametrize(
+        ("method", "url", "body", "params"), _OKF_WRITES + _SKILL_WRITES
+    )
+    def test_every_write_needs_the_api_key(self, method, url, body, params, kb):
+        client = _serve(kb / "okf", kb / "skills", api_key="k")
+        before = _tree(kb)
+        assert _send(client, method, url, body, params).status_code == 401
+        wrong = {"X-API-Key": "wrong"}
+        assert (
+            _send(client, method, url, body, params, headers=wrong).status_code == 401
+        )
+        assert _tree(kb) == before
+        resp = _send(client, method, url, body, params, headers={"X-API-Key": "k"})
+        assert resp.status_code != 401
+
+    @pytest.mark.parametrize("origin", ["http://evil.example", "null"])
+    @pytest.mark.parametrize(
+        ("method", "url", "body", "params"), _OKF_WRITES + _SKILL_WRITES
+    )
+    def test_a_foreign_origin_is_403_and_writes_nothing(
+        self, method, url, body, params, origin, client, kb
+    ):
+        before = _tree(kb)
+        resp = _send(client, method, url, body, params, headers={"Origin": origin})
+        assert resp.status_code == 403
+        assert _tree(kb) == before
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "/api/okf",
+            "/api/okf/demo/validate",
+            "/api/okf/demo/concept",
+            "/api/skills",
+            "/api/skills/pdf-tools/validate",
+            "/api/skills/pdf-tools/file",
+        ],
+    )
+    def test_a_body_over_one_mib_is_413(self, url, client, kb):
+        before = _tree(kb)
+        resp = client.post(
+            url,
+            content=b'{"text": "' + b"a" * 1_100_000 + b'"}',
+            headers={"Content-Type": "application/json"},
+        )
+        assert resp.status_code == 413
+        assert _tree(kb) == before
+
+    @pytest.mark.parametrize(
+        ("method", "url", "body", "params"),
+        [row for row in _OKF_WRITES + _SKILL_WRITES if row[0] == "POST"],
+    )
+    def test_a_stray_body_field_is_422(self, method, url, body, params, client, kb):
+        before = _tree(kb)
+        resp = _send(client, method, url, {**body, "path_on_disk": "/etc"}, params)
+        assert resp.status_code == 422
+        assert _tree(kb) == before
+
+    @pytest.mark.parametrize(
+        ("url", "body"),
+        [
+            ("/api/okf/demo/concept", {"id": "concepts/new", "text": "x"}),
+            ("/api/skills/pdf-tools/file", {"path": "n.md", "text": "x"}),
+        ],
+    )
+    def test_a_save_without_expected_digest_is_422(self, url, body, client, kb):
+        before = _tree(kb)
+        assert client.post(url, json=body).status_code == 422
+        assert _tree(kb) == before
+
+    @pytest.mark.parametrize(
+        "url", ["/api/okf/demo/concept", "/api/skills/pdf-tools/file"]
+    )
+    def test_a_delete_without_a_digest_is_422(self, url, client):
+        params = {"id": "concepts/beta"} if "okf" in url else {"path": "reference.md"}
+        assert client.delete(url, params=params).status_code == 422
+
+    def test_a_text_over_the_character_cap_is_422(self, client, kb):
+        before = _tree(kb)
+        resp = client.post(
+            "/api/okf/demo/validate", json={"id": "a", "text": "a" * 262_145}
+        )
+        assert resp.status_code == 422
+        assert _tree(kb) == before
+
+
+class TestOkfWrites:
+    def test_create_a_bundle_then_open_it(self, client, kb):
+        resp = client.post("/api/okf", json={"name": "fresh"})
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["name"] == "fresh" and body["count"] == 0
+        assert body["concepts"] == [] and (kb / "okf" / "fresh").is_dir()
+        assert client.get("/api/okf/fresh").json() == body
+        names = [row["name"] for row in client.get("/api/okf").json()["bundles"]]
+        assert "fresh" in names
+
+    def test_create_an_existing_bundle_is_409_and_changes_nothing(self, client, kb):
+        before = _tree(kb)
+        resp = client.post("/api/okf", json={"name": "demo"})
+        assert resp.status_code == 409
+        assert set(resp.json()) == {"detail"}
+        assert _tree(kb) == before
+
+    @pytest.mark.parametrize("name", ["../x", "Demo", "a/b", ".hidden", ""])
+    def test_a_bad_bundle_name_is_400_and_creates_nothing(
+        self, name, client, kb, tmp_path
+    ):
+        before = _tree(tmp_path)
+        resp = client.post("/api/okf", json={"name": name})
+        assert resp.status_code == 400
+        _clean(resp, tmp_path)
+        assert _tree(tmp_path) == before
+
+    def test_the_first_create_makes_a_missing_root(self, tmp_path):
+        root = tmp_path / "later" / "okf"
+        client = _serve(okf=root)
+        assert client.post("/api/okf", json={"name": "first"}).status_code == 200
+        assert (root / "first").is_dir()
+
+    def test_create_a_concept_then_open_it(self, client, kb):
+        text = "---\ntype: Note\ntitle: Fresh\n---\nA new note.\n"
+        resp = _save_concept(client, "notes/fresh", text, None)
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        stored = (kb / "okf" / "demo" / "notes" / "fresh.md").read_bytes()
+        assert stored == text.encode("utf-8")
+        assert body["saved_digest"] == body["digest"] == _sha(stored)
+        assert body["text"] == text and body["view"]["title"] == "Fresh"
+        opened = _open_concept(client, "notes/fresh")
+        assert {k: v for k, v in body.items() if k != "saved_digest"} == opened
+
+    def test_the_save_reply_has_the_concept_shape_plus_saved_digest(self, client):
+        opened = _open_concept(client, "concepts/alpha")
+        body = _save_concept(
+            client, "concepts/alpha", opened["text"], opened["digest"]
+        ).json()
+        assert set(body) == set(opened) | {"saved_digest"}
+
+    def test_an_unchanged_save_of_a_crlf_bom_file_is_byte_identical(self, client, kb):
+        data = "﻿---\r\ntype: Note\r\ntitle: Windows\r\n# kept\r\n---\r\nbody".encode()
+        target = kb / "okf" / "demo" / "crlf.md"
+        target.write_bytes(data)
+        target.chmod(0o640)
+        opened = _open_concept(client, "crlf")
+        resp = _save_concept(client, "crlf", opened["text"], opened["digest"])
+        assert resp.status_code == 200, resp.text
+        assert target.read_bytes() == data
+        assert target.stat().st_mode & 0o777 == 0o640
+        assert resp.json()["digest"] == opened["digest"] == _sha(data)
+
+    def test_an_edited_save_writes_exactly_the_text_sent(self, client, kb):
+        opened = _open_concept(client, "concepts/alpha")
+        text = opened["text"].replace("status: stable", "status: draft") + "\r\nend"
+        resp = _save_concept(client, "concepts/alpha", text, opened["digest"])
+        assert resp.status_code == 200, resp.text
+        stored = (kb / "okf" / "demo" / "concepts" / "alpha.md").read_bytes()
+        assert stored == text.encode("utf-8")
+        assert resp.json()["digest"] == _sha(stored) != opened["digest"]
+
+    def test_a_stale_digest_is_409_and_the_disk_is_unchanged(self, client, kb):
+        opened = _open_concept(client, "concepts/alpha")
+        target = kb / "okf" / "demo" / "concepts" / "alpha.md"
+        target.write_bytes(target.read_bytes() + b"\nedited elsewhere\n")
+        before = _tree(kb)
+        resp = _save_concept(
+            client, "concepts/alpha", "---\ntype: X\n---\n", opened["digest"]
+        )
+        assert resp.status_code == 409
+        assert resp.json() == {"detail": "the file changed since it was read"}
+        assert _tree(kb) == before
+
+    def test_a_create_of_an_existing_id_is_409_and_the_disk_is_unchanged(
+        self, client, kb
+    ):
+        before = _tree(kb)
+        resp = _save_concept(client, "concepts/alpha", "---\ntype: X\n---\n", None)
+        assert resp.status_code == 409
+        assert set(resp.json()) == {"detail"}
+        assert _tree(kb) == before
+
+    def test_a_text_the_check_refuses_is_400_with_its_issues(
+        self, client, kb, tmp_path
+    ):
+        before = _tree(kb)
+        resp = _save_concept(
+            client, "concepts/new", "---\ntype: [unclosed\n---\n", None
+        )
+        assert resp.status_code == 400
+        body = resp.json()
+        assert set(body) == {"detail", "issues"}
+        assert body["detail"] == "the text does not load as an OKF concept"
+        assert body["issues"] and all(i["severity"] == "error" for i in body["issues"])
+        assert {"severity", "code", "message"} <= set(body["issues"][0])
+        _clean(resp, tmp_path)
+        assert _tree(kb) == before
+
+    @pytest.mark.parametrize("cid", ["index", "a/LOG", "../escape", "a\\b"])
+    def test_another_refusal_stays_detail_only(self, cid, client, kb, tmp_path):
+        before = _tree(tmp_path)
+        resp = _save_concept(client, cid, "---\ntype: X\n---\n", None)
+        assert resp.status_code == 400
+        assert set(resp.json()) == {"detail"}
+        _clean(resp, tmp_path)
+        assert _tree(tmp_path) == before
+
+    def test_a_save_into_a_missing_bundle_is_404(self, client, tmp_path):
+        resp = client.post(
+            "/api/okf/nope/concept",
+            json={"id": "a", "text": "---\ntype: X\n---\n", "expected_digest": None},
+        )
+        assert resp.status_code == 404
+        _clean(resp, tmp_path)
+        assert not (tmp_path / "kb" / "okf" / "nope").exists()
+
+    def test_delete_with_a_wrong_digest_is_409_and_keeps_the_file(self, client, kb):
+        before = _tree(kb)
+        resp = client.delete(
+            "/api/okf/demo/concept", params={"id": "concepts/beta", "digest": _DIGEST}
+        )
+        assert resp.status_code == 409
+        assert _tree(kb) == before
+
+    def test_delete_with_its_digest_removes_only_that_file(self, client, kb):
+        opened = _open_concept(client, "concepts/beta")
+        resp = client.delete(
+            "/api/okf/demo/concept",
+            params={"id": "concepts/beta", "digest": opened["digest"]},
+        )
+        assert resp.status_code == 200
+        assert resp.json() == {"bundle": "demo", "id": "concepts/beta", "deleted": True}
+        assert not (kb / "okf" / "demo" / "concepts" / "beta.md").exists()
+        assert (kb / "okf" / "demo" / "concepts" / "alpha.md").exists()
+        again = client.delete(
+            "/api/okf/demo/concept",
+            params={"id": "concepts/beta", "digest": opened["digest"]},
+        )
+        assert again.status_code == 404
+
+    def test_delete_of_index_is_400(self, client, kb):
+        digest = _sha((kb / "okf" / "demo" / "index.md").read_bytes())
+        resp = client.delete(
+            "/api/okf/demo/concept", params={"id": "index", "digest": digest}
+        )
+        assert resp.status_code == 400
+        assert (kb / "okf" / "demo" / "index.md").exists()
+
+
+def _validate_okf(client, cid: str, text: str) -> dict:
+    resp = client.post("/api/okf/demo/validate", json={"id": cid, "text": text})
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+class TestValidate:
+    def test_a_one_line_change_is_one_del_and_one_add_row(self, client, kb):
+        before = _tree(kb)
+        opened = _open_concept(client, "concepts/alpha")
+        text = opened["text"].replace("status: stable", "status: draft")
+        body = _validate_okf(client, "concepts/alpha", text)
+        assert set(body) == {
+            "bundle",
+            "id",
+            "valid",
+            "issues",
+            "issues_truncated",
+            "exists",
+            "stored_digest",
+            "changed",
+            "diff",
+            "diff_omitted",
+        }
+        assert body["valid"] is True and body["exists"] is True
+        assert body["stored_digest"] == opened["digest"] and body["changed"] is True
+        assert body["diff_omitted"] is False
+        rows = body["diff"]
+        assert rows[0] == {"kind": "hunk", "text": "@@ -4,7 +4,7 @@"}
+        changed = [r for r in rows if r["kind"] in ("add", "del")]
+        assert changed == [
+            {"kind": "del", "text": "status: stable"},
+            {"kind": "add", "text": "status: draft"},
+        ]
+        assert {r["kind"] for r in rows} == {"hunk", "ctx", "add", "del"}
+        assert {"kind": "ctx", "text": "# a comment the editor must keep"} in rows
+        assert _tree(kb) == before  # a validate writes nothing
+
+    def test_an_unchanged_text_has_no_rows(self, client):
+        opened = _open_concept(client, "concepts/alpha")
+        body = _validate_okf(client, "concepts/alpha", opened["text"])
+        assert body["diff"] == [] and body["changed"] is False
+
+    def test_a_line_end_change_is_a_changed_line(self, client):
+        opened = _open_concept(client, "concepts/alpha")
+        body = _validate_okf(
+            client, "concepts/alpha", opened["text"].replace("\n", "\r\n", 1)
+        )
+        kinds = [r["kind"] for r in body["diff"]]
+        assert kinds.count("del") == 1 and kinds.count("add") == 1
+        assert {"kind": "del", "text": "---"} in body["diff"]
+        assert {"kind": "add", "text": "---"} in body["diff"]
+
+    def test_a_new_id_diffs_against_an_empty_text(self, client):
+        body = _validate_okf(client, "concepts/new", "---\ntype: Note\n---\nbody\n")
+        assert body["exists"] is False and body["stored_digest"] is None
+        assert body["changed"] is True and body["valid"] is True
+        assert [r["kind"] for r in body["diff"]] == ["hunk", "add", "add", "add", "add"]
+
+    def test_issues_of_the_check_come_back(self, client):
+        body = _validate_okf(client, "index", "---\ntype: [x\n---\n")
+        codes = {i["code"] for i in body["issues"]}
+        assert body["valid"] is False and "id-reserved" in codes
+        bad = _validate_okf(client, "../x", "x")
+        assert bad["valid"] is False and bad["exists"] is False
+        assert "id-unsafe" in {i["code"] for i in bad["issues"]}
+
+    def test_the_rows_are_cut_with_a_more_row(self, client):
+        from fsm_llm.monitor.constants import MAX_KNOWLEDGE_DIFF_LINES
+
+        text = "---\ntype: Note\n---\n" + "".join(f"line {i}\n" for i in range(600))
+        body = _validate_okf(client, "concepts/new", text)
+        rows = body["diff"]
+        assert len(rows) == MAX_KNOWLEDGE_DIFF_LINES + 1
+        total = 1 + 603  # one hunk header, then every line added
+        assert rows[-1] == {
+            "kind": "more",
+            "text": f"and {total - MAX_KNOWLEDGE_DIFF_LINES} more lines",
+        }
+
+    def test_the_diff_is_omitted_over_the_input_cap(self, client):
+        from fsm_llm.monitor.constants import MAX_KNOWLEDGE_DIFF_INPUT_LINES
+
+        text = "\n" * (MAX_KNOWLEDGE_DIFF_INPUT_LINES + 1)
+        body = _validate_okf(client, "concepts/alpha", text)
+        assert body["diff"] is None and body["diff_omitted"] is True
+        assert body["changed"] is True
+
+    def test_a_hostile_line_is_stripped_in_its_row_and_flagged(self, client):
+        opened = _open_concept(client, "concepts/alpha")
+        text = opened["text"].replace("status: stable", f"status: {_RLO}{_HOSTILE}")
+        body = _validate_okf(client, "concepts/alpha", text)
+        added = [r["text"] for r in body["diff"] if r["kind"] == "add"]
+        assert added == [f"status: {_HOSTILE}"]  # data, the bidi override removed
+        assert "control-chars" in {i["code"] for i in body["issues"]}
+
+    def test_a_validate_into_a_missing_bundle_is_404(self, client):
+        resp = client.post("/api/okf/nope/validate", json={"id": "a", "text": "x"})
+        assert resp.status_code == 404
+
+    def test_a_skill_file_validate(self, client, kb):
+        stored = (kb / "skills" / "pdf-tools" / "SKILL.md").read_text(encoding="utf-8")
+        text = stored.replace("license: Apache-2.0", "license: MIT")
+        resp = client.post(
+            "/api/skills/pdf-tools/validate", json={"path": "SKILL.md", "text": text}
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["folder"] == "pdf-tools" and body["path"] == "SKILL.md"
+        assert body["valid"] is True and body["exists"] is True
+        assert [r for r in body["diff"] if r["kind"] in ("add", "del")] == [
+            {"kind": "del", "text": "license: Apache-2.0"},
+            {"kind": "add", "text": "license: MIT"},
+        ]
+        renamed = stored.replace("name: pdf-tools", "name: other")
+        resp = client.post(
+            "/api/skills/pdf-tools/validate", json={"path": "SKILL.md", "text": renamed}
+        )
+        assert resp.json()["valid"] is False
+        new = client.post(
+            "/api/skills/pdf-tools/validate",
+            json={"path": "docs/new.md", "text": "a\n"},
+        ).json()
+        assert new["exists"] is False and new["valid"] is True
+        assert (
+            client.post(
+                "/api/skills/nope/validate", json={"path": "SKILL.md", "text": "x"}
+            ).status_code
+            == 404
+        )
+
+
+def _open_skill_file(client, path: str) -> dict:
+    resp = client.get("/api/skills/pdf-tools/file", params={"path": path})
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _save_skill(client, path: str, text: str, digest: str | None, folder="pdf-tools"):
+    return client.post(
+        f"/api/skills/{folder}/file",
+        json={"path": path, "text": text, "expected_digest": digest},
+    )
+
+
+class TestSkillWrites:
+    def test_create_a_skill_then_open_it(self, client, kb):
+        resp = client.post("/api/skills", json={"folder": "fresh-skill"})
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["folder"] == "fresh-skill" and body["name"] == "fresh-skill"
+        assert body["editable"] is True and body["issues"] == []
+        assert client.get("/api/skills/fresh-skill").json() == body
+        folders = [row["folder"] for row in client.get("/api/skills").json()["skills"]]
+        assert "fresh-skill" in folders
+
+    def test_create_an_existing_skill_is_409_and_changes_nothing(self, client, kb):
+        before = _tree(kb)
+        assert client.post("/api/skills", json={"folder": "notes"}).status_code == 409
+        assert _tree(kb) == before
+
+    def test_the_first_create_makes_a_missing_root(self, tmp_path):
+        root = tmp_path / "later" / "skills"
+        client = _serve(skills=root)
+        assert client.post("/api/skills", json={"folder": "first"}).status_code == 200
+        assert (root / "first" / "SKILL.md").is_file()
+
+    def test_an_unchanged_skill_md_save_is_byte_identical_and_answers_the_detail(
+        self, client, kb
+    ):
+        target = kb / "skills" / "pdf-tools" / "SKILL.md"
+        data = target.read_bytes()
+        opened = client.get("/api/skills/pdf-tools").json()
+        resp = _save_skill(client, "SKILL.md", opened["text"], opened["digest"])
+        assert resp.status_code == 200, resp.text
+        assert target.read_bytes() == data
+        body = resp.json()
+        assert set(body) == set(opened) | {"path", "saved_digest"}
+        assert body["path"] == "SKILL.md" and body["saved_digest"] == _sha(data)
+        assert body["frontmatter"] == opened["frontmatter"]
+
+    def test_a_resource_save_keeps_its_execute_bit_and_answers_the_file(
+        self, client, kb
+    ):
+        target = kb / "skills" / "pdf-tools" / "scripts" / "extract.py"
+        target.chmod(0o755)
+        opened = _open_skill_file(client, "scripts/extract.py")
+        text = opened["text"] + "# edited\r\n"
+        resp = _save_skill(client, "scripts/extract.py", text, opened["digest"])
+        assert resp.status_code == 200, resp.text
+        assert target.read_bytes() == text.encode("utf-8")
+        assert target.stat().st_mode & 0o777 == 0o755
+        body = resp.json()
+        assert body == {
+            **_open_skill_file(client, "scripts/extract.py"),
+            "saved_digest": _sha(text.encode("utf-8")),
+        }
+
+    def test_create_a_resource_then_open_it(self, client, kb):
+        resp = _save_skill(client, "docs/usage.md", "Use it.\n", None)
+        assert resp.status_code == 200, resp.text
+        assert (kb / "skills" / "pdf-tools" / "docs" / "usage.md").read_bytes() == (
+            b"Use it.\n"
+        )
+        opened = _open_skill_file(client, "docs/usage.md")
+        assert opened["text"] == "Use it.\n"
+        assert resp.json() == {**opened, "saved_digest": opened["digest"]}
+
+    def test_a_stale_digest_is_409_and_the_disk_is_unchanged(self, client, kb):
+        opened = _open_skill_file(client, "reference.md")
+        (kb / "skills" / "pdf-tools" / "reference.md").write_text(
+            "changed\n", encoding="utf-8"
+        )
+        before = _tree(kb)
+        resp = _save_skill(client, "reference.md", "mine\n", opened["digest"])
+        assert resp.status_code == 409
+        assert _tree(kb) == before
+
+    def test_a_create_of_an_existing_file_is_409(self, client, kb):
+        before = _tree(kb)
+        assert _save_skill(client, "reference.md", "x\n", None).status_code == 409
+        assert _tree(kb) == before
+
+    def test_a_skill_md_with_another_name_is_400_with_its_issues(
+        self, client, kb, tmp_path
+    ):
+        opened = client.get("/api/skills/notes").json()
+        before = _tree(kb)
+        text = opened["text"].replace("name: notes", "name: other")
+        resp = _save_skill(client, "SKILL.md", text, opened["digest"], folder="notes")
+        assert resp.status_code == 400
+        body = resp.json()
+        assert set(body) == {"detail", "issues"}
+        assert "name-dir-mismatch" in {i["code"] for i in body["issues"]}
+        _clean(resp, tmp_path)
+        assert _tree(kb) == before
+
+    def test_delete_of_skill_md_is_400_and_keeps_it(self, client, kb):
+        target = kb / "skills" / "pdf-tools" / "SKILL.md"
+        before = _tree(kb)
+        resp = client.delete(
+            "/api/skills/pdf-tools/file",
+            params={"path": "SKILL.md", "digest": _sha(target.read_bytes())},
+        )
+        assert resp.status_code == 400
+        assert set(resp.json()) == {"detail"}
+        assert _tree(kb) == before
+
+    def test_delete_with_a_wrong_digest_is_409_then_with_its_digest_is_200(
+        self, client, kb
+    ):
+        before = _tree(kb)
+        params = {"path": "reference.md", "digest": _DIGEST}
+        assert (
+            client.delete("/api/skills/pdf-tools/file", params=params).status_code
+            == 409
+        )
+        assert _tree(kb) == before
+        opened = _open_skill_file(client, "reference.md")
+        params["digest"] = opened["digest"]
+        resp = client.delete("/api/skills/pdf-tools/file", params=params)
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "folder": "pdf-tools",
+            "path": "reference.md",
+            "deleted": True,
+        }
+        assert not (kb / "skills" / "pdf-tools" / "reference.md").exists()
+
+    def test_delete_of_a_folder_is_refused(self, client, kb):
+        before = _tree(kb)
+        resp = client.delete(
+            "/api/skills/pdf-tools/file", params={"path": "scripts", "digest": _DIGEST}
+        )
+        assert resp.status_code == 400
+        assert _tree(kb) == before
+
+
+def _race(post, wrap_target: str, monkeypatch) -> list[int]:
+    """Run *post* in two threads at once, with the read of the stored file inside the
+    writer's lock slowed down, so two saves that both passed the digest check would both
+    write: the statuses, sorted."""
+    import importlib
+    import threading
+    import time
+
+    module_name, _, name = wrap_target.rpartition(".")
+    module = importlib.import_module(module_name)
+    real = getattr(module, name)
+
+    def slow(*args, **kwargs):
+        found = real(*args, **kwargs)
+        time.sleep(0.3)
+        return found
+
+    monkeypatch.setattr(module, name, slow)
+    start = threading.Barrier(2)
+    statuses: list[int] = []
+
+    def run(index: int) -> None:
+        start.wait()
+        statuses.append(post(index).status_code)
+
+    threads = [threading.Thread(target=run, args=(i,)) for i in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    return sorted(statuses)
+
+
+class TestConcurrentSaves:
+    """Two saves with the same opened digest: the digest check and the write share one lock
+    hold (D-004), so exactly one wins and the other is a 409. With the lock removed both
+    pass the check and both write (a mutant run fails this row)."""
+
+    def test_two_okf_saves_with_one_digest(self, client, kb, monkeypatch):
+        opened = _open_concept(client, "concepts/alpha")
+        texts = [opened["text"] + f"\nwriter {i}\n" for i in range(2)]
+        statuses = _race(
+            lambda i: _save_concept(
+                client, "concepts/alpha", texts[i], opened["digest"]
+            ),
+            "fsm_llm.okf.editing._read_stored_for_change",
+            monkeypatch,
+        )
+        assert statuses == [200, 409]
+        stored = (kb / "okf" / "demo" / "concepts" / "alpha.md").read_text(
+            encoding="utf-8"
+        )
+        assert stored in texts
+
+    def test_two_skill_saves_with_one_digest(self, client, kb, monkeypatch):
+        opened = _open_skill_file(client, "reference.md")
+        texts = [opened["text"] + f"\nwriter {i}\n" for i in range(2)]
+        statuses = _race(
+            lambda i: _save_skill(client, "reference.md", texts[i], opened["digest"]),
+            "fsm_llm.skills.editing._read_stored_for_change",
+            monkeypatch,
+        )
+        assert statuses == [200, 409]
+        stored = (kb / "skills" / "pdf-tools" / "reference.md").read_text(
+            encoding="utf-8"
+        )
+        assert stored in texts

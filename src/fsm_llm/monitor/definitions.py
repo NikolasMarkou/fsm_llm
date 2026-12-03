@@ -13,6 +13,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from fsm_llm import LLMUsage
+from fsm_llm.constants import OKF_MAX_FILE_BYTES, SKILL_MAX_FILE_BYTES
 
 from .constants import (
     DEFAULT_AGENT_MAX_ITERATIONS,
@@ -34,6 +35,7 @@ from .constants import (
     MAX_COMMAND_LENGTH,
     MAX_EVENT_TYPE_LENGTH,
     MAX_INSTANCES_LIMIT,
+    MAX_KNOWLEDGE_QUERY_CHARS,
     MAX_LABEL_LENGTH,
     MAX_LIBRARY_NAME_LENGTH,
     MAX_MESSAGE_LENGTH,
@@ -477,6 +479,62 @@ class BuilderCommandRequest(BaseModel):
     session_id: str
     command: str = Field(..., max_length=MAX_COMMAND_LENGTH)
     args: dict[str, Any] = Field(default_factory=dict)
+
+
+# --- Knowledge page requests (plan f6945fe6; closed routes, not exported) ---
+# A request names a bundle, a concept id, a skill folder or a path relative to it, never a
+# file-system path (D-005); the package rules judge each value, the bounds here only cap what
+# reaches them. A text is capped in characters at the format's byte cap (a first filter: a text
+# of more characters has more UTF-8 bytes); the byte cap itself is the package's.
+
+
+class CreateOkfBundleRequest(BaseModel):
+    """``POST /api/okf``: create the empty bundle folder ``name``."""
+
+    model_config = ConfigDict(extra="forbid")  # a closed route: a stray field is a 422
+
+    name: str = Field(..., max_length=MAX_KNOWLEDGE_QUERY_CHARS)
+
+
+class OkfTextRequest(BaseModel):
+    """``POST /api/okf/{bundle}/validate``: the issues and the diff of ``text`` as ``id``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(..., max_length=MAX_KNOWLEDGE_QUERY_CHARS)
+    text: str = Field(..., max_length=OKF_MAX_FILE_BYTES)
+
+
+class SaveOkfConceptRequest(OkfTextRequest):
+    """``POST /api/okf/{bundle}/concept``: save ``text`` as ``id``. ``expected_digest`` is
+    required: the digest the editor opened (a replace), or ``null`` (an exclusive create)."""
+
+    expected_digest: str | None = Field(..., max_length=MAX_KNOWLEDGE_QUERY_CHARS)
+
+
+class CreateSkillRequest(BaseModel):
+    """``POST /api/skills``: create the skill folder ``folder`` with a template ``SKILL.md``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    folder: str = Field(..., max_length=MAX_KNOWLEDGE_QUERY_CHARS)
+
+
+class SkillTextRequest(BaseModel):
+    """``POST /api/skills/{folder}/validate``: the issues and the diff of ``text`` as
+    ``path`` (``SKILL.md`` or a resource path relative to the folder)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(..., max_length=MAX_KNOWLEDGE_QUERY_CHARS)
+    text: str = Field(..., max_length=SKILL_MAX_FILE_BYTES)
+
+
+class SaveSkillFileRequest(SkillTextRequest):
+    """``POST /api/skills/{folder}/file``: save ``text`` as ``path``; ``expected_digest`` as
+    for ``SaveOkfConceptRequest`` (required, ``null`` creates)."""
+
+    expected_digest: str | None = Field(..., max_length=MAX_KNOWLEDGE_QUERY_CHARS)
 
 
 def model_to_dict(obj: Any) -> dict[str, Any] | None:

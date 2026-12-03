@@ -13,12 +13,19 @@ shown as a view is control-stripped here (D-017) and escaped again by the page, 
 non-string frontmatter value is one capped line of JSON. Lists are capped at
 ``MAX_KNOWLEDGE_LISTED`` or ``MAX_KNOWLEDGE_ROWS`` with a ``truncated`` flag. Every call
 loads the bundle or the skills root again (no cache, bounded by the package limits).
+
+The writes (step 5) are the package writers (``okf.save_concept_file``,
+``skills.save_skill_file`` and their create and delete) with the digest rule of D-004;
+a save answers the refreshed document in the shape of its GET. A validate answers the
+package check's issues and a bounded line diff against the stored file (D-018).
 """
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -31,19 +38,26 @@ from fsm_llm.okf import (
     bundle_path,
     check_bundle,
     check_concept_text,
+    create_bundle,
+    delete_concept_file,
     incomplete_note,
     list_bundles,
     load_bundle,
     parse_concept_text,
     read_concept_file,
+    save_concept_file,
 )
 from fsm_llm.skills import (
     SkillError,
     SkillLimits,
     check_skill_file,
+    create_skill,
+    delete_skill_file,
     load_skills,
     parse_skill_text,
     read_skill_file,
+    save_skill_file,
+    skill_path,
     skipped_note,
 )
 from fsm_llm.skills import incomplete_note as skills_incomplete_note
@@ -51,18 +65,28 @@ from fsm_llm.skills.catalog import _SKILL_MD, _candidates
 from fsm_llm.text import capped_line, strip_unsafe_text
 
 from .constants import (
+    MAX_KNOWLEDGE_DIFF_INPUT_LINES,
+    MAX_KNOWLEDGE_DIFF_LINES,
     MAX_KNOWLEDGE_LISTED,
     MAX_KNOWLEDGE_ROWS,
     MAX_KNOWLEDGE_VALUE_CHARS,
 )
 
 __all__ = [
+    "create_okf_bundle",
+    "create_skill_folder",
+    "delete_okf_concept",
+    "delete_skill_document",
     "okf_bundles",
     "okf_concept",
     "okf_overview",
+    "save_okf_concept",
+    "save_skill_document",
     "skill_detail",
     "skill_file",
     "skills_list",
+    "validate_okf",
+    "validate_skill_file",
 ]
 
 
@@ -399,3 +423,203 @@ def skill_file(root: Path, folder: str, path: str) -> dict[str, Any]:
     editable, reason}`` from ``skills.read_skill_file`` (the stored bytes). Refusals:
     those of the reader."""
     return {"folder": folder, "path": path, **read_skill_file(root, folder, path)}
+
+
+# --- Validate, save, create and delete (the write routes) ---
+
+# A stored file the validate diffs as empty: none yet, or a name the check reports itself.
+_NOT_STORED = frozenset({"not_found", "bad_name", "reserved"})
+_DIFF_KINDS = {"@": "hunk", "+": "add", "-": "del", " ": "ctx"}
+
+
+def _code(refused: Exception) -> object:
+    details = getattr(refused, "details", None)
+    return details.get("code") if isinstance(details, dict) else None
+
+
+def _stored(read: Callable[[], dict[str, Any]]) -> dict[str, Any] | None:
+    """The stored file *read* returns, or ``None`` when there is none to compare with."""
+    try:
+        return read()
+    except (OKFError, SkillError) as refused:
+        if _code(refused) in _NOT_STORED:
+            return None
+        raise
+
+
+def _lines(text: str) -> list[str]:
+    """*text* split after each ``\\n`` (a ``\\r`` stays on its line, so a change of line
+    end is a changed line; no other separator splits, unlike ``str.splitlines``)."""
+    parts = text.split("\n")
+    lines = [f"{part}\n" for part in parts[:-1]]
+    return [*lines, parts[-1]] if parts[-1] else lines
+
+
+def _diff(stored: str, edited: str) -> tuple[list[dict[str, str]] | None, bool]:
+    """``(rows, omitted)``: the unified diff of *stored* to *edited* as ``{kind, text}``
+    rows (``kind`` in ``hunk``, ``add``, ``del``, ``ctx``, then one ``more`` row past
+    ``MAX_KNOWLEDGE_DIFF_LINES``), each text one display line, control-stripped (D-017).
+    Over ``MAX_KNOWLEDGE_DIFF_INPUT_LINES`` lines on either side: ``(None, True)``
+    (``difflib`` is quadratic in the worst case, D-018)."""
+    old, new = _lines(stored), _lines(edited)
+    if max(len(old), len(new)) > MAX_KNOWLEDGE_DIFF_INPUT_LINES:
+        return None, True
+    rows: list[dict[str, str]] = []
+    total = 0
+    for index, line in enumerate(difflib.unified_diff(old, new, lineterm="")):
+        if index < 2:  # the `---` and `+++` file headers
+            continue
+        total += 1
+        if len(rows) < MAX_KNOWLEDGE_DIFF_LINES:
+            kind = _DIFF_KINDS[line[0]]
+            shown = line if kind == "hunk" else line[1:]
+            shown = shown.removesuffix("\n").removesuffix("\r")
+            rows.append(
+                {"kind": kind, "text": strip_unsafe_text(shown, multiline=True)}
+            )
+    if total > len(rows):
+        rows.append({"kind": "more", "text": f"and {total - len(rows)} more lines"})
+    return rows, False
+
+
+def _verdict(
+    stored: dict[str, Any] | None, text: str, issues: list[Any]
+) -> dict[str, Any]:
+    """The shared part of a validate reply (``validate_okf``, ``validate_skill_file``)."""
+    before = stored["text"] if stored is not None else ""
+    diff, omitted = _diff(before, text)
+    issue_rows, issues_cut = _issue_rows(issues)
+    return {
+        "valid": not any(issue.severity == "error" for issue in issues),
+        "issues": issue_rows,
+        "issues_truncated": issues_cut,
+        "exists": stored is not None,
+        "stored_digest": stored["digest"] if stored is not None else None,
+        "changed": stored is None or before != text,
+        "diff": diff,
+        "diff_omitted": omitted,
+    }
+
+
+def validate_okf(root: Path, name: str, concept_id: str, text: str) -> dict[str, Any]:
+    """The issues and the diff of *text* saved as *concept_id* of bundle *name*; writes
+    nothing.
+
+    Interface contract: ``{bundle, id, valid, issues, issues_truncated, exists,
+    stored_digest, changed, diff: [{kind, text}] | None, diff_omitted}``. ``issues`` are
+    ``okf.check_concept_text`` (``valid`` is no ``error`` among them: the check of a save
+    passes, which can still meet ``exists`` or ``conflict``); the diff is against the
+    stored file, or against an empty text when there is none (``exists`` false) or the id
+    is refused (its issue says why). Refusals: the bundle's (``bad_name``, ``not_found``),
+    a stored file that is a link or special file (``unsafe_path``), ``too_large``, ``io``."""
+    path = _bundle_dir(root, name)
+    stored = _stored(lambda: read_concept_file(path, concept_id))
+    issues = check_concept_text(concept_id, text)
+    return {"bundle": name, "id": concept_id, **_verdict(stored, text, issues)}
+
+
+def _make_root(root: Path, error: type[OKFError] | type[SkillError]) -> None:
+    """Make the configured root on the first create (the ``--library`` rule: a missing
+    directory starts and the first write makes it); the root is the flag's, never a
+    request's (D-005)."""
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise error(
+            "the file system refused the operation", details={"code": "io"}
+        ) from exc
+
+
+def create_okf_bundle(root: Path, name: str) -> dict[str, Any]:
+    """Create the empty bundle folder *name* (``okf.create_bundle``, the root made first
+    when missing) and answer its overview (the ``okf_overview`` shape). Refusals:
+    ``bad_name``, ``unsafe_path``, ``exists``, ``io``."""
+    _make_root(root, OKFError)
+    create_bundle(root, name)
+    return okf_overview(root, name)
+
+
+def save_okf_concept(
+    root: Path, name: str, concept_id: str, text: str, expected_digest: str | None
+) -> dict[str, Any]:
+    """Save *text* as *concept_id* of bundle *name* (``okf.save_concept_file``: a digest
+    replaces, ``None`` creates exclusively) and answer the refreshed concept.
+
+    Interface contract: the ``okf_concept`` shape read after the save, plus
+    ``saved_digest`` (the digest of what this save wrote; ``digest`` is that of the
+    ``text`` answered, equal unless another writer came between). Refusals: those of the
+    writer (``invalid`` carries ``details["issues"]``, ``conflict`` and ``exists`` leave
+    the disk unchanged)."""
+    path = _bundle_dir(root, name)
+    saved = save_concept_file(path, concept_id, text, expected_digest=expected_digest)
+    return {**okf_concept(root, name, concept_id), "saved_digest": saved}
+
+
+def delete_okf_concept(
+    root: Path, name: str, concept_id: str, expected_digest: str
+) -> dict[str, Any]:
+    """Delete the file of *concept_id* of bundle *name* when its bytes hash to
+    *expected_digest* (``okf.delete_concept_file``): ``{bundle, id, deleted: true}``.
+    Refusals: ``conflict``, ``reserved``, ``unsafe_path``, ``not_found``, ``io``."""
+    path = _bundle_dir(root, name)
+    delete_concept_file(path, concept_id, expected_digest=expected_digest)
+    return {"bundle": name, "id": concept_id, "deleted": True}
+
+
+def _skill_dir(root: Path, folder: str) -> None:
+    """The existing editable skill folder *folder* (``skills.skill_path`` checks the name,
+    a root that is one skill and a link), else ``not_found``."""
+    if not skill_path(root, folder).is_dir():
+        raise SkillError("no such skill or file", details={"code": "not_found"})
+
+
+def validate_skill_file(
+    root: Path, folder: str, path: str, text: str
+) -> dict[str, Any]:
+    """The issues and the diff of *text* saved as *path* of skill *folder*; writes
+    nothing.
+
+    Interface contract: ``{folder, path, valid, issues, issues_truncated, exists,
+    stored_digest, changed, diff, diff_omitted}`` as for ``validate_okf``, the issues of
+    ``skills.check_skill_file``. The folder must be an existing editable skill folder
+    (``bad_name``, ``unsafe_path``, ``not_found``)."""
+    _skill_dir(root, folder)
+    stored = _stored(lambda: read_skill_file(root, folder, path))
+    issues = check_skill_file(folder, path, text)
+    return {"folder": folder, "path": path, **_verdict(stored, text, issues)}
+
+
+def create_skill_folder(root: Path, folder: str) -> dict[str, Any]:
+    """Create skill *folder* with its template ``SKILL.md`` (``skills.create_skill``, the
+    root made first when missing) and answer it in the ``skill_detail`` shape. Refusals:
+    ``bad_name``, ``unsafe_path``, ``exists``, ``io``."""
+    _make_root(root, SkillError)
+    create_skill(root, folder)
+    return skill_detail(root, folder)
+
+
+def save_skill_document(
+    root: Path, folder: str, path: str, text: str, expected_digest: str | None
+) -> dict[str, Any]:
+    """Save *text* as *path* of skill *folder* (``skills.save_skill_file``) and answer the
+    refreshed document.
+
+    Interface contract: for ``SKILL.md`` the ``skill_detail`` shape plus ``path``, for a
+    resource the ``skill_file`` shape; both plus ``saved_digest`` as in
+    ``save_okf_concept``. Refusals: those of the writer."""
+    saved = save_skill_file(root, folder, path, text, expected_digest=expected_digest)
+    if path == _SKILL_MD:
+        reply = {**skill_detail(root, folder), "path": path}
+    else:
+        reply = skill_file(root, folder, path)
+    return {**reply, "saved_digest": saved}
+
+
+def delete_skill_document(
+    root: Path, folder: str, path: str, expected_digest: str
+) -> dict[str, Any]:
+    """Delete resource *path* of skill *folder* (``skills.delete_skill_file``; never
+    ``SKILL.md``, never a folder): ``{folder, path, deleted: true}``. Refusals:
+    ``reserved``, ``conflict``, ``unsafe_path``, ``not_found``, ``bad_name``, ``io``."""
+    delete_skill_file(root, folder, path, expected_digest=expected_digest)
+    return {"folder": folder, "path": path, "deleted": True}

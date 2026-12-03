@@ -216,6 +216,14 @@ _ROUTES = [
     ("GET", "/api/skills"),
     ("GET", "/api/skills/{folder}"),
     ("GET", "/api/skills/{folder}/file"),
+    ("POST", "/api/okf"),
+    ("POST", "/api/okf/{bundle}/validate"),
+    ("POST", "/api/okf/{bundle}/concept"),
+    ("DELETE", "/api/okf/{bundle}/concept"),
+    ("POST", "/api/skills"),
+    ("POST", "/api/skills/{folder}/validate"),
+    ("POST", "/api/skills/{folder}/file"),
+    ("DELETE", "/api/skills/{folder}/file"),
     ("WebSocket", "/ws"),
 ]
 
@@ -230,7 +238,7 @@ _ROUTE_HOMES = (
     + ["routes_agent"] * 5
     + ["routes_visualize"] * 7
     + ["routes_builder"] * 7
-    + ["routes_knowledge"] * 6
+    + ["routes_knowledge"] * 14
     + ["websocket"]
 )
 
