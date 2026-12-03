@@ -1193,6 +1193,7 @@
     "fsm_llm.monitor.instance_manager.workflow_presets",
     "fsm_llm.monitor.otel",
     "fsm_llm.monitor.server.design_wire",
+    "fsm_llm.okf.editing",
     "fsm_llm.policy",
     "fsm_llm.policy.constants",
     "fsm_llm.reasoning",

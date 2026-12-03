@@ -5,6 +5,7 @@ The format layer, a layer package: ``models`` (the trust tier, an issue, the loa
 limits, a concept), ``parser`` (the tolerant parser), ``links`` (ids and links),
 ``bundle`` (the in-memory bundle, link graph and search), ``loader`` (bounded
 loading), ``checker`` (conformance checks), ``writer`` (rendering and writing),
+``editing`` (byte-faithful editing of one concept file, for an editor),
 ``reading`` (the helpers of the agent tools and the CLI), ``memory_export``
 (``bundle_from_memory_entries``, not re-exported here: import it by that module's name) and
 ``cli`` (the ``fsm-llm-okf`` command). The plain-FSM handler is in
@@ -36,6 +37,15 @@ from fsm_llm.text import (
 
 from .bundle import OKFBundle, incomplete_note
 from .checker import check_bundle
+from .editing import (
+    bundle_path,
+    check_concept_text,
+    create_bundle,
+    delete_concept_file,
+    list_bundles,
+    read_concept_file,
+    save_concept_file,
+)
 from .loader import load_bundle
 from .models import (
     INCOMPLETE_CODES,
@@ -58,17 +68,24 @@ __all__ = [
     "OKFLimits",
     "TrustTier",
     "body_page",
+    "bundle_path",
     "capped_issues",
     "capped_line",
     "capped_note",
     "check_bundle",
+    "check_concept_text",
     "close_ids",
+    "create_bundle",
+    "delete_concept_file",
     "has_lone_surrogate",
     "incomplete_note",
     "iso_utc",
+    "list_bundles",
     "load_bundle",
     "parse_concept_text",
     "parse_okf_datetime",
+    "read_concept_file",
+    "save_concept_file",
     "strip_unsafe_text",
     "text_page",
     "write_bundle",

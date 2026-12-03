@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+import uuid
 from contextlib import suppress
 from datetime import date, datetime
 from pathlib import Path
@@ -198,19 +199,57 @@ def _target_problem(root: Path, rel: str) -> str | None:
     return None
 
 
+_TEMP_FLAGS = (
+    os.O_WRONLY
+    | os.O_CREAT
+    | os.O_EXCL
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_BINARY", 0)
+)
+
+
 # DECISION plan-2026-10-21T140931-095ea5f8/D-014
 # Do NOT swap this private copy for a shared helper (the
 # `agents/semantic_memory.py` anchor and the layering rule forbid it), and do
 # NOT widen the cleanup to `except BaseException`.
-def _atomic_write(path: Path, data: bytes) -> None:
-    """Write *data* to *path* via a temp file and rename; removed on ANY failure."""
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".okf-tmp")
+# DECISION plan-2026-12-03T061049-f6945fe6/D-012
+# A create publishes with `os.link` (an existing name fails it, so one of several
+# creators wins), NOT `os.replace` after an `exists()` check (two steps: the last
+# writer silently wins). Do NOT drop `mode` on a replace: `mkstemp` makes 0600,
+# which would strip a user's 0644 or an execute bit on every edit.
+def _atomic_write(
+    path: Path, data: bytes, *, exclusive: bool = False, mode: int | None = None
+) -> None:
+    """Write *data* to *path* via a temp file beside it; the temp file is removed on
+    ANY failure.
+
+    Interface contract: publishes with ``os.replace``, or with ``os.link`` when
+    ``exclusive`` (``FileExistsError`` when *path* exists, which is then left as it
+    was). ``mode=None`` keeps the ``mkstemp`` temp file (0600, what ``write_bundle``
+    writes). With a ``mode`` the temp file is created with it, so on a create the
+    umask applies (0o666: the umask decides, as ``core.fsm_library._create``); on a
+    replace (not ``exclusive``) the bits are then set exactly, so the replaced
+    file keeps its permission bits. Ownership, extended attributes and other
+    hardlinks of a replaced file are not kept. ``OSError`` on any failure."""
+    if mode is None:
+        fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".okf-tmp")
+    else:
+        tmp = str(path.parent / f".{uuid.uuid4().hex}.okf-tmp")
+        fd = os.open(tmp, _TEMP_FLAGS, mode)
     try:
         with os.fdopen(fd, "wb") as handle:
+            if mode is not None and not exclusive:
+                if hasattr(os, "fchmod"):
+                    os.fchmod(handle.fileno(), mode)
+                else:  # Windows before 3.13: only the read-only bit exists there
+                    os.chmod(tmp, mode)
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        if exclusive:
+            os.link(tmp, path)
+        else:
+            os.replace(tmp, path)
     finally:
         with suppress(OSError):  # gone after a successful rename
             os.unlink(tmp)

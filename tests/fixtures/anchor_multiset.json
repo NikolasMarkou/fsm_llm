@@ -1794,6 +1794,26 @@
       "delta": 1,
       "reason": "plan-2026-12-02T201646-fbd481b2/D-008: redundant-gate rule in check_fsm",
       "token": "plan-2026-12-02T201646-fbd481b2/D-008"
+    },
+    {
+      "delta": 1,
+      "reason": "plan f6945fe6 D-002 D-004 D-011 D-012",
+      "token": "plan-2026-12-03T061049-f6945fe6/D-002"
+    },
+    {
+      "delta": 1,
+      "reason": "plan f6945fe6 D-002 D-004 D-011 D-012",
+      "token": "plan-2026-12-03T061049-f6945fe6/D-004"
+    },
+    {
+      "delta": 1,
+      "reason": "plan f6945fe6 D-002 D-004 D-011 D-012",
+      "token": "plan-2026-12-03T061049-f6945fe6/D-011"
+    },
+    {
+      "delta": 1,
+      "reason": "plan f6945fe6 D-002 D-004 D-011 D-012",
+      "token": "plan-2026-12-03T061049-f6945fe6/D-012"
     }
   ]
 }

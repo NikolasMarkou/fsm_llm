@@ -442,6 +442,23 @@ OKF_INCOMPLETE_NOTE = (
 # Characters of one memory entry exported as a concept body: at most 200 KB of
 # UTF-8, so the written file still loads under `OKF_MAX_FILE_BYTES`.
 OKF_EXPORT_TEXT_MAX_CHARS = 50_000
+# Bundle folders `okf.editing.list_bundles` returns from one root (the rest are counted).
+OKF_MAX_BUNDLES_LISTED = 500
+
+# The `details["code"]` of a refused single-file edit (`fsm_llm.okf.editing` and
+# `fsm_llm.skills.editing`): one vocabulary for both formats and their callers.
+FILE_EDIT_CODES = (
+    "bad_name",
+    "invalid",
+    "unsafe_path",
+    "reserved",
+    "too_large",
+    "not_text",
+    "exists",
+    "not_found",
+    "conflict",
+    "io",
+)
 
 # --------------------------------------------------------------
 # Agent Skills (fsm_llm.skills) limits

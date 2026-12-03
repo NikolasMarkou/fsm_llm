@@ -373,6 +373,51 @@ class TestReadBytes:
         assert data == b""  # nobody writes: it opens without blocking and is empty
 
 
+class TestReadBytesRegularOnly:
+    """``regular_only=True`` (plan f6945fe6, D-011): an editor must never read a FIFO, a
+    device or a directory as an empty file, or its next save would replace it."""
+
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no mkfifo")
+    def test_a_fifo_is_refused_without_blocking(self, tmp_path: Path) -> None:
+        fifo = tmp_path / "pipe.md"
+        os.mkfifo(fifo)
+
+        with pytest.raises(OSError) as caught:
+            _on_a_thread(lambda: read_bytes(fifo, 100, regular_only=True))
+
+        assert caught.value.errno == errno.EINVAL
+        assert stat.S_ISFIFO(os.lstat(fifo).st_mode)
+
+    def test_a_directory_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(OSError):
+            read_bytes(tmp_path, 10, regular_only=True)
+
+    @pytest.mark.skipif(not os.path.exists("/dev/null"), reason="no /dev/null")
+    def test_a_device_is_refused(self) -> None:
+        with pytest.raises(OSError) as caught:
+            read_bytes(Path("/dev/null"), 10, regular_only=True)
+        assert caught.value.errno == errno.EINVAL
+
+    def test_a_regular_file_is_read_as_before(self, tmp_path: Path) -> None:
+        path = tmp_path / "s.md"
+        path.write_bytes(b"hello")
+        assert read_bytes(path, 1000, regular_only=True) == b"hello"
+        assert read_bytes(path, 1, regular_only=True) == b"he"
+
+    @pytest.mark.skipif(not hasattr(os, "O_NOFOLLOW"), reason="no O_NOFOLLOW")
+    def test_a_final_symlink_is_still_refused(self, tmp_path: Path) -> None:
+        target = tmp_path / "secret.txt"
+        target.write_bytes(b"top secret")
+        link = tmp_path / "link.md"
+        symlink_or_skip(link, target)
+        with pytest.raises(OSError):
+            read_bytes(link, 100, regular_only=True)
+
+    @pytest.mark.skipif(not os.path.exists("/dev/null"), reason="no /dev/null")
+    def test_the_default_keeps_reading_a_special_file(self) -> None:
+        assert read_bytes(Path("/dev/null"), 10) == b""
+
+
 class TestReadBytesWithoutNoFollow:
     """Windows has no ``O_NOFOLLOW``: the file is checked after the open (the symlink
     race of ``skills/catalog.py`` D-023 was wide open there, CI run 43959038258).

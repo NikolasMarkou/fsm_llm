@@ -180,15 +180,23 @@ def load_yaml(
     return data
 
 
-def read_bytes(path: Path, limit: int) -> bytes:
+# DECISION plan-2026-12-03T061049-f6945fe6/D-011
+# `regular_only` is opt-in: do NOT make it the default (the loaders read a FIFO as empty and
+# skip nothing more, a pinned behaviour), and do NOT replace the `fstat` of the open handle by an
+# `is_file()` test before the open (a check, then a use). An editor reads with it, because a
+# FIFO read as empty would be REPLACED by a regular file on the next save.
+def read_bytes(path: Path, limit: int, *, regular_only: bool = False) -> bytes:
     """Read at most ``limit + 1`` bytes; never follows a final symlink.
 
     Interface contract: raises ``OSError`` for a symlink, a missing or
-    unreadable file; a FIFO opens without blocking and reads as empty. Where
-    the platform has no ``O_NOFOLLOW`` (Windows), the file is checked after the
-    open instead: the name must not be a symlink and must still be the file the
-    handle holds (``OSError`` ``ELOOP`` otherwise), so a link swapped in after
-    the caller's checks is refused there too. POSIX behaviour is unchanged."""
+    unreadable file; a FIFO opens without blocking and reads as empty, unless
+    ``regular_only`` is set: then anything the open handle's ``fstat`` does not
+    call a regular file (a FIFO, a device, a directory) raises ``OSError``
+    ``EINVAL`` before a byte is read. Where the platform has no ``O_NOFOLLOW``
+    (Windows), the file is checked after the open instead: the name must not be
+    a symlink and must still be the file the handle holds (``OSError``
+    ``ELOOP`` otherwise), so a link swapped in after the caller's checks is
+    refused there too. POSIX behaviour is unchanged."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     with os.fdopen(os.open(path, flags), "rb") as handle:
         if not hasattr(os, "O_NOFOLLOW"):
@@ -197,6 +205,8 @@ def read_bytes(path: Path, limit: int) -> bytes:
                 named.st_ino and opened.st_ino and not os.path.samestat(named, opened)
             ):
                 raise OSError(errno.ELOOP, "not the file that was opened", str(path))
+        if regular_only and not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            raise OSError(errno.EINVAL, "not a regular file")
         return handle.read(limit + 1)
 
 

@@ -737,7 +737,7 @@ fsm_llm.frontmatter.Note alias Callable[[Literal['error', 'warning', 'info'], st
 fsm_llm.frontmatter.SURROGATE_RE Pattern
 fsm_llm.frontmatter.load_yaml def(raw: str, note: Note, *, max_bytes: int, max_depth: int) -> dict[Any, Any]
 fsm_llm.frontmatter.lone_surrogate def(value: Any, *, max_depth: int, max_nodes: int) -> bool
-fsm_llm.frontmatter.read_bytes def(path: Path, limit: int) -> bytes
+fsm_llm.frontmatter.read_bytes def(path: Path, limit: int, *, regular_only: bool = False) -> bytes
 fsm_llm.frontmatter.split_frontmatter def(text: str) -> tuple[str | None, str, str | None]
 # fsm_llm.okf
 fsm_llm.okf.INCOMPLETE_CODES = ('max-total-bytes', 'max-files', 'load-deadline', 'check-deadline')
@@ -789,17 +789,24 @@ fsm_llm.okf.TrustTier class(str, Enum)
   TrustTier.MACHINE_CONFIRMED = 'machine-confirmed'
   TrustTier.HUMAN_REVIEWED = 'human-reviewed'
 fsm_llm.okf.body_page def(concept: OKFConcept, offset: Any, size: int) -> tuple[str, int | None, int]
+fsm_llm.okf.bundle_path def(root: str | os.PathLike[str], name: str) -> Path
 fsm_llm.okf.capped_issues def(issues: list[Any], cap: int, stops: Container[str], kind: Callable[..., Any]) -> list[Any]
 fsm_llm.okf.capped_line def(value: object, cap: int = 200) -> str
 fsm_llm.okf.capped_note def(emit: Callable[..., None], cap: int, what: str) -> _fm.Note
 fsm_llm.okf.check_bundle def(bundle: OKFBundle) -> list[OKFIssue]
+fsm_llm.okf.check_concept_text def(concept_id: str, text: str) -> list[OKFIssue]
 fsm_llm.okf.close_ids def(bundle: OKFBundle, wanted: str, *, include_deprecated: bool = False, n: int = 5) -> list[str]
+fsm_llm.okf.create_bundle def(root: str | os.PathLike[str], name: str) -> Path
+fsm_llm.okf.delete_concept_file def(bundle: str | os.PathLike[str], concept_id: str, *, expected_digest: str) -> None
 fsm_llm.okf.has_lone_surrogate def(value: Any) -> bool
 fsm_llm.okf.incomplete_note def(bundle: OKFBundle) -> str
 fsm_llm.okf.iso_utc def(value: datetime) -> str
+fsm_llm.okf.list_bundles def(root: str | os.PathLike[str], *, limit: int = 500) -> tuple[list[str], int]
 fsm_llm.okf.load_bundle def(path: str | os.PathLike[str], *, limits: OKFLimits | None = None) -> OKFBundle
 fsm_llm.okf.parse_concept_text def(concept_id: str, text: str) -> tuple[OKFConcept, list[OKFIssue]]
 fsm_llm.okf.parse_okf_datetime def(value: object) -> tuple[datetime | None, str | None]
+fsm_llm.okf.read_concept_file def(bundle: str | os.PathLike[str], concept_id: str) -> dict[str, Any]
+fsm_llm.okf.save_concept_file def(bundle: str | os.PathLike[str], concept_id: str, text: str, *, expected_digest: str | None) -> str
 fsm_llm.okf.strip_unsafe_text def(text: str, *, multiline: bool = False) -> str
 fsm_llm.okf.text_page def(text: str, offset: Any, size: int) -> tuple[str, int | None, int]
 fsm_llm.okf.write_bundle def(bundle: OKFBundle, path: str | os.PathLike[str], *, overwrite: bool = False, write_index: bool = True) -> list[Path]
