@@ -3319,6 +3319,16 @@ pre { white-space: pre-wrap; }
 }
 .knowledge-editor[readonly] { color: var(--text-secondary); }
 .knowledge-editor:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+/* Editor half (step 8): create rows, the dirty mark, the save line, the check pane and the diff rows (.ddiff-*). */
+.knowledge-create { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+.knowledge-create input { flex: 1 1 0; min-width: 0; }
+.knowledge-status:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; font-size: var(--text-sm); }
+.knowledge-dirty { color: var(--warning); border-color: rgba(var(--warning-rgb), 0.35); }
+.knowledge-ref { width: 100%; margin-bottom: var(--space-2); font-family: var(--font-mono); }
+.knowledge-check:not(:empty) { margin-top: var(--space-3); }
+.knowledge-diff { display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.knowledge-diff .ddiff-row { gap: var(--space-2); padding: 0 var(--space-2); border-width: 0 0 0 3px; border-radius: 0; }
+.knowledge-diff-text { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media (max-width: 1200px) {
     .knowledge-doc-body { grid-template-columns: minmax(0, 1fr); }

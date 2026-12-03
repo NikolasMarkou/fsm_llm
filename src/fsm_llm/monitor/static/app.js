@@ -89,9 +89,16 @@ function switchTab(tabId, btn) {
     else if (tabId?.startsWith('knowledge-tab-')) knowledge.loadKnowledge();
 }
 
+// Leaving the Knowledge page with unsaved edits asks first (pages/knowledge.js afterLeave); a cancel stays and puts
+// the hash back, since a hash change has already moved it.
+function navigate(page) {
+    if (state.currentPage !== 'knowledge' || page === 'knowledge') return showPage(page);
+    return knowledge.afterLeave(() => showPage(page), () => history.replaceState(null, '', '#knowledge'));
+}
+
 function navigateFromHash() {
     const hash = location.hash.replace('#', '');
-    if (hash && VALID_PAGES.includes(hash) && hash !== state.currentPage) showPage(hash);
+    if (hash && VALID_PAGES.includes(hash) && hash !== state.currentPage) navigate(hash);
 }
 
 // === CLOCK ===
@@ -142,9 +149,14 @@ registerHandlers({
 
 const ACTIONS = {
     // Navigation
-    'show-page':        (_el, e) => showPage(e.target.closest('[data-page]')?.dataset.page),
+    'show-page':        (_el, e) => navigate(e.target.closest('[data-page]')?.dataset.page),
     'toggle-sidebar':   () => toggleSidebar(),
-    'switch-tab':       (_el, e) => { const btn = e.target.closest('[data-tab]'); switchTab(btn?.dataset.tab, btn); },
+    'switch-tab':       (_el, e) => {
+        const btn = e.target.closest('[data-tab]'), tab = btn?.dataset.tab;
+        // Another Knowledge tab: ask first when the one left holds unsaved edits.
+        if (tab?.startsWith('knowledge-tab-') && tab !== `knowledge-tab-${knowledge.activeTab()}`) knowledge.afterLeave(() => switchTab(tab, btn), null, [knowledge.activeTab()]);
+        else switchTab(tab, btn);
+    },
 
     // Dashboard
     'show-launch-modal': () => launch.showLaunchModal(),
@@ -220,6 +232,7 @@ const ACTIONS = {
 
     // Knowledge (OKF bundles and Agent Skills): one action, routed by data-k
     'knowledge':         (el) => knowledge.onAction(el),
+    'knowledge-confirm-backdrop': (el, e) => { if (e.target === el) knowledge.answerConfirm(false); },
 
     // Settings
     'save-settings':     () => settings.saveSettings(),
@@ -274,6 +287,7 @@ document.addEventListener('input', (e) => {
     else if (el.id === 'activity-search') dashboard.onActivitySearchInput();
     else if (el.id === 'ctrl-search') control.onCtrlSearchInput();
     else if (el.id === 'log-filter') logs.onLogSearchInput();
+    else if (el.id.startsWith('knowledge-')) knowledge.onInput(el);   // the editor and a new document's name
 });
 
 document.addEventListener('change', (e) => {
@@ -291,9 +305,16 @@ document.addEventListener('change', (e) => {
 const _NATIVE_ACTIVATABLE = ['BUTTON', 'A', 'INPUT', 'SELECT', 'TEXTAREA', 'SUMMARY'];
 
 document.addEventListener('keydown', (e) => {
+    // Ctrl+S (Cmd+S) saves the open Knowledge document, on that page only; the browser's own save never runs there.
+    if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 's' && state.currentPage === 'knowledge') {
+        e.preventDefault();
+        knowledge.save();
+        return;
+    }
     if (e.key === 'Escape') {
         // The API key modal sits on top: close only it.
         if (isApiKeyModalOpen()) { cancelApiKeyModal(); return; }
+        if (knowledge.confirmOpen()) { knowledge.answerConfirm(false); return; }
         toggleShortcuts(false);
         launch.closeLaunchModal();
         control.closeDrawer();
@@ -308,6 +329,7 @@ document.addEventListener('keydown', (e) => {
             else if (e.target.id === 'apikey-input') { e.preventDefault(); submitApiKeyModal(); }
             else if (e.target.id === 'set-api-key') { e.preventDefault(); settings.saveApiKeySetting(); }
             else if (e.target.id === 'knowledge-okf-q') { e.preventDefault(); knowledge.search(); }
+            else if (e.target.id === 'knowledge-okf-new' || e.target.id === 'knowledge-skills-new') { e.preventDefault(); knowledge.createGroup(e.target.id.split('-')[1]); }
         }
         return;
     }
@@ -322,7 +344,7 @@ document.addEventListener('keydown', (e) => {
     }
     if (isApiKeyModalOpen()) return;
     const pageKeys = { '1': 'dashboard', '2': 'control', '3': 'visualizer', '4': 'logs', '5': 'builder', '6': 'settings', '7': 'knowledge' };
-    if (pageKeys[e.key]) { showPage(pageKeys[e.key]); return; }
+    if (pageKeys[e.key]) { navigate(pageKeys[e.key]); return; }
     if (e.key === '?') toggleShortcuts();
 });
 
@@ -334,6 +356,8 @@ $('builder-chat')?.addEventListener('scroll', () => builder.onBuilderScroll());
 // === HASH ROUTING ===
 
 window.addEventListener('hashchange', navigateFromHash);
+// Closing or reloading the browser tab with unsaved Knowledge edits asks the browser's own question.
+window.addEventListener('beforeunload', (e) => { if (knowledge.isDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
 // === BOOT SEQUENCE ===
 

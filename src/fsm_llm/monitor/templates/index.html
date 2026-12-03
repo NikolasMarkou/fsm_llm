@@ -487,6 +487,11 @@
                     <div class="panel knowledge-list-pane">
                         <div class="panel-title panel-title-flex"><span>Bundles</span><button class="btn btn-sm" data-action="knowledge" data-k="refresh" data-tab="okf">Refresh</button></div>
                         <div id="knowledge-okf-list" class="knowledge-list"></div>
+                        <div class="knowledge-create">
+                            <input type="text" id="knowledge-okf-new" placeholder="New bundle name" aria-label="New bundle name" spellcheck="false" autocomplete="off">
+                            <button class="btn btn-sm" data-action="knowledge" data-k="create-group" data-tab="okf">Create bundle</button>
+                        </div>
+                        <div id="knowledge-okf-create-status" class="knowledge-status" role="status"></div>
                         <div id="knowledge-okf-filter" class="knowledge-filter" hidden>
                             <select id="knowledge-okf-type" aria-label="Concept type"><option value="">All types</option></select>
                             <input type="search" id="knowledge-okf-q" placeholder="Search concepts" aria-label="Search concepts" spellcheck="false" autocomplete="off">
@@ -502,6 +507,11 @@
                     <div class="panel knowledge-list-pane">
                         <div class="panel-title panel-title-flex"><span>Skills</span><button class="btn btn-sm" data-action="knowledge" data-k="refresh" data-tab="skills">Refresh</button></div>
                         <div id="knowledge-skills-list" class="knowledge-list"></div>
+                        <div class="knowledge-create">
+                            <input type="text" id="knowledge-skills-new" placeholder="New skill folder name" aria-label="New skill folder name" spellcheck="false" autocomplete="off">
+                            <button class="btn btn-sm" data-action="knowledge" data-k="create-group" data-tab="skills">Create skill</button>
+                        </div>
+                        <div id="knowledge-skills-create-status" class="knowledge-status" role="status"></div>
                         <div id="knowledge-skills-browse" class="knowledge-list knowledge-browse"></div>
                     </div>
                     <div class="panel knowledge-detail-pane" id="knowledge-skills-detail"><div class="empty-state">Open a skill to see its frontmatter, its body and its files.</div></div>
@@ -544,6 +554,7 @@
                         <div><kbd>6</kbd> Settings</div>
                         <div><kbd>7</kbd> Knowledge</div>
                         <div><kbd>Esc</kbd> Close drawer / modal</div>
+                        <div><kbd>Ctrl</kbd>+<kbd>S</kbd> Save the open Knowledge document</div>
                     </div>
                 </div>
                 <div class="panel">
@@ -580,6 +591,7 @@
                     <div class="shortcut-group-title">Actions</div>
                     <div class="shortcut-item"><kbd>Esc</kbd> Close drawer / modal</div>
                     <div class="shortcut-item"><kbd>?</kbd> Toggle this help</div>
+                    <div class="shortcut-item"><kbd>Ctrl</kbd>+<kbd>S</kbd> Save the open Knowledge document</div>
                 </div>
             </div>
         </div>
@@ -681,6 +693,18 @@
                     <button class="btn btn-primary" data-action="launch-agent">Launch Agent</button>
                     <span id="launch-agent-status" class="form-status"></span>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- KNOWLEDGE CONFIRM (pages/knowledge.js: delete, and leaving unsaved edits); before the API key modal, which stays on top -->
+    <div id="knowledge-confirm" class="modal-overlay" style="display:none;" data-action="knowledge-confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="knowledge-confirm-title" aria-describedby="knowledge-confirm-msg">
+        <div class="modal modal-sm">
+            <div class="modal-header"><span id="knowledge-confirm-title">Please confirm</span></div>
+            <p id="knowledge-confirm-msg" class="text-dim"></p>
+            <div class="btn-row">
+                <button id="knowledge-confirm-ok" class="btn btn-danger" data-action="knowledge" data-k="confirm-ok">OK</button>
+                <button id="knowledge-confirm-cancel" class="btn" data-action="knowledge" data-k="confirm-cancel">Cancel</button>
             </div>
         </div>
     </div>

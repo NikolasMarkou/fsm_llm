@@ -13,6 +13,14 @@
 //   afterGroup(reply, first) optional: controls the template holds (the OKF type filter)
 //   docUrl(ref)              one document; `ref` is {bundle, id} or {folder, path}
 //   toDoc(reply, ref)        `{ref, label, text, digest, editable, reason, viewHtml}`
+// The editor half (step 8; the requests, the guard and the line ends are the controller's):
+//   groupKey, refKey         the ref fields: 'bundle' and 'id', or 'folder' and 'path'
+//   validateUrl(ref), validateBody(ref, text)          POST, writes nothing
+//   saveUrl(ref), saveBody(ref, text, digest)          POST; `digest` is the one the document opened with, null creates
+//   deleteUrl(ref, digest)                             DELETE with the digest of the open document
+//   deletable(doc)           whether the open document offers Delete
+//   createUrl, createBody(name)                        a new bundle or skill folder
+//   newDoc                   `{label, refLabel, template}` of New concept or New file in the open group
 
 import { listOkfBundles, listSkills } from '../services/api.js';
 import { $, esc, asArray, asObject, isObject, fillSelect } from '../utils/dom.js';
@@ -39,6 +47,38 @@ export function issuesHtml(issues, truncated) {
     }).join('');
     if (!cards) return '';
     return `${label('Issues')}<div class="dfindings">${cards}</div>${truncated ? note('More issues were found than are shown here.') : ''}`;
+}
+
+// Diff row kinds of the validate route (D-018) to the Builder's .ddiff-* classes; ctx, more and any other kind are
+// a plain row. Looked up as own keys only, so a kind such as 'constructor' cannot reach Object.prototype.
+const DIFF_KINDS = { add: ['ddiff-added', '+'], del: ['ddiff-removed', '-'], hunk: ['ddiff-changed', '@'] };
+
+/** The diff of a validate reply as `.ddiff-row` lines, every text escaped and every class from DIFF_KINDS. */
+export function diffHtml(reply) {
+    const d = asObject(reply);
+    if (d.diff_omitted) return note('Diff omitted: the file is too long to compare here.');
+    if (d.changed === false) return note('No change from the stored file.');
+    const rows = asArray(d.diff).filter(isObject).map(r => {
+        const [cls, sign] = Object.hasOwn(DIFF_KINDS, r.kind) ? DIFF_KINDS[r.kind] : ['', ''];
+        return `<div class="ddiff-row knowledge-diff-row${cls ? ` ${cls}` : ''}"><span class="ddiff-sign" aria-hidden="true">${sign}</span>`
+            + `<code class="knowledge-diff-text">${esc(r.text)}</code></div>`;
+    }).join('');
+    return rows ? `${label('Change from the stored file')}<div class="knowledge-diff">${rows}</div>` : '';
+}
+
+/** The write URLs and bodies of one format: `root` its route prefix, the ref fields, `file` the save and delete route. */
+function writes(root, groupKey, refKey, file) {
+    const base = ref => `${root}/${q(ref[groupKey])}`;
+    return {
+        groupKey,
+        refKey,
+        validateUrl: ref => `${base(ref)}/validate`,
+        validateBody: (ref, text) => ({ [refKey]: ref[refKey], text }),
+        saveUrl: ref => `${base(ref)}/${file}`,
+        saveBody: (ref, text, digest) => ({ [refKey]: ref[refKey], text, expected_digest: digest ?? null }),
+        deleteUrl: (ref, digest) => `${base(ref)}/${file}?${refKey}=${q(ref[refKey])}&digest=${q(digest)}`,
+        createUrl: root,
+    };
 }
 
 /** Key and value rows (`[{key, value}]` or `[label, value]` pairs); an empty value is left out. */
@@ -164,6 +204,10 @@ export const OKF = {
         if (reserved) Object.assign(doc, { editable: false, reason: RESERVED_REASON });
         return doc;
     },
+    ...writes('/api/okf', 'bundle', 'id', 'concept'),
+    deletable: doc => doc.editable,
+    createBody: name => ({ name }),
+    newDoc: { label: 'New concept', refLabel: 'Concept id, for example concepts/my-topic', template: '---\ntype: Concept\ntitle: New concept\n---\n# New concept\n' },
 };
 
 // --- Agent Skills folders ---
@@ -225,6 +269,10 @@ export const SKILLS = {
                 + (/\.md$/i.test(ref.path) && d.text ? `<div class="md-body knowledge-body">${renderMarkdown(d.text)}</div>` : '');
         return docRecord(d, ref, `${ref.folder} / ${ref.path}`, view);
     },
+    ...writes('/api/skills', 'folder', 'path', 'file'),
+    deletable: doc => doc.editable && doc.ref.path !== SKILL_MD,   // SKILL.md goes with its folder, never alone
+    createBody: name => ({ folder: name }),
+    newDoc: { label: 'New file', refLabel: 'File path in the skill, for example notes/usage.md', template: '' },
 };
 
 export const ADAPTERS = { okf: OKF, skills: SKILLS };

@@ -41,6 +41,7 @@ function formatErrorDetail(detail, fallback) {
     return String(detail);
 }
 
+/** GET (or `opts.method`) `url` as JSON. A non-OK reply throws `Error(detail)` with `.status` and `.body`. */
 export async function fetchJson(url, opts, _retried = false) {
     const resp = await fetch(url, _withKey(opts));
     if (!resp.ok) {
@@ -57,6 +58,7 @@ export async function fetchJson(url, opts, _retried = false) {
         }
         const err = new Error(detail);
         err.status = resp.status;
+        err.body = body;   // the parsed error body (null when it was not JSON), e.g. the issues of a refused Knowledge save
         throw err;
     }
     return resp.json();

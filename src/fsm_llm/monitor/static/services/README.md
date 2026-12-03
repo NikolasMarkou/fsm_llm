@@ -25,7 +25,7 @@ flowchart LR
 
 ## Files
 
-- `api.js` - `loadAgentTypes()` (the agent ids from `GET /api/agent/types`), `listOkfBundles()` and `listSkills()` (the Knowledge lists; a monitor started without `--okf` or `--skills` gives `configured: false`), `fetchJson(url, opts)`, `postJson(url, data, opts)`,
+- `api.js` - `loadAgentTypes()` (the agent ids from `GET /api/agent/types`), `listOkfBundles()` and `listSkills()` (the Knowledge lists; a monitor started without `--okf` or `--skills` gives `configured: false`), `fetchJson(url, opts)` (an error carries `.status` and the parsed `.body`), `postJson(url, data, opts)`,
 - `auth.js` - API key get/set/clear, change listeners, the `GET /api/auth` check, and the key-entry modal.
 - `state.js` - shared `state`, `scheduleRefresh(key, fn, delayMs)`, `cancelRefresh(...keys)`, and the constants `WS_MAX_DELAY` and `DEFAULT_AGENT_TYPE`.
 - `ws.js` - `connectWS()` and `registerHandlers(handlers)`.

@@ -47,7 +47,7 @@ sequenceDiagram
 
 `api.js`
 - `loadAgentTypes(): Promise<rows>` - one shared in-flight `GET /api/agent/types`, rows cached on `state.agentTypes` (`{id, name, launchable, needs_tools, takes_tools, tool_names, drawable}`); an error or a payload with no `agent_types` array shows one toast, caches nothing and resolves to `[]`. `agentRow(id)` finds a cached row, `toolsRequired(id)` is true for a `needs_tools` row with no `tool_names`.
-- `fetchJson(url: string, opts?: RequestInit, _retried = false): Promise<any>` - copies `opts`, sets `X-API-Key` from `getApiKey()` (deletes it when no key), on any method. On `!resp.ok` tries `resp.json()` and builds the message with `formatErrorDetail(body?.detail, resp.statusText || "HTTP <status>")`. On a 401 with `_retried` false it awaits `requestApiKey({message})` and, if a key was saved, retries once with `_retried = true`. Otherwise throws `Error(detail)` with `err.status = resp.status`. On success returns `resp.json()`.
+- `fetchJson(url: string, opts?: RequestInit, _retried = false): Promise<any>` - copies `opts`, sets `X-API-Key` from `getApiKey()` (deletes it when no key), on any method. On `!resp.ok` tries `resp.json()` and builds the message with `formatErrorDetail(body?.detail, resp.statusText || "HTTP <status>")`. On a 401 with `_retried` false it awaits `requestApiKey({message})` and, if a key was saved, retries once with `_retried = true`. Otherwise throws `Error(detail)` with `err.status = resp.status` and `err.body` (the parsed error body, `null` when it was not JSON: the Knowledge page reads the `issues` of a refused save from it). On success returns `resp.json()`.
 - `postJson(url: string, data: any, opts?: object): Promise<any>` - `fetchJson` with `method: 'POST'`, `Content-Type: application/json`, `JSON.stringify(data)`; `opts` (for example `{signal}` of an `AbortController`) is spread first, so it can never replace the method, headers or body.
 - `listOkfBundles(): Promise<{configured, bundles, skipped}>` and `listSkills(): Promise<{configured, skills, truncated, hidden, incomplete, skipped, issues}>` - `GET /api/okf` and `GET /api/skills` for the Knowledge page; only a 404 whose detail is exactly `okf not configured` or `skills not configured` resolves `configured: false` (empty rows), any other failure throws.
 - `formatErrorDetail(detail, fallback)` - `null`/`''` gives `fallback || 'Request failed'`; a string is returned as is; a FastAPI 422 list of `{loc, msg}` becomes `"a.b: msg; ..."` with `body`/`query`/`path` removed from `loc`; an object gives `msg`, `message`, or its JSON.
@@ -118,7 +118,7 @@ Dispatch handler names: `updateMetrics`, `updateEvents`, `renderInstanceGrid`, `
 
 ## Failure modes
 
-- Server error: `fetchJson` throws `Error(detail)` with `.status`; callers show a toast or inline error.
+- Server error: `fetchJson` throws `Error(detail)` with `.status` and `.body`; callers show a toast or inline error.
 - 401 with the modal cancelled: the request throws with the server detail (`missing or invalid API key`); later non-forced 401s do not reopen the modal until a key is saved (Settings or the forced boot prompt); the Settings API key field is the way back after a dismissal.
 - Non-JSON 2xx body: `resp.json()` rejects with a `SyntaxError`.
 - `/api/auth` unreachable: `checkAuthRequired` returns `null`.

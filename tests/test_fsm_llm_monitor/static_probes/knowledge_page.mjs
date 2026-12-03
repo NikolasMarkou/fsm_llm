@@ -121,7 +121,7 @@ result.concept = {
     table: has(cv, 'md-table'),
     links: [has(cv, 'data-k="open-concept" data-bundle="demo" data-id="concepts/&lt;img'), has(cv, 'data-id="guides/reviewed"'), has(cv, 'Links to'), has(cv, 'Linked from')],
     back: has(cv, 'data-k="overview"'),
-    editor: [el('knowledge-okf-editor').value === text, has(cv, 'readonly')],
+    editor: [el('knowledge-okf-editor').value === text, !has(cv, ' readonly')],   // step 8: an editable concept opens editable
     doc: knowledge.openDocument('okf')?.digest,
 };
 knowledge.onAction({ dataset: { k: 'overview' } });

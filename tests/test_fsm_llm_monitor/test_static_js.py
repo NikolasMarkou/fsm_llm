@@ -3263,7 +3263,7 @@ class TestKnowledgePage:
         assert out["editor"] == [
             True,
             True,
-        ]  # the stored text exactly (CRLF kept), readonly
+        ]  # the stored text exactly (CRLF kept), and editable (step 8)
         assert out["doc"] == "d1"
         assert probe("knowledge_page")["back_to_overview"] is True
 
@@ -3321,3 +3321,202 @@ class TestKnowledgePage:
     def test_the_hidden_rule_is_scoped_to_the_page(self):
         css = (_STATIC / "style.css").read_text(encoding="utf-8")
         assert "#page-knowledge [hidden] { display: none !important; }" in css
+
+
+class TestKnowledgeEditor:
+    """Plan f6945fe6 step 8: the Knowledge page, editor half (`knowledge_editor.mjs`), and D-023.
+
+    The probe's text boxes normalise CR LF and a lone CR to LF on every `.value` write, as a browser
+    `<textarea>` does, so the posted bodies are what a browser would send: a CR LF file saves as CR LF
+    exactly, an LF file as LF, and a mixed file opens view only. The rest: the debounced validate, one
+    save at a time, the 409 that keeps the text, the leave guard, create and delete.
+    """
+
+    _APP = (_STATIC / "app.js").read_text(encoding="utf-8")
+    _TEMPLATE = (_STATIC.parent / "templates" / "index.html").read_text(
+        encoding="utf-8"
+    )
+
+    def test_line_ends_round_trip_through_a_normalising_text_box(self, probe):
+        out = probe("knowledge_editor")
+        crlf = out["crlf"]
+        assert crlf["box_is_lf"] and crlf["eol"] == "crlf"
+        assert crlf["dirty"] is False  # opening a CR LF file is not an edit
+        assert (
+            crlf["unchanged_save"] is True
+        )  # open then save: the stored bytes exactly
+        assert crlf["digest"] == "d-crlf"
+        assert crlf["keys"] == ["expected_digest", "id", "text"]
+        assert out["crlf_edit"] == {"text": True, "digest": "d-saved"}
+        assert out["lf"] is True
+        assert out["mixed"] == {
+            "editable": False,
+            "reason": "mixed line endings cannot round-trip through a browser text box",
+            "view_only": True,
+            "readonly": True,
+            "no_save": True,
+            "sent": 0,
+        }
+
+    def test_a_save_stores_the_new_digest_and_clears_the_mark(self, probe):
+        assert probe("knowledge_editor")["after_save"] == {
+            "digest": "d-saved",
+            "dirty": False,
+            "status": True,
+            "button": False,
+            "readonly": False,
+        }
+
+    def test_validate_is_debounced_and_paints_issues_and_diff_rows(self, probe):
+        out = probe("knowledge_editor")["validate"]
+        assert out["marked"] is True and out["early"] == 0 and out["count"] == 1
+        assert out["crlf"] is True and out["body"]["id"] == "a"
+        assert out["escaped"] is True and out["issue"] is True
+        # hunk, del, add through the whitelist; ctx, 'constructor', an unknown kind and more: a plain row
+        assert out["rows"] == [
+            "ddiff-changed",
+            "ddiff-removed",
+            "ddiff-added",
+            "",
+            "",
+            "",
+            "",
+        ]
+        assert probe("knowledge_editor")["validate_newest_wins"] is True
+
+    def test_one_save_at_a_time(self, probe):
+        assert probe("knowledge_editor")["one_save"] == {
+            "disabled": True,
+            "readonly": True,
+            "posts": 1,
+            "after": False,
+        }
+
+    def test_a_conflict_keeps_the_text_and_offers_reload(self, probe):
+        out = probe("knowledge_editor")
+        assert out["conflict"] == {
+            "line": True,
+            "reload": True,
+            "kept": True,
+            "digest": "d-crlf",
+            "dirty": True,
+            "overwrite": False,
+        }
+        assert out["reload"] is True
+
+    def test_a_refused_or_too_large_save(self, probe):
+        out = probe("knowledge_editor")
+        assert out["invalid"] == {"status": True, "issue": True}
+        assert out["too_large"] == {"lines": 1, "text": True}
+
+    def test_the_leave_guard(self, probe):
+        out = probe("knowledge_editor")
+        assert out["guard_cancel"] == {
+            "open": True,
+            "msg": "You have unsaved edits. Leave and discard them?",
+            "shown": "flex",
+            "closed": True,
+            "gets": 0,
+            "ref": "a",
+            "kept": True,
+        }
+        assert out["guard_ok"] == {"gets": 1, "ref": "b", "text": True}
+        assert out["page_guard"] == {
+            "went": False,
+            "stayed": True,
+            "dirty": True,
+            "discard": {"result": "went", "dirty": False},
+        }
+
+    def test_create_and_delete(self, probe):
+        out = probe("knowledge_editor")
+        assert out["delete"] == {
+            "asked": True,
+            "url": ["/api/okf/demo/concept?id=b&digest=d%2Flf"],
+            "reopened": True,
+        }
+        assert out["new_button"] is True
+        assert out["unnamed"] == {"sent": 0, "line": True}
+        assert out["create_concept"] == {
+            "input": True,
+            "no_delete": True,
+            "body": {
+                "id": "concepts/new",
+                "text": "---\ntype: Concept\ntitle: New concept\n---\n# New concept\n",
+                "expected_digest": None,
+            },
+            "after": "d-n",
+        }
+        assert out["create_group"] == {
+            "empty": 0,
+            "bundle": [{"name": "fresh"}],
+            "skill": [{"folder": "pdf-tools"}],
+            "opened": True,
+            "skill_refused": True,
+        }
+        assert out["skills"] == {
+            "skill_md_save": True,
+            "skill_md_delete": False,  # SKILL.md goes with its folder, never alone
+            "file_body": {
+                "path": "notes/usage.md",
+                "text": "Use it.\n",
+                "expected_digest": None,
+            },
+            "delete_url": "/api/skills/pdf-tools/file?path=notes%2Fusage.md&digest=f9",
+        }
+
+    def test_ctrl_s_escape_input_and_navigation_are_wired_in_app(self):
+        app = self._APP
+        keydown = app[app.index("document.addEventListener('keydown'") :]
+        ctrl_s = re.search(
+            r"if \(\(e\.ctrlKey \|\| e\.metaKey\) && String\(e\.key\)\.toLowerCase\(\) === 's'"
+            r" && state\.currentPage === 'knowledge'\) \{\s*e\.preventDefault\(\);\s*knowledge\.save\(\);\s*return;",
+            keydown,
+        )
+        assert ctrl_s and ctrl_s.start() < keydown.index("if (e.key === 'Escape')")
+        assert (
+            "if (knowledge.confirmOpen()) { knowledge.answerConfirm(false); return; }"
+            in keydown
+        )
+        assert "else if (el.id.startsWith('knowledge-')) knowledge.onInput(el);" in app
+        # every page change from a click, a number key or a hash change goes through the guard
+        assert "'show-page':        (_el, e) => navigate(" in app
+        assert "if (pageKeys[e.key]) { navigate(pageKeys[e.key]); return; }" in app
+        assert "hash !== state.currentPage) navigate(hash);" in app
+        assert (
+            "knowledge.afterLeave(() => showPage(page), () => history.replaceState(null, '', '#knowledge'))"
+            in app
+        )
+        assert re.search(
+            r"addEventListener\('beforeunload', \(e\) => \{ if \(knowledge\.isDirty\(\)\)",
+            app,
+        )
+        assert (
+            "knowledge.afterLeave(() => switchTab(tab, btn), null, [knowledge.activeTab()])"
+            in app
+        )
+
+    def test_the_template_has_the_confirm_modal_and_the_create_rows(self):
+        html = self._TEMPLATE
+        for wanted in (
+            'id="knowledge-confirm" class="modal-overlay" style="display:none;" data-action="knowledge-confirm-backdrop"',
+            'id="knowledge-confirm-ok" class="btn btn-danger" data-action="knowledge" data-k="confirm-ok"',
+            'id="knowledge-confirm-cancel" class="btn" data-action="knowledge" data-k="confirm-cancel"',
+            'id="knowledge-okf-new"',
+            'data-k="create-group" data-tab="okf"',
+            'id="knowledge-skills-new"',
+            'data-k="create-group" data-tab="skills"',
+        ):
+            assert wanted in html
+        # the API key modal stays on top of the confirm
+        assert html.index('id="knowledge-confirm"') < html.index('id="apikey-modal"')
+        assert html.count("<kbd>Ctrl</kbd>+<kbd>S</kbd>") == 2
+
+    def test_no_overwrite_control_in_the_knowledge_page(self):
+        # D-004: a save carries the opened digest; no control may bypass the conflict rule
+        for name in ("knowledge.js", "knowledge_views.js"):
+            text = (_STATIC / "pages" / name).read_text(encoding="utf-8")
+            code = "\n".join(
+                line for line in text.splitlines() if not line.lstrip().startswith("//")
+            )
+            assert "overwrite" not in code.lower(), name
