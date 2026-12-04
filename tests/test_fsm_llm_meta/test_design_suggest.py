@@ -71,11 +71,10 @@ def source_codes() -> set[str]:
     ):  # the flow analyses: add(code, state, msg)
         if code := _constant(call.args[0]):
             codes.add(code)
-    for call in _calls(
-        verify / "check.py", "CheckFinding"
-    ):  # the rules: (severity, code, ...)
-        if len(call.args) > 1 and (code := _constant(call.args[1])):
-            codes.add(code)
+    for module in ("check.py", "roles.py"):  # the rules: (severity, code, ...)
+        for call in _calls(verify / module, "CheckFinding"):
+            if len(call.args) > 1 and (code := _constant(call.args[1])):
+                codes.add(code)
     return codes
 
 
@@ -93,6 +92,7 @@ def test_the_scanner_finds_the_codes_it_must():
         "silent-state",
         "negation-operands",
         "pass-through-gate",
+        "unused-role",
         "not-an-object",
         "schema",
         "structure",
@@ -333,6 +333,10 @@ FSM_TRIGGERS: dict[str, Callable[[], Any]] = {
             "end": END,
         }
     ),
+    "unused-role": lambda: {
+        **_fsm({"a": _state("a", transitions=[_edge("end")]), "end": END}),
+        "roles": {"narrator": {"persona": "A calm narrator."}},
+    },
     "redundant-gate": lambda: _fsm(
         {
             "a": _state("a", transitions=[_edge("b")]),

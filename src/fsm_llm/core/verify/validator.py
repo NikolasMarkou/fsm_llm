@@ -187,9 +187,13 @@ class FSMValidator(StructureMixin, GraphMixin):
                     "string_too_short",
                     "string_too_long",
                     "string_pattern_mismatch",
-                    # Numeric bounds: every `Field(ge=/le=)`.
+                    # Numeric bounds: every `Field(ge=/le=/gt=)`. `greater_than` is
+                    # `gt=0` of a budget in seconds (`Role.max_seconds` and
+                    # `CallStateConfig.max_seconds`): the loader refuses a zero or
+                    # negative one, so it was a false green as a WARNING.
                     "greater_than_equal",
                     "less_than_equal",
+                    "greater_than",
                     # `Literal[...]` enum mismatch.
                     "literal_error",
                     # Type/coercion failures. Each name below was probed against

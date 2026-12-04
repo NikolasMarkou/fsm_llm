@@ -512,6 +512,176 @@ class TestTheValidatorIsNeverStricter:
         assert not [w for w in result.warnings if "Unknown key" in w]
 
 
+def _conversation_role(role: Any) -> dict[str, Any]:
+    body = _body({"r": role})
+    body["states"]["end"]["role"] = "r"
+    return body
+
+
+def _call_role(role: Any) -> dict[str, Any]:
+    return _body({"r": role}, work=_call_state(role="r"))
+
+
+def _with_state_role(value: Any) -> dict[str, Any]:
+    body = _body({"r": {}})
+    body["states"]["end"]["role"] = value
+    return body
+
+
+def _loader_messages(body: dict[str, Any]) -> list[str]:
+    try:
+        FSMDefinition(**body)
+    except ValidationError as error:
+        return [str(item["msg"]) for item in error.errors()]
+    return []
+
+
+# Every way a role can be refused, one body each (plan 32019baf step 6): the pydantic-level
+# constraints of `Role` (types, patterns, caps, bounds), the shapes of the two new containers and
+# the four cross-field loader rules.
+_REFUSED_BY_THE_LOADER = {
+    "max_seconds_zero": _call_role({"max_seconds": 0}),
+    "max_seconds_negative": _call_role({"max_seconds": -1.5}),
+    "max_seconds_infinite": _call_role({"max_seconds": float("inf")}),
+    "max_seconds_nan": _call_role({"max_seconds": float("nan")}),
+    "max_seconds_string": _call_role({"max_seconds": "5"}),
+    "max_seconds_bool": _call_role({"max_seconds": True}),
+    "model_with_slash": _conversation_role({"model": "ollama_chat/some-model"}),
+    "model_with_colon": _conversation_role({"model": "a:b"}),
+    "model_not_a_string": _conversation_role({"model": 5}),
+    "approval_with_colon": _call_role({"approval": "a:b"}),
+    "persona_over_cap": _conversation_role({"persona": "x" * 100_000}),
+    "instructions_over_cap": _conversation_role({"instructions": "x" * 6000}),
+    "tools_not_names": _call_role({"tools": ["not a tool name"]}),
+    "tools_repeated": _call_role({"tools": ["a", "a"]}),
+    "tools_over_cap": _call_role({"tools": ["a"] * 100_000}),
+    "tools_not_a_list": _call_role({"tools": "a"}),
+    "unknown_keyword": _conversation_role({"temperature": 1}),
+    "scope_unknown_keyword": _conversation_role({"context_scope": {"zzz": 1}}),
+    "scope_not_a_mapping": _conversation_role({"context_scope": "x"}),
+    "role_not_a_mapping": _body({"r": "x"}),
+    "roles_a_list": _body([]),
+    "roles_null": {**_body(), "roles": None},
+    "state_role_not_a_string": _with_state_role(5),
+    "state_role_empty": _with_state_role(""),
+    "state_role_unknown": _with_state_role("nope"),
+    "name_numeric": _body({"1": {}}),
+    "name_non_ascii": _body({"caf\u00e9": {}}),
+    "name_empty": _body({"": {}}),
+    "name_too_long": _body({"a" * 101: {}}),
+    "role_on_completion": _body({"r": {}}, tools=_completion_state(role="r")),
+    "role_on_synthesize": _body({"r": {}}, solve=_synthesize_state(role="r")),
+    "call_field_on_conversation": _conversation_role({"tools": ["a"]}),
+    "conversation_field_on_call": _call_role({"context_scope": {"read_keys": ["k"]}}),
+    "shared_role_call_field": _body(
+        {"r": {"tools": ["a"]}}, work=_call_state(role="r")
+    ),
+}
+_REFUSED_BY_THE_LOADER["shared_role_call_field"]["states"]["end"]["role"] = "r"
+
+# Bodies the loader accepts, edges included: nothing here may be an error of the validator.
+_ACCEPTED_BY_THE_LOADER = {
+    "no_roles": _body(),
+    "null_state_role": _with_state_role(None),
+    "empty_role": _conversation_role({}),
+    "smallest_budget": _call_role({"max_seconds": 1e-9}),
+    "integer_budget": _call_role({"max_seconds": 30}),
+    "name_of_the_longest_length": _conversation_role({"model": "a" * 64}),
+    "role_name_at_the_cap": _body({"a" * 100: {"persona": "p"}}),
+    "empty_tools_on_call": _call_role({"tools": []}),
+    "shared_role_common_fields": _body(
+        {"r": {"persona": "p", "instructions": "i", "model": "fast"}},
+        work=_call_state(role="r"),
+    ),
+    "unused_role": _body({"r": {"persona": "p"}}),
+    "completion_without_role": _body({}, tools=_completion_state()),
+}
+
+
+class TestValidatorParityForRoles:
+    """Plan 32019baf step 6, success criterion 3: the validator reports an ERROR where the
+    loader refuses and nowhere else, with the loader's own message and no extra error."""
+
+    @pytest.mark.parametrize("label", sorted(_REFUSED_BY_THE_LOADER))
+    def test_every_loader_refusal_is_a_validator_error_with_the_same_message(
+        self, label
+    ):
+        body = _REFUSED_BY_THE_LOADER[label]
+        messages = _loader_messages(body)
+        assert messages, "the loader must refuse this body"
+        result = FSMValidator(body).validate()
+        assert result.is_valid is False
+        for message in messages:
+            assert any(message in error for error in result.errors), (
+                message,
+                result.errors,
+            )
+
+    @pytest.mark.parametrize("label", sorted(_REFUSED_BY_THE_LOADER))
+    def test_a_role_defect_adds_no_error_beyond_the_loaders(self, label):
+        """Every error is a ``Schema:`` one: no raw-dict check of ``structure.py`` adds a
+        second sentence of its own to a body the model cannot be built from."""
+        errors = FSMValidator(_REFUSED_BY_THE_LOADER[label]).validate().errors
+        assert errors
+        assert all(error.startswith("Schema:") for error in errors), errors
+
+    @pytest.mark.parametrize("label", sorted(_ACCEPTED_BY_THE_LOADER))
+    def test_what_the_loader_accepts_the_validator_accepts_with_no_error(self, label):
+        body = _ACCEPTED_BY_THE_LOADER[label]
+        FSMDefinition(**body)
+        result = FSMValidator(body).validate()
+        assert result.errors == []
+        assert result.is_valid is True
+
+    def test_a_zero_or_negative_budget_is_an_error_not_a_warning(self):
+        """The one gap the sweep found: ``gt=0`` raises pydantic's ``greater_than``, which was
+        not on the validator's allow-list, so ``fsm-llm-validate`` printed a warning for a
+        file ``API.from_file`` refuses (a call state's ``max_seconds`` had the same gap)."""
+        for budget in (0, -1):
+            result = FSMValidator(_call_role({"max_seconds": budget})).validate()
+            assert result.is_valid is False
+            assert any("greater than 0" in error for error in result.errors)
+        on_call = _body(
+            {},
+            work=_state(
+                "work",
+                call={"target": "x", "on_failure": "end", "max_seconds": 0},
+                transitions=[_failure_edge("call_result")],
+            ),
+        )
+        with pytest.raises(ValidationError):
+            FSMDefinition(**on_call)
+        assert FSMValidator(on_call).validate().is_valid is False
+
+    @pytest.mark.parametrize("field", sorted(Role.model_fields))
+    def test_every_role_field_has_a_refused_row(self, field):
+        """A new `Role` field must add a refusal row here."""
+        names = {
+            "persona": "persona_over_cap",
+            "instructions": "instructions_over_cap",
+            "model": "model_with_slash",
+            "tools": "tools_not_names",
+            "approval": "approval_with_colon",
+            "max_seconds": "max_seconds_zero",
+            "context_scope": "scope_unknown_keyword",
+        }
+        assert field in names, f"add a refused row for Role.{field}"
+        assert names[field] in _REFUSED_BY_THE_LOADER
+
+    def test_the_validator_is_not_stricter_on_the_whole_matrix(self):
+        """The IFF over both tables: invalid exactly when the loader raises."""
+        every = {**_REFUSED_BY_THE_LOADER, **_ACCEPTED_BY_THE_LOADER}
+        for label, body in every.items():
+            try:
+                FSMDefinition(**body)
+                loader_refuses = False
+            except ValidationError:
+                loader_refuses = True
+            assert (
+                FSMValidator(body).validate().is_valid is False
+            ) is loader_refuses, label
+
+
 class TestSchema44:
     def test_the_default_is_4_4_and_the_model_reads_the_constant(self):
         assert SCHEMA_VERSION_DEFAULT == "4.4"

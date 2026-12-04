@@ -510,10 +510,15 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
         edge has no gate, so it moves on at the user's next message; a note: never repaired,
         never an error, never in ``FSMValidator.validate()``) and ``redundant-gate`` (a state with an
         edge that has a condition and another edge to the SAME target that has none, nothing able
-        to win between them: the state goes there whether or not the condition holds). A gate on
+        to win between them: the state goes there whether or not the condition holds) and
+        ``unused-role`` (an entry of ``roles`` that no state names with ``role``: a repairable
+        warning of ``roles.py``, only for a definition that declares roles). A gate on
         ``exists`` is a gate. The flow and rule findings run only on a definition that
         loads. Never raises.
     """
+    # lazy: `roles.py` takes `CheckFinding` from this module, so the import cannot sit at the top
+    from .roles import unused_role_findings
+
     if not isinstance(data, dict):
         error = CheckFinding(
             "error", "not-an-object", "", "the FSM must be a JSON object"
@@ -555,6 +560,7 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
         extra += _pass_through(definition, inputs)
         extra += _narration(definition)
         extra += _redundant_gates(definition)
+        extra += unused_role_findings(definition)
     hollow = {f.state for f in extra if f.code == "hollow-state"}
     for severity, message in raw:
         match = _STATE_IN_MESSAGE.search(message)

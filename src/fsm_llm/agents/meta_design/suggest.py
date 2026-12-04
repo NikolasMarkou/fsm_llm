@@ -178,6 +178,11 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         # sentence; the finding itself is still the `detail` of the suggestion.
         "In {at}: {hint}.",
     ),
+    # a role the draft declares and no state names (core/verify/roles.py)
+    "unused-role": (
+        "A role of {at} is used by no state",
+        "In {at}: {hint}.",
+    ),
     # the load steps of a workflow or agent document (check_executable)
     "body": (
         "The body of the draft has a problem in {at}",
