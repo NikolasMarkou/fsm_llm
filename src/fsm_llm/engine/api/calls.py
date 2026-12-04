@@ -550,8 +550,15 @@ async def _push_plan(
         # log (one source answers) and do NOT take the position at the pop (the child has
         # already run by then). See decisions.md D-015 of plan 5a6a1f80.
         try:
+            # the role connections of the host's catalog are called by the same frames, so
+            # the meter fallback counts them too (step 13 of plan 32019baf; the log source
+            # counts by frame and needs nothing)
             reader = watch_provider_errors(
-                api.llm_interface, api._event_log, root_id, depth - 1
+                api.llm_interface,
+                api._event_log,
+                root_id,
+                depth - 1,
+                more=None if api._roles is None else api._roles.built_interfaces,
             )
         except Exception:  # a source that cannot start answers 0
             reader = None

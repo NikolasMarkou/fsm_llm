@@ -68,6 +68,10 @@ MAX_SESSION_FILE_BYTES = 32 * 1024 * 1024
 #: count is never text, so it is safe at any privacy level.
 USAGE_TOKEN_FIELDS = ("prompt_tokens", "completion_tokens", "total_tokens")
 
+#: The bucket of ``runtime.usage.usage_by_role`` for a call with no role label. A role name
+#: starts with a letter (``ROLE_NAME_PATTERN``), so no role can collide with it.
+USAGE_UNATTRIBUTED_ROLE = "-"
+
 #: The lane threads one ``EventLog`` starts at most (``runtime.lanes``); a root conversation id
 #: always maps to the same lane, so the jobs of one tree run in the order they were queued.
 LANE_COUNT = 4

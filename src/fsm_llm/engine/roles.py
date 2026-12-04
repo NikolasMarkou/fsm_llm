@@ -50,6 +50,11 @@ Interface contract:
   ``requires_approval`` flag decides what is asked), an object holding neither gives ``none``
   (it can approve nothing); an absent entry is simply not in the map. The strings are the
   ``ROLE_APPROVAL_MODE_*`` constants of ``core.definitions.role``.
+- ``built_interfaces() -> tuple[LLMInterface, ...]``: a snapshot of the interfaces built so far,
+  one per distinct OBJECT (de-duplicated by ``id``, in connection order of first use), read
+  without ``_lock`` like ``usage()`` (a read of the dict is atomic and a reader must not wait
+  behind a slow factory). A factory not yet called contributes nothing. The outage watch of
+  ``settle`` (``runtime.usage.watch_provider_errors(..., more=)``) and ``usage()`` read it.
 - ``usage() -> LLMUsage``: the sum of ``usage()`` of every interface built so far, ONE count
   per distinct interface OBJECT (de-duplicated by ``id``, so one interface under two names, or
   the API's own interface also given as a connection, counts once). A factory not yet called
@@ -235,14 +240,17 @@ class RoleCatalog:
             },
         }
 
+    def built_interfaces(self) -> tuple[LLMInterface, ...]:
+        """The interfaces built so far, one per distinct object (see the module docstring)."""
+        distinct: dict[int, LLMInterface] = {}
+        for llm in list(self._built.values()):
+            distinct.setdefault(id(llm), llm)
+        return tuple(distinct.values())
+
     def usage(self) -> LLMUsage:
         """The summed usage of the interfaces built so far, one count per distinct object."""
         total: LLMUsage | None = None
-        seen: set[int] = set()
-        for llm in list(self._built.values()):
-            if id(llm) in seen:
-                continue
-            seen.add(id(llm))
+        for llm in self.built_interfaces():
             read = getattr(llm, "usage", None)
             if not callable(read):
                 continue

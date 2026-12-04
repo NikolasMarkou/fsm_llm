@@ -461,6 +461,7 @@ fsm_llm.ResponsePromptConfig class(BasePromptConfig)
   def __init__(self, max_history_messages: int = 5, max_token_budget: int = 3000, history_strategy: HistoryManagementStrategy = HistoryManagementStrategy.HYBRID, max_context_keys: int = 200, chars_per_token: float = 2.5, token_estimation_factor: float = 1.3, utf8_expansion_factor: float = 1.5, cdata_overhead_tokens: int = 50, include_conversation_history: bool = True, include_persona: bool = True, filter_internal_context: bool = True, internal_key_prefixes: list[str] = <factory>, deterministic_output: bool = True, verbose_logging: bool = False, include_extracted_data: bool = True, enable_response_guidelines: bool = True, enable_persona_guidance: bool = True) -> None
 fsm_llm.RoleCatalog class
   def __init__(self, connections: Mapping[str, LLMInterface | Callable[[], LLMInterface]] | None = None, *, tools: ToolRegistry | None = None, approvals: Mapping[str, HumanInTheLoop] | None = None) -> None
+  def built_interfaces(self) -> tuple[LLMInterface, ...]
   def facts(self) -> dict[str, Any]
   def interface(self, name: str) -> LLMInterface
   def usage(self) -> LLMUsage
