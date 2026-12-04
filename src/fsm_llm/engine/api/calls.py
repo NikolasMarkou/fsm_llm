@@ -57,20 +57,13 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from fsm_llm.constants import (
-    DEFAULT_MAX_STACK_DEPTH,
-    has_internal_prefix,
-    is_forbidden_context_entry,
-)
+from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
     CallStateConfig,
-    FSMDefinition,
     FSMError,
     LLMResponseError,
     State,
-    fsm_id_of,
-    handler_only_names,
 )
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.engine.kinds import StateExecutor, executor_for
@@ -81,7 +74,6 @@ from fsm_llm.engine.kinds.call import (
     record_belongs,
 )
 from fsm_llm.engine.kinds.requests import (
-    ChildView,
     PopContext,
     PushContext,
     PushPlan,
@@ -98,6 +90,7 @@ from fsm_llm.runtime.signals import FrameSignals
 from fsm_llm.runtime.usage import watch_frame_signals, watch_provider_errors
 
 from .delegated import RunMark, flush_run_ends, settle_delegated
+from .pop_outcome import _child_view, _outcome, _pushed_target
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
@@ -246,25 +239,6 @@ def _is_unknown_mode(record: Any, state_id: str, *, delegated_ok: bool = True) -
     )
 
 
-def _pushed_target(
-    api: _ApiSurface,
-    child: FSMStackFrame,
-    parent: FSMStackFrame,
-    target: str | None,
-) -> ResolvedTarget | None:
-    """What settle pushed as ``child`` (D-027): the object kept at the push, else the target
-    derived AGAIN from the parent's own state and kept only when its definition is the one the
-    child frame runs (``fsm_id`` equal). Never read from the record."""
-    with api._stack_lock:
-        kept = api._call_marks.pushed.get(child.conversation_id)
-    if kept is not None or target is None or api._targets is None:
-        return kept
-    again = api._targets.resolve_target(target, conversation_id=parent.conversation_id)
-    if again is not None and fsm_id_of(again.definition) == child.fsm_id:
-        return again
-    return None
-
-
 async def _round(api: _ApiSurface, root_id: str, greetings: list[str]) -> bool:
     """One pop or one push; ``True`` when the stack or the record changed."""
     with api._stack_lock:
@@ -409,152 +383,6 @@ async def _try_pop(
         root_id, parent.conversation_id, top.conversation_id, state, final
     )
     return True
-
-
-def _child_view(
-    api: _ApiSurface,
-    child: FSMStackFrame,
-    state_id: str,
-    *,
-    ended: bool,
-    spent: str | None,
-) -> ChildView:
-    """The child frame as an executor may see it: copies and plain values only (D-038). The
-    provider-error count is read here, from the reader taken at the push (``0`` for an
-    executor that did not ask for one, or after a restart that lost it); the event-log signals
-    are read ONCE, only when the child ended or spent its budget (``None`` otherwise, with the
-    log off, and after a restart or a fork that lost the reader: empty, never an error)."""
-    with api._stack_lock:
-        reader = api._call_marks.errors.get(child.conversation_id)
-        watch = (
-            api._call_marks.signals.get(child.conversation_id)
-            if ended or spent is not None
-            else None
-        )
-    errors = 0
-    if reader is not None:
-        try:
-            errors = reader()
-        except Exception:  # the reader falls back by itself; a fault here is no outage
-            errors = 0
-    return ChildView(
-        conversation_id=child.conversation_id,
-        fsm_id=child.fsm_id,
-        state_id=state_id,
-        data=api.fsm_manager.copy_raw_context_data(child.conversation_id) or {},
-        ended=ended,
-        spent=spent,
-        steps=api.fsm_manager.turn_budget_steps(child.conversation_id),
-        errors=errors,
-        signals=None if watch is None else watch(),
-    )
-
-
-def _outcome(
-    api: _ApiSurface,
-    child: FSMStackFrame,
-    state_id: str,
-    config: CallStateConfig,
-    pushed: ResolvedTarget | None,
-    parent_data: dict[str, Any],
-    *,
-    ended: bool,
-    parent_definition: FSMDefinition,
-) -> dict[str, Any]:
-    """What the pop merges into the parent: the declared returns (only on ``ok``) and the final
-    record under the result key. The target is re-derived from the parent's own state and the
-    identities are those of what was pushed (``pushed``, ``None`` when unproven), never the
-    record's."""
-    target = chosen_target(config, parent_data)
-    template = None if pushed is None else pushed.template_identity
-    instance = None if pushed is None else pushed.instance_identity
-
-    def settled(status: Status, reason: Reason | None) -> dict[str, Any]:
-        return {
-            config.result_key: final_record(
-                state_id, status, reason, target, template, instance
-            )
-        }
-
-    if not ended:  # the budget of the frame is spent: partial results are dropped
-        return settled(Status.ABORTED, Reason.BUDGET_SPENT)
-    child_data = api.fsm_manager.copy_raw_context_data(child.conversation_id) or {}
-    merged: dict[str, Any] = {}
-    if config.returns:
-        for parent_key, child_key in config.returns.items():
-            value = child_data.get(child_key)
-            if value is None:
-                return settled(Status.FAILED, Reason.RETURN_KEYS_MISSING)
-            merged[parent_key] = value
-    elif pushed is not None and pushed.returns:
-        merged = _mapped_returns(
-            state_id,
-            config,
-            pushed.returns,
-            child_data,
-            handler_only_names(parent_definition),
-            _handler_written(child.fsm_definition),
-        )
-    elif pushed is None:
-        logger.warning(
-            f"Call state '{state_id}' ended a child whose target cannot be proven (no mark "
-            "and the registry answers another definition): its own output map is unknown, "
-            "nothing is merged"
-        )
-    return {**merged, **settled(Status.OK, None)}
-
-
-def _handler_written(definition: FSMDefinition) -> frozenset[str]:
-    """The ``handler_only_keys`` of *definition* that no ``classification_extractions`` entry
-    names: the listed keys only a handler (never a model) can write. A listed key stays
-    classifiable (plan 52ce5464 D-002), so a classified one is a model's value like any other."""
-    classified = {
-        extraction.field_name
-        for state in definition.states.values()
-        for extraction in state.classification_extractions or ()
-    }
-    return frozenset(definition.handler_only_keys) - classified
-
-
-# DECISION plan-2026-11-23T122249-baa37f40/D-044
-# The output map of a target is a second road to the merge that the loader refuses for a declared
-# `returns` (`kind_call.check_result_edges` rule 3): a parent key the parent owns (its
-# `handler_only_keys` or any result key, `handler_only_names`) takes a child value only when the
-# CHILD wrote it by a handler. Do NOT drop the rule (a user strategy document could write
-# `hybrid_loop_count` or `validation_result` from its model's reply) and do NOT widen the
-# exception to every child key the child lists as handler-only (a listed key stays classifiable,
-# so a model can still write it: `_handler_written`).
-def _mapped_returns(
-    state_id: str,
-    config: CallStateConfig,
-    mapping: Mapping[str, str],
-    child_data: Mapping[str, Any],
-    parent_owned: frozenset[str],
-    child_handler_written: frozenset[str],
-) -> dict[str, Any]:
-    """The tolerant merge of the target's own output map (D-030): every non-None child value
-    under its parent key. A parent key that is internal-prefixed, a secret-looking entry, the
-    call's own result key, or one the parent owns (``parent_owned``) with a child key no handler
-    wrote (``child_handler_written``) is dropped with one WARNING per key (the map is registry
-    text, never an engine key); a key the child never wrote is simply absent."""
-    merged: dict[str, Any] = {}
-    for parent_key, child_key in mapping.items():
-        value = child_data.get(child_key)
-        if value is None:
-            continue
-        if (
-            parent_key == config.result_key
-            or has_internal_prefix(parent_key)
-            or is_forbidden_context_entry(parent_key, value)
-            or (parent_key in parent_owned and child_key not in child_handler_written)
-        ):
-            logger.warning(
-                f"Call state '{state_id}': the output map of the target names "
-                f"'{parent_key}', which is never merged into a parent context"
-            )
-            continue
-        merged[parent_key] = value
-    return merged
 
 
 async def _try_push(

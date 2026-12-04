@@ -426,7 +426,7 @@ class TestTheTargetsOwnOutputMap:
         """A handler-only key stays classifiable (plan 52ce5464 D-002), so a model can still
         write it in the child: listing it is no provenance. Kills: an exception that trusts
         `handler_only_keys` of the child alone."""
-        from fsm_llm.engine.api.calls import _handler_written
+        from fsm_llm.engine.api.pop_outcome import _handler_written
 
         child = _child_definition(steps=2)
         child["handler_only_keys"] = ["solution", "other"]
