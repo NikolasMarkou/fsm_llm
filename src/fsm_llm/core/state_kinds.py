@@ -15,7 +15,8 @@ engine and the analyses).
 
 A leaf core module, like ``definitions.schema`` and ``codes``: it imports only the
 standard library and its sibling leaves ``kind_call`` (the edge rule the result-key
-kinds share) and ``kind_completion`` (the completion hooks, D-037), never logs and
+kinds share), ``kind_completion`` (the completion hooks, D-037) and ``kind_hooks`` (the
+hook defaults and the hooks that read no registry, plan 32019baf), never logs and
 never raises on a loaded state. A state is read
 through ``getattr`` (its kind config by field name), so this module needs no
 ``State`` import and ``definitions`` can import it. ``fsm_llm/__init__.py`` does
@@ -200,6 +201,24 @@ from fsm_llm.core.kind_completion import (
     _completion_raw_declared_tools,
     _completion_raw_result_key,
 )
+from fsm_llm.core.kind_hooks import (
+    _mentioned_keys,
+    _no_declared_tools,
+    _no_definition_problem,
+    _no_lint,
+    _no_minted_keys,
+    _no_raw_declared_targets,
+    _no_raw_declared_tools,
+    _no_raw_result_key,
+    _no_read_keys,
+    _no_result_key,
+    _no_samples,
+    _no_state_problem,
+    _result_key_of,
+    _synthesize_check_state,
+    _synthesize_raw_result_key,
+    _typed_keys,
+)
 
 __all__ = [
     "CALL",
@@ -246,10 +265,6 @@ class CompletionStateKind(str, Enum):
         )
 
 
-def _no_result_key(state: Any) -> str | None:
-    return None
-
-
 # DECISION plan-2026-11-10T194139-2cefeb61/D-017 (item 7)
 # This is the ONE minting rule. It used to be spelled twice (the pipeline's
 # `_build_field_configs_from_state` and a hand mirror `_minted_keys` in
@@ -282,10 +297,6 @@ def _conversation_minted_keys(state: Any) -> tuple[str, ...]:
     return (*(k for k in auto if k not in owned and k not in explicit), *explicit)
 
 
-def _no_minted_keys(state: Any) -> tuple[str, ...]:
-    return ()
-
-
 def _produced_keys(
     state: Any,
     handler_only: frozenset[str],
@@ -306,40 +317,6 @@ def _produced_keys(
     return frozenset(keys | {own}) if own else frozenset(keys)
 
 
-def _mentioned_keys(state: Any) -> tuple[str, ...]:
-    """The default ``mentioned_keys``: see the module contract."""
-    return (
-        *(getattr(state, "required_context_keys", None) or []),
-        *(f.field_name for f in getattr(state, "field_extractions", None) or []),
-        *(
-            c.field_name
-            for c in getattr(state, "classification_extractions", None) or []
-        ),
-        *(
-            key
-            for t in getattr(state, "transitions", None) or []
-            for c in getattr(t, "conditions", None) or []
-            for key in getattr(c, "requires_context_keys", None) or []
-        ),
-    )
-
-
-# The extraction value types a gate can reason about: a field type to the kind
-# of value the pool of gate G6a holds for it. Any other field type is "any".
-_TYPED_KINDS = {"bool": "bool", "int": "number", "float": "number"}
-
-
-def _typed_keys(state: Any) -> dict[str, tuple[str, tuple[str, ...]]]:
-    """The default ``typed_keys``: see the module contract."""
-    found: dict[str, tuple[str, tuple[str, ...]]] = {
-        c.field_name: ("intent", tuple(i.name for i in c.intents))
-        for c in getattr(state, "classification_extractions", None) or []
-    }
-    for f in getattr(state, "field_extractions", None) or []:
-        found[f.field_name] = (_TYPED_KINDS.get(f.field_type, "any"), ())
-    return found
-
-
 @dataclass(frozen=True)
 class RawLintServices:
     """What a raw lint needs and this leaf may not import (see the module
@@ -350,39 +327,6 @@ class RawLintServices:
     string_literals: Callable[[Any], set[str]]
     default_synthesis_result_key: str = "synthesis_result"
     default_call_result_key: str = "call_result"
-
-
-def _no_lint(
-    state_id: str, state: dict[str, Any], fsm_data: dict[str, Any], services: Any
-) -> list[str]:
-    return []
-
-
-def _no_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
-    return None
-
-
-def _synthesize_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
-    key: str = (
-        state["synthesize"].get("result_key") or services.default_synthesis_result_key
-    )
-    return key
-
-
-def _no_declared_tools(state: Any) -> tuple[str, ...]:
-    return ()
-
-
-def _no_raw_declared_tools(state: dict[str, Any]) -> tuple[str | None, ...]:
-    return ()
-
-
-def _no_raw_declared_targets(state: dict[str, Any]) -> tuple[str | None, ...]:
-    return ()
-
-
-def _no_read_keys(state: Any) -> tuple[str, ...]:
-    return ()
 
 
 def _call_produced_keys(
@@ -396,30 +340,6 @@ def _call_produced_keys(
     return _produced_keys(state, handler_only, result_names) | frozenset(
         state.call.returns
     )
-
-
-def _no_state_problem(state: Any) -> str | None:
-    return None
-
-
-def _synthesize_check_state(state: Any) -> str | None:
-    on_failure = state.synthesize.on_failure
-    if on_failure not in {t.target_state for t in state.transitions or []}:
-        return (
-            f"synthesize on_failure {on_failure!r} must be one of the state's "
-            "transition targets (a terminal state has none)"
-        )
-    return None
-
-
-def _no_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
-    return ()
-
-
-def _no_definition_problem(
-    definition: Any, state: Any, evaluator: Any, logic_keys: Callable[[Any], set[str]]
-) -> str | None:
-    return None
 
 
 # Sample results the loader runs a synthesize state's edges on (D-035). Shaped as
@@ -496,16 +416,6 @@ def _call_check_definition(
         logic_keys,
         lambda: owned_result_keys(getattr(definition, "states", {}).values()),
     )
-
-
-def _result_key_of(config_field: str) -> Callable[[Any], str | None]:
-    """The hook reading ``<config_field>.result_key`` (``None`` when unset)."""
-
-    def result_key(state: Any) -> str | None:
-        config = getattr(state, config_field, None)
-        return None if config is None else config.result_key
-
-    return result_key
 
 
 @dataclass(frozen=True)

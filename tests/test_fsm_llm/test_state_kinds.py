@@ -2106,9 +2106,13 @@ def _edge(target: str):
 
 class TestLeafModule:
     #: The `fsm_llm` modules the registry may import: its sibling leaves (plan baa37f40,
-    #: D-014: the edge rule the result-key kinds share; D-037: the completion hooks; neither
-    #: imports anything from `fsm_llm`).
-    _SIBLING_LEAVES = ("fsm_llm.core.kind_call", "fsm_llm.core.kind_completion")
+    #: D-014: the edge rule the result-key kinds share; D-037: the completion hooks; plan
+    #: 32019baf step 3: the hook defaults; none imports anything from `fsm_llm`).
+    _SIBLING_LEAVES = (
+        "fsm_llm.core.kind_call",
+        "fsm_llm.core.kind_completion",
+        "fsm_llm.core.kind_hooks",
+    )
 
     def _imports(self, module: Path = _MODULE) -> list[str]:
         tree = ast.parse(module.read_text(encoding="utf-8"))
@@ -2134,9 +2138,11 @@ class TestLeafModule:
         for name in self._imports():
             assert name.split(".")[0] in stdlib or name in self._SIBLING_LEAVES, name
 
-    @pytest.mark.parametrize("leaf", ["kind_call.py", "kind_completion.py"])
+    @pytest.mark.parametrize(
+        "leaf", ["kind_call.py", "kind_completion.py", "kind_hooks.py"]
+    )
     def test_the_sibling_leaf_imports_nothing_from_fsm_llm(self, leaf):
-        """Guards: `kind_call` and `kind_completion` are imported by `state_kinds`, so
+        """Guards: `kind_call`, `kind_completion` and `kind_hooks` are imported by `state_kinds`, so
         they may import nothing of the package (a cycle) and only the standard library."""
         stdlib = set(__import__("sys").stdlib_module_names)
         for name in self._imports(_PKG / "core" / leaf):
