@@ -419,6 +419,12 @@ async def _try_push(
         return False
     # Everything below comes from the parent's own definition and context, never the record.
     target = chosen_target(config, data)
+    if state.role is not None:
+        # a role is served by a delegated pattern only (plan 32019baf step 15): a frame request
+        # on a state that wears one (Pass 1 writes none; this is a forged or foreign record) is
+        # never pushed with the role dropped
+        await _refuse(api, root_id, state_id, config, Reason.PUSH_FAILED, target, None)
+        return True
     if target is None:
         await _refuse(api, root_id, state_id, config, Reason.UNKNOWN_TARGET, None, None)
         return True

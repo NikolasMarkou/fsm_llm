@@ -12,7 +12,7 @@ Interface contract:
 
 - ``RunContext(llm_interface=None, llm_factory=None, event_log=None, max_steps=None,
   max_seconds=None, cancel=<a fresh CancelToken>, callables=None, parent=None,
-  registry=None, budget=None)``, all keyword or positional in that order, frozen, compared by identity. ``llm_interface`` and
+  registry=None, budget=None, instructions=None)``, all keyword or positional in that order, frozen, compared by identity. ``llm_interface`` and
   ``llm_factory`` (a zero-argument callable returning an ``LLMInterface``) are refused
   together, as ``API(llm_interface=...)`` refuses every other LLM setting beside it.
   ``event_log`` is what ``API(event_log=)`` takes (an ``EventLog`` or a path). ``max_steps``
@@ -24,13 +24,16 @@ Interface contract:
   (``engine.kinds.targets``: an ``ExecutableRegistry`` is one) that the ``API`` of a run is
   given as ``targets=``, so a body holding a ``call`` state resolves its target the way a
   bare ``API(targets=)`` does (plan baa37f40 D-021); ``None`` gives that ``API`` no resolver.
-  ``budget`` is a ``RunBudget`` (below) or ``None``. A violation raises ``ValueError`` (or
+  ``budget`` is a ``RunBudget`` (below) or ``None``. ``instructions`` is operator text (a ``str`` or
+  ``None``) that a pattern applies as a PREFIX of its own configuration's instructions: it is set only
+  by the role a ``call`` state wears (plan 32019baf step 15, D-013), never by a caller or a model.
+  A violation raises ``ValueError`` (or
   ``TypeError`` for a wrong type of ``cancel``, ``callables``, ``registry`` and ``budget``)
   at construction.
 - ``resolve_llm()`` returns the interface, or calls the factory ONCE and returns its result
   (one call per run, nothing cached), or returns ``None`` (the run then resolves a model the
   way ``API`` does, from ``LLM_MODEL``).
-- ``derive(*, parent, max_steps=None, max_seconds=None, cancel=None)`` returns a child context
+- ``derive(*, parent, max_steps=None, max_seconds=None, cancel=None, instructions=None)`` returns a child context
   that shares the interface, factory, log, callables and registry, names ``parent`` (the
   handle of the run that is asking, not blank) and narrows each limit that is given: a value
   above the parent's own limit raises ``ValueError`` (a parent with no limit accepts any
@@ -193,6 +196,7 @@ class RunContext:
     parent: str | None = None
     registry: TargetResolver | None = None
     budget: RunBudget | None = None
+    instructions: str | None = None
 
     def __post_init__(self) -> None:
         if self.llm_interface is not None and self.llm_factory is not None:
@@ -226,6 +230,7 @@ class RunContext:
             raise TypeError(
                 f"budget must be a RunBudget, got {type(self.budget).__name__}"
             )
+        _check_instructions(self.instructions)
         check_turn_limits(self.max_steps, self.max_seconds)
 
     def resolve_llm(self) -> LLMInterface | None:
@@ -295,17 +300,20 @@ class RunContext:
         max_steps: int | None = None,
         max_seconds: float | None = None,
         cancel: CancelToken | None = None,
+        instructions: str | None = None,
     ) -> RunContext:
         """A child context: same members, ``parent`` set, each given limit narrowed.
 
         Raises ``ValueError`` for a blank ``parent``, an invalid limit, or a limit above the
-        parent's own, ``TypeError`` for a ``cancel`` that is not a ``CancelToken``. ``None``
-        keeps the parent's limit and its token.
+        parent's own, ``TypeError`` for a ``cancel`` that is not a ``CancelToken`` or an
+        ``instructions`` that is not a ``str``. ``None`` keeps the parent's limit, its token and
+        its instructions; a given ``instructions`` is appended to the parent's.
         """
         if parent is None:
             raise ValueError("parent must name the run that is asking, not None")
         _check_parent(parent)
         check_turn_limits(max_steps, max_seconds)
+        _check_instructions(instructions)
         for name, mine, new in (
             ("max_steps", self.max_steps, max_steps),
             ("max_seconds", self.max_seconds, max_seconds),
@@ -320,9 +328,26 @@ class RunContext:
             max_steps=self.max_steps if max_steps is None else max_steps,
             max_seconds=self.max_seconds if max_seconds is None else max_seconds,
             cancel=self.cancel if cancel is None else cancel,
+            instructions=_appended(self.instructions, instructions),
         )
 
 
 def _check_parent(parent: str | None) -> None:
     if parent is not None and (not isinstance(parent, str) or not parent.strip()):
         raise ValueError(f"parent must be a non-blank str or None, got {parent!r}")
+
+
+def _check_instructions(instructions: str | None) -> None:
+    if instructions is not None and not isinstance(instructions, str):
+        raise TypeError(
+            f"instructions must be a str or None, got {type(instructions).__name__}"
+        )
+
+
+def _appended(base: str | None, extra: str | None) -> str | None:
+    """*extra* after *base* (a blank line between); either alone when the other is empty."""
+    if not extra or not extra.strip():
+        return base
+    if not base or not base.strip():
+        return extra
+    return f"{base}\n\n{extra}"

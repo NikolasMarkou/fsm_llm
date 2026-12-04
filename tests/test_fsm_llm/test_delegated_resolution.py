@@ -184,7 +184,8 @@ class TestDeriveCancel:
             "callables",
             "parent",
             "registry",
-            "budget",  # the one field added since: the run ledger (plan 7efd5cb4 D-004)
+            "budget",  # the run ledger (plan 7efd5cb4 D-004)
+            "instructions",  # the role text of a delegated call (plan 32019baf step 15)
         }
 
 

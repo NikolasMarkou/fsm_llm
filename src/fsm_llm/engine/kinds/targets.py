@@ -66,6 +66,28 @@ Delegated mode (plan baa37f40 phase K7, D-049, roadmap E3.2 second half): a code
   call declares none, cut to the cap), the one rule of the executor's ``deadline`` and of the limit
   settle hands the launcher. ``MAX_DELEGATED_RETURN_CHARS`` (8000): the most characters of one value a
   finished run merges into the parent (D-051).
+
+Roles on a delegated call (plan 32019baf, step 15, D-013; design record ``docs/agents_in_fsm.md``,
+Tier B): a ``call`` state may wear a role, and the call is then run AS that role.
+
+- ``RoleBinding(name, role)``: frozen; the role a call wears, with its name in the definition's
+  table (the name is the label the run's worker logs under). ``role_binding(state, table)`` is the
+  one place a binding is made: it reads ``state.role`` and looks the name up in the roles table of
+  the PARENT's own definition, never in a record (a forged ``call_result`` selects nothing);
+  ``None`` for a state with no role, ``FSMError`` for a name the table lacks (cannot occur after
+  load).
+- ``RoleRunLauncher`` (a Protocol, ``RunLauncher`` plus two optional keywords): a launcher that
+  SERVES roles takes ``role=<RoleBinding>`` and ``roles=<RoleCatalog | None>`` on ``resolve_run``
+  and on ``start``, and carries the class attribute ``serves_roles = True``. ``serves_roles(obj)``
+  is the one test (the marker on the CLASS, like ``is_run_launcher``, so a mock or a ``__getattr__``
+  proxy serves none). The keywords are passed ONLY for a call state that wears a role
+  (``role_kwargs``), so a launcher written before roles is called exactly as before; a role call on a
+  launcher without the marker ends ``failed/push_failed`` and starts nothing: a role is never
+  dropped silently.
+- ``ROLE_TARGET_KIND``: the one kind of delegated target a role call serves (``pattern``); a
+  frame or a ``workflow`` target under a role is ``push_failed`` at run time (a static one is
+  refused at ``API`` construction). ``role_seconds(max_seconds, role)``: the narrower of a call's
+  wall-clock bound and the role's ``max_seconds`` (narrow only, never wider).
 """
 
 from __future__ import annotations
@@ -75,25 +97,33 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol, TypeGuard, runtime_checkable
 
-from fsm_llm.core.definitions import FSMDefinition
+from fsm_llm.core.definitions import FSMDefinition, FSMError, Role, State
 
 if TYPE_CHECKING:  # the result envelope loads on request, never with `import fsm_llm`
     from fsm_llm.core.results import RunResult
+    from fsm_llm.engine.roles import RoleCatalog
 
 __all__ = [
     "DEFAULT_DELEGATED_MAX_SECONDS",
     "MAX_DELEGATED_MAX_SECONDS",
     "MAX_DELEGATED_RETURN_CHARS",
+    "ROLE_TARGET_KIND",
     "TARGET_MODE_DELEGATED",
     "TARGET_MODE_FRAME",
     "DelegatedTarget",
     "ResolvedTarget",
+    "RoleBinding",
+    "RoleRunLauncher",
     "RunLauncher",
     "RunPoll",
     "TargetResolver",
     "check_targets",
     "delegated_seconds",
     "is_run_launcher",
+    "role_binding",
+    "role_kwargs",
+    "role_seconds",
+    "serves_roles",
 ]
 
 #: The one mode of a resolved target: a child FSM pushed as a frame of the parent's stack.
@@ -110,6 +140,9 @@ MAX_DELEGATED_MAX_SECONDS = 3600.0
 #: The most characters of one value a finished delegated run merges into the parent: a text is
 #: cut at it (and ends with a marker), a container over it becomes a one-line marker (D-051).
 MAX_DELEGATED_RETURN_CHARS = 8_000
+#: The one kind of delegated target a role call serves (Tier B, plan 32019baf D-013): a pattern.
+#: Spelled here because the engine layers below ``engine.executables`` may not import its kind enum.
+ROLE_TARGET_KIND = "pattern"
 
 
 def delegated_seconds(max_seconds: float | None) -> float:
@@ -245,3 +278,96 @@ def check_targets(targets: Any) -> TargetResolver | None:
         )
     resolver: TargetResolver = targets
     return resolver
+
+
+@dataclass(frozen=True)
+class RoleBinding:
+    """The role a ``call`` state wears: its name in the roles table and the ``Role`` itself."""
+
+    name: str
+    role: Role
+
+
+def role_binding(state: State, roles: Mapping[str, Role]) -> RoleBinding | None:
+    """The role *state* wears, read from *roles* (the table of the PARENT's own definition).
+
+    Contract: ``None`` when ``state.role`` is ``None`` (one attribute test, nothing read). A name
+    the table lacks raises ``FSMError`` naming the state and the role (the loader refuses it, so
+    this cannot occur for a loaded definition); nothing falls back silently. Never reads a
+    record or a context: the one source of the role of a delegated call, so a forged
+    ``call_result`` selects nothing.
+    """
+    name = state.role
+    if name is None:
+        return None
+    role = roles.get(name)
+    if role is None:
+        raise FSMError(
+            f"state '{state.id}' names role '{name}', which the roles table does not hold",
+            {"state_id": state.id, "role": name},
+        )
+    return RoleBinding(name, role)
+
+
+@runtime_checkable
+class RoleRunLauncher(RunLauncher, Protocol):
+    """A ``RunLauncher`` that serves roles: ``role`` and ``roles`` ride ``resolve_run`` and ``start``.
+
+    ``role`` is the ``RoleBinding`` of the call state; ``roles`` is the host's ``RoleCatalog`` (``None``
+    when the ``API`` has none: a persona-only role needs none). ``resolve_run`` judges the target
+    against the context the role overlays, ``start`` runs it as the role. The class carries
+    ``serves_roles = True`` (see ``serves_roles``)."""
+
+    def resolve_run(
+        self,
+        target_id: str,
+        *,
+        input_keys: Sequence[str] = (),
+        max_steps: int | None = None,
+        conversation_id: str | None = None,
+        role: RoleBinding | None = None,
+        roles: RoleCatalog | None = None,
+    ) -> DelegatedTarget | None: ...
+
+    def start(
+        self,
+        handle: str,
+        target: DelegatedTarget,
+        inputs: Mapping[str, Any],
+        *,
+        conversation_id: str,
+        max_seconds: float | None = None,
+        max_steps: int | None = None,
+        announce: Callable[[], None] | None = None,
+        role: RoleBinding | None = None,
+        roles: RoleCatalog | None = None,
+    ) -> bool: ...
+
+
+def serves_roles(obj: object) -> TypeGuard[RoleRunLauncher]:
+    """Whether *obj* is a launcher that serves roles: ``serves_roles`` is ``True`` on its CLASS.
+
+    Contract: never raises; ``False`` for ``None``, a mock, a ``__getattr__`` proxy and any
+    launcher written before roles (it needs the marker and the six launcher methods)."""
+    return is_run_launcher(obj) and getattr(type(obj), "serves_roles", False) is True
+
+
+def role_kwargs(
+    binding: RoleBinding | None, roles: RoleCatalog | None
+) -> dict[str, Any]:
+    """The keywords of a role call for ``resolve_run`` and ``start``: ``{}`` with no binding, so
+    a call with no role reaches a launcher with exactly the arguments it always had."""
+    return {} if binding is None else {"role": binding, "roles": roles}
+
+
+def role_seconds(
+    max_seconds: float | None, binding: RoleBinding | None
+) -> float | None:
+    """The wall-clock bound of a call under a role: the narrower of *max_seconds* and the role's.
+
+    Contract: narrow only. No binding or a role with no ``max_seconds`` returns *max_seconds*
+    unchanged (``None`` stays ``None``); otherwise the smaller of the two numbers present."""
+    limit = None if binding is None else binding.role.max_seconds
+    if limit is None:
+        return max_seconds
+    return limit if max_seconds is None else min(max_seconds, limit)

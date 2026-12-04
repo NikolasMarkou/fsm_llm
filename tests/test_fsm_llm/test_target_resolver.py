@@ -294,8 +294,9 @@ class TestAnApiNeedsAResolverForACallState:
 class TestTheRunContextCarriesTheResolver:
     def test_the_field_is_last_and_defaults_to_none(self):
         names = [f.name for f in dataclasses.fields(RunContext)]
-        # `budget` (the run ledger, plan 7efd5cb4 D-004) is the one field added after it
-        assert names[-2:] == ["registry", "budget"]
+        # `budget` (the run ledger, plan 7efd5cb4 D-004) and `instructions` (the role text of a
+        # delegated call, plan 32019baf step 15) are the fields added after it
+        assert names[-3:] == ["registry", "budget", "instructions"]
         assert RunContext().registry is None
 
     def test_a_resolver_is_kept_and_derive_shares_it(self):

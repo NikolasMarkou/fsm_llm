@@ -40,6 +40,11 @@ Interface contract:
   with ``identity = (template digest, None)`` (a code-backed pattern has no static instance: the
   per-run tools shape the instructions) and ``handle
   None``; ``detail`` gains ``pattern``.
+- Roles (plan 32019baf step 15): ``RunContext.instructions`` (set by the role a ``call`` state wears) is
+  applied as a PREFIX of the host config's instructions (``config_with``; with no host config the
+  default one), and the context's interface, tool registry and ``hitl`` are the role's. ``serves_roles`` is
+  ``False`` for the swarm. Role text longer than ``AgentConfig`` allows (2000 characters with the
+  host's own) fails in the worker, before any model call, as ``failed/unexpected_error``.
 - HITL (census D1): the executable never builds a ``HumanInTheLoop`` and never writes an approval
   grant; the host's ``hitl`` passes through unchanged and the agent's own gate stays the only
   place a grant is made. A ``requires_approval`` tool with no ``hitl`` raises ``AgentError`` at
@@ -149,6 +154,13 @@ class PatternExecutable(CodeBackedExecutable):
     refused_budgets = (
         "max_steps",
     )  # `execute` refuses it: set `AgentConfig.max_iterations`
+
+    @property
+    def serves_roles(self) -> bool:
+        """Whether a role can reach this pattern: ``False`` for a swarm, whose members own their
+        models, tools and instructions (a role there would be a claim that does nothing, so
+        ``ExecutableTargets.resolve_run`` answers ``None`` for a role call on it)."""
+        return self.pattern != "swarm"
 
     def __init__(
         self,
@@ -311,20 +323,36 @@ class PatternExecutable(CodeBackedExecutable):
                 kwargs["context"] = context  # log, cancel and ledger
             elif context.event_log is not None:
                 kwargs["event_log"] = context.event_log
-        if context.max_seconds is not None:
+        if context.max_seconds is not None or context.instructions:
             # DECISION plan-2026-11-20T055240-ace7a8c8/D-068: a run budget NARROWS the host's own
             # timeout and never widens it (the derive rule of `RunContext`); with no host config
             # there is no host choice to keep. Do NOT assign `max_seconds` unconditionally.
-            timeout = context.max_seconds
             if config is None:
                 config = (
                     AgentConfig(model=model_or_placeholder())
                     if swarm
                     else default_agent_config(llm)
                 )
+                timeout = context.max_seconds
             else:
-                timeout = min(timeout, config.timeout_seconds)
-            config = config_with(config, timeout_seconds=timeout)
+                timeout = (
+                    None
+                    if context.max_seconds is None
+                    else min(context.max_seconds, config.timeout_seconds)
+                )
+            updates: dict[str, Any] = {}
+            if timeout is not None:
+                updates["timeout_seconds"] = timeout
+            if context.instructions:
+                # the role's text goes IN FRONT of what the host configured (plan 32019baf step
+                # 15): the host's own instructions are kept, never replaced
+                host = config.instructions
+                updates["instructions"] = (
+                    f"{context.instructions}\n\n{host}"
+                    if host
+                    else context.instructions
+                )
+            config = config_with(config, **updates)
         return self._make_agent(tools, config, kwargs)
 
     def _make_agent(self, tools: Any, config: Any, kwargs: dict[str, Any]) -> Any:

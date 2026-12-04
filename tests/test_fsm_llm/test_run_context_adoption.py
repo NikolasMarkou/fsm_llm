@@ -1925,6 +1925,7 @@ class TestNoGrant:
             "parent",
             "registry",
             "budget",
+            "instructions",
         }
         assert {f.name for f in dataclasses.fields(t.ctx.derive(parent="w"))} == fields
 

@@ -65,6 +65,7 @@ class TestRunContextFields:
             "parent",
             "registry",
             "budget",
+            "instructions",  # the role text of a delegated call (plan 32019baf step 15)
         }
 
     def test_unknown_keywords_are_refused(self) -> None:
@@ -469,9 +470,10 @@ class TestRunBudget:
 class TestTheBudgetField:
     """``budget`` is a DECLARED field, so ``dataclasses.replace`` carries it by reference."""
 
-    def test_it_is_the_last_declared_field_and_defaults_to_none(self) -> None:
+    def test_it_is_declared_before_the_role_text_and_defaults_to_none(self) -> None:
         fields = dataclasses.fields(RunContext)
-        assert fields[-1].name == "budget"
+        # `instructions` (plan 32019baf step 15) is the one field declared after it
+        assert [f.name for f in fields[-2:]] == ["budget", "instructions"]
         assert RunContext().budget is None
 
     @pytest.mark.parametrize("bad", [3, "ledger", object(), {"max_steps": 3}])

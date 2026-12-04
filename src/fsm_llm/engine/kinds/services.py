@@ -17,7 +17,7 @@ name.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from fsm_llm.context.layout import (
     DataExtractionPromptBuilder,
@@ -36,6 +36,9 @@ from fsm_llm.engine.kinds.targets import TargetResolver
 from fsm_llm.handlers import HandlerTiming
 from fsm_llm.llm import LLMInterface
 
+if TYPE_CHECKING:
+    from fsm_llm.engine.roles import RoleCatalog
+
 
 class _PipelineServices(Protocol):
     """The services of the turn pipeline that the kind executors use."""
@@ -49,6 +52,9 @@ class _PipelineServices(Protocol):
     # The resolver of the `call` kind, read by its executor (plan baa37f40, D-021); None when
     # the pipeline was given none.
     target_resolver: TargetResolver | None
+    # The host catalog behind the names of a role, or None: the call executor hands it to a
+    # launcher that serves a role (plan 32019baf, step 15).
+    role_catalog: RoleCatalog | None
 
     # The interface of the extraction calls of a state: the conversation's own, or the one its
     # role names (plan 32019baf, step 10). The conversation executor reads this, never

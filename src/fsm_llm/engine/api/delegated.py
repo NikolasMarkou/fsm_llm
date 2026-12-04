@@ -13,9 +13,13 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
 - ``settle_delegated(api, root_id, frames, state, config, data, refuse) -> bool``: for a ``running``
   record of ``mode: delegated`` at the top frame of the stack (``frames[-1]``). ``True`` when it wrote
   a final record (through *refuse*, the ``_refuse`` of ``calls.py``), ``False`` when it started the
-  run or left a run that is already started. Takes the target, the inputs and the budget from the
+  run or left a run that is already started. Takes the target, the inputs, the budget and the ROLE
+  (``role_binding`` over the roles table of the top frame's own definition, handed to the launcher as
+  ``role=`` and ``roles=`` only when the state wears one; plan 32019baf step 15) from the
   PARENT's own definition and context (``data`` is the top frame's context), never from the record:
-  the record contributes only its ``handle``, and the launcher starts that handle only when it holds
+  the record contributes only its ``handle`` (a role call on a launcher without the ``serves_roles``
+  marker, or on a target that is not a ``pattern``, ends ``failed/push_failed`` and starts nothing),
+  and the launcher starts that handle only when it holds
   a reservation of THIS conversation (Pass 1 made it): a forged record starts nothing and ends
   ``failed/run_lost``. ``run/start`` is appended (``checkpoint=True``, fsynced) by the ``announce``
   hook the launcher calls right before it starts the thread. A failed ``announce`` (the
@@ -51,9 +55,13 @@ from fsm_llm.core.codes import MessageSource, Reason, Status
 from fsm_llm.core.definitions import CallStateConfig, State
 from fsm_llm.engine.kinds.call import chosen_target, record_belongs
 from fsm_llm.engine.kinds.targets import (
+    ROLE_TARGET_KIND,
     DelegatedTarget,
     delegated_seconds,
     is_run_launcher,
+    role_binding,
+    role_kwargs,
+    serves_roles,
 )
 from fsm_llm.logging import logger
 from fsm_llm.runtime import EventType, RedactionKind, filter_context, warn_on_failure
@@ -136,6 +144,12 @@ async def settle_delegated(
     if not is_run_launcher(launcher):
         return await end(Reason.RUN_LOST, None)  # nothing here can know the handle
     try:
+        # the role of the parent's own state, never of the record (a forged one selects nothing)
+        binding = role_binding(state, top.fsm_definition.roles)
+        if binding is not None and not serves_roles(launcher):
+            return await end(
+                Reason.PUSH_FAILED, None
+            )  # never run a role call without it
         delegated = (
             None
             if target is None
@@ -144,8 +158,15 @@ async def settle_delegated(
                 input_keys=config.inputs,
                 max_steps=config.max_steps,
                 conversation_id=top.conversation_id,
+                **role_kwargs(binding, api._roles),
             )
         )
+        if (
+            binding is not None
+            and delegated is not None
+            and delegated.kind != ROLE_TARGET_KIND
+        ):
+            return await end(Reason.PUSH_FAILED, delegated)
         inputs = None if delegated is None else _declared_inputs(config, data)
     except Exception as error:
         # a failure that repeats on every entry would leave the call pending until its deadline
@@ -184,6 +205,7 @@ async def settle_delegated(
         max_seconds=delegated_seconds(config.max_seconds),
         max_steps=config.max_steps,
         announce=announce,
+        **role_kwargs(binding, api._roles),
     )
     if started:
         return False

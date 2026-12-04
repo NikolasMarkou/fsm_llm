@@ -58,6 +58,25 @@ Interface contract:
   ``max_steps`` makes every pattern fail with the mapped type of its ``ValueError``.
   ``wait(handle, timeout_seconds) -> bool`` is the host's bounded wait, offered so ``aadvance``
   can pace a run loop over a delegated parent (K7.4); it is not part of the ``RunLauncher`` Protocol.
+- Roles (plan 32019baf step 15, D-013; ``ExecutableTargets.serves_roles`` is ``True``): ``resolve_run``
+  and ``start`` take ``role=<RoleBinding>`` and ``roles=<RoleCatalog | None>``, passed only for a
+  ``call`` state that wears a role. With a role, ``resolve_run`` judges the target against the host
+  context OVERLAID by the role (a role's tool subset binds ``tools``, so a pattern that needs tools
+  resolves when the role supplies them) and answers ``None`` for an executable that does not serve a
+  role (``serves_roles`` is ``False`` on it: a swarm owns its members' models and tools, so a role
+  would be a claim that does nothing). ``start`` runs the target as the role: the connection's
+  interface through ``llm_factory`` (``llm_interface`` is cleared: a context holds one or the other;
+  the factory returns the catalog's SHARED interface object, so its usage is counted once, in the
+  catalog), ``callables`` overlaid with ``tools`` (``catalog.tools.subset(role.tools)``; a role with no
+  ``tools`` keeps the host binding, ``tools: []`` binds an empty registry) and ``hitl`` (the
+  catalog approval the role names; none named keeps the host binding), ``max_seconds`` the narrowest
+  of role, call and host, and the role text (``Persona: ...`` line, then the instructions) as
+  ``RunContext.instructions``. The worker body runs under ``role_scope(binding.name)``. A name the
+  catalog lacks raises ``MissingExecutorError`` from ``resolve_run`` (the three call sites turn it
+  into ``failed/push_failed``); one lost between that check and the worker ends the run
+  ``failed/unexpected_error`` (the exception type only), the overlay being built in the worker.
+  Nothing here writes an approval grant: the pattern's own agent gate
+  stays the only place one is made.
 
 Concurrency: the host lock is a LEAF. It guards dict and counter operations only: no log write, no
 ``announce``, no ``Thread.start``, no ``Event.set``, no manager lock and no model call run under
@@ -72,21 +91,34 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import dataclasses
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
 from threading import Event, Thread
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.definitions import MissingExecutorError
+from fsm_llm.core.names import NameRegistry
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import CancelToken, RunContext
 from fsm_llm.engine.kinds.call import bounded_value
-from fsm_llm.engine.kinds.targets import DelegatedTarget, ResolvedTarget, RunPoll
+from fsm_llm.engine.kinds.targets import (
+    DelegatedTarget,
+    ResolvedTarget,
+    RoleBinding,
+    RunPoll,
+    role_seconds,
+)
+from fsm_llm.llm.purpose import role_scope
 from fsm_llm.logging import logger
 
 from .registry import ExecutableRegistry
+
+if TYPE_CHECKING:
+    from fsm_llm.engine.roles import RoleCatalog
 
 __all__ = [
     "DEFAULT_MAX_RUNS",
@@ -355,8 +387,82 @@ def _bounded_result(result: RunResult) -> RunResult:
     )
 
 
+def _role_text(binding: RoleBinding) -> str | None:
+    """The operator text of a role for the run's instructions: the persona as a leading
+    ``Persona:`` line, then the instructions; ``None`` when the role has neither."""
+    persona = (binding.role.persona or "").strip()
+    instructions = (binding.role.instructions or "").strip()
+    head = f"Persona: {persona}" if persona else ""
+    # no ``str.join``: the guard of ``test_run_host`` bans every ``join`` call in this module
+    return (
+        f"{head}\n{instructions}" if head and instructions else head or instructions
+    ) or None
+
+
+def _missing(binding: RoleBinding, what: str, name: str) -> MissingExecutorError:
+    return MissingExecutorError(
+        f"role '{binding.name}' names {what} '{name}', which the host catalog lacks "
+        "(pass roles=<a RoleCatalog holding it> to API)",
+        details={"role": binding.name, "missing": what, "name": name},
+    )
+
+
+def _role_overlay(
+    base: RunContext, binding: RoleBinding, roles: RoleCatalog | None
+) -> RunContext:
+    """The host context *base* overlaid by the role *binding* (see the module docstring).
+
+    Contract: a NEW context (the host's is never changed). ``model`` becomes ``llm_factory``
+    over ``roles.interface`` (the factory runs in the worker; a failing factory is the run's
+    ``failed/unexpected_error``, naming the exception type only); ``tools`` binds ``tools``
+    in a copy of the host ``callables`` (same namespace) and ``approval`` binds ``hitl``; a
+    field the role leaves unset changes nothing. Raises ``MissingExecutorError`` for a catalog
+    that is absent or lacks a connection, an approval or the tools the role names. Never
+    writes an approval grant and never builds an approval object.
+    """
+    role = binding.role
+    changes: dict[str, Any] = {}
+    named: dict[str, Any] = {}
+    if role.model is not None:
+        if roles is None or role.model not in roles.facts()["connections"]:
+            raise _missing(binding, "connection", role.model)
+        catalog, connection = roles, role.model  # the factory runs in the worker, once
+        changes["llm_interface"] = None
+        changes["llm_factory"] = lambda: catalog.interface(connection)
+    if role.tools is not None:
+        if role.tools and (roles is None or roles.tools is None):
+            raise _missing(binding, "tool", role.tools[0])
+        if roles is not None and roles.tools is not None:
+            named["tools"] = roles.tools.subset(role.tools)
+        else:  # `[]` with no registry: an empty one, so the run has no tool
+            from fsm_llm.tools import ToolRegistry
+
+            named["tools"] = ToolRegistry()
+    if role.approval is not None:
+        approval = None if roles is None else roles.approvals.get(role.approval)
+        if approval is None:
+            raise _missing(binding, "approval", role.approval)
+        named["hitl"] = approval
+    if named:
+        host = base.callables
+        overlay: NameRegistry[Any] = NameRegistry(
+            "callables" if host is None else host.namespace
+        )
+        taken = {id(obj) for obj in named.values()}
+        for name, obj in [] if host is None else host.items():
+            if name not in named and id(obj) not in taken:
+                overlay.register(name, obj)
+        for name, obj in named.items():
+            overlay.register(name, obj)
+        changes["callables"] = overlay
+    return dataclasses.replace(base, **changes) if changes else base
+
+
 class ExecutableTargets:
     """The registry and the run host behind the one ``API(targets=)``."""
+
+    #: The marker of a launcher that serves roles (``engine.kinds.targets.serves_roles``).
+    serves_roles = True
 
     def __init__(
         self,
@@ -408,15 +514,28 @@ class ExecutableTargets:
         input_keys: Sequence[str] = (),
         max_steps: int | None = None,
         conversation_id: str | None = None,
+        role: RoleBinding | None = None,
+        roles: RoleCatalog | None = None,
     ) -> DelegatedTarget | None:
-        """Delegated resolution, judged against this object's host context."""
-        return self._registry.resolve_delegated(
+        """Delegated resolution, judged against this object's host context (overlaid by *role*
+        when the call wears one; see the module docstring)."""
+        context = self._context
+        if role is not None:
+            context = _role_overlay(context, role, roles)
+        found = self._registry.resolve_delegated(
             target_id,
             launcher=self,
-            context=self._context,
+            context=context,
             input_keys=input_keys,
             max_steps=max_steps,
         )
+        if (
+            role is not None
+            and found is not None
+            and getattr(found.executable, "serves_roles", True) is False
+        ):
+            return None  # a pattern a role cannot reach: never a silent claim
+        return found
 
     def claim(self, handle: str, *, conversation_id: str) -> bool:
         return self._host.claim(handle, conversation_id=conversation_id)
@@ -431,6 +550,8 @@ class ExecutableTargets:
         max_seconds: float | None = None,
         max_steps: int | None = None,
         announce: Callable[[], None] | None = None,
+        role: RoleBinding | None = None,
+        roles: RoleCatalog | None = None,
     ) -> bool:
         if not isinstance(target, DelegatedTarget):
             raise TypeError(
@@ -438,23 +559,30 @@ class ExecutableTargets:
             )
         base = self._context
         private = dict(inputs)
-        limit = max_seconds
+        limit = role_seconds(max_seconds, role)
         if limit is not None and base.max_seconds is not None:
             limit = min(limit, base.max_seconds)
+        text = None if role is None else _role_text(role)
+        label = None if role is None else role.name
         steps = max_steps
         if steps is not None and base.max_steps is not None:
             steps = min(steps, base.max_steps)
         executable = target.executable
 
         async def body(token: CancelToken) -> RunResult:
-            context = base.derive(
+            # built in the worker: a name the catalog lost since `resolve_run` judged it ends this
+            # run `failed/unexpected_error` (the exception TYPE only) and never raises in `settle`
+            host = base if role is None else _role_overlay(base, role, roles)
+            context = host.derive(
                 parent=conversation_id,
                 max_steps=steps,
                 max_seconds=limit,
                 cancel=token,
+                instructions=text,
             )
             instance = executable.instantiate()
-            result: RunResult = await instance.arun(private, context=context)
+            with role_scope(label):  # the label of what the worker asks, never an input
+                result: RunResult = await instance.arun(private, context=context)
             return _bounded_result(result)  # capped BEFORE the host stores it (D-057)
 
         return self._host.start(

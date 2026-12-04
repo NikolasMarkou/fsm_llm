@@ -23,7 +23,11 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.engine.kinds import StateExecutor, executor_for
-from fsm_llm.engine.kinds.targets import TargetResolver, is_run_launcher
+from fsm_llm.engine.kinds.targets import (
+    ROLE_TARGET_KIND,
+    TargetResolver,
+    is_run_launcher,
+)
 from fsm_llm.llm import LLMInterface, implements_complete
 from fsm_llm.logging import logger
 
@@ -202,10 +206,6 @@ def _require_target_resolver(
             )
 
 
-#: The one kind of delegated target a role call serves (Tier B, plan 32019baf D-013): a pattern.
-#: Spelled here because the engine layers below ``engine.executables`` may not import its kind enum.
-_ROLE_TARGET_KIND = "pattern"
-
 #: ``missing`` of the refusal, by the code of the catalog rule that found the defect.
 _MISSING_BY_CODE = {
     "role-connection-unknown": "connection",
@@ -292,7 +292,7 @@ def _require_role_targets(
                 resolves_as = "frame"
             elif launcher is not None:
                 run = launcher.resolve_run(target)
-                if run is not None and run.kind != _ROLE_TARGET_KIND:
+                if run is not None and run.kind != ROLE_TARGET_KIND:
                     resolves_as = run.kind
             if resolves_as is not None:
                 raise _role_refusal(
@@ -300,9 +300,9 @@ def _require_role_targets(
                     state.role,
                     f"State '{state.id}' wears role '{state.role}' and calls target "
                     f"'{target}', which resolves as a {resolves_as}: a role is served only "
-                    f"by a delegated {_ROLE_TARGET_KIND} target",
+                    f"by a delegated {ROLE_TARGET_KIND} target",
                     {
-                        "missing": f"{_ROLE_TARGET_KIND}_target",
+                        "missing": f"{ROLE_TARGET_KIND}_target",
                         "name": target,
                         "resolves_as": resolves_as,
                     },

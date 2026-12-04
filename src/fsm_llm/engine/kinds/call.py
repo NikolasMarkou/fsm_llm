@@ -28,6 +28,12 @@ record and the declared ``returns``); past the deadline it cancels and writes ``
 a handle the launcher never saw for this conversation is ``failed/run_lost``. The executor still makes
 no model call, starts no thread and waits for nothing.
 
+Roles (plan 32019baf step 15, D-013): the role of a call state is re-read from the instance's OWN
+definition (``role_binding``, never a record) at the decision and the poll and handed to ``resolve_run``
+as ``role=``/``roles=`` ONLY when set. A role call that cannot be served ends ``failed/push_failed``
+in the same turn: a launcher without ``serves_roles``, a frame or non-``pattern`` target, a launcher
+that raises judging the role. The deadline is narrowed by the role's ``max_seconds``.
+
 Interface contract:
 
 - ``CallExecutor.extract`` / ``aextract(pipeline, instance, user_message, conversation_id,
@@ -87,13 +93,19 @@ from .base import StateExecutor
 from .services import _PipelineServices
 from .targets import (
     MAX_DELEGATED_RETURN_CHARS,
+    ROLE_TARGET_KIND,
     TARGET_MODE_DELEGATED,
     TARGET_MODE_FRAME,
     DelegatedTarget,
     ResolvedTarget,
+    RoleBinding,
     RunPoll,
     delegated_seconds,
     is_run_launcher,
+    role_binding,
+    role_kwargs,
+    role_seconds,
+    serves_roles,
 )
 
 if TYPE_CHECKING:  # the result envelope loads on request, never with `import fsm_llm`
@@ -395,11 +407,14 @@ class CallExecutor(StateExecutor):
             )
         data = instance.context.data
         record = data.get(config.result_key)
+        binding = _binding(pipeline, instance, state)
         if not record_belongs(record, state.id):
-            response = self._decide(pipeline, data, conversation_id, state, config)
+            response = self._decide(
+                pipeline, data, conversation_id, state, config, binding
+            )
         elif is_delegated_running(record, state.id):
             response = self._poll(
-                pipeline, data, conversation_id, state, config, record
+                pipeline, data, conversation_id, state, config, record, binding
             )
         else:
             response = DataExtractionResponse(extracted_data={}, confidence=1.0)
@@ -457,7 +472,12 @@ class CallExecutor(StateExecutor):
             pipeline,
             instance,
             self._decide(
-                pipeline, data, conversation_id, new_state, config
+                pipeline,
+                data,
+                conversation_id,
+                new_state,
+                config,
+                _binding(pipeline, instance, new_state),
             ).extracted_data,
             new_state.id,
         )
@@ -469,6 +489,7 @@ class CallExecutor(StateExecutor):
         conversation_id: str,
         state: State,
         config: CallStateConfig,
+        binding: RoleBinding | None = None,
     ) -> DataExtractionResponse:
         resolver = pipeline.target_resolver
         if resolver is None:
@@ -488,16 +509,38 @@ class CallExecutor(StateExecutor):
         resolved = resolver.resolve_target(target, conversation_id=conversation_id)
         delegated: DelegatedTarget | None = None
         if resolved is None and launcher is not None:
+            if binding is not None and not serves_roles(launcher):
+                # a launcher that cannot serve a role never runs the call without it
+                return refuse(key, Reason.PUSH_FAILED, state_id=state.id, target=target)
             # only an id the frame resolver does not answer may be a delegated one
-            delegated = launcher.resolve_run(
-                target,
-                input_keys=config.inputs,
-                max_steps=config.max_steps,
-                conversation_id=conversation_id,
-            )
+            try:
+                delegated = launcher.resolve_run(
+                    target,
+                    input_keys=config.inputs,
+                    max_steps=config.max_steps,
+                    conversation_id=conversation_id,
+                    **role_kwargs(binding, _catalog(pipeline, binding)),
+                )
+            except Exception as error:
+                if binding is None:
+                    raise
+                logger.warning(
+                    f"Delegated call {state.id!r} could not serve its role: "
+                    f"{type(error).__name__}"
+                )
+                return refuse(key, Reason.PUSH_FAILED, state_id=state.id, target=target)
         found = resolved or delegated
         if found is None:
             return refuse(key, Reason.UNKNOWN_TARGET, state_id=state.id, target=target)
+        if binding is not None and getattr(found, "kind", None) != ROLE_TARGET_KIND:
+            # a role is served by a delegated pattern only, never a frame or a workflow
+            return refuse(
+                key,
+                Reason.PUSH_FAILED,
+                state_id=state.id,
+                target=target,
+                resolved=found,
+            )
         _record_resolve(target, found)
         inputs: dict[str, Any] = {}
         for name in config.inputs:
@@ -532,7 +575,7 @@ class CallExecutor(StateExecutor):
                     handle=handle,
                     inputs=inputs,
                     max_steps=config.max_steps,
-                    max_seconds=config.max_seconds,
+                    max_seconds=role_seconds(config.max_seconds, binding),
                 )
             reason = Reason.PUSH_FAILED  # the host is full: nothing was reserved
         else:
@@ -559,6 +602,7 @@ class CallExecutor(StateExecutor):
         state: State,
         config: CallStateConfig,
         record: Mapping[str, Any],
+        binding: RoleBinding | None = None,
     ) -> DataExtractionResponse:
         launcher = pipeline.target_resolver
         target = chosen_target(config, data)
@@ -575,13 +619,23 @@ class CallExecutor(StateExecutor):
                 # public record, never changes the identities of the end (D-058)
                 template_identity = polled.template_identity
                 instance_identity = polled.instance_identity
-            elif is_run_launcher(launcher) and target is not None:
-                now = launcher.resolve_run(
-                    target,
-                    input_keys=config.inputs,
-                    max_steps=config.max_steps,
-                    conversation_id=conversation_id,
-                )
+            elif (
+                is_run_launcher(launcher)
+                and target is not None
+                and (binding is None or serves_roles(launcher))
+            ):
+                try:
+                    now = launcher.resolve_run(
+                        target,
+                        input_keys=config.inputs,
+                        max_steps=config.max_steps,
+                        conversation_id=conversation_id,
+                        **role_kwargs(binding, _catalog(pipeline, binding)),
+                    )
+                except Exception:
+                    if binding is None:
+                        raise
+                    now = None  # a role the launcher cannot judge: no identities, no error
                 if now is not None:
                     template_identity = now.template_identity
                     instance_identity = now.instance_identity
@@ -625,6 +679,21 @@ class CallExecutor(StateExecutor):
             handle, conversation_id=conversation_id
         )  # a pattern is only detached
         return settled(Status.ABORTED, Reason.BUDGET_SPENT, None, polled)
+
+
+def _binding(
+    pipeline: _PipelineServices, instance: FSMInstance, state: State
+) -> RoleBinding | None:
+    """The role *state* wears, from the roles table of the instance's OWN definition (one
+    attribute test, no resolver call, for a state with no role): never read from a record."""
+    if state.role is None:
+        return None
+    return role_binding(state, pipeline.fsm_resolver(instance.fsm_id).roles)
+
+
+def _catalog(pipeline: _PipelineServices, binding: RoleBinding | None) -> Any:
+    """The catalog a role call hands the launcher (``None`` with no role: nothing is read)."""
+    return None if binding is None else pipeline.role_catalog
 
 
 def is_delegated_running(record: Any, state_id: str) -> TypeGuard[dict[str, Any]]:
