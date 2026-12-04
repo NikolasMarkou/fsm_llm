@@ -167,6 +167,75 @@ class ToolRegistry:
     def __contains__(self, name: str) -> bool:
         return name in self._registry
 
+    def _empty_like(self) -> ToolRegistry:
+        """A new registry of this class with no tools and this one's non-tool settings.
+
+        The hook of ``subset``. The default is ``type(self)()``, right for a class whose
+        constructor takes nothing; a subclass that takes arguments or carries state overrides
+        it (the wrapper policy table of ``subset``). A subclass that does not override it and
+        needs constructor arguments gets that constructor's ``TypeError`` from ``subset``.
+        """
+        return type(self)()
+
+    def _resolve_names(self, names: Iterable[str]) -> list[str]:
+        """The names of ``subset``, de-duplicated in the order given and all known.
+
+        ``TypeError`` for one string (it would be read as its letters), ``ToolNotFoundError``
+        naming the first unknown name. Reads one snapshot of the registry.
+        """
+        if isinstance(names, str):
+            raise TypeError(
+                "names must be an iterable of tool names, not one string: pass [name]"
+            )
+        wanted = list(dict.fromkeys(names))
+        known = {tool.name for tool in self.list_tools()}
+        for name in wanted:
+            if name not in known:
+                raise ToolNotFoundError(name)
+        return wanted
+
+    def subset(self, names: Iterable[str]) -> ToolRegistry:
+        """A NEW registry holding only the tools called *names*.
+
+        Interface contract:
+
+        - The result is a different object of the SAME class as ``self`` (built through
+          ``_empty_like()``), and ``self`` is not changed. The tools are the very same
+          ``ToolDefinition`` objects, so ``requires_approval``, annotations, the timeout and the
+          function are exactly the original's and a call through the subset is gated by the
+          same flag. Later changes to ``self`` do not reach the subset (a snapshot, not a view).
+        - Order: the registration order of ``self``, never the order of *names* (deterministic;
+          a duplicate in *names* is ignored). An empty *names* gives an empty registry.
+        - An unknown name raises ``ToolNotFoundError`` naming it, and nothing is built. A single
+          string raises ``TypeError``.
+        - A subset of a subset works and narrows again.
+
+        Wrapper policy, one row per registry class (what the subset carries besides the tools):
+
+        ============================  =====================================================
+        ``ToolRegistry``              nothing
+        ``CachingToolRegistry``       the same ``max_entries``; a FRESH empty cache and zero
+                                      hit and miss counters (a result cached by the whole
+                                      registry is never replayed through the subset)
+        ``RetryingToolRegistry``      the same ``max_retries`` and ``backoff_seconds``
+        ``SemanticToolRegistry``      the same embedding model, backend, ``top_k`` and
+                                      ``auto_embed``; the vectors of the kept tools are
+                                      copied (no embedding call), so ``retrieve`` ranks the
+                                      subset only; a tool with no vector is embedded lazily
+        ``_ReasonToolRegistry``       its base registry is narrowed by this same rule (so a
+                                      wrapper base keeps its policy) and the ``reason`` tool
+                                      stays when it is named
+        another subclass              ``type(self)()``, unless it overrides ``_empty_like``
+        ============================  =====================================================
+        """
+        wanted = set(self._resolve_names(names))
+        tools = self.list_tools()
+        narrowed = self._empty_like()
+        for tool in tools:
+            if tool.name in wanted:
+                narrowed.register(tool)
+        return narrowed
+
     @staticmethod
     def _validate_tool_params(
         tool: ToolDefinition,

@@ -1562,6 +1562,7 @@ fsm_llm.agents.SemanticToolRegistry class(ToolRegistry)
   def rebuild_embeddings(self) -> int
   def register(self, tool: ToolDefinition, *, replace: bool = False) -> SemanticToolRegistry
   def retrieve(self, query: str, top_k: int | None = None) -> list[ToolDefinition]
+  def subset(self, names: Iterable[str]) -> SemanticToolRegistry
   def to_prompt_description(self, query: str | None = None, top_k: int | None = None) -> str
 fsm_llm.agents.StopReason class(str, Enum)
   StopReason.ANSWERED = 'answered'
@@ -1614,6 +1615,7 @@ fsm_llm.agents.ToolRegistry class
   def register_agent(self, agent: Any, name: str, description: str, *, replace: bool = False) -> ToolRegistry
   def register_function(self, fn: Callable[..., Any], name: str | None = None, description: str | None = None, parameter_schema: dict[str, Any] | None = None, requires_approval: bool = False, *, annotations: ToolAnnotations | None = None, timeout_seconds: float | None = None, replace: bool = False) -> ToolRegistry
   def register_python_tool(self, tool: Any, *, replace: bool = False) -> ToolRegistry
+  def subset(self, names: Iterable[str]) -> ToolRegistry
   def to_classification_schema(self) -> dict[str, Any]
   def to_prompt_description(self) -> str
   property tool_names

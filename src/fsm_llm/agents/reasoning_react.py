@@ -9,7 +9,7 @@ regular tools.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from fsm_llm import API
@@ -113,6 +113,20 @@ class _ReasonToolRegistry(ToolRegistry):
 
     def __contains__(self, name: str) -> bool:
         return name in self._base or super().__contains__(name)
+
+    def subset(self, names: Iterable[str]) -> _ReasonToolRegistry:
+        """The named tools: the caller's registry narrowed by ITS ``subset`` (so its wrapper
+        policy is kept: a cache stays a fresh cache, a retry stays a retry) plus the
+        ``reason`` tool when it is named. This class needs no ``_empty_like``: it is built here,
+        from the narrowed base. See ``ToolRegistry.subset``."""
+        wanted = self._resolve_names(names)
+        narrowed = _ReasonToolRegistry(
+            self._base.subset([name for name in wanted if name in self._base])
+        )
+        for tool in self._own_tools():
+            if tool.name in wanted:
+                narrowed.register(tool)
+        return narrowed
 
     def execute(self, tool_call: ToolCall, *, gated: bool = False) -> ToolResult:
         """Run a caller tool on the caller's registry, else the ``reason`` tool.

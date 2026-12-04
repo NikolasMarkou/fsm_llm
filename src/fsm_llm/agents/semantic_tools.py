@@ -9,7 +9,7 @@ new dependencies) or a caller-supplied ``embed_fn``.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 
 from fsm_llm.llm import DEFAULT_EMBEDDING_MODEL, LiteLLMEmbedder, similarity
 from fsm_llm.logging import logger
@@ -101,6 +101,7 @@ class SemanticToolRegistry(ToolRegistry):
     ) -> None:
         super().__init__()
         self._embedding_model = embedding_model
+        self._embed_fn = embed_fn
         self._embed_texts = embedding_backend(embedding_model, embed_fn)
         self._default_top_k = top_k
         self._auto_embed = auto_embed
@@ -117,6 +118,39 @@ class SemanticToolRegistry(ToolRegistry):
         # before `_get_embedding`, which makes a network LLM call.
         self._embeddings_lock = threading.Lock()
         self._embeddings: dict[str, list[float]] = {}
+
+    def _empty_like(self) -> SemanticToolRegistry:
+        """The ``subset`` hook: the same settings and the SAME embedding backend object, with
+        ``auto_embed`` off so registering the kept tools makes no embedding call (``subset``
+        copies their vectors and puts ``auto_embed`` back)."""
+        clone = type(self)(
+            self._embedding_model,
+            self._default_top_k,
+            False,
+            embed_fn=self._embed_fn,
+        )
+        clone._embed_texts = self._embed_texts
+        return clone
+
+    def subset(self, names: Iterable[str]) -> SemanticToolRegistry:
+        """A semantic registry over the named tools only: the index is the subset's.
+
+        The vectors of the kept tools are copied from this registry, no backend call is made,
+        and a kept tool that has no vector is embedded by ``retrieve`` as for any registry. See
+        ``ToolRegistry.subset``.
+        """
+        narrowed = super().subset(names)
+        assert isinstance(narrowed, SemanticToolRegistry)
+        with self._embeddings_lock:
+            kept = {
+                name: vector
+                for name, vector in self._embeddings.items()
+                if name in narrowed
+            }
+        with narrowed._embeddings_lock:
+            narrowed._embeddings.update(kept)
+        narrowed._auto_embed = self._auto_embed
+        return narrowed
 
     def register(
         self, tool: ToolDefinition, *, replace: bool = False

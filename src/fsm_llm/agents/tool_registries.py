@@ -74,6 +74,10 @@ class CachingToolRegistry(ToolRegistry):
         self.cache_hits = 0
         self.cache_misses = 0
 
+    def _empty_like(self) -> CachingToolRegistry:
+        """The ``subset`` hook: the same cap and a fresh, empty cache (never shared)."""
+        return type(self)(self._max_entries)
+
     def _cache_key(self, tool_call: ToolCall) -> tuple[str, Any]:
         return (tool_call.tool_name, _freeze(tool_call.parameters))
 
@@ -149,6 +153,10 @@ class RetryingToolRegistry(ToolRegistry):
             raise ValueError("backoff_seconds must be >= 0")
         self._max_retries = max_retries
         self._backoff = backoff_seconds
+
+    def _empty_like(self) -> RetryingToolRegistry:
+        """The ``subset`` hook: the same retry count and backoff."""
+        return type(self)(self._max_retries, self._backoff)
 
     def _retryable(self, tool_call: ToolCall, *, gated: bool) -> bool:
         """True when a failed *tool_call* may be re-run. Never raises."""
