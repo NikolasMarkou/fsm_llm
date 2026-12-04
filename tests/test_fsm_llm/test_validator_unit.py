@@ -987,9 +987,28 @@ def _maximal_fsm_data():
         "version": "4.1",
         "persona": "A neutral test persona.",
         "initial_state": "start",
+        # Roles (plan 32019baf step 4): anchors `Role`; `speaker` is worn by a
+        # conversation state, `runner` by the call state.
+        "roles": {
+            "speaker": {
+                "persona": "A calm narrator.",
+                "instructions": "Keep replies short.",
+                "model": "fast",
+                "context_scope": {"read_keys": ["name"]},
+            },
+            "runner": {
+                "persona": "A careful runner.",
+                "instructions": "Report what was done.",
+                "model": "strong",
+                "tools": ["search", "send_mail"],
+                "approval": "operator",
+                "max_seconds": 20.0,
+            },
+        },
         "states": {
             "start": {
                 "id": "start",
+                "role": "speaker",
                 "description": "The start state.",
                 "purpose": "Begin the conversation.",
                 "extraction_instructions": "Extract the user name.",
@@ -1115,6 +1134,7 @@ def _maximal_fsm_data():
             # and CallTargetsFrom; reached from `start` on a fourth edge.
             "call_turn": {
                 "id": "call_turn",
+                "role": "runner",
                 "description": "One call of a chosen target.",
                 "purpose": "Run a target chosen from a closed list.",
                 "response_instructions": "",
@@ -1192,6 +1212,7 @@ _MODEL_ANCHORS = {
     "CallStateConfig": ("states", "call_turn", "call"),
     "CallChoose": ("states", "call_turn", "call", "choose"),
     "CallTargetsFrom": ("states", "call_turn", "call", "choose", "targets_from"),
+    "Role": ("roles", "speaker"),
 }
 
 # One violating mutation per `model_validator`/`field_validator`. These cannot be
@@ -1286,6 +1307,16 @@ _VALIDATOR_VIOLATIONS = {
     ("TransitionCondition", "_validate_logic"): (
         ("states", "start", "transitions", 0, "conditions", 0, "logic"),
         {"eqauls": [{"var": "name"}, 1]},
+    ),
+    # Plan 32019baf step 4: a role's tools are tool names, each once, and its budget
+    # is a real number (as a call state's).
+    ("Role", "_validate_tools"): (
+        ("roles", "runner", "tools"),
+        ["not a tool name"],
+    ),
+    ("Role", "_validate_budget"): (
+        ("roles", "runner", "max_seconds"),
+        "five",
     ),
 }
 

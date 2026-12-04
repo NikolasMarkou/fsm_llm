@@ -2,7 +2,7 @@
   "name": "AppointmentBot",
   "description": "Books a doctor appointment based on user input",
   "initial_state": "ask_name",
-  "version": "4.3",
+  "version": "4.4",
   "states": {
     "ask_name": {
       "id": "ask_name",

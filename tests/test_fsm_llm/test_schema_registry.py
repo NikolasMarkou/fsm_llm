@@ -29,6 +29,7 @@ from fsm_llm.core.definitions import (
     FieldExtractionConfig,
     FSMDefinition,
     IntentDefinition,
+    Role,
     State,
     SynthesizeConfig,
     Transition,
@@ -57,6 +58,7 @@ REGISTERED_MODELS = {
     CallStateConfig,
     CallChoose,
     CallTargetsFrom,
+    Role,
 }
 
 
@@ -216,6 +218,10 @@ class TestRegistryTiers:
     @pytest.mark.parametrize(
         ("key", "version"),
         [
+            ("FSMDefinition.roles", "4.4"),
+            ("State.role", "4.4"),
+            ("Role.persona", "4.4"),
+            ("Role.max_seconds", "4.4"),
             ("State.call", "4.3"),
             ("CallStateConfig.target", "4.3"),
             ("CallStateConfig.max_seconds", "4.3"),
@@ -252,6 +258,13 @@ class TestRegistryTiers:
         ]
         assert names
         assert {FIELD_VERSIONS[k] for k in names} == {"4.3"}
+
+    def test_every_role_field_is_4_4(self):
+        names = [k for k in FIELD_VERSIONS if k.startswith("Role.")]
+        assert {k.split(".", 1)[1] for k in names} == set(Role.model_fields)
+        assert {FIELD_VERSIONS[k] for k in names} == {"4.4"}
+        assert FIELD_VERSIONS["FSMDefinition.roles"] == "4.4"
+        assert FIELD_VERSIONS["State.role"] == "4.4"
 
 
 class TestParseVersion:
@@ -325,6 +338,22 @@ class TestNewerFields:
             (f.model, f.field, f.introduced, f.declared, f.state_id) for f in findings
         ] == [("State", "call", "4.3", "4.2", "work")]
         assert newer_fields(_definition("4.3", work=_call_state())) == ()
+
+    def test_a_4_3_file_using_roles_warns_and_a_4_4_file_is_quiet(self):
+        def body(version: str) -> dict[str, Any]:
+            data = _declared_body(version, with_synthesize=False)
+            data["roles"] = {"writer": {"persona": "A poet"}}
+            data["states"]["solve"]["role"] = "writer"
+            return data
+
+        findings = newer_fields(FSMDefinition(**body("4.3")))
+        assert {
+            (f.model, f.field, f.introduced, f.declared, f.state_id) for f in findings
+        } == {
+            ("FSMDefinition", "roles", "4.4", "4.3", None),
+            ("State", "role", "4.4", "4.3", "solve"),
+        }
+        assert newer_fields(FSMDefinition(**body("4.4"))) == ()
 
     @pytest.mark.parametrize("declared", ["3.0", "v4.1", "4", "4.1.1", "5.0", "3.9"])
     def test_an_unparseable_older_or_newer_declaration_is_quiet(self, declared):
@@ -488,7 +517,7 @@ class TestNewerFields:
 class TestDefaultVersion:
     def test_the_model_default_is_the_registry_constant(self):
         assert FSMDefinition.model_fields["version"].default == SCHEMA_VERSION_DEFAULT
-        assert SCHEMA_VERSION_DEFAULT == "4.3"
+        assert SCHEMA_VERSION_DEFAULT == "4.4"
 
     def test_an_omitted_version_loads_as_the_default(self):
         definition = FSMDefinition(
@@ -1009,7 +1038,7 @@ class TestUpgradeFsmFile:
         path, text = self._definition_nested_to(tmp_path, _MAX_NESTING_DEPTH)
         result = upgrade_fsm_file(str(path))
         assert result.rewritten is True and result.refusal is None
-        assert json.loads(path.read_text(encoding="utf-8"))["version"] == "4.3"
+        assert json.loads(path.read_text(encoding="utf-8"))["version"] == "4.4"
 
         path, text = self._definition_nested_to(tmp_path, _MAX_NESTING_DEPTH + 1)
         result = upgrade_fsm_file(str(path))

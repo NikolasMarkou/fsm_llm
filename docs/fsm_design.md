@@ -313,7 +313,7 @@ The guide is [synthesis.md](./synthesis.md); the reference is the Synthesis sect
 
 ## Running a Named Target From a State (`call`)
 
-A state may declare the optional `call` field (definition version 4.3, the default) when what it needs already exists as an [executable](./executables.md): a document that wraps an FSM, or a built-in strategy. The state names the target by id (`target`), or picks one from a closed list by a context value (`choose`), says which context keys the target receives (`inputs`), which of its outputs come back (`returns`, `{parent_key: child_output}`) and which state takes over when it fails (`on_failure`). The engine pushes the target as a child frame, pops it when it ends and merges only the declared `returns`, and the state routes on the result it writes to `call_result`. The state itself makes no model call and is silent.
+A state may declare the optional `call` field (definition version 4.3) when what it needs already exists as an [executable](./executables.md): a document that wraps an FSM, or a built-in strategy. The state names the target by id (`target`), or picks one from a closed list by a context value (`choose`), says which context keys the target receives (`inputs`), which of its outputs come back (`returns`, `{parent_key: child_output}`) and which state takes over when it fails (`on_failure`). The engine pushes the target as a child frame, pops it when it ends and merges only the declared `returns`, and the state routes on the result it writes to `call_result`. The state itself makes no model call and is silent.
 
 ```json
 "work": {

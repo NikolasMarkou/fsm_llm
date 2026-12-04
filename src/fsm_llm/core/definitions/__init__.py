@@ -123,6 +123,7 @@ from .results import (
     TransitionEvaluation,
     TransitionEvaluationResult,
 )
+from .role import Role
 from .state import (
     State,
 )
@@ -197,6 +198,7 @@ __all__ = [
     "RESPONSE_TEXT_MAX_LENGTH",
     "ResponseGenerationRequest",
     "ResponseGenerationResponse",
+    "Role",
     "RunBudgetExceededError",
     "SYNTHESIZE_GOAL_MAX_LENGTH",
     "SYNTHESIZE_KEY_MAX_LENGTH",

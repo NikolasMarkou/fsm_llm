@@ -970,6 +970,9 @@ class TestModelSettings:
         assert found == {
             ("ClassificationExtractionConfig", "model"),
             ("ClassificationExtractionConfig", "prompt_config"),
+            # A connection NAME, never a provider id (plan 32019baf, step 4). A compile may
+            # not write a `roles` table at all: G5 refuses it whole (step 5, `roles-set`).
+            ("Role", "model"),
         }
 
     def test_run_gates_refuses_a_compile_that_names_a_model(self):

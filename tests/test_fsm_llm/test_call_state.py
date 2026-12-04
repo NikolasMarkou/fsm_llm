@@ -206,9 +206,10 @@ class TestCallLoads:
 
 
 class TestTheDefinitionVersion:
-    def test_the_default_is_4_3(self):
-        assert SCHEMA_VERSION_DEFAULT == "4.3"
-        assert FSMDefinition(**_parent()).version == "4.3"
+    def test_the_default_is_4_4(self):
+        # 4.3 was the default of the `call` field; 4.4 is that of the roles (plan 32019baf)
+        assert SCHEMA_VERSION_DEFAULT == "4.4"
+        assert FSMDefinition(**_parent()).version == "4.4"
 
     def test_an_omitted_version_moves_no_fsm_id(self):
         """The hash is `model_dump(exclude_defaults=True)`: the default is not in it."""

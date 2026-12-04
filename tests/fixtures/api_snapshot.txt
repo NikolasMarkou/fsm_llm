@@ -185,9 +185,10 @@ fsm_llm.FSMDefinition class(BaseModel)
   field description: str required
   field states: dict[str, State] required
   field initial_state: str required
-  field version: str = '4.3'
+  field version: str = '4.4'
   field persona: str | None = None
   field handler_only_keys: list[str] = factory
+  field roles: dict[str, Role] = factory
   def validate_fsm_structure(self) -> FSMDefinition
 fsm_llm.FSMDefinitionNotFoundError class(FSMError, ValueError)
   def __init__(self, fsm_id: str)
@@ -495,6 +496,7 @@ fsm_llm.State class(BaseModel)
   field completion: CompletionStateConfig | None = None
   field synthesize: SynthesizeConfig | None = None
   field call: CallStateConfig | None = None
+  field role: str | None = None
   property kind
 fsm_llm.StateNotFoundError class(FSMError)
   def __init__(self, message: str, state_id: str | None = None, **kwargs)
@@ -1177,7 +1179,7 @@ fsm_llm.core.definitions.executable_pattern.scan_holes def(node: Any, where: str
 # fsm_llm.core.definitions.schema
 fsm_llm.core.definitions.schema.EXECUTABLE_SCHEMA_ID = 'fsm-llm/executable'
 fsm_llm.core.definitions.schema.FIELD_VERSIONS dict
-fsm_llm.core.definitions.schema.SCHEMA_VERSION_DEFAULT = '4.3'
+fsm_llm.core.definitions.schema.SCHEMA_VERSION_DEFAULT = '4.4'
 fsm_llm.core.definitions.schema.SCHEMA_VERSION_OLDEST = '4.0'
 fsm_llm.core.definitions.schema.SchemaFinding class
   def __init__(self, model: str, field: str, introduced: str, declared: str, state_id: str | None = None) -> None

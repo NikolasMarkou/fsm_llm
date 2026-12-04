@@ -144,6 +144,12 @@ Interface contract:
     engine resolves it through a ``TargetResolver`` (``API(targets=)``): an ``API`` with no
     resolver then refuses a definition holding such a state, with ``MissingExecutorError``
     naming the resolver (plan baa37f40 D-021). Data, not a hook; only ``call`` sets it.
+  - ``role_fields``: the ``Role`` field names a state of the kind takes (plan 32019baf, step 4;
+    ``docs/agents_in_fsm.md``): ``conversation`` takes ``persona``, ``instructions``, ``model`` and
+    ``context_scope``; ``call`` takes ``persona``, ``instructions``, ``model``, ``tools``,
+    ``approval`` and ``max_seconds``; ``completion`` and ``synthesize`` take none, so a role on
+    one is refused at load. Data, not a hook, read by ``definitions.role.role_problem`` (the
+    loader rule) and never through ``state.<field>``; names only, core resolves nothing.
 
 - ``RawLintServices``: the facts the raw lint needs and this leaf may not
   import (``result_kinds`` the reply kinds of a completion reply read off
@@ -456,6 +462,7 @@ class KindSpec:
     requires_executor: bool = False
     requires_targets: bool = False
     read_keys: Callable[[Any], tuple[str, ...]] = _no_read_keys
+    role_fields: tuple[str, ...] = ()
 
 
 # The extraction channels a kind that replaces Pass 1 cannot also declare: they
@@ -470,6 +477,7 @@ _EXTRACTION_DECLARATIONS = (
 CONVERSATION = KindSpec(
     name=CompletionStateKind.CONVERSATION.value,
     minted_keys=_conversation_minted_keys,
+    role_fields=("persona", "instructions", "model", "context_scope"),
 )
 
 COMPLETION = KindSpec(
@@ -538,6 +546,14 @@ CALL = KindSpec(
     raw_declared_targets=call_raw_declared_targets,
     supported_in_procedure=False,
     requires_targets=True,
+    role_fields=(
+        "persona",
+        "instructions",
+        "model",
+        "tools",
+        "approval",
+        "max_seconds",
+    ),
 )
 
 KINDS: tuple[KindSpec, ...] = (CONVERSATION, COMPLETION, SYNTHESIZE, CALL)

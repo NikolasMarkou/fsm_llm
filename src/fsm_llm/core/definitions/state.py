@@ -21,6 +21,7 @@ from .kinds import (
     SynthesizeConfig,
 )
 from .limits import ASCII_IDENTIFIER_PATTERN
+from .role import ROLE_ID_MAX_LENGTH
 from .transition import Transition
 
 
@@ -192,6 +193,24 @@ class State(BaseModel):
             "chosen from a closed list by a context key) and writes the outcome to "
             "result_key. Excludes completion, synthesize and every extraction field."
         ),
+    )
+
+    # Plan 32019baf D-001 (roles per phase, definition version 4.4): ONE optional
+    # `str | None` naming an entry of `FSMDefinition.roles`; what the role means is read
+    # through `KindSpec.role_fields`, never through `state.<field>`. Do NOT add a new state
+    # kind for it, do NOT make it a model-valued field (it would join the config-field set
+    # `kind_of` reads), and do NOT resolve the name here (the loader rule is
+    # `role.role_problem`, run by `FSMDefinition`, which sees the table).
+    role: str | None = Field(
+        default=None,
+        description=(
+            "Name of an entry of the definition's roles table: the persona, model, "
+            "tools, approval or budget this phase wears (which fields apply depends on "
+            "the kind of the state)."
+        ),
+        min_length=1,
+        max_length=ROLE_ID_MAX_LENGTH,
+        pattern=ASCII_IDENTIFIER_PATTERN,
     )
 
     @field_validator("transition_classification")

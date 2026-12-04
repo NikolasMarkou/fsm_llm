@@ -13,7 +13,8 @@ beside the common name/state/transition fields. The fields first seen at the
 `response_instructions`) and every field shipped since (each added as "v4.1
 unchanged", so one tier is all the history supports) are "4.1";
 `State.synthesize` and every `SynthesizeConfig` field are "4.2"; `State.call` and every
-`CallStateConfig`, `CallChoose` and `CallTargetsFrom` field are "4.3". A test walks the annotations
+`CallStateConfig`, `CallChoose` and `CallTargetsFrom` field are "4.3"; `FSMDefinition.roles`,
+`State.role` and every `Role` field are "4.4". A test walks the annotations
 reachable from `FSMDefinition`, so a field or nested model missing from
 `FIELD_VERSIONS` fails the build.
 """
@@ -42,7 +43,7 @@ __all__ = [
 EXECUTABLE_SCHEMA_ID = "fsm-llm/executable"
 
 # The version an omitted `FSMDefinition.version` takes.
-SCHEMA_VERSION_DEFAULT = "4.3"
+SCHEMA_VERSION_DEFAULT = "4.4"
 
 # The oldest version this registry knows the shape of. A declared version
 # below it (or not of the form N.M) is "unknown": no finding, and
@@ -54,6 +55,7 @@ _TABLE: dict[str, dict[str, str]] = {
     "FSMDefinition": {
         "4.0": "name description states initial_state version persona",
         "4.1": "handler_only_keys",
+        "4.4": "roles",
     },
     "State": {
         "4.0": "id description purpose transitions required_context_keys",
@@ -64,6 +66,7 @@ _TABLE: dict[str, dict[str, str]] = {
         ),
         "4.2": "synthesize",
         "4.3": "call",
+        "4.4": "role",
     },
     "Transition": {
         "4.0": "target_state description conditions priority llm_description",
@@ -100,6 +103,9 @@ _TABLE: dict[str, dict[str, str]] = {
     },
     "CallChoose": {"4.3": "key targets targets_from fallback"},
     "CallTargetsFrom": {"4.3": "capability"},
+    "Role": {
+        "4.4": "persona instructions model tools approval context_scope max_seconds",
+    },
 }
 
 # "Model.field" -> the definition version that introduced it.

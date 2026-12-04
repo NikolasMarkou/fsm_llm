@@ -1,0 +1,180 @@
+"""``Role``: the per-phase persona, connection, tools, approval and budget of a state.
+
+Layer ``core`` (plan 32019baf, step 4; design record ``docs/agents_in_fsm.md``). A definition may
+carry a table ``FSMDefinition.roles`` of name to ``Role``, and any state may name one entry with
+``State.role``. A role holds NAMES and operator text only: ``model`` names a connection,
+``tools`` name tools, ``approval`` names an approval object. Core loads and judges the shape
+and imports nothing that could resolve a name (no ``llm``, ``policy``, ``tools`` or
+``agents``); the host gives the objects behind the names in a catalog the engine reads. A role
+is a claim and never authorizes anything.
+
+Interface contract:
+
+- ``Role``: a pydantic model, ``extra="forbid"`` (a removed or misspelt keyword raises). Every
+  field is optional: ``persona`` and ``instructions`` operator text (capped like state text),
+  ``model`` a connection NAME (``ROLE_NAME_PATTERN``, which refuses ``/`` and ``:``, so a
+  provider model id cannot be written), ``tools`` a list of distinct tool names (the charset of
+  a registered tool, ``ROLE_TOOL_NAME_PATTERN``), ``approval`` an approval NAME,
+  ``context_scope`` a ``ContextScope``, ``max_seconds`` a finite number above zero.
+- ``role_problem(definition)``: the one loader rule over a loaded ``FSMDefinition`` (read by
+  ``getattr``: ``roles`` and ``states``): the first defect as a message, else ``None``. It
+  refuses a role name that is not an ASCII identifier, a state that names an unknown role, a
+  role on a kind that takes none (``KindSpec.role_fields`` empty), and a role that sets a field
+  the kind of a state using it does not take (a role shared by two kinds may set only the fields
+  both take). Never raises on a loaded definition. ``FSMDefinition`` raises it as a
+  ``ValueError``, so ``FSMValidator`` reports the same defect as a schema error and is never
+  stricter than the loader.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from fsm_llm.constants import MAX_PERSONA_LENGTH
+from fsm_llm.core.state_kinds import kind_of
+
+from .kinds import ContextScope, _positive_number
+from .limits import _ASCII_IDENTIFIER, EXECUTABLE_MAX_ITEMS
+
+__all__ = [
+    "ROLE_ID_MAX_LENGTH",
+    "ROLE_INSTRUCTIONS_MAX_LENGTH",
+    "ROLE_NAME_PATTERN",
+    "ROLE_TOOL_NAME_PATTERN",
+    "Role",
+    "role_problem",
+]
+
+#: A connection or approval name: a letter first, then letters, digits, ``_``, ``.`` and ``-``,
+#: at most 64 characters in all. It refuses ``/`` and ``:``, so a provider model id such as
+#: ``ollama_chat/some-model`` is never a valid ``Role.model``. Here, not in ``constants.py``
+#: (pinned), like the other definition caps.
+ROLE_NAME_PATTERN = r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+
+#: A tool name as a role writes it: the charset of a registered tool (``tools.models``
+#: ``_TOOL_NAME_PATTERN``, the provider function-calling contract). Core may not import
+#: ``tools``, so the charset is spelled here once for the definition models; a role naming a
+#: tool no registry can hold is refused at load instead of at the first run.
+ROLE_TOOL_NAME_PATTERN = r"^[a-zA-Z0-9_-]{1,64}$"
+_TOOL_NAME = re.compile(ROLE_TOOL_NAME_PATTERN)
+
+#: Longest ``Role.instructions``: the cap of ``State.response_instructions``.
+ROLE_INSTRUCTIONS_MAX_LENGTH = 5000
+
+#: Longest role name (the key of ``FSMDefinition.roles`` and the value of ``State.role``): the
+#: cap of a state id.
+ROLE_ID_MAX_LENGTH = 100
+
+
+class Role(BaseModel):
+    """The role of a phase: operator text and the NAMES of what the host provides.
+
+    See the module contract. Which fields mean what depends on the kind of the state wearing
+    the role (``KindSpec.role_fields`` lists the ones a kind takes). A claim, never an
+    authorization: no grant, callback, credential or model id belongs here.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    persona: str | None = Field(
+        default=None,
+        description="Operator text: who the phase speaks as (added to the reply prompt).",
+        max_length=MAX_PERSONA_LENGTH,
+    )
+    instructions: str | None = Field(
+        default=None,
+        description="Operator text: how the phase works (a prefix of the run instructions).",
+        max_length=ROLE_INSTRUCTIONS_MAX_LENGTH,
+    )
+    model: str | None = Field(
+        default=None,
+        description=(
+            "A connection NAME in the host's role catalog, never a provider model id."
+        ),
+        pattern=ROLE_NAME_PATTERN,
+    )
+    tools: list[str] | None = Field(
+        default=None,
+        description=(
+            "Names of the host tools a delegated run may use; None keeps the host's own "
+            "binding, [] gives the run no tool."
+        ),
+        max_length=EXECUTABLE_MAX_ITEMS,
+    )
+    approval: str | None = Field(
+        default=None,
+        description="The NAME of a host approval object for the gated tools of the run.",
+        pattern=ROLE_NAME_PATTERN,
+    )
+    context_scope: ContextScope | None = Field(
+        default=None,
+        description="Narrows the keys the prompts of the phase see (intersects the state's).",
+    )
+    max_seconds: float | None = Field(
+        default=None,
+        description="A run budget in seconds: finite and above zero, narrow-only.",
+        gt=0,
+        allow_inf_nan=False,
+    )
+
+    @field_validator("max_seconds", mode="before")
+    @classmethod
+    def _validate_budget(cls, value: object) -> object:
+        # a budget is a real number: a bool or a str is no count of seconds (as `call`)
+        return _positive_number(value)
+
+    @field_validator("tools")
+    @classmethod
+    def _validate_tools(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return value
+        bad = [name for name in value if not _TOOL_NAME.fullmatch(name)]
+        if bad:
+            raise ValueError(
+                f"role tools must be tool names (letters, digits, '_' and '-', at most "
+                f"64 characters); refused: {bad}"
+            )
+        duplicates = sorted({name for name in value if value.count(name) > 1})
+        if duplicates:
+            raise ValueError(f"role tools name {duplicates} more than once")
+        return value
+
+
+def role_problem(definition: Any) -> str | None:
+    """The first role defect of *definition*, as a message, else ``None``.
+
+    See the module contract. The message of a state defect starts with ``State '<id>':`` like
+    the other kind rules, so the loader raises it as it is.
+    """
+    roles = getattr(definition, "roles", None) or {}
+    for name in roles:
+        if not _ASCII_IDENTIFIER.fullmatch(name) or len(name) > ROLE_ID_MAX_LENGTH:
+            return (
+                f"role name {name!r} must be an ASCII identifier of at most "
+                f"{ROLE_ID_MAX_LENGTH} characters"
+            )
+    for state in getattr(definition, "states", {}).values():
+        name = getattr(state, "role", None)
+        if name is None:
+            continue
+        where = f"State '{state.id}'"
+        role = roles.get(name)
+        if role is None:
+            return f"{where}: role {name!r} is not defined in roles"
+        spec = kind_of(state)
+        if not spec.role_fields:
+            return f"{where}: a {spec.name} state cannot wear a role (role {name!r})"
+        refused = [
+            field
+            for field in type(role).model_fields
+            if getattr(role, field) is not None and field not in spec.role_fields
+        ]
+        if refused:
+            return (
+                f"{where}: role {name!r} sets {refused}, which a {spec.name} state does "
+                f"not take (it takes {list(spec.role_fields)})"
+            )
+    return None

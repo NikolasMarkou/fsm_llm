@@ -1096,6 +1096,7 @@
     "fsm_llm.core.definitions.executable_preset",
     "fsm_llm.core.definitions.executable_workflow",
     "fsm_llm.core.definitions.patch",
+    "fsm_llm.core.definitions.role",
     "fsm_llm.core.design_library",
     "fsm_llm.core.executable_library",
     "fsm_llm.core.expressions",

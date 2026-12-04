@@ -25,6 +25,7 @@ from fsm_llm.logging import logger
 from .classification import ClassificationResult
 from .limits import CONVERSATION_SUMMARY_MAX_CHARS
 from .pass_models import DataExtractionResponse, ResponseGenerationResponse
+from .role import Role, role_problem
 from .schema import SCHEMA_VERSION_DEFAULT, newer_fields
 from .state import State
 from .transition import logic_referenced_keys
@@ -156,7 +157,8 @@ class FSMDefinition(BaseModel):
     )
 
     # DECISION plan-2026-11-12T023759-9013b0e3/D-004: the default is the
-    # registry constant (4.2). `fsm_id` and the library digest hash
+    # registry constant (4.2 when this was written, 4.4 since the roles of plan
+    # 32019baf). `fsm_id` and the library digest hash
     # `model_dump(exclude_defaults=True)`, so the default is not hashed and an
     # omitted version keeps its id; an explicit older version ("4.1") is hashed
     # and moves the id, by design. Do NOT special-case `version` in the hash
@@ -188,6 +190,21 @@ class FSMDefinition(BaseModel):
         description=(
             "Context keys only handlers, update_context and initial_context may "
             "write; never extracted from user text (opt-in, default empty)"
+        ),
+    )
+
+    # Plan 32019baf D-001 (roles per phase, definition version 4.4): names and operator
+    # text only (`Role`); the objects behind the names are the host's, never here. Empty by
+    # default, so a definition with no role keeps its `fsm_id`. The loader rule is
+    # `role.role_problem`, called from `validate_fsm_structure`: do NOT add a
+    # validator-only role check (`FSMValidator` inherits the loader's error as a schema
+    # error and may never be stricter), and do NOT let a role carry a callable, a grant or
+    # a provider model id.
+    roles: dict[str, Role] = Field(
+        default_factory=dict,
+        description=(
+            "Roles by name: the persona, connection, tools, approval and budget a "
+            "state may wear through State.role (names only; the host gives the objects)"
         ),
     )
 
@@ -242,6 +259,9 @@ class FSMDefinition(BaseModel):
             raise ValueError("No terminal states are reachable from initial state")
 
         self._check_synthesize_states()
+        problem = role_problem(self)
+        if problem is not None:
+            raise ValueError(problem)
         # DECISION plan-2026-11-12T023759-9013b0e3/D-003: a declared version
         # older than the fields used is a WARNING, once per definition object,
         # and nothing else. Do NOT raise or add an error here: the loader and

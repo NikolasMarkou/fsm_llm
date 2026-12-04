@@ -22,7 +22,7 @@ def _fsm() -> dict:
         "description": "Orders a pizza",
         "persona": "friendly",
         "initial_state": "start",
-        "version": "4.3",
+        "version": "4.4",
         "states": {
             "start": {
                 "id": "start",
