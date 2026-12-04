@@ -24,6 +24,13 @@ Interface contract:
   both take). Never raises on a loaded definition. ``FSMDefinition`` raises it as a
   ``ValueError``, so ``FSMValidator`` reports the same defect as a schema error and is never
   stricter than the loader.
+- ``role_digest(name, role) -> str``: the 64-hex content digest of one role, the evidence the
+  ``executable/resolve`` event of a role call carries (plan 32019baf step 16). It is
+  ``executable_instance.canonical_digest`` (the one non-FSM recipe: sha256 of the sorted-key JSON)
+  over ``{"name": name, "role": role.model_dump(mode="json", exclude_none=True)}``: the same role
+  under the same name always gives the same digest, a changed field or name gives another, and an
+  unset field and an absent one are the same. The digest is one-way: it is the only form of the role
+  text that ever reaches a log. Never raises for a loaded ``Role``.
 """
 
 from __future__ import annotations
@@ -48,6 +55,7 @@ __all__ = [
     "ROLE_NAME_PATTERN",
     "ROLE_TOOL_NAME_PATTERN",
     "Role",
+    "role_digest",
     "role_problem",
 ]
 
@@ -191,3 +199,17 @@ def role_problem(definition: Any) -> str | None:
                 f"not take (it takes {list(spec.role_fields)})"
             )
     return None
+
+
+def role_digest(name: str, role: Role) -> str:
+    """The 64-hex content digest of the role *name* (see the module contract).
+
+    Contract: deterministic and one-way; reads only the loaded model, never a context, a record
+    or a catalog.
+    """
+    # lazy: `executable_instance` is a lazy module that `import fsm_llm` never loads
+    from .executable_instance import canonical_digest
+
+    return canonical_digest(
+        {"name": name, "role": role.model_dump(mode="json", exclude_none=True)}
+    )

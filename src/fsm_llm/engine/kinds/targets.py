@@ -88,6 +88,16 @@ Tier B): a ``call`` state may wear a role, and the call is then run AS that role
   frame or a ``workflow`` target under a role is ``push_failed`` at run time (a static one is
   refused at ``API`` construction). ``role_seconds(max_seconds, role)``: the narrower of a call's
   wall-clock bound and the role's ``max_seconds`` (narrow only, never wider).
+- ``role_refusal(binding, roles) -> Reason | None`` (plan 32019baf step 16): the run-time judgement of
+  a role call, asked by Pass 1 and by ``settle`` BEFORE ``resolve_run``. It reads the catalog's
+  facts NOW (``roles.facts()``, the live registry: a tool registered after construction counts)
+  through the construction rules of ``core.verify.roles.role_errors``, so ``API(roles=)`` and the
+  run agree. ``Reason.APPROVAL_REQUIRED`` when the role holds a tool that requires approval and
+  names no approval (or one of mode ``none``); ``Reason.PUSH_FAILED`` for any other error (a
+  connection, tool or approval the catalog lost) and for facts it cannot read; ``None`` for no
+  role, no catalog (the launcher judges that: a role that needs one raises there) or no defect.
+  Never raises. The call then ends ``failed`` with that reason, the worker never starts and the
+  same turn takes ``on_failure``.
 """
 
 from __future__ import annotations
@@ -97,6 +107,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol, TypeGuard, runtime_checkable
 
+from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import FSMDefinition, FSMError, Role, State
 
 if TYPE_CHECKING:  # the result envelope loads on request, never with `import fsm_llm`
@@ -122,6 +133,7 @@ __all__ = [
     "is_run_launcher",
     "role_binding",
     "role_kwargs",
+    "role_refusal",
     "role_seconds",
     "serves_roles",
 ]
@@ -371,3 +383,24 @@ def role_seconds(
     if limit is None:
         return max_seconds
     return limit if max_seconds is None else min(max_seconds, limit)
+
+
+def role_refusal(
+    binding: RoleBinding | None, roles: RoleCatalog | None
+) -> Reason | None:
+    """Why a role call must not start, or ``None`` (see the module contract)."""
+    if binding is None or roles is None:
+        return None
+    from fsm_llm.core.verify.roles import role_errors  # lazy: loads the checker once
+
+    try:
+        errors = role_errors(binding.name, binding.role, roles.facts())
+    except (
+        Exception
+    ):  # facts the checker cannot read: fail closed, never raise in a turn
+        return Reason.PUSH_FAILED
+    if not errors:
+        return None
+    if errors[0].code == "role-flagged-tool-no-approval":
+        return Reason.APPROVAL_REQUIRED
+    return Reason.PUSH_FAILED

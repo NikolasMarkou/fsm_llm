@@ -27,6 +27,11 @@ Interface contract:
   raise ``ValueError`` naming the part (a malformed catalog is a host bug, not a defect of the
   document, so no finding carries it). The result is private plain data; a public names-only
   facts type with ``from_json`` and ``from_catalog`` is plan step 22 and replaces it.
+- ``role_errors(name, role, facts) -> list[CheckFinding]``: the ERROR findings of ONE role, in the
+  order of ``catalog_findings`` (``facts`` as there; ``ValueError`` when malformed). It is the
+  run-time check of a delegated role call (``engine.kinds.targets.role_refusal``): the same rules
+  as the construction check, read again against the live registry, so a flagged tool registered
+  after construction is caught before the worker starts.
 - ``catalog_findings(definition, facts) -> list[CheckFinding]``: ``facts`` is what ``read_facts``
   returned (or a source it accepts). Every role of the TABLE is judged, named by a state or
   not, so the findings are static and do not depend on usage; only ``role-taint`` needs states.
@@ -90,7 +95,7 @@ from fsm_llm.core.state_kinds import kind_of
 
 from .check import CheckFinding
 
-__all__ = ["catalog_findings", "read_facts", "unused_role_findings"]
+__all__ = ["catalog_findings", "read_facts", "role_errors", "unused_role_findings"]
 
 _FACT_KEYS = ("connections", "tools", "approvals")
 _TOOL_FLAGS = ("requires_approval", "read_only", "open_world")
@@ -426,3 +431,12 @@ def catalog_findings(definition: Any, facts: object) -> list[CheckFinding]:
         found += _role_findings(name, role, catalog)
     found += _taint_findings(definition, catalog)
     return list(dict.fromkeys(found))
+
+
+def role_errors(name: str, role: Any, facts: object) -> list[CheckFinding]:
+    """The error findings of the one role *name* (see the module contract)."""
+    return [
+        finding
+        for finding in _role_findings(name, role, read_facts(facts))
+        if finding.severity == "error"
+    ]

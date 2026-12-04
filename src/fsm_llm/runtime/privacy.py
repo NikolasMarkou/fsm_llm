@@ -161,7 +161,14 @@ SHAPE_FIELDS: Mapping[EventType, frozenset[str]] = MappingProxyType(
             {"name", "timing", "outcome", "error_type", "keys"}
         ),
         EventType.EXECUTABLE_RESOLVE: frozenset(
-            {"target", "mode", "template_identity", "instance_identity"}
+            {
+                "target",
+                "mode",
+                "template_identity",
+                "instance_identity",
+                "role",
+                "role_digest",
+            }
         ),
         EventType.APPROVAL_REQUEST: frozenset(
             {"tool_name", "has_callback", "argument_keys"}

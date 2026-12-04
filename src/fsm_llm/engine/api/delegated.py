@@ -18,7 +18,9 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
   ``role=`` and ``roles=`` only when the state wears one; plan 32019baf step 15) from the
   PARENT's own definition and context (``data`` is the top frame's context), never from the record:
   the record contributes only its ``handle`` (a role call on a launcher without the ``serves_roles``
-  marker, or on a target that is not a ``pattern``, ends ``failed/push_failed`` and starts nothing),
+  marker, or on a target that is not a ``pattern``, ends ``failed/push_failed`` and starts nothing; a
+  role whose tool the catalog flagged since Pass 1 and that names no cover ends
+  ``failed/approval_required``, judged by ``role_refusal`` before the launcher is asked),
   and the launcher starts that handle only when it holds
   a reservation of THIS conversation (Pass 1 made it): a forged record starts nothing and ends
   ``failed/run_lost``. ``run/start`` is appended (``checkpoint=True``, fsynced) by the ``announce``
@@ -61,6 +63,7 @@ from fsm_llm.engine.kinds.targets import (
     is_run_launcher,
     role_binding,
     role_kwargs,
+    role_refusal,
     serves_roles,
 )
 from fsm_llm.logging import logger
@@ -150,6 +153,11 @@ async def settle_delegated(
             return await end(
                 Reason.PUSH_FAILED, None
             )  # never run a role call without it
+        # what the catalog holds NOW, before the launcher is asked (plan 32019baf step 16): a flagged
+        # tool registered since Pass 1 ends the call `approval_required` and starts nothing
+        refused = role_refusal(binding, api._roles)
+        if refused is not None:
+            return await end(refused, None)
         delegated = (
             None
             if target is None

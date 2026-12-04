@@ -32,7 +32,10 @@ Roles (plan 32019baf step 15, D-013): the role of a call state is re-read from t
 definition (``role_binding``, never a record) at the decision and the poll and handed to ``resolve_run``
 as ``role=``/``roles=`` ONLY when set. A role call that cannot be served ends ``failed/push_failed``
 in the same turn: a launcher without ``serves_roles``, a frame or non-``pattern`` target, a launcher
-that raises judging the role. The deadline is narrowed by the role's ``max_seconds``.
+that raises judging the role. The deadline is narrowed by the role's ``max_seconds``. Before the launcher is
+asked, ``role_refusal`` reads the catalog's facts NOW (step 16): a flagged tool with no cover ends
+``failed/approval_required``, a lost name ``failed/push_failed``, and nothing is reserved. ``executable/resolve``
+of a role call gains ``role`` and ``role_digest`` (absent for a call with no role).
 
 The record helpers (``bounded_value``, ``record_belongs``, ``record_response``, ``final_record``,
 ``refuse``, ``commit_arrival``, ``chosen_target``) live in ``call_records.py`` (plan 32019baf step 16,
@@ -82,6 +85,7 @@ from fsm_llm.core.definitions import (
     MissingExecutorError,
     State,
 )
+from fsm_llm.core.definitions.role import role_digest
 from fsm_llm.logging import logger
 from fsm_llm.runtime import (
     EventType,
@@ -115,6 +119,7 @@ from .targets import (
     is_run_launcher,
     role_binding,
     role_kwargs,
+    role_refusal,
     role_seconds,
     serves_roles,
 )
@@ -143,8 +148,15 @@ def _recorded(value: Any) -> Any:
     return f"<{type(value).__name__}, {size} characters of JSON, not recorded>"
 
 
-def _record_resolve(target: str, found: ResolvedTarget | DelegatedTarget) -> None:
-    """Append ``executable/resolve``: a target id and the identities and mode it resolved to."""
+def _record_resolve(
+    target: str,
+    found: ResolvedTarget | DelegatedTarget,
+    binding: RoleBinding | None = None,
+) -> None:
+    """Append ``executable/resolve``: a target id and the identities and mode it resolved to.
+
+    A call that wears a role adds ``role`` (its name) and ``role_digest`` (``role_digest``, one-way:
+    never the role text); a call with no role writes exactly the fields it always did."""
     if current_scope() is not None:
         with warn_on_failure(EventType.EXECUTABLE_RESOLVE):
             emit(
@@ -152,6 +164,7 @@ def _record_resolve(target: str, found: ResolvedTarget | DelegatedTarget) -> Non
                 target=target,
                 mode=found.mode,
                 **_identities(found),
+                **_role_evidence(binding),
             )
 
 
@@ -363,6 +376,11 @@ class CallExecutor(StateExecutor):
             if binding is not None and not serves_roles(launcher):
                 # a launcher that cannot serve a role never runs the call without it
                 return refuse(key, Reason.PUSH_FAILED, state_id=state.id, target=target)
+            # what the catalog holds NOW (a flagged tool registered after construction): refused
+            # before the launcher is asked, so the worker never starts (plan 32019baf step 16)
+            refused = role_refusal(binding, _catalog(pipeline, binding))
+            if refused is not None:
+                return refuse(key, refused, state_id=state.id, target=target)
             # only an id the frame resolver does not answer may be a delegated one
             try:
                 delegated = launcher.resolve_run(
@@ -392,7 +410,7 @@ class CallExecutor(StateExecutor):
                 target=target,
                 resolved=found,
             )
-        _record_resolve(target, found)
+        _record_resolve(target, found, binding)
         inputs: dict[str, Any] = {}
         for name in config.inputs:
             value = data.get(name)
@@ -530,6 +548,17 @@ class CallExecutor(StateExecutor):
             handle, conversation_id=conversation_id
         )  # a pattern is only detached
         return settled(Status.ABORTED, Reason.BUDGET_SPENT, None, polled)
+
+
+def _role_evidence(binding: RoleBinding | None) -> dict[str, str]:
+    """The role fields of an ``executable/resolve`` event: ``{}`` with no role (the keys are
+    ABSENT, not null), else the role name and the digest of its content."""
+    if binding is None:
+        return {}
+    return {
+        "role": binding.name,
+        "role_digest": role_digest(binding.name, binding.role),
+    }
 
 
 def _binding(
