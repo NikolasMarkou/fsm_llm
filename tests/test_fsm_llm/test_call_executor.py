@@ -27,7 +27,8 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.state_kinds import CompletionStateKind, kind_of
 from fsm_llm.engine.kinds import executor_for
-from fsm_llm.engine.kinds.call import CallExecutor, refuse, write_call_request
+from fsm_llm.engine.kinds.call import CallExecutor, write_call_request
+from fsm_llm.engine.kinds.call_records import refuse
 from fsm_llm.engine.kinds.targets import TARGET_MODE_FRAME, ResolvedTarget
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import kind_corpus as kc
@@ -232,7 +233,7 @@ class TestTheRequestRecord:
         assert step.state_after == "done"
 
     def test_belonging_is_one_rule(self):
-        from fsm_llm.engine.kinds.call import record_belongs
+        from fsm_llm.engine.kinds.call_records import record_belongs
 
         assert record_belongs({"status": "ok"}, "work")  # no stamp: a handler's record
         assert record_belongs({"state": "work"}, "work")

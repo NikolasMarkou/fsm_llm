@@ -139,7 +139,7 @@ Pushed strategy FSMs run through the same orchestrator `API` (same `FSMManager` 
 
 ## Dependencies
 
-- Core `fsm_llm`: `API` (`from_definition(..., targets=)`, `start_conversation`, `run_until_terminal`, `run_until_terminal_stream`, `get_data`, `get_conversation_history`, `end_conversation`, `register_handler`, `create_handler`, `close`; no `push_fsm` or `pop_fsm`: the `call` state's `settle` pushes and pops), `engine.executables.ExecutableRegistry` (the strategy registry, `API(targets=)`), `engine.kinds.call.chosen_target`, `engine.fsm.budget.check_turn_limits`, `handlers.HandlerTiming`, `definitions.FSMError`, `logging.logger` and `setup_cli_logging`, `context.filtering.redacting_json_default`, `llm.resolve_model`.
+- Core `fsm_llm`: `API` (`from_definition(..., targets=)`, `start_conversation`, `run_until_terminal`, `run_until_terminal_stream`, `get_data`, `get_conversation_history`, `end_conversation`, `register_handler`, `create_handler`, `close`; no `push_fsm` or `pop_fsm`: the `call` state's `settle` pushes and pops), `engine.executables.ExecutableRegistry` (the strategy registry, `API(targets=)`), `engine.kinds.call_records.chosen_target`, `engine.fsm.budget.check_turn_limits`, `handlers.HandlerTiming`, `definitions.FSMError`, `logging.logger` and `setup_cli_logging`, `context.filtering.redacting_json_default`, `llm.resolve_model`.
 - pydantic v2 for the models. Stdlib `argparse`, `json`, `threading`, `copy`.
 
 ## Failure modes

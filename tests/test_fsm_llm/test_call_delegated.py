@@ -25,7 +25,7 @@ from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import FSMDefinition, FSMError, RunBudgetExceededError
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.api.delegated import RunMark
-from fsm_llm.engine.kinds.call import final_record
+from fsm_llm.engine.kinds.call_records import final_record
 from fsm_llm.engine.kinds.targets import (
     DEFAULT_DELEGATED_MAX_SECONDS,
     MAX_DELEGATED_MAX_SECONDS,

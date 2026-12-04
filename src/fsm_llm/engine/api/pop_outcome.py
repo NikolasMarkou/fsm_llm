@@ -33,7 +33,7 @@ from fsm_llm.core.definitions import (
     fsm_id_of,
     handler_only_names,
 )
-from fsm_llm.engine.kinds.call import chosen_target, final_record
+from fsm_llm.engine.kinds.call_records import chosen_target, final_record
 from fsm_llm.engine.kinds.requests import ChildView
 from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.logging import logger

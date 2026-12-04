@@ -104,7 +104,7 @@ from fsm_llm.core.definitions import MissingExecutorError
 from fsm_llm.core.names import NameRegistry
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import CancelToken, RunContext
-from fsm_llm.engine.kinds.call import bounded_value
+from fsm_llm.engine.kinds.call_records import bounded_value
 from fsm_llm.engine.kinds.targets import (
     DelegatedTarget,
     ResolvedTarget,

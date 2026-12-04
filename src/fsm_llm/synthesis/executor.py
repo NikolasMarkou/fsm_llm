@@ -22,7 +22,7 @@ Interface contract:
   (``RunTrace.mode``); ``stepped`` always carries the count. ``kind`` is ``"synthesize"``.
 - Pass 1 (``extract``/``aextract`` for a turn that begins in the state, ``after_transition``/
   ``aafter_transition`` ON ARRIVAL, so the user's next message goes to the child): skip-if-set
-  (``engine.kinds.call.record_belongs``); then depth (``policy.max_synthesis_depth`` against the
+  (``engine.kinds.call_records.record_belongs``); then depth (``policy.max_synthesis_depth`` against the
   depth of the conversation: the executor learns it at each push), inputs present, ``obtain``
   (through ``acall``: a patch of the sync ``obtain`` intercepts in sync mode, ``aobtain`` runs in
   async mode), ``runnable_reason`` and the persona merge. A refusal is the FINAL record
@@ -72,11 +72,11 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.expressions import is_missing
 from fsm_llm.engine.kinds.base import StateExecutor
-from fsm_llm.engine.kinds.call import (
+from fsm_llm.engine.kinds.call import write_call_request
+from fsm_llm.engine.kinds.call_records import (
     commit_arrival,
     record_belongs,
     record_response,
-    write_call_request,
 )
 from fsm_llm.engine.kinds.requests import (
     PopContext,

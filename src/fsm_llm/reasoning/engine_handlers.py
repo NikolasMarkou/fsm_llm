@@ -8,7 +8,7 @@ from typing import Any
 from fsm_llm import API, RunBudgetExceededError, clear_keys_on_entry
 from fsm_llm.core.definitions import CallStateConfig
 from fsm_llm.engine.context import RunContext
-from fsm_llm.engine.kinds.call import chosen_target
+from fsm_llm.engine.kinds.call_records import chosen_target
 from fsm_llm.handlers import HandlerTiming
 from fsm_llm.logging import logger
 

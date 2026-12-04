@@ -1,0 +1,212 @@
+"""The records of a ``call`` (and ``synthesize``) state: shape, ownership, refusal and commit.
+
+Layer ``engine`` (plan 32019baf, step 16: a pure move out of ``call.py``, which had come within the
+headroom of the module-size cap; every body below is byte-identical to the one it replaces).
+``call.py`` (the ``CallExecutor``) decides WHAT a call state writes; this module holds the pieces
+that build, judge and commit a record. The names are importable from here only, never from
+``call.py`` (no shim).
+
+Interface contract:
+
+- ``bounded_value(value)``: a JSON-safe copy of a value a finished delegated run returns, capped at
+  ``MAX_DELEGATED_RETURN_CHARS`` (the run host caps a result with it at store time, the merge caps
+  it again).
+- ``record_belongs(record, state_id)``: whether a value at a call state's result key is a record of
+  ``state_id`` (the one ownership rule of the executor and of ``settle``).
+- ``_identities(resolved)``: the ``template_identity`` and ``instance_identity`` keys of a record;
+  private to the ``engine.kinds`` package (``call.py`` reads it for the request writers).
+- ``record_response(result_key, record)``, ``final_record(...)``, ``refuse(...)``,
+  ``commit_arrival(...)``, ``chosen_target(config, data)``: the shared builders and the commit of
+  the executors of the kinds that resolve a target (``CallExecutor``, ``SynthesizeExecutor``) and
+  of ``settle``; each docstring below states its contract.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from typing import Any
+
+from fsm_llm.context import commit_with_key_rollback
+from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.definitions import (
+    CallStateConfig,
+    DataExtractionResponse,
+    FSMInstance,
+)
+from fsm_llm.handlers import HandlerTiming
+from fsm_llm.logging import logger
+from fsm_llm.runtime import to_jsonable
+
+from .services import _PipelineServices
+from .targets import MAX_DELEGATED_RETURN_CHARS, DelegatedTarget, ResolvedTarget
+
+__all__ = [
+    "bounded_value",
+    "chosen_target",
+    "commit_arrival",
+    "final_record",
+    "record_belongs",
+    "record_response",
+    "refuse",
+]
+
+
+def bounded_value(value: Any) -> Any:
+    """A JSON-safe copy of a value a finished delegated run returns, capped (D-051).
+
+    Contract (public since D-057: the run host caps a result with it at STORE time, the merge
+    caps it again): walked iteratively with a depth cap (never a recursive dump: a small Windows
+    stack). A text over ``MAX_DELEGATED_RETURN_CHARS`` is cut there and ends with a marker; any
+    other value over it is a one-line marker naming its type and size. Never raises for a value
+    ``to_jsonable`` accepts (every value).
+    """
+    safe = to_jsonable(value)
+    if isinstance(safe, str):
+        if len(safe) <= MAX_DELEGATED_RETURN_CHARS:
+            return safe
+        return f"{safe[:MAX_DELEGATED_RETURN_CHARS]} [cut at {MAX_DELEGATED_RETURN_CHARS} characters]"
+    size = len(json.dumps(safe, ensure_ascii=False, separators=(",", ":")))
+    if size <= MAX_DELEGATED_RETURN_CHARS:
+        return safe
+    return f"<{type(value).__name__}, {size} characters of JSON, not returned>"
+
+
+# DECISION plan-2026-11-23T122249-baa37f40/D-025
+# A call record belongs to the state that wrote it (`state`, the id of the state whose `call`
+# config decided it), and the executor and settle share THIS one rule. Do NOT skip on any
+# non-None value of the result key (two call states share the default `call_result`: the second
+# would see the first's final `ok`, skip, and take its success edge with no child pushed), do NOT
+# read the stamp in one reader only (settle applying a record of another state pushes the wrong
+# target), and do NOT clear the key on arrival instead (an initial call state and an agent-managed
+# FSM have no arrival). A record with no stamp (a handler, a seed, an older snapshot) keeps the
+# skip-if-set of D-022; a revisit of the SAME state keeps its own stale final record (an author
+# clears it with `clear_keys_on_entry`).
+def record_belongs(record: Any, state_id: str) -> bool:
+    """Whether a value at a call state's result key is a record of ``state_id``.
+
+    Contract: ``True`` for a dict whose ``state`` is ``state_id`` or absent; ``False`` for a
+    dict stamped with another id (or a stamp that is not text) and for any non-dict. Never
+    raises. The executor skips only a value that belongs, and ``settle`` applies only a
+    ``running`` record that belongs to the parent's current state.
+    """
+    if not isinstance(record, dict):
+        return False
+    stamp = record.get("state")
+    return stamp is None or stamp == state_id
+
+
+def _identities(
+    resolved: ResolvedTarget | DelegatedTarget | None,
+) -> dict[str, str | None]:
+    return {
+        "template_identity": None if resolved is None else resolved.template_identity,
+        "instance_identity": None if resolved is None else resolved.instance_identity,
+    }
+
+
+def record_response(
+    result_key: str, record: Mapping[str, Any]
+) -> DataExtractionResponse:
+    """A record as the one extracted key ``result_key`` (confidence 1.0).
+
+    Contract: the wrapper every call-shaped record and every synthesize record shares
+    (``write_call_request``, ``refuse``, ``SynthesizeExecutor``); it copies nothing and checks
+    nothing, so the caller hands it a record it built."""
+    return DataExtractionResponse(extracted_data={result_key: record}, confidence=1.0)
+
+
+def final_record(
+    state_id: str,
+    status: Status,
+    reason: Reason | None,
+    target: str | None,
+    template_identity: str | None,
+    instance_identity: str | None,
+) -> dict[str, Any]:
+    """The FINAL record of a call: the projection the loader's sample results pin
+    (``CALL_SAMPLES``) plus the ``state`` stamp (``record_belongs``).
+
+    Contract: the one builder of a final record, shared by the executor (a refusal, a finished
+    delegated run) and by ``settle`` (a pop, a refusal); it copies nothing and checks nothing.
+    """
+    return {
+        "status": status.value,
+        "state": state_id,
+        "reason": None if reason is None else reason.value,
+        "target": target,
+        "template_identity": template_identity,
+        "instance_identity": instance_identity,
+    }
+
+
+def refuse(
+    result_key: str,
+    reason: Reason | str,
+    *,
+    state_id: str,
+    target: str | None = None,
+    resolved: ResolvedTarget | DelegatedTarget | None = None,
+) -> DataExtractionResponse:
+    """The FINAL ``failed`` record of a refused call, as the one extracted key ``result_key``.
+
+    ``state_id`` is the id of the call state, stamped as ``state`` (``record_belongs``)."""
+    return record_response(
+        result_key,
+        final_record(
+            state_id,
+            Status.FAILED,
+            Reason.from_string(reason),
+            target,
+            **_identities(resolved),
+        ),
+    )
+
+
+def commit_arrival(
+    pipeline: _PipelineServices,
+    instance: FSMInstance,
+    committed: dict[str, Any],
+    state_id: str,
+) -> None:
+    """Commit the record an executor decided ON ARRIVAL at ``state_id`` (D-026 (1)).
+
+    Contract: the post-transition commit shape: ``committed`` (the extracted data of the
+    decision, the one result key) is written to the context, then the CONTEXT_UPDATE handlers
+    run for those keys; a handler that fails undoes only them (one WARNING naming the state).
+    Shared by ``CallExecutor`` and ``SynthesizeExecutor``; the source state's
+    ``extraction_response`` is not touched."""
+    commit_with_key_rollback(
+        instance.context,
+        committed,
+        lambda: pipeline.execute_handlers(
+            instance,
+            HandlerTiming.CONTEXT_UPDATE,
+            current_state=instance.current_state,
+            updated_keys=set(committed),
+        ),
+        lambda error: logger.warning(
+            f"CONTEXT_UPDATE handler failed ({type(error).__name__}: {error}), "
+            f"rolling back the call record of state '{state_id}'"
+        ),
+    )
+
+
+def chosen_target(config: CallStateConfig, data: Mapping[str, Any]) -> str | None:
+    """The target id a call state calls now, or ``None``.
+
+    Contract: ``config`` is ``state.call``; ``data`` the context of the frame. The fixed
+    ``target``; or, for ``choose``, the value of ``choose.key`` when it is a ``str`` in the
+    closed ``targets`` list, else ``fallback`` (``None`` when there is none). Reads nothing
+    else and never calls anything, so the executor and ``settle`` share ONE rule and a value
+    outside the list is never an id to resolve.
+    """
+    choose = config.choose
+    if choose is None:
+        target: str | None = config.target
+        return target
+    value = data.get(choose.key)
+    if isinstance(value, str) and value in choose.targets:
+        return value
+    fallback: str | None = choose.fallback
+    return fallback

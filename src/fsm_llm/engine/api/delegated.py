@@ -53,7 +53,7 @@ from typing import TYPE_CHECKING, Any
 from fsm_llm.aio import aoffload
 from fsm_llm.core.codes import MessageSource, Reason, Status
 from fsm_llm.core.definitions import CallStateConfig, State
-from fsm_llm.engine.kinds.call import chosen_target, record_belongs
+from fsm_llm.engine.kinds.call_records import chosen_target, record_belongs
 from fsm_llm.engine.kinds.targets import (
     ROLE_TARGET_KIND,
     DelegatedTarget,

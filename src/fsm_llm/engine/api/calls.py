@@ -67,10 +67,10 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.engine.kinds import StateExecutor, executor_for
-from fsm_llm.engine.kinds.call import (
+from fsm_llm.engine.kinds.call import is_delegated_running
+from fsm_llm.engine.kinds.call_records import (
     chosen_target,
     final_record,
-    is_delegated_running,
     record_belongs,
 )
 from fsm_llm.engine.kinds.requests import (
