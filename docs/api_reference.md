@@ -580,7 +580,7 @@ print(to_dot(graph))                # Graphviz DOT text
 print(visualize_fsm_ascii(fsm_dict, style="compact"))
 ```
 
-`FSMGraphNode{id, description, purpose, is_initial, is_terminal}`, `FSMGraphEdge{source, target, description, priority}`. `build_fsm_graph` accepts an `FSMDefinition` or a dict and raises `ValueError` for a definition whose initial state or a transition target is missing, or whose shape is malformed. CLI: `fsm-llm-visualize --fsm F --format ascii|mermaid|dot` (`--style` applies to ASCII only; `fsm-llm --mode visualize` prints ASCII). The monitor's FSM graphs read the same function.
+`FSMGraphNode{id, description, purpose, is_initial, is_terminal, kind, role}` (`kind` is the state kind, data only; `role` is the role name or `None`, and a state with a role is marked `[role: name]` in the ASCII, DOT and Mermaid renderings, nothing is drawn for no role), `FSMGraphEdge{source, target, description, priority}`. `build_fsm_graph` accepts an `FSMDefinition` or a dict and raises `ValueError` for a definition whose initial state or a transition target is missing, or whose shape is malformed. CLI: `fsm-llm-visualize --fsm F --format ascii|mermaid|dot` (`--style` applies to ASCII only; `fsm-llm --mode visualize` prints ASCII). The monitor's FSM graphs read the same function.
 
 ## Definition versions and `fsm-llm-validate` (`fsm_llm.core.definitions.schema`)
 

@@ -158,6 +158,137 @@ class TestRenderersAreGolden:
 
 
 # --------------------------------------------------------------
+# Role marks (plan 32019baf, step 18): a mark only for a state that wears a role
+# --------------------------------------------------------------
+
+_ROLES = _fsm(
+    "Role Bot",
+    "start",
+    _state("start", ("draft",)),
+    _state("draft", ("send",)),
+    _state("send", ("done",)),
+    _state("done"),
+)
+_ROLES["states"]["draft"]["role"] = "writer"
+_ROLES["states"]["done"]["role"] = "closer"
+_ROLES["roles"] = {"writer": {"persona": "A writer"}, "closer": {"persona": "A closer"}}
+
+_ROLE_GOLDEN: dict[str, str] = {
+    "full": "7a89454ee594e46d6d95003f6f41f868cb7121fa3eb515017e99fe65b2553f59",
+    "compact": "fb59038104dc8d0ee8c8dc625d71fc6490865675517a2a3e3c2992d9ef8392e0",
+    "minimal": "2bdd54172bba10e850afb1a65ae17cf92bf27fa3d445ed434ef8e3f04e4e80b8",
+}
+
+_ROLE_MERMAID = """stateDiagram-v2
+    draft : [role#58; writer]
+    done : [role#58; closer]
+    [*] --> start
+    start --> draft : P100 start to draft
+    draft --> send : P100 draft to send
+    send --> done : P100 send to done
+    done --> [*]"""
+
+_ROLE_DOT = """digraph "Role Bot" {
+    rankdir=LR;
+    "__start__" [shape=point];
+    "start";
+    "draft" [label="draft\\n[role: writer]"];
+    "send";
+    "done" [shape=doublecircle, label="done\\n[role: closer]"];
+    "__start__" -> "start";
+    "start" -> "draft" [label="P100 start to draft"];
+    "draft" -> "send" [label="P100 draft to send"];
+    "send" -> "done" [label="P100 send to done"];
+}"""
+
+
+def _without_roles(fsm: dict[str, Any]) -> dict[str, Any]:
+    plain = {k: v for k, v in fsm.items() if k != "roles"}
+    plain["states"] = {
+        sid: {k: v for k, v in state.items() if k != "role"}
+        for sid, state in fsm["states"].items()
+    }
+    return plain
+
+
+class TestRoleMarks:
+    @pytest.mark.parametrize("style", sorted(_ROLE_GOLDEN))
+    def test_ascii_role_golden(self, style):
+        assert _sha(visualize_fsm_ascii(_ROLES, style)) == _ROLE_GOLDEN[style]
+
+    @pytest.mark.parametrize("style", ASCII_STYLES)
+    def test_ascii_marks_exactly_the_states_with_a_role(self, style):
+        text = visualize_fsm_ascii(_ROLES, style)
+        assert text.count("[role: ") == 2 * (2 if style == "full" else 1)
+        assert "[role: writer]" in text
+        assert "[role: closer]" in text
+        assert "[role: " not in visualize_fsm_ascii(_without_roles(_ROLES), style)
+
+    def test_mermaid_role_golden(self):
+        assert to_mermaid(build_fsm_graph(_ROLES)) == _ROLE_MERMAID
+
+    def test_dot_role_golden(self):
+        assert to_dot(build_fsm_graph(_ROLES)) == _ROLE_DOT
+
+    @pytest.mark.parametrize("case", sorted(_GOLDEN))
+    def test_a_definition_with_a_roles_table_but_no_state_role_renders_as_before(
+        self, case
+    ):
+        key, style = case.split("/")
+        with_table = dict(_FSMS[key], roles={"writer": {"persona": "A writer"}})
+        graph = build_fsm_graph(with_table)
+        shown = {
+            "mermaid": to_mermaid(graph),
+            "dot": to_dot(graph),
+        }.get(style) or visualize_fsm_ascii(with_table, style)
+        assert _sha(shown) == _GOLDEN[case]
+
+    def test_the_graph_node_carries_the_role_name_and_the_kind(self):
+        nodes = {n.id: n for n in build_fsm_graph(_ROLES).nodes}
+        assert nodes["draft"].role == "writer"
+        assert nodes["start"].role is None
+        assert {n.kind for n in nodes.values()} == {"conversation"}
+
+    def test_the_graph_of_a_definition_model_reads_the_role(self):
+        from fsm_llm.core.definitions import FSMDefinition
+
+        definition = FSMDefinition.model_validate(_ROLES)
+        nodes = {n.id: n for n in build_fsm_graph(definition).nodes}
+        assert [i for i, n in nodes.items() if n.role] == ["draft", "done"]
+
+    @pytest.mark.parametrize(
+        ("config", "kind"),
+        [
+            ({}, "conversation"),
+            ({"completion": {"response_format_key": "_k"}}, "completion"),
+            ({"synthesize": {"goal": "g", "return_keys": ["k"]}}, "synthesize"),
+            ({"call": {"target": "react"}}, "call"),
+        ],
+    )
+    def test_the_graph_node_kind_is_the_state_kind(self, config, kind):
+        fsm = _fsm("K", "a", {**_state("a"), **config})
+        assert build_fsm_graph(fsm).nodes[0].kind == kind
+
+    def test_the_kind_is_data_only_a_call_state_is_drawn_like_any_state(self):
+        plain = _fsm("K", "a", _state("a", ("b",)), _state("b"))
+        call = _fsm("K", "a", _state("a", ("b",)), _state("b"))
+        call["states"]["b"]["call"] = {"target": "react"}
+        for style in ASCII_STYLES:
+            assert visualize_fsm_ascii(call, style) == visualize_fsm_ascii(plain, style)
+        assert to_mermaid(build_fsm_graph(call)) == to_mermaid(build_fsm_graph(plain))
+        assert to_dot(build_fsm_graph(call)) == to_dot(build_fsm_graph(plain))
+
+    def test_a_role_that_is_not_text_is_no_mark_in_ascii(self):
+        odd = {k: v for k, v in _ROLES.items()}
+        odd["states"] = {
+            sid: dict(state, role=7) if sid == "draft" else state
+            for sid, state in _ROLES["states"].items()
+        }
+        assert "[role: writer]" not in visualize_fsm_ascii(odd, "compact")
+        assert "[role: 7]" not in visualize_fsm_ascii(odd, "compact")
+
+
+# --------------------------------------------------------------
 # find_longest_path
 # --------------------------------------------------------------
 

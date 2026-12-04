@@ -11,7 +11,7 @@ import textwrap
 from collections import defaultdict
 from typing import Any
 
-from .shapes import _is_terminal, _key_list, _transitions_of
+from .shapes import _is_terminal, _key_list, _role_tag, _transitions_of
 
 # ASCII drawing characters for different box styles
 BOX_STYLES = {
@@ -461,10 +461,12 @@ def build_state_boxes(
         state_data = states.get(state_id, {})
         description = state_data.get("description", "")
         purpose = state_data.get("purpose", "")
+        role_tag = _role_tag(state_data.get("role"))
+        role_part = f" {role_tag}" if role_tag else ""
 
         # Determine box width based on content
         content_width = max(
-            len(state_id) + 8,  # Allow for padding and state type
+            len(state_id) + 8 + len(role_part),  # Allow for padding, state type, role
             len(description) + 4 if description else 0,
             len(purpose) + 10 if purpose else 0,
             40,  # Minimum width for readability
@@ -496,7 +498,7 @@ def build_state_boxes(
         box.append(
             _box_row(
                 vertical,
-                f"{state_id}{_state_type_label(is_initial, is_terminal)}",
+                f"{state_id}{_state_type_label(is_initial, is_terminal)}{role_part}",
                 box_width,
             )
         )

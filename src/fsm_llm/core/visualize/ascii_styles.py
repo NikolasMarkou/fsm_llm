@@ -22,6 +22,7 @@ from .ascii_layout import (
     sort_states_by_depth,
     sort_states_logically,
 )
+from .shapes import _role_tag
 
 
 def generate_enhanced_ascii_diagram(
@@ -162,6 +163,8 @@ def generate_compact_ascii_diagram(
 
         # Add the state line
         state_line = f"{prefix}{state_id}{icon_str}"
+        if role_tag := _role_tag(states.get(state_id, {}).get("role")):
+            state_line += f" {role_tag}"
 
         # Add purpose if available, but shortened
         purpose = states.get(state_id, {}).get("purpose", "")
@@ -214,6 +217,7 @@ def generate_minimal_ascii_diagram(
     graph: dict[str, list],
     initial_state: str,
     terminal_states: set[str],
+    states: dict[str, Any],
     state_metrics: dict[str, dict[str, Any]],
 ) -> list[str]:
     """Generate a minimal ASCII diagram showing just the states and connections."""
@@ -234,6 +238,8 @@ def generate_minimal_ascii_diagram(
             label = f"[{state_id}]# "  # Terminal state indicator
         else:
             label = f"[{state_id}] "
+        if role_tag := _role_tag(states.get(state_id, {}).get("role")):
+            label += f"{role_tag} "
 
         # Add icons for required input
         if state_metrics.get(state_id, {}).get("required_keys"):

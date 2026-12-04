@@ -13,6 +13,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from fsm_llm.core.definitions import FSMDefinition, Transition
+from fsm_llm.core.state_kinds import CONVERSATION, raw_kinds
 
 from .shapes import (
     _DEFAULT_NAME,
@@ -21,12 +22,18 @@ from .shapes import (
     _require_definition_shapes,
     _require_initial_state,
     _require_valid_transition_targets,
+    _role_tag,
     _transitions_of,
 )
 
 
 class FSMGraphNode(BaseModel):
-    """One state of an FSM graph. ``is_terminal``: the state has no transitions."""
+    """One state of an FSM graph. ``is_terminal``: the state has no transitions.
+
+    ``kind`` is the state kind (``conversation``, ``completion``, ``synthesize`` or
+    ``call``), data only: no renderer draws it. ``role`` is the NAME of the role the
+    state wears (``State.role``), or ``None``; the renderers mark it only when set.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -35,6 +42,8 @@ class FSMGraphNode(BaseModel):
     purpose: str = ""
     is_initial: bool = False
     is_terminal: bool = False
+    kind: str = CONVERSATION.name
+    role: str | None = None
 
 
 class FSMGraphEdge(BaseModel):
@@ -107,6 +116,8 @@ def build_fsm_graph(fsm: FSMDefinition | dict[str, Any]) -> FSMGraph:
                 purpose=state.get("purpose") or "",
                 is_initial=state_id == initial_state,
                 is_terminal=_is_terminal(state),
+                kind=(raw_kinds(state) or (CONVERSATION,))[0].name,
+                role=state.get("role") or None,
             )
         )
         for transition in transitions:
@@ -189,6 +200,11 @@ def to_mermaid(graph: FSMGraph) -> str:
             continue
         alias[node.id] = _unused_id(f"state_{index}", taken)
         lines.append(f'    state "{_mermaid_text(node.id)}" as {alias[node.id]}')
+    lines.extend(
+        f"    {alias[node.id]} : {_mermaid_text(_role_tag(node.role))}"
+        for node in graph.nodes
+        if node.role
+    )
     lines.append(f"    [*] --> {alias[graph.initial_state]}")
     lines.extend(
         f"    {alias[edge.source]} --> {alias[edge.target]} : "
@@ -207,6 +223,14 @@ def _dot_quote(value: str) -> str:
     return f'"{escaped}"'
 
 
+def _dot_node_attrs(node: FSMGraphNode) -> str:
+    """`` [shape=doublecircle]`` for a terminal, a ``label`` second line for a role."""
+    attrs = ["shape=doublecircle"] if node.is_terminal else []
+    if node.role:
+        attrs.append("label=" + _dot_quote(node.id + "\n" + _role_tag(node.role)))
+    return f" [{', '.join(attrs)}]" if attrs else ""
+
+
 def to_dot(graph: FSMGraph) -> str:
     """Render an ``FSMGraph`` as a Graphviz DOT ``digraph``.
 
@@ -222,9 +246,7 @@ def to_dot(graph: FSMGraph) -> str:
         f"    {entry} [shape=point];",
     ]
     lines.extend(
-        f"    {_dot_quote(node.id)}"
-        f"{' [shape=doublecircle]' if node.is_terminal else ''};"
-        for node in graph.nodes
+        f"    {_dot_quote(node.id)}{_dot_node_attrs(node)};" for node in graph.nodes
     )
     lines.append(f"    {entry} -> {_dot_quote(graph.initial_state)};")
     lines.extend(

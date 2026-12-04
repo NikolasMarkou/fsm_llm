@@ -41,6 +41,7 @@ from .shapes import (
     _require_initial_state,
     _require_text_fields,
     _require_valid_transition_targets,
+    _role_tag,
 )
 
 
@@ -150,7 +151,7 @@ def visualize_fsm_ascii(fsm_data: dict[str, Any], style: str = "full") -> str:
     # Generate diagram based on selected style
     if style == "minimal":
         diagram_lines = generate_minimal_ascii_diagram(
-            graph, initial_state, terminal_states, state_metrics
+            graph, initial_state, terminal_states, states, state_metrics
         )
     elif style == "compact":
         diagram_lines = generate_compact_ascii_diagram(
@@ -331,6 +332,8 @@ def build_states_section(
         # box's own style. Baking one in produced the doubled "║│ greeting" glyph on every
         # state box in the default `full` style. See decisions.md D-022.
         state_line = f" {state_id}{state_type_str}"
+        if role_tag := _role_tag(state.get("role")):
+            state_line += f" {role_tag}"
 
         # Add icons for state properties
         icons = _state_icons(metrics)

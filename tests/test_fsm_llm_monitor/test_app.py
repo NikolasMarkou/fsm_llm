@@ -636,7 +636,7 @@ class TestFSMVisualizeReadsTheCoreGraph:
                 for k in ("id", "description", "purpose", "is_initial", "is_terminal")
             }
             for n in data["nodes"]
-        ] == [n.model_dump() for n in graph.nodes]
+        ] == [n.model_dump(exclude={"kind", "role"}) for n in graph.nodes]
         assert [n["label"] for n in data["nodes"]] == ["ask", "done", "gave_up"]
         assert [(e["from"], e["to"], e["priority"]) for e in data["edges"]] == [
             (e.source, e.target, e.priority) for e in graph.edges

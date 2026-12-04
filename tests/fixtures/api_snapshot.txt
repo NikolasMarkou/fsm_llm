@@ -210,6 +210,8 @@ fsm_llm.FSMGraphNode class(BaseModel)
   field purpose: str = ''
   field is_initial: bool = False
   field is_terminal: bool = False
+  field kind: str = 'conversation'
+  field role: str | None = None
 fsm_llm.FSMHandler class(Protocol)
   def __init__(self, *args, **kwargs)
   def execute(self, context: dict[str, Any]) -> dict[str, Any]

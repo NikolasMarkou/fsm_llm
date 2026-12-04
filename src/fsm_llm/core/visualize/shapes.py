@@ -30,6 +30,16 @@ def _one_line(value: Any, default: str) -> str:
     return " ".join(str(value).split()) if value else default
 
 
+def _role_tag(role: Any) -> str:
+    """``[role: name]``, the text of the role mark in every rendering, ``""`` for no role.
+
+    The one place the mark is spelled: the Mermaid, DOT and ASCII renderers (plan
+    32019baf, step 18) call it only for a state that wears a role, so a state with
+    no role adds no byte to any output. A value that is not non-empty text is no role.
+    """
+    return f"[role: {_one_line(role, '')}]" if role and isinstance(role, str) else ""
+
+
 def _is_terminal(state: dict[str, Any]) -> bool:
     """The one terminal rule: a state without transitions."""
     return not _transitions_of(state)
