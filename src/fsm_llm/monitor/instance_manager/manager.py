@@ -14,6 +14,7 @@ from typing import Any, TypeVar
 
 from fsm_llm import API, LLMUsage
 from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.llm.usage import add_usage
 from fsm_llm.logging import logger
 from fsm_llm.runtime import EventLog
 
@@ -39,7 +40,6 @@ from .managed import (
     ManagedFSM,
     ManagedInstance,
     ManagedWorkflow,
-    add_usage,
     api_usage,
 )
 from .snapshots import SnapshotsMixin

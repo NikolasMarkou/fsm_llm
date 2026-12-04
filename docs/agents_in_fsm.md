@@ -28,7 +28,7 @@ A role holds names and operator text only. Nothing in it runs code or reaches a 
 
 The host gives the objects behind the names in a `RoleCatalog`, passed as `API(roles=...)`: connections by name (an interface, or a factory called once, lazily), a `ToolRegistry` that is the superset of tools, and approvals by name (host-built `HumanInTheLoop` objects). A role that needs only `persona`, `instructions` or `context_scope` needs no catalog, so the monitor and the `fsm-llm` command line keep running such definitions.
 
-The approval mode of a catalog entry is derived from the host object, never declared beside it: a policy set means `policy`, a callback and no policy means `flagged`, no entry means `none`. A declared mode could disagree with the object and a check would trust the claim, so there is none. No mode `all` exists, because no static check can prove that a predicate approves every call; a `policy` approval is reported as decided by the host, never as proof of cover.
+The approval mode of a catalog entry is derived from the host object, never declared beside it: a policy set means `policy`, a callback and no policy means `flagged`, and neither (an object that can approve nothing) or no entry at all means `none`. A declared mode could disagree with the object and a check would trust the claim, so there is none. No mode `all` exists, because no static check can prove that a predicate approves every call; a `policy` approval is reported as decided by the host, never as proof of cover.
 
 A role is a claim and never authorizes anything. No approval grant, callback, credential or model id with credentials appears in a definition. The catalog is where authority lives, and it is host code.
 

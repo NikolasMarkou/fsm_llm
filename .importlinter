@@ -379,14 +379,16 @@ forbidden_modules =
 # the classifier and the session store are leaves of the engine layer. They read the kernel, `core`,
 # `llm` and `context` only; the turn, the kinds, the manager and the API import them, never the
 # reverse, and neither reaches the builders. (`engine/builders.py` sits on top: it builds an `API` and
-# an `FSMManager`, held by the two contracts above.) Kept at step 95: the layers contract does not
-# order the modules inside `engine`.
+# an `FSMManager`, held by the two contracts above.) Plan 32019baf step 7: `engine/roles.py`, the host
+# role catalog, is a leaf too (core, `llm`, and `tools` and `policy` imported inside a function).
+# Kept at step 95: the layers contract does not order the modules inside `engine`.
 [importlinter:contract:engine-classification-and-session-are-leaves]
-name = fsm_llm.engine classification and session import no engine peer
+name = fsm_llm.engine classification, session and roles import no engine peer
 type = forbidden
 source_modules =
     fsm_llm.engine.classification
     fsm_llm.engine.intent_router
+    fsm_llm.engine.roles
     fsm_llm.engine.session
 forbidden_modules =
     fsm_llm.engine.api
@@ -447,6 +449,7 @@ source_modules =
     fsm_llm.engine.intent_router
     fsm_llm.engine.kinds
     fsm_llm.engine.okf_bridge
+    fsm_llm.engine.roles
     fsm_llm.engine.session
     fsm_llm.engine.turn
 forbidden_modules =

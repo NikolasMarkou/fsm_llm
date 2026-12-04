@@ -1155,6 +1155,7 @@
     "fsm_llm.engine.kinds.requests",
     "fsm_llm.engine.kinds.services",
     "fsm_llm.engine.kinds.targets",
+    "fsm_llm.engine.roles",
     "fsm_llm.engine.turn",
     "fsm_llm.engine.turn.driver",
     "fsm_llm.engine.turn.events",

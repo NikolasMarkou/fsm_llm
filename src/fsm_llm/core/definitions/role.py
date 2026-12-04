@@ -40,6 +40,9 @@ from .kinds import ContextScope, _positive_number
 from .limits import _ASCII_IDENTIFIER, EXECUTABLE_MAX_ITEMS
 
 __all__ = [
+    "ROLE_APPROVAL_MODE_FLAGGED",
+    "ROLE_APPROVAL_MODE_NONE",
+    "ROLE_APPROVAL_MODE_POLICY",
     "ROLE_ID_MAX_LENGTH",
     "ROLE_INSTRUCTIONS_MAX_LENGTH",
     "ROLE_NAME_PATTERN",
@@ -53,6 +56,16 @@ __all__ = [
 #: ``ollama_chat/some-model`` is never a valid ``Role.model``. Here, not in ``constants.py``
 #: (pinned), like the other definition caps.
 ROLE_NAME_PATTERN = r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+
+#: The mode of a catalog approval entry, DERIVED by the host catalog from the approval object and
+#: never declared (plan 32019baf D-010): ``flagged`` is a callback and no policy (a tool's own
+#: ``requires_approval`` flag decides what is asked), ``policy`` is a policy (the host's predicate
+#: decides, so no static check can prove cover), ``none`` is an object holding neither (it can
+#: approve nothing). They are the strings of the ``approvals`` map of ``RoleCatalog.facts()`` and
+#: are spelled once here because core reads those facts duck-typed and cannot import the catalog.
+ROLE_APPROVAL_MODE_FLAGGED = "flagged"
+ROLE_APPROVAL_MODE_POLICY = "policy"
+ROLE_APPROVAL_MODE_NONE = "none"
 
 #: A tool name as a role writes it: the charset of a registered tool (``tools.models``
 #: ``_TOOL_NAME_PATTERN``, the provider function-calling contract). Core may not import

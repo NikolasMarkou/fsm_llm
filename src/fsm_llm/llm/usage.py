@@ -12,6 +12,8 @@ Interface contract (public names; ``_UsageMeter`` and ``_Metered`` stay private)
       reply carried no usage (it then counts as ``usage_missing``).
     - ``fold(records) -> LLMUsage``: totals plus ``by_kind`` of any iterable of records; the
       only place an ``LLMUsage`` is built. Never raises on a record it can read.
+    - ``add_usage(total, more) -> LLMUsage``: the sum of two snapshots, totals and ``by_kind``
+      (``None`` is zero; ``more`` itself when ``total`` is ``None``).
     - ``usage_counts(reply)``: the one defensive token reader, ``None`` when absent.
     - ``usage_kind(call_type, stream)``: the kind of a call, the one rule of ``_send`` and of the
       projection.
@@ -132,6 +134,27 @@ def fold(records: Iterable[UsageRecord]) -> LLMUsage:
         for name, delta in _record_deltas(record).items():
             counts[name] += delta
     return _usage_from(per_kind)
+
+
+def add_usage(total: LLMUsage | None, more: LLMUsage) -> LLMUsage:
+    """``total + more``, field by field and kind by kind (``None`` is zero).
+
+    The one sum of two snapshots (the monitor's totals and ``RoleCatalog.usage`` read it).
+    Moved here unchanged from ``monitor/instance_manager/managed.py`` (plan 32019baf, step 7):
+    a layer below the monitor needs it, and a second copy would be a hand-kept duplicate.
+    """
+    if total is None:
+        return more
+    names, zero = tuple(LLMCallCounts.model_fields), LLMCallCounts()
+
+    def _sum(a: LLMCallCounts, b: LLMCallCounts) -> dict[str, int]:
+        return {n: getattr(a, n) + getattr(b, n) for n in names}
+
+    kinds = {
+        k: LLMCallCounts(**_sum(total.by_kind.get(k, zero), more.by_kind.get(k, zero)))
+        for k in total.by_kind.keys() | more.by_kind.keys()
+    }
+    return LLMUsage(**_sum(total, more), by_kind=kinds)
 
 
 def _minus(

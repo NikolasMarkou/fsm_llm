@@ -9,10 +9,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fsm_llm import LLMCallCounts, LLMUsage
+from fsm_llm.llm.usage import add_usage
 from fsm_llm.monitor.definitions import MonitorEvent
 from fsm_llm.monitor.instance_manager.managed import (
     ManagedFSM,
-    add_usage,
     api_usage,
 )
 from fsm_llm.monitor.server import app, configure

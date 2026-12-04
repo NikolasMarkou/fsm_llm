@@ -12,6 +12,7 @@ import asyncio
 import functools
 from typing import Any
 
+from fsm_llm.llm.usage import add_usage
 from fsm_llm.logging import logger
 
 from ..collector import EventCollector
@@ -31,7 +32,6 @@ from .managed import (
     ManagedFSM,
     ManagedInstance,
     ManagedWorkflow,
-    add_usage,
     api_usage,
 )
 from .surface import _InstanceSurface
