@@ -65,6 +65,7 @@ from .budget import budget_kwargs
 from .events import event_scope, record_forked, record_restored_frame, record_resumed
 from .helpers import (
     _require_classifier_interface,
+    _require_roles,
     _require_state_executors,
     _require_target_resolver,
 )
@@ -131,6 +132,7 @@ def _prepare(api: _ApiSurface, log: EventLog, frame: FrameProjection) -> _Prepar
     # a configuration fact, not a log fact: raised as itself, not as `LogCorruptError`
     _require_state_executors(definition, api._executors)
     _require_target_resolver(definition, api._targets)
+    _require_roles(definition, api._roles, api._targets)
     kept = {k: v for k, v in frame.return_context.items() if v != REDACTED}
     if len(kept) != len(frame.return_context):
         logger.warning(

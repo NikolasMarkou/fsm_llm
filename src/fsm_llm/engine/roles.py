@@ -4,8 +4,10 @@ Layer ``engine`` (plan 32019baf, step 7; design record ``docs/agents_in_fsm.md``
 holds NAMES (``Role.model``, ``Role.tools``, ``Role.approval``) and a role authorizes nothing;
 the catalog is where authority lives, and it is host code. It gives a connection name an
 ``LLMInterface``, a tool name a definition in one ``ToolRegistry`` (the superset a role may
-narrow) and an approval name a ``HumanInTheLoop``. Nothing reads it yet: ``roles=`` on ``API``
-arrives in step 9 and the catalog rules of ``core/verify/roles.py`` in step 8.
+narrow) and an approval name a ``HumanInTheLoop``. The host hands it to ``API(roles=)``,
+``FSMManager(roles=)`` or ``MessagePipeline(roles=)`` (checked by ``check_roles``); ``API`` refuses
+a definition it cannot serve (``engine/api/helpers.py`` ``_require_roles``, step 9) by the rules of
+``core/verify/roles.py``.
 
 Interface contract:
 
@@ -63,10 +65,14 @@ loop thread (a slow factory blocks the loop), and it must not call back into the
 would wait for its own lock). Concurrent first uses of one name call the factory once; the
 others wait and get the same object.
 
+- ``check_roles(value) -> RoleCatalog | None``: the one check of the ``roles=`` argument of
+  ``API``, ``FSMManager`` and ``MessagePipeline``: ``None`` or a ``RoleCatalog``, returned as is;
+  anything else (a mapping of connections included) raises ``TypeError``.
+
 Import rule: ``tools`` and ``policy`` are imported inside ``__init__`` only when a registry or an
 approval is given, so ``import fsm_llm`` and ``import fsm_llm.engine.roles`` load neither
 (``tests/test_fsm_llm_regression/test_import_laziness.py`` pins the first, ``test_role_catalog.py``
-the second). The catalog is not exported from ``fsm_llm`` yet; import it by its module path.
+the second). ``fsm_llm.RoleCatalog`` is the public name.
 """
 
 from __future__ import annotations
@@ -91,7 +97,7 @@ if TYPE_CHECKING:
     from fsm_llm.policy import HumanInTheLoop
     from fsm_llm.tools import ToolRegistry
 
-__all__ = ["RoleCatalog"]
+__all__ = ["RoleCatalog", "check_roles"]
 
 _NAME = re.compile(ROLE_NAME_PATTERN)
 
@@ -247,3 +253,13 @@ class RoleCatalog:
             if isinstance(one, LLMUsage):
                 total = add_usage(total, one)
         return total if total is not None else LLMUsage()
+
+
+def check_roles(roles: Any) -> RoleCatalog | None:
+    """Return *roles* when it is ``None`` or a ``RoleCatalog``, else raise ``TypeError``."""
+    if roles is None or isinstance(roles, RoleCatalog):
+        return roles
+    raise TypeError(
+        f"roles must be a RoleCatalog (or None), got {type(roles).__name__}: wrap "
+        "the connections, tools and approvals in RoleCatalog(...)"
+    )

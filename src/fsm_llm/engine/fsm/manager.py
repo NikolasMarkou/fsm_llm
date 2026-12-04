@@ -47,6 +47,7 @@ from fsm_llm.core.loaders import load_fsm_definition
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.kinds import ExecutorsArg
 from fsm_llm.engine.kinds.targets import TargetResolver
+from fsm_llm.engine.roles import RoleCatalog
 from fsm_llm.engine.turn import MessagePipeline
 from fsm_llm.handlers import HandlerErrorMode, HandlerSystem, HandlerTiming
 from fsm_llm.llm import LLMInterface
@@ -88,6 +89,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         *,
         executors: ExecutorsArg | None = None,
         targets: TargetResolver | None = None,
+        roles: RoleCatalog | None = None,
     ):
         """Create the manager.
 
@@ -98,7 +100,10 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         ``ValueError`` for an unknown kind name). Keyword-only, internal until
         the kind extension point is public. ``targets`` is the ``TargetResolver`` of the
         ``call`` kind (``engine.kinds.targets.check_targets``: ``TypeError`` for a value with no
-        callable ``resolve_target``), keyword-only, handed to the pipeline.
+        callable ``resolve_target``), keyword-only, handed to the pipeline. ``roles`` is the
+        ``RoleCatalog`` behind the names of the roles of a definition (``engine.roles.check_roles``:
+        ``TypeError`` for any other value), keyword-only, handed to the pipeline; a bare manager
+        does not check a definition against it (``API`` does, at its entries).
 
         ``handler_error_mode`` (default ``None``: ``continue``) configures the manager's own
         ``HandlerSystem``; a ``ValueError`` when given beside ``handler_system``, whose own mode
@@ -229,6 +234,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             field_extraction_prompt_builder=self.field_extraction_prompt_builder,
             executors=executors,
             targets=targets,
+            roles=roles,
         )
 
         logger.info(

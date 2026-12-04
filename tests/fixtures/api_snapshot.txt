@@ -1,6 +1,6 @@
 # fsm_llm
 fsm_llm.API class
-  def __init__(self, fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], llm_interface: LLMInterface | None = None, model: str | None = None, api_key: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_history_size: int = 5, max_message_length: int = 1000, handlers: list[FSMHandler] | None = None, handler_error_mode: HandlerErrorMode | str = HandlerErrorMode.CONTINUE, transition_config: TransitionEvaluatorConfig | None = None, session_store: SessionStore | None = None, handler_timeout: float | None = None, max_fsm_cache_size: int = 64, *, executors: ExecutorsArg | None = None, targets: TargetResolver | None = None, event_log: EventLog | str | os.PathLike[str] | None = None, max_steps: int | None = None, max_seconds: float | None = None, context: Any = None, **llm_kwargs)
+  def __init__(self, fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], llm_interface: LLMInterface | None = None, model: str | None = None, api_key: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_history_size: int = 5, max_message_length: int = 1000, handlers: list[FSMHandler] | None = None, handler_error_mode: HandlerErrorMode | str = HandlerErrorMode.CONTINUE, transition_config: TransitionEvaluatorConfig | None = None, session_store: SessionStore | None = None, handler_timeout: float | None = None, max_fsm_cache_size: int = 64, *, executors: ExecutorsArg | None = None, targets: TargetResolver | None = None, roles: RoleCatalog | None = None, event_log: EventLog | str | os.PathLike[str] | None = None, max_steps: int | None = None, max_seconds: float | None = None, context: Any = None, **llm_kwargs)
   def aadvance(self, conversation_id: str) -> AdvanceResult
   def aadvance_stream(self, conversation_id: str) -> AsyncGenerator[str, None]
   def aconverse(self, user_message: str, conversation_id: str) -> str
@@ -224,7 +224,7 @@ fsm_llm.FSMInstance class(BaseModel)
   field last_transition_decision: ClassificationResult | None = None
   field last_response_generation: ResponseGenerationResponse | None = None
 fsm_llm.FSMManager class
-  def __init__(self, fsm_loader: Callable[[str], FSMDefinition] = load_fsm_definition, llm_interface: LLMInterface | None = None, data_extraction_prompt_builder: DataExtractionPromptBuilder | None = None, response_generation_prompt_builder: ResponseGenerationPromptBuilder | None = None, field_extraction_prompt_builder: FieldExtractionPromptBuilder | None = None, transition_evaluator: TransitionEvaluator | None = None, max_history_size: int = 5, max_message_length: int = 1000, handler_system: HandlerSystem | None = None, handler_error_mode: HandlerErrorMode | str | None = None, max_fsm_cache_size: int = 64, *, executors: ExecutorsArg | None = None, targets: TargetResolver | None = None)
+  def __init__(self, fsm_loader: Callable[[str], FSMDefinition] = load_fsm_definition, llm_interface: LLMInterface | None = None, data_extraction_prompt_builder: DataExtractionPromptBuilder | None = None, response_generation_prompt_builder: ResponseGenerationPromptBuilder | None = None, field_extraction_prompt_builder: FieldExtractionPromptBuilder | None = None, transition_evaluator: TransitionEvaluator | None = None, max_history_size: int = 5, max_message_length: int = 1000, handler_system: HandlerSystem | None = None, handler_error_mode: HandlerErrorMode | str | None = None, max_fsm_cache_size: int = 64, *, executors: ExecutorsArg | None = None, targets: TargetResolver | None = None, roles: RoleCatalog | None = None)
   def aadvance(self, conversation_id: str, log: Any = None) -> AdvanceResult
   def aadvance_stream(self, conversation_id: str, log: Any = None) -> AsyncGenerator[str, None]
   def advance(self, conversation_id: str, log: Any = None) -> AdvanceResult
@@ -459,6 +459,11 @@ fsm_llm.ResponseGenerationResponse class(BaseModel)
   field truncated: bool = False
 fsm_llm.ResponsePromptConfig class(BasePromptConfig)
   def __init__(self, max_history_messages: int = 5, max_token_budget: int = 3000, history_strategy: HistoryManagementStrategy = HistoryManagementStrategy.HYBRID, max_context_keys: int = 200, chars_per_token: float = 2.5, token_estimation_factor: float = 1.3, utf8_expansion_factor: float = 1.5, cdata_overhead_tokens: int = 50, include_conversation_history: bool = True, include_persona: bool = True, filter_internal_context: bool = True, internal_key_prefixes: list[str] = <factory>, deterministic_output: bool = True, verbose_logging: bool = False, include_extracted_data: bool = True, enable_response_guidelines: bool = True, enable_persona_guidance: bool = True) -> None
+fsm_llm.RoleCatalog class
+  def __init__(self, connections: Mapping[str, LLMInterface | Callable[[], LLMInterface]] | None = None, *, tools: ToolRegistry | None = None, approvals: Mapping[str, HumanInTheLoop] | None = None) -> None
+  def facts(self) -> dict[str, Any]
+  def interface(self, name: str) -> LLMInterface
+  def usage(self) -> LLMUsage
 fsm_llm.RunBudgetExceededError class(FSMError)
   def __init__(self, budget: Literal['steps', 'seconds'], limit: float, steps_done: int)
 fsm_llm.SessionState class(BaseModel)

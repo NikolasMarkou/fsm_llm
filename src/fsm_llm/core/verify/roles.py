@@ -33,6 +33,9 @@ Interface contract:
   Findings are in table order, each role's in the order connection, approval, then its tools
   in the order the role lists them, and identical findings collapse. A role field that is
   ``None`` names nothing (``tools`` ``None`` keeps the host's own binding and is not judged).
+  The four errors also set ``CheckFinding.role`` (the role) and ``CheckFinding.subject`` (the
+  connection, approval or tool name), which ``API(roles=)`` reads to refuse the same defect with
+  ``MissingExecutorError`` (``engine/api/helpers.py`` ``_require_roles``): one rule, one code.
 
   ===============================  ========  ==================================================
   code                             severity  fires when
@@ -244,6 +247,8 @@ def _role_findings(name: str, role: Any, facts: _CatalogFacts) -> list[CheckFind
                 "does not have",
                 f"set model to a connection of the catalog ({_listed(facts.connections)}) "
                 "or remove it",
+                name,
+                model,
             )
         )
     approval = getattr(role, "approval", None)
@@ -259,6 +264,8 @@ def _role_findings(name: str, role: Any, facts: _CatalogFacts) -> list[CheckFind
                 "does not have",
                 f"set approval to an approval of the catalog ({_listed(facts.approvals)}) "
                 "or remove it",
+                name,
+                str(approval),
             )
         )
     elif approval is not None:
@@ -275,6 +282,8 @@ def _role_findings(name: str, role: Any, facts: _CatalogFacts) -> list[CheckFind
                     "does not have",
                     f"remove '{tool_name}' from tools or register it in the host's tool "
                     f"registry (the catalog has {_listed(facts.tools)})",
+                    name,
+                    tool_name,
                 )
             )
             continue
@@ -295,6 +304,8 @@ def _role_findings(name: str, role: Any, facts: _CatalogFacts) -> list[CheckFind
                     "set approval to a catalog approval that asks for flagged tools "
                     f"({_listed(n for n, m in facts.approvals.items() if m != ROLE_APPROVAL_MODE_NONE)}), "
                     f"or remove '{tool_name}' from tools",
+                    name,
+                    tool_name,
                 )
             )
             continue

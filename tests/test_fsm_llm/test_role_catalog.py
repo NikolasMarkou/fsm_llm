@@ -4,7 +4,7 @@ Connections (an interface, or a factory called once and lazily), the tool regist
 superset), approvals whose mode is derived from the object, the frozen ``facts()`` shape that
 ``core.verify.roles`` will read duck-typed, the de-duplicated ``usage()`` and the import rules
 (``import fsm_llm`` and ``import fsm_llm.engine.roles`` load neither ``tools`` nor ``policy``).
-Nothing in the engine reads a catalog yet: ``roles=`` on ``API`` is step 9.
+``API(roles=)`` (step 9) hands it to the rules of ``_require_roles``: ``test_role_wiring.py``.
 """
 
 from __future__ import annotations
@@ -439,7 +439,14 @@ class TestUsage:
 
 class TestImportRules:
     def test_loaders_import_no_tools_or_policy_lazily(self):
-        assert "fsm_llm.engine.roles" not in loaded_by_import()["modules"]
+        # step 9: `API`, `FSMManager` and `MessagePipeline` type check `roles=` and `fsm_llm`
+        # exports the catalog, so `import fsm_llm` loads this module; what stays out of the
+        # eager set is what it must import lazily
+        eager = loaded_by_import()["modules"]
+        assert "fsm_llm.engine.roles" in eager
+        assert not [
+            m for m in eager if m.startswith(("fsm_llm.tools", "fsm_llm.policy"))
+        ]
         modules = loaded_by_import_of("fsm_llm.engine.roles")
         assert "fsm_llm.engine.roles" in modules
         assert not [

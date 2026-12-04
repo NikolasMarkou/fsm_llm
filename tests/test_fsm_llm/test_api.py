@@ -35,6 +35,7 @@ from fsm_llm.core.transition_evaluator import TransitionEvaluatorConfig
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.engine.kinds import ConversationExecutor
+from fsm_llm.engine.roles import RoleCatalog
 from fsm_llm.handlers import HandlerErrorMode, HandlerTiming, create_handler
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
 from fsm_llm.logging import logger
@@ -2199,6 +2200,12 @@ _REACHABLE = {
         "targets",
         lambda: _NoTargets(),
         lambda api: api.fsm_manager._pipeline.target_resolver,
+    ),
+    # the role catalog (plan 32019baf step 9): kept by identity
+    ("FSMManager", "roles"): (
+        "roles",
+        lambda: RoleCatalog(),
+        lambda api: api.fsm_manager._pipeline.role_catalog,
     ),
 }
 

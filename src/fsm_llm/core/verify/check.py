@@ -94,13 +94,18 @@ class CheckFinding:
     ``state`` the state id it sits at (``""`` for the document), ``message`` one sentence.
     ``fix`` is the repair instruction of a finding that computes its own (``""`` otherwise:
     ``with_fix`` then adds the static one). ``state``, ``message`` and ``fix`` may quote
-    model-authored text: ``CheckReport.repair_text`` is the only way they should reach a prompt."""
+    model-authored text: ``CheckReport.repair_text`` is the only way they should reach a prompt.
+    ``role`` and ``subject`` are set only by the catalog errors of ``core.verify.roles`` (the
+    role the finding is about and the connection, approval or tool name it found missing); they
+    are plain data for the engine's refusal of the same defect and are never shown or dumped."""
 
     severity: Literal["error", "warning"]
     code: str
     state: str
     message: str
     fix: str = ""
+    role: str = ""
+    subject: str = ""
 
 
 @dataclass(frozen=True)

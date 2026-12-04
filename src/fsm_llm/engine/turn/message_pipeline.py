@@ -42,6 +42,7 @@ from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.engine.kinds import ExecutorsArg, check_executors
 from fsm_llm.engine.kinds.targets import TargetResolver, check_targets
+from fsm_llm.engine.roles import RoleCatalog, check_roles
 from fsm_llm.handlers import HandlerSystem, HandlerTiming
 from fsm_llm.llm import LLMInterface
 from fsm_llm.logging import logger
@@ -77,6 +78,7 @@ class MessagePipeline(
         *,
         executors: ExecutorsArg | None = None,
         targets: TargetResolver | None = None,
+        roles: RoleCatalog | None = None,
     ):
         self.llm_interface = llm_interface
         self.data_extraction_prompt_builder = data_extraction_prompt_builder
@@ -98,6 +100,9 @@ class MessagePipeline(
         # The resolver of the `call` kind (None: no state of the pipeline resolves a target);
         # the call executor reads it through `_PipelineServices.target_resolver` (D-021).
         self.target_resolver = check_targets(targets)
+        # The host catalog behind the names of a role (None: no catalog); read-only after this
+        # line. Nothing reads it yet: the seams `role_for` and `llm_for` are plan step 10.
+        self.role_catalog = check_roles(roles)
 
     def get_state(
         self, instance: FSMInstance, conversation_id: str | None = None

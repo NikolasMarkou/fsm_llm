@@ -23,11 +23,14 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.engine.kinds import StateExecutor, executor_for
-from fsm_llm.engine.kinds.targets import TargetResolver
+from fsm_llm.engine.kinds.targets import TargetResolver, is_run_launcher
 from fsm_llm.llm import LLMInterface, implements_complete
 from fsm_llm.logging import logger
 
 if TYPE_CHECKING:
+    from fsm_llm.core.definitions import Role
+    from fsm_llm.engine.roles import RoleCatalog
+
     from .surface import _ApiSurface
 
 # Result type of one `_read_or_ended` read.
@@ -197,6 +200,141 @@ def _require_target_resolver(
                 state_id=state.id,
                 kind=spec.name,
             )
+
+
+#: The one kind of delegated target a role call serves (Tier B, plan 32019baf D-013): a pattern.
+#: Spelled here because the engine layers below ``engine.executables`` may not import its kind enum.
+_ROLE_TARGET_KIND = "pattern"
+
+#: ``missing`` of the refusal, by the code of the catalog rule that found the defect.
+_MISSING_BY_CODE = {
+    "role-connection-unknown": "connection",
+    "role-tool-unknown": "tool",
+    "role-approval-unknown": "approval",
+    "role-flagged-tool-no-approval": "approval_for_tool",
+}
+
+
+def _role_refusal(
+    fsm_def: FSMDefinition, role: str, message: str, details: dict[str, Any]
+) -> MissingExecutorError:
+    """The ``MissingExecutorError`` of one role defect: the first state wearing *role* is named."""
+    state = next((s for s in fsm_def.states.values() if s.role == role), None)
+    return MissingExecutorError(
+        message,
+        state_id=None if state is None else state.id,
+        kind=None if state is None else kind_of(state).name,
+        details={"role": role, **details},
+    )
+
+
+def _first_catalog_need(role: Role) -> tuple[str, str] | None:
+    """What *role* needs from a catalog: ``(connection|approval|tool, name)``, else ``None``."""
+    if role.model is not None:
+        return "connection", role.model
+    if role.approval is not None:
+        return "approval", role.approval
+    if role.tools:  # `[]` names nothing: an empty tool set needs no registry behind it
+        return "tool", role.tools[0]
+    return None
+
+
+def _require_role_catalog(fsm_def: FSMDefinition, roles: RoleCatalog | None) -> None:
+    """Refuse a role the catalog cannot back: no catalog, an unknown name, a flagged tool unasked."""
+    if roles is None:
+        for name, role in fsm_def.roles.items():
+            need = _first_catalog_need(role)
+            if need is not None:
+                raise _role_refusal(
+                    fsm_def,
+                    name,
+                    f"Role '{name}' names {need[0]} '{need[1]}' and this API has no "
+                    "RoleCatalog: pass roles=<a RoleCatalog holding it> to API",
+                    {"missing": "catalog", "needs": need[0], "name": need[1]},
+                )
+        return
+    from fsm_llm.core.verify.roles import catalog_findings  # lazy: loads the checker
+
+    for finding in catalog_findings(fsm_def, roles):
+        if finding.severity == "error":
+            raise _role_refusal(
+                fsm_def,
+                finding.role,
+                f"{finding.message} (refused by API(roles=)): {finding.fix}",
+                {
+                    "missing": _MISSING_BY_CODE.get(finding.code, finding.code),
+                    "name": finding.subject,
+                },
+            )
+
+
+def _require_role_targets(
+    fsm_def: FSMDefinition, targets: TargetResolver | None
+) -> None:
+    """Refuse a role on a ``call`` state whose static target is a frame or a ``workflow``."""
+    if targets is None:
+        return  # `_require_target_resolver` refuses the call state first
+    launcher = targets if is_run_launcher(targets) else None
+    for state in fsm_def.states.values():
+        spec = kind_of(state)
+        if state.role is None or not spec.requires_targets or spec.config_field is None:
+            continue
+        config = getattr(state, spec.config_field)
+        # the raw hook reads JSON shapes (a list, not the tuple a loaded model holds)
+        declared = spec.raw_declared_targets(
+            {spec.config_field: config.model_dump(mode="json")}
+        )
+        for target in declared:
+            if target is None:
+                continue
+            resolves_as = None
+            if targets.resolve_target(target) is not None:
+                resolves_as = "frame"
+            elif launcher is not None:
+                run = launcher.resolve_run(target)
+                if run is not None and run.kind != _ROLE_TARGET_KIND:
+                    resolves_as = run.kind
+            if resolves_as is not None:
+                raise _role_refusal(
+                    fsm_def,
+                    state.role,
+                    f"State '{state.id}' wears role '{state.role}' and calls target "
+                    f"'{target}', which resolves as a {resolves_as}: a role is served only "
+                    f"by a delegated {_ROLE_TARGET_KIND} target",
+                    {
+                        "missing": f"{_ROLE_TARGET_KIND}_target",
+                        "name": target,
+                        "resolves_as": resolves_as,
+                    },
+                )
+
+
+def _require_roles(
+    fsm_def: FSMDefinition, roles: RoleCatalog | None, targets: TargetResolver | None
+) -> None:
+    """Refuse a definition whose roles this API cannot serve, where the definition enters it.
+
+    Contract: ``roles`` is the checked catalog of the ``API`` (``API(roles=)``) or ``None``;
+    ``targets`` the checked resolver or ``None``. A definition with no ``roles`` table returns
+    at once (nothing is imported). Otherwise raises ``MissingExecutorError`` whose ``details``
+    always hold ``role`` (the role name) and ``missing`` (what is lacking), plus ``name`` and,
+    where it applies, ``needs`` or ``resolves_as``; ``state_id`` and ``kind`` name the first
+    state wearing the role. In this order: (1) a role that names a connection, an approval or a
+    tool and no catalog was given (``missing="catalog"``); (2) and (3) the error findings of
+    ``core.verify.roles.catalog_findings`` over ``roles.facts()``, the SAME rules ``check_fsm``
+    reports, first in table order (``connection``, ``tool``, ``approval``, ``approval_for_tool``);
+    (4) a state of a kind that resolves a target, wearing a role, one of whose declared
+    targets resolves as a frame or as a ``workflow`` (``missing="pattern_target"``): only a
+    delegated pattern is served. A persona-only role needs no catalog. A target that resolves
+    to nothing is not judged (the call ends ``failed/unknown_target`` at run time). Called
+    beside ``_require_target_resolver`` at its four sites (construction, ``push_fsm``, the frames
+    of ``fork`` and ``resume``) and after it, so a call state with no resolver is refused as
+    that first.
+    """
+    if not fsm_def.roles:
+        return
+    _require_role_catalog(fsm_def, roles)
+    _require_role_targets(fsm_def, targets)
 
 
 def llm_settings_for(api_kwargs: Mapping[str, Any], **settings: Any) -> dict[str, Any]:

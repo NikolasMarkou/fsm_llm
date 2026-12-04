@@ -152,6 +152,7 @@ from .engine.intent_router import IntentRouter
 # --------------------------------------------------------------
 # Session Persistence
 # --------------------------------------------------------------
+from .engine.roles import RoleCatalog
 from .engine.session import FileSessionStore, SessionState, SessionStore
 
 # --------------------------------------------------------------
@@ -290,6 +291,8 @@ __all__ = [
     "DEFAULT_BUFFERS",
     "DEFAULT_HIDDEN_BUFFERS",
     "WorkingMemory",
+    # Roles (the host objects behind the names of a definition's roles)
+    "RoleCatalog",
     # Session persistence
     "FileSessionStore",
     "SessionState",

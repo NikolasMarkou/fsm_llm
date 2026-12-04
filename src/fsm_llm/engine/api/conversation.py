@@ -117,6 +117,7 @@ from fsm_llm.engine.fsm.budget import check_turn_limits
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.engine.kinds import ExecutorsArg, check_executors
 from fsm_llm.engine.kinds.targets import TargetResolver, check_targets
+from fsm_llm.engine.roles import RoleCatalog, check_roles
 from fsm_llm.engine.session import SessionStore
 from fsm_llm.handlers import (
     FSMHandler,
@@ -141,6 +142,7 @@ from .events import (
 from .forks import ForkMixin
 from .helpers import (
     _require_classifier_interface,
+    _require_roles,
     _require_state_executors,
     _require_target_resolver,
     adopt_run_context,
@@ -193,6 +195,7 @@ class API(
         *,
         executors: ExecutorsArg | None = None,
         targets: TargetResolver | None = None,
+        roles: RoleCatalog | None = None,
         event_log: EventLog | str | os.PathLike[str] | None = None,
         max_steps: int | None = None,
         max_seconds: float | None = None,
@@ -243,6 +246,16 @@ class API(
                 here is refused with ``MissingExecutorError`` naming the resolver (at
                 construction, ``push_fsm`` and ``fork``). Internal until the kind
                 extension point is public.
+            roles: Optional ``RoleCatalog`` (``fsm_llm.RoleCatalog``), keyword-only beside
+                ``targets``: the host's connections, tools and approvals behind the names the
+                roles of a definition use (plan 32019baf). ``TypeError`` for a value that is
+                not a ``RoleCatalog``. A definition whose roles need a catalog and have none,
+                that name a connection, tool or approval the catalog lacks, that give a
+                flagged tool no approval, or that put a role on a ``call`` state whose target
+                resolves as a frame or a ``workflow``, is refused with ``MissingExecutorError``
+                (at construction, ``push_fsm`` and the frames of ``fork`` and ``resume``). A role
+                that sets only persona, instructions, scope or ``max_seconds`` needs no catalog.
+                Allowed beside ``llm_interface`` (it is not a setting of the API's own interface).
             event_log: Opt-in durable event log: an ``EventLog`` (shared, left
                 open by ``close``) or a directory path (the API owns the log and
                 closes it). Off by default, and then nothing changes. See
@@ -323,6 +336,8 @@ class API(
         _require_state_executors(self.fsm_definition, self._executors)
         self._targets = check_targets(targets)
         _require_target_resolver(self.fsm_definition, self._targets)
+        self._roles = check_roles(roles)
+        _require_roles(self.fsm_definition, self._roles, self._targets)
 
         # DECISION plan-2026-11-06T093029-0068b055/D-004
         # No prompt builders are built here: FSMManager builds the defaults with
@@ -376,6 +391,7 @@ class API(
             max_fsm_cache_size=max_fsm_cache_size,
             executors=self._executors,
             targets=self._targets,
+            roles=self._roles,
         )
 
         # Register provided handlers

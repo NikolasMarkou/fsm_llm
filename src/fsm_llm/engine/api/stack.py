@@ -32,6 +32,7 @@ from .events import (
 )
 from .helpers import (
     _require_classifier_interface,
+    _require_roles,
     _require_state_executors,
     _require_target_resolver,
     _unexpected_error,
@@ -171,6 +172,7 @@ class StackMixin(PushSupportMixin):
             _require_classifier_interface(processed_fsm_def, self.llm_interface)
             _require_state_executors(processed_fsm_def, self._executors)
             _require_target_resolver(processed_fsm_def, self._targets)
+            _require_roles(processed_fsm_def, self._roles, self._targets)
             with self._stack_lock:
                 # DECISION plan-2026-07-21T045419-9925aa3a/D-011
                 # Mark this id in-flight BEFORE releasing the lock for
