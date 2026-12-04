@@ -64,8 +64,11 @@ def _approving() -> HumanInTheLoop:
 
 def _catalog(**kw: Any) -> RoleCatalog:
     """Connection ``writer``, tools ``reader`` and ``mailer`` (flagged), approval ``asks``."""
+    # The connection answers every reply and extraction a state wearing the role asks (plan
+    # 32019baf step 10: a role model serves those calls), whatever the state is called.
+    writer = ScriptedLLM([], extraction_data={}, default_response="ok")
     return RoleCatalog(
-        {"writer": ScriptedLLM([])},
+        {"writer": writer},
         tools=_registry(),
         approvals={"asks": _approving()},
         **kw,

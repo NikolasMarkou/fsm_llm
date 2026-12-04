@@ -34,7 +34,9 @@ from fsm_llm.context.layout import (
 )
 from fsm_llm.core.definitions import (
     FSMDefinition,
+    FSMError,
     FSMInstance,
+    Role,
     State,
     StateNotFoundError,
 )
@@ -101,7 +103,7 @@ class MessagePipeline(
         # the call executor reads it through `_PipelineServices.target_resolver` (D-021).
         self.target_resolver = check_targets(targets)
         # The host catalog behind the names of a role (None: no catalog); read-only after this
-        # line. Nothing reads it yet: the seams `role_for` and `llm_for` are plan step 10.
+        # line. `llm_for` is the one reader (plan 32019baf, step 10).
         self.role_catalog = check_roles(roles)
 
     def get_state(
@@ -121,6 +123,64 @@ class MessagePipeline(
             raise StateNotFoundError(error_msg)
 
         return fsm_def.states[instance.current_state]
+
+    # ----------------------------------------------------------
+    # Roles: the seams of the conversation-state overlay (plan 32019baf, step 10)
+    # ----------------------------------------------------------
+
+    def role_for(self, instance: FSMInstance, state: State) -> Role | None:
+        """The ``Role`` *state* wears in the definition of *instance*, or ``None``.
+
+        Interface contract: ``state`` is the current state of ``instance`` (the one
+        ``get_state`` returned). The table read is the instance's OWN definition, through
+        ``fsm_resolver(instance.fsm_id)``: a pushed child answers from ITS roles table, never
+        its parent's, so a role name means what the frame that holds the state says. A state
+        with no role returns ``None`` after one attribute test (no resolver call, no
+        allocation), which is the hot path of every definition that has no roles. A role name
+        the table lacks cannot occur after load (the loader refuses it); if it does, ``FSMError``
+        names the state and the role and nothing falls back silently.
+        """
+        name = state.role
+        if name is None:
+            return None
+        role = self.fsm_resolver(instance.fsm_id).roles.get(name)
+        if role is None:
+            raise FSMError(
+                f"state '{state.id}' names role '{name}', which the roles table of FSM "
+                f"'{instance.fsm_id}' does not hold",
+                {"state_id": state.id, "role": name},
+            )
+        return role
+
+    def llm_for(self, instance: FSMInstance, state: State) -> LLMInterface:
+        """The interface that serves the EXTRACTION and REPLY calls of *state* (a conversation
+        state: field and bulk extraction, the Ollama memo gate, the reply, the stream and the
+        greeting).
+
+        Interface contract: returns ``self.llm_interface`` ITSELF (the same object, never a
+        wrapper or proxy) when the state has no role or its role names no model (a persona-only
+        role); else ``role_catalog.interface(role.model)``. A role that names a model while the
+        pipeline has no catalog cannot occur after ``API`` construction (``_require_roles``
+        refuses it); if it does, ``FSMError`` names the role (never a silent fallback to the
+        conversation's interface). Failures of the catalog (``MissingExecutorError`` for an
+        unknown name, ``FSMError`` for a failed factory) propagate unchanged.
+
+        Roles do not apply to the other kinds here: a ``completion`` or ``synthesize`` state
+        takes no role (the loader refuses it) and a ``call`` state's role is the delegated run's
+        (Tier B), so the pipeline never routes it. Only the conversation executor and Pass 2
+        call this. The classifier and the tie-break are NOT routed through it: they keep the
+        conversation's own interface (944e2692 D-006).
+        """
+        role = self.role_for(instance, state)
+        if role is None or role.model is None:
+            return self.llm_interface
+        if self.role_catalog is None:
+            raise FSMError(
+                f"state '{state.id}' wears role '{state.role}', which names the connection "
+                f"'{role.model}', and this pipeline has no role catalog",
+                {"state_id": state.id, "role": state.role, "connection": role.model},
+            )
+        return self.role_catalog.interface(role.model)
 
     # ----------------------------------------------------------
     # Handler execution bridge

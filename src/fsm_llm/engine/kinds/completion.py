@@ -80,6 +80,7 @@ class CompletionExecutor(StateExecutor):
         response: DataExtractionResponse = await acall(
             self,
             "turn",
+            # Not `llm_for`: a completion state takes no role (the loader refuses it).
             pipeline.llm_interface,
             instance,
             state.completion,

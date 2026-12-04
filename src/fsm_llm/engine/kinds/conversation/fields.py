@@ -26,6 +26,7 @@ from fsm_llm.core.definitions import (
     State,
 )
 from fsm_llm.core.state_kinds import kind_of
+from fsm_llm.llm.purpose import role_scope
 from fsm_llm.logging import logger
 from fsm_llm.runtime import allm_call
 
@@ -245,6 +246,11 @@ class ConversationFieldsMixin(_ConversationSurface):
             # explicit list reads raw context.data (memory.py documents it), a field
             # without one reads the user-visible merged view.
             current_state = self._services.get_state(instance, conversation_id)
+            # The state's role model when it names one, else the conversation's interface
+            # itself (plan 32019baf, step 10); the Ollama memo gate read the same one. Outside
+            # the `try` below: a role the catalog cannot serve is a loud error, never a failed
+            # field.
+            llm = self._services.llm_for(instance, current_state)
             if field_config.context_keys is not None:
                 dynamic_context = self._services._apply_context_scope(
                     instance.context.data,
@@ -292,10 +298,10 @@ class ConversationFieldsMixin(_ConversationSurface):
                 if memo is not None and memo_key in memo:
                     response = memo[memo_key]
                 else:
-                    llm = self._services.llm_interface
-                    async with allm_call(llm, "field_extraction", request) as call:
-                        response = await acall(llm, "extract_field", request)
-                        await call.aresponse(response)
+                    with role_scope(current_state.role):
+                        async with allm_call(llm, "field_extraction", request) as call:
+                            response = await acall(llm, "extract_field", request)
+                            await call.aresponse(response)
                     if memo is not None and response.value is None:
                         memo[memo_key] = response
             except Exception as e:

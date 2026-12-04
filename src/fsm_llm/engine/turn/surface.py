@@ -100,6 +100,8 @@ class _PipelineSurface:
             conversation_id: str,
         ) -> str | None: ...
 
+        def llm_for(self, instance: FSMInstance, state: State) -> LLMInterface: ...
+
         def _get_classifier(
             self,
             schema: ClassificationSchema,

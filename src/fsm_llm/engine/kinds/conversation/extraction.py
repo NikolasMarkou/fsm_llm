@@ -166,7 +166,11 @@ class ConversationExtractionMixin(_ConversationSurface):
             # widen this to every provider, and do NOT memoise a success. The
             # `isinstance(str)` test is load-bearing: a Mock interface's
             # `.model` is truthy and must not enable it.
-            model = getattr(self._services.llm_interface, "model", None)
+            # The gate reads the interface the field calls below will use (a role model
+            # when the state names one), so a memo never keys on the wrong provider.
+            model = getattr(
+                self._services.llm_for(instance, current_state), "model", None
+            )
             memo = {} if isinstance(model, str) and is_ollama_model(model) else None
             existing = instance.context.data
             # DECISION plan-2026-09-19T175721-21cd7f8e/D-046: for an agent FSM an

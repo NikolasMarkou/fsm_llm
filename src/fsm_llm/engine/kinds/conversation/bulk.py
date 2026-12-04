@@ -19,6 +19,7 @@ from fsm_llm.constants import (
 )
 from fsm_llm.context.layout import sanitize_text_for_prompt
 from fsm_llm.core.definitions import BulkExtractionRequest, FSMInstance, State
+from fsm_llm.llm.purpose import role_scope
 from fsm_llm.logging import logger
 from fsm_llm.runtime import allm_call
 
@@ -132,6 +133,11 @@ class ConversationBulkMixin(_ConversationSurface):
             f"{present_in}. Use descriptive snake_case key names."
         )
 
+        # The state's role model when it names one, else the conversation's interface itself
+        # (plan 32019baf, step 10). Outside the `try`: a role the catalog cannot serve is a
+        # loud error, never a failed bulk pass.
+        llm = self._services.llm_for(instance, state)
+
         # DECISION plan-2026-09-12T135914-45a654de/D-015
         # Previously reached past the LLMInterface ABC via
         # `cast(LiteLLMInterface, self._services.llm_interface)._make_llm_call(...)`:
@@ -150,10 +156,10 @@ class ConversationBulkMixin(_ConversationSurface):
                 user_message=user_message,
                 prompt_context=prompt_context,
             )
-            llm = self._services.llm_interface
-            async with allm_call(llm, "data_extraction", request) as call:
-                response = await acall(llm, "extract_bulk_data", request)
-                await call.aresponse(response)
+            with role_scope(state.role):
+                async with allm_call(llm, "data_extraction", request) as call:
+                    response = await acall(llm, "extract_bulk_data", request)
+                    await call.aresponse(response)
             # Filter out None/empty values — extract_bulk_data returns the
             # extraction verbatim; this merge-time filtering is this
             # caller's own concern, not the LLM interface's.

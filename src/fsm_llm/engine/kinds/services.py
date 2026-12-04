@@ -39,6 +39,8 @@ from fsm_llm.llm import LLMInterface
 class _PipelineServices(Protocol):
     """The services of the turn pipeline that the kind executors use."""
 
+    # The conversation's own interface: the completion executor, the classifier and the
+    # tie-break use it as it is (a role's model never serves them).
     llm_interface: LLMInterface
     data_extraction_prompt_builder: DataExtractionPromptBuilder
     field_extraction_prompt_builder: FieldExtractionPromptBuilder
@@ -46,6 +48,11 @@ class _PipelineServices(Protocol):
     # The resolver of the `call` kind, read by its executor (plan baa37f40, D-021); None when
     # the pipeline was given none.
     target_resolver: TargetResolver | None
+
+    # The interface of the extraction calls of a state: the conversation's own, or the one its
+    # role names (plan 32019baf, step 10). The conversation executor reads this, never
+    # `llm_interface`.
+    def llm_for(self, instance: FSMInstance, state: State) -> LLMInterface: ...
 
     @staticmethod
     def _apply_context_scope(

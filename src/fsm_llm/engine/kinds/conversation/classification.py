@@ -147,6 +147,8 @@ class ConversationClassificationMixin(_ConversationSurface):
                 if config.prompt_config:
                     prompt_config = ClassificationPromptConfig(**config.prompt_config)
 
+                # The conversation's own interface, never `llm_for` (a role's model serves
+                # extraction and reply only; plan 32019baf, step 10, 944e2692 D-006).
                 classifier = self._services._get_classifier(
                     schema, prompt_config, model=config.model
                 )

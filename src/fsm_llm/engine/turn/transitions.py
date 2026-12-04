@@ -217,6 +217,8 @@ class TransitionsMixin(_PipelineSurface):
         # under `_classifier_cache_lock`: do NOT narrow the lock to the dict
         # writes, the FIFO `next(iter())` eviction is what raced (review W2).
         # See decisions.md D-006.
+        # Not `llm_for`: a role's model serves extraction and reply calls only, never the
+        # classifier or the tie-break (plan 32019baf, step 10: the rule above stands).
         llm = self.llm_interface
         interface_model = getattr(llm, "model", None)
         # A blank or whitespace-only entry model counts as unset, as an empty
@@ -320,6 +322,7 @@ class TransitionsMixin(_PipelineSurface):
                 current_state,
                 evaluation.available_options,
             )
+            # the conversation's own interface, never `llm_for` (see `_get_classifier`)
             classifier = self._get_classifier(schema, None)
             # the tie-break shares the `classification` call type with the classifier of
             # `classification_extractions`: only this scope tells them apart in the log

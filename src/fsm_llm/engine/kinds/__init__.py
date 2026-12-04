@@ -44,8 +44,8 @@ Interface contract:
 
 - ``StateExecutor.extract(pipeline, instance, user_message, conversation_id,
   state)``: ``pipeline`` is the calling ``MessagePipeline``, seen through ``_PipelineServices``
-  (the executor reads ``pipeline.llm_interface`` and the other members listed there, nothing
-  else, and never imports ``engine/turn``); ``state`` is the instance's current state. Must
+  (the executor reads ``pipeline.llm_interface`` or ``pipeline.llm_for`` and the other members listed
+  there, nothing else, and never imports ``engine/turn``); ``state`` is the instance's current state. Must
   set ``instance.last_extraction_response`` to what it returns, take no snapshot
   of its own (Pass 1 runs outside the PRE and POST atomicity blocks of the turn
   body; the anchors in ``engine/turn/driver.py`` hold the rule) and may raise

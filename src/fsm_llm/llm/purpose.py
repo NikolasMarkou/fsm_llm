@@ -15,12 +15,21 @@ Interface contract:
       before the field existed, folds into usage by purpose.
     - ``resolve_purpose(call_type) -> Purpose``: the scope when one is set, else
       ``purpose_of(call_type)``, so no event is ever unlabeled. Never raises.
+    - ``role_scope(name)``: a context manager that makes the ROLE NAME *name* the current one
+      for the ``with`` body and resets it on exit (plan 32019baf, step 10). ``None`` is a state
+      with no role: nothing is set, the context is left as it is, and nothing is allocated (a
+      shared no-op manager). Same rule
+      as ``purpose_scope``: wrap a non-stream call, or the single ``await`` that opens or reads
+      a stream, never a ``yield``. A label only: it never reaches a request, a builder or a
+      provider.
+    - ``current_role() -> str | None``: the role name in this context, or ``None``. Written
+      nowhere yet: the event log reads it from step 19 on.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from types import MappingProxyType
 
@@ -29,9 +38,11 @@ from fsm_llm.core.codes import Purpose
 __all__ = [
     "PURPOSE_BY_CALL_TYPE",
     "current_purpose",
+    "current_role",
     "purpose_of",
     "purpose_scope",
     "resolve_purpose",
+    "role_scope",
 ]
 
 # DECISION plan-2026-11-24T193347-3f4530d3/D-011
@@ -81,3 +92,34 @@ def purpose_of(call_type: str) -> Purpose:
 def resolve_purpose(call_type: str) -> Purpose:
     """The scope when one is set, else the purpose the call type implies."""
     return _PURPOSE.get() or purpose_of(call_type)
+
+
+# The role is a second label beside the purpose (plan 32019baf, step 10): who spoke, where the
+# purpose says why. The same rule holds, so it is a ContextVar and never a `CompletionRequest`
+# field, a request-builder input or a provider keyword (no request byte moves; the request
+# goldens and the differential of `test_role_overlay.py` hold that). It is set only around a
+# model call of a state that names a role, never for a state with no role.
+_ROLE: ContextVar[str | None] = ContextVar("fsm_llm_role", default=None)
+
+#: What ``role_scope(None)`` returns: one reusable no-op manager, so a state with no role
+#: allocates nothing on the hot path.
+_NO_ROLE_SCOPE: AbstractContextManager[None] = nullcontext()
+
+
+@contextmanager
+def _named_role_scope(name: str) -> Iterator[str]:
+    token = _ROLE.set(name)
+    try:
+        yield name
+    finally:
+        _ROLE.reset(token)
+
+
+def role_scope(name: str | None) -> AbstractContextManager[str | None]:
+    """Make the role *name* current for the ``with`` body; ``None`` sets nothing."""
+    return _NO_ROLE_SCOPE if name is None else _named_role_scope(name)
+
+
+def current_role() -> str | None:
+    """The role name bound in this context, or ``None``."""
+    return _ROLE.get()

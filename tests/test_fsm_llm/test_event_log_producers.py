@@ -1345,7 +1345,31 @@ class TestEverySiteIsWrapped:
                 for item in node.items
             ):
                 return True
+            if asynchronous and isinstance(node, ast.AsyncWith):
+                if TestEverySiteIsWrapped._opens_allm_call(node):
+                    return True
         return False
+
+    @staticmethod
+    def _opens_allm_call(node: ast.AsyncWith) -> bool:
+        """True for ``async with AsyncExitStack() as s:`` whose body opens the recording block
+        with ``s.enter_async_context(allm_call(...))``: the form of the stream site of
+        ``engine/turn/pass2.py`` (plan 32019baf step 10), which must set the role scope for the
+        one await that opens the block and never across its ``yield``, so it cannot be an
+        ``async with allm_call`` statement. The stack closes the block on every exit."""
+        is_stack = any(
+            isinstance(item.context_expr, ast.Call)
+            and getattr(item.context_expr.func, "id", None) == "AsyncExitStack"
+            for item in node.items
+        )
+        return is_stack and any(
+            isinstance(call, ast.Call)
+            and getattr(call.func, "attr", None) == "enter_async_context"
+            and call.args
+            and isinstance(call.args[0], ast.Call)
+            and getattr(call.args[0].func, "id", None) == "allm_call"
+            for call in ast.walk(node)
+        )
 
     def test_every_model_call_of_the_engine_is_inside_its_recording_block(self):
         sites = self._sites()
@@ -1386,6 +1410,37 @@ class TestEverySiteIsWrapped:
         call = next(n for n in ast.walk(tree) if isinstance(n, ast.Call))
         parents = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
         assert self._inside_llm_call(call, parents) is False
+
+    def test_the_sweep_accepts_the_exit_stack_form_of_the_stream_site_only_with_allm_call(
+        self,
+    ):
+        def inside(source: str) -> bool:
+            tree = ast.parse(source)
+            call = next(
+                n
+                for n in ast.walk(tree)
+                if isinstance(n, ast.Call)
+                and getattr(n.func, "id", "") == "acall_stream"
+            )
+            parents = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+            return self._inside_llm_call(call, parents)
+
+        stacked = (
+            "async def f(x):\n"
+            "    async with AsyncExitStack() as opened:\n"
+            "        call = await opened.enter_async_context(allm_call(x, 'a', 1))\n"
+            "        return acall_stream(x, 'generate_response_stream', 1)\n"
+        )
+        assert inside(stacked) is True
+        # a stack that opens something else is no recording block
+        assert inside(stacked.replace("allm_call(", "other(")) is False
+        # and a bare call opened outside any stack or block is flagged as before
+        assert (
+            inside(
+                "async def f(x):\n    return acall_stream(x, 'generate_response_stream', 1)\n"
+            )
+            is False
+        )
 
     def test_the_sweep_flags_the_sync_block_inside_an_async_body(self):
         """The hop is the point: ``with llm_call`` in an ``async def`` is still unwrapped."""

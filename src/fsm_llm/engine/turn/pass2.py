@@ -8,7 +8,7 @@ method and function bodies are unchanged.
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
-from contextlib import aclosing
+from contextlib import AsyncExitStack, aclosing
 from typing import Any
 
 from fsm_llm.aio import acall, acall_stream, run_sync
@@ -25,6 +25,7 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
     State,
 )
+from fsm_llm.llm.purpose import role_scope
 from fsm_llm.logging import logger
 from fsm_llm.runtime import allm_call
 
@@ -111,18 +112,28 @@ class Pass2Mixin(_PipelineSurface):
         # signal, so a thrown Exception is deliberately treated as an ERROR (partial
         # dropped, user turn rolled back) even though the consumer may already have
         # seen chunks.  That asymmetry is intended, not an oversight.
-        async with allm_call(
-            self.llm_interface, "response_stream", request, stream=True
-        ) as call:
+        # The state's role model when it names one, else the conversation's interface itself
+        # (plan 32019baf, step 10). The role scope is a label and is NEVER held across the
+        # `yield` below (the rule of `purpose_scope`): it wraps the one await that opens the
+        # logged call and each one await of the next chunk (where an observed interface logs
+        # its request), so the consumer's own code never runs inside it.
+        llm = self.llm_for(instance, current_state)
+        async with AsyncExitStack() as opened:
+            with role_scope(current_state.role):
+                call = await opened.enter_async_context(
+                    allm_call(llm, "response_stream", request, stream=True)
+                )
             try:
                 async with aclosing(
-                    call.astream(
-                        acall_stream(
-                            self.llm_interface, "generate_response_stream", request
-                        )
-                    )
+                    call.astream(acall_stream(llm, "generate_response_stream", request))
                 ) as stream:
-                    async for chunk in stream:
+                    chunk_iter = stream.__aiter__()
+                    while True:
+                        with role_scope(current_state.role):
+                            try:
+                                chunk = await chunk_iter.__anext__()
+                            except StopAsyncIteration:
+                                break
                         chunks.append(chunk)
                         yield chunk
             except GeneratorExit:
@@ -189,11 +200,15 @@ class Pass2Mixin(_PipelineSurface):
             instance, current_state, conversation_id, None, None, False, None
         )
 
-        async with allm_call(self.llm_interface, "greeting", request) as call:
-            response: ResponseGenerationResponse = await acall(
-                self.llm_interface, "generate_response", request
-            )
-            await call.aresponse(response)
+        # The state's role model when it names one, else the conversation's interface itself
+        # (plan 32019baf, step 10).
+        llm = self.llm_for(instance, current_state)
+        with role_scope(current_state.role):
+            async with allm_call(llm, "greeting", request) as call:
+                response: ResponseGenerationResponse = await acall(
+                    llm, "generate_response", request
+                )
+                await call.aresponse(response)
         instance.last_response_generation = response
         instance.context.conversation.add_system_message(response.message)
         if was_cut_off(response):
@@ -248,13 +263,15 @@ class Pass2Mixin(_PipelineSurface):
             previous_state,
         )
 
-        async with allm_call(
-            self.llm_interface, "response_generation", request
-        ) as call:
-            response: ResponseGenerationResponse = await acall(
-                self.llm_interface, "generate_response", request
-            )
-            await call.aresponse(response)
+        # The state's role model when it names one, else the conversation's interface itself
+        # (plan 32019baf, step 10).
+        llm = self.llm_for(instance, current_state)
+        with role_scope(current_state.role):
+            async with allm_call(llm, "response_generation", request) as call:
+                response: ResponseGenerationResponse = await acall(
+                    llm, "generate_response", request
+                )
+                await call.aresponse(response)
         instance.last_response_generation = response
         instance.context.conversation.add_system_message(response.message)
         if was_cut_off(response):
