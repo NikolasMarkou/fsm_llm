@@ -1,12 +1,13 @@
-"""The role rules of ``check_fsm``: what a ``roles`` table says that no state uses.
+"""The role rules of ``check_fsm``: what a ``roles`` table says that no state uses, and what the
+host catalog cannot back.
 
-Layer ``core`` (plan 32019baf, step 6; design record ``docs/agents_in_fsm.md``). The loader
+Layer ``core`` (plan 32019baf, steps 6 and 8; design record ``docs/agents_in_fsm.md``). The loader
 (``core.definitions.role.role_problem``) refuses a role that is WRONG; the rules here report a
-role that is merely PROBABLY a mistake, as warnings of ``check_fsm``. They live in a module of
-their own, beside ``check.py`` and never inside ``FSMValidator.validate()`` (which is never
-stricter than the loader). The catalog rules (a connection, a tool or an approval the host does
-not have) join this module later (step 8); they read the facts of a host catalog duck-typed,
-because core imports nothing above it.
+role that is merely PROBABLY a mistake (``unused-role``, a warning) and, given the facts of a
+host catalog, a role the host cannot serve. They live in a module of their own, beside
+``check.py`` and never inside ``FSMValidator.validate()`` (which is never stricter than the
+loader). The catalog rules read the FACTS of a host catalog duck-typed, because core imports
+nothing above it.
 
 Interface contract:
 
@@ -16,15 +17,86 @@ Interface contract:
   of a state). A definition with no ``roles`` table gives ``[]``, so a definition that declares
   none is checked exactly as before. Repairable: each finding carries its own ``fix``. Never
   raises on a loaded definition.
+- ``read_facts(source) -> _CatalogFacts``: the one normaliser of catalog facts. ``source`` is an
+  object with a ``facts()`` method (``fsm_llm.engine.roles.RoleCatalog``, or any host object)
+  or a plain mapping of the FROZEN shape ``{"connections": [name, ...], "tools": {name:
+  {"requires_approval": bool, "read_only": bool | None, "open_world": bool | None}},
+  "approvals": {name: "flagged" | "policy" | "none"}}``. It FAILS CLOSED: a missing or unknown
+  top-level key, a wrong type, a tool entry with a missing or unknown flag, a non-boolean flag
+  and an approval mode outside the three of ``core.definitions.role.ROLE_APPROVAL_MODE_*``
+  raise ``ValueError`` naming the part (a malformed catalog is a host bug, not a defect of the
+  document, so no finding carries it). The result is private plain data; a public names-only
+  facts type with ``from_json`` and ``from_catalog`` is plan step 22 and replaces it.
+- ``catalog_findings(definition, facts) -> list[CheckFinding]``: ``facts`` is what ``read_facts``
+  returned (or a source it accepts). Every role of the TABLE is judged, named by a state or
+  not, so the findings are static and do not depend on usage; only ``role-taint`` needs states.
+  Findings are in table order, each role's in the order connection, approval, then its tools
+  in the order the role lists them, and identical findings collapse. A role field that is
+  ``None`` names nothing (``tools`` ``None`` keeps the host's own binding and is not judged).
+
+  ===============================  ========  ==================================================
+  code                             severity  fires when
+  ===============================  ========  ==================================================
+  ``role-connection-unknown``      error     ``model`` is not a connection of the catalog
+  ``role-tool-unknown``            error     a ``tools`` entry is not a tool of the catalog
+  ``role-approval-unknown``        error     ``approval`` is not an approval of the catalog
+  ``role-flagged-tool-no-approval``  error   a held tool has ``requires_approval`` and the role
+                                             names no approval, or one of mode ``none``
+  ``role-side-effect-unapproved``  warning   a held tool whose ``read_only`` is not ``True`` is
+                                             gated by no approval (see below)
+  ``role-taint``                   warning   see below
+  ===============================  ========  ==================================================
+
+  What gates a tool: an approval of mode ``flagged`` asks for the tools that carry
+  ``requires_approval`` and for no other; mode ``none`` asks for nothing; mode ``policy`` is
+  the host's predicate, so it is NEVER proof of cover: a held tool that is not read-only under
+  a policy is still reported, worded as host-decided. A tool with ``read_only`` ``None`` is
+  UNANNOTATED, not side-effecting: it is worded as "unannotated" and the fix says to name an
+  approval, drop the tool, or annotate it in the host registry. When a role names an approval
+  the catalog does not have, ``role-approval-unknown`` is the one finding of that approval and
+  the cover of its tools is not judged (it cannot be known); a flagged tool that already has
+  ``role-flagged-tool-no-approval`` gets no second finding for the same tool.
+
+  ``role-taint``: the call state ``A`` wears a role holding a tool whose ``open_world`` is
+  ``True`` (it reaches outside a closed domain, so what it returns is text from outside); ``A``
+  has a transition DIRECTLY to the call state ``B``; ``A.call.returns`` writes a parent key that
+  ``B.call.inputs`` takes; and the role of ``B`` holds a tool whose ``read_only`` is not
+  ``True``. One finding per ``(A, B)`` pair, at state ``B``, naming the shared keys. Named
+  limit: DIRECT EDGES ONLY. A path of two or more edges between the two states, a key renamed
+  or merged by a handler in between, a key that reaches ``B`` through ``result_key`` and a
+  conversation state in the middle are not followed, so the warning is a hint and its absence
+  is no proof. It needs a design decision and not a rewrite a model could make, so it is a
+  note in ``check._NOT_REPAIRED``.
+
+  A role is NEVER judged by what it claims: the facts are the host's own, and a role that
+  names a tool is only a name.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any
+
+from fsm_llm.core.definitions.role import (
+    ROLE_APPROVAL_MODE_FLAGGED,
+    ROLE_APPROVAL_MODE_NONE,
+    ROLE_APPROVAL_MODE_POLICY,
+)
+from fsm_llm.core.state_kinds import kind_of
 
 from .check import CheckFinding
 
-__all__ = ["unused_role_findings"]
+__all__ = ["catalog_findings", "read_facts", "unused_role_findings"]
+
+_FACT_KEYS = ("connections", "tools", "approvals")
+_TOOL_FLAGS = ("requires_approval", "read_only", "open_world")
+_APPROVAL_MODES = (
+    ROLE_APPROVAL_MODE_FLAGGED,
+    ROLE_APPROVAL_MODE_POLICY,
+    ROLE_APPROVAL_MODE_NONE,
+)
+_NAMES_SHOWN = 8  # how many catalog names a fix lists
 
 
 def unused_role_findings(definition: Any) -> list[CheckFinding]:
@@ -54,3 +126,292 @@ def unused_role_findings(definition: Any) -> list[CheckFinding]:
         for name in roles
         if name not in named
     ]
+
+
+@dataclass(frozen=True)
+class _ToolFacts:
+    requires_approval: bool
+    read_only: bool | None
+    open_world: bool | None
+
+
+@dataclass(frozen=True)
+class _CatalogFacts:
+    """What the host catalog can back, as plain data (the normalised ``facts()``)."""
+
+    connections: tuple[str, ...]
+    tools: Mapping[str, _ToolFacts]
+    approvals: Mapping[str, str]
+
+
+def _bad(what: str, problem: str) -> ValueError:
+    return ValueError(f"role catalog facts: {what} {problem}")
+
+
+def _flag(where: str, name: str, value: object, *, nullable: bool) -> Any:
+    if value is None and nullable:
+        return None
+    if not isinstance(value, bool):
+        allowed = "a boolean or null" if nullable else "a boolean"
+        raise _bad(f"{where} flag {name!r}", f"must be {allowed}")
+    return value
+
+
+def read_facts(source: object) -> _CatalogFacts:
+    """Normalise a catalog or its facts (see the module contract). Raises ``ValueError``."""
+    if isinstance(source, _CatalogFacts):
+        return source
+    raw = source
+    if not isinstance(source, Mapping):
+        facts = getattr(source, "facts", None)
+        if not callable(facts):
+            raise _bad(
+                "source",
+                "must be an object with a facts() method or a mapping of facts",
+            )
+        raw = facts()
+    if not isinstance(raw, Mapping):
+        raise _bad("facts()", "must return a mapping")
+    missing = [key for key in _FACT_KEYS if key not in raw]
+    if missing:
+        raise _bad("top-level key", f"{missing[0]!r} is missing")
+    unknown = sorted(str(key) for key in raw if key not in _FACT_KEYS)
+    if unknown:
+        raise _bad("top-level key", f"{unknown[0]!r} is not part of the shape")
+    connections = raw["connections"]
+    if isinstance(connections, str) or not isinstance(connections, Iterable):
+        raise _bad("'connections'", "must be a list of names")
+    names = tuple(connections)
+    if not all(isinstance(name, str) for name in names):
+        raise _bad("'connections'", "must hold only strings")
+    tools_in, approvals_in = raw["tools"], raw["approvals"]
+    if not isinstance(tools_in, Mapping):
+        raise _bad("'tools'", "must be a mapping of tool name to flags")
+    if not isinstance(approvals_in, Mapping):
+        raise _bad("'approvals'", "must be a mapping of approval name to mode")
+    tools: dict[str, _ToolFacts] = {}
+    for tool, flags in tools_in.items():
+        if not isinstance(tool, str) or not isinstance(flags, Mapping):
+            raise _bad("'tools'", "must map a string name to a mapping of flags")
+        where = f"tool {tool!r}"
+        lacking = [name for name in _TOOL_FLAGS if name not in flags]
+        if lacking:
+            raise _bad(where, f"lacks the flag {lacking[0]!r}")
+        extra = sorted(str(name) for name in flags if name not in _TOOL_FLAGS)
+        if extra:
+            raise _bad(where, f"has the unknown flag {extra[0]!r}")
+        tools[tool] = _ToolFacts(
+            _flag(
+                where, "requires_approval", flags["requires_approval"], nullable=False
+            ),
+            _flag(where, "read_only", flags["read_only"], nullable=True),
+            _flag(where, "open_world", flags["open_world"], nullable=True),
+        )
+    approvals: dict[str, str] = {}
+    for name, mode in approvals_in.items():
+        if not isinstance(name, str) or mode not in _APPROVAL_MODES:
+            raise _bad(f"approval {name!r}", f"must have a mode of {_APPROVAL_MODES}")
+        approvals[name] = mode
+    return _CatalogFacts(names, tools, approvals)
+
+
+def _listed(names: Iterable[str]) -> str:
+    """Up to ``_NAMES_SHOWN`` names, sorted and quoted, for a fix."""
+    shown = sorted(set(names))
+    text = ", ".join(f"'{name}'" for name in shown[:_NAMES_SHOWN])
+    if len(shown) > _NAMES_SHOWN:
+        text += f" and {len(shown) - _NAMES_SHOWN} more"
+    return text or "none"
+
+
+def _nature(tool: _ToolFacts) -> str:
+    """How a tool that is not read-only is worded: side-effecting, or only unannotated."""
+    if tool.read_only is False:
+        return "side-effecting (not read-only)"
+    return "unannotated (it does not say whether it only reads)"
+
+
+def _role_findings(name: str, role: Any, facts: _CatalogFacts) -> list[CheckFinding]:
+    found: list[CheckFinding] = []
+    model = getattr(role, "model", None)
+    if model is not None and model not in facts.connections:
+        found.append(
+            CheckFinding(
+                "error",
+                "role-connection-unknown",
+                "",
+                f"role '{name}' names connection '{model}', which the host catalog "
+                "does not have",
+                f"set model to a connection of the catalog ({_listed(facts.connections)}) "
+                "or remove it",
+            )
+        )
+    approval = getattr(role, "approval", None)
+    mode: str | None = None
+    approval_unknown = approval is not None and approval not in facts.approvals
+    if approval_unknown:
+        found.append(
+            CheckFinding(
+                "error",
+                "role-approval-unknown",
+                "",
+                f"role '{name}' names approval '{approval}', which the host catalog "
+                "does not have",
+                f"set approval to an approval of the catalog ({_listed(facts.approvals)}) "
+                "or remove it",
+            )
+        )
+    elif approval is not None:
+        mode = facts.approvals[approval]
+    for tool_name in getattr(role, "tools", None) or ():
+        tool = facts.tools.get(tool_name)
+        if tool is None:
+            found.append(
+                CheckFinding(
+                    "error",
+                    "role-tool-unknown",
+                    "",
+                    f"role '{name}' lists tool '{tool_name}', which the host catalog "
+                    "does not have",
+                    f"remove '{tool_name}' from tools or register it in the host's tool "
+                    f"registry (the catalog has {_listed(facts.tools)})",
+                )
+            )
+            continue
+        if approval_unknown:
+            continue  # what the approval would cover cannot be known: said once, above
+        if tool.requires_approval and mode in (None, ROLE_APPROVAL_MODE_NONE):
+            found.append(
+                CheckFinding(
+                    "error",
+                    "role-flagged-tool-no-approval",
+                    "",
+                    f"role '{name}' holds tool '{tool_name}', which requires approval, and "
+                    + (
+                        "the role names no approval"
+                        if mode is None
+                        else f"approval '{approval}' has mode none and approves nothing"
+                    ),
+                    "set approval to a catalog approval that asks for flagged tools "
+                    f"({_listed(n for n, m in facts.approvals.items() if m != ROLE_APPROVAL_MODE_NONE)}), "
+                    f"or remove '{tool_name}' from tools",
+                )
+            )
+            continue
+        if tool.read_only is True or (
+            mode == ROLE_APPROVAL_MODE_FLAGGED and tool.requires_approval
+        ):
+            continue
+        if mode is None:
+            gate = "no approval gates it"
+        elif mode == ROLE_APPROVAL_MODE_NONE:
+            gate = f"approval '{approval}' has mode none and approves nothing"
+        elif mode == ROLE_APPROVAL_MODE_POLICY:
+            gate = (
+                f"approval '{approval}' is a policy, so whether it asks is host-decided "
+                "and this check cannot prove it covers the tool"
+            )
+        else:
+            gate = (
+                f"approval '{approval}' asks only for tools that require approval, and "
+                f"'{tool_name}' does not"
+            )
+        found.append(
+            CheckFinding(
+                "warning",
+                "role-side-effect-unapproved",
+                "",
+                f"role '{name}' holds tool '{tool_name}', which is {_nature(tool)}, and "
+                f"{gate}",
+                f"name an approval for the role that asks before '{tool_name}' runs, or "
+                f"remove '{tool_name}' from tools"
+                + (
+                    ""
+                    if tool.read_only is False
+                    else f"; if '{tool_name}' only reads, annotate it read_only in the "
+                    "host registry"
+                ),
+            )
+        )
+    return found
+
+
+def _call_states(
+    definition: Any, roles: Mapping[str, Any]
+) -> dict[str, tuple[Any, Any]]:
+    """``{state id: (role, call config)}`` of the call states that wear a role of the table."""
+    calls: dict[str, tuple[Any, Any]] = {}
+    for sid, state in getattr(definition, "states", {}).items():
+        name = getattr(state, "role", None)
+        spec = kind_of(state)
+        if name is not None and name in roles and spec.name == "call":
+            calls[sid] = (roles[name], getattr(state, str(spec.config_field)))
+    return calls
+
+
+def _held(role: Any, facts: _CatalogFacts) -> list[tuple[str, _ToolFacts]]:
+    """The tools of ``role`` the catalog knows (an unknown name is another finding)."""
+    return [
+        (name, facts.tools[name])
+        for name in getattr(role, "tools", None) or ()
+        if name in facts.tools
+    ]
+
+
+def _taint_findings(definition: Any, facts: _CatalogFacts) -> list[CheckFinding]:
+    roles = getattr(definition, "roles", None) or {}
+    calls = _call_states(definition, roles)
+    states = getattr(definition, "states", {})
+    found: list[CheckFinding] = []
+    for source, (source_role, source_call) in calls.items():
+        reaching = [n for n, t in _held(source_role, facts) if t.open_world is True]
+        if not reaching:
+            continue
+        targets = dict.fromkeys(
+            edge.target_state
+            for edge in getattr(states[source], "transitions", None) or []
+        )
+        for target in targets:
+            if target not in calls:
+                continue
+            target_role, target_call = calls[target]
+            acting = [
+                (n, t) for n, t in _held(target_role, facts) if t.read_only is not True
+            ]
+            shared = sorted(set(source_call.returns) & set(target_call.inputs))
+            if not acting or not shared:
+                continue
+            tool, nature = acting[0][0], _nature(acting[0][1])
+            keys = ", ".join(f"'{key}'" for key in shared)
+            found.append(
+                CheckFinding(
+                    "warning",
+                    "role-taint",
+                    target,
+                    f"state '{source}' runs with open-world tool '{reaching[0]}' and "
+                    f"returns {keys}, which state '{target}' takes as input while its role "
+                    f"holds tool '{tool}', which is {nature}: text from outside can steer "
+                    "that tool (direct edges only, a longer path is not checked)",
+                    f"do not hand {keys} to state '{target}', or put an approval that asks "
+                    f"before '{tool}' runs on its role",
+                )
+            )
+    return found
+
+
+def catalog_findings(definition: Any, facts: object) -> list[CheckFinding]:
+    """The catalog rules over a LOADED definition (see the module contract).
+
+    ``facts`` is the result of ``read_facts`` or any source it accepts (``ValueError`` when
+    malformed). A definition with no ``roles`` table gives ``[]``. Never raises on a loaded
+    definition.
+    """
+    catalog = read_facts(facts)
+    roles = getattr(definition, "roles", None) or {}
+    if not roles:
+        return []
+    found: list[CheckFinding] = []
+    for name, role in roles.items():
+        found += _role_findings(name, role, catalog)
+    found += _taint_findings(definition, catalog)
+    return list(dict.fromkeys(found))

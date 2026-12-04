@@ -183,6 +183,31 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "A role of {at} is used by no state",
         "In {at}: {hint}.",
     ),
+    # a role the host catalog cannot back (core/verify/roles.py, given a catalog)
+    "role-connection-unknown": (
+        "A role of {at} names a connection the host does not have",
+        "In {at}: {hint}.",
+    ),
+    "role-tool-unknown": (
+        "A role of {at} lists a tool the host does not have",
+        "In {at}: {hint}.",
+    ),
+    "role-approval-unknown": (
+        "A role of {at} names an approval the host does not have",
+        "In {at}: {hint}.",
+    ),
+    "role-flagged-tool-no-approval": (
+        "A role of {at} holds a tool that needs approval and has no approval",
+        "In {at}: {hint}.",
+    ),
+    "role-side-effect-unapproved": (
+        "A role of {at} holds a tool that no approval gates",
+        "In {at}: {hint}.",
+    ),
+    "role-taint": (
+        "{at} takes a key from an open-world tool and holds a tool that acts",
+        "In {at}: {hint}.",
+    ),
     # the load steps of a workflow or agent document (check_executable)
     "body": (
         "The body of the draft has a problem in {at}",

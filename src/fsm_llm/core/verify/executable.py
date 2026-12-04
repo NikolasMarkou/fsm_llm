@@ -6,8 +6,8 @@ One call reports EVERY failure it can find in a document, each message tagged by
 ``[inputs]`` (V4: variables and the Principle 14 rule: no caller input renders into instruction or
 persona text), ``[contract]`` (V5: the data-flow and liveness analyses against the declared
 contract, WARNINGS only, so a built-in is never refused by a finding), ``[names]`` (V3: the
-completion tool names against ``requires.tools``, and every required name through an injected
-resolver) and ``[model]`` (V7, only for ``origin="model"``). V6 (strict mode) is not built.
+completion tool names and the ``roles`` tool names against ``requires.tools``, and every
+required name through an injected resolver) and ``[model]`` (V7, only for ``origin="model"``). V6 (strict mode) is not built.
 
 A ``workflow`` document (plan 7d9c0955 D-006) takes its own rules, read from the BODY and never from
 a claim: names, placeholders, the host-bound fields, the data-flow rule (V5, an ERROR: a key read that
@@ -155,6 +155,19 @@ def _tool_names(fsm: Mapping[str, Any]) -> set[str]:
     return {
         n for n in _declared_entries(fsm, "raw_declared_tools") if isinstance(n, str)
     }
+
+
+def _role_tool_names(fsm: Mapping[str, Any]) -> set[str]:
+    """The tool names the RAW ``roles`` table lists (``Role.tools``), read like ``_tool_names``
+    so a body that does not load is still read: a role that holds a tool needs it in
+    ``requires.tools`` as a completion state does (plan 32019baf step 8)."""
+    roles = fsm.get("roles")
+    names: set[str] = set()
+    for role in roles.values() if isinstance(roles, dict) else ():
+        tools = role.get("tools") if isinstance(role, dict) else None
+        if isinstance(tools, list):
+            names.update(n for n in tools if isinstance(n, str))
+    return names
 
 
 def _items(value: object) -> list[Any]:
@@ -504,6 +517,11 @@ def load_executable(
     if isinstance(tools, list) and (absent := sorted(declared_tools - set(tools))):
         shown = ", ".join(_shown(n) for n in absent)
         note("names", "error", f"completion tools {shown} are not in requires.tools")
+    # a role lists the tools a delegated run may use: every origin, as a completion tool
+    role_tools = {name for body_ in read if body_ for name in _role_tool_names(body_)}
+    if isinstance(tools, list) and (absent := sorted(role_tools - set(tools))):
+        shown = ", ".join(_shown(n) for n in absent)
+        note("names", "error", f"role tools {shown} are not in requires.tools")
     categories: tuple[str, ...] = _CATEGORIES
     names: dict[str, Any] = {c: getattr(envelope.requires, c) for c in _CATEGORIES}
     if pattern is not None:

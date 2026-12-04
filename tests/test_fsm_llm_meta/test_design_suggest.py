@@ -38,7 +38,12 @@ from fsm_llm.agents.meta_design.suggest import (
     TEMPLATES,
 )
 from fsm_llm.agents.meta_prompts import REPAIR_BEGIN, REPAIR_END, build_artifact_prompt
-from fsm_llm.core.verify.check import _VALIDATOR_CODES, CheckFinding, CheckReport
+from fsm_llm.core.verify.check import (
+    _VALIDATOR_CODES,
+    CheckFinding,
+    CheckReport,
+    check_fsm,
+)
 from fsm_llm.core.verify.executable import _TAGS
 
 
@@ -93,6 +98,9 @@ def test_the_scanner_finds_the_codes_it_must():
         "negation-operands",
         "pass-through-gate",
         "unused-role",
+        "role-connection-unknown",
+        "role-flagged-tool-no-approval",
+        "role-taint",
         "not-an-object",
         "schema",
         "structure",
@@ -429,9 +437,58 @@ EXECUTABLE_TRIGGERS: dict[str, tuple[str, Callable[[], Any], dict[str, Any]]] = 
 DIRECT = ("return-key-undeclared", "return-key-not-guaranteed", "variables", "inputs")
 
 
+# The role catalog rules (plan 32019baf step 8) judge a draft against the FACTS of a host catalog,
+# and `check_draft` takes none (the design chat reads the catalog in a later step), so these codes
+# are triggered through `check_fsm(catalog=)` and the report is wrapped as a draft check.
+def _catalog_report(body: dict[str, Any]) -> CheckReport:
+    from tests.test_fsm_llm.test_role_catalog_rules import _catalog_facts
+
+    return check_fsm(body, catalog=_catalog_facts())
+
+
+CATALOG_TRIGGERS: dict[str, Callable[[], dict[str, Any]]] = {
+    "role-connection-unknown": lambda: _role_body(model="ghost"),
+    "role-tool-unknown": lambda: _role_body(tools=["nope"]),
+    "role-approval-unknown": lambda: _role_body(approval="ghost"),
+    "role-flagged-tool-no-approval": lambda: _role_body(tools=["flagged"]),
+    "role-side-effect-unapproved": lambda: _role_body(tools=["sender"]),
+    "role-taint": lambda: _taint_body(),
+}
+
+
+def _taint_body() -> dict[str, Any]:
+    from tests.test_fsm_llm.test_role_catalog_rules import TestTaint
+
+    return TestTaint._chain()
+
+
+def _role_body(**role: Any) -> dict[str, Any]:
+    from tests.test_fsm_llm.test_role_catalog_rules import _one_role
+
+    return _one_role(**role)
+
+
 def test_the_trigger_table_covers_every_code_exactly_once():
-    covered = set(FSM_TRIGGERS) | set(EXECUTABLE_TRIGGERS) | set(DIRECT)
+    covered = (
+        set(FSM_TRIGGERS)
+        | set(EXECUTABLE_TRIGGERS)
+        | set(DIRECT)
+        | set(CATALOG_TRIGGERS)
+    )
     assert covered == source_codes()
+    assert not (set(CATALOG_TRIGGERS) & (set(FSM_TRIGGERS) | set(DIRECT)))
+
+
+@pytest.mark.parametrize("code", sorted(CATALOG_TRIGGERS))
+def test_a_role_the_catalog_cannot_back_gets_a_suggestion_for_its_code(code):
+    check = DraftCheck("fsm", _catalog_report(CATALOG_TRIGGERS[code]()))
+    assert code in {f.code for f in check.findings}, (
+        "the document must trigger the code"
+    )
+    suggestions = [s for s in suggestions_from(check) if s.code == code]
+    assert suggestions
+    _assert_well_formed(suggestions[0], code)
+    assert suggestions[0].change.startswith("In ")
 
 
 @pytest.fixture(scope="module")

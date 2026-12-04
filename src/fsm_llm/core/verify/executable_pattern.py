@@ -63,6 +63,9 @@ __all__ = [
 #: The keys under which a string is instruction or persona text that a model reads. A hole of a
 #: free-text option may not stand under one of them (V4). Closed on purpose: a field that is
 #: added to the definition models and read by a prompt joins this tuple.
+#: ``persona`` and ``instructions`` are also the text keys of a ``roles`` entry
+#: (``Role.persona``, ``Role.instructions``, plan 32019baf step 8), so a hole under a role is
+#: refused by the same scan; ``test_role_catalog_rules.py`` pins it.
 TEXT_KEYS = (
     "description",
     "purpose",

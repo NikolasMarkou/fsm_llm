@@ -48,7 +48,9 @@ _FLOW_ERRORS = frozenset(
 # a required key that no edge gates on is not a defect: the engine extracts the keys of the
 # outgoing edges, and a model keeps its design, so a round on it is spent for nothing; a
 # narration state is a note, see `_narration`).
-_NOT_REPAIRED = frozenset({"path-exceeds-budget", "ungated-key", "narration-state"})
+_NOT_REPAIRED = frozenset(
+    {"path-exceeds-budget", "ungated-key", "narration-state", "role-taint"}
+)
 _UNGATED_KEY = "that no transition condition gates on"
 # The codes the validator itself gives (the rest are flow and rule findings of this module).
 _VALIDATOR_CODES = frozenset(
@@ -490,7 +492,9 @@ def _redundant_gates(definition: FSMDefinition) -> list[CheckFinding]:
     return found
 
 
-def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
+def check_fsm(
+    data: Any, *, inputs: Iterable[str] = (), catalog: Any = None
+) -> CheckReport:
     """Check the FSM definition ``data`` (a dict as loaded from JSON) as a whole.
 
     Interface contract (callers: the meta-builder judge, the library save, the monitor
@@ -514,10 +518,24 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
         ``unused-role`` (an entry of ``roles`` that no state names with ``role``: a repairable
         warning of ``roles.py``, only for a definition that declares roles). A gate on
         ``exists`` is a gate. The flow and rule findings run only on a definition that
-        loads. Never raises.
+        loads.
+
+        ``catalog``: ``None`` (the default) judges nothing about the host, so a report is
+        byte for byte what it was before the argument existed. A host ``RoleCatalog`` (or any
+        object with ``facts()``, or a plain mapping of its frozen facts shape) adds the role
+        catalog rules of ``roles.py`` for a definition that declares roles: the errors
+        ``role-connection-unknown``, ``role-tool-unknown``, ``role-approval-unknown`` and
+        ``role-flagged-tool-no-approval`` and the warnings ``role-side-effect-unapproved`` and
+        ``role-taint`` (a note, never repaired). A definition with no roles is reported the
+        same with or without a catalog.
+
+        Never raises for a document; a MALFORMED ``catalog`` (a host bug) raises
+        ``ValueError`` before anything is checked.
     """
     # lazy: `roles.py` takes `CheckFinding` from this module, so the import cannot sit at the top
-    from .roles import unused_role_findings
+    from .roles import catalog_findings, read_facts, unused_role_findings
+
+    facts = read_facts(catalog) if catalog is not None else None
 
     if not isinstance(data, dict):
         error = CheckFinding(
@@ -561,6 +579,8 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
         extra += _narration(definition)
         extra += _redundant_gates(definition)
         extra += unused_role_findings(definition)
+        if facts is not None:
+            extra += catalog_findings(definition, facts)
     hollow = {f.state for f in extra if f.code == "hollow-state"}
     for severity, message in raw:
         match = _STATE_IN_MESSAGE.search(message)
@@ -583,6 +603,21 @@ def check_fsm(data: Any, *, inputs: Iterable[str] = ()) -> CheckReport:
 _TAG_LINE = re.compile(r"\[(\w+)\] (.*)", re.DOTALL)
 
 
+def _catalog_body_findings(
+    envelope: Any, facts: Any, rules: Callable[[Any, Any], list[CheckFinding]]
+) -> list[CheckFinding]:
+    """The catalog rules over the FSM body of a loaded envelope: ``[]`` for a workflow, a body
+    that is not a mapping and a body (a pattern template) that does not load as an FSM."""
+    body = getattr(getattr(envelope, "body", None), "fsm", None)
+    if not isinstance(body, dict) or not body.get("roles"):
+        return []
+    try:
+        definition = FSMDefinition(**body)
+    except Exception:  # a template with holes or variables: nothing to judge
+        return []
+    return rules(definition, facts)
+
+
 # DECISION plan-2026-11-28T175224-276ef57a/D-037
 # One check for a model's document (a save, `fsm-llm-meta`, the repair loop) and for a saved file
 # (the library list): `load_executable` as a `CheckReport`, plus V2 of a kind whose structure only
@@ -598,6 +633,7 @@ def check_executable(
     resolver: Callable[[str, str], bool] | None = None,
     origin: str = "model",
     adapter: Callable[[Any], Iterable[str]] | None = None,
+    catalog: Any = None,
 ) -> CheckReport:
     """``load_executable`` as one ``CheckReport`` (callers: ``core.executable_library``, the repair loop).
 
@@ -607,11 +643,19 @@ def check_executable(
     ``state`` is ``""``; ``repair_text`` is the text ``check_fsm`` gives. ``adapter`` is V2 of a
     kind whose structure only its adapter builds (a workflow's step classes; core cannot import
     them): ``adapter(envelope)`` gives the lines the registry would refuse the loaded envelope with,
-    each one a ``structure`` error, so ``is_valid`` is "the registry loads it". Never raises for a bad
-    document; lazy: the load sequence is imported inside the call.
+    each one a ``structure`` error, so ``is_valid`` is "the registry loads it". ``catalog`` is the
+    one of ``check_fsm`` (``None`` changes nothing): given one, an envelope whose FSM body loads
+    and declares ``roles`` also gets the role catalog rules of ``roles.py`` over that body, each
+    finding with its own code (``role-...``) and ``state``. The ``unused-role`` rule is not run
+    here, as no other rule of ``check_fsm`` is. A pattern body that is a template (it does not
+    load as an FSM) and a workflow have no roles to judge. Never raises for a bad document, but a
+    MALFORMED ``catalog`` (a host bug) raises ``ValueError`` first; lazy: the load sequence is
+    imported inside the call.
     """
     from .executable import load_executable
+    from .roles import catalog_findings, read_facts
 
+    facts = read_facts(catalog) if catalog is not None else None
     envelope, result = load_executable(
         doc, origin=origin, allow=allow, bases=bases, resolver=resolver
     )
@@ -627,6 +671,8 @@ def check_executable(
                     tag[2] if tag else line,
                 )
             )
+    if facts is not None and envelope is not None and not result.errors:
+        found += _catalog_body_findings(envelope, facts, catalog_findings)
     if adapter is not None and envelope is not None and not result.errors:
         found += [
             CheckFinding("error", "structure", "", str(line)[:300])
