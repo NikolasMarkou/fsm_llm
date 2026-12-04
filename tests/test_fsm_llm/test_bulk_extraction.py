@@ -752,12 +752,13 @@ class TestRejectedCorrectionsReachPassTwo:
             "plain_text_response",
             "context",
         ]
-        # D-050: the signature gained a last optional parameter (and `nested_frame`, D-075); the
-        # intent (positional callers unaffected) still holds
+        # D-050: the signature gained a last optional parameter (and `nested_frame`, D-075, and
+        # `role`, plan 32019baf step 11); the intent (positional callers unaffected) still holds
         assert params[10:] == [
             "rejected_corrections",
             "extraction_failed",
             "nested_frame",
+            "role",
         ]
 
 

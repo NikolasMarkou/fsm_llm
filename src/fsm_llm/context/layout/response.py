@@ -7,7 +7,7 @@ import textwrap
 from dataclasses import dataclass
 from typing import Any
 
-from fsm_llm.core.definitions import FSMDefinition, FSMInstance, State
+from fsm_llm.core.definitions import FSMDefinition, FSMInstance, Role, State
 from fsm_llm.logging import logger
 
 from .base import BasePromptBuilder, BasePromptConfig
@@ -53,6 +53,7 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         rejected_corrections: dict[str, Any] | None = None,
         extraction_failed: bool = False,
         nested_frame: bool = False,
+        role: Role | None = None,
     ) -> str:
         """
         Build comprehensive system prompt for response generation.
@@ -87,6 +88,11 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
             nested_frame: The instance is a pushed frame (its parent goes on after
                 the pop): a state with no transitions is then not the last reply
                 and keeps the follow-up line (D-050 and D-075 of plan 276ef57a).
+            role: The ``Role`` the state wears (``MessagePipeline.role_for``), or
+                ``None``. Only a role that sets ``persona`` or ``instructions`` adds
+                a ``<role>`` section, right after ``<final_state_context>``; any
+                other role, and ``None``, add no byte, so a state with no role
+                builds the same prompt as before (plan 32019baf, step 11).
 
         Returns:
             System prompt focused on response generation
@@ -112,6 +118,10 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
                 state, transition_occurred, previous_state, user_message=user_message
             )
         )
+
+        # The role of the state (operator text; a suffix of the state context, so the FSM
+        # persona above and everything before it keep their bytes)
+        sections.extend(self._build_role_section(role))
 
         # User message context
         sections.extend(self._build_user_message_section(user_message or ""))
@@ -202,6 +212,45 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
             return []
 
         return ["<persona>", self._sanitize_text_for_prompt(persona), "</persona>", ""]
+
+    def _build_role_section(self, role: Role | None) -> list[str]:
+        """Build the ``<role>`` section: the persona and the instructions of the state's role.
+
+        Interface contract: ``role`` is the ``Role`` of the state or ``None``. Returns ``[]``
+        (no byte) for ``None`` and for a role with neither ``persona`` nor ``instructions``
+        (a role that only routes a model or narrows a scope says nothing to the reply). Else
+        ``<role>`` holding ``<role_persona>`` and/or ``<role_instructions>``, each only when set.
+        Both texts are operator text and go through the sanitizer of ``<persona>`` and of the
+        state's ``<response_instructions>`` (``_sanitize_text_for_prompt``: tags escaped,
+        newlines flattened). Never raises.
+
+        The section is Pass-2 only: the extraction and classification prompts stay role-free, as
+        they are persona-free (D-047 of plan 8a03483a), so a role changes what an extraction
+        MEANS only through the model that serves it.
+        """
+        if role is None or not (role.persona or role.instructions):
+            return []
+        sections = ["<role>"]
+        if role.persona:
+            sections.extend(
+                [
+                    "<role_persona>",
+                    self._sanitize_text_for_prompt(role.persona),
+                    "</role_persona>",
+                ]
+            )
+        if role.instructions:
+            sections.extend(
+                [
+                    "<role_instructions>",
+                    textwrap.dedent(
+                        self._sanitize_text_for_prompt(role.instructions)
+                    ).strip(),
+                    "</role_instructions>",
+                ]
+            )
+        sections.extend(["</role>", ""])
+        return sections
 
     def _build_final_state_context_section(
         self,

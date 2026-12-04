@@ -23,6 +23,7 @@ from fsm_llm.core.definitions import (
     DataExtractionResponse,
     FSMDefinition,
     FSMInstance,
+    Role,
     State,
 )
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
@@ -101,6 +102,8 @@ class _PipelineSurface:
         ) -> str | None: ...
 
         def llm_for(self, instance: FSMInstance, state: State) -> LLMInterface: ...
+
+        def role_for(self, instance: FSMInstance, state: State) -> Role | None: ...
 
         def _get_classifier(
             self,

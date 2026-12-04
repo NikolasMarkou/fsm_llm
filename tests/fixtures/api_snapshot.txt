@@ -444,7 +444,7 @@ fsm_llm.MultiClassificationResult class(BaseModel)
 fsm_llm.OKFError class(FSMError)
 fsm_llm.ResponseGenerationPromptBuilder class(BasePromptBuilder)
   def __init__(self, config: ResponsePromptConfig | None = None)
-  def build_response_prompt(self, instance: FSMInstance, state: State, fsm_definition: FSMDefinition, extracted_data: dict[str, Any] | None = None, transition_occurred: bool = False, previous_state: str | None = None, user_message: str | None = '', plain_text_response: bool = False, context: dict[str, Any] | None = None, rejected_corrections: dict[str, Any] | None = None, extraction_failed: bool = False, nested_frame: bool = False) -> str
+  def build_response_prompt(self, instance: FSMInstance, state: State, fsm_definition: FSMDefinition, extracted_data: dict[str, Any] | None = None, transition_occurred: bool = False, previous_state: str | None = None, user_message: str | None = '', plain_text_response: bool = False, context: dict[str, Any] | None = None, rejected_corrections: dict[str, Any] | None = None, extraction_failed: bool = False, nested_frame: bool = False, role: Role | None = None) -> str
 fsm_llm.ResponseGenerationRequest class(BaseModel)
   field system_prompt: str required
   field user_message: str | None required

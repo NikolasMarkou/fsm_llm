@@ -369,6 +369,9 @@ class Pass2Mixin(_PipelineSurface):
             rejected_corrections=rejected_corrections,
             extraction_failed=extraction_failed,
             nested_frame=bool(instance.context.metadata.get(METADATA_KEY_NESTED_FRAME)),
+            # The role of the state in ITS definition (a pushed child reads its own table):
+            # its persona and instructions reach the reply prompt only (plan 32019baf, step 11).
+            role=self.role_for(instance, current_state),
         )
 
         # The greeting has no user message: the request says so with None
