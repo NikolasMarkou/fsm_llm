@@ -415,7 +415,9 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
         findings, in document order, each ``gate="G5"`` with a code from
         ``too-many-states``, ``too-many-transitions``, ``too-many-fields`` (more distinct extracted
         names in a state than ``max_fields_per_state``), ``text-too-long``,
-        ``unknown-key``, ``persona-set``, ``reserved-state``, ``reserved-key``,
+        ``unknown-key``, ``persona-set``, ``roles-set`` (a non-empty ``roles`` table of
+        the definition: the whole table is refused, not its entries), ``role-set`` (a
+        state ``role``), ``reserved-state``, ``reserved-key``,
         ``internal-key``, ``secret-key``, ``control-text``,
         ``priority-reserved``, ``priority-type``, ``model-setting`` (a
         classification entry's ``model`` or ``prompt_config``), ``regex-pattern``,
@@ -459,6 +461,14 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
         add("unknown-key", "", f"unknown top-level keys: {_q(', '.join(unknown))}")
     if data.get("persona") is not None:
         add("persona-set", "", "a compile may not set a persona")
+    # Roles per phase (plan 32019baf step 5): a role names a connection, tools and an approval
+    # object of the HOST and carries operator text, so a compile may never write one. The whole
+    # table is refused, whatever its entries hold (`Role.model` and every other role field are
+    # refused through it); only an absent, null or empty table passes. `roles` is a known field
+    # of the definition, so without this check the unknown-key rule would let it through. Do NOT
+    # judge the entries one by one and do NOT accept a "safe" persona-only role.
+    if data.get("roles") not in (None, {}):
+        add("roles-set", "", "a compile may not write a roles table")
     if len(states) > policy.max_states:
         add(
             "too-many-states",
@@ -479,6 +489,12 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
             add("unknown-key", sid, f"unknown state keys: {_q(', '.join(unknown))}")
         for code in sorted(_text_problems(state, policy.max_text_chars)):
             add(code, sid, f"state {_q(sid)} breaks {code}")
+        if state.get("role") is not None:  # the other half of roles-set: see above
+            add(
+                "role-set",
+                sid,
+                f"state {_q(sid)} names a role: a compile may not set one",
+            )
         if "synthesize" in state and policy.max_synthesis_depth <= 1:
             add("nested-synthesize", sid, "a nested synthesize is refused at depth 1")
         # DECISION plan-2026-11-28T050702-8525c797/D-003: a compile may not write a `call` state

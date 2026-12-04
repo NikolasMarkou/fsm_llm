@@ -419,6 +419,28 @@ class TestV7TheClosedStepList:
             f"[model] step 'a' has type '{tag}': not a step type a model may write"
         )
 
+    def test_a_workflow_cannot_carry_roles_for_a_model(self):
+        """Roles per phase (plan 32019baf step 5): a workflow body is steps, not an FSM. A
+        `roles` key beside them is a schema error, and the one step type that holds an inline
+        FSM (`ConversationStep`) is off the list, so no roles table rides in through a step."""
+        beside = _wf()
+        beside["body"]["roles"] = {"r": {"persona": "x"}}
+        inside = _wf(
+            {
+                "a": _step(
+                    "ConversationStep",
+                    fsm_definition={"roles": {"r": {"persona": "x"}}},
+                )
+            }
+        )
+
+        envelope, result = load_executable(beside, origin="model", allow=_ALLOW_ALL)
+        assert envelope is None
+        assert _lines(result, "schema") == [
+            "[schema] body.roles: Extra inputs are not permitted"
+        ]
+        _one_model_line(inside, "has type 'ConversationStep'")
+
     @pytest.mark.parametrize("tag", _OFF_LIST)
     def test_the_same_document_loads_for_an_operator(self, tag):
         _loads(_wf({"a": _step(tag)}))

@@ -605,6 +605,14 @@ TAMPER = {
         "stored-abort-mismatch",
     ),
     "persona-added": (lambda s: s.update(persona="p"), "persona-set"),
+    "roles-added": (lambda s: s.update(roles={"r": {"persona": "p"}}), "roles-set"),
+    "role-added": (
+        lambda s: (
+            s.update(roles={"r": {"persona": "p"}}),
+            s["states"]["ask"].update(role="r"),
+        ),
+        "role-set",
+    ),
     "dead-edge": (
         lambda s: _dead_bool_edge({"states": s["states"]}),
         "edge-unfireable",

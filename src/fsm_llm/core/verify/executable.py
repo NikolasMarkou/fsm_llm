@@ -56,8 +56,9 @@ generators=None, bases=None)
   the ``tools`` list whatever ``requires.tools`` says, and ``requires.tools`` may not be ``"some"``
   nor ``"none"`` beside declared tools (a PRESET may not write ``requires.tools`` ``"none"`` at all:
   it would replace its base's claim, D-035); the body may not set a persona, a ``model`` or
-  ``prompt_config`` on a classification entry, a validation-rule ``pattern`` or a ``synthesize``
-  state (a copy of what synthesis gate G5 refuses, D-053); ``requires.handlers`` must be empty (a
+  ``prompt_config`` on a classification entry, a validation-rule ``pattern``, a ``synthesize``
+  state, a non-empty ``roles`` table or a state ``role`` (a copy of what synthesis gate G5
+  refuses, D-053; roles per phase, plan 32019baf step 5); ``requires.handlers`` must be empty (a
   handler binding comes from a template, never from a model), and ``lifecycle`` may only be
   ``draft``. V7 is NOT gate G5: text length, key names, unknown keys, priorities and the abort edge
   stay G5's. Lifecycle, capabilities and contract are CLAIMS of the document, never
@@ -161,22 +162,28 @@ def _items(value: object) -> list[Any]:
 
 
 # The settings a model-written body may not carry. A COPY of what synthesis gate G5 refuses
-# (``synthesis/policy.py``: ``persona-set``, ``model-setting`` with ``_MODEL_SETTING_KEYS``,
-# ``regex-pattern`` and ``nested-synthesize``): ``core.verify`` may not import ``synthesis``. Key
-# presence decides, as in G5; a message names the key and never its value (D-053).
+# (``synthesis/policy.py``: ``persona-set``, ``roles-set``, ``role-set``, ``model-setting`` with
+# ``_MODEL_SETTING_KEYS``, ``regex-pattern`` and ``nested-synthesize``): ``core.verify`` may not
+# import ``synthesis``. Key presence decides, as in G5; a message names the key and never its
+# value (D-053).
 _MODEL_SETTING_KEYS = ("model", "prompt_config")
 
 
 def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
-    """V7: the persona, model settings, regex patterns and synthesize states of a body."""
+    """V7: the persona, roles, model settings, regex patterns and synthesize states of a body."""
     problems: list[str] = []
     if fsm.get("persona") is not None:
         problems.append("body.fsm sets a persona: a model may not")
+    # the whole table, as G5 `roles-set`: only an absent, null or empty one passes
+    if fsm.get("roles") not in (None, {}):
+        problems.append("body.fsm sets a roles table: a model may not")
     states = fsm.get("states")
     for sid, state in states.items() if isinstance(states, dict) else ():
         if not isinstance(state, dict):
             continue
         where = f"state {_shown(sid)}"
+        if state.get("role") is not None:  # as G5 `role-set`
+            problems.append(f"{where} names a role: a model may not set one")
         if "synthesize" in state:
             problems.append(f"{where} is a synthesize state: a model may not write one")
         for entry in (

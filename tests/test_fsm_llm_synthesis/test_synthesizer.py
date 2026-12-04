@@ -103,6 +103,36 @@ class TestConverges:
         assert second[2]["content"] == bad
         assert _codes(second[3]["content"]) == {"persona-set", "priority-reserved"}
 
+    def test_a_compile_that_writes_a_role_is_refused_then_repaired(self, valid_fsm):
+        """Roles per phase (plan 32019baf step 5): a model may not write `roles` or a state
+        `role`, even a persona-only one that loads; the repair message names both codes and
+        the definition that comes back has none."""
+        bad = copy.deepcopy(valid_fsm)
+        bad["roles"] = {"r": {"persona": "a pirate"}}
+        bad["states"]["ask"]["role"] = "r"
+        synth, llm = _synth([_text(bad), _text(valid_fsm)])
+
+        result = synth.compile("collect an answer", return_keys=RET)
+
+        assert (len(llm.requests), result.rounds) == (2, 2)
+        second = llm.requests[1].messages
+        assert second[2]["content"] == _text(bad)
+        assert _codes(second[3]["content"]) == {"roles-set", "role-set"}
+        assert "pirate" not in second[3]["content"]  # codes and ids, never role text
+        assert result.definition.roles == {}
+        assert all(s.role is None for s in result.definition.states.values())
+
+    def test_a_model_that_keeps_writing_roles_never_gets_a_definition(self, valid_fsm):
+        bad = copy.deepcopy(valid_fsm)
+        bad["roles"] = {"r": {"model": "fast"}}
+        synth, _ = _synth([_text(bad)] * 2, policy=SynthesisPolicy(max_repair_rounds=1))
+
+        with pytest.raises(SynthesisError) as info:
+            synth.compile("g", return_keys=RET)
+
+        assert info.value.details["rounds"] == [("roles-set",), ("roles-set",)]
+        assert "fast" not in str(info.value)
+
     @pytest.mark.parametrize("op", ["==", "<", ">"])
     def test_an_integer_literal_outside_float_range_is_a_verdict_not_an_overflow(
         self, valid_fsm, op

@@ -676,6 +676,114 @@ class TestModelOriginRefusesTheSynthesisSettings:
         assert not any("SECRET" in m for m in result.errors)
 
 
+def _role_fsm(*, table: bool = True, role: bool = True) -> dict[str, Any]:
+    """A body that loads for an operator: a persona-only role, worn by the first state."""
+    fsm = _fsm(**({"role": "r"} if role else {}))
+    if table:
+        fsm["roles"] = {"r": {"persona": "SECRET-ROLE-TEXT"}}
+    return fsm
+
+
+class TestModelOriginRefusesRoles:
+    """Roles per phase (plan 32019baf step 5): a role names a connection, tools and an
+    approval object of the host, so a model-written body may carry neither a `roles` table nor
+    a state `role` (the V7 copy of G5 `roles-set` and `role-set`). A hand-written one loads."""
+
+    @pytest.mark.parametrize("kind", ["fsm", "strategy", "procedure"])
+    def test_a_roles_table_and_a_state_role_are_each_refused(self, kind):
+        doc = _doc(_role_fsm(), kind=kind)
+        if kind == "strategy":
+            doc["body"]["strategy"] = {"solution_key": "k"}
+
+        envelope, result = load_executable(doc, origin="model", allow={})
+
+        assert envelope is None
+        assert _errors(result, "model") == [
+            "[model] body.fsm sets a roles table: a model may not",
+            "[model] state 'a' names a role: a model may not set one",
+        ]
+
+    def test_a_table_no_state_wears_is_refused_alone(self):
+        _, result = load_executable(
+            _doc(_role_fsm(role=False)), origin="model", allow={}
+        )
+
+        assert _errors(result, "model") == [
+            "[model] body.fsm sets a roles table: a model may not"
+        ]
+
+    def test_a_state_role_with_no_table_is_refused_too(self):
+        """The loader refuses an unknown role as well; V7 still says so for the repair loop."""
+        _, result = load_executable(
+            _doc(_role_fsm(table=False)), origin="model", allow={}
+        )
+
+        assert _errors(result, "model") == [
+            "[model] state 'a' names a role: a model may not set one"
+        ]
+
+    def test_an_empty_table_and_a_null_role_pass(self):
+        fsm = _fsm(role=None)
+        fsm["roles"] = {}
+
+        envelope, result = load_executable(_doc(fsm), origin="model", allow={})
+
+        assert envelope is not None and result.is_valid, result.errors
+
+    @pytest.mark.parametrize(
+        "header",
+        [
+            {},
+            {"requires": {"tools": "none"}},
+            {"requires": {"tools": []}, "capabilities": []},
+            {"lifecycle": "draft", "contract": {"inputs": ["k"], "outputs": ["k"]}},
+        ],
+    )
+    def test_no_claim_of_the_document_lifts_the_refusal(self, header):
+        _, result = load_executable(
+            _doc(_role_fsm(), **header), origin="model", allow={}
+        )
+
+        assert len(_errors(result, "model")) == 2
+
+    def test_a_hand_written_executable_with_roles_loads(self):
+        envelope, result = load_executable(_doc(_role_fsm()), origin="operator")
+
+        assert envelope is not None and result.is_valid, result.errors
+        assert _tagged(result, "model") == []
+
+    def test_a_role_a_variable_brings_in_is_refused_as_written_and_as_filled(self):
+        fsm = _role_fsm(table=False)
+        fsm["roles"] = {"r": {"persona": "x"}}
+        fsm["states"]["a"]["role"] = "{{who}}"
+
+        for filled in (None, {"who": "r"}):
+            _, result = load_executable(
+                _doc(fsm, variables=["who"]),
+                variables=filled,
+                origin="model",
+                allow={},
+            )
+
+            assert "[model] body.fsm sets a roles table: a model may not" in _errors(
+                result, "model"
+            )
+
+    def test_the_lines_name_the_setting_and_never_the_text_of_a_role(self):
+        _, result = load_executable(_doc(_role_fsm()), origin="model", allow={})
+
+        assert not any("SECRET-ROLE-TEXT" in m for m in result.errors)
+
+    def test_a_state_id_in_the_line_is_capped_and_stripped(self):
+        fsm = _fsm()
+        fsm["states"]["a"]["role"] = "r"
+        fsm["states"]["a" + "\x1b[31m" + "x" * 100] = fsm["states"].pop("b")
+
+        _, result = load_executable(_doc(fsm), origin="model", allow={})
+
+        assert not any("\x1b" in m for m in result.errors)
+
+
 def test_the_loader_imports_no_engine_and_calls_no_model():
     tree = ast.parse(_MODULE.read_text(encoding="utf-8"))
     imported = {

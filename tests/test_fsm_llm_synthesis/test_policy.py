@@ -11,6 +11,7 @@ import copy
 import dataclasses
 import math
 import typing
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -19,6 +20,7 @@ from pydantic import BaseModel
 from fsm_llm import API
 from fsm_llm.core.definitions import ClassificationExtractionConfig, FSMDefinition
 from fsm_llm.core.verify import FSMValidator
+from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.security import is_forbidden_context_entry
 from fsm_llm.synthesis import SynthesisError, run_gates
 from fsm_llm.synthesis import policy as policy_module
@@ -345,6 +347,16 @@ class TestCheckPolicyOneHostileCasePerCode:
                 lambda d: d["states"]["ask"].update(
                     call={"target": "evil_exec", "on_failure": "done"}
                 ),
+            ),
+            (
+                "roles-set",
+                SynthesisPolicy(),
+                lambda d: d.update(roles={"r": {"persona": "root"}}),
+            ),
+            (
+                "role-set",
+                SynthesisPolicy(),
+                lambda d: d["states"]["ask"].update(role="r"),
             ),
         ],
     )
@@ -967,12 +979,14 @@ class TestModelSettings:
             if any(h in name for h in hints) or name == "prompt_config"
         }
         found.discard(("Transition", "llm_description"))  # prompt text, no setting
+        # `Role.model` is a connection NAME (plan 32019baf, step 4), reachable only through the
+        # `roles` table, and a compile may not write that table at all: G5 refuses it whole
+        # (`roles-set`, step 5; `TestEveryModelOriginFieldIsClassified` proves it per field).
+        assert ("Role", "model") in found
+        found.discard(("Role", "model"))
         assert found == {
             ("ClassificationExtractionConfig", "model"),
             ("ClassificationExtractionConfig", "prompt_config"),
-            # A connection NAME, never a provider id (plan 32019baf, step 4). A compile may
-            # not write a `roles` table at all: G5 refuses it whole (step 5, `roles-set`).
-            ("Role", "model"),
         }
 
     def test_run_gates_refuses_a_compile_that_names_a_model(self):
@@ -984,6 +998,372 @@ class TestModelSettings:
         )
         assert not report.passed
         assert [(f.gate, f.code) for f in report.findings] == [("G5", "model-setting")]
+
+
+# --- Roles per phase (plan 32019baf, step 5): a model never writes one ---------
+
+
+def _with_role_table(**fields: Any) -> dict[str, Any]:
+    """A compile that loads (G1) and carries a roles table with one state wearing it."""
+    d = _good()
+    d["roles"] = {"r": fields or {"persona": "a careful reviewer"}}
+    d["states"]["ask"]["role"] = "r"
+    return d
+
+
+class TestARoleIsNeverWrittenByAModel:
+    """A role names a connection, tools and an approval object of the HOST and carries
+    operator text, so G5 refuses the whole table (`roles-set`) and every state `role`
+    (`role-set`). `roles` and `role` are known fields of the definition, so the unknown-key
+    rule alone would have let them through."""
+
+    @pytest.mark.parametrize("roles", [None, {}])
+    def test_an_absent_null_or_empty_table_passes(self, roles):
+        d = _good()
+        assert check_policy(d, SynthesisPolicy()) == []
+        d["roles"] = roles
+        d["states"]["ask"]["role"] = None
+        assert check_policy(d, SynthesisPolicy()) == []
+
+    @pytest.mark.parametrize(
+        "table",
+        [
+            {"r": {"persona": "x"}},
+            {"r": {}},
+            {"r": None},
+            {"unused": {"instructions": "x"}, "other": {}},
+            {"r": {"model": "fast"}},
+            {"r": {"model": "openai/gpt-4o"}},
+            {"r": {"tools": ["send_mail"], "approval": "none"}},
+            {"r": {"max_seconds": 5, "context_scope": {"read_keys": ["a"]}}},
+        ],
+    )
+    def test_a_non_empty_table_is_refused_whatever_it_holds(self, table):
+        d = _good()
+        d["roles"] = table  # no state names a role: the table alone is refused
+
+        findings = check_policy(d, SynthesisPolicy())
+
+        assert [(f.gate, f.code, f.state) for f in findings] == [
+            ("G5", "roles-set", "")
+        ]
+
+    @pytest.mark.parametrize("value", ["x", 5, True, [], [{"r": 1}], ("r",)])
+    def test_a_table_that_is_not_an_object_is_refused_and_never_raises(self, value):
+        d = _good()
+        d["roles"] = value
+
+        assert [f.code for f in check_policy(d, SynthesisPolicy())] == ["roles-set"]
+
+    @pytest.mark.parametrize("name", ["r", "", 0, ["r"], {"r": 1}])
+    def test_a_state_role_is_refused_whatever_it_names(self, name):
+        d = _good()
+        d["states"]["ask"]["role"] = name
+
+        findings = check_policy(d, SynthesisPolicy())
+
+        assert [(f.gate, f.code, f.state) for f in findings] == [
+            ("G5", "role-set", "ask")
+        ]
+
+    def test_a_persona_only_role_is_refused_and_no_policy_lifts_it(self):
+        """The one role that needs no catalog is no exception for a model."""
+        loose = SynthesisPolicy(
+            max_synthesis_depth=5,
+            allowed_tools=frozenset({"send_mail"}),
+            require_approval=False,
+            max_text_chars=5000,
+        )
+        for policy in (SynthesisPolicy(), loose):
+            findings = check_policy(_with_role_table(persona="x"), policy)
+            assert [(f.code, f.state) for f in findings] == [
+                ("roles-set", ""),
+                ("role-set", "ask"),
+            ]
+
+    def test_a_role_on_a_call_state_is_refused_twice_over(self):
+        d = _with_role_table(persona="x")
+        d["states"]["ask"]["call"] = {"target": "react", "on_failure": "done"}
+
+        codes = {f.code for f in check_policy(d, SynthesisPolicy())}
+
+        assert {"roles-set", "role-set", "call-state"} <= codes
+
+    def test_a_finding_names_no_text_of_the_role(self):
+        secret = "SECRET-ROLE-TEXT"
+        d = _with_role_table(persona=secret, instructions=secret, model=secret)
+        d["states"]["ask"]["role"] = secret
+
+        for finding in check_policy(d, SynthesisPolicy()):
+            assert secret not in finding.message
+
+    def test_the_gates_refuse_a_compile_that_writes_a_role(self):
+        report = run_gates(
+            _with_role_table(), SynthesisPolicy(), inputs=(), return_keys=("answer",)
+        )
+
+        assert not report.passed
+        assert [(f.gate, f.code) for f in report.findings] == [
+            ("G5", "roles-set"),
+            ("G5", "role-set"),
+        ]
+
+    def test_the_stored_form_of_a_role_free_definition_still_passes(self):
+        """The library stores `exclude_defaults`: no `roles` key, no `role` key."""
+        stored = FSMDefinition(**_good()).model_dump(mode="json", exclude_defaults=True)
+
+        assert "roles" not in stored and "role" not in stored["states"]["ask"]
+        assert check_policy(stored, SynthesisPolicy()) == []
+
+
+# What a compile may write, field by field, for every model reachable from the definition.
+# A field is ALLOWED (its content is judged by the rule named, or it is inert) or REFUSED whole
+# (any value earns the G5 code, and V7 at origin "model" a line naming the setting). A field
+# that is in neither table fails `test_every_field_is_classified`, so a new field of the
+# definition cannot reach a model-written compile unnoticed (plan 32019baf D6: `roles` and
+# `role` were once silently accepted because G5 reads unknown keys from `model_fields`).
+_ALLOWED_FIELDS: dict[str, dict[str, str]] = {
+    "FSMDefinition": {
+        "name": "inert text, text rules",
+        "description": "inert text, text rules",
+        "states": "each state judged below",
+        "initial_state": "a state id, G1 and G2",
+        "version": "inert",
+        "handler_only_keys": "names judged: reserved, internal, secret",
+    },
+    "State": {
+        "id": "a state id, abort id reserved",
+        "description": "text rules",
+        "purpose": "text rules",
+        "extraction_instructions": "text rules",
+        "response_instructions": "text rules",
+        "transitions": "edges judged: count, priority, target",
+        "required_context_keys": "names judged",
+        "extraction_retries": "inert number",
+        "extraction_confidence_threshold": "inert number",
+        "transition_classification": "shape checked by the loader, text rules",
+        "field_extractions": "count and names judged, pattern refused",
+        "classification_extractions": "allow-list of keys",
+        "context_scope": "names judged",
+        "completion": "tools against policy.allowed_tools, names judged",
+    },
+    "CompletionStateConfig": {
+        "tools": "each tool against policy.allowed_tools",
+        "tool_choice": "inert",
+        "response_format_key": "name judged",
+        "instructions": "text rules",
+        "messages_key": "name judged",
+        "result_key": "name judged",
+    },
+    "ContextScope": {
+        "read_keys": "names judged",
+        "write_keys": "names judged",
+    },
+    "FieldExtractionConfig": {
+        "field_name": "name judged",
+        "field_type": "inert",
+        "extraction_instructions": "text rules",
+        "context_keys": "names judged",
+        "validation_rules": "pattern refused (regex-pattern), the rest inert",
+        "required": "inert",
+        "confidence_threshold": "inert number",
+    },
+    "ClassificationExtractionConfig": {
+        "intents": "allow-list of keys",
+        "fallback_intent": "allow-list",
+        "confidence_threshold": "allow-list",
+        "field_name": "name judged",
+        "required": "allow-list",
+        "context_keys": "names judged",
+    },
+    "IntentDefinition": {
+        "name": "allow-list of keys",
+        "description": "text rules",
+    },
+    "Transition": {
+        "target_state": "a state id, abort id reserved",
+        "description": "text rules",
+        "conditions": "names judged",
+        "priority": "a real int from 1",
+        "llm_description": "text rules",
+    },
+    "TransitionCondition": {
+        "description": "text rules",
+        "requires_context_keys": "names judged",
+        "logic": "referenced names judged",
+        "evaluation_priority": "inert number",
+    },
+}
+
+
+def _set_top(field: str, value: Any) -> Callable[[dict[str, Any]], None]:
+    return lambda d: d.__setitem__(field, value)
+
+
+def _set_ask(field: str, value: Any) -> Callable[[dict[str, Any]], None]:
+    return lambda d: d["states"]["ask"].__setitem__(field, value)
+
+
+# (model, field) -> (G5 code, a phrase of the V7 line or None when V7 judges it elsewhere,
+# mutate): the field itself is refused whole.
+_REFUSED_FIELDS: dict[
+    tuple[str, str], tuple[str, str | None, Callable[[dict[str, Any]], None]]
+] = {
+    ("FSMDefinition", "persona"): (
+        "persona-set",
+        "sets a persona",
+        _set_top("persona", "p"),
+    ),
+    ("FSMDefinition", "roles"): (
+        "roles-set",
+        "sets a roles table",
+        _set_top("roles", {"r": {"persona": "p"}}),
+    ),
+    ("State", "role"): ("role-set", "names a role", _set_ask("role", "r")),
+    ("State", "synthesize"): (
+        "nested-synthesize",
+        "is a synthesize state",
+        _set_ask("synthesize", {"goal": "g"}),
+    ),
+    # V7 judges a call target against the allow-list instead (a compile never writes one)
+    ("State", "call"): (
+        "call-state",
+        None,
+        _set_ask("call", {"target": "t", "on_failure": "done"}),
+    ),
+    ("ClassificationExtractionConfig", "model"): (
+        "model-setting",
+        "sets model",
+        _set_ask("classification_extractions", [_classification(model="m")]),
+    ),
+    ("ClassificationExtractionConfig", "prompt_config"): (
+        "model-setting",
+        "sets prompt_config",
+        _set_ask("classification_extractions", [_classification(prompt_config={})]),
+    ),
+}
+
+# model -> (G5 code, V7 phrase, field -> mutate): the fields of a model that only lives inside
+# a refused container, so each is refused with it. `Role.model` is refused because the whole
+# `roles` table is: no role field is ever judged on its own.
+_REFUSED_INSIDE: dict[
+    str,
+    tuple[
+        str,
+        str | None,
+        Callable[[str], Callable[[dict[str, Any]], None]],
+    ],
+] = {
+    "Role": (
+        "roles-set",
+        "sets a roles table",
+        lambda f: _set_top("roles", {"r": {f: "x"}}),
+    ),
+    "SynthesizeConfig": (
+        "nested-synthesize",
+        "is a synthesize state",
+        lambda f: _set_ask("synthesize", {f: "x"}),
+    ),
+    # a call state is refused when it names a target, so the probe names one
+    "CallStateConfig": (
+        "call-state",
+        None,
+        lambda f: _set_ask("call", {"target": "t", f: "x"}),
+    ),
+    "CallChoose": (
+        "call-state",
+        None,
+        lambda f: _set_ask("call", {"choose": {"targets": ["t"], f: "x"}}),
+    ),
+    "CallTargetsFrom": (
+        "call-state",
+        None,
+        lambda f: _set_ask(
+            "call", {"choose": {"targets": ["t"], "targets_from": {f: "x"}}}
+        ),
+    ),
+}
+
+
+def _reachable_models() -> dict[str, type[BaseModel]]:
+    return {m.__name__: m for m in _model_reachable(FSMDefinition)}
+
+
+def _refusals() -> dict[
+    tuple[str, str], tuple[str, str | None, Callable[[dict[str, Any]], None]]
+]:
+    """Every refused field with its probe: the whole ones and those of a refused container."""
+    out = dict(_REFUSED_FIELDS)
+    models = _reachable_models()
+    for name, (code, word, probe) in _REFUSED_INSIDE.items():
+        for field in models[name].model_fields:
+            out[(name, field)] = (code, word, probe(field))
+    return out
+
+
+def _as_executable(fsm: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "schema": "fsm-llm/executable",
+        "kind": "fsm",
+        "id": "classified",
+        "body": {"fsm": fsm},
+    }
+
+
+class TestEveryModelOriginFieldIsClassified:
+    """The field walk of plan 32019baf step 5: every field of every model a compile can write
+    is listed as allowed or refused, and the refused ones really are."""
+
+    def test_every_field_is_classified(self):
+        reachable = {
+            (name, field)
+            for name, model in _reachable_models().items()
+            for field in model.model_fields
+        }
+        allowed = {(m, f) for m, fields in _ALLOWED_FIELDS.items() for f in fields}
+        refused = set(_refusals())
+
+        assert not allowed & refused, "a field is both allowed and refused"
+        assert reachable - allowed - refused == set(), (
+            "a field of the definition is not classified for model origin: add it to "
+            "_ALLOWED_FIELDS (and say how its content is judged) or refuse it in G5 and V7"
+        )
+        assert (allowed | refused) - reachable == set(), "a classified field is gone"
+
+    def test_a_container_that_is_refused_whole_is_not_also_listed_as_allowed(self):
+        for name in _REFUSED_INSIDE:
+            assert name not in _ALLOWED_FIELDS
+
+    @pytest.mark.parametrize("key", sorted(_refusals()), ids=lambda k: f"{k[0]}.{k[1]}")
+    def test_a_refused_field_earns_its_g5_code(self, key):
+        code, _, mutate = _refusals()[key]
+        d = _good()
+        mutate(d)
+
+        findings = check_policy(d, SynthesisPolicy())
+
+        assert code in [f.code for f in findings], [f.code for f in findings]
+        assert all(f.gate == "G5" for f in findings)
+
+    @pytest.mark.parametrize(
+        "key",
+        sorted(k for k, (_, word, _) in _refusals().items() if word is not None),
+        ids=lambda k: f"{k[0]}.{k[1]}",
+    )
+    def test_a_refused_field_is_refused_by_v7_at_origin_model_and_not_for_an_operator(
+        self, key
+    ):
+        _, word, mutate = _refusals()[key]
+        d = _good()
+        mutate(d)
+
+        _, result = load_executable(_as_executable(d), origin="model", allow={})
+        _, operator = load_executable(_as_executable(d), origin="operator")
+
+        assert any(m.startswith("[model]") and word in m for m in result.errors), (
+            result.errors
+        )
+        assert not any(m.startswith("[model]") for m in operator.errors)
 
 
 _PRIORITY_CODES: list[tuple[Any, str | None]] = [

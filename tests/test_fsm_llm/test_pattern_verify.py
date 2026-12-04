@@ -588,6 +588,38 @@ class TestV7RefusesWhatBindsCode:
             result.errors
         )
 
+    def test_roles_in_a_template_and_in_its_instances_are_refused_for_a_model(self):
+        """Roles per phase (plan 32019baf step 5): the FSM template of a pattern goes through
+        the same V7 body check as an `fsm` body, so a roles table or a state role is refused
+        once per place that is read (the template and each built instance, deduplicated)."""
+        doc = _plain_doc()
+        fsm = doc["body"]["fsm"]
+        fsm["roles"] = {"r": {"persona": "x"}}
+        fsm["states"]["start"]["role"] = "r"
+
+        _, result = load_executable(doc, origin="model", resolver=_ALL)
+        operator, report = load_executable(doc, origin="operator", resolver=_ALL)
+
+        assert _lines(result, "model") == [
+            "[model] body.fsm sets a roles table: a model may not",
+            "[model] state 'start' names a role: a model may not set one",
+        ]
+        assert operator is not None and report.is_valid, report.errors
+
+    def test_a_roles_key_beside_the_template_is_no_way_in(self):
+        """The pattern body is closed (`extra="forbid"`): `roles` outside `fsm` is a schema error
+        in every origin, so it cannot ride around the V7 check."""
+        doc = _plain_doc()
+        doc["body"]["roles"] = {"r": {"persona": "x"}}
+
+        for origin in ("model", "operator"):
+            envelope, result = load_executable(doc, origin=origin, resolver=_ALL)
+
+            assert envelope is None
+            assert any("body.roles" in m for m in _lines(result, "schema")), (
+                result.errors
+            )
+
     def test_a_handler_listed_in_requires_is_refused_without_a_binding(self):
         doc = _plain_doc()
         doc["requires"] = {"handlers": ["evil.exec"]}

@@ -27,6 +27,7 @@ from fsm_llm.core.executable_library import (
 from fsm_llm.core.fsm_library import LibraryError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests.conftest import posix_only, skip_if_root, symlink_or_skip
+from tests.test_fsm_llm.test_executable_load import _fsm
 from tests.test_fsm_llm.test_workflow_flow import _ALLOW, _chain
 
 _RESERVED = ("react", "debate", "reasoning.analytical")
@@ -169,6 +170,24 @@ class TestARefusedSaveWritesNothing:
 
     def test_a_claim_of_a_trusted_lifecycle_is_refused(self, tmp_path: Path) -> None:
         self._refused(tmp_path, _good(lifecycle="trusted"), "only 'draft'")
+
+    def test_an_fsm_body_that_writes_roles_is_refused_and_nothing_is_stored(
+        self, tmp_path: Path
+    ) -> None:
+        """Roles per phase (plan 32019baf step 5): the save is origin `model`, so V7 refuses a
+        `roles` table and a state `role` before the file exists."""
+        fsm = _fsm(role="r")
+        fsm["roles"] = {"r": {"persona": "a careful reviewer"}}
+        doc = {
+            "schema": "fsm-llm/executable",
+            "kind": "fsm",
+            "id": "pipeline",
+            "body": {"fsm": fsm},
+        }
+
+        error = self._refused(tmp_path, doc, "sets a roles table")
+
+        assert any("names a role" in m for m in error.details["errors"])
 
     def test_a_step_type_off_the_closed_list_is_refused(self, tmp_path: Path) -> None:
         doc = _good()
