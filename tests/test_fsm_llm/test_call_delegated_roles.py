@@ -1418,7 +1418,7 @@ class TestTheResolveEventNamesTheRole:
             rig = rigs(event_log=log)
             rig.run()
         text = "\n".join(
-            path.read_text(errors="replace")
+            path.read_text(encoding="utf-8", errors="replace")
             for path in (tmp_path / "ev").rglob("*")
             if path.is_file()
         )

@@ -345,7 +345,7 @@ class TestNoGrantCrossesTheBoundary:
             public = rig.api.get_data(cid)
             record = rig.record(cid)
             texts = [
-                path.read_text(errors="replace")
+                path.read_text(encoding="utf-8", errors="replace")
                 for path in (tmp_path / "ev").rglob("*")
                 if path.is_file()
             ]
