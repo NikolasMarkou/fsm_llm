@@ -45,6 +45,7 @@ nav:
   - Guides:
       - FSM Design: fsm_design.md
       - Executables: executables.md
+      - Agents in an FSM: agents_in_fsm.md
       - Runs, results and names: results_and_names.md
       - Handlers: handlers.md
       - Runtime FSM synthesis: synthesis.md
