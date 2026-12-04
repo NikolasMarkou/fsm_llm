@@ -23,6 +23,7 @@ from fsm_llm.core.definitions import (
     FSMInstance,
     ResponseGenerationRequest,
     ResponseGenerationResponse,
+    Role,
     State,
 )
 from fsm_llm.llm.purpose import role_scope
@@ -336,8 +337,15 @@ class Pass2Mixin(_PipelineSurface):
         # at all three Pass-2 sites (sync, stream, greeting; now this one
         # builder). Do NOT feed WM through a request field only, and do NOT
         # merge hidden buffers.
+        # The role of the state in ITS definition (a pushed child reads its own table): its
+        # persona and instructions reach the reply prompt (plan 32019baf, step 11) and its
+        # `context_scope` narrows the scope of both channels below (step 12).
+        role = self.role_for(instance, current_state)
         context = self._apply_context_scope(
-            instance.context.get_merged_data(), current_state, conversation_id
+            instance.context.get_merged_data(),
+            current_state,
+            conversation_id,
+            role=role,
         )
         rejected_corrections = None
         if extraction_response is not None and extraction_response.rejected_corrections:
@@ -346,7 +354,10 @@ class Pass2Mixin(_PipelineSurface):
             # value. Do NOT pass the raw dict (final review concern 3): the key
             # the state hides from <current_context> then leaks here.
             rejected_corrections = self._apply_context_scope(
-                extraction_response.rejected_corrections, current_state, conversation_id
+                extraction_response.rejected_corrections,
+                current_state,
+                conversation_id,
+                role=role,
             )
 
         # DECISION plan-2026-09-19T175721-21cd7f8e/D-003: stream plain text
@@ -369,9 +380,7 @@ class Pass2Mixin(_PipelineSurface):
             rejected_corrections=rejected_corrections,
             extraction_failed=extraction_failed,
             nested_frame=bool(instance.context.metadata.get(METADATA_KEY_NESTED_FRAME)),
-            # The role of the state in ITS definition (a pushed child reads its own table):
-            # its persona and instructions reach the reply prompt only (plan 32019baf, step 11).
-            role=self.role_for(instance, current_state),
+            role=role,
         )
 
         # The greeting has no user message: the request says so with None
@@ -395,6 +404,8 @@ class Pass2Mixin(_PipelineSurface):
         state: State,
         conversation_id: str,
         context_keys: list[str] | None = None,
+        *,
+        role: Role | None = None,
     ) -> dict[str, Any]:
         """Filter context by state's context_scope if defined, then narrow it.
 
@@ -402,6 +413,15 @@ class Pass2Mixin(_PipelineSurface):
         keys listed. Missing keys are silently skipped (states may be entered
         before all keys are populated). If ``context_scope`` is ``None``, the
         full context is kept.
+
+        ``role`` (the ``Role`` the state wears, ``MessagePipeline.role_for``; ``None`` is no
+        role) may narrow the scope further (plan 32019baf, step 12): a ``read_keys`` of the
+        role's ``context_scope`` that is set (a non-empty list: ``None`` and ``[]`` both mean
+        "not set", as on the state, see ``ContextScope``) is INTERSECTED with the state's when
+        both are set, and stands alone when only the role sets one. Two disjoint lists give an
+        empty read set: the prompts then see no key (they do not fall back to everything). A
+        role never widens what the state hides. ``write_keys`` has no runtime reader (it is
+        advisory), so nothing is computed for it, the role's included.
 
         ``context_keys`` (a field's or a classification field's own list; ``None``
         means no narrowing) is applied AFTER the scope and returns a new dict: the
@@ -413,9 +433,23 @@ class Pass2Mixin(_PipelineSurface):
         # extraction (read_keys first, context_keys narrows; D-047 of plan
         # 8a03483a, anchored at ``_build_classifier_context``): do not copy it
         # into a caller.
+        # The data-flow and liveness analyses (`core/verify/flow.py`) do not model read scope
+        # at all, and a role scope only narrows what the prompts see, so they stay sound and
+        # conservative: do NOT teach them the role scope, and do NOT copy this intersection
+        # into a caller (every call site passes `role=` and nothing else).
         scoped = context
+        read_keys: list[str] | None = None
         if state.context_scope is not None and state.context_scope.read_keys:
             read_keys = state.context_scope.read_keys
+        if role is not None and role.context_scope is not None:
+            role_keys = role.context_scope.read_keys
+            if role_keys:
+                read_keys = (
+                    role_keys
+                    if read_keys is None
+                    else [k for k in read_keys if k in role_keys]
+                )
+        if read_keys is not None:
             scoped = {k: v for k, v in context.items() if k in read_keys}
             missing = [k for k in read_keys if k not in context]
             if missing:

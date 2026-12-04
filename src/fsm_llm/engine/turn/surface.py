@@ -61,6 +61,8 @@ class _PipelineSurface:
             state: State,
             conversation_id: str,
             context_keys: list[str] | None = None,
+            *,
+            role: Role | None = None,
         ) -> dict[str, Any]: ...
 
         def _build_classifier_context(

@@ -52,7 +52,7 @@ On a `completion` state and on a `synthesize` state a role is refused at load in
 2. The classifier and the tie-break keep the conversation's own interface unless a classification entry names its own model, as before. A role never routes classification, so the classifier may run on a different model than the phase.
 3. `tools` omitted keeps the host's own binding unchanged; `tools: []` gives the run an empty registry, not the host's. A subset keeps the wrapper class of the host registry (see the wrapper policy below).
 4. A flagged tool with no approval is refused when the catalog shows it (at construction) and again at run time if the registry changed after construction.
-5. The effective read scope is the intersection of the state's and the role's `read_keys` when both are set, else whichever is set: a role can narrow what a state shows and never widen it. `write_keys` stays advisory and intersects the same way.
+5. The effective read scope is the intersection of the state's and the role's `read_keys` when both are set, else whichever is set: a role can narrow what a state shows and never widen it. An empty list counts as not set, as it does on a state, and two lists with no key in common give an empty read set (the prompts then see no key). `write_keys` stays advisory and intersects the same way (nothing reads it at run time).
 6. The role's `max_seconds`, the call's `max_seconds` and the host context's `max_seconds` combine by minimum.
 
 ## The host catalog and where a definition is refused

@@ -454,6 +454,7 @@ class TransitionsMixin(_PipelineSurface):
             state,
             conversation_id,
             context_keys,
+            role=self.role_for(instance, state),
         )
         return {"history": history, "purpose": state.purpose, "data": data}
 

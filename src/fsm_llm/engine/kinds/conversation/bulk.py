@@ -108,6 +108,7 @@ class ConversationBulkMixin(_ConversationSurface):
                 instance.context.get_user_visible_data(),
                 state,
                 conversation_id,
+                role=self._services.role_for(instance, state),
             )
             source_sections = self._services.data_extraction_prompt_builder.build_extraction_source_sections(
                 instance, prompt_context

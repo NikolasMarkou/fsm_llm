@@ -28,6 +28,7 @@ from fsm_llm.core.definitions import (
     ClassificationSchema,
     FSMDefinition,
     FSMInstance,
+    Role,
     State,
 )
 from fsm_llm.engine.classification import Classifier
@@ -54,12 +55,18 @@ class _PipelineServices(Protocol):
     # `llm_interface`.
     def llm_for(self, instance: FSMInstance, state: State) -> LLMInterface: ...
 
+    # The role of a state in the definition of its instance (None: no role); the conversation
+    # executor reads it for the `context_scope` its calls pass to `_apply_context_scope`.
+    def role_for(self, instance: FSMInstance, state: State) -> Role | None: ...
+
     @staticmethod
     def _apply_context_scope(
         context: dict[str, Any],
         state: State,
         conversation_id: str,
         context_keys: list[str] | None = None,
+        *,
+        role: Role | None = None,
     ) -> dict[str, Any]: ...
 
     def _build_classifier_context(

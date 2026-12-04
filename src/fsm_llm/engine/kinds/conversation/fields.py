@@ -251,18 +251,22 @@ class ConversationFieldsMixin(_ConversationSurface):
             # the `try` below: a role the catalog cannot serve is a loud error, never a failed
             # field.
             llm = self._services.llm_for(instance, current_state)
+            # The role's `context_scope` narrows the scope inside the one helper (step 12).
+            role = self._services.role_for(instance, current_state)
             if field_config.context_keys is not None:
                 dynamic_context = self._services._apply_context_scope(
                     instance.context.data,
                     current_state,
                     conversation_id,
                     field_config.context_keys,
+                    role=role,
                 )
             else:
                 dynamic_context = self._services._apply_context_scope(
                     instance.context.get_user_visible_data(),
                     current_state,
                     conversation_id,
+                    role=role,
                 )
 
             # Include previously extracted fields so the LLM can use them
