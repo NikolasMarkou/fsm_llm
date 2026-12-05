@@ -156,7 +156,7 @@ def add_usage(total: LLMUsage | None, more: LLMUsage) -> LLMUsage:
         k: LLMCallCounts(**_sum(total.by_kind.get(k, zero), more.by_kind.get(k, zero)))
         for k in total.by_kind.keys() | more.by_kind.keys()
     }
-    return LLMUsage(**_sum(total, more), by_kind=kinds)
+    return LLMUsage(**_sum(total, more), by_kind=kinds, by_role={})
 
 
 def _minus(
