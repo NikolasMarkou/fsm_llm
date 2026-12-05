@@ -80,16 +80,6 @@ def _make_state(
     )
 
 
-def _make_single_state_fsm(state):
-    """Create a valid FSM with a single terminal state (no orphan issues)."""
-    return FSMDefinition(
-        name="test_fsm",
-        description="Test FSM",
-        initial_state=state.id,
-        states={state.id: state},
-    )
-
-
 def _make_fsm_definition(states_dict, initial_state="start"):
     return FSMDefinition(
         name="test_fsm",

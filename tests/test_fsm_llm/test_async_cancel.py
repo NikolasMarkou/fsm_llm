@@ -137,10 +137,6 @@ async def _prepare(name, turn, log_dir=None, **api_kwargs):
     return api, llm, cid
 
 
-def _log_rows(api, kind):
-    return [e for e in api.event_log.read(_CID) if e["type"] == kind]
-
-
 #: (scenario, index of the swept turn): a field extraction, a bulk extraction, a
 #: classification, the extraction after a transition and Pass 2 (plain); an AMBIGUOUS
 #: classifier tie; a completion state; message-free steps.

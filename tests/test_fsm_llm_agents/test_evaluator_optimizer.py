@@ -26,15 +26,6 @@ def _always_fail(output: str, context: dict) -> EvaluationResult:
     return EvaluationResult(passed=False, score=0.2, feedback="Needs improvement")
 
 
-def _score_based(output: str, context: dict) -> EvaluationResult:
-    score = 0.5 if "good" in output.lower() else 0.1
-    return EvaluationResult(
-        passed=score >= 0.5,
-        score=score,
-        feedback="Acceptable" if score >= 0.5 else "Not good enough",
-    )
-
-
 # -------------------------------------------------------------------------
 # EvaluatorOptimizerAgent creation
 # -------------------------------------------------------------------------

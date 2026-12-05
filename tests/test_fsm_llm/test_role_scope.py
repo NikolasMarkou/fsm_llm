@@ -39,10 +39,6 @@ def _double() -> Any:
     return _Echo([], extraction_data={}, default_response="ok")
 
 
-def _scope(keys: list[str] | None) -> dict[str, Any] | None:
-    return None if keys is None else {"read_keys": keys}
-
-
 def _scoped_fsm(
     state_keys: list[str] | None, role_keys: list[str] | None, **state_fields: Any
 ) -> dict[str, Any]:
