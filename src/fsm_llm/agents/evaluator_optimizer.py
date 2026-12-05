@@ -20,7 +20,6 @@ from fsm_llm.tools import require_int_limit
 
 from .definitions import AgentConfig, EvaluationResult
 from .handlers.evaluator_optimizer import evaluate_output
-from .handlers.library_react import iteration_check
 from .pattern_agent import PatternAgent
 
 
@@ -120,9 +119,4 @@ class EvaluatorOptimizerAgent(PatternAgent):
         # every transition past the limit, including the one after a genuine
         # pass, so a real pass read as forced_pass. The evaluator records it
         # only when it overrides a failing verdict.
-        binding = next(
-            b
-            for b in self.envelope.body.handlers
-            if b.handler == "agents.iteration_limiter"
-        )
-        return iteration_check(self._handler_context(), binding)
+        return super()._make_iteration_limiter()

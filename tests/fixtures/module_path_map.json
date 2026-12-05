@@ -726,7 +726,6 @@
       "_is_agent_managed": "fsm_llm.engine.kinds.records",
       "_is_silent": "fsm_llm.engine.turn.records",
       "_json_native_values": "fsm_llm.engine.kinds.records",
-      "_number_for_range": "fsm_llm.engine.kinds.conversation.fields",
       "_record_classification_result": "fsm_llm.engine.kinds.records",
       "_record_provenance": "fsm_llm.engine.kinds.records",
       "_record_transition_classification": "fsm_llm.engine.turn.records",

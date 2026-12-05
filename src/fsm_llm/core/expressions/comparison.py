@@ -179,7 +179,7 @@ def less(a: Any, b: Any, *args: Any) -> bool:
         - Chained comparisons evaluate left-to-right
         - Never raises: operands that cannot be ordered at all (a ``TypeError``
           from the native comparison) give False, and an ``int`` past float
-          range is compared as the exact ``int`` (``_as_float``)
+          range is compared as the exact ``int`` (``as_float``)
     """
     # DECISION plan-2026-11-28T050702-8525c797/D-007: the chain is a LOOP with
     # an early exit, never a recursion: one frame per argument turned a TRUE
@@ -207,7 +207,7 @@ def _coerce_for_order(a: Any, b: Any) -> tuple[Any, Any]:
     """The numeric coercion of one ordered pair, shared by every chain operator.
 
     Interface contract: ``a``/``b`` any values; returns the pair as floats (or
-    the exact ``int`` past float range, ``_as_float``) when each string side is
+    the exact ``int`` past float range, ``as_float``) when each string side is
     a plain number after ``strip()``, else the pair unchanged. Never raises.
     """
     # Numeric conversion is attempted unless a string side is not a plain
@@ -218,7 +218,7 @@ def _coerce_for_order(a: Any, b: Any) -> tuple[Any, Any]:
         for side in (a, b)
     ):
         try:
-            return _as_float(a), _as_float(b)
+            return as_float(a), as_float(b)
         except (TypeError, ValueError):
             pass  # Fall back to native comparison
     return a, b
@@ -270,12 +270,12 @@ def _numeric_equal(a: Any, b: Any) -> bool:
         if isinstance(side, str) and not _PLAIN_NUMBER_RE.fullmatch(side):
             return False
     try:
-        return bool(_as_float(a) == _as_float(b))
+        return bool(as_float(a) == as_float(b))
     except (TypeError, ValueError):
         return False
 
 
-def _as_float(value: Any) -> Any:
+def as_float(value: Any) -> Any:
     """``float(value)``, or the exact ``int`` when it is past float range.
 
     Interface contract: ``value`` any object; returns a ``float``, or the same
@@ -283,7 +283,9 @@ def _as_float(value: Any) -> Any:
     extraction can carry). Python orders and compares an ``int`` against a
     ``float`` exactly, so the callers (``less`` and ``_numeric_equal``) stay
     correct. Any other ``float()`` failure (``TypeError``, ``ValueError``) is
-    the caller's: both already catch it.
+    the caller's: both already catch it, and so does the ``min_value`` and
+    ``max_value`` range rule of ``engine/kinds/conversation/fields.py`` (a value
+    that is no number is skipped there).
     """
     try:
         return float(value)

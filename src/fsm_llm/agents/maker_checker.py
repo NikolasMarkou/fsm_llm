@@ -20,7 +20,6 @@ from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
 from fsm_llm.tools import require_int_limit
 
 from .definitions import AgentConfig
-from .handlers.library_react import iteration_check
 from .handlers.maker_checker import force_pass_at_limit, track_revisions
 from .pattern_agent import PatternAgent
 
@@ -133,9 +132,4 @@ class MakerCheckerAgent(PatternAgent):
         # early skips a real check round (at max_iterations=2 the checker never
         # judges at all). Do NOT drop `early: false` from the binding of
         # patterns/maker_checker.json without re-measuring.
-        binding = next(
-            b
-            for b in self.envelope.body.handlers
-            if b.handler == "agents.iteration_limiter"
-        )
-        return iteration_check(self._handler_context(), binding)
+        return super()._make_iteration_limiter()

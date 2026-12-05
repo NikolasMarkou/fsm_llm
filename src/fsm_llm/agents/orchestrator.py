@@ -24,7 +24,6 @@ from fsm_llm.tools import ToolRegistry, require_int_limit
 
 from .definitions import AgentConfig, AgentResult
 from .handlers import RunEndingErrorHolder
-from .handlers.library_react import iteration_check
 from .handlers.orchestrator import delegate_to_workers
 from .pattern_agent import PatternAgent
 
@@ -119,12 +118,3 @@ class OrchestratorAgent(PatternAgent):
             self.max_workers,
             holder or RunEndingErrorHolder(),
         )
-
-    def _make_iteration_limiter(self) -> Callable[[dict[str, Any]], dict[str, Any]]:
-        """The closure ``agents.iteration_limiter`` registers for this agent (the file's binding)."""
-        binding = next(
-            b
-            for b in self.envelope.body.handlers
-            if b.handler == "agents.iteration_limiter"
-        )
-        return iteration_check(self._handler_context(), binding)

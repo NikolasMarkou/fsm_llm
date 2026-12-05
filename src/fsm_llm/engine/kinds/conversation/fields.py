@@ -25,6 +25,7 @@ from fsm_llm.core.definitions import (
     FSMInstance,
     State,
 )
+from fsm_llm.core.expressions.comparison import as_float
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.llm.purpose import role_scope
 from fsm_llm.logging import logger
@@ -102,23 +103,6 @@ def _coerce_dict(v: Any) -> Any:
             raise TypeError("not a dict")
         return parsed
     raise TypeError(f"expected dict, got {type(v).__name__}")
-
-
-def _number_for_range(value: Any) -> Any:
-    """``value`` as what a ``min_value``/``max_value`` rule compares.
-
-    Interface contract: ``float(value)`` as before (``TypeError`` or
-    ``ValueError`` for a value that is no number, which the range checks read
-    as "not numeric, skip"), except an integer too large for a float
-    (``10**400``, whose ``float()`` raises ``OverflowError``) is returned as
-    it is. Python compares an ``int`` with a ``float`` exactly and without
-    overflow, so a huge value is simply above a max or below a min, and one
-    inside an enormous bound still passes. Never raises ``OverflowError``.
-    """
-    try:
-        return float(value)
-    except OverflowError:
-        return value
 
 
 _TYPE_COERCERS: dict[str, Callable[[Any], Any]] = {
@@ -431,7 +415,7 @@ class ConversationFieldsMixin(_ConversationSurface):
         # Non-numeric values skip the numeric range checks.
         if "min_value" in rules:
             try:
-                if _number_for_range(value) < _number_for_range(rules["min_value"]):
+                if as_float(value) < as_float(rules["min_value"]):
                     return rejected(
                         f"Value {value!r} is below minimum {rules['min_value']}",
                         value=value,
@@ -441,7 +425,7 @@ class ConversationFieldsMixin(_ConversationSurface):
 
         if "max_value" in rules:
             try:
-                if _number_for_range(value) > _number_for_range(rules["max_value"]):
+                if as_float(value) > as_float(rules["max_value"]):
                     return rejected(
                         f"Value {value!r} exceeds maximum {rules['max_value']}",
                         value=value,

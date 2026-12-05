@@ -57,6 +57,7 @@ from fsm_llm.agents.handlers.library import (
     TOOL_RUNNING,
     UNGATED_TOOL_RUNNING,
 )
+from fsm_llm.agents.handlers.library_react import iteration_check
 from fsm_llm.agents.pattern_inputs import (
     pattern_fsm,
     refuse_reserved_options,
@@ -281,6 +282,21 @@ class PatternAgent(BaseAgent):
             options=self._options,
             callables=self._callables,
         )
+
+    def _make_iteration_limiter(self) -> Callable[[dict[str, Any]], dict[str, Any]]:
+        """The closure ``agents.iteration_limiter`` registers for this agent (the file's binding).
+
+        Interface contract: the file must bind ``agents.iteration_limiter`` (``StopIteration``
+        otherwise); returns the limiter ``iteration_check`` builds from the agent's handler
+        context and that binding. A test seam: a run registers the same closure through the
+        handler library. ``DebateAgent`` overrides it for its own limiter.
+        """
+        binding = next(
+            b
+            for b in self.envelope.body.handlers
+            if b.handler == "agents.iteration_limiter"
+        )
+        return iteration_check(self._handler_context(), binding)
 
     def _run_inputs(
         self,
