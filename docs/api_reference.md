@@ -1401,7 +1401,7 @@ error in the verdict (`role-connection-unknown` and the other `role-*` codes of 
 false) and a save is refused with HTTP 400 and nothing written. With no catalog attached the checker cannot judge
 that: the verdict carries no catalog finding (a role no state wears is still the warning `unused-role`) and a
 save of an FSM that names a connection STANDS, exactly as before. A persona-only role needs no catalog entry in
-either case. The library listing's `valid` flag and the saved-artifact read use no catalog.
+either case. The library listing's `valid` flag stays the loader's (no catalog), but the listing's `editable` and the saved-artifact read (`GET /api/library/NAME`: `valid`, `warnings`, `editable`) judge the document with the same names a Builder session is given, so a role that names a connection the catalog lacks reads invalid there, as validate says.
 
 Observability: the `state_transition` event into a state that wears a role, and the
 `pre_processing` and `post_processing` events of a state that wears one, carry `data.role` (the role name; the

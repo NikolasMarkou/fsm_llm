@@ -23,6 +23,7 @@ from fsm_llm.core.executable_library import (
 )
 from fsm_llm.core.fsm_library import list_fsms, load_fsm, save_fsm
 from fsm_llm.core.verify.check import check_executable, check_fsm
+from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import adapter_problems, namespace_resolver
 
@@ -141,11 +142,13 @@ def _with_editable(
     row: dict[str, Any],
     kind: str | None,
     registry: ExecutableRegistry,
+    roles: RoleFacts | None = None,
 ) -> dict[str, Any]:
     """``row`` plus ``editable`` and ``editable_reason``: whether a design session can edit that
-    saved document (the decompile round trip, as ``GET /api/library/{name}`` says). The row is
-    otherwise as the library listed it; a file that cannot be read or is no kind a session edits is
-    not editable, with the reason."""
+    saved document (the decompile round trip, as ``GET /api/library/{name}`` says, with the same
+    ``roles`` facts a design session is given). The row is otherwise as the library listed it (its
+    ``valid`` is the loader's, as ever); a file that cannot be read or is no kind a session edits
+    is not editable, with the reason."""
     if kind is None:
         return {**row, "editable": False, "editable_reason": _NOT_EDITED}
     try:
@@ -156,7 +159,7 @@ def _with_editable(
         )
     except Exception:  # a file that cannot be read is listed, and is not editable
         return {**row, "editable": False, "editable_reason": "the file cannot be read"}
-    read = decompile(kind, document, registry=registry)
+    read = decompile(kind, document, registry=registry, roles=roles)
     return {
         **row,
         "editable": read.editable,
@@ -166,10 +169,15 @@ def _with_editable(
 
 def _listing(root: Path) -> dict[str, Any]:
     registry = get_manager().executable_registry()
+    roles = role_facts()  # one read per request, the facts the Builder session is given
     return {
-        "fsms": [_with_editable(root, row, "fsm", registry) for row in list_fsms(root)],
+        "fsms": [
+            _with_editable(root, row, "fsm", registry, roles) for row in list_fsms(root)
+        ],
         "executables": [
-            _with_editable(root, row, _DESIGN_KINDS.get(row.get("kind", "")), registry)
+            _with_editable(
+                root, row, _DESIGN_KINDS.get(row.get("kind", "")), registry, roles
+            )
             for row in list_executables(
                 root,
                 bases=bases_lookup(registry),
@@ -203,10 +211,15 @@ def _read_saved(root: Path, name: str, kind: str | None) -> dict[str, Any]:
     design session can edit it. Only a validated name reaches the library readers; no model call."""
     registry = get_manager().executables
     saved = find_saved(root, name, kind)
+    roles = role_facts()  # the facts validate and a Builder session use
     verdict = check_draft(
-        saved.kind, saved.document, registry=registry, adapter=adapter_problems
+        saved.kind,
+        saved.document,
+        registry=registry,
+        adapter=adapter_problems,
+        roles=roles,
     )
-    read = decompile(saved.kind, saved.document, registry=registry)
+    read = decompile(saved.kind, saved.document, registry=registry, roles=roles)
     return {
         "name": saved.name,
         "kind": saved.kind,

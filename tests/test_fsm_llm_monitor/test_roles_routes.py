@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fsm_llm import RoleCatalog
+from fsm_llm.core.fsm_library import save_fsm
 from fsm_llm.monitor.server import app, configure
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm_monitor.support import _manager
@@ -175,3 +176,55 @@ class TestLibrarySave:
     def test_a_persona_only_role_saves_under_any_catalog(self, tmp_path):
         client = _serve(_catalog("other"), tmp_path / "lib")
         assert self._save(client, _CALM).status_code == 200
+
+
+class TestLibraryOpen:
+    """Step 39.8 (C-01): the library list and open routes judge a role with the facts of the
+    attached catalog, as the validate route and a Builder session do."""
+
+    @staticmethod
+    def _built():
+        """_PIPELINE as the builder writes it (its default edge priority), so it opens editable."""
+        doc = copy.deepcopy(_PIPELINE)
+        for state in doc["states"].values():
+            for edge in state.get("transitions", []):
+                edge["priority"] = 900
+        return doc
+
+    def _library(self, tmp_path, doc=None, name="pipeline"):
+        library = tmp_path / "lib"
+        save_fsm(library, name, doc or self._built())  # no catalog: as a CLI save would
+        return library
+
+    def _bad(self):
+        bad = self._built()
+        bad["roles"]["writer"]["model"] = "missing"
+        return bad
+
+    def test_with_a_catalog_that_has_the_connection_the_document_opens_editable(
+        self, tmp_path
+    ):
+        client = _serve(_catalog("writer"), self._library(tmp_path))
+        opened = client.get("/api/library/pipeline", params={"kind": "fsm"}).json()
+        assert opened["valid"] is True
+        assert opened["editable"] is True, opened["editable_reason"]
+        row = client.get("/api/library").json()["fsms"][0]
+        assert row["editable"] is True, row["editable_reason"]
+
+    def test_with_no_catalog_a_role_document_is_read_only_and_valid(self, tmp_path):
+        client = _serve(library=self._library(tmp_path))
+        opened = client.get("/api/library/pipeline", params={"kind": "fsm"}).json()
+        assert opened["valid"] is True and opened["editable"] is False
+        row = client.get("/api/library").json()["fsms"][0]
+        assert row["editable"] is False and "roles" in row["editable_reason"]
+
+    def test_a_catalog_that_lacks_the_connection_opens_invalid_as_validate_says(
+        self, tmp_path
+    ):
+        library = self._library(tmp_path, self._bad(), "bad")
+        client = _serve(_catalog("writer"), library)
+        opened = client.get("/api/library/bad", params={"kind": "fsm"}).json()
+        assert opened["valid"] is False
+        verdict = client.post("/api/fsm/validate", json={"library_name": "bad"}).json()
+        assert verdict["is_valid"] is False
+        assert _codes(verdict) == ["role-connection-unknown"]
