@@ -123,14 +123,18 @@ def register_monitor_handlers(
 
     ``state_roles`` is the instance's map of state id to role name (the launched
     definition's): the transition and processing events of a state that wears a role
-    carry ``data["role"]`` (``EventCollector.create_handler_callbacks``). The map is
-    read live, so the caller may fill the same dict after this call.
+    carry ``data["role"]`` (``EventCollector.create_handler_callbacks``), only for the frames of
+    ``api``'s own definition (``api.fsm_id``), so a pushed child is never shown wearing a role of
+    the parent. The map is read live, so the caller may fill the same dict after this call.
     """
     existing = monitor_handlers_on(api, collector)
     if existing:
         return existing
+    fsm_id = getattr(api, "fsm_id", None)
     handlers = _handlers_for(
-        collector.create_handler_callbacks(state_roles),
+        collector.create_handler_callbacks(
+            state_roles, fsm_id if isinstance(fsm_id, str) else None
+        ),
         collector,
         MONITOR_HANDLER_NAME,
         MONITOR_HANDLER_PRIORITY,

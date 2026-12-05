@@ -451,3 +451,78 @@ class TestTheSpanAttribute:
             "fsm_llm.event_type": "state_transition",
             "fsm_llm.role": "writer",
         }
+
+
+def _two_state_fsm(name, *, role):
+    """``a`` -> ``b``; with *role* the state ``b`` wears the role ``r`` of the table."""
+    return {
+        "name": name,
+        "description": "d",
+        "initial_state": "a",
+        **({"roles": {"r": {"persona": "Parent persona"}}} if role else {}),
+        "states": {
+            "a": {
+                "id": "a",
+                "description": "a",
+                "purpose": "a",
+                "response_instructions": "hi",
+                "transitions": [{"target_state": "b", "description": "go"}],
+            },
+            "b": {
+                "id": "b",
+                "description": "b",
+                "purpose": "b",
+                "response_instructions": "bye",
+                **({"role": "r"} if role else {}),
+            },
+        },
+    }
+
+
+class TestAPushedChildIsNotLabelledWithTheParentsRole:
+    """Step 39.14 (B-04): the map of state id to role is the launched definition's, so only the
+    frames of that definition read it; a pushed child with a state of the same id wears nothing."""
+
+    def _events(self, push_child):
+        from fsm_llm.monitor.collector import EventCollector
+        from fsm_llm.monitor.instance_manager.handlers import (
+            register_monitor_handlers,
+        )
+
+        parent = _two_state_fsm("Parent", role=True)
+        api = API.from_definition(
+            parent, llm_interface=ScriptedLLM([], default_response="ok")
+        )
+        collector = EventCollector()
+        register_monitor_handlers(api, collector, {"b": "r"})
+        conversation_id, _ = api.start_conversation()
+        if push_child:
+            api.push_fsm(conversation_id, _two_state_fsm("Child", role=False))
+        api.converse("go", conversation_id)
+        return [
+            e
+            for e in collector.get_events()
+            if e.event_type in ("state_transition", "pre_processing", "post_processing")
+        ]
+
+    def test_the_root_frame_still_carries_its_role(self):
+        events = self._events(push_child=False)
+        assert any(e.data == {"role": "r"} for e in events)
+
+    def test_a_child_frame_with_the_same_state_id_carries_none(self):
+        events = self._events(push_child=True)
+        assert events and all("role" not in e.data for e in events)
+
+    def test_with_a_definition_a_context_that_names_none_gets_no_role(self):
+        from fsm_llm.monitor.collector import EventCollector
+
+        collector = EventCollector()
+        callbacks = collector.create_handler_callbacks({"b": "r"}, "fsm_X")
+        context = {"_conversation_id": "c"}
+        callbacks["PRE_TRANSITION"](
+            context, "a", "b"
+        )  # no `_fsm_id`: it cannot be told
+        callbacks["PRE_TRANSITION"]({**context, "_fsm_id": "fsm_Y"}, "a", "b")
+        callbacks["PRE_TRANSITION"]({**context, "_fsm_id": "fsm_X"}, "a", "b")
+        by_age = list(reversed(collector.get_events()))
+        assert [e.data for e in by_age] == [{}, {}, {"role": "r"}]

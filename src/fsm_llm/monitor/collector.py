@@ -281,7 +281,9 @@ class EventCollector:
         return _sink
 
     def create_handler_callbacks(
-        self, state_roles: Mapping[str, str] | None = None
+        self,
+        state_roles: Mapping[str, str] | None = None,
+        fsm_id: str | None = None,
     ) -> dict[str, Any]:
         """Create callback functions for each handler timing point.
 
@@ -300,17 +302,23 @@ class EventCollector:
         for a transition, the current state for a processing event), and only when that state
         wears one. With no map, or a state with no role, the event is exactly what it was
         without roles (no ``role`` key). Start, end, error and context-update events never
-        carry it.
+        carry it. ``fsm_id`` (the definition ``state_roles`` belongs to, ``API.fsm_id``) limits
+        that to the frames of that definition: the handler context names its frame's
+        definition in ``_fsm_id``, so a pushed child that shares a state id with a role state of
+        the parent is not shown wearing the parent's role (a context that names no definition
+        gets no role either). With ``None`` every frame is read through the map, as before.
         """
         return {
             "START_CONVERSATION": self._on_start_conversation,
             "PRE_PROCESSING": self._plain(
-                EVENT_PRE_PROCESSING, "Processing started", state_roles
+                EVENT_PRE_PROCESSING, "Processing started", state_roles, fsm_id
             ),
             "POST_PROCESSING": self._plain(
-                EVENT_POST_PROCESSING, "Processing completed", state_roles
+                EVENT_POST_PROCESSING, "Processing completed", state_roles, fsm_id
             ),
-            "PRE_TRANSITION": partial(self._on_pre_transition, state_roles=state_roles),
+            "PRE_TRANSITION": partial(
+                self._on_pre_transition, state_roles=state_roles, fsm_id=fsm_id
+            ),
             "CONTEXT_UPDATE": self._plain(EVENT_CONTEXT_UPDATE, "Context updated"),
             "END_CONVERSATION": self._on_end_conversation,
             "ERROR": self._on_error,
@@ -342,6 +350,7 @@ class EventCollector:
         event_type: str,
         message: str,
         state_roles: Mapping[str, str] | None = None,
+        fsm_id: str | None = None,
     ) -> Any:
         """A callback that records one ``event_type`` event for the conversation; with
         ``state_roles`` the event carries the role of the current state (see
@@ -356,7 +365,9 @@ class EventCollector:
                 MonitorEvent(
                     event_type=event_type,
                     conversation_id=context.get("_conversation_id", ""),
-                    data=_role_data(state_roles, _state_of(context, current_state)),
+                    data=_role_data(
+                        state_roles, _state_of(context, current_state), context, fsm_id
+                    ),
                     message=message,
                 )
             )
@@ -370,6 +381,7 @@ class EventCollector:
         current_state: str | None = None,
         target_state: str | None = None,
         state_roles: Mapping[str, str] | None = None,
+        fsm_id: str | None = None,
     ) -> dict[str, Any]:
         conv_id = context.get("_conversation_id", "")
         source = _state_of(context, current_state)
@@ -380,7 +392,7 @@ class EventCollector:
                 conversation_id=conv_id,
                 source_state=source,
                 target_state=target,
-                data=_role_data(state_roles, target),
+                data=_role_data(state_roles, target, context, fsm_id),
                 message=f"Transition: {source} -> {target}",
                 level="INFO",
             )
@@ -598,9 +610,17 @@ def _state_of(context: dict[str, Any], state: str | None) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _role_data(state_roles: Mapping[str, str] | None, state: str) -> dict[str, Any]:
+def _role_data(
+    state_roles: Mapping[str, str] | None,
+    state: str,
+    context: Mapping[str, Any],
+    fsm_id: str | None,
+) -> dict[str, Any]:
     """``{"role": NAME}`` when *state* wears a role in *state_roles*, else ``{}`` (the key is
-    absent, never ``None``, so an event of a role-free run keeps its bytes)."""
+    absent, never ``None``, so an event of a role-free run keeps its bytes). With *fsm_id* the
+    map answers only for a frame of that definition (``_fsm_id`` of the context)."""
+    if fsm_id is not None and context.get("_fsm_id") != fsm_id:
+        return {}
     role = state_roles.get(state) if state_roles else None
     return {"role": role} if isinstance(role, str) and role else {}
 
