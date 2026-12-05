@@ -22,8 +22,9 @@ Interface contract:
       as ``purpose_scope``: wrap a non-stream call, or the single ``await`` that opens or reads
       a stream, never a ``yield``. A label only: it never reaches a request, a builder or a
       provider.
-    - ``current_role() -> str | None``: the role name in this context, or ``None``. Written
-      nowhere yet: the event log reads it from step 19 on.
+    - ``current_role() -> str | None``: the role name in this context, or ``None``. The event log
+      reads it where it reads the purpose (``runtime.scope.role_field``, plan 32019baf step 19)
+      and writes it as the ``role`` of an ``llm/request`` only.
 """
 
 from __future__ import annotations

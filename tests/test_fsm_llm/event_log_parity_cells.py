@@ -399,6 +399,64 @@ def call_cell(log: Any, use_async: bool, work: Path) -> Run:
     return Run(outcome, provider.received, cid)
 
 
+def role_fsm() -> dict[str, Any]:
+    """``start`` (no role, speaking) goes to ``talk``, whose role ``writer`` names a connection and
+    a persona: its field extraction (``city``) and its replies run on that connection; the
+    greeting and the first reply are the base interface's."""
+    go = {"target_state": "talk", "description": "go", "priority": 1}
+    stay = {
+        "target_state": "end", "description": "done", "priority": 1,
+        "conditions": [{"description": "d", "logic": {"==": [1, 2]}}],
+    }  # fmt: skip
+    return {
+        "name": "Roles",
+        "description": "A role per phase",
+        "initial_state": "start",
+        "persona": "Pia",
+        "roles": {"writer": {"model": "writer", "persona": "A careful writer"}},
+        "states": {
+            "start": _state("start", "Greet the user", transitions=[go]),
+            "talk": _state(
+                "talk", "Answer the user", role="writer", transitions=[stay],
+                field_extractions=[{
+                    "field_name": "city", "field_type": "str",
+                    "extraction_instructions": "the city the user names",
+                }],
+            ),
+            "end": _state("end", "Say bye"),
+        },
+    }  # fmt: skip
+
+
+def role_cell(log: Any, use_async: bool, work: Path) -> Run:
+    """A conversation whose ``talk`` state wears a role served by a catalog connection (plan
+    32019baf step 19). NOT in ``CELLS``: the golden of ``CELLS`` is written from the parent of the
+    event producers, which has no roles; this cell is only ever compared log on to log off."""
+    from fsm_llm import RoleCatalog
+
+    llm, provider = new_interface(), Provider({"city": lambda n: "Rome"})
+    writer = LiteLLMInterface(model="gpt-4o-mini", api_key="sk-parity-writer")
+    catalog = RoleCatalog(connections={"writer": writer})
+    api = API(
+        role_fsm(), llm_interface=llm, roles=catalog,
+        session_store=FileSessionStore(work), **_logged(log),
+    )  # fmt: skip
+
+    async def body() -> tuple[str, list[str]]:
+        cid, hello = await step(use_async, api, "start_conversation")
+        replies = [hello, await step(use_async, api, "converse", "hi", cid)]
+        replies.append(await step(use_async, api, "converse", "Rome", cid))
+        return cid, replies
+
+    with patched(provider):
+        cid, replies = drive(body(), use_async)
+    outcome = observe(
+        api, cid, llm, provider, work, replies=replies,
+        role_usage=catalog.usage().model_dump(),
+    )  # fmt: skip
+    return Run(outcome, provider.received, cid)
+
+
 def _agent_fields(tool: str, stop_after: int) -> dict[str, Callable[[int], Any]]:
     """The field answers of a ``ReactAgent``: select *tool* until the *stop_after*-th think."""
     return {

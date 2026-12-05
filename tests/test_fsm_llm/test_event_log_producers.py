@@ -1509,3 +1509,121 @@ class TestTheLogOffPath:
                         llm.generate_response(_request())
         assert llm.calls("generate_response") == []
         assert EventType.LLM_REQUEST.value in {e["type"] for e in log.read("root-1")}
+
+
+class TestTheRoleLabel:
+    """``llm/request`` carries ``role`` only when a role scope is set (plan 32019baf, step 19).
+
+    The label is read where the purpose is read, on the caller's side, before any lane job is
+    built; it is on the request only (the usage fold joins a reply or an error to its request by
+    ``request_seq``); a request with no role keeps its line byte for byte (the key is absent)."""
+
+    @staticmethod
+    def _logged_call(
+        log: EventLog, role: str | None, *, stream: bool = False
+    ) -> list[dict[str, Any]]:
+        from fsm_llm.llm.purpose import role_scope
+
+        llm = ScriptedLLM(stream_chunks=["a", "b"], default_response="ok")
+        root = f"root-{len(list(log.conversation_ids()))}"
+        with bind(log, root), role_scope(role):
+            if stream:
+                with llm_call(llm, "response_stream", _request(), stream=True) as call:
+                    call.stream_done(
+                        "".join(call.stream(llm.generate_response_stream(_request())))
+                    )
+            else:
+                with llm_call(llm, "response_generation", _request()) as call:
+                    call.response(llm.generate_response(_request()))
+        return list(log.read(root))
+
+    @pytest.mark.parametrize("stream", [False, True])
+    def test_a_request_under_a_role_scope_carries_the_role_and_nothing_else_is_labelled(
+        self, log: EventLog, stream: bool
+    ):
+        request, response = self._logged_call(log, "writer", stream=stream)
+        assert (request["type"], request["role"]) == ("llm/request", "writer")
+        assert response["type"] == "llm/response"
+        assert "role" not in response
+
+    @pytest.mark.parametrize("stream", [False, True])
+    def test_a_request_with_no_role_scope_is_the_line_it_always_was(
+        self, log: EventLog, stream: bool
+    ):
+        plain = self._logged_call(log, None, stream=stream)[0]
+        labelled = self._logged_call(log, "writer", stream=stream)[0]
+        assert "role" not in plain
+        assert {k: v for k, v in labelled.items() if k != "role"}.keys() == plain.keys()
+        assert "role" in labelled
+
+    @pytest.mark.parametrize("name", ["", "not a role", "9lives", "a/b", "x" * 101])
+    def test_a_label_that_is_not_a_role_name_is_dropped_not_written(
+        self, log: EventLog, name: str
+    ):
+        assert "role" not in self._logged_call(log, name)[0]
+
+    def test_a_long_underscored_role_name_the_loader_accepts_is_written(
+        self, log: EventLog
+    ):
+        # `ROLE_NAME_PATTERN` is the narrower CONNECTION rule: a role name may start with `_`
+        # and be 100 characters long, so the label rule is the loader's (`is_role_name`).
+        for name in ("_hidden", "r" * 100):
+            assert self._logged_call(log, name)[0]["role"] == name
+
+    def test_a_failed_call_writes_its_error_without_the_label(self, log: EventLog):
+        from fsm_llm.llm.purpose import role_scope
+
+        llm = ScriptedLLM()
+        with bind(log, "root-1"), role_scope("writer"):
+            with pytest.raises(RuntimeError):
+                with llm_call(llm, "response_generation", _request()):
+                    raise RuntimeError("PRIVATE")
+        request, error = list(log.read("root-1"))
+        assert request["role"] == "writer"
+        assert error["type"] == "provider/error" and "role" not in error
+
+    async def test_an_async_request_is_labelled_though_its_write_runs_on_a_lane(
+        self, log: EventLog
+    ):
+        from fsm_llm.llm.purpose import role_scope
+        from fsm_llm.runtime import allm_call
+
+        llm = ScriptedLLM(default_response="ok")
+        with bind(log, "root-1"):
+            for role in ("writer", None):
+                with role_scope(role):
+                    async with allm_call(
+                        llm, "response_generation", _request()
+                    ) as call:
+                        await call.aresponse(llm.generate_response(_request()))
+        first, _, second, _ = list(log.read("root-1"))
+        assert first["role"] == "writer"
+        assert "role" not in second
+
+    def test_the_role_state_of_a_product_run_labels_its_calls_and_not_the_others(
+        self, log: EventLog
+    ):
+        from fsm_llm import RoleCatalog
+        from tests.test_fsm_llm.event_log_parity_cells import role_fsm
+
+        base = ScriptedLLM(responses={"start": "hello", "talk": "base talk"})
+        writer = ScriptedLLM(
+            extraction_data={"city": "Rome"}, responses={"talk": "writer talk"}
+        )
+        api = API(
+            role_fsm(),
+            llm_interface=base,
+            roles=RoleCatalog(connections={"writer": writer}),
+            event_log=log,
+        )
+        cid, _ = api.start_conversation()
+        assert api.converse("hi", cid) == "writer talk"
+        events = _events(log, cid)
+        requests = [e for e in events if e["type"] == "llm/request"]
+        assert [e.get("role") for e in requests] == [None] + ["writer"] * (
+            len(requests) - 1
+        )
+        assert len(requests) >= 3 and {e["source"] for e in requests} == {"engine"}
+        assert not [e for e in events if e["type"] != "llm/request" and "role" in e]
+        assert len(writer.calls("generate_response")) == 1
+        assert base.calls("generate_response")[0] is not None

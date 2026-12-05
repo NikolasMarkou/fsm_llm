@@ -26,7 +26,9 @@ Interface contract (callers: ``engine`` in steps 7 and 8, tests):
       request observer here logs the exact provider request of a ``LiteLLMInterface``.
     - Event fields: ``llm/request`` ``source`` (``"provider"`` or ``"engine"``), ``call_type``,
       ``purpose`` (a ``Purpose`` value, also on ``llm/response`` and ``provider/error``: the
-      ``llm.purpose`` scope, else the one the call type implies), ``model``, ``stream``, ``prompt_ref`` (a blob: the allow-listed provider input, or
+      ``llm.purpose`` scope, else the one the call type implies), ``role`` (on ``llm/request``
+      ONLY, and only when a role scope is set: the role NAME, ``llm.purpose.role_scope``; absent
+      otherwise), ``model``, ``stream``, ``prompt_ref`` (a blob: the allow-listed provider input, or
       ``{source, request_type, request}``); ``llm/response`` ``request_seq``, ``source``,
       ``call_type``, ``response_ref``, ``finish_reason``, or ``unrecorded: true`` when the reply
       cannot be written (the call still succeeds), plus ``stream`` and ``abandoned`` for a
@@ -60,12 +62,13 @@ from functools import partial
 from typing import Any, NamedTuple
 
 from fsm_llm.aio import run_sync
+from fsm_llm.core.definitions.role import is_role_name
 from fsm_llm.core.redaction import redact_context
 from fsm_llm.core.tool_observer import install_tool_observer, reset_tool_observer
 from fsm_llm.llm.failures import classify_failure
 from fsm_llm.llm.observer import install_observer, reset_observer
 from fsm_llm.llm.parsing import _finish_reason
-from fsm_llm.llm.purpose import resolve_purpose
+from fsm_llm.llm.purpose import current_role, resolve_purpose
 from fsm_llm.llm.usage import usage_counts
 from fsm_llm.logging import logger
 from fsm_llm.runtime.constants import MAX_PAYLOAD_DEPTH, USAGE_TOKEN_FIELDS
@@ -256,6 +259,18 @@ def error_fields(error: BaseException, *, tools_sent: bool) -> dict[str, Any]:
     return fields
 
 
+def role_field() -> dict[str, str]:
+    """``{"role": name}`` when a role scope is set in THIS context and holds a role name, else
+    ``{}``: the ``role`` label of an ``llm/request`` (plan 32019baf, step 19), spread into the
+    fields of ``log_request`` so a request with no role keeps its line byte for byte (the key is
+    absent, never ``None``). Read where ``resolve_purpose`` is read, on the caller's side before
+    the lane job is built (the job runs in a copy of this context, so a read inside it would see
+    the same value; the rule keeps the read from depending on that); never on ``llm/response`` or
+    ``provider/error`` (the fold joins them to their request by ``request_seq``)."""
+    role = current_role()
+    return {"role": role} if role is not None and is_role_name(role) else {}
+
+
 def log_request(scope: TurnScope, build: Callable[[], Any], **fields: Any) -> int:
     """Build the request blob, write it and the ``llm/request`` checkpoint; fail closed.
 
@@ -376,6 +391,7 @@ class _ScopeObserver:
             purpose=purpose,
             model=model,
             stream=stream,
+            **role_field(),
         )
         self.last_request_seq = seq
         model = model if isinstance(model, str) else None

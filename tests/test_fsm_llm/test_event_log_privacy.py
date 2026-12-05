@@ -152,6 +152,13 @@ class TestTheLevelAndItsDefault:
         assert SHAPE_FIELDS[EventType.TOOL_CALL] >= {"name", "call_id", "argument_keys"}
         assert "arguments" not in SHAPE_FIELDS[EventType.TOOL_CALL]
 
+    def test_the_role_label_is_a_shape_field_of_the_request_only(self):
+        # plan 32019baf step 19: a role NAME is a name like a state id; the reply and the error
+        # are joined to their request by `request_seq` and never carry it
+        assert "role" in SHAPE_FIELDS[EventType.LLM_REQUEST]
+        assert "role" not in SHAPE_FIELDS[EventType.LLM_RESPONSE]
+        assert "role" not in SHAPE_FIELDS[EventType.PROVIDER_ERROR]
+
     def test_an_unknown_field_and_an_unlisted_type_fail_closed(self, tmp_path: Path):
         ref = "sha256:" + "a" * 64
         with _shape(tmp_path) as log:

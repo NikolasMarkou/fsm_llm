@@ -55,6 +55,7 @@ __all__ = [
     "ROLE_NAME_PATTERN",
     "ROLE_TOOL_NAME_PATTERN",
     "Role",
+    "is_role_name",
     "role_digest",
     "role_problem",
 ]
@@ -164,6 +165,18 @@ class Role(BaseModel):
         return value
 
 
+def is_role_name(value: object) -> bool:
+    """True when *value* can be a role NAME: an ASCII identifier of at most
+    ``ROLE_ID_MAX_LENGTH`` characters, the rule ``role_problem`` applies to the keys of
+    ``roles``. The one test of a role label read back from a log (``llm/request`` and
+    ``usage_by_role``): ``ROLE_NAME_PATTERN`` is the CONNECTION name rule and is narrower."""
+    return (
+        isinstance(value, str)
+        and len(value) <= ROLE_ID_MAX_LENGTH
+        and _ASCII_IDENTIFIER.fullmatch(value) is not None
+    )
+
+
 def role_problem(definition: Any) -> str | None:
     """The first role defect of *definition*, as a message, else ``None``.
 
@@ -172,7 +185,7 @@ def role_problem(definition: Any) -> str | None:
     """
     roles = getattr(definition, "roles", None) or {}
     for name in roles:
-        if not _ASCII_IDENTIFIER.fullmatch(name) or len(name) > ROLE_ID_MAX_LENGTH:
+        if not is_role_name(name):
             return (
                 f"role name {name!r} must be an ASCII identifier of at most "
                 f"{ROLE_ID_MAX_LENGTH} characters"

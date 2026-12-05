@@ -115,7 +115,7 @@ SHAPE_FIELDS: Mapping[EventType, frozenset[str]] = MappingProxyType(
     {
         EventType.TURN_START: frozenset({"state", "has_user_message", "source"}),
         EventType.TURN_END: frozenset({"outcome"}),
-        EventType.LLM_REQUEST: frozenset({*_PROVIDER_CALL, "model"}),
+        EventType.LLM_REQUEST: frozenset({*_PROVIDER_CALL, "model", "role"}),
         EventType.LLM_RESPONSE: frozenset(
             {
                 *_PROVIDER_CALL,

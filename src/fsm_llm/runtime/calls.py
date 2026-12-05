@@ -50,6 +50,7 @@ from fsm_llm.runtime.scope import (
     log_request,
     request_body,
     response_fields,
+    role_field,
     write_quietly,
 )
 
@@ -313,6 +314,7 @@ def llm_call(
         purpose=purpose,
         model=interface_model(interface),
         stream=bool(stream),
+        **role_field(),
     )
     with _recorded(scope, seq, call_type, purpose, tools_sent, stream) as call:
         yield call
@@ -346,6 +348,7 @@ async def allm_call(
         purpose=purpose,
         model=interface_model(interface),
         stream=bool(stream),
+        **role_field(),
     )
     with _recorded(scope, seq, call_type, purpose, tools_sent, stream) as call:
         yield call

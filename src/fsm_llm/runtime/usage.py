@@ -26,7 +26,7 @@ Interface contract (callers: ``engine.api.calls`` (settle) for the outage reader
       the events given must include the requests (``log.read(id)`` does; a ``log.query`` that
       leaves them out folds everything as unattributed). One tree per call: ``seq`` is per
       tree. A call with no label, an outcome whose request is not in *events* and a label that
-      is not a role name (``ROLE_NAME_PATTERN``) fall in ``USAGE_UNATTRIBUTED_ROLE`` (``"-"``);
+      is not a role name (``is_role_name``) fall in ``USAGE_UNATTRIBUTED_ROLE`` (``"-"``);
       every event lands in exactly one bucket, so the sums equal ``usage_from_events``. The
       label is a record of the role scope (``llm.purpose.role_scope``) and decides nothing.
     - ``log_position(log, root_id) -> int``: the last ``seq`` of the tree (0 for none).
@@ -55,13 +55,12 @@ Imports ``llm`` and ``runtime`` modules only.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
 from fsm_llm.core.codes import Purpose
 from fsm_llm.core.definitions import LLMCallCounts, LLMUsage
-from fsm_llm.core.definitions.role import ROLE_NAME_PATTERN
+from fsm_llm.core.definitions.role import is_role_name
 from fsm_llm.llm.purpose import purpose_of
 from fsm_llm.llm.usage import (
     UsageRecord,
@@ -78,7 +77,6 @@ from fsm_llm.runtime.signals import FrameSignals, frame_signals
 _REQUEST = EventType.LLM_REQUEST.value
 _RESPONSE = EventType.LLM_RESPONSE.value
 _ERROR = EventType.PROVIDER_ERROR.value
-_ROLE_NAME = re.compile(ROLE_NAME_PATTERN)
 
 
 def _tokens_of(event: Mapping[str, Any]) -> tuple[int, int, int] | None:
@@ -100,9 +98,7 @@ def _purpose_key(event: Mapping[str, Any], call_type: str) -> str:
 def _role_label(event: Mapping[str, Any]) -> str | None:
     """The ``role`` of a ``llm/request`` event when it is a role name, else ``None``."""
     role = event.get("role")
-    if isinstance(role, str) and _ROLE_NAME.fullmatch(role):
-        return role
-    return None
+    return role if is_role_name(role) else None
 
 
 def _records(

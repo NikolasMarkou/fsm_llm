@@ -8,7 +8,8 @@ interface with its own meter. Three readers must see it and one must not:
   errors of the role interfaces beside the API's own, so a provider outage on a role connection
   is an outage;
 - the usage fold of the event log (``usage_by_role``) groups a call by the ``role`` label of its
-  ``llm/request`` (the label is written from step 19 on, so these rows fold hand-built events);
+  ``llm/request`` (these rows fold hand-built events; the label of a real log is proven in
+  ``test_event_log_role.py``);
 - the API's own meter does NOT absorb a role call: ``api.llm_interface.usage()`` counts the base
   interface only, and the two sums are never added.
 """
@@ -119,7 +120,7 @@ class TestUsageByRole:
         assert set(by_role) == {USAGE_UNATTRIBUTED_ROLE}
         assert (by_role[USAGE_UNATTRIBUTED_ROLE].calls) == 2
 
-    @pytest.mark.parametrize("label", ["", "9lives", "a/b", "x" * 80, 7, ["w"], {}])
+    @pytest.mark.parametrize("label", ["", "9lives", "a/b", "x" * 101, 7, ["w"], {}])
     def test_a_label_that_is_not_a_role_name_is_unattributed(self, label: Any) -> None:
         by_role = usage_by_role([_request(1, label), _response(2, 1)])
         assert set(by_role) == {USAGE_UNATTRIBUTED_ROLE}
@@ -381,3 +382,14 @@ class TestARoleCallIsMeteredOnItsOwnConnection:
         assert catalog.usage().calls == 0
         assert conn.usage().calls == 0
         assert base.usage().calls > 0
+
+
+class TestARoleNameTheLoaderAcceptsIsAttributed:
+    """The fold and the loader share ONE rule (``is_role_name``): a role named with a leading
+    underscore, or 100 characters long, is a legal role and must not fall in the unattributed
+    bucket (``ROLE_NAME_PATTERN`` is the narrower connection-name rule)."""
+
+    @pytest.mark.parametrize("name", ["_hidden", "r" * 100, "Writer_2"])
+    def test_a_legal_role_name_is_a_bucket(self, name: str) -> None:
+        by_role = usage_by_role([_request(1, name), _response(2, 1)])
+        assert set(by_role) == {name}
