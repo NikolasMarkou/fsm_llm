@@ -1,8 +1,6 @@
 """The body of the Evaluator-Optimizer evaluation handler (plan a555dcfe step 18, D-029).
 
-Moved from ``EvaluatorOptimizerAgent._run_evaluation`` (gone since plan 32019baf step 41; the tests call
-this function); the library factory ``agents.evalopt_evaluator``
-(``library_stepwise.py``) wraps it. Interface
+The library factory ``agents.evalopt_evaluator`` (``library_stepwise.py``) wraps it. Interface
 contract: ``evaluate_output(context, evaluation_fn, max_refinements)`` returns a context delta;
 *max_refinements* is the default for a context that carries no ``_max_refinements``. A raising or
 wrong-typed *evaluation_fn* is a failed evaluation (``run_evaluation_fn``), never an error here. Not in
