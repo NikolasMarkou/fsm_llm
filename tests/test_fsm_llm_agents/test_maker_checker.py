@@ -27,6 +27,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from tests.pattern_fsms import build_maker_checker_fsm
 from tests.pattern_seams import track_revisions
+from tests.test_fsm_llm_agents.support import _run_recording_states
 
 # -------------------------------------------------------------------------
 # MakerCheckerAgent creation
@@ -783,19 +784,6 @@ class _NullCheckerLLM(_CheckerSilentLLM):
     _SILENT = frozenset(
         {ContextKeys.CHECKER_PASSED, "quality_score", "checker_feedback"}
     )
-
-
-def _run_recording_states(agent: Any, task: str) -> tuple[Any, list[str]]:
-    """Run the agent; return (result, state before each loop turn)."""
-    states: list[str] = []
-    real_hook = agent._on_loop_iteration
-
-    def _hook(api: Any, conversation_id: str, iteration: int) -> None:
-        states.append(api.get_current_state(conversation_id))
-        real_hook(api, conversation_id, iteration)
-
-    agent._on_loop_iteration = _hook
-    return agent.run(task), states
 
 
 class TestMakerCheckerNullExtraction:

@@ -36,26 +36,8 @@ from tests.pattern_fsms import build_reflexion_fsm
 from tests.test_fsm_llm_agents.support import (
     SequenceMockLLM,
     _bug_fixes_make_registry,
+    _make_registry,
 )
-
-
-def _search(params):
-    return f"Results for: {params.get('query', '')}"
-
-
-def _calculate(params):
-    return eval(params.get("expression", "0"))
-
-
-def _make_registry() -> ToolRegistry:
-    """Create a registry with dummy tools."""
-    registry = ToolRegistry()
-    registry.register_function(_search, name="search", description="Search the web")
-    registry.register_function(
-        _calculate, name="calculate", description="Calculate expression"
-    )
-    return registry
-
 
 # ---------------------------------------------------------------------------
 # ReflexionAgent creation

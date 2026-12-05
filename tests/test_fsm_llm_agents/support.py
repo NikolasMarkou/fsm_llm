@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from typing import Any
 
 from pydantic import BaseModel
 
+from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.core.definitions import (
+    DataExtractionResponse,
     FieldExtractionRequest,
     FieldExtractionResponse,
     ResponseGenerationRequest,
@@ -106,3 +109,94 @@ def _layer_probe_output(probe: str) -> str:
         timeout=300,
         check=True,
     ).stdout
+
+
+class _DecisionLLM(LLMInterface):
+    """Mock LLM that answers ``key`` from ``decisions`` in order.
+
+    Every other field, and every ``- "name"`` a bulk prompt lists, gets a
+    filler value. One turn's field pass and bulk pass see the same decision;
+    the last decision repeats once the list is exhausted.
+    """
+
+    def __init__(self, key: str, decisions: list[bool]) -> None:
+        self.model = "mock-model"
+        self.key = key
+        self.decisions = decisions
+        self.asked = 0
+        self._pending: bool | None = None
+
+    def _next(self) -> bool:
+        value = self.decisions[min(self.asked, len(self.decisions) - 1)]
+        self.asked += 1
+        return value
+
+    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
+        name = request.field_name
+        value: Any = "text"
+        if name == self.key:
+            value = self._pending = self._next()
+        elif name == ContextKeys.SUBTASKS:
+            value = ["subtask"]
+        return FieldExtractionResponse(
+            field_name=name, value=value, confidence=0.9, reasoning="m", is_valid=True
+        )
+
+    def extract_bulk_data(self, request: Any) -> DataExtractionResponse:
+        data: dict[str, Any] = {}
+        for name in re.findall(r'- "(\w+)"', request.system_prompt):
+            if name != self.key:
+                data[name] = "text"
+            elif self._pending is not None:
+                data[name], self._pending = self._pending, None
+            else:
+                data[name] = self._next()
+        return DataExtractionResponse(extracted_data=data)
+
+    def generate_response(
+        self, request: ResponseGenerationRequest
+    ) -> ResponseGenerationResponse:
+        return ResponseGenerationResponse(
+            message="ok", message_type="response", reasoning="m"
+        )
+
+
+def _run_recording_states(agent: Any, task: str) -> tuple[Any, list[str]]:
+    """Run the agent; return (result, state before each loop turn)."""
+    states: list[str] = []
+    real_hook = agent._on_loop_iteration
+
+    def _hook(api: Any, conversation_id: str, iteration: int) -> None:
+        states.append(api.get_current_state(conversation_id))
+        real_hook(api, conversation_id, iteration)
+
+    agent._on_loop_iteration = _hook
+    return agent.run(task), states
+
+
+def _search(params: dict) -> str:
+    return f"Results for: {params.get('query', '')}"
+
+
+def _calculate(params: dict) -> Any:
+    return eval(params.get("expression", "0"))
+
+
+def _make_registry() -> ToolRegistry:
+    """Create a registry with the dummy ``search`` and ``calculate`` tools."""
+    registry = ToolRegistry()
+    registry.register_function(_search, name="search", description="Search the web")
+    registry.register_function(
+        _calculate, name="calculate", description="Calculate expression"
+    )
+    return registry
+
+
+class _FakeApi:
+    """The one seam a handler-registering ``_register_handlers`` call needs."""
+
+    def __init__(self) -> None:
+        self.handlers: list[Any] = []
+
+    def register_handler(self, handler: Any) -> None:
+        self.handlers.append(handler)

@@ -37,6 +37,7 @@ from fsm_llm.core.names import NameRegistry
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableError, ExecutableRegistry
 from tests import pattern_runs as runs
+from tests.test_fsm_llm_agents.support import _FakeApi
 
 _FIRST_FOUR = [
     "agents.tool_executor",
@@ -44,14 +45,6 @@ _FIRST_FOUR = [
     "agents.think_fresh_keys",
     "agents.feedback_consumed",
 ]
-
-
-class _FakeApi:
-    def __init__(self) -> None:
-        self.handlers: list[Any] = []
-
-    def register_handler(self, handler: Any) -> None:
-        self.handlers.append(handler)
 
 
 def _react(**kw: Any) -> ReactAgent:

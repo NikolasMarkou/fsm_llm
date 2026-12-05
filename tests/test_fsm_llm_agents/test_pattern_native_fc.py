@@ -39,20 +39,13 @@ from fsm_llm.testing import final_reply
 from tests import pattern_runs as runs
 from tests.test_fsm_llm.test_completion_state import _ScriptedLLM
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
+from tests.test_fsm_llm_agents.support import _FakeApi
 
 _K = NativeFCContextKeys
 
 
 class _Out(BaseModel):
     answer: str
-
-
-class _FakeApi:
-    def __init__(self) -> None:
-        self.handlers: list[Any] = []
-
-    def register_handler(self, handler: Any) -> None:
-        self.handlers.append(handler)
 
 
 def _agent(llm: Any = None, **config: Any) -> NativeFunctionCallingReactAgent:

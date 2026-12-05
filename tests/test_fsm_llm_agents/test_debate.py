@@ -3,9 +3,6 @@ from __future__ import annotations
 """Tests for fsm_llm.agents.debate module."""
 
 
-import re
-from typing import Any
-
 import pytest
 
 from fsm_llm.agents.constants import ContextKeys, DebateStates, Defaults, HandlerNames
@@ -13,16 +10,13 @@ from fsm_llm.agents.debate import DebateAgent
 from fsm_llm.agents.definitions import AgentConfig, DebateRound
 from fsm_llm.core.definitions import (
     AgentError,
-    DataExtractionResponse,
     FieldExtractionRequest,
     FieldExtractionResponse,
     FSMDefinition,
-    ResponseGenerationRequest,
-    ResponseGenerationResponse,
 )
-from fsm_llm.llm import LLMInterface
 from fsm_llm.testing import PromptGroundedLLM
 from tests.pattern_fsms import build_debate_fsm
+from tests.test_fsm_llm_agents.support import _DecisionLLM, _run_recording_states
 
 
 class TestDebateAgentCreation:
@@ -233,69 +227,6 @@ class TestDebateConstants:
 
     def test_handler_name_debate_judge(self):
         assert HandlerNames.DEBATE_JUDGE == "DebateJudge"
-
-
-class _DecisionLLM(LLMInterface):
-    """Mock LLM that answers ``key`` from ``decisions`` in order.
-
-    Every other field, and every ``- "name"`` a bulk prompt lists, gets a
-    filler value. One turn's field pass and bulk pass see the same decision;
-    the last decision repeats once the list is exhausted.
-    """
-
-    def __init__(self, key: str, decisions: list[bool]) -> None:
-        self.model = "mock-model"
-        self.key = key
-        self.decisions = decisions
-        self.asked = 0
-        self._pending: bool | None = None
-
-    def _next(self) -> bool:
-        value = self.decisions[min(self.asked, len(self.decisions) - 1)]
-        self.asked += 1
-        return value
-
-    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        name = request.field_name
-        value: Any = "text"
-        if name == self.key:
-            value = self._pending = self._next()
-        elif name == ContextKeys.SUBTASKS:
-            value = ["subtask"]
-        return FieldExtractionResponse(
-            field_name=name, value=value, confidence=0.9, reasoning="m", is_valid=True
-        )
-
-    def extract_bulk_data(self, request: Any) -> DataExtractionResponse:
-        data: dict[str, Any] = {}
-        for name in re.findall(r'- "(\w+)"', request.system_prompt):
-            if name != self.key:
-                data[name] = "text"
-            elif self._pending is not None:
-                data[name], self._pending = self._pending, None
-            else:
-                data[name] = self._next()
-        return DataExtractionResponse(extracted_data=data)
-
-    def generate_response(
-        self, request: ResponseGenerationRequest
-    ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="ok", message_type="response", reasoning="m"
-        )
-
-
-def _run_recording_states(agent: Any, task: str) -> tuple[Any, list[str]]:
-    """Run the agent; return (result, state before each loop turn)."""
-    states: list[str] = []
-    real_hook = agent._on_loop_iteration
-
-    def _hook(api: Any, conversation_id: str, iteration: int) -> None:
-        states.append(api.get_current_state(conversation_id))
-        real_hook(api, conversation_id, iteration)
-
-    agent._on_loop_iteration = _hook
-    return agent.run(task), states
 
 
 class TestConsensusTypedExtraction:

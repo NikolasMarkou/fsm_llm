@@ -38,14 +38,7 @@ from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.handlers import HandlerTiming
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_debate_fsm
-
-
-class _FakeApi:
-    def __init__(self) -> None:
-        self.handlers: list[Any] = []
-
-    def register_handler(self, handler: Any) -> None:
-        self.handlers.append(handler)
+from tests.test_fsm_llm_agents.support import _FakeApi
 
 
 def _agent(**kw: Any) -> DebateAgent:

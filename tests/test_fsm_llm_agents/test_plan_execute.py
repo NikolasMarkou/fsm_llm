@@ -28,25 +28,7 @@ from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_plan_execute_fsm
 from tests.pattern_seams import result_checker
-
-
-def _search(params):
-    return f"Results for: {params.get('query', '')}"
-
-
-def _calculate(params):
-    return eval(params.get("expression", "0"))
-
-
-def _make_registry() -> ToolRegistry:
-    """Create a registry with dummy tools."""
-    registry = ToolRegistry()
-    registry.register_function(_search, name="search", description="Search the web")
-    registry.register_function(
-        _calculate, name="calculate", description="Calculate expression"
-    )
-    return registry
-
+from tests.test_fsm_llm_agents.support import _make_registry
 
 # ---------------------------------------------------------------------------
 # PlanExecuteAgent creation
