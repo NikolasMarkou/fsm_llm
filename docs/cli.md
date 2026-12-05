@@ -59,6 +59,12 @@ load, or `--list` or `--name` without `--library` is one `Error:` line on stderr
 usage error (exit 2): `--library` with neither `--list` nor `--name`, `--list` together with
 `--name`, and `--fsm` together with either.
 
+**Roles.** `fsm-llm` has no role catalog. An FSM whose roles carry only `persona`, `instructions` or
+`context_scope` runs as it is. A role that names a connection (`model`) is refused with one `Error:`
+line (exit 1, no traceback) that names the role, the state and the connection and says to run it
+from Python with `API(roles=RoleCatalog(...))`; a `call` or `synthesize` state keeps the refusal
+above, with its own text, even when the state wears a role.
+
 ## fsm-llm-validate
 
 Entry point: `fsm_llm.core.verify.cli:main_cli`.

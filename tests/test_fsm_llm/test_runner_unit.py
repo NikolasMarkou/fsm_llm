@@ -892,3 +892,106 @@ class TestRunnerRefusesAStateItCannotRunInOneLine:
         with patch("fsm_llm.runner.setup_file_logging"):
             with pytest.raises(ValueError):
                 self._run(monkeypatch, tmp_path, broken)
+
+
+def _role_fsm(role: dict[str, Any]) -> dict[str, Any]:
+    """A two-state FSM whose first state wears the role ``writer``."""
+    return {
+        "name": "R",
+        "description": "d",
+        "initial_state": "a",
+        "roles": {"writer": role},
+        "states": {
+            "a": {
+                "id": "a",
+                "description": "a",
+                "purpose": "p",
+                "role": "writer",
+                "response_instructions": "Say hi",
+                "transitions": [{"target_state": "b", "description": "go"}],
+            },
+            "b": {
+                "id": "b",
+                "description": "b",
+                "purpose": "p",
+                "response_instructions": "Say bye",
+            },
+        },
+    }
+
+
+class TestRunnerAndRoles:
+    """Plan 32019baf, step 20: `fsm-llm` has no role catalog. A persona-only role needs none and
+    runs; a role that names a connection is refused in one `Error:` line that names the role, the
+    state and the connection and says to run it from Python with `API(roles=...)` (the refusal of
+    a `call` or `synthesize` state keeps its own text, D-034)."""
+
+    @pytest.fixture(autouse=True)
+    def _isolated(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # the REPL writes logs/ in the working directory
+        monkeypatch.setenv("LLM_MODEL", "scripted")
+
+    def _run(self, monkeypatch, tmp_path, data) -> int:
+        from fsm_llm.__main__ import main_cli
+
+        path = tmp_path / "r.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        monkeypatch.setattr("sys.argv", ["fsm-llm", "--fsm", str(path)])
+        return main_cli()
+
+    def test_a_role_that_names_a_connection_is_one_error_line_and_exit_1(
+        self, monkeypatch, tmp_path, capsys
+    ):
+        assert self._run(monkeypatch, tmp_path, _role_fsm({"model": "strong"})) == 1
+        out, err = capsys.readouterr()
+        lines = err.strip().splitlines()
+        assert len(lines) == 1 and "Traceback" not in err and out == ""
+        assert lines[0] == (
+            "Error: this FSM has role 'writer' (state 'a') that names connection "
+            "'strong', and fsm-llm has no role catalog: run it from Python with "
+            "API(roles=RoleCatalog(...))"
+        )
+
+    def test_a_persona_only_role_loads_and_the_conversation_runs(
+        self, monkeypatch, tmp_path, capsys
+    ):
+        from fsm_llm import API
+
+        role = {"persona": "A careful writer", "instructions": "Be brief"}
+        with (
+            patch.object(API, "start_conversation", return_value=("c-1", "hi")),
+            patch.object(API, "has_conversation_ended", return_value=True),
+            patch.object(API, "get_data", return_value={}),
+            patch.object(API, "end_conversation") as end,
+        ):
+            assert self._run(monkeypatch, tmp_path, _role_fsm(role)) == 0
+        out, err = capsys.readouterr()
+        assert "System: hi" in out and "Error" not in err
+        end.assert_called_once_with("c-1")
+
+    def test_the_call_refusal_keeps_its_own_text_when_the_state_wears_a_role(
+        self, monkeypatch, tmp_path, capsys
+    ):
+        data = _role_fsm({"persona": "A careful writer"})
+        data["states"]["a"]["call"] = {"target": "react", "on_failure": "b"}
+        data["states"]["a"].pop("response_instructions")
+        data["states"]["a"]["transitions"] = [
+            {
+                "target_state": "b",
+                "description": "failed",
+                "priority": 1,
+                "conditions": [
+                    {
+                        "description": "c",
+                        "requires_context_keys": ["call_result"],
+                        "logic": {
+                            "in": [{"var": "call_result.status"}, ["failed", "aborted"]]
+                        },
+                    }
+                ],
+            }
+        ]
+        assert self._run(monkeypatch, tmp_path, data) == 1
+        err = capsys.readouterr().err.strip()
+        assert "'call' state ('a')" in err and "fsm-llm-run" in err
+        assert "role catalog" not in err

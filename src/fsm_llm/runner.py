@@ -49,7 +49,19 @@ _RUN_INSTEAD = {
 
 
 def _refusal(e: MissingExecutorError) -> str:
-    """The one line for a state ``fsm-llm`` cannot run: kind, id, why, what to run."""
+    """The one line for a state ``fsm-llm`` cannot run: kind, id, why, what to run.
+
+    A refusal that names a role (``details["role"]``, raised by ``API`` for a role that needs a
+    ``RoleCatalog``, plan 32019baf step 20) says so instead: the role, the state, what it
+    names, and that this CLI has no role catalog. A persona-only role is never refused."""
+    role = (e.details or {}).get("role")
+    if role is not None:
+        needs, name = e.details.get("needs", "a name"), e.details.get("name", "?")
+        return (
+            f"this FSM has role '{role}' (state '{e.state_id}') that names {needs} "
+            f"'{name}', and fsm-llm has no role catalog: run it from Python with "
+            "API(roles=RoleCatalog(...))"
+        )
     why = _RUN_INSTEAD.get(e.kind or "", "it has no executor here")
     return f"this FSM has a '{e.kind}' state ('{e.state_id}') that fsm-llm cannot run: {why}"
 
