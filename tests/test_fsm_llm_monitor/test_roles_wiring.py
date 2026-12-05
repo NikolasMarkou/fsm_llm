@@ -206,6 +206,16 @@ class TestTheSnapshotModels:
         assert StateInfo(state_id="s").role is None
         assert FSMSnapshot().roles == []
 
+    def test_a_snapshot_with_no_role_dumps_with_neither_key_so_its_bytes_do_not_move(
+        self,
+    ):
+        state = StateInfo(state_id="s").model_dump()
+        assert "role" not in state
+        assert "roles" not in FSMSnapshot(states=[StateInfo(state_id="s")]).model_dump()
+        assert StateInfo(state_id="s", role="r").model_dump()["role"] == "r"
+        named = FSMSnapshot(roles=[RoleInfo(name="r")]).model_dump()
+        assert [r["name"] for r in named["roles"]] == ["r"]
+
     def test_a_role_info_holds_names_and_flags(self):
         info = RoleInfo(
             name="writer",
@@ -505,17 +515,17 @@ class TestTheSnapshotOfADefinition:
         assert role["tools"] is None and role["approval"] is None
         assert len(role["persona"]) == 200 and "\x1b" not in role["persona"]
         assert secret not in json.dumps(body)
-        roles_of_states = {s["state_id"]: s["role"] for s in body["states"]}
+        roles_of_states = {s["state_id"]: s.get("role") for s in body["states"]}
         assert roles_of_states == {"start": None, "draft": "writer"}
 
-    def test_a_definition_with_no_role_has_the_old_body_plus_the_two_empty_fields(self):
+    def test_a_definition_with_no_role_has_exactly_the_old_body(self):
         plain = {
             "name": "P",
             "initial_state": "a",
             "states": {"a": {"id": "a", "description": "d", "purpose": "p"}},
         }
         body = self._body(plain)
-        assert body["roles"] == []
+        assert "roles" not in body
         assert body["states"] == [
             {
                 "state_id": "a",
@@ -525,7 +535,6 @@ class TestTheSnapshotOfADefinition:
                 "is_terminal": True,
                 "transition_count": 0,
                 "transitions": [],
-                "role": None,
             }
         ]
 

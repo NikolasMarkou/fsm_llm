@@ -1352,7 +1352,7 @@ is HTTP 400 `this FSM has role 'x' that names connection 'y'; start the monitor 
 (never core's Python advice). A `call` state is refused with its existing text; when it wears a role the
 text gains one clause naming the role, which is shown and checked and never run in the chat. The role of
 the current state is `role` on the conversation snapshot, and `POST /api/fsm/load` and `/api/fsm/visualize`
-answer `roles` and the `role` of each state inside `fsm`. `GET /api/capabilities` gains `roles` (the sorted connection names)
+answer `roles` and the `role` of each state inside `fsm`; an FSM with no role has neither key, so its body is the one it always had. `GET /api/capabilities` gains `roles` (the sorted connection names)
 only while a catalog is attached; no route is added. The snapshot models gain `ConversationSnapshot.role`
 (the name of the role of the current state), `StateInfo.role` and `FSMSnapshot.roles` (`RoleInfo`: name,
 persona clipped to 200 characters on one line, connection, tool and approval names, read scope,

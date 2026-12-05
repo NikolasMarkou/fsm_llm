@@ -10,7 +10,15 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from fsm_llm import LLMUsage
 from fsm_llm.constants import OKF_MAX_FILE_BYTES, SKILL_MAX_FILE_BYTES
@@ -179,6 +187,14 @@ class StateInfo(BaseModel):
     transitions: list[TransitionInfo] = Field(default_factory=list)
     role: str | None = None  # the NAME of the role the state wears, else None
 
+    @model_serializer(mode="wrap")
+    def _no_role_key_when_none(self, handler: SerializerFunctionWrapHandler) -> Any:
+        """A state that wears no role dumps with no ``role`` key: the bytes of a role-free FSM do not move."""
+        data = handler(self)
+        if data.get("role") is None:
+            data.pop("role", None)
+        return data
+
 
 class RoleInfo(BaseModel):
     """One entry of the ``roles`` table of an FSM definition, for display: names and flags only.
@@ -227,6 +243,14 @@ class FSMSnapshot(BaseModel):
     state_count: int = 0
     states: list[StateInfo] = Field(default_factory=list)
     roles: list[RoleInfo] = Field(default_factory=list)  # the ``roles`` table, in order
+
+    @model_serializer(mode="wrap")
+    def _no_roles_key_when_empty(self, handler: SerializerFunctionWrapHandler) -> Any:
+        """A definition with no ``roles`` table dumps with no ``roles`` key (the bytes of a role-free FSM)."""
+        data = handler(self)
+        if not data.get("roles"):
+            data.pop("roles", None)
+        return data
 
 
 class MonitorConfig(BaseModel):
