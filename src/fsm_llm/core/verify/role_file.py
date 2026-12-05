@@ -53,7 +53,8 @@ Interface contract:
   never the path: a missing path, a directory or other non-regular file, an unreadable file
   (the ``OSError`` class is named), a file over ``ROLE_FILE_MAX_BYTES``, bytes that are not
   UTF-8, JSON that does not parse (line and column only), a duplicate key at any depth, a
-  ``NaN`` or infinite number, a document nested too deeply, and every rule above.
+  ``NaN`` or infinite number, an integer of more than 4300 digits (Python's own limit, said in
+  one line of this contract), a document nested too deeply, and every rule above.
 - ``read_role_document(data) -> RoleFile``: the same rules over an already parsed value (a
   mapping; no file I/O, never mutates ``data``), for a caller that holds the JSON in memory.
 - ``read_connection_records(data) -> dict[str, ConnectionRecord]``: the connection rules alone,
@@ -133,8 +134,14 @@ class RoleFile:
     facts: RoleFacts
 
 
+class _RoleFileRefusal(ValueError):
+    """The one refusal of a role file: a ``ValueError`` whose text is ``role file: ...``, one
+    line, never a byte of the content. A subclass only so ``read_role_file`` can tell its own
+    refusals (raised from inside ``json.loads``) from the ``ValueError`` of Python itself."""
+
+
 def _bad(where: str, problem: str) -> ValueError:
-    return ValueError(f"role file: {where} {problem}")
+    return _RoleFileRefusal(f"role file: {where} {problem}")
 
 
 def _secret_shaped(value: str) -> bool:
@@ -367,4 +374,10 @@ def read_role_file(path: str | os.PathLike[str]) -> RoleFile:
         ) from None
     except RecursionError:
         raise _bad("the document", "is nested too deeply") from None
+    except _RoleFileRefusal:
+        raise  # a duplicate key or a NaN: already the one line
+    except ValueError:
+        # Python's own limit on the digits of an integer (4300): its text is Python's, not the
+        # one line of this contract, so it is replaced and never passed on
+        raise _bad("the document", "holds a number too long to read") from None
     return read_role_document(data)

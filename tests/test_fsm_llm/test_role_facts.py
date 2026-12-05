@@ -544,6 +544,19 @@ class TestTheFileRefuses:
         text = f'{{"connections": {{"a": {{"model": "m", "temperature": {number}}}}}}}'
         assert "NaN" in _refusal(tmp_path, text)
 
+    def test_an_integer_over_the_digit_limit_is_the_one_line_refusal(
+        self, tmp_path: Path
+    ) -> None:
+        """A-05 / C-08: Python's own ``ValueError`` of ``json.loads`` (more than 4300 digits)
+        used to escape the ``role file: ...`` contract. Kills: the arm dropped."""
+        digits = "9" * 5000
+        text = f'{{"connections": {{"a": {{"model": "m", "max_tokens": {digits}}}}}}}'
+        message = _refusal(tmp_path, text)
+        assert message == "role file: the document holds a number too long to read"
+        assert digits[:50] not in message and "4300" not in message
+        # the file's own refusals raised inside json.loads still say their own line
+        assert "repeats the key" in _refusal(tmp_path, '{"tools": {}, "tools": {}}')
+
     def test_a_document_nested_too_deeply_is_refused_not_crashed(
         self, tmp_path: Path
     ) -> None:

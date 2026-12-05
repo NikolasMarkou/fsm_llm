@@ -153,6 +153,21 @@ class TestTheCatalogIsBuiltFromTheFile:
         assert text.startswith("role file:")
         assert SENTINEL not in text and str(tmp_path) not in text
 
+    def test_an_integer_over_the_digit_limit_is_the_one_line_refusal_here_too(
+        self, tmp_path
+    ):
+        """A-05 / C-08, through the monitor's own reader of the file."""
+        path = tmp_path / "roles.json"
+        digits = "9" * 5000
+        path.write_text(
+            '{"connections": {"fast": {"model": "m", "max_tokens": ' + digits + "}}}"
+        )
+        with pytest.raises(ValueError) as caught:
+            build_role_catalog(path)
+        assert str(caught.value) == (
+            "role file: the document holds a number too long to read"
+        )
+
 
 class TestTheKeyIsReadLazily:
     def test_building_the_catalog_builds_no_interface_and_reads_no_variable(
