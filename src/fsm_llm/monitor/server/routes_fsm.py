@@ -147,8 +147,9 @@ def _with_editable(
     """``row`` plus ``editable`` and ``editable_reason``: whether a design session can edit that
     saved document (the decompile round trip, as ``GET /api/library/{name}`` says, with the same
     ``roles`` facts a design session is given). The row is otherwise as the library listed it (its
-    ``valid`` is the loader's, as ever); a file that cannot be read or is no kind a session edits
-    is not editable, with the reason."""
+    ``valid`` is the loader's; an FSM with a ``roles`` table is judged against the attached catalog
+    too, as the open and validate routes do); a file that cannot be read or is no kind a session
+    edits is not editable, with the reason."""
     if kind is None:
         return {**row, "editable": False, "editable_reason": _NOT_EDITED}
     try:
@@ -159,6 +160,13 @@ def _with_editable(
         )
     except Exception:  # a file that cannot be read is listed, and is not editable
         return {**row, "editable": False, "editable_reason": "the file cannot be read"}
+    if (
+        kind == "fsm"
+        and roles is not None
+        and row.get("valid")
+        and document.get("roles")
+    ):
+        row = {**row, "valid": check_draft(kind, document, roles=roles).is_valid}
     read = decompile(kind, document, registry=registry, roles=roles)
     return {
         **row,
@@ -192,7 +200,9 @@ def _listing(root: Path) -> dict[str, Any]:
 async def api_library_list() -> dict[str, Any]:
     """The library: ``{fsms: [{name, states, valid, mtime, description, editable,
     editable_reason}], executables: [{name, kind, valid, mtime, description, editable,
-    editable_reason}]}`` (the workflows and agent presets of ``executables/``). ``editable`` says
+    editable_reason}]}`` (the workflows and agent presets of ``executables/``). ``valid`` is the
+    loader's, and for an FSM with a ``roles`` table also the attached role catalog's verdict.
+    ``editable`` says
     whether a design session can edit that document (the decompile round trip, so the row costs one
     read and one rebuild; a read-only one is still opened, checked and saved under a new name)."""
     try:

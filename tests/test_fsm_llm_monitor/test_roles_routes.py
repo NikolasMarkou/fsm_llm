@@ -228,3 +228,17 @@ class TestLibraryOpen:
         verdict = client.post("/api/fsm/validate", json={"library_name": "bad"}).json()
         assert verdict["is_valid"] is False
         assert _codes(verdict) == ["role-connection-unknown"]
+
+    def test_the_list_row_agrees_with_open_and_validate(self, tmp_path):
+        # R2-03: the row said valid while open and validate said invalid
+        library = self._library(tmp_path, self._bad(), "bad")
+        save_fsm(library, "fine", self._built())
+        client = _serve(_catalog("writer"), library)
+        rows = {r["name"]: r for r in client.get("/api/library").json()["fsms"]}
+        assert rows["bad"]["valid"] is False
+        assert rows["fine"]["valid"] is True
+
+    def test_with_no_catalog_the_list_row_stays_the_loaders(self, tmp_path):
+        library = self._library(tmp_path, self._bad(), "bad")
+        row = _serve(library=library).get("/api/library").json()["fsms"][0]
+        assert row["valid"] is True
