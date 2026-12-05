@@ -156,7 +156,10 @@ when a connection is first used, not at start-up. With the catalog an FSM whose 
 connections launches and each role's state calls its own model; without it a role that names a
 connection is refused at launch with the role, the connection and this flag (a role with only a
 persona, instructions or a scope launches either way). `GET /api/capabilities` lists the connection
-names under `roles`.
+names under `roles`. The file is operator configuration, as trusted as the process environment: it names
+which environment variable carries a key and which `http` or `https` host receives it, so never load a role
+file from another party and pass `--roles` only a path you typed (details in
+[The role file](agents_in_fsm.md#the-role-file)).
 The Builder page is offered roles only through this catalog: with `--roles FILE` its FSM builds may
 write roles whose `model` is one of the connection names (`fsm-llm-meta --role-catalog FILE` is the
 command line twin); without it the Builder is roles-off and every prompt and build is what it was. A

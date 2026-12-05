@@ -1363,7 +1363,11 @@ a tool of the file is an inert stub that carries the declared `requires_approval
 `open_world` flags and answers every call with one fixed refusal text, and an approval is served only as
 mode `none` (the monitor has no approver, so `flagged` and `policy` are refused when the file is read). A
 file that cannot be read or served is one stderr line (`--roles: role file: ...`, never the content or the
-path) and exit 1 before the server starts. A full catalog with real tools and approvals comes only from a
+path) and exit 1 before the server starts. The file is operator configuration, as trusted as the process
+environment: it names the environment variable that carries each key and the `http` or `https` host that
+receives it, so never load one from another party and pass `--roles` only a path the operator typed (no route
+takes a path from a request; the trust paragraph of [The role file](agents_in_fsm.md#the-role-file) has the
+limit of a connection with an `api_base` and no `api_key_env`). A full catalog with real tools and approvals comes only from a
 Python host through `attach_roles`. A launch passes the catalog to the `API` it builds: a role with only a
 persona, instructions or a scope launches with no catalog; a role that names a connection and finds none
 is HTTP 400 `this FSM has role 'x' that names connection 'y'; start the monitor with --roles FILE (state

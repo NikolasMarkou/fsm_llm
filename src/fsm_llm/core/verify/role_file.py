@@ -7,6 +7,14 @@ request can never supply code (D-058 of plan 276ef57a). This file is DATA: it na
 tools and approvals, and for a connection says what a host needs to BUILD it (the monitor does;
 the builders read the names only). Nothing in it is code and nothing in it authorizes anything.
 
+Trust: the file is operator configuration, as trusted as the process environment. A connection
+names WHICH environment variable carries its key (``api_key_env``) and WHERE requests go
+(``api_base``), and the monitor sends that variable's value to that host; the format cannot limit
+either. Never load a file from another party, and give ``--roles`` and ``--role-catalog`` only a path
+the operator typed. A connection with ``api_base`` and no ``api_key_env`` leaves the key to litellm,
+whose OpenAI-compatible path falls back to the ambient ``OPENAI_API_KEY`` (``docs/agents_in_fsm.md``,
+"The role file").
+
 Format (UTF-8 JSON object; every top-level key is optional; any other key is refused)::
 
     {
