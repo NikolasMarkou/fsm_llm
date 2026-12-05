@@ -1358,6 +1358,19 @@ only while a catalog is attached; no route is added. The snapshot models gain `C
 persona clipped to 200 characters on one line, connection, tool and approval names, read scope,
 `max_seconds`; never an instruction text, a key or an object).
 
+Routes (plan 32019baf step 26, no new route): `POST /api/fsm/visualize` (and the preset and agent draws that
+share its body) gives a node that wears a role the key `role` (the name; a node with none has no such key, not
+`null`), and the table of roles stays INSIDE `fsm` (`fsm.roles`, `fsm.states[].role`), so the body keeps its
+three keys `fsm`, `nodes` and `edges`; a definition with no role has the body it always had. The roles of a
+posted definition come from that definition, never from a launched instance or the catalog. `POST /api/fsm/validate`
+and the library save of an FSM judge its roles against the NAMES of the attached catalog (`RoleFacts`, no object
+of the catalog reaches the checker): a role that names a connection, tool or approval the catalog lacks is an
+error in the verdict (`role-connection-unknown` and the other `role-*` codes of `check`, plain words, `is_valid`
+false) and a save is refused with HTTP 400 and nothing written. With no catalog attached the checker cannot judge
+that: the verdict carries no catalog finding (a role no state wears is still the warning `unused-role`) and a
+save of an FSM that names a connection STANDS, exactly as before. A persona-only role needs no catalog entry in
+either case. The library listing's `valid` flag and the saved-artifact read use no catalog.
+
 Observability (plan 32019baf step 25): the `state_transition` event into a state that wears a role, and the
 `pre_processing` and `post_processing` events of a state that wears one, carry `data.role` (the role name; the
 key is absent for a state with no role, so a role-free run keeps its events byte for byte; start, end, error

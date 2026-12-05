@@ -177,6 +177,8 @@ def _fsm_viz_or_400(data: Any) -> dict[str, Any]:
             status_code=400,
             detail=f"failed to parse FSM definition: {_graph_error_reason(e)}",
         ) from e
+    # a node that wears a role names it; the key is left out (never null) for the others, so
+    # the nodes of a definition with no role keep their bytes
     nodes = [
         {
             "id": node.id,
@@ -185,6 +187,7 @@ def _fsm_viz_or_400(data: Any) -> dict[str, Any]:
             "purpose": node.purpose,
             "is_initial": node.is_initial,
             "is_terminal": node.is_terminal,
+            **({"role": node.role} if node.role else {}),
         }
         for node in graph.nodes
     ]
