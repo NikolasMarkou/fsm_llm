@@ -14,6 +14,7 @@ planted-mutant proofs are in the step log.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -182,22 +183,41 @@ class TestTheOneHelper:
             is context
         )
 
-    def test_the_intersection_is_written_once(self) -> None:
-        import inspect
+    @staticmethod
+    def _engine_files_naming_the_scope(root: Any) -> list[str]:
+        """Posix paths, relative to ``root``, of the files under an ``engine`` folder that read
+        ``role.context_scope`` (no separator assumption: ``Path`` parts, never a string split)."""
         import re
+
+        return [
+            path.relative_to(root).as_posix()
+            for path in sorted(root.rglob("*.py"))
+            if re.search(r"role\.context_scope", path.read_text(encoding="utf-8"))
+            and "engine" in path.relative_to(root).parts[:-1]
+        ]
+
+    def test_the_intersection_is_written_once(self) -> None:
+        from pathlib import PurePosixPath
 
         import fsm_llm
 
-        root = inspect.getfile(fsm_llm).rsplit("/", 1)[0]
-        from pathlib import Path
+        root = Path(fsm_llm.__file__).resolve().parent
+        hits = self._engine_files_naming_the_scope(root)
+        assert hits, "the scan found no source file: it walked the wrong root"
+        assert [PurePosixPath(p).name for p in hits] == ["pass2.py"]
 
-        hits = [
-            str(path)
-            for path in Path(root).rglob("*.py")
-            if re.search(r"role\.context_scope", path.read_text(encoding="utf-8"))
-            and "/engine/" in str(path)
+    def test_the_scan_sees_a_second_writer(self, tmp_path: Path) -> None:
+        """Kills: a scan that finds nothing on every platform (a path split on one separator)
+        or one that cannot tell a second copy of the rule from the first."""
+        pkg = tmp_path / "engine" / "turn"
+        pkg.mkdir(parents=True)
+        (pkg / "pass2.py").write_text("x = role.context_scope\n", encoding="utf-8")
+        assert self._engine_files_naming_the_scope(tmp_path) == ["engine/turn/pass2.py"]
+        (pkg / "copy.py").write_text("y = role.context_scope\n", encoding="utf-8")
+        assert self._engine_files_naming_the_scope(tmp_path) == [
+            "engine/turn/copy.py",
+            "engine/turn/pass2.py",
         ]
-        assert [p.rsplit("/", 1)[1] for p in hits] == ["pass2.py"]
 
 
 def _field(name: str, **extra: Any) -> dict[str, Any]:
