@@ -23,7 +23,6 @@ from fsm_llm.core.executable_library import (
 )
 from fsm_llm.core.fsm_library import list_fsms, load_fsm, save_fsm
 from fsm_llm.core.verify.check import check_executable, check_fsm
-from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import adapter_problems, namespace_resolver
 
@@ -43,6 +42,7 @@ from .support import (
     LLM_TIMEOUT_DETAIL,
     _bounded,
     _raise_http,
+    role_facts,
 )
 
 # --- REST API: FSM Launch/Control ---
@@ -281,20 +281,6 @@ def _save_executable(root: Path, req: SaveLibraryRequest) -> Any:
     return result
 
 
-def _role_facts() -> RoleFacts | None:
-    """The names-only facts of the catalog the monitor serves, or ``None`` when none is attached.
-
-    Contract: what the role rules of ``check_fsm`` and ``save_fsm`` judge a role against (a role
-    that names a connection, a tool or an approval the catalog lacks is an error). Names and flags
-    only: no connection, tool or approval object reaches the checker. With ``None`` the checker
-    judges nothing about the host (an FSM that names a connection is then checked, and saved, as
-    before: it cannot be judged, not refused), so a monitor with no catalog answers what it always
-    did. ``ValueError`` (a 400) for a catalog whose facts are malformed (a host bug).
-    """
-    catalog = get_manager().roles
-    return None if catalog is None else RoleFacts.from_catalog(catalog)
-
-
 def _save(root: Path, req: SaveLibraryRequest) -> dict[str, Any]:
     if req.kind == "fsm":
         result = save_fsm(
@@ -303,7 +289,7 @@ def _save(root: Path, req: SaveLibraryRequest) -> dict[str, Any]:
             req.fsm_json,
             overwrite=req.overwrite,
             inputs=req.inputs,
-            catalog=_role_facts(),
+            catalog=role_facts(),
         )
     else:
         result = _save_executable(root, req)
@@ -362,10 +348,8 @@ def _check(root: Path | None, req: ValidateFSMRequest) -> dict[str, Any]:
         if root is None:
             raise LibraryNotConfiguredError("library not configured")
         data = load_fsm(root, req.library_name)
-        return check_fsm(data, inputs=req.inputs, catalog=_role_facts()).as_verdict()
-    return check_fsm(
-        req.fsm_json, inputs=req.inputs, catalog=_role_facts()
-    ).as_verdict()
+        return check_fsm(data, inputs=req.inputs, catalog=role_facts()).as_verdict()
+    return check_fsm(req.fsm_json, inputs=req.inputs, catalog=role_facts()).as_verdict()
 
 
 @app.post("/api/fsm/validate", dependencies=_GATED)

@@ -6,6 +6,7 @@ Usage:
     fsm-llm-meta --request "a bot that books a doctor visit" --type fsm --json \\
         --library ./library --name appointment
 
+    fsm-llm-meta --request "..." --type fsm --json --role-catalog roles.json   # an FSM build that may write roles
     fsm-llm-meta --chat --library ./library          # a design chat: build, then keep adjusting
     fsm-llm-meta --edit appointment --library ./library    # open a saved artifact in that chat
     fsm-llm-meta --resume appointment --library ./library  # reopen a design session kept with /save-session
@@ -61,6 +62,7 @@ from fsm_llm.core.executable_library import (
     save_executable,
 )
 from fsm_llm.core.fsm_library import LibraryError, fsm_path, save_fsm
+from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.llm import PLACEHOLDER_MODEL, resolve_model
 
 from .definitions import ArtifactType, MetaBuilderConfig, MetaBuilderResult
@@ -140,6 +142,22 @@ def _build_parser() -> argparse.ArgumentParser:
         "takes one text input)",
     )
     parser.add_argument(
+        "--allow-roles",
+        action="store_true",
+        help="let an FSM build write roles (a persona, instructions and a context scope for a "
+        "phase, named by state.role); no connection is offered, so no role names a model "
+        "(--role-catalog FILE offers its connections). Roles are off without this flag or "
+        "--role-catalog: nothing in a prompt or a build changes",
+    )
+    parser.add_argument(
+        "--role-catalog",
+        type=Path,
+        metavar="FILE",
+        help="a role file (the data-only JSON of fsm-llm-monitor --roles; only its NAMES are "
+        "read, never a model id, URL or key) naming the connections a role may use; implies "
+        "--allow-roles. An unreadable or invalid file is one stderr line and exit 1",
+    )
+    parser.add_argument(
         "--request",
         metavar="TEXT",
         help="build once from this text, no prompts and no terminal needed ('-' reads stdin)",
@@ -195,7 +213,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--strict",
         action="store_true",
-        help="exit 1 on any warning of the build (the verifier's or the check's), save "
+        help="exit 1 on any warning of the build (the verifier's or the check's, the role "
+        "warnings unused-role, role-side-effect-unapproved and role-taint included), save "
         "nothing and show them in --json (one shot: to change a build, rerun with a "
         "changed --request, or use --chat)",
     )
@@ -279,6 +298,24 @@ def _check_chat_flags(args: argparse.Namespace) -> None:
             parser.error("--resume reads the type from the saved session; drop --type")
     if args.overwrite and not args.library:
         parser.error("--overwrite needs --library")
+
+
+def _role_facts(args: argparse.Namespace) -> RoleFacts | None:
+    """The names-only facts the OPERATOR gave (``--role-catalog``, else ``--allow-roles``), else ``None``.
+
+    ``MetaBuilderError`` for a role file that cannot be read or is invalid: ONE line that names the
+    flag and the class of the problem, never the file's content (``RoleFacts.from_json`` states no
+    value and no path). ``--allow-roles`` alone gives facts with no connection, so no role may name a
+    model. This is the only source: no reply or request field enables roles (D-018 of plan 32019baf).
+    """
+    if args.role_catalog is not None:
+        try:
+            return RoleFacts.from_json(args.role_catalog)
+        except ValueError as exc:
+            raise MetaBuilderError(f"--role-catalog: {exc}") from None
+    if args.allow_roles:
+        return RoleFacts.from_dict({"connections": [], "tools": {}, "approvals": {}})
+    return None
 
 
 def _preflight(args: argparse.Namespace, reserved: list[str]) -> None:
@@ -446,6 +483,7 @@ def _run(args: argparse.Namespace) -> int:
     """The session and its report: summary and artifact to stdout (with ``--json``: one object
     on stdout and everything else on stderr), problems to stderr."""
     _check_flags(args)
+    roles = _role_facts(args)  # before any model call; a bad file is exit 1
     apply_env_file(
         args
     )  # before the model is resolved (a missing file: OSError, exit 1)
@@ -462,6 +500,8 @@ def _run(args: argparse.Namespace) -> int:
     agent_kwargs["registry"] = registry
     if args.allow_executable:
         agent_kwargs["allow_executables"] = args.allow_executable
+    if roles is not None:
+        agent_kwargs["roles"] = roles
     agent = MetaBuilderAgent(config=config, **agent_kwargs)
     # --json: whatever the build prints (the chat prompts included) goes to stderr.
     with (

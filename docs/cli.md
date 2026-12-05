@@ -150,6 +150,10 @@ connections launches and each role's state calls its own model; without it a rol
 connection is refused at launch with the role, the connection and this flag (a role with only a
 persona, instructions or a scope launches either way). `GET /api/capabilities` lists the connection
 names under `roles`.
+The Builder page is offered roles only through this catalog: with `--roles FILE` its FSM builds may
+write roles whose `model` is one of the connection names (`fsm-llm-meta --role-catalog FILE` is the
+command line twin); without it the Builder is roles-off and every prompt and build is what it was. A
+request field never turns roles on.
 
 Also `--info` and `--version`, which print and exit.
 
@@ -168,7 +172,9 @@ fsm-llm-meta [--model M] [--env-file PATH] [--output FILE] [--temperature T] [--
              [--executables DIR] [--allow-executable ID ...]
              [--request TEXT|-] [--type fsm|workflow|agent] [--json]
              [--library DIR --name NAME [--overwrite]] [--repair-rounds N] [--strict]
+             [--allow-roles] [--role-catalog FILE]
 fsm-llm-meta --chat [--type fsm|workflow|agent] [--library DIR [--overwrite]] [--model M] [--env-file PATH]
+             [--allow-roles] [--role-catalog FILE]
 fsm-llm-meta --edit NAME --library DIR [--type fsm|workflow|agent] [--overwrite] [--model M] [--env-file PATH]
 fsm-llm-meta --resume NAME --library DIR [--overwrite] [--model M] [--env-file PATH]
 ```
@@ -196,8 +202,20 @@ fsm-llm-meta --resume NAME --library DIR [--overwrite] [--model M] [--env-file P
   [the check and the repair loop](api_reference.md#check-an-fsm-check_fsm).
 - The warnings of the check are printed on stderr, one `warning:` line each; they do not fail the
   command unless `--strict` is given.
+- `--allow-roles` lets an FSM build write [roles](agents_in_fsm.md) (a `persona`, `instructions` and a
+  `context_scope.read_keys` for a phase, named by `state.role`): the schema, the prompt and the check
+  gain them, at most 8 roles, and no connection is offered, so no role names a model. `--role-catalog
+  FILE` reads the data-only role file of [`fsm-llm-monitor --roles`](#fsm-llm-monitor) and implies
+  `--allow-roles`: only its names are used, a role's `model` is then one of its connection names
+  (an enum in the schema; a model id, URL or key of the file never reaches a prompt), and the check
+  judges the roles against those names. The facts come from these two flags only, never from a reply.
+  An unreadable or invalid file is one stderr line (`--role-catalog: role file: ...`, the class of the
+  problem, never the content or the path) and exit 1 before any model call. Without both flags every
+  prompt, schema and output is what it was. They apply to an FSM build and have no effect on a
+  workflow or agent.
 - `--strict` makes any warning of the build (the check's or the verifier's, the same lines as
-  `validation_warnings`) a failed run: exit 1, nothing is saved to `--output` or `--library`, the
+  `validation_warnings`, the role warnings `unused-role`, `role-side-effect-unapproved` and
+  `role-taint` included) a failed run: exit 1, nothing is saved to `--output` or `--library`, the
   warnings show in `--json` (`strict: {enabled: true, failed: true}`) and the artifact is still
   printed. An invalid build is still the invalid-build message. With `--request` the command makes one
   build and ends, so to change that build run it again with a changed `--request`; to keep changing a

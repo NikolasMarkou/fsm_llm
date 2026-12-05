@@ -49,6 +49,7 @@ LLM isolation methods used:
 | `test_builder_roles.py` | The safety core of a model-written role (`meta_builder/roles.py`) and the G5 and V7 regression rows |
 | `test_builder_roles_build.py` | Roles ON in a build: schema, prompt, builder, assembly, scripted end to end, the five `check_fsm` sites |
 | `test_builder_prompt_bytes.py` | Roles OFF is byte-identical to the parent (`builder_bytes_corpus.py` against `tests/fixtures/builder_prompt_bytes.json`) |
+| `test_meta_cli_roles.py` | `--allow-roles` and `--role-catalog FILE` of `fsm-llm-meta` (plan 32019baf step 30): the flags, a bad file as one stderr line and exit 1 with no content, a one-shot build with roles on and off, `--strict` on a role warning |
 | `test_tools.py` | Tool registries; the `_make_call(tool_name, **kwargs)` helper is at the file bottom |
 | `test_integration.py` | Cross-piece checks |
 | `test_definitions.py` | Pydantic models and enum |

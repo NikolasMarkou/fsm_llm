@@ -42,6 +42,7 @@ from .support import (
     LLM_TIMEOUT_DETAIL,
     _bounded,
     _raise_http,
+    role_facts,
     timeout_detail,
 )
 
@@ -185,9 +186,15 @@ def _build_start_agent(req: BuilderStartRequest) -> Any:
     # (the library's documents included); the registry is the attached one, never loaded here (this
     # runs on the loop) and never a request field.
     mgr = get_manager()
+    kwargs: dict[str, Any] = {}
     if mgr.library is not None and mgr.executables is not None:
-        return MetaAgent(config=config, registry=mgr.executables)
-    return MetaAgent(config=config)
+        kwargs["registry"] = mgr.executables
+    # Roles are offered only with the catalog the operator attached (`--roles FILE`, names only);
+    # without one the builder is roles-off and its prompts are byte-identical (D-018 of plan
+    # 32019baf). Never a request field.
+    if (facts := role_facts()) is not None:
+        kwargs["roles"] = facts
+    return MetaAgent(config=config, **kwargs)
 
 
 # DECISION plan-2026-11-30T235344-030aea07/D-023
