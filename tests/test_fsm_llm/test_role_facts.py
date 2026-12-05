@@ -34,6 +34,7 @@ from fsm_llm.core.fsm_library import LibraryError, list_fsms, save_fsm
 from fsm_llm.core.verify.check import check_executable, check_fsm
 from fsm_llm.core.verify.role_file import (
     ROLE_FILE_MAX_BYTES,
+    ROLE_FILE_MAX_DEPTH,
     ConnectionRecord,
     read_connection_records,
     read_role_document,
@@ -560,7 +561,42 @@ class TestTheFileRefuses:
         self, tmp_path: Path
     ) -> None:
         text = '{"a":' * 30_000 + "1" + "}" * 30_000
-        assert "nested too deeply" in _refusal(tmp_path, text)
+        assert (
+            _refusal(tmp_path, text) == "role file: the document is nested too deeply"
+        )
+
+    @pytest.mark.parametrize("depth", [ROLE_FILE_MAX_DEPTH + 1, 200, 900])
+    def test_the_depth_rule_does_not_depend_on_the_interpreter(
+        self, tmp_path: Path, depth: int
+    ) -> None:
+        """Python 3.14 and later parse a 30000-deep text without a ``RecursionError``, so the
+        refusal is an iterative depth check of the parsed document (dict and list levels), never
+        the parser's failure. Kills: the check dropped (the document then fails as an unknown
+        field, a different line, on every Python; the CI run of 3.14 and 3.15 found it)."""
+        text = '{"a":' * depth + "1" + "}" * depth
+        assert (
+            _refusal(tmp_path, text) == "role file: the document is nested too deeply"
+        )
+        listed = '{"connections": ' + "[" * depth + "]" * depth + "}"
+        assert _refusal(tmp_path, listed) == (
+            "role file: the document is nested too deeply"
+        )
+        nested: Any = 1
+        for _ in range(depth):
+            nested = {"a": nested}
+        with pytest.raises(ValueError, match="nested too deeply"):
+            read_role_document(nested)
+
+    def test_a_document_at_the_depth_cap_is_read_by_the_other_rules(
+        self, tmp_path: Path
+    ) -> None:
+        """The cap is not off by one: a document of exactly the cap reaches the field rules,
+        one level more is refused."""
+        depth = ROLE_FILE_MAX_DEPTH
+        text = '{"a":' * depth + "1" + "}" * depth
+        assert "unknown field" in _refusal(tmp_path, text)
+        deeper = '{"a":' * (depth + 1) + "1" + "}" * (depth + 1)
+        assert "nested too deeply" in _refusal(tmp_path, deeper)
 
 
 class TestSaveFsmWithACatalog:

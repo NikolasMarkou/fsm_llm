@@ -62,6 +62,7 @@ __all__ = [
 
 ROLE_FILE_MAX_BYTES = 256 * 1024  # a larger file is not a role file
 ROLE_FILE_MAX_NAMES = 256  # per table: connections, tools, approvals
+ROLE_FILE_MAX_DEPTH = 16  # containers deep; a real file is 3 (document, table, record)
 ROLE_FILE_MODEL_CHARS = 200
 ROLE_FILE_API_BASE_CHARS = 2048
 ROLE_FILE_MAX_TOKENS = 1_000_000
@@ -286,8 +287,29 @@ def _approval_facts(table: object) -> dict[str, Any]:
     return {name: approvals[name] for name in sorted(approvals)}
 
 
+def _check_depth(data: object) -> None:
+    """Refuse a document nested deeper than ``ROLE_FILE_MAX_DEPTH`` containers.
+
+    The one depth rule, by an iterative walk that needs no recursion: how a parser fails on a
+    deep text differs by Python version (older ones raise ``RecursionError``, 3.14 and later
+    parse tens of thousands of levels), so the refusal never depends on the interpreter."""
+    stack: list[tuple[object, int]] = [(data, 1)]
+    while stack:
+        node, depth = stack.pop()
+        if isinstance(node, Mapping):
+            children: Any = node.values()
+        elif isinstance(node, (list, tuple)):
+            children = node
+        else:
+            continue
+        if depth > ROLE_FILE_MAX_DEPTH:
+            raise _bad("the document", "is nested too deeply")
+        stack.extend((child, depth + 1) for child in children)
+
+
 def read_role_document(data: object) -> RoleFile:
     """Validate a parsed role file (see the module contract); never mutates *data*."""
+    _check_depth(data)
     top = _mapping(data, "the document")
     for key, value in top.items():
         if key not in _TOP_FIELDS:
