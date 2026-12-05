@@ -41,6 +41,7 @@ from .managed import (
     ManagedInstance,
     ManagedWorkflow,
     api_usage,
+    catalog_usage,
 )
 from .snapshots import SnapshotsMixin
 from .workflow import WorkflowsMixin
@@ -222,7 +223,26 @@ class InstanceManager(
                 f"attach_roles takes a RoleCatalog, not {type(catalog).__name__}"
             )
         with self._lock:
+            previous = self._roles
+        folded = catalog_usage(previous) if previous is not catalog else []
+        with self._lock:
             self._roles = catalog
+            # a replaced catalog no instance still holds is read by nothing from now on:
+            # what its connections used is kept, as an ended instance's usage is
+            if folded and not self._catalog_held(previous):
+                for _, usage in folded:
+                    self._ended_usage = add_usage(self._ended_usage, usage)
+
+    def _catalog_held(self, catalog: RoleCatalog | None) -> bool:
+        """True when *catalog* is the manager's or the one a listed FSM was launched with (call
+        with ``_lock`` held): while it is, ``_usage_total`` reads its connections itself."""
+        return catalog is not None and (
+            catalog is self._roles
+            or any(
+                isinstance(i, ManagedFSM) and i.roles is catalog
+                for i in self._instances.values()
+            )
+        )
 
     @property
     def okf_root(self) -> Path | None:
@@ -386,22 +406,28 @@ class InstanceManager(
     def _usage_total(self) -> LLMUsage | None:
         """The LLM usage of the managed FSMs and the attached API plus what
         ended instances used, from the interfaces' read-only ``usage()`` (one
-        count per interface, however many APIs share it); None when no
-        interface reports one. A host that resets an attached interface's meter
-        lowers the total: the meter is the host's, never reset from here."""
+        count per interface, however many APIs or catalogs share it); None when no
+        interface reports one. The role connections of every catalog in use (the
+        manager's and the one each FSM was launched with) are read too, since a role
+        call is not in the API's own meter; an interface that is both counts once.
+        A host that resets an attached interface's meter lowers the total: the
+        meter is the host's, never reset from here."""
         with self._lock:
-            apis = [
-                i.api for i in self._instances.values() if isinstance(i, ManagedFSM)
-            ]
+            fsms = [i for i in self._instances.values() if isinstance(i, ManagedFSM)]
+            apis = [i.api for i in fsms]
             if self._attached_api is not None:
                 apis.append(self._attached_api)
+            held = [self._roles, *(i.roles for i in fsms)]
+            catalogs = {id(c): c for c in held if c is not None}
             total = self._ended_usage
+        found = [api_usage(api) for api in apis]
+        for catalog in catalogs.values():
+            found.extend(catalog_usage(catalog))
         seen: set[int] = set()
-        for api in apis:
-            found = api_usage(api)
-            if found is not None and found[0] not in seen:
-                seen.add(found[0])
-                total = add_usage(total, found[1])
+        for one in found:
+            if one is not None and one[0] not in seen:
+                seen.add(one[0])
+                total = add_usage(total, one[1])
         return total
 
     def get_events(self, limit: int = 50) -> list[MonitorEvent]:

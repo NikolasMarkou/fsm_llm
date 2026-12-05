@@ -10,8 +10,9 @@ from __future__ import annotations
 import json
 import threading
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from fsm_llm.constants import (
@@ -279,7 +280,9 @@ class EventCollector:
 
         return _sink
 
-    def create_handler_callbacks(self) -> dict[str, Any]:
+    def create_handler_callbacks(
+        self, state_roles: Mapping[str, str] | None = None
+    ) -> dict[str, Any]:
         """Create callback functions for each handler timing point.
 
         Returns a dict mapping timing names to callback functions
@@ -290,14 +293,24 @@ class EventCollector:
         the core hands to ``should_execute`` (the core never puts
         ``_target_state`` into the handler context). Without
         ``current_state`` the callbacks read the context's ``_current_state``.
+
+        ``state_roles`` (state id to role NAME, the launched definition's, read live so a
+        later fill of the same dict counts) lets the transition and the two processing events
+        carry ``data["role"]``: the role of the state the event is about (the state entered
+        for a transition, the current state for a processing event), and only when that state
+        wears one. With no map, or a state with no role, the event is exactly what it was
+        without roles (no ``role`` key). Start, end, error and context-update events never
+        carry it.
         """
         return {
             "START_CONVERSATION": self._on_start_conversation,
-            "PRE_PROCESSING": self._plain(EVENT_PRE_PROCESSING, "Processing started"),
-            "POST_PROCESSING": self._plain(
-                EVENT_POST_PROCESSING, "Processing completed"
+            "PRE_PROCESSING": self._plain(
+                EVENT_PRE_PROCESSING, "Processing started", state_roles
             ),
-            "PRE_TRANSITION": self._on_pre_transition,
+            "POST_PROCESSING": self._plain(
+                EVENT_POST_PROCESSING, "Processing completed", state_roles
+            ),
+            "PRE_TRANSITION": partial(self._on_pre_transition, state_roles=state_roles),
             "CONTEXT_UPDATE": self._plain(EVENT_CONTEXT_UPDATE, "Context updated"),
             "END_CONVERSATION": self._on_end_conversation,
             "ERROR": self._on_error,
@@ -324,8 +337,15 @@ class EventCollector:
                 self._states_visited[state] = self._states_visited.get(state, 0) + 1
         return {}
 
-    def _plain(self, event_type: str, message: str) -> Any:
-        """A callback that records one ``event_type`` event for the conversation."""
+    def _plain(
+        self,
+        event_type: str,
+        message: str,
+        state_roles: Mapping[str, str] | None = None,
+    ) -> Any:
+        """A callback that records one ``event_type`` event for the conversation; with
+        ``state_roles`` the event carries the role of the current state (see
+        ``create_handler_callbacks``)."""
 
         def _callback(
             context: dict[str, Any],
@@ -336,6 +356,7 @@ class EventCollector:
                 MonitorEvent(
                     event_type=event_type,
                     conversation_id=context.get("_conversation_id", ""),
+                    data=_role_data(state_roles, _state_of(context, current_state)),
                     message=message,
                 )
             )
@@ -348,6 +369,7 @@ class EventCollector:
         context: dict[str, Any],
         current_state: str | None = None,
         target_state: str | None = None,
+        state_roles: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
         conv_id = context.get("_conversation_id", "")
         source = _state_of(context, current_state)
@@ -358,6 +380,7 @@ class EventCollector:
                 conversation_id=conv_id,
                 source_state=source,
                 target_state=target,
+                data=_role_data(state_roles, target),
                 message=f"Transition: {source} -> {target}",
                 level="INFO",
             )
@@ -573,6 +596,13 @@ def _state_of(context: dict[str, Any], state: str | None) -> str:
         return state
     value = context.get("_current_state", "")
     return value if isinstance(value, str) else ""
+
+
+def _role_data(state_roles: Mapping[str, str] | None, state: str) -> dict[str, Any]:
+    """``{"role": NAME}`` when *state* wears a role in *state_roles*, else ``{}`` (the key is
+    absent, never ``None``, so an event of a role-free run keeps its bytes)."""
+    role = state_roles.get(state) if state_roles else None
+    return {"role": role} if isinstance(role, str) and role else {}
 
 
 def _drop_for_display(

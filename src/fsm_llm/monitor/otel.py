@@ -60,6 +60,13 @@ def _error_text(message: str) -> str:
     return first[:MAX_ERROR_TEXT]
 
 
+def _add_role(attrs: dict[str, Any], data: dict[str, Any]) -> None:
+    """Add ``fsm_llm.role`` (the role NAME, a plain identifier) when the event carries one."""
+    role = data.get("role")
+    if isinstance(role, str) and role:
+        attrs["fsm_llm.role"] = role
+
+
 def _require_otel() -> None:
     if not _HAS_OTEL:
         raise ImportError(
@@ -277,6 +284,13 @@ class OTELExporter:
     def _on_state_transition(self, event: MonitorEvent) -> None:
         """Record a state transition as a child span."""
         conv_id = event.conversation_id or "unknown"
+        attrs: dict[str, Any] = {
+            "fsm_llm.conversation_id": conv_id,
+            "fsm_llm.source_state": event.source_state or "",
+            "fsm_llm.target_state": event.target_state or "",
+            "fsm_llm.event_type": "state_transition",
+        }
+        _add_role(attrs, event.data)
         # Hold the lock across child-span creation so a concurrent
         # _on_conversation_end cannot end() the parent between read and use.
         with self._spans_lock:
@@ -285,12 +299,7 @@ class OTELExporter:
             with self._tracer.start_as_current_span(
                 "transition",
                 context=ctx,
-                attributes={
-                    "fsm_llm.conversation_id": conv_id,
-                    "fsm_llm.source_state": event.source_state or "",
-                    "fsm_llm.target_state": event.target_state or "",
-                    "fsm_llm.event_type": "state_transition",
-                },
+                attributes=attrs,
             ):
                 pass  # Span auto-ends on context exit
 
@@ -314,6 +323,7 @@ class OTELExporter:
                     attrs[attr] = cast(data[key])
                 except (TypeError, ValueError):
                     pass
+        _add_role(attrs, data)
 
         # Hold the lock across child-span creation so a concurrent
         # _on_conversation_end cannot end() the parent between read and use.

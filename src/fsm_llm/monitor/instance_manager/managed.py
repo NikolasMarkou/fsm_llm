@@ -2,7 +2,7 @@
 
 ``ManagedFSM``, ``ManagedWorkflow`` and ``ManagedAgent`` over one private base (``_ManagedBase``: the id, label,
 status and creation time every instance shares, and ``_info``), the ``ManagedInstance`` union and
-``_new_instance_id``, the id a launch gives, and ``api_usage``, the read-only usage read of the
+``_new_instance_id``, the id a launch gives, and ``api_usage`` and ``catalog_usage``, the read-only usage reads of the
 manager (the sum of two usages is ``fsm_llm.llm.usage.add_usage``). The three classes and their base stay in ONE
 module: each ``__init__`` calls ``super().__init__`` and ``_info`` is the one place an ``InstanceInfo`` is built. Imports no other module of the package.
 """
@@ -15,7 +15,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from fsm_llm import API, LLMUsage
+from fsm_llm import API, LLMUsage, RoleCatalog
 
 from ..constants import (
     DEFAULT_AGENT_MAX_ITERATIONS,
@@ -70,6 +70,9 @@ class ManagedFSM(_ManagedBase):
         ] = {}  # synthesize state id -> its result key
         # state id -> the NAME of the role it wears (read from the launched definition)
         self.state_roles: dict[str, str] = {}
+        # the catalog the instance was launched with (None when none was attached): its role
+        # connections are metered apart from the API's own interface (``catalog_usage``)
+        self.roles: RoleCatalog | None = None
 
     def to_info(self) -> InstanceInfo:
         return self._info(
@@ -149,6 +152,15 @@ def _new_instance_id() -> str:
     return str(uuid.uuid4())[:12]
 
 
+def _meter(llm: Any) -> tuple[int, LLMUsage] | None:
+    """``(id(llm), llm.usage())`` or None for an interface with no usable meter; never raises."""
+    try:
+        usage = llm.usage()
+    except Exception:
+        return None
+    return (id(llm), usage) if isinstance(usage, LLMUsage) else None
+
+
 def api_usage(api: Any) -> tuple[int, LLMUsage] | None:
     """``(id of the interface, its usage())`` for an API, or None.
 
@@ -158,7 +170,25 @@ def api_usage(api: Any) -> tuple[int, LLMUsage] | None:
     """
     try:
         llm = api.get_llm_interface()
-        usage = llm.usage()
     except Exception:
         return None
-    return (id(llm), usage) if isinstance(usage, LLMUsage) else None
+    return _meter(llm)
+
+
+def catalog_usage(catalog: RoleCatalog | None) -> list[tuple[int, LLMUsage]]:
+    """``(id, usage())`` of each interface a role catalog has built so far, one per object.
+
+    The calls of a role connection are not in the API's own meter, so a total that reads only
+    ``api_usage`` leaves them out. The caller de-duplicates by the ids against every other
+    source (a connection may be the API's own interface, or shared by two catalogs). Read-only
+    like ``api_usage``; ``[]`` for no catalog, for a connection not built yet and for a
+    meter that cannot be read; never raises. There is no per-role split here: a connection is
+    not a role (two roles may share one), and the monitor's APIs write no event log.
+    """
+    if catalog is None:
+        return []
+    try:
+        interfaces = catalog.built_interfaces()
+    except Exception:
+        return []
+    return [found for llm in interfaces if (found := _meter(llm)) is not None]

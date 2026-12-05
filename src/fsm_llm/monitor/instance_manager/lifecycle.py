@@ -33,6 +33,7 @@ from .managed import (
     ManagedInstance,
     ManagedWorkflow,
     api_usage,
+    catalog_usage,
 )
 from .surface import _InstanceSurface
 
@@ -146,12 +147,20 @@ class LifecycleMixin(_InstanceSurface):
         with self._lock:
             listed = self._instances.get(instance_id)
         found = api_usage(listed.api) if isinstance(listed, ManagedFSM) else None
+        # The role connections of its catalog are shared with the manager and the other
+        # instances (still read, once, by a metrics read): they are folded only when this
+        # was the last holder, and never twice with the API's own interface.
+        roles = catalog_usage(listed.roles) if isinstance(listed, ManagedFSM) else []
         with self._lock:
             inst = self._instances.pop(instance_id, None)
             self._collectors.pop(instance_id, None)
             if inst is not None:
                 if found is not None:
                     self._ended_usage = add_usage(self._ended_usage, found[1])
+                if isinstance(inst, ManagedFSM) and not self._catalog_held(inst.roles):
+                    for key, usage in roles:
+                        if found is None or key != found[0]:
+                            self._ended_usage = add_usage(self._ended_usage, usage)
                 if isinstance(inst, ManagedAgent):
                     inst.cancel_event.set()
                     if inst.status in ACTIVE_AGENT_STATUSES:

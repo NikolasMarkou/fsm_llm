@@ -186,14 +186,25 @@ class FsmMixin(_InstanceSurface):
         if fsm_data is None:
             raise ValueError("Must provide either preset_id, fsm_json or library_name")
         instance_id = _new_instance_id()
+        catalog = (
+            self.roles
+        )  # read once: the one the API is built with and the usage reads
         api = _build_api(
-            self._library, fsm_data, resolve_model(model), temperature, self.roles
+            self._library, fsm_data, resolve_model(model), temperature, catalog
         )
+
+        # state id -> the NAME of the role it wears; the handlers below read this same dict, so
+        # the events of a role state carry its role
+        state_roles = {
+            sid: state["role"]
+            for sid, state in fsm_data["states"].items()
+            if isinstance(state.get("role"), str)
+        }
 
         # Per-instance collector, wired next to the global one
         collector = self._new_collector()
-        register_monitor_handlers(api, collector)
-        register_monitor_handlers(api, self._global_collector)
+        register_monitor_handlers(api, collector, state_roles)
+        register_monitor_handlers(api, self._global_collector, state_roles)
 
         managed = ManagedFSM(
             instance_id=instance_id,
@@ -207,11 +218,8 @@ class FsmMixin(_InstanceSurface):
             for sid, state in fsm_data["states"].items()
             if state.get("synthesize")
         }
-        managed.state_roles = {
-            sid: state["role"]
-            for sid, state in fsm_data["states"].items()
-            if isinstance(state.get("role"), str)
-        }
+        managed.state_roles = state_roles
+        managed.roles = catalog
         try:
             self._register_instance(managed, collector, "FSM")
         except MonitorCapacityError:

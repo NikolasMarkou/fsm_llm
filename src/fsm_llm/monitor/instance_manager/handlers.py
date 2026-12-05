@@ -9,6 +9,7 @@ only (a context-capture handler writes into a ``ManagedAgent``).
 from __future__ import annotations
 
 import contextvars
+from collections.abc import Mapping
 from typing import Any
 
 from fsm_llm import API, HandlerTiming
@@ -109,20 +110,27 @@ def monitor_handlers_on(api: API, collector: EventCollector) -> list[_MonitorHan
 
 
 def register_monitor_handlers(
-    api: API, collector: EventCollector
+    api: API,
+    collector: EventCollector,
+    state_roles: Mapping[str, str] | None = None,
 ) -> list[_MonitorHandler]:
     """Register observer handlers on an API instance for event collection.
 
     Idempotent per (api, collector): calling it again does not stack a second
-    set (the core has no way to unregister a handler). Returns the handlers
-    now active for this collector; ``unregister_monitor_handlers`` switches
-    them off.
+    set (the core has no way to unregister a handler), and the ``state_roles`` of
+    the FIRST call stay. Returns the handlers now active for this collector;
+    ``unregister_monitor_handlers`` switches them off.
+
+    ``state_roles`` is the instance's map of state id to role name (the launched
+    definition's): the transition and processing events of a state that wears a role
+    carry ``data["role"]`` (``EventCollector.create_handler_callbacks``). The map is
+    read live, so the caller may fill the same dict after this call.
     """
     existing = monitor_handlers_on(api, collector)
     if existing:
         return existing
     handlers = _handlers_for(
-        collector.create_handler_callbacks(),
+        collector.create_handler_callbacks(state_roles),
         collector,
         MONITOR_HANDLER_NAME,
         MONITOR_HANDLER_PRIORITY,

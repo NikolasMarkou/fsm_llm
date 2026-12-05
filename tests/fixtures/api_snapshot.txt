@@ -1822,7 +1822,7 @@ fsm_llm.monitor.EventCollector class
   def cleanup(self) -> None
   def clear(self) -> None
   def create_context_capture_callbacks(self, sink: Any) -> dict[str, Any]
-  def create_handler_callbacks(self) -> dict[str, Any]
+  def create_handler_callbacks(self, state_roles: Mapping[str, str] | None = None) -> dict[str, Any]
   def create_loguru_sink(self) -> Any
   def events_after(self, cursor: int, limit: int = 50) -> tuple[list[MonitorEvent], int]
   def forget_conversations(self, conversation_ids: Iterable[str]) -> None

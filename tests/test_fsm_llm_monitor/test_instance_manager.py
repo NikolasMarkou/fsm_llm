@@ -1870,6 +1870,7 @@ _OLD_MEMBERS = frozenset(
         "_active_owners",
         "_agent_catalog",
         "_cache_ended_conversation",
+        "_catalog_held",
         "_check_agent_capacity",
         "_check_instance_room",
         "_close_fsm_api",

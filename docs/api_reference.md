@@ -1358,6 +1358,18 @@ only while a catalog is attached; no route is added. The snapshot models gain `C
 persona clipped to 200 characters on one line, connection, tool and approval names, read scope,
 `max_seconds`; never an instruction text, a key or an object).
 
+Observability (plan 32019baf step 25): the `state_transition` event into a state that wears a role, and the
+`pre_processing` and `post_processing` events of a state that wears one, carry `data.role` (the role name; the
+key is absent for a state with no role, so a role-free run keeps its events byte for byte; start, end, error
+and context-update events never carry it). `fsm_llm.role` is then an attribute of the OTEL `transition` and
+`processing.*` spans, set only when the event has a role. A role call is not in the API's own meter, so the
+`usage` of `GET /api/metrics` also reads the connections of the catalog each FSM was launched with and the
+manager's own, one count per interface object (an interface that is the API's own or sits under two
+connection names counts once), and keeps them when an instance ends or a catalog is replaced. The monitor's
+APIs write no event log, so `usage.by_role` stays empty here: the per-role split is that of the event log of
+a Python host (`fsm_llm.runtime.usage.usage_by_role`). Known limit: the role connections of an API attached
+with `attach_api` are counted only when its host also attaches that catalog with `attach_roles`.
+
 ### Knowledge page (OKF and Skills)
 
 `fsm-llm-monitor --okf DIR` serves the OKF bundles of DIR (each real subfolder with a safe name is one

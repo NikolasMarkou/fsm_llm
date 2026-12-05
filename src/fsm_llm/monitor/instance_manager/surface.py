@@ -70,6 +70,8 @@ class _InstanceSurface:
 
         def _record_event(self, event: MonitorEvent) -> None: ...
 
+        def _catalog_held(self, catalog: RoleCatalog | None) -> bool: ...
+
         # SnapshotsMixin (snapshots.py)
         def _ended_snapshot(
             self, conversation_id: str
