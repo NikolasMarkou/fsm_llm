@@ -12,8 +12,8 @@ Interface contract (public names; ``_UsageMeter`` and ``_Metered`` stay private)
       reply carried no usage (it then counts as ``usage_missing``).
     - ``fold(records) -> LLMUsage``: totals plus ``by_kind`` of any iterable of records; the
       only place an ``LLMUsage`` is built. Never raises on a record it can read.
-    - ``add_usage(total, more) -> LLMUsage``: the sum of two snapshots, totals and ``by_kind``
-      (``None`` is zero; ``more`` itself when ``total`` is ``None``).
+    - ``add_usage(total, more) -> LLMUsage``: the sum of two snapshots, totals, ``by_kind`` and
+      ``by_role`` (``None`` is zero; ``more`` itself when ``total`` is ``None``).
     - ``usage_counts(reply)``: the one defensive token reader, ``None`` when absent.
     - ``usage_kind(call_type, stream)``: the kind of a call, the one rule of ``_send`` and of the
       projection.
@@ -119,6 +119,7 @@ def _usage_from(per_kind: Mapping[str, Mapping[str, int]]) -> LLMUsage:
     }
     return LLMUsage(
         **totals,
+        by_role={},  # a meter knows no roles (see LLMUsage)
         by_kind={
             kind: LLMCallCounts(**{name: counts[name] for name in _COUNTER_FIELDS})
             for kind, counts in sorted(kept.items())
@@ -154,7 +155,11 @@ def add_usage(total: LLMUsage | None, more: LLMUsage) -> LLMUsage:
         k: LLMCallCounts(**_sum(total.by_kind.get(k, zero), more.by_kind.get(k, zero)))
         for k in total.by_kind.keys() | more.by_kind.keys()
     }
-    return LLMUsage(**_sum(total, more), by_kind=kinds)
+    roles = {
+        r: LLMCallCounts(**_sum(total.by_role.get(r, zero), more.by_role.get(r, zero)))
+        for r in total.by_role.keys() | more.by_role.keys()
+    }
+    return LLMUsage(**_sum(total, more), by_kind=kinds, by_role=roles)
 
 
 def _minus(

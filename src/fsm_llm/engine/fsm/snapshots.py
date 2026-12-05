@@ -438,6 +438,10 @@ class SnapshotsMixin:
     def get_complete_conversation(self, conversation_id: str) -> dict[str, Any]:
         """Get complete conversation data for analysis.
 
+        ``current_state`` is ``{id, description, purpose, is_terminal}`` and, only when the
+        state wears a role, ``role`` (the role NAME, read from the definition of the frame
+        itself; the key is absent otherwise, never ``None``).
+
         ``metadata`` is a shallow copy of ``context.metadata``. Besides
         ``_pipeline_extracted`` (provenance digests) it carries
         ``classification_results`` ({field_name: latest full classification
@@ -494,15 +498,22 @@ class SnapshotsMixin:
             raise StateNotFoundError(f"State '{state_id}' not found in FSM '{fsm_id}'")
         current_state = fsm_def.states[state_id]
 
+        state_info: dict[str, Any] = {
+            "id": state_id,
+            "description": current_state.description,
+            "purpose": current_state.purpose,
+            "is_terminal": not current_state.transitions,
+        }
+        if current_state.role is not None:
+            # plan 32019baf step 22: the NAME of the role this state wears in the definition of
+            # the frame itself (a pushed child answers from its own states); a key that is
+            # absent, never ``None``, for a state with no role, so a roleless snapshot is
+            # byte for byte what it was before roles existed
+            state_info["role"] = current_state.role
         return {
             "id": conversation_id,
             "fsm_id": fsm_id,
-            "current_state": {
-                "id": state_id,
-                "description": current_state.description,
-                "purpose": current_state.purpose,
-                "is_terminal": not current_state.transitions,
-            },
+            "current_state": state_info,
             "collected_data": collected_data,
             "conversation_history": history,
             "metadata": metadata,

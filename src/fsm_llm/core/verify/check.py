@@ -527,7 +527,8 @@ def check_fsm(
 
         ``catalog``: ``None`` (the default) judges nothing about the host, so a report is
         byte for byte what it was before the argument existed. A host ``RoleCatalog`` (or any
-        object with ``facts()``, or a plain mapping of its frozen facts shape) adds the role
+        object with ``facts()``, such as the names-only ``roles.RoleFacts`` of the monitor and
+        the builders, or a plain mapping of the frozen facts shape) adds the role
         catalog rules of ``roles.py`` for a definition that declares roles: the errors
         ``role-connection-unknown``, ``role-tool-unknown``, ``role-approval-unknown`` and
         ``role-flagged-tool-no-approval`` and the warnings ``role-side-effect-unapproved`` and

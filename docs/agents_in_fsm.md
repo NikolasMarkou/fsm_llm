@@ -112,11 +112,35 @@ The meta-builder is not in this regime. The builders are tools an operator drive
 - Usage folds by role name from the log (`by_role`), and `RoleCatalog.usage()` reports one count per distinct built interface object. Two states wearing one role share one digest and one usage bucket.
 - The outage watch of `settle` counts errors on role connections as it does for the API's own interface.
 
+## The role file
+
+The monitor (`--roles FILE`) and the builders (`--role-catalog FILE`) read one data-only JSON format, defined once in `fsm_llm.core.verify.role_file`. It names a catalog without holding one: no connection, tool body or approval object, and no key.
+
+```json
+{
+  "connections": {
+    "fast": {"model": "ollama_chat/qwen3.5:4b", "temperature": 0.2, "max_tokens": 800,
+             "api_base": "http://localhost:11434", "api_key_env": "MY_PROVIDER_KEY"},
+    "strong": {"model": "anthropic/claude-sonnet-4-20250514"}
+  },
+  "tools": {"search": {"requires_approval": false, "read_only": true, "open_world": true}},
+  "approvals": {"asks": "flagged"}
+}
+```
+
+- Every top-level key is optional and any other key is refused. A connection name, an approval name and a tool name follow the same rules as in a `Role` (a connection name is not a provider model id: no `/` or `:`).
+- A connection record has a required `model` (one token, at most 200 characters) and the optional `temperature` (0 to 2), `max_tokens` (1 to 1,000,000), `api_base` (an `http` or `https` URL with a host and no user, password, query or fragment) and `api_key_env` (the NAME of the environment variable that holds the key). The builders read the connection names only; the monitor builds its interfaces from the records.
+- A tool entry has a required `requires_approval` (an omitted gate is never read as "no gate") and the optional `read_only` and `open_world` (a boolean or null, default null: unannotated). Tool entries are for checking only; a file carries no tool body. An approval is one of `flagged`, `policy` and `none`, also for checking only; what a consumer can serve of them is its own rule (the monitor serves none that asks a human).
+- A key is never in the file. A field whose name looks like a credential (`api_key`, `key`, `token`, `password`, `secret` and their forms) is refused at any level, as is an unknown field, and a value that has the shape of a credential in `api_key_env`, or a `model` that starts with a published vendor key prefix. The shape judge is not applied to `model` and `api_base`, because it flags real provider ids; a key pasted into the path of an `api_base` is not detected, and the file is operator-written.
+- The file is read as UTF-8, at most 256 KiB, refusing a duplicate key at any depth, `NaN` and infinite numbers, and a document nested too deeply. Every refusal is one `ValueError` that names the part and the rule, never a value or the path.
+
+In code, `RoleFacts.from_json(path)` reads the names (connections, tools with flags, approvals) as the same frozen plain data `RoleCatalog.facts()` gives (`RoleFacts.from_catalog(catalog)`, `RoleFacts.from_dict(data)`), and `read_role_file(path)` also returns the connection records. A `RoleFacts` stands wherever a catalog does in `check_fsm(catalog=)`, `check_executable(catalog=)` and `save_fsm(catalog=)`, with the same report as the catalog it was read from; `save_fsm(catalog=)` refuses an FSM whose role the catalog cannot back, and saves exactly as before when no catalog is given.
+
 ## The monitor
 
 The monitor is a service that must hold no code from a request, so its catalog is data only.
 
-- `fsm-llm-monitor --roles FILE` attaches a catalog read from a JSON file: connection name to `{model, temperature, max_tokens, api_base, api_key_env}`, the key given by the name of an environment variable and never inline (an inline key is refused). Tools in this catalog are stubs only and approvals are none or deny. A full catalog with real tools and approvals comes only from a Python host through `attach_roles` or `API(roles=)`. The file is validated before the server starts, like `--library`.
+- `fsm-llm-monitor --roles FILE` attaches a catalog read from a JSON file in the format of [The role file](#the-role-file): connection name to `{model, temperature, max_tokens, api_base, api_key_env}`, the key given by the name of an environment variable and never inline (an inline key is refused). Tools in this catalog are stubs only and approvals are none or deny. A full catalog with real tools and approvals comes only from a Python host through `attach_roles` or `API(roles=)`. The file is validated before the server starts, like `--library`.
 - Persona-only roles launch with no file. A role that names a connection launches when the file serves it. A role that needs a missing catalog is refused with a role-aware message that names the role, the connection and the flag.
 - A `call` state is still refused in the chat entry points with its existing text: a frame call hands the chat to a child built for a run loop. A `call` state that wears a role is refused as a call and names the role; its role is shown, drawn and validated, not run in the chat. Tier B roles run from a Python host, `fsm-llm-run` or a workflow.
 - No new route is added. Roles ride the capabilities and info routes (names only), the visualize body (`role` on each node and the role table inside `fsm`), and the `data` of events. Launch, validate and library save check against the catalog facts.
@@ -128,7 +152,7 @@ The monitor documentation belongs in the Monitor section of the [API Reference](
 
 Roles are authored by an operator through the builders, never by a model reply.
 
-- The gate is a constructor argument or server configuration: `--allow-roles` (persona, instructions and scope only) and `--role-catalog FILE` (names only: connections, tools with their flags, approvals; implies the first) on `fsm-llm-meta`, and the monitor's own `--roles FILE` for the Builder page. A request field never enables roles. With roles off, every builder prompt, schema, response format and output is byte-identical to what it was.
+- The gate is a constructor argument or server configuration: `--allow-roles` (persona, instructions and scope only) and `--role-catalog FILE` (the same file, read for names only: connections, tools with their flags, approvals; implies the first) on `fsm-llm-meta`, and the monitor's own `--roles FILE` for the Builder page. A request field never enables roles. With roles off, every builder prompt, schema, response format and output is byte-identical to what it was.
 - The model proposes roles; code validates them. Role names are identifiers, `model` must be a member of the facts' connections and is an `enum` in the response schema, text is capped and control characters are refused, the context keys go through the existing key check, and a build holds a small fixed maximum of roles. An unused role is a repairable warning.
 - The same facts reach every `check_fsm` call of the builder (the judge, the repair loop and the design chat), so the repair text and the judge never disagree. A library save checks against the facts too. `--strict` fails a build with any role warning, as it does for any warning.
 - The design chat gains four operations (add, update and remove a role, and set a state's role); removing a role clears it from the states that use it. With roles off the operation list and its response format are the old ones, byte for byte. The saved design, undo and redo, the diff (an area `role`), the show view and the Builder page carry roles. The role operations have not been measured against a live model; the measured limits of the design chat apply to the six original operations only.

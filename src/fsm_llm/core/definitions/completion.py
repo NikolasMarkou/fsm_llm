@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 
 class CompletionRequest(BaseModel):
@@ -184,9 +191,27 @@ class LLMUsage(LLMCallCounts):
     ``classify``, ``complete``; ``embed`` for ``LiteLLMEmbedder``; only kinds
     with at least one call appear) and
     sums to the totals. A snapshot is a copy: later calls do not change it.
-    Frozen.
+
+    ``by_role`` (plan 32019baf, step 22) is the same counters per ROLE name, in the shape
+    ``fsm_llm.runtime.usage.usage_by_role`` gives from an event log (a role label, plus ``"-"``
+    for a call no role scope covers). A meter knows no roles, so ``usage()`` of an interface and
+    ``RoleCatalog.usage()`` leave it empty (a connection is not a role: two roles may share one,
+    and one role may change connection); a reader that has the log sets it. It is left out of
+    ``model_dump()`` and the JSON while it is empty, so every dump written before the field
+    existed is unchanged. ``add_usage`` sums it. Frozen.
     """
 
     by_kind: dict[str, LLMCallCounts] = Field(
         default_factory=dict, description="Counters per call kind"
     )
+    by_role: dict[str, LLMCallCounts] = Field(
+        default_factory=dict,
+        description="Counters per role name (empty: not attributed)",
+    )
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_by_role(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict) and not data.get("by_role"):
+            data.pop("by_role", None)
+        return data

@@ -12,12 +12,19 @@ each call, and nothing is created until the first save):
       ``..``, a NUL, a drive letter, punctuation, a non-ASCII letter or a longer name is refused.
     - ``fsm_path(root, name)`` -> the resolved path, confined to the root. A symlink anywhere on
       it (``fsms/`` or the file) is ``unsafe_path`` (the resolved path must equal the plain one).
-    - ``save_fsm(root, name, data, *, overwrite=False, inputs=())`` -> ``SaveResult(path, name,
-      warnings)``. ``inputs`` are the context key names the driver provides (``check_fsm``).
-      Refused with ``invalid`` (nothing written) only when the loader or ``FSMValidator`` finds
-      an error; every other finding of ``check_fsm`` comes back in ``warnings``, because the
-      flow analysis flags hand-written FSMs that run. ``overwrite=False`` creates exclusively:
-      of several concurrent creators exactly one wins and the rest get ``exists``.
+    - ``save_fsm(root, name, data, *, overwrite=False, inputs=(), catalog=None)`` ->
+      ``SaveResult(path, name, warnings)``. ``inputs`` are the context key names the driver
+      provides (``check_fsm``). Refused with ``invalid`` (nothing written) only when the loader
+      or ``FSMValidator`` finds an error; every other finding of ``check_fsm`` comes back in
+      ``warnings``, because the flow analysis flags hand-written FSMs that run. ``catalog`` is
+      the one of ``check_fsm`` (a ``RoleCatalog``, a ``core.verify.roles.RoleFacts`` or any
+      object with ``facts()``; plan 32019baf step 22): given one, a role the catalog cannot back
+      (a connection, tool or approval it does not have, a flagged tool with no approval) is an
+      error and the save is refused with ``invalid``, nothing written; its warnings come back in
+      ``warnings``. ``None`` (the default) judges nothing about the host and saves exactly as
+      before. A MALFORMED ``catalog`` is a host bug and raises ``ValueError`` before anything
+      is written. ``overwrite=False`` creates exclusively: of several concurrent creators
+      exactly one wins and the rest get ``exists``.
     - ``list_fsms(root)`` -> ``[{name, states, valid, mtime, description}]`` sorted by name,
       ``[]`` for a root with no ``fsms/``. ``valid`` is "loads and passes the validator". A file
       that is not a JSON object is listed with ``valid: False`` and ``states: 0``; a symlink, a
@@ -259,15 +266,18 @@ def save_fsm(
     *,
     overwrite: bool = False,
     inputs: Iterable[str] = (),
+    catalog: Any = None,
 ) -> SaveResult:
     """Validate ``data`` and store it under ``name``; see the module contract."""
     path = fsm_path(root, name)
-    report = check_fsm(data, inputs=inputs)
+    report = check_fsm(data, inputs=inputs, catalog=catalog)
     # DECISION plan-2026-11-28T175224-276ef57a/D-018
     # Refuse ONLY what the loader or the validator calls an error; the flow errors and every
     # warning of `check_fsm` are returned as `warnings`. Do NOT refuse on `report.is_valid`:
     # the flow analysis flags 10 of the 14 shipped example FSMs (handler-written keys,
     # designed classifier ties), and a hand-written FSM that runs must be storable.
+    # A ``role-*`` catalog error (only with ``catalog=``) is no flow code, so it is in
+    # ``load_errors`` too: an FSM the host cannot serve is not stored for that host.
     if hard := report.load_errors:
         raise LibraryError(
             f"the FSM does not load: {safe_text(hard[0], 300)}"

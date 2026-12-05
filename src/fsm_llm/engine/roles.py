@@ -32,7 +32,7 @@ Interface contract:
   exception is raised ``from None``. A failed factory caches nothing; the next use calls it
   again. ``KeyboardInterrupt`` and ``SystemExit`` pass through.
 - ``facts() -> dict``: a FROZEN plain-data contract, JSON-serializable, ordered by name, built
-  fresh on every call, read by ``core.verify.roles`` (duck-typed) and by the names-only facts
+  fresh on every call, read by ``core.verify.roles`` (duck-typed) and by RoleFacts, the names-only facts
   object of the monitor and the builders::
 
       {"connections": ["name", ...],
@@ -61,7 +61,9 @@ Interface contract:
   contributes nothing; an interface with no ``usage()``, one whose ``usage()`` raises and one
   that returns anything but an ``LLMUsage`` contribute nothing (a read-only meter never raises).
   Only ``usage()`` is called, never ``reset_usage()`` (that moves the owner's marker). The
-  API's own meter is a different object and is not in this sum.
+  API's own meter is a different object and is not in this sum. ``by_role`` of the result is
+  empty: a connection is not a role (two roles may share one), so the per-role split is the
+  event log's (``runtime.usage.usage_by_role``), never this sum's.
 
 Threads: ``_lock`` is a LEAF lock. It is held only around one factory call and the store of its
 result, no other lock of this package is taken under it and ``usage()`` and the cached read

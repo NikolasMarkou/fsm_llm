@@ -17,7 +17,7 @@ Interface contract:
   of a state). A definition with no ``roles`` table gives ``[]``, so a definition that declares
   none is checked exactly as before. Repairable: each finding carries its own ``fix``. Never
   raises on a loaded definition.
-- ``read_facts(source) -> _CatalogFacts``: the one normaliser of catalog facts. ``source`` is an
+- ``read_facts(source) -> RoleFacts``: the one normaliser of catalog facts. ``source`` is an
   object with a ``facts()`` method (``fsm_llm.engine.roles.RoleCatalog``, or any host object)
   or a plain mapping of the FROZEN shape ``{"connections": [name, ...], "tools": {name:
   {"requires_approval": bool, "read_only": bool | None, "open_world": bool | None}},
@@ -25,8 +25,19 @@ Interface contract:
   top-level key, a wrong type, a tool entry with a missing or unknown flag, a non-boolean flag
   and an approval mode outside the three of ``core.definitions.role.ROLE_APPROVAL_MODE_*``
   raise ``ValueError`` naming the part (a malformed catalog is a host bug, not a defect of the
-  document, so no finding carries it). The result is private plain data; a public names-only
-  facts type with ``from_json`` and ``from_catalog`` is plan step 22 and replaces it.
+  document, so no finding carries it). The result is a ``RoleFacts``.
+- ``RoleFacts`` (plan 32019baf, step 22, D-019): the names-only, frozen, plain-data form of what a
+  host catalog can back, for a caller that must check a definition against a catalog and must
+  hold no live connection, tool or approval object (the monitor, the builders, ``save_fsm``).
+  ``RoleFacts.from_catalog(catalog)`` reads an object with ``facts()`` (a ``RoleCatalog``),
+  ``from_dict(data)`` a mapping of the frozen shape, ``from_json(path)`` a data-only JSON FILE
+  (the format is written once, in ``core/verify/role_file.py``, which also gives the monitor
+  the connection records it needs and the facts do not carry); ``facts()`` gives the frozen
+  dict back, built fresh. Every constructor FAILS CLOSED (``ValueError``) and a hand-built
+  instance is read again by ``read_facts``, so a malformed one is refused there too. A
+  ``RoleFacts`` stands wherever a catalog does: ``check_fsm(catalog=)``, ``check_executable(
+  catalog=)``, ``save_fsm(catalog=)`` give the same report for it and for the catalog it was
+  read from.
 - ``role_errors(name, role, facts) -> list[CheckFinding]``: the ERROR findings of ONE role, in the
   order of ``catalog_findings`` (``facts`` as there; ``ValueError`` when malformed). It is the
   run-time check of a delegated role call (``engine.kinds.targets.role_refusal``): the same rules
@@ -82,8 +93,10 @@ Interface contract:
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 from fsm_llm.core.definitions.role import (
@@ -95,7 +108,14 @@ from fsm_llm.core.state_kinds import kind_of
 
 from .check import CheckFinding
 
-__all__ = ["catalog_findings", "read_facts", "role_errors", "unused_role_findings"]
+__all__ = [
+    "RoleFacts",
+    "ToolFacts",
+    "catalog_findings",
+    "read_facts",
+    "role_errors",
+    "unused_role_findings",
+]
 
 _FACT_KEYS = ("connections", "tools", "approvals")
 _TOOL_FLAGS = ("requires_approval", "read_only", "open_world")
@@ -137,19 +157,66 @@ def unused_role_findings(definition: Any) -> list[CheckFinding]:
 
 
 @dataclass(frozen=True)
-class _ToolFacts:
+class ToolFacts:
+    """The three flags of one tool of a catalog (``None``: the host did not annotate it)."""
+
     requires_approval: bool
     read_only: bool | None
     open_world: bool | None
 
 
 @dataclass(frozen=True)
-class _CatalogFacts:
-    """What the host catalog can back, as plain data (the normalised ``facts()``)."""
+class RoleFacts:
+    """What the host catalog can back, as names-only plain data (see the module contract).
+
+    Build it with ``from_catalog``, ``from_dict`` or ``from_json``; ``read_facts`` reads a
+    hand-built instance again, so it cannot smuggle a malformed shape past the checker.
+    ``tools`` and ``approvals`` are read-only views.
+    """
 
     connections: tuple[str, ...]
-    tools: Mapping[str, _ToolFacts]
+    tools: Mapping[str, ToolFacts]
     approvals: Mapping[str, str]
+
+    def facts(self) -> dict[str, Any]:
+        """The frozen facts dict (JSON-serializable, a fresh copy on every call)."""
+        return {
+            "connections": list(self.connections),
+            "tools": {
+                name: {
+                    "requires_approval": tool.requires_approval,
+                    "read_only": tool.read_only,
+                    "open_world": tool.open_world,
+                }
+                for name, tool in self.tools.items()
+            },
+            "approvals": dict(self.approvals),
+        }
+
+    @classmethod
+    def from_catalog(cls, catalog: object) -> RoleFacts:
+        """The facts of an object with ``facts()`` (``RoleCatalog``); ``ValueError`` if
+        *catalog* has none or the facts are malformed."""
+        if isinstance(catalog, Mapping):
+            raise _bad(
+                "source", "must be an object with a facts() method, not a mapping"
+            )
+        return read_facts(catalog)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> RoleFacts:
+        """The facts of a mapping of the frozen shape; ``ValueError`` if malformed."""
+        if not isinstance(data, Mapping):
+            raise _bad("source", "must be a mapping of facts")
+        return read_facts(data)
+
+    @classmethod
+    def from_json(cls, path: str | os.PathLike[str]) -> RoleFacts:
+        """The names of a data-only role file (``core/verify/role_file.py`` states the format
+        and the refusals); ``ValueError`` for a file that cannot be read or is not valid."""
+        from .role_file import read_role_file  # lazy: role_file imports this module
+
+        return read_role_file(path).facts
 
 
 def _bad(what: str, problem: str) -> ValueError:
@@ -165,10 +232,15 @@ def _flag(where: str, name: str, value: object, *, nullable: bool) -> Any:
     return value
 
 
-def read_facts(source: object) -> _CatalogFacts:
+def read_facts(source: object) -> RoleFacts:
     """Normalise a catalog or its facts (see the module contract). Raises ``ValueError``."""
-    if isinstance(source, _CatalogFacts):
-        return source
+    if isinstance(source, RoleFacts):
+        # read again, never trusted as built: a hand-made instance is as untrusted as a
+        # host's dict (the result is an equal, validated, read-only copy)
+        try:
+            source = source.facts()
+        except (AttributeError, TypeError):
+            raise _bad("RoleFacts", "is malformed") from None
     raw = source
     if not isinstance(source, Mapping):
         facts = getattr(source, "facts", None)
@@ -197,7 +269,7 @@ def read_facts(source: object) -> _CatalogFacts:
         raise _bad("'tools'", "must be a mapping of tool name to flags")
     if not isinstance(approvals_in, Mapping):
         raise _bad("'approvals'", "must be a mapping of approval name to mode")
-    tools: dict[str, _ToolFacts] = {}
+    tools: dict[str, ToolFacts] = {}
     for tool, flags in tools_in.items():
         if not isinstance(tool, str) or not isinstance(flags, Mapping):
             raise _bad("'tools'", "must map a string name to a mapping of flags")
@@ -208,7 +280,7 @@ def read_facts(source: object) -> _CatalogFacts:
         extra = sorted(str(name) for name in flags if name not in _TOOL_FLAGS)
         if extra:
             raise _bad(where, f"has the unknown flag {extra[0]!r}")
-        tools[tool] = _ToolFacts(
+        tools[tool] = ToolFacts(
             _flag(
                 where, "requires_approval", flags["requires_approval"], nullable=False
             ),
@@ -220,7 +292,7 @@ def read_facts(source: object) -> _CatalogFacts:
         if not isinstance(name, str) or mode not in _APPROVAL_MODES:
             raise _bad(f"approval {name!r}", f"must have a mode of {_APPROVAL_MODES}")
         approvals[name] = mode
-    return _CatalogFacts(names, tools, approvals)
+    return RoleFacts(names, MappingProxyType(tools), MappingProxyType(approvals))
 
 
 def _listed(names: Iterable[str]) -> str:
@@ -232,14 +304,14 @@ def _listed(names: Iterable[str]) -> str:
     return text or "none"
 
 
-def _nature(tool: _ToolFacts) -> str:
+def _nature(tool: ToolFacts) -> str:
     """How a tool that is not read-only is worded: side-effecting, or only unannotated."""
     if tool.read_only is False:
         return "side-effecting (not read-only)"
     return "unannotated (it does not say whether it only reads)"
 
 
-def _role_findings(name: str, role: Any, facts: _CatalogFacts) -> list[CheckFinding]:
+def _role_findings(name: str, role: Any, facts: RoleFacts) -> list[CheckFinding]:
     found: list[CheckFinding] = []
     model = getattr(role, "model", None)
     if model is not None and model not in facts.connections:
@@ -365,7 +437,7 @@ def _call_states(
     return calls
 
 
-def _held(role: Any, facts: _CatalogFacts) -> list[tuple[str, _ToolFacts]]:
+def _held(role: Any, facts: RoleFacts) -> list[tuple[str, ToolFacts]]:
     """The tools of ``role`` the catalog knows (an unknown name is another finding)."""
     return [
         (name, facts.tools[name])
@@ -374,7 +446,7 @@ def _held(role: Any, facts: _CatalogFacts) -> list[tuple[str, _ToolFacts]]:
     ]
 
 
-def _taint_findings(definition: Any, facts: _CatalogFacts) -> list[CheckFinding]:
+def _taint_findings(definition: Any, facts: RoleFacts) -> list[CheckFinding]:
     roles = getattr(definition, "roles", None) or {}
     calls = _call_states(definition, roles)
     states = getattr(definition, "states", {})

@@ -224,9 +224,12 @@ class TestFactsReader:
         assert by_catalog.tools["reader"].read_only is True
         assert by_catalog.tools["reader"].open_world is None
 
-    def test_what_it_returned_is_read_again_as_it_is(self):
+    def test_what_it_returned_is_read_again_as_an_equal_value(self):
+        # not the same object: a RoleFacts is public and hand-buildable, so it is validated
+        # again on every read (test_role_facts.py proves a malformed one is refused)
         once = read_facts(_catalog_facts())
-        assert read_facts(once) is once
+        again = read_facts(once)
+        assert again == once and again.facts() == once.facts()
 
     @pytest.mark.parametrize("key", ["connections", "tools", "approvals"])
     def test_a_missing_top_level_key_is_refused_and_named(self, key):
