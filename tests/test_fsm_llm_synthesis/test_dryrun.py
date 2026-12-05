@@ -922,8 +922,9 @@ def _clean_examples():
             yield Path(path).relative_to(_REPO).as_posix(), definition
 
 
-# The read-only probe over the 14 loadable examples (manual read, step 1 of
-# iteration 2). Every finding is a true dead edge under the evaluator: the first
+# The read-only probe over the 17 loadable examples (14 at the manual read, step 1 of
+# iteration 2; the three role examples of plan 32019baf step 35 report nothing).
+# Every finding is a true dead edge under the evaluator: the first
 # two are the shadowed stay edges G4 already reports (so ``repair_text`` hides
 # them), the other two are G6a-specific: a priority-0 edge that needs only the
 # same key present always beats the priority-1 edge, so that edge never fires.
@@ -948,7 +949,7 @@ class TestExamplesProbe:
             name: [(f.code, f.state) for f in analyze_dryrun(definition)]
             for name, definition in _clean_examples()
         }
-        assert len(rows) == 14
+        assert len(rows) == 17
         assert {n: r for n, r in rows.items() if r} == _PROBE
 
     @pytest.mark.parametrize(
