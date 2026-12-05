@@ -159,6 +159,14 @@ class ConversationSnapshot(BaseModel):
     # when the state wears none
     role: str | None = None
 
+    @model_serializer(mode="wrap")
+    def _no_role_key_when_none(self, handler: SerializerFunctionWrapHandler) -> Any:
+        """A snapshot whose state wears no role dumps with no ``role`` key (the bytes of a role-free FSM)."""
+        data = handler(self)
+        if data.get("role") is None:
+            data.pop("role", None)
+        return data
+
 
 class ActivityItem(BaseModel):
     """Unified activity item representing an FSM conversation, agent task, or workflow instance."""

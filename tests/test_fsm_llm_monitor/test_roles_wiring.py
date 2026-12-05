@@ -211,6 +211,14 @@ class TestTheSnapshotModels:
     ):
         state = StateInfo(state_id="s").model_dump()
         assert "role" not in state
+        # step 39.11 (A-04): the conversation snapshot too, in a dump and in the JSON of a route
+        conversation = ConversationSnapshot(conversation_id="c")
+        assert "role" not in conversation.model_dump()
+        assert "role" not in conversation.model_dump_json()
+        assert (
+            ConversationSnapshot(conversation_id="c", role="r").model_dump()["role"]
+            == "r"
+        )
         assert "roles" not in FSMSnapshot(states=[StateInfo(state_id="s")]).model_dump()
         assert StateInfo(state_id="s", role="r").model_dump()["role"] == "r"
         named = FSMSnapshot(roles=[RoleInfo(name="r")]).model_dump()
