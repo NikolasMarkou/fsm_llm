@@ -61,6 +61,8 @@ Interface contract:
   ``role-approval-unknown``        error     ``approval`` is not an approval of the catalog
   ``role-flagged-tool-no-approval``  error   a held tool has ``requires_approval`` and the role
                                              names no approval, or one of mode ``none``
+  ``role-approval-without-tools``  error     ``approval`` is a catalog approval and ``tools`` is
+                                             not set (a role's approval gates ITS tools only)
   ``role-side-effect-unapproved``  warning   a held tool whose ``read_only`` is not ``True`` is
                                              gated by no approval (see below)
   ``role-taint``                   warning   see below
@@ -86,6 +88,14 @@ Interface contract:
   conversation state in the middle are not followed, so the warning is a hint and its absence
   is no proof. It needs a design decision and not a rewrite a model could make, so it is a
   note in ``check._NOT_REPAIRED``.
+
+  The rule behind ``role-approval-without-tools``: a role's approval belongs to the tool
+  subset the role lists. A role with an approval and no ``tools`` keeps the host's whole
+  registry, so its approval would replace the host's own gate (a policy that asks for nothing,
+  a mode ``none``) on tools the role never named. ``tools: []`` with an approval is not an
+  error: the run holds no tool, so the approval gates nothing. The run side
+  (``ExecutableTargets``, ``_role_overlay``) refuses the same shape, so no path lets a role's
+  approval gate fewer tools than the host would.
 
   A role is NEVER judged by what it claims: the facts are the host's own, and a role that
   names a tool is only a name.
@@ -347,6 +357,20 @@ def _role_findings(name: str, role: Any, facts: RoleFacts) -> list[CheckFinding]
         )
     elif approval is not None:
         mode = facts.approvals[approval]
+        if getattr(role, "tools", None) is None:
+            found.append(
+                CheckFinding(
+                    "error",
+                    "role-approval-without-tools",
+                    "",
+                    f"role '{name}' names approval '{approval}' and lists no tools, so "
+                    "the approval would replace the host's own for every tool the host holds",
+                    "list the tools the approval is for in tools (it gates only those), or "
+                    "remove approval from the role",
+                    name,
+                    str(approval),
+                )
+            )
     for tool_name in getattr(role, "tools", None) or ():
         tool = facts.tools.get(tool_name)
         if tool is None:

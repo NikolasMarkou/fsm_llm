@@ -49,6 +49,7 @@ CODES = (
     "role-tool-unknown",
     "role-approval-unknown",
     "role-flagged-tool-no-approval",
+    "role-approval-without-tools",
     "role-side-effect-unapproved",
     "role-taint",
 )
@@ -318,8 +319,33 @@ class TestUnknownNames:
         assert finding.severity == "error" and "'ghost'" in finding.message
         assert "'asks'" in finding.fix
 
-    def test_a_known_approval_is_quiet(self):
-        assert _codes(_run(_one_role(approval="asks"))) == []
+    def test_a_known_approval_with_a_tool_list_is_quiet(self):
+        assert _codes(_run(_one_role(approval="asks", tools=["reader"]))) == []
+        assert _codes(_run(_one_role(approval="asks", tools=[]))) == []
+
+    def test_an_approval_with_no_tool_list_is_an_error_with_a_plain_fix(self):
+        """A-02: the approval would replace the host's own gate on the host's whole registry.
+        Kills: the rule dropped (the finding list is empty on the parent)."""
+        report = _run(_one_role(approval="policy"))
+        assert _codes(report) == ["role-approval-without-tools"]
+        (finding,) = _role_findings(report)
+        assert finding.severity == "error" and finding.role == "r"
+        assert finding.subject == "policy" and "'policy'" in finding.message
+        assert "tools" in finding.fix and "remove approval" in finding.fix
+        assert report.is_valid is False
+        assert "role-approval-without-tools" in report.repair_text()
+
+    def test_an_unknown_approval_is_said_once_not_twice(self):
+        assert _codes(_run(_one_role(approval="ghost"))) == ["role-approval-unknown"]
+
+    def test_the_run_time_rule_is_the_same_one(self):
+        """``role_errors`` (read again at Pass 1 and settle) carries the rule too."""
+        from fsm_llm.core.definitions import Role
+        from fsm_llm.core.verify.roles import role_errors
+
+        errors = role_errors("r", Role(approval="asks"), _catalog_facts())
+        assert [e.code for e in errors] == ["role-approval-without-tools"]
+        assert role_errors("r", Role(approval="asks", tools=[]), _catalog_facts()) == []
 
     def test_an_empty_catalog_refuses_every_name(self):
         report = _run(

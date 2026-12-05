@@ -200,6 +200,10 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "A role of {at} holds a tool that needs approval and has no approval",
         "In {at}: {hint}.",
     ),
+    "role-approval-without-tools": (
+        "A role of {at} names an approval and lists no tools",
+        "In {at}: {hint}.",
+    ),
     "role-side-effect-unapproved": (
         "A role of {at} holds a tool that no approval gates",
         "In {at}: {hint}.",

@@ -282,7 +282,7 @@ On a `completion` state and on a `synthesize` state a role is refused at load in
 1. Pass 1 prompts are unchanged: before roles the persona was read in Pass 2 only, and the role keeps that. The FSM `<persona>` section keeps its place in the stable prefix of the prompt; the role text goes after the state context, so a conversation whose states wear different roles still shares one prefix.
 2. The classifier and the tie-break keep the conversation's own interface unless a classification entry names its own model, as before. A role never routes classification, so the classifier may run on a different model than the phase.
 3. `tools` omitted keeps the host's own binding unchanged; `tools: []` gives the run an empty registry, not the host's. A subset keeps the wrapper class of the host registry (see the wrapper policy below).
-4. A flagged tool with no approval is refused when the catalog shows it (at construction) and again at run time if the registry changed after construction.
+4. A flagged tool with no approval is refused when the catalog shows it (at construction) and again at run time if the registry changed after construction. An approval belongs to the tools the role lists: a role that names an approval and no `tools` is refused (`role-approval-without-tools`, at construction and again at run time), because with the host's whole registry still in place its approval would replace the host's own gate on tools the role never named (a policy that asks for nothing would let the host's flagged tool run unasked). `tools: []` with an approval is allowed: the run holds no tool and the approval gates nothing.
 5. The effective read scope is the intersection of the state's and the role's `read_keys` when both are set, else whichever is set: a role can narrow what a state shows and never widen it. An empty list counts as not set, as it does on a state, and two lists with no key in common give an empty read set (the prompts then see no key). `write_keys` stays advisory and intersects the same way (nothing reads it at run time).
 6. The role's `max_seconds`, the call's `max_seconds` and the host context's `max_seconds` combine by minimum.
 
@@ -292,7 +292,7 @@ A definition that needs a catalog and has none, or that names a connection, tool
 
 Static findings come from `check_fsm` and `check_executable` when they are given a catalog (a live `RoleCatalog` or a names-only facts object, below). Core reads the catalog through a duck-typed `facts()` and imports nothing above it:
 
-- Errors: an unknown connection, an unknown tool, an unknown approval, and a flagged tool with no approval on the role.
+- Errors: an unknown connection, an unknown tool, an unknown approval, a flagged tool with no approval on the role, and an approval on a role that lists no `tools`.
 - Warnings: a tool that is not annotated read-only and that no approval gates (an unannotated tool is worded as unannotated, not as side-effecting); a role holding an open-world tool whose returned key a later role holding a side-effecting tool takes as a declared input (the taint rule, direct edges only, a named limit); a role no state uses.
 
 The facts type carries names and plain flags only (connection names, per tool `requires_approval`, `read_only` and `open_world`, per approval its derived mode). The monitor and the builders hold facts and never a live connection, tool or approval object.

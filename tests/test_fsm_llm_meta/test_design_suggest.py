@@ -451,6 +451,7 @@ CATALOG_TRIGGERS: dict[str, Callable[[], dict[str, Any]]] = {
     "role-tool-unknown": lambda: _role_body(tools=["nope"]),
     "role-approval-unknown": lambda: _role_body(approval="ghost"),
     "role-flagged-tool-no-approval": lambda: _role_body(tools=["flagged"]),
+    "role-approval-without-tools": lambda: _role_body(approval="asks"),
     "role-side-effect-unapproved": lambda: _role_body(tools=["sender"]),
     "role-taint": lambda: _taint_body(),
 }

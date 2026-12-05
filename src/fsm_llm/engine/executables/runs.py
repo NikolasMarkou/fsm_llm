@@ -66,7 +66,10 @@ Interface contract:
   role (``serves_roles`` is not exactly ``True`` on it, a missing marker included: a swarm owns its
   members' models and tools, so a role would be a claim that does nothing), and for one whose
   ``role_blocked_by`` names a host callable the context binds when the role sets tools or model (an
-  orchestrator's ``worker_factory`` builds workers over what the host closed over). ``start`` runs the target as the role: the connection's
+  orchestrator's ``worker_factory`` builds workers over what the host closed over). A role that
+  names an ``approval`` must list ``tools``: ``_role_overlay`` raises ``MissingExecutorError``
+  (``missing: tools_for_approval``) otherwise, so an approval never gates fewer tools than the
+  host would. ``start`` runs the target as the role: the connection's
   interface through ``llm_factory`` (``llm_interface`` is cleared: a context holds one or the other;
   the factory returns the catalog's SHARED interface object, so its usage is counted once, in the
   catalog), ``callables`` overlaid with ``tools`` (``catalog.tools.subset(role.tools)``; a role with no
@@ -444,6 +447,18 @@ def _role_overlay(
         approval = None if roles is None else roles.approvals.get(role.approval)
         if approval is None:
             raise _missing(binding, "approval", role.approval)
+        if role.tools is None:
+            # an approval belongs to the role's own tool subset: with no subset it would replace
+            # the host's gate on the host's whole registry (the checker's role-approval-without-tools)
+            raise MissingExecutorError(
+                f"role '{binding.name}' names approval '{role.approval}' and lists no tools: "
+                "an approval gates the tools the role lists, never the host's own",
+                details={
+                    "role": binding.name,
+                    "missing": "tools_for_approval",
+                    "name": role.approval,
+                },
+            )
         named["hitl"] = approval
     if named:
         host = base.callables

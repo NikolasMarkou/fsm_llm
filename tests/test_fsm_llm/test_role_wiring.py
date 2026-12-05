@@ -320,6 +320,7 @@ class TestACatalogIsRefusedOrNotAtConstruction:
             ({"tools": ["reader", "ghost"]}, "tool", "ghost"),
             ({"approval": "nobody"}, "approval", "nobody"),
             ({"tools": ["mailer"]}, "approval_for_tool", "mailer"),
+            ({"approval": "asks"}, "role-approval-without-tools", "asks"),
         ],
     )
     def test_a_name_the_catalog_lacks_is_refused_with_exact_details(

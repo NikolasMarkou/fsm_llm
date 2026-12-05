@@ -663,7 +663,7 @@ class TestTheOverlay:
 
     def test_a_role_with_no_tools_field_keeps_the_host_binding(self, rigs) -> None:
         """Row 6. Kills: an overlay that rebinds tools for a role that names none."""
-        role = {k: v for k, v in _FULL_ROLE.items() if k != "tools"}
+        role = {k: v for k, v in _FULL_ROLE.items() if k not in ("tools", "approval")}
         rig = rigs(role)
         rig.run()
         assert rig.spy.runs[0]["objects"]["tools"] is rig.host_tools
@@ -1007,6 +1007,38 @@ class TestALauncherThatCannotServeARole:
         )  # no worker_factory: the model does the work
         assert served(Role(model="writer"))
 
+    def test_a_role_that_names_only_an_approval_is_refused_by_the_launcher(
+        self,
+    ) -> None:
+        """A-02, run layer: the approval would replace the host's gate on the host's whole tool
+        set. Kills: ``_role_overlay`` binding ``hitl`` with no tool subset."""
+        strict = HumanInTheLoop(approval_callback=lambda call, context: False)
+        lenient = HumanInTheLoop(approval_policy=lambda call, context: False)
+        registry = ExecutableRegistry()
+        assert not registry.load_sources().failed
+        targets = ExecutableTargets(
+            registry,
+            RunContext(callables=_host_callables(tools=_catalog_tools(), hitl=strict)),
+        )
+        catalog = RoleCatalog({}, approvals={"lenient": lenient})
+        with pytest.raises(MissingExecutorError) as raised:
+            targets.resolve_run(
+                "react",
+                role=RoleBinding("r", Role(approval="lenient")),
+                roles=catalog,
+            )
+        assert raised.value.details["missing"] == "tools_for_approval"
+        assert raised.value.details["role"] == "r"
+        # with a tool list the approval gates exactly those tools
+        found = targets.resolve_run(
+            "react",
+            role=RoleBinding("r", Role(approval="lenient", tools=["search"])),
+            roles=RoleCatalog(
+                {}, tools=_catalog_tools(), approvals={"lenient": lenient}
+            ),
+        )
+        assert found is not None
+
 
 # ---------------------------------------------------------------------------------------
 # row 11: the three sites
@@ -1157,7 +1189,9 @@ class TestTheLauncherDirectly:
         gate = HumanInTheLoop()
         targets, _spy = self._targets(approver=gate)
         catalog = RoleCatalog({}, approvals={"gate": gate})
-        role = RoleBinding("r", fsm_llm.core.definitions.Role(approval="gate"))
+        role = RoleBinding(
+            "r", fsm_llm.core.definitions.Role(approval="gate", tools=[])
+        )
         assert targets.resolve_run(_TARGET, role=role, roles=catalog) is not None
 
 
