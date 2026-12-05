@@ -545,8 +545,10 @@ def _taint_findings(definition: Any, facts: RoleFacts) -> list[CheckFinding]:
             shared = sorted(set(source_call.returns) & set(target_call.inputs))
             if not acting or not shared:
                 continue
-            tool, nature = acting[0][0], _nature(acting[0][1])
             keys = ", ".join(f"'{key}'" for key in shared)
+            held = " and ".join(f"tool '{n}', which is {_nature(t)}" for n, t in acting)
+            names = ", ".join(f"'{n}'" for n, _ in acting)
+            unannotated = [f"'{n}'" for n, t in acting if t.read_only is None]
             found.append(
                 CheckFinding(
                     "warning",
@@ -554,15 +556,16 @@ def _taint_findings(definition: Any, facts: RoleFacts) -> list[CheckFinding]:
                     target,
                     f"state '{source}' runs with open-world tool '{reaching[0]}' and "
                     f"returns {keys}, which state '{target}' takes as input while its role "
-                    f"holds tool '{tool}', which is {nature}: text from outside can steer "
+                    f"holds {held}: text from outside can steer "
                     "that tool (direct edges only, a longer path is not checked)",
-                    f"do not hand {keys} to state '{target}', or remove '{tool}' from the "
+                    f"do not hand {keys} to state '{target}', or remove {names} from the "
                     "tools of its role (an approval on that role does not clear this note)"
                     + (
-                        ""
-                        if acting[0][1].read_only is False
-                        else f"; if '{tool}' only reads, annotate it read_only in the host "
+                        f"; if {', '.join(unannotated)} only reads, annotate "
+                        f"{'it' if len(unannotated) == 1 else 'each'} read_only in the host "
                         "registry"
+                        if unannotated
+                        else ""
                     ),
                 )
             )

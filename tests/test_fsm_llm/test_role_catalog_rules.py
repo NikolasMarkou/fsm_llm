@@ -591,6 +591,16 @@ class TestTaint:
             == []
         )
 
+    def test_the_fix_names_every_acting_tool_so_one_pass_clears_the_warning(self):
+        # R2-04: it named only the first tool, and the warning came back for the next
+        (finding,) = _role_findings(
+            _run(self._chain(sink_tools=("sender", "guess"))), "role-taint"
+        )
+        assert "remove 'sender', 'guess' from the tools of its role" in finding.fix
+        assert "tool 'sender'" in finding.message and "tool 'guess'" in finding.message
+        assert "if 'guess' only reads" in finding.fix
+        assert _role_findings(_run(self._chain(sink_tools=())), "role-taint") == []
+
     def test_a_two_hop_chain_is_not_followed(self):
         report = _run(self._chain(hops=1))
         assert _role_findings(report, "role-taint") == []
