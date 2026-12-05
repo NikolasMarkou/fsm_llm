@@ -40,7 +40,6 @@ from fsm_llm.core.verify.role_file import (
     read_role_file,
 )
 from fsm_llm.core.verify.roles import RoleFacts, ToolFacts, read_facts
-from fsm_llm.llm.usage import add_usage
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.runtime.usage import usage_by_role
 from fsm_llm.testing import ScriptedLLM
@@ -806,21 +805,6 @@ class TestLLMUsageByRole:
         folded = usage_by_role(events)
         usage = LLMUsage(calls=1, by_role=folded)
         assert usage.by_role["writer"].total_tokens == 3
-
-    def test_add_usage_sums_by_role_and_keeps_the_totals(self) -> None:
-        one = LLMUsage(
-            calls=3,
-            by_role={"a": LLMCallCounts(calls=2), "b": LLMCallCounts(calls=1)},
-        )
-        two = LLMUsage(
-            calls=2,
-            by_role={"b": LLMCallCounts(calls=1), "c": LLMCallCounts(calls=1)},
-        )
-        both = add_usage(one, two)
-        assert both.calls == 5
-        assert {k: v.calls for k, v in both.by_role.items()} == {"a": 2, "b": 2, "c": 1}
-        assert add_usage(None, one) is one
-        assert add_usage(LLMUsage(calls=1), LLMUsage(calls=1)).by_role == {}
 
     def test_the_catalog_sum_counts_a_shared_interface_once_and_attributes_no_role(
         self,

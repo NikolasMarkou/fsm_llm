@@ -198,7 +198,7 @@ class LLMUsage(LLMCallCounts):
     ``RoleCatalog.usage()`` leave it empty (a connection is not a role: two roles may share one,
     and one role may change connection); a reader that has the log sets it. It is left out of
     ``model_dump()`` and the JSON while it is empty, so every dump written before the field
-    existed is unchanged. ``add_usage`` sums it. Frozen.
+    existed is unchanged. Frozen.
     """
 
     by_kind: dict[str, LLMCallCounts] = Field(
