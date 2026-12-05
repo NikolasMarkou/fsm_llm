@@ -233,6 +233,78 @@ assert_path(chain, ["first", "last"])
 assert chain.ended
 ```
 
+## Testing roles
+
+A state of a definition may wear a role (`State.role`, a name in the `roles` table), and a role that names a model (`Role.model`) is served by a connection of a `RoleCatalog` you pass as `API(roles=...)`. There is no testing double for it, on purpose: a real `RoleCatalog` whose connections are `ScriptedLLM` objects is the per-role double. Each role then has its own script, its own `call_history` and its own meter, and the base `llm_interface=` keeps answering the states that wear no role.
+
+```python
+from fsm_llm import RoleCatalog
+
+PIPELINE = {
+    "name": "Pipeline",
+    "description": "A draft, then a review, each by its own model",
+    "initial_state": "start",
+    "roles": {
+        "writer": {"model": "writer", "persona": "A careful writer"},
+        "reviewer": {"model": "reviewer"},
+    },
+    "states": {
+        "start": {
+            "id": "start",
+            "description": "Greet",
+            "purpose": "Begin",
+            "response_instructions": "Greet the user",
+            "transitions": [
+                {"target_state": "draft", "description": "Always", "priority": 100}
+            ],
+        },
+        "draft": {
+            "id": "draft",
+            "description": "Write",
+            "purpose": "Write a draft",
+            "role": "writer",
+            "response_instructions": "Write the draft",
+            "transitions": [
+                {"target_state": "review", "description": "Always", "priority": 100}
+            ],
+        },
+        "review": {
+            "id": "review",
+            "description": "Review",
+            "purpose": "Review the draft",
+            "role": "reviewer",
+            "response_instructions": "Review the draft",
+        },
+    },
+}
+
+base = ScriptedLLM(responses={"start": "Hello."})
+writer = ScriptedLLM(responses={"draft": "A draft."})
+reviewer = ScriptedLLM(responses={"review": "Looks fine."})
+catalog = RoleCatalog(connections={"writer": writer, "reviewer": reviewer})
+
+api = API.from_definition(PIPELINE, llm_interface=base, roles=catalog)
+conversation_id, greeting = api.start_conversation()
+assert greeting == "Hello."
+assert api.converse("go", conversation_id) == "A draft."
+assert api.converse("go", conversation_id) == "Looks fine."
+
+# each script answered its own calls and nobody else's, each call counted once
+assert len(base.calls("generate_response")) == 1
+assert len(writer.calls("generate_response")) == 1
+assert len(reviewer.calls("generate_response")) == 1
+assert base.usage().calls == 1
+assert catalog.usage().calls == 2  # one count per connection object, the base is not in it
+for double in (base, writer, reviewer):
+    double.assert_exhausted()
+assert "A careful writer" in writer.calls("generate_response")[0].system_prompt
+assert "A careful writer" not in base.calls("generate_response")[0].system_prompt
+```
+
+`catalog.usage()` sums the interfaces built so far, one count per distinct object, and never includes the API's own interface: read the base double (or `api.llm_interface.usage()`) for that, and add the two yourself when you want a total. A role with no `model`, or a persona-only role, uses the base interface and needs no catalog at all. A definition whose role names a connection the catalog lacks is refused where it enters the `API` with `MissingExecutorError`, which names the role and the connection.
+
+A double has no lock. The engine calls a connection on the turn's own thread for a state that wears a role, but a role on a delegated `call` runs on a worker thread of the run host: do not share one `ScriptedLLM` between two concurrent runs, and read its `call_history` after the run has ended.
+
 ## The assertions
 
 Four plain functions. Each raises `AssertionError` explicitly (never an `assert` statement, so `python -O` changes nothing), hides its own frames so pytest shows the failing line of your test, and names the first difference. `source` is a `ConversationRun` or an `(api, conversation_id)` pair.

@@ -857,3 +857,112 @@ class TestRefuseEndOnce:
             manager.end_conversation("child")
         assert manager.end_conversation("child", flag=True) == "ended child True"
         assert manager.ended == ["other", "child"]
+
+
+def _roles_fsm() -> dict:
+    """``start`` (no role) -> ``draft`` (role ``writer``) -> ``review`` (role ``reviewer``)."""
+
+    def state(name: str, role: str | None, nxt: str | None) -> dict:
+        data: dict = {
+            "id": name,
+            "description": name,
+            "purpose": f"do {name}",
+            "response_instructions": f"say {name}",
+        }
+        if role:
+            data["role"] = role
+        if nxt:
+            data["transitions"] = [
+                {"target_state": nxt, "description": "go", "priority": 100}
+            ]
+        return data
+
+    return {
+        "name": "role_pipeline",
+        "description": "a draft by one connection, a review by another",
+        "initial_state": "start",
+        "roles": {
+            "writer": {"model": "writer", "persona": "A careful writer"},
+            "reviewer": {"model": "reviewer"},
+        },
+        "states": {
+            "start": state("start", None, "draft"),
+            "draft": state("draft", "writer", "review"),
+            "review": state("review", "reviewer", None),
+        },
+    }
+
+
+class TestARoleCatalogOfScriptedConnectionsIsThePerRoleDouble:
+    """Plan 32019baf D-011: no new double. A real ``RoleCatalog`` whose connections are
+    ``ScriptedLLM`` objects gives each role its own script, call records and meter; the recipe is
+    ``docs/testing.md`` ("Testing roles")."""
+
+    def _run(self, async_mode: bool = False):
+        from fsm_llm import RoleCatalog
+
+        base = ScriptedLLM(responses={"start": "Hello."})
+        writer = ScriptedLLM(responses={"draft": "A draft."})
+        reviewer = ScriptedLLM(responses={"review": "Looks fine."})
+        catalog = RoleCatalog(connections={"writer": writer, "reviewer": reviewer})
+        api = API.from_definition(_roles_fsm(), llm_interface=base, roles=catalog)
+        replies: list[str] = []
+        if async_mode:
+
+            async def body() -> None:
+                cid, hello = await api.astart_conversation()
+                replies.extend([hello, await api.aconverse("go", cid)])
+                replies.append(await api.aconverse("go", cid))
+
+            asyncio.run(body())
+        else:
+            cid, hello = api.start_conversation()
+            replies.extend([hello, api.converse("go", cid), api.converse("go", cid)])
+        return replies, base, writer, reviewer, catalog
+
+    @pytest.mark.parametrize("async_mode", [False, True], ids=["sync", "async"])
+    def test_each_script_answers_its_own_calls_and_each_call_is_counted_once(
+        self, async_mode: bool
+    ) -> None:
+        replies, base, writer, reviewer, catalog = self._run(async_mode)
+        assert replies == ["Hello.", "A draft.", "Looks fine."]
+        # every double saw exactly the calls of its own states
+        for double, state in ((base, "start"), (writer, "draft"), (reviewer, "review")):
+            assert [m for m, _ in double.call_history] == ["generate_response"]
+            assert (
+                public.state_in_prompt(double.call_history[0][1].system_prompt) == state
+            )
+            double.assert_exhausted()
+        # one count per call: the base meter holds the base call, the catalog the two role calls
+        assert base.usage().calls == 1
+        assert (writer.usage().calls, reviewer.usage().calls) == (1, 1)
+        assert catalog.usage().calls == 2
+        assert catalog.usage().calls + base.usage().calls == 3
+
+    def test_the_role_persona_reaches_its_own_connection_only(self) -> None:
+        _, base, writer, reviewer, _ = self._run()
+        prompt = lambda d: d.call_history[0][1].system_prompt  # noqa: E731
+        assert "A careful writer" in prompt(writer)
+        assert "A careful writer" not in prompt(base) + prompt(reviewer)
+
+    def test_a_role_script_that_is_missing_a_state_is_an_unscripted_call(self) -> None:
+        from fsm_llm import RoleCatalog
+
+        base = ScriptedLLM(responses={"start": "Hello."})
+        writer = ScriptedLLM(
+            responses={"review": "wrong state"}
+        )  # `draft` is not scripted
+        catalog = RoleCatalog(
+            connections={
+                "writer": writer,
+                "reviewer": ScriptedLLM(default_response="ok"),
+            }
+        )
+        api = API.from_definition(_roles_fsm(), llm_interface=base, roles=catalog)
+        cid, _ = api.start_conversation()
+        from fsm_llm.core.definitions import FSMError
+
+        with pytest.raises(FSMError, match="nothing scripted"):  # the turn rolls back
+            api.converse("go", cid)
+        assert writer.unexpected, "the role's own double recorded the unscripted call"
+        assert not base.unexpected
