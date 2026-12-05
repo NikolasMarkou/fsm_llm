@@ -1,6 +1,6 @@
 # Executables
 
-> Covers FSM-LLM v0.14.0
+> Covers FSM-LLM v0.15.0
 
 An executable is one thing that can be run by id and reports one result. Most are a JSON document that wraps an FSM body with a header: who it is, what it reads and writes, which names it needs, and which `{{variables}}` an operator fills in. This page covers the format, the two identities of a document, the rule that keeps a caller's input out of instruction text, the load sequence that checks a document, how an executable runs (the run context, the protocol and the FSM-body adapter), the registry that serves executables by id, the `pattern` kind (agents as files: holes, variants, options, hooks and presets), the `workflow` kind (steps as data, its checks and its adapter), the agents that run from a pattern file or a user directory, the built-in agent patterns and reasoning strategies, the workflow step that runs one, the `call` state that runs one as a frame, and the limits that are known.
 

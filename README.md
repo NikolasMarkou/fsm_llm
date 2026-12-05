@@ -3,7 +3,7 @@
     <img alt="License: Apache-2.0" src="https://img.shields.io/badge/License-Apache_2.0-blue.svg">
   </a>
   <img alt="Python Version" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-blue">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.14.0-green">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.15.0-green">
   <a href="https://github.com/NikolasMarkou/fsm_llm/actions/workflows/python-package.yml">
     <img alt="Tests" src="https://github.com/NikolasMarkou/fsm_llm/actions/workflows/python-package.yml/badge.svg">
   </a>
@@ -656,7 +656,7 @@ Contributions are welcome, from a typo fix to a new agent pattern. Setup, the te
 
 ## Status
 
-- Version 0.14.0. The event log, `API.fork`, `API.resume`, turn budgets, the async twins and the build, library and run commands described above ship in this release.
+- Version 0.15.0. The event log, `API.fork`, `API.resume`, turn budgets, the async twins and the build, library and run commands described above ship in this release.
 - Maturity: the core engine, handlers, stacking, validation and the test doubles are the settled part. Agents, reasoning and workflows are tested offline against scripted models, so live behavior depends on the model. Synthesis is experimental. The monitor is a development tool. MCP support is a client only, and human approval is enforced for `react`, `reflexion` and `reasoning_react`.
 - Most tests are offline and use a fake model, so they check logic and wiring, not model quality. Evaluation scores are a heuristic and overstate quality; the recorded runs in [EVALUATE.md](https://github.com/NikolasMarkou/fsm_llm/blob/main/EVALUATE.md) used a 4B local model.
 - The library logs nothing until you call `setup_logging()` or `enable_debug_logging()`; both also replace loguru's default handler, so a library record prints once.

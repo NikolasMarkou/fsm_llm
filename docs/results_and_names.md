@@ -1,6 +1,6 @@
 # Runs, results and names
 
-> Covers FSM-LLM v0.14.0
+> Covers FSM-LLM v0.15.0
 
 Four small pieces of the core that every part of the library builds on: the closed vocabularies of how a run ended, the one envelope a run reports, the one registry for names, and a generic JSON patch applier. The last section says how the model is chosen. Each is imported by name; `import fsm_llm` loads `core.names` (one small module, through the engine's state-kind table) and neither `core.codes` nor `core.results`.
 

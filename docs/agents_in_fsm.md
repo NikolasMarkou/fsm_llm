@@ -1,6 +1,6 @@
 # Agents in an FSM: roles per phase
 
-> Covers FSM-LLM v0.14.0
+> Covers FSM-LLM v0.15.0
 
 A role is a declarative, checkable property of one phase of a finite state machine (FSM): who speaks (a persona and instructions), on which model, with which tools, behind which approval, inside which budget. With roles an FSM is a verified graph of agents: the graph is the control flow, each phase wears a role, and the checks that already judge the graph (the loader, the validator, `check_fsm`) judge the roles too. This page is the design record: the vocabulary, what a role means on each kind of state, what is built, what is designed and left unbuilt (frame-bound role agents, Tier C) with its entry criteria, what is out of scope and why, the naming, and proposed roadmap rows for the owner to accept or change.
 

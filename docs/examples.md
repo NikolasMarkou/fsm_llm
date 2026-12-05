@@ -1,6 +1,6 @@
 # Examples
 
-> Covers FSM-LLM v0.14.0
+> Covers FSM-LLM v0.15.0
 
 The repository holds runnable examples in the categories below. Each is a folder with a `run.py` and
 its FSM JSON. The examples are not part of this site: the links below open the folders on

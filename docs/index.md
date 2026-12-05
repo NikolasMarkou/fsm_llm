@@ -1,6 +1,6 @@
 # FSM-LLM
 
-> Covers FSM-LLM v0.14.0
+> Covers FSM-LLM v0.15.0
 
 Stateful conversational AI: you describe a conversation as a finite state machine in JSON, and a language model does the language work inside each state.
 

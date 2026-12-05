@@ -4,7 +4,7 @@ The `docs/` folder at the root of the FSM-LLM repository holds the documentation
 
 ## What is here
 
-The pages in the table below are current guides for version 0.14.0, and each starts with the line `> Covers FSM-LLM v0.14.0`. They match the code and every Python block in them is checked by a test.
+The pages in the table below are current guides for version 0.15.0, and each starts with the line `> Covers FSM-LLM v0.15.0`. They match the code and every Python block in them is checked by a test.
 
 | Page | What it covers |
 | --- | --- |
