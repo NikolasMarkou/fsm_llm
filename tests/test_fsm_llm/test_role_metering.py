@@ -255,6 +255,29 @@ class TestTheOutageWatchCoversRoleInterfaces:
         _fail(base)
         assert read() == 1
 
+    def test_a_role_meter_that_raises_at_read_time_adds_zero_and_the_rest_count(
+        self,
+    ) -> None:
+        """B-06: each meter is read on its own. Kills: one ``try`` around the sum (the own
+        interface's 3 errors read as 0 when a role connection's ``usage()`` failed)."""
+
+        class Flaky(_Duck):
+            broken = False
+
+            def usage(self) -> LLMUsage:
+                if self.broken:
+                    raise RuntimeError("meter unavailable")
+                return super().usage()
+
+        own, flaky, fine = _Duck(), Flaky(), _Duck()
+        read = watch_provider_errors(own, None, "root", 0, more=lambda: [flaky, fine])
+        own.errors, fine.errors = 3, 2
+        flaky.broken = True
+        assert read() == 5
+        flaky.broken = False
+        flaky.errors = 1
+        assert read() == 6  # it counts again once its meter can be read
+
     def test_a_catalog_that_raises_adds_nothing(self) -> None:
         base = ScriptedLLM()
 

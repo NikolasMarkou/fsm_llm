@@ -45,7 +45,9 @@ Interface contract (callers: ``engine.api.calls`` (settle) for the outage reader
       the meter source sums *interface* and every distinct (by ``id``) interface it returns,
       each by its own ledger or own ``usage()``. An interface that first appears after the
       position counts from zero, so a connection built lazily in the middle of the run is not
-      lost. A *more* that raises contributes nothing.
+      lost. A *more* that raises contributes nothing, and so does one interface whose meter raises at
+      read time: each meter is read on its own, so the errors of the conversation's own interface
+      are still counted (plan 32019baf, fix round 1, B-06).
     - ``watch_frame_signals(log, root_id, frame) -> Callable[[], FrameSignals]``: the same
       position, and a reader of the ``FrameSignals`` of *frame* since it (one scan per call, see
       ``runtime.signals``). No log, or a failing read: empty signals (absence proves nothing).
@@ -231,8 +233,12 @@ def watch_provider_errors(
                 ):  # first seen after the position: counts from zero
                     meters[id(one)] = _meter_reader(one, fresh=True)
                 read = meters[id(one)]
-                if read is not None:
+                if read is None:
+                    continue
+                try:
                     total += read()
+                except Exception:
+                    pass  # one meter that cannot be read adds 0; the others still count
             return total
 
         readers.append(metered)
