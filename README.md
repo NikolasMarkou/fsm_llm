@@ -596,13 +596,13 @@ python examples/basic/simple_greeting/run.py     # needs a model: an OpenAI key,
 
 | Category | Highlights |
 |----------|------------|
-| Basic | simple_greeting, form_filling, multi_turn_extraction |
+| Basic | simple_greeting, form_filling, multi_turn_extraction, triage_persona |
 | Intermediate | book_recommendation, product_recommendation, adaptive_quiz |
 | Advanced | e_commerce (FSM stacking), support_pipeline, concurrent_conversations |
 | Classification | intent_routing, smart_helpdesk, multi_intent |
 | Reasoning | math_tutor |
 | Workflows | order_processing, parallel_steps, conditional_branching |
-| Agents | react_search, plan_execute, reflexion, debate, orchestrator |
+| Agents | react_search, plan_execute, reflexion, debate, orchestrator, role_models_per_phase, research_write_send |
 | Meta | build_fsm, build_workflow, build_agent |
 
 The examples are evaluation baselines: `fsm-llm-eval examples` runs them in parallel and scores each. The list with links is the [examples page](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/examples.md).

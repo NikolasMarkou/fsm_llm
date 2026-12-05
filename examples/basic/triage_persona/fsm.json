@@ -1,0 +1,108 @@
+{
+  "name": "TriagePersona",
+  "description": "Support triage where each phase speaks as its own persona: a greeter, a billing specialist and a tech specialist (persona-only roles, no host catalog)",
+  "initial_state": "greet",
+  "persona": "A support desk of a small software company",
+  "roles": {
+    "greeter": {
+      "persona": "Maya, a warm front-desk greeter who keeps every reply to two sentences",
+      "instructions": "Never try to solve the problem yourself. Find out whether it is about billing or about a technical fault, then hand over."
+    },
+    "billing": {
+      "persona": "Omar, a precise billing specialist",
+      "instructions": "Use only what the customer told you. Never promise a refund; say that the billing team reviews it."
+    },
+    "tech": {
+      "persona": "Lena, a calm support engineer",
+      "instructions": "Ask for one fact at a time: the device, the error text, what changed last. Suggest one fix per reply."
+    }
+  },
+  "states": {
+    "greet": {
+      "id": "greet",
+      "description": "Greet the customer and find out what the problem is about",
+      "purpose": "Decide whether the problem is about billing or about a technical fault",
+      "role": "greeter",
+      "extraction_instructions": "Extract issue_area: 'billing' when the message is about charges, invoices, refunds or a plan price; 'tech' when it is about an error, a crash, a slow app or a setup problem. Leave it unset when neither is clear.",
+      "response_instructions": "Welcome the customer. If you do not yet know what the problem is about, ask one short question about it.",
+      "required_context_keys": ["issue_area"],
+      "transitions": [
+        {
+          "target_state": "billing",
+          "description": "The problem is about billing",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "issue_area is billing",
+              "requires_context_keys": ["issue_area"],
+              "logic": {"==": [{"var": "issue_area"}, "billing"]}
+            }
+          ]
+        },
+        {
+          "target_state": "tech",
+          "description": "The problem is a technical fault",
+          "priority": 2,
+          "conditions": [
+            {
+              "description": "issue_area is tech",
+              "requires_context_keys": ["issue_area"],
+              "logic": {"==": [{"var": "issue_area"}, "tech"]}
+            }
+          ]
+        }
+      ]
+    },
+    "billing": {
+      "id": "billing",
+      "description": "The billing specialist works on the charge",
+      "purpose": "Understand the billing problem and say what happens next",
+      "role": "billing",
+      "extraction_instructions": "Extract issue_resolved as true when the customer says they have nothing more to ask or thanks you for the answer; leave it unset otherwise.",
+      "response_instructions": "Answer the billing question with the facts the customer gave. If the customer is done, say what the billing team will do next.",
+      "required_context_keys": ["issue_resolved"],
+      "transitions": [
+        {
+          "target_state": "wrap_up",
+          "description": "The customer has nothing more to ask",
+          "conditions": [
+            {
+              "description": "issue_resolved is true",
+              "requires_context_keys": ["issue_resolved"],
+              "logic": {"==": [{"var": "issue_resolved"}, true]}
+            }
+          ]
+        }
+      ]
+    },
+    "tech": {
+      "id": "tech",
+      "description": "The tech specialist works on the fault",
+      "purpose": "Diagnose the technical problem and suggest one fix",
+      "role": "tech",
+      "extraction_instructions": "Extract issue_resolved as true when the customer says the fix worked, or that they have nothing more to ask; leave it unset otherwise.",
+      "response_instructions": "Help with the fault: ask for the next fact you need, or suggest one fix. If the customer is done, confirm what was done.",
+      "required_context_keys": ["issue_resolved"],
+      "transitions": [
+        {
+          "target_state": "wrap_up",
+          "description": "The customer has nothing more to ask",
+          "conditions": [
+            {
+              "description": "issue_resolved is true",
+              "requires_context_keys": ["issue_resolved"],
+              "logic": {"==": [{"var": "issue_resolved"}, true]}
+            }
+          ]
+        }
+      ]
+    },
+    "wrap_up": {
+      "id": "wrap_up",
+      "description": "Close the conversation",
+      "purpose": "Thank the customer and end",
+      "role": "greeter",
+      "response_instructions": "Thank the customer and say goodbye in two sentences."
+    }
+  }
+}

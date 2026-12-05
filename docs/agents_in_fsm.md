@@ -226,6 +226,16 @@ These are proposals in the form of the roadmap table. Row numbers, packages, dep
 | E4.8 | Roles per phase: `FSMDefinition.roles` and `State.role` (schema 4.4); a role on a `conversation` state overlays persona, instructions, model and read scope; a role on a `call` state runs the delegated pattern with the role's connection, tool subset, approval and narrowed budget; a host `RoleCatalog` passed as `API(roles=)`; catalog-aware `check_fsm` and `check_executable`; model-origin refusal; role label in the log; monitor `--roles FILE`; operator-enabled role authoring in the builders | `core/`, `engine/`, `tools/`, `agents/`, `monitor/` | E3.2, E4.1, 1.14 | Proposed | An FSM whose phases wear roles with different models runs with each call on its own connection, a definition with no role is byte-identical in requests and identity, and a model-written role is refused |
 | E4.9 | Frame-bound role agents (Tier C): conversational patterns run as role frames under a `call`, with frame-scoped handler bindings, a terminal result projector, a frame HITL guard, an autonomous drive inside `settle` and restore by re-derivation; extends E4.7 | `engine/`, `agents/` | E4.8, E4.7 | Proposed, designed, not built | A parent FSM calls a conversational role agent, the user talks to it, an approved tool runs in it, a cancel leaves it pushed and the next entry resumes it |
 
+## Examples
+
+These runnable examples show roles end to end (the [examples page](examples.md) lists all of them). None has a default model: each reads `LLM_MODEL` and exits 1 with one line when it is unset.
+
+- [triage_persona](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/basic/triage_persona) has persona-only roles on a greeter, a billing and a tech state and builds the `API` with no catalog, which is all such a role needs.
+- [role_models_per_phase](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/agents/role_models_per_phase) is Tier A: a `drafter` role on the connection `cheap` and a `reviewer` role on the connection `strong`. The script builds the `RoleCatalog` (both connections from `LLM_MODEL`, the strong one from the optional `LLM_MODEL_STRONG`, which falls back to it) and prints the connections each turn used.
+- [research_write_send](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/agents/research_write_send) is Tier B: three `call` states, each a built-in pattern run as a role (a read-only `search_notes`, a writer with no tool, and a `send_email` that is flagged and sits behind the approval `console`). The script builds the catalog, the launcher and the `API`. `send_email` only records and the console approval approves only the answer `y`, so a default run sends nothing; a denial ends that phase `aborted` and the FSM takes its `failed` edge.
+
+A test per example (`tests/test_examples/test_example_roles.py`) runs the example's own host code with scripted models, so a role that names a connection, tool or approval the example does not supply fails there.
+
 ## Next steps
 
 - The [FSM Design Guide](fsm_design.md) covers the state kinds a role is read through, in particular the `call` state and its settle step.

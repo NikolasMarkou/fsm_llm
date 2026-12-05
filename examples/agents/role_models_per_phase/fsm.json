@@ -1,0 +1,54 @@
+{
+  "name": "ModelsPerPhase",
+  "description": "A drafting phase on a cheap model and a review phase on a strong one: each phase wears a role that names a connection of the host catalog",
+  "initial_state": "draft",
+  "persona": "A writing desk that turns a topic into a short note",
+  "roles": {
+    "drafter": {
+      "persona": "A quick drafter who writes plain, short sentences",
+      "instructions": "Write the note in three sentences. Do not review your own work.",
+      "model": "cheap"
+    },
+    "reviewer": {
+      "persona": "A strict reviewer who reads the draft in the conversation so far",
+      "instructions": "Name the two weakest points of the draft in one sentence each, then give the improved note in three sentences.",
+      "model": "strong"
+    }
+  },
+  "states": {
+    "draft": {
+      "id": "draft",
+      "description": "Draft the note",
+      "purpose": "Get a topic and write a first draft of the note",
+      "role": "drafter",
+      "extraction_instructions": "Extract topic: what the note is about. Extract ready_for_review as true when the user asks to send the draft on to the reviewer; leave it unset otherwise.",
+      "response_instructions": "If the topic is known, write the draft now. If it is not known, ask what the note should be about.",
+      "required_context_keys": ["topic", "ready_for_review"],
+      "transitions": [
+        {
+          "target_state": "review",
+          "description": "The user sends the draft to the reviewer",
+          "conditions": [
+            {
+              "description": "A topic is known and ready_for_review is true",
+              "requires_context_keys": ["topic", "ready_for_review"],
+              "logic": {
+                "and": [
+                  {"has_context": "topic"},
+                  {"==": [{"var": "ready_for_review"}, true]}
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "review": {
+      "id": "review",
+      "description": "Review the draft",
+      "purpose": "Review the draft and give the improved note",
+      "role": "reviewer",
+      "response_instructions": "Review the draft written earlier in this conversation as your role says, then give the improved note."
+    }
+  }
+}

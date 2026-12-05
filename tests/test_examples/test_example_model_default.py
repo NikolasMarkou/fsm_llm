@@ -32,6 +32,10 @@ _OTHERS = [
     "agents/react_search",
     "intermediate/adaptive_quiz",
     "intermediate/book_recommendation",
+    # the role examples (plan 32019baf step 35): every one reads LLM_MODEL, none defaults
+    "agents/role_models_per_phase",
+    "agents/research_write_send",
+    "basic/triage_persona",
 ]
 
 

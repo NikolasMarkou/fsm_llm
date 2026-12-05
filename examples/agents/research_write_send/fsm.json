@@ -1,0 +1,157 @@
+{
+  "name": "ResearchWriteSend",
+  "description": "Three delegated agent phases, each a call state that wears a role: a read-only researcher, a tool-less writer, and a sender whose only tool needs a human approval",
+  "initial_state": "research",
+  "persona": "A coordinator that runs three agents one after the other",
+  "roles": {
+    "researcher": {
+      "persona": "A careful researcher",
+      "instructions": "Search the notes for facts about the task. Answer with the facts you found and nothing else.",
+      "tools": ["search_notes"],
+      "max_seconds": 240
+    },
+    "writer": {
+      "persona": "A plain-spoken writer",
+      "instructions": "Turn the facts you are given into a short email of three or four sentences. Write the email text only.",
+      "max_seconds": 240
+    },
+    "sender": {
+      "persona": "A cautious assistant that sends mail only with a human approval",
+      "instructions": "Send the email text you are given to team@example.com with the send_email tool, subject 'Update'. Do nothing else.",
+      "tools": ["send_email"],
+      "approval": "console",
+      "max_seconds": 240
+    }
+  },
+  "states": {
+    "research": {
+      "id": "research",
+      "description": "The researcher looks the facts up in the notes",
+      "purpose": "Collect the facts the email needs",
+      "role": "researcher",
+      "call": {
+        "target": "react",
+        "inputs": ["task"],
+        "returns": {"task": "answer"},
+        "result_key": "research_result",
+        "on_failure": "failed"
+      },
+      "transitions": [
+        {
+          "target_state": "write",
+          "description": "The researcher finished",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call ended ok",
+              "requires_context_keys": ["research_result"],
+              "logic": {"==": [{"var": "research_result.status"}, "ok"]}
+            }
+          ]
+        },
+        {
+          "target_state": "failed",
+          "description": "The researcher failed or was stopped",
+          "priority": 2,
+          "conditions": [
+            {
+              "description": "The call failed or aborted",
+              "requires_context_keys": ["research_result"],
+              "logic": {"in": [{"var": "research_result.status"}, ["failed", "aborted"]]}
+            }
+          ]
+        }
+      ]
+    },
+    "write": {
+      "id": "write",
+      "description": "The writer turns the facts into an email",
+      "purpose": "Write the email text",
+      "role": "writer",
+      "call": {
+        "target": "plan_execute",
+        "inputs": ["task"],
+        "returns": {"task": "answer"},
+        "result_key": "write_result",
+        "on_failure": "failed"
+      },
+      "transitions": [
+        {
+          "target_state": "send",
+          "description": "The writer finished",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call ended ok",
+              "requires_context_keys": ["write_result"],
+              "logic": {"==": [{"var": "write_result.status"}, "ok"]}
+            }
+          ]
+        },
+        {
+          "target_state": "failed",
+          "description": "The writer failed or was stopped",
+          "priority": 2,
+          "conditions": [
+            {
+              "description": "The call failed or aborted",
+              "requires_context_keys": ["write_result"],
+              "logic": {"in": [{"var": "write_result.status"}, ["failed", "aborted"]]}
+            }
+          ]
+        }
+      ]
+    },
+    "send": {
+      "id": "send",
+      "description": "The sender asks a human before it sends",
+      "purpose": "Send the email, only if a human approves",
+      "role": "sender",
+      "call": {
+        "target": "react",
+        "inputs": ["task"],
+        "returns": {"outcome": "answer"},
+        "result_key": "send_result",
+        "on_failure": "failed"
+      },
+      "transitions": [
+        {
+          "target_state": "done",
+          "description": "The sender finished",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call ended ok",
+              "requires_context_keys": ["send_result"],
+              "logic": {"==": [{"var": "send_result.status"}, "ok"]}
+            }
+          ]
+        },
+        {
+          "target_state": "failed",
+          "description": "The sender failed or was stopped",
+          "priority": 2,
+          "conditions": [
+            {
+              "description": "The call failed or aborted",
+              "requires_context_keys": ["send_result"],
+              "logic": {"in": [{"var": "send_result.status"}, ["failed", "aborted"]]}
+            }
+          ]
+        }
+      ]
+    },
+    "done": {
+      "id": "done",
+      "description": "All three phases ended",
+      "purpose": "Report what happened",
+      "response_instructions": "Tell the user in one sentence that the three phases ended and say what the sender reported (see outcome)."
+    },
+    "failed": {
+      "id": "failed",
+      "description": "A phase failed",
+      "purpose": "Say that a phase failed",
+      "response_instructions": "Tell the user in one sentence that a phase failed and that nothing was sent."
+    }
+  }
+}
