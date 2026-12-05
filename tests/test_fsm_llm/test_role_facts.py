@@ -474,7 +474,7 @@ class TestTheFileRefuses:
         self, tmp_path: Path, document: Any, needle: str
     ) -> None:
         text = _refusal(tmp_path, document)
-        assert text.startswith("role file: ")
+        assert text.startswith("role file: ") and text.count("role file:") == 1
         assert needle in text
         assert SECRET not in text and "hunter2" not in text and "pw@" not in text
         assert str(tmp_path) not in text

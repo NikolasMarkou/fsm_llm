@@ -327,13 +327,12 @@ def read_role_document(data: object) -> RoleFile:
         if key not in _TOP_FIELDS:
             raise _unknown("the document", key, value)
     records = read_connection_records(top.get("connections", {}))
+    # the two tables are read outside the try: their refusals are already the one line
+    tools = _tool_facts(top.get("tools", {}))
+    approvals = _approval_facts(top.get("approvals", {}))
     try:
         facts = read_facts(
-            {
-                "connections": list(records),
-                "tools": _tool_facts(top.get("tools", {})),
-                "approvals": _approval_facts(top.get("approvals", {})),
-            }
+            {"connections": list(records), "tools": tools, "approvals": approvals}
         )
     except ValueError as exc:
         # the flag and mode rules are the facts normaliser's (one definition); its message
