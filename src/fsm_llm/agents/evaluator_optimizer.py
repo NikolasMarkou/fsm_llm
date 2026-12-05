@@ -19,7 +19,6 @@ from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.tools import require_int_limit
 
 from .definitions import AgentConfig, EvaluationResult
-from .handlers.evaluator_optimizer import evaluate_output
 from .pattern_agent import PatternAgent
 
 
@@ -106,10 +105,6 @@ class EvaluatorOptimizerAgent(PatternAgent):
             **super()._context_seed(),
             ContextKeys.MAX_REFINEMENTS: self.max_refinements,
         }
-
-    def _run_evaluation(self, context: dict[str, Any]) -> dict[str, Any]:
-        """The ``agents.evalopt_evaluator`` body for this agent's function and cap."""
-        return evaluate_output(context, self.evaluation_fn, self.max_refinements)
 
     def _make_iteration_limiter(self) -> Callable[[dict[str, Any]], dict[str, Any]]:
         """The closure ``agents.iteration_limiter`` registers for this agent (the file's binding)."""

@@ -16,6 +16,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from tests.pattern_fsms import build_evalopt_fsm
+from tests.pattern_seams import run_evaluation
 
 
 def _always_pass(output: str, context: dict) -> EvaluationResult:
@@ -274,7 +275,7 @@ class TestEvalOptHandlers:
             ContextKeys.REFINEMENT_COUNT: 0,
             ContextKeys.AGENT_TRACE: [],
         }
-        result = agent._run_evaluation(context)
+        result = run_evaluation(agent, context)
         assert result[ContextKeys.EVALUATION_PASSED] is True
 
     def test_run_evaluation_fails(self):
@@ -285,7 +286,7 @@ class TestEvalOptHandlers:
             ContextKeys.AGENT_TRACE: [],
             "_max_refinements": 3,
         }
-        result = agent._run_evaluation(context)
+        result = run_evaluation(agent, context)
         assert result[ContextKeys.EVALUATION_PASSED] is False
         assert result[ContextKeys.REFINEMENT_COUNT] == 1
 
@@ -297,7 +298,7 @@ class TestEvalOptHandlers:
             ContextKeys.AGENT_TRACE: [],
             "_max_refinements": 2,
         }
-        result = agent._run_evaluation(context)
+        result = run_evaluation(agent, context)
         assert result[ContextKeys.EVALUATION_PASSED] is True
 
     def test_run_evaluation_handles_exception(self):
@@ -311,7 +312,7 @@ class TestEvalOptHandlers:
             ContextKeys.AGENT_TRACE: [],
             "_max_refinements": 3,
         }
-        result = agent._run_evaluation(context)
+        result = run_evaluation(agent, context)
         assert result[ContextKeys.EVALUATION_PASSED] is False
         assert "boom" in result[ContextKeys.REFINEMENT_FEEDBACK]
 
@@ -598,7 +599,7 @@ class TestEvaluationFnWrongType:
             ContextKeys.AGENT_TRACE: [],
             "_max_refinements": 3,
         }
-        result = agent._run_evaluation(context)
+        result = run_evaluation(agent, context)
         assert result[ContextKeys.EVALUATION_PASSED] is False
         assert "Evaluation error" in result[ContextKeys.REFINEMENT_FEEDBACK]
 

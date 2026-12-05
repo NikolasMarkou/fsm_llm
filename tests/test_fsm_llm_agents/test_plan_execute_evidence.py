@@ -21,6 +21,7 @@ from fsm_llm.agents.plan_execute import PlanExecuteAgent
 from fsm_llm.core.definitions import FieldExtractionResponse, ResponseGenerationResponse
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
+from tests.pattern_seams import result_checker
 
 
 def _trace() -> AgentTrace:
@@ -30,7 +31,7 @@ def _trace() -> AgentTrace:
 def _check_result(context: dict) -> dict:
     """Invoke the real plan_execute step-result checker against a context."""
     agent = PlanExecuteAgent()
-    checker = agent._make_result_checker()
+    checker = result_checker(agent)
     return checker(context)
 
 

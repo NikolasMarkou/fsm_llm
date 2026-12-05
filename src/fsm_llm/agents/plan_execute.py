@@ -14,18 +14,12 @@ step 15); its four handlers are the library factories ``agents.plan_step_*`` and
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.tools import ToolRegistry, require_int_limit
 
 from .definitions import AgentConfig
-from .handlers.plan_execute import (
-    make_replan_handler,
-    make_result_checker,
-    make_step_tracker,
-)
 from .pattern_agent import PatternAgent
 
 
@@ -123,15 +117,3 @@ class PlanExecuteAgent(PatternAgent):
         trace = super()._build_trace(final_context, iteration)
         trace.total_iterations = iteration
         return trace
-
-    # The two test seams of the old class, over the moved bodies.
-    def _make_step_tracker(self) -> Callable[[dict[str, Any]], dict[str, Any]]:
-        return make_step_tracker()
-
-    def _make_result_checker(
-        self, toolless: bool = False
-    ) -> Callable[[dict[str, Any]], dict[str, Any]]:
-        return make_result_checker(self.max_replans, toolless=toolless)
-
-    def _make_replan_handler(self) -> Callable[[dict[str, Any]], dict[str, Any]]:
-        return make_replan_handler()

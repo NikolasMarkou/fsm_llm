@@ -20,7 +20,6 @@ from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
 from fsm_llm.tools import require_int_limit
 
 from .definitions import AgentConfig
-from .handlers.maker_checker import force_pass_at_limit, track_revisions
 from .pattern_agent import PatternAgent
 
 
@@ -118,12 +117,6 @@ class MakerCheckerAgent(PatternAgent):
             ContextKeys.MAX_REVISIONS: self.max_revisions,
             ContextKeys.QUALITY_THRESHOLD: self.quality_threshold,
         }
-
-    def _track_revisions(self, context: dict[str, Any]) -> dict[str, Any]:
-        """The ``agents.maker_checker_checker`` body for this agent's cap and threshold."""
-        return track_revisions(context, self.max_revisions, self.quality_threshold)
-
-    _force_pass_at_limit = staticmethod(force_pass_at_limit)
 
     def _make_iteration_limiter(self) -> Callable[[dict[str, Any]], dict[str, Any]]:
         """The closure ``agents.iteration_limiter`` registers for this agent (the file's binding)."""

@@ -26,6 +26,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_orchestrator_fsm
+from tests.pattern_seams import delegate_to_workers
 
 
 def _dummy_tool(params):
@@ -209,7 +210,7 @@ class TestOrchestratorDelegation:
             ContextKeys.AGENT_TRACE: [],
         }
 
-        result = agent._delegate_to_workers(context)
+        result = delegate_to_workers(agent, context)
 
         assert ContextKeys.WORKER_RESULTS in result
         worker_results = result[ContextKeys.WORKER_RESULTS]
@@ -227,7 +228,7 @@ class TestOrchestratorDelegation:
             ContextKeys.AGENT_TRACE: [],
         }
 
-        result = agent._delegate_to_workers(context)
+        result = delegate_to_workers(agent, context)
         worker_results = result[ContextKeys.WORKER_RESULTS]
         assert len(worker_results) == 1
         assert "Pending LLM processing" in worker_results[0]["answer"]
@@ -249,7 +250,7 @@ class TestOrchestratorDelegation:
             ContextKeys.AGENT_TRACE: [],
         }
 
-        result = agent._delegate_to_workers(context)
+        result = delegate_to_workers(agent, context)
         worker_results = result[ContextKeys.WORKER_RESULTS]
         assert calls == ["t1", "t2"]
         assert [r["subtask"] for r in worker_results] == ["t1", "t2"]
@@ -259,10 +260,11 @@ class TestOrchestratorDelegation:
 
     def test_later_round_that_runs_a_skipped_subtask_unlists_it(self):
         agent = OrchestratorAgent(worker_factory=_dummy_worker, max_workers=1)
-        first = agent._delegate_to_workers(
-            {ContextKeys.SUBTASKS: ["t1", "t2", "t3"], ContextKeys.AGENT_TRACE: []}
+        first = delegate_to_workers(
+            agent,
+            {ContextKeys.SUBTASKS: ["t1", "t2", "t3"], ContextKeys.AGENT_TRACE: []},
         )
-        second = agent._delegate_to_workers({**first, ContextKeys.SUBTASKS: ["t2"]})
+        second = delegate_to_workers(agent, {**first, ContextKeys.SUBTASKS: ["t2"]})
 
         assert first[ContextKeys.SKIPPED_SUBTASKS] == ["t2", "t3"]
         assert second[ContextKeys.SKIPPED_SUBTASKS] == ["t3"]

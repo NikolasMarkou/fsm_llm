@@ -16,6 +16,7 @@ from fsm_llm.agents.definitions import (
     AgentConfig,
     PlanStep,
 )
+from fsm_llm.agents.handlers.plan_execute import make_replan_handler, make_step_tracker
 from fsm_llm.agents.plan_execute import PlanExecuteAgent
 from fsm_llm.core.definitions import (
     AgentError,
@@ -26,6 +27,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_plan_execute_fsm
+from tests.pattern_seams import result_checker
 
 
 def _search(params):
@@ -513,7 +515,7 @@ class TestUnplannableTaskEndsAsAFailedResult:
 
 class TestPlanHandlers:
     def _checker(self, **kwargs):
-        return PlanExecuteAgent(**kwargs)._make_result_checker()
+        return result_checker(PlanExecuteAgent(**kwargs))
 
     def test_string_plan_is_one_step_for_the_checker(self):
         updates = self._checker()(
@@ -523,19 +525,19 @@ class TestPlanHandlers:
         assert updates[ContextKeys.ALL_STEPS_COMPLETE] is True
 
     def test_tracker_turns_a_string_plan_into_one_step(self):
-        track = PlanExecuteAgent()._make_step_tracker()
+        track = make_step_tracker()
         updates = track({ContextKeys.PLAN_STEPS: "look it up"})
         assert updates[ContextKeys.PLAN_STEPS] == ["look it up"]
         assert updates[ContextKeys.CURRENT_STEP_DESCRIPTION] == "Step 1/1: look it up"
 
     def test_tracker_drops_a_non_list_plan(self):
-        track = PlanExecuteAgent()._make_step_tracker()
+        track = make_step_tracker()
         assert track({ContextKeys.PLAN_STEPS: {"a": 1}}) == {ContextKeys.PLAN_STEPS: []}
 
     def test_tracker_caps_the_plan_with_a_warning(self):
         from unittest.mock import patch
 
-        track = PlanExecuteAgent()._make_step_tracker()
+        track = make_step_tracker()
         plan = [f"step {i}" for i in range(Defaults.MAX_PLAN_STEPS + 5)]
         with patch("fsm_llm.agents.handlers.plan_execute.logger") as log:
             updates = track({ContextKeys.PLAN_STEPS: plan})
@@ -579,7 +581,7 @@ class TestPlanHandlers:
         assert updates[ContextKeys.ALL_STEPS_COMPLETE] is True
 
     def test_replan_reopens_the_plan_and_stashes_the_old_one(self):
-        handle = PlanExecuteAgent()._make_replan_handler()
+        handle = make_replan_handler()
         updates = handle(
             {
                 ContextKeys.PLAN_STEPS: ["a", "b"],
@@ -702,7 +704,7 @@ class TestPlanExecuteReplanCap:
         assert result.stop_reason == "no_result"
 
     def test_checker_records_no_result_at_the_cap(self):
-        updates = PlanExecuteAgent(max_replans=1)._make_result_checker()(
+        updates = result_checker(PlanExecuteAgent(max_replans=1))(
             {
                 ContextKeys.PLAN_STEPS: ["a", "b"],
                 ContextKeys.TOOL_STATUS: "failed",
@@ -712,7 +714,7 @@ class TestPlanExecuteReplanCap:
         assert updates[ContextKeys.FORCED_STOP_REASON] == "no_result"
 
     def test_a_failure_under_the_cap_does_not_record_a_stop(self):
-        updates = PlanExecuteAgent(max_replans=1)._make_result_checker()(
+        updates = result_checker(PlanExecuteAgent(max_replans=1))(
             {
                 ContextKeys.PLAN_STEPS: ["a", "b"],
                 ContextKeys.TOOL_STATUS: "failed",

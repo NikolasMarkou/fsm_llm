@@ -2,8 +2,8 @@
 
 Moved from ``MakerCheckerAgent``; the library factories ``agents.revision_count``,
 ``agents.maker_checker_checker``, ``agents.revise_entry``, ``agents.revise_exit`` and
-``agents.force_pass`` (``library.py``) wrap them, and the class keeps ``_track_revisions`` and
-``_force_pass_at_limit`` as thin seams over the same functions. Not in ``handlers.__all__``.
+``agents.force_pass`` (``library.py``) wrap them (the class's thin ``_track_revisions`` and ``_force_pass_at_limit`` seams were
+removed in plan 32019baf step 41; the tests call the functions). Not in ``handlers.__all__``.
 """
 
 from __future__ import annotations

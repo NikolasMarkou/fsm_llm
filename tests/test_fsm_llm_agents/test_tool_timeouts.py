@@ -30,6 +30,7 @@ from fsm_llm.agents.tool_registries import RetryingToolRegistry
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry, ToolResult
+from tests.pattern_seams import execute_all_plans, result_checker
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 from tests.test_fsm_llm_agents.test_toolspec import (
     _approved_context,
@@ -169,12 +170,13 @@ class TestTimedOutCallIsUnknown:
             _hanging_registry(release, ran, gated=False),
             config=AgentConfig(model="m"),
         )
-        delta = agent._execute_all_plans(
+        delta = execute_all_plans(
+            agent,
             {
                 ContextKeys.PLAN_BLUEPRINT: [
                     {"plan_id": 1, "tool_name": "pay", "tool_input": {"amount": "9"}}
                 ]
-            }
+            },
         )
         entry = delta[ContextKeys.EVIDENCE_STATUS][0]
         assert entry["success"] is False
@@ -212,9 +214,9 @@ class TestPlanExecuteNeverReRunsAnUnknownStep:
     def _checker(self) -> Any:
         registry = ToolRegistry()
         registry.register_function(lambda amount: "paid", name="pay", description="d")
-        return PlanExecuteAgent(
-            registry, config=AgentConfig(model="m"), max_replans=2
-        )._make_result_checker()
+        return result_checker(
+            PlanExecuteAgent(registry, config=AgentConfig(model="m"), max_replans=2)
+        )
 
     def _context(self, status: str, result: str) -> dict[str, Any]:
         return {

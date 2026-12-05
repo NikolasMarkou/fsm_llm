@@ -38,6 +38,7 @@ from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_rewoo_fsm
+from tests.pattern_seams import execute_all_plans
 
 
 class _FakeApi:
@@ -179,19 +180,20 @@ class TestTheFsmAndTheSeedOfARun:
         assert ContextKeys.PLAN_CUT_OFF not in context
         assert context[ContextKeys.EVIDENCE] == {}
 
-    def test_the_old_test_seams_answer(self):
+    def test_the_handler_bodies_answer(self):
         agent = _agent()
 
-        done = agent._execute_all_plans(
+        done = execute_all_plans(
+            agent,
             {
                 ContextKeys.PLAN_BLUEPRINT: [
                     {"plan_id": 1, "tool_name": "search", "tool_input": {"x": "1"}}
                 ]
-            }
+            },
         )
 
         assert done[ContextKeys.EVIDENCE] == {"E1": "result"}
-        assert agent._substitute_evidence_refs("#E1!", {"E1": "r"}) == "r!"
+        assert substitute_evidence_refs("#E1!", {"E1": "r"}) == "r!"
 
 
 class TestTheLimiterOfTheFile:

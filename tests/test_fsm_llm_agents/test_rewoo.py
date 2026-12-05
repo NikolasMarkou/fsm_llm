@@ -13,10 +13,12 @@ from fsm_llm.agents.constants import (
 from fsm_llm.agents.definitions import (
     AgentConfig,
 )
+from fsm_llm.agents.handlers.rewoo import substitute_evidence_refs
 from fsm_llm.agents.rewoo import REWOOAgent
 from fsm_llm.core.definitions import AgentError, FSMDefinition
 from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_rewoo_fsm
+from tests.pattern_seams import execute_all_plans
 
 
 def _search(params):
@@ -236,55 +238,39 @@ class TestREWOOEvidenceSubstitution:
     """Tests for the REWOO evidence reference substitution logic."""
 
     def test_substitute_string_reference(self):
-        registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
         evidence = {"E1": "Paris population: 2M"}
-        result = agent._substitute_evidence_refs("The answer is #E1", evidence)
+        result = substitute_evidence_refs("The answer is #E1", evidence)
         assert result == "The answer is Paris population: 2M"
 
     def test_substitute_multiple_references(self):
-        registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
         evidence = {"E1": "value1", "E2": "value2"}
-        result = agent._substitute_evidence_refs("#E1 and #E2", evidence)
+        result = substitute_evidence_refs("#E1 and #E2", evidence)
         assert result == "value1 and value2"
 
     def test_substitute_missing_reference_placeholder(self):
-        registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
         evidence = {"E1": "value1"}
-        result = agent._substitute_evidence_refs("#E3 not found", evidence)
+        result = substitute_evidence_refs("#E3 not found", evidence)
         assert result == "[unavailable] not found"
 
     def test_substitute_in_dict(self):
-        registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
         evidence = {"E1": "Paris"}
-        result = agent._substitute_evidence_refs(
-            {"query": "Population of #E1"}, evidence
-        )
+        result = substitute_evidence_refs({"query": "Population of #E1"}, evidence)
         assert result["query"] == "Population of Paris"
 
     def test_substitute_in_list(self):
-        registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
         evidence = {"E1": "value"}
-        result = agent._substitute_evidence_refs(["#E1", "no ref"], evidence)
+        result = substitute_evidence_refs(["#E1", "no ref"], evidence)
         assert result == ["value", "no ref"]
 
     def test_substitute_non_string_passthrough(self):
-        registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
         evidence = {"E1": "value"}
-        assert agent._substitute_evidence_refs(42, evidence) == 42
-        assert agent._substitute_evidence_refs(None, evidence) is None
-        assert agent._substitute_evidence_refs(True, evidence) is True
+        assert substitute_evidence_refs(42, evidence) == 42
+        assert substitute_evidence_refs(None, evidence) is None
+        assert substitute_evidence_refs(True, evidence) is True
 
     def test_substitute_nested_dict(self):
-        registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
         evidence = {"E1": "deep_value"}
-        result = agent._substitute_evidence_refs({"outer": {"inner": "#E1"}}, evidence)
+        result = substitute_evidence_refs({"outer": {"inner": "#E1"}}, evidence)
         assert result["outer"]["inner"] == "deep_value"
 
 
@@ -338,7 +324,7 @@ class TestREWOOPlanExecution:
         registry = _make_registry()
         agent = REWOOAgent(tools=registry)
         context = {ContextKeys.PLAN_BLUEPRINT: [], ContextKeys.AGENT_TRACE: []}
-        result = agent._execute_all_plans(context)
+        result = execute_all_plans(agent, context)
         assert result[ContextKeys.EVIDENCE] == {}
         assert ContextKeys.ITERATION_COUNT not in result
 
@@ -349,7 +335,7 @@ class TestREWOOPlanExecution:
             ContextKeys.PLAN_BLUEPRINT: "not a list",
             ContextKeys.AGENT_TRACE: [],
         }
-        result = agent._execute_all_plans(context)
+        result = execute_all_plans(agent, context)
         assert result[ContextKeys.EVIDENCE] == {}
 
     def test_execute_single_plan_step(self):
@@ -366,7 +352,7 @@ class TestREWOOPlanExecution:
             ],
             ContextKeys.AGENT_TRACE: [],
         }
-        result = agent._execute_all_plans(context)
+        result = execute_all_plans(agent, context)
         assert "E1" in result[ContextKeys.EVIDENCE]
         assert ContextKeys.ITERATION_COUNT not in result
         assert len(result[ContextKeys.AGENT_TRACE]) == 1
@@ -391,7 +377,7 @@ class TestREWOOPlanExecution:
             ],
             ContextKeys.AGENT_TRACE: [],
         }
-        result = agent._execute_all_plans(context)
+        result = execute_all_plans(agent, context)
         assert "E1" in result[ContextKeys.EVIDENCE]
         assert "E2" in result[ContextKeys.EVIDENCE]
         assert ContextKeys.ITERATION_COUNT not in result
@@ -412,7 +398,7 @@ class TestREWOOPlanExecution:
             ],
             ContextKeys.AGENT_TRACE: [],
         }
-        result = agent._execute_all_plans(context)
+        result = execute_all_plans(agent, context)
         # Only the valid dict step should produce evidence
         assert "E1" in result[ContextKeys.EVIDENCE]
         assert len(result[ContextKeys.AGENT_TRACE]) == 1

@@ -10,7 +10,7 @@ FSM-LLM builds each agent pattern (ReAct, Reflexion, Plan-Execute, Debate, and o
 
 The tests come in these kinds:
 
-- Unit tests call one class or function directly: models in `fsm_llm.agents.definitions` (the tool models and `ToolRegistry` are in `fsm_llm.tools`), `ToolRegistry`, the `build_*_fsm` builders, handler methods such as `_track_revisions` or `_execute_all_plans`.
+- Unit tests call one class or function directly: models in `fsm_llm.agents.definitions` (the tool models and `ToolRegistry` are in `fsm_llm.tools`), `ToolRegistry`, the `build_*_fsm` builders, handler bodies such as `track_revisions` or `execute_plans` (through `tests/pattern_seams.py`).
 - Structure tests build an FSM dict and check its states, transitions and priorities, or evaluate a transition's JsonLogic condition with `fsm_llm.core.expressions.evaluate_logic`.
 - Loop tests run `agent.run(...)` end to end with a fake LLM passed as `llm_interface=`. The fake subclasses `fsm_llm.llm.LLMInterface` and answers `extract_field`, `extract_bulk_data` and `generate_response` from a script.
 

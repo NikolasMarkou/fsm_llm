@@ -19,7 +19,7 @@ def run_evaluation_fn(
     """Run a caller's ``evaluation_fn`` so that it can only fail closed.
 
     Interface contract (Reflexion ``handle_evaluation``, EvaluatorOptimizer
-    ``_run_evaluation``):
+    ``evaluate_output``):
         - ``evaluation_fn``: the caller's gate, called as ``evaluation_fn(*args)``
           (Reflexion passes the context, EvaluatorOptimizer the output text
           and the context).

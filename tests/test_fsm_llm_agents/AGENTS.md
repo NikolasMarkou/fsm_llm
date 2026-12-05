@@ -14,7 +14,7 @@ Purpose: Pytest suite for the FSM-LLM agents package (`src/fsm_llm/agents`, impo
 
 Test styles:
 
-1. Unit: construct a model, registry, handler or agent and call one method (`_track_revisions`, `_run_evaluation`, `_delegate_to_workers`, `_execute_all_plans`, `_substitute_evidence_refs`, `_make_gate_checker`, `_dispatch_parallel`, `_normalize_calls`, `_extract_answer`, `_completion_is_real`).
+1. Unit: construct a model, registry, handler or agent and call one method (`track_revisions`, `run_evaluation`, `delegate_to_workers`, `execute_all_plans` of `tests/pattern_seams.py`, `substitute_evidence_refs`, `_make_gate_checker`, `_dispatch_parallel`, `_normalize_calls`, `_extract_answer`, `_completion_is_real`).
 2. Structure: call a `build_*_fsm` builder from `fsm_llm.agents.fsm_definitions`, assert states/targets/priorities, validate with `FSMDefinition(**fsm)`, or evaluate a transition's `conditions[*]["logic"]` with `fsm_llm.core.expressions.evaluate_logic`.
 3. Loop: `agent.run(task)` with `llm_interface=<fake>`; real FSM, real `AgentHandlers`, real `MessagePipeline`.
 
@@ -100,7 +100,7 @@ Observation hooks used by loop tests:
 | `test_toolspec.py` | ToolSpec | `ToolAnnotations`, `args_model` exact schemas (`Optional[int]` is `integer or null`), MCP annotations, `timeout_seconds` enforcement (a 2 s tool with `timeout_seconds=0.2` returns in under 1 s), `gated` on every `execute`, `RetryingToolRegistry` retries only `retry_safe` and never `gated` |
 | `test_tool_timeouts.py` | Timeout outcome `unknown` (plan 944e2692 review fixes) | The waitable timeout bound, `ToolRunStatus` mapping, executor context and trace say `unknown`, parallel and REWOO batches, PlanExecute never re-runs an unknown step |
 | `test_toolspec.py`, `test_tool_registries.py`, `test_native_fc.py`, `test_agent_config_passthrough.py`, `test_self_consistency.py` | Same review fixes, by feature | Caching bypass for `gated`, refusal of `execute` without `gated`, Enum/`$ref` prompt types, `system_policy` type, post-loop turns past the deadline, prompt-cache with an injected interface, SelfConsistency per-sample temperature |
-| `test_maker_checker.py` | MakerCheckerAgent | Limiter at `max` (not `max - 1`), pass forced by `_force_pass_at_limit` only on check turns |
+| `test_maker_checker.py` | MakerCheckerAgent | Limiter at `max` (not `max - 1`), pass forced by `force_pass_at_limit` only on check turns |
 | `test_evaluator_optimizer.py` | EvaluatorOptimizerAgent | Refine re-extracts `generated_output`; `PREVIOUS_OUTPUT` absent from `final_context` but present in prompts |
 | `test_reflexion.py` | ReflexionAgent | Conclude from think/act/evaluate needs evidence; every budget 1..5 terminates |
 | `test_debate.py`, `test_orchestrator.py`, `test_adapt.py`, `test_prompt_chain.py`, `test_rewoo.py`, `test_plan_execute.py`, `test_parallel_react.py`, `test_self_consistency*.py`, `test_verified_react.py`, `test_reasoning_react.py` | Per-pattern creation, FSM shape, constants, handlers | Priority rule: lower number wins |

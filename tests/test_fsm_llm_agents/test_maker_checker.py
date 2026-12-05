@@ -13,6 +13,7 @@ from fsm_llm.agents.constants import (
     MakerCheckerStates,
 )
 from fsm_llm.agents.definitions import AgentConfig
+from fsm_llm.agents.handlers.maker_checker import force_pass_at_limit
 from fsm_llm.agents.maker_checker import MakerCheckerAgent
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
@@ -25,6 +26,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from tests.pattern_fsms import build_maker_checker_fsm
+from tests.pattern_seams import track_revisions
 
 # -------------------------------------------------------------------------
 # MakerCheckerAgent creation
@@ -339,28 +341,21 @@ class TestMakerCheckerHandlers:
             ContextKeys.AGENT_TRACE: [],
             "_max_revisions": 3,
         }
-        result = agent._track_revisions(context)
+        result = track_revisions(agent, context)
         assert ContextKeys.REVISION_COUNT not in result
         assert result[ContextKeys.AGENT_TRACE][0]["revision_count"] == 1
 
     def test_force_pass_at_the_revision_cap(self):
-        agent = MakerCheckerAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
-            max_revisions=2,
-        )
         base = {ContextKeys.AGENT_TRACE: [], "_max_revisions": 2}
         under = {**base, ContextKeys.REVISION_COUNT: 1}
         at = {**base, ContextKeys.REVISION_COUNT: 2}
-        assert agent._force_pass_at_limit(under) == {}
-        assert agent._force_pass_at_limit(at) == {
+        assert force_pass_at_limit(under) == {}
+        assert force_pass_at_limit(at) == {
             ContextKeys.CHECKER_PASSED: True,
             ContextKeys.FORCED_STOP_REASON: "forced_pass",
         }
         # A pass the checker gave itself is not a forced pass.
-        assert (
-            agent._force_pass_at_limit({**at, ContextKeys.CHECKER_PASSED: True}) == {}
-        )
+        assert force_pass_at_limit({**at, ContextKeys.CHECKER_PASSED: True}) == {}
 
     def test_track_revisions_no_force_under_max(self):
         agent = MakerCheckerAgent(
@@ -373,7 +368,7 @@ class TestMakerCheckerHandlers:
             ContextKeys.AGENT_TRACE: [],
             "_max_revisions": 5,
         }
-        result = agent._track_revisions(context)
+        result = track_revisions(agent, context)
         assert ContextKeys.CHECKER_PASSED not in result
 
     def test_track_revisions_records_trace(self):
@@ -386,7 +381,7 @@ class TestMakerCheckerHandlers:
             ContextKeys.AGENT_TRACE: [],
             "_max_revisions": 3,
         }
-        result = agent._track_revisions(context)
+        result = track_revisions(agent, context)
         trace = result[ContextKeys.AGENT_TRACE]
         assert len(trace) == 1
         assert trace[0]["type"] == "check"
@@ -414,7 +409,7 @@ class TestMakerCheckerHandlers:
         # D-007: the pass is forced by a check-only handler, not the limiter.
         assert ContextKeys.CHECKER_PASSED not in result
         # The forced pass records why, so the run reports success=False (D-011).
-        assert agent._force_pass_at_limit(result) == {
+        assert force_pass_at_limit(result) == {
             ContextKeys.CHECKER_PASSED: True,
             ContextKeys.FORCED_STOP_REASON: "forced_pass",
         }
@@ -622,7 +617,7 @@ class TestEachRoundIsRejudged:
             config=AgentConfig(max_iterations=5),
         )
         limiter = agent._make_iteration_limiter()
-        force = agent._force_pass_at_limit
+        force = force_pass_at_limit
         assert force(limiter({ContextKeys.ITERATION_COUNT: 3})) == {}
         assert force(limiter({ContextKeys.ITERATION_COUNT: 4}))[
             ContextKeys.CHECKER_PASSED

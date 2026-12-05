@@ -29,6 +29,7 @@ from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_evalopt_fsm
+from tests.pattern_seams import run_evaluation
 
 
 class _FakeApi:
@@ -142,15 +143,16 @@ class TestEvaluatorOptimizerIsAPatternAgent:
             ("AgentIterationLimiter", 50),
         ]
 
-    def test_the_two_seams_of_the_old_class_still_answer(self):
+    def test_the_handler_bodies_answer(self):
         agent = _agent(evaluation_fn=_fail, max_refinements=3)
 
-        verdict = agent._run_evaluation(
+        verdict = run_evaluation(
+            agent,
             {
                 ContextKeys.GENERATED_OUTPUT: "o",
                 ContextKeys.REFINEMENT_COUNT: 0,
                 ContextKeys.AGENT_TRACE: [],
-            }
+            },
         )
         limiter = agent._make_iteration_limiter()
 
@@ -169,7 +171,7 @@ class TestEvaluatorOptimizerIsAPatternAgent:
         }
 
         agent._register_handlers(api, agent._handler_context())
-        seam = agent._run_evaluation(dict(context))
+        seam = run_evaluation(agent, dict(context))
         registered = api.handlers[0].execute(dict(context))
 
         assert seam[ContextKeys.EVALUATION_PASSED] is True

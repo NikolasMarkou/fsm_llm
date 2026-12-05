@@ -23,8 +23,6 @@ from fsm_llm.logging import logger
 from fsm_llm.tools import ToolRegistry, require_int_limit
 
 from .definitions import AgentConfig, AgentResult
-from .handlers import RunEndingErrorHolder
-from .handlers.orchestrator import delegate_to_workers
 from .pattern_agent import PatternAgent
 
 
@@ -105,16 +103,3 @@ class OrchestratorAgent(PatternAgent):
             **super()._context_seed(),
             ContextKeys.ITERATION_BUDGET: self.config.max_iterations,
         }
-
-    def _delegate_to_workers(
-        self,
-        context: dict[str, Any],
-        holder: RunEndingErrorHolder | None = None,
-    ) -> dict[str, Any]:
-        """The delegator body for this agent's factory and cap (the handler of a run binds its own)."""
-        return delegate_to_workers(
-            context,
-            self.worker_factory,
-            self.max_workers,
-            holder or RunEndingErrorHolder(),
-        )

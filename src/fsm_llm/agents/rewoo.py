@@ -19,7 +19,6 @@ from fsm_llm.tools import ToolRegistry
 
 from .base import reject_misplaced_kwargs
 from .definitions import AgentConfig
-from .handlers.rewoo import execute_plans, substitute_evidence_refs
 from .pattern_agent import PatternAgent
 
 
@@ -47,9 +46,6 @@ class REWOOAgent(PatternAgent):
             ContextKeys.PLAN_CUT_OFF,
         }
     )
-
-    # The two test seams of the old class, over the moved bodies.
-    _substitute_evidence_refs = staticmethod(substitute_evidence_refs)
 
     def __init__(
         self,
@@ -82,7 +78,3 @@ class REWOOAgent(PatternAgent):
         raise AgentError(
             "REWOOAgent does not stream (its cut-off answer is set after the run)"
         )
-
-    def _execute_all_plans(self, context: dict[str, Any]) -> dict[str, Any]:
-        """The executor body over this agent's tools (the handler of a run binds the run's)."""
-        return execute_plans(context, self.tools)

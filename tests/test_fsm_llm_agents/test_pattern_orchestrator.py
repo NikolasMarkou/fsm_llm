@@ -32,6 +32,7 @@ from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import HANDLERS, namespace_resolver
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_orchestrator_fsm
+from tests.pattern_seams import delegate_to_workers
 
 
 class _FakeApi:
@@ -136,10 +137,10 @@ class TestOrchestratorIsAPatternAgent:
             "AgentIterationLimiter",
         ]
 
-    def test_the_two_seams_of_the_old_class_still_answer(self):
+    def test_the_handler_bodies_answer(self):
         agent = _agent(worker_factory=_worker, max_workers=1)
 
-        done = agent._delegate_to_workers({ContextKeys.SUBTASKS: ["a", "b"]})
+        done = delegate_to_workers(agent, {ContextKeys.SUBTASKS: ["a", "b"]})
         limiter = agent._make_iteration_limiter()
 
         assert [r["subtask"] for r in done[ContextKeys.WORKER_RESULTS]] == ["a"]

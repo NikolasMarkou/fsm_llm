@@ -31,6 +31,7 @@ from fsm_llm.logging import logger
 from fsm_llm.memory import BUFFER_CORE, BUFFER_METADATA, WorkingMemory
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
 from fsm_llm.tools import ToolCall, ToolRegistry, redact_secret_entries
+from tests.pattern_seams import execute_all_plans
 from tests.test_fsm_llm.test_completion_state import _ScriptedLLM
 
 _SECRET = "sk-SECRET-abc123def456ghi789"
@@ -219,7 +220,7 @@ class TestSiblingExecutors:
             ],
         }
         with _Capture() as lines:
-            delta = agent._execute_all_plans(context)
+            delta = execute_all_plans(agent, context)
         tool.assert_got_real_input()
         assert _SECRET not in _dump(delta[ContextKeys.AGENT_TRACE])
         assert _SECRET not in "\n".join(lines)

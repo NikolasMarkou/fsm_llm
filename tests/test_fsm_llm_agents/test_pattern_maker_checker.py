@@ -24,6 +24,7 @@ from fsm_llm.agents.constants import ContextKeys, Defaults, MakerCheckerStates
 from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
 from fsm_llm.agents.handlers import library_stepwise as lib
 from fsm_llm.agents.handlers.context import HandlerContext
+from fsm_llm.agents.handlers.maker_checker import force_pass_at_limit
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.prompts import build_maker_checker_field_instructions
@@ -32,6 +33,7 @@ from fsm_llm.core.definitions.executable_instance import InstantiationError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_maker_checker_fsm
+from tests.pattern_seams import track_revisions
 
 
 class _FakeApi:
@@ -214,13 +216,13 @@ class TestMakerCheckerIsAPatternAgent:
             ("MakerCheckerForcePass", 100),
         ]
 
-    def test_the_three_seams_of_the_old_class_still_answer(self):
+    def test_the_handler_bodies_answer(self):
         agent = _agent(max_revisions=3, quality_threshold=0.5)
 
-        tracked = agent._track_revisions(
-            {ContextKeys.QUALITY_SCORE: 0.6, ContextKeys.AGENT_TRACE: []}
+        tracked = track_revisions(
+            agent, {ContextKeys.QUALITY_SCORE: 0.6, ContextKeys.AGENT_TRACE: []}
         )
-        forced = agent._force_pass_at_limit({ContextKeys.MAX_ITERATIONS_REACHED: True})
+        forced = force_pass_at_limit({ContextKeys.MAX_ITERATIONS_REACHED: True})
         limiter = agent._make_iteration_limiter()
 
         assert tracked[ContextKeys.CHECKER_PASSED] is True
