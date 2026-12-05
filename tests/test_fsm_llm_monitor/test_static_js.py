@@ -3655,14 +3655,9 @@ class TestRolesOnThePage:
 
     def test_the_role_usage_line_shows_only_with_by_role(self, probe):
         out = probe("roles_page")
-        d = out["dashboard"]
-        assert d["plain"] == {"display": "none", "html": ""}
-        assert d["gone"] == {"display": "none", "html": ""}
-        assert d["raw"] is False and d["role"]["display"] == ""
         assert (
-            "By role: &lt;img onerror=x&gt; 2 calls, 5 tokens; - 1 calls"
-            in (d["role"]["html"])
-        )
+            "dashboard" not in out
+        )  # a meter knows no roles: the dashboard has no such line
         assert out["eventlog"] == {"plain": False, "role": True, "raw": False}
 
     def test_the_static_contract_names_what_the_pages_read(self):
@@ -3676,7 +3671,7 @@ class TestRolesOnThePage:
         )
         assert 'id="viz-roles-body"' in html
         assert 'id="set-roles" style="display:none"' in html
-        assert 'id="m-role-usage" class="text-small-dim" style="display:none"' in html
+        assert "m-role-usage" not in html  # step 39.10 (C-02): nothing fills it
         for rule in (".role-pill {", ".role-pill-text {", ".role-badge {"):
             assert rule in self._CSS, rule
         # every role pill, badge and line class the code emits has a rule

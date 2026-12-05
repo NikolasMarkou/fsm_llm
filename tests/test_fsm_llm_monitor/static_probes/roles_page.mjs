@@ -8,7 +8,6 @@ import * as conv from '../static/pages/conversations.js';
 import * as control from '../static/pages/control.js';
 import * as visualizer from '../static/pages/visualizer.js';
 import * as settings from '../static/pages/settings.js';
-import * as dashboard from '../static/pages/dashboard.js';
 import * as eventlog from '../static/pages/eventlog.js';
 
 const HOSTILE = '<img onerror=x>';
@@ -89,15 +88,7 @@ const cardNone = await card({ fsm: true });
 const cardCatalog = await card({ fsm: true, roles: ['fast', `${HOSTILE}`] });
 const cardManyNames = await card({ roles: Array.from({ length: 10 }, (_, i) => `c${i}`) });
 
-// dashboard usage line and event log head: only with by_role
-const m = { active_conversations: 0, total_events: 0, total_transitions: 0, total_errors: 0 };
-const line = () => ({ display: el('m-role-usage').style.display, html: el('m-role-usage').innerHTML });
-dashboard.updateMetrics({ ...m, usage: { calls: 1, total_tokens: 2, errors: 0 } });
-const usagePlain = line();
-dashboard.updateMetrics({ ...m, usage: { calls: 3, total_tokens: 9, errors: 0, by_role: { [HOSTILE]: { calls: 2, total_tokens: 5 }, '-': { calls: 1, total_tokens: 4 } } } });
-const usageRole = line();
-dashboard.updateMetrics({ ...m, usage: null });
-const usageGone = line();
+// event log head: the per-role line only with by_role (the dashboard has none: its usage is a meter, which knows no role)
 const logPage = usage => ({ conversation_id: 'abc', next_seq: null, usage, events: [{ seq: 1, ts: 't', type: 'turn/start', frame: 0, role: 'writer' }] });
 async function head(usage) { serve(() => logPage(usage)); await eventlog.openEventLog('abc'); return el('eventlog-view').innerHTML; }
 const logPlain = await head({ calls: 1, total_tokens: 2, errors: 0 });
@@ -112,6 +103,5 @@ out({
         back_to_info: { tab: vizBack.tab, html: vizBack.html, switched: [switchedBefore, backToInfo] },
     },
     settings: { none: cardNone, catalog: cardCatalog, many: cardManyNames, names_inner_html: el('set-roles-names').innerHTML },
-    dashboard: { plain: usagePlain, role: usageRole, raw: raw(usageRole.html), gone: usageGone },
     eventlog: { plain: logPlain.includes('By role'), role: logRole.includes('By role: &lt;img onerror=x&gt; 1 calls, 2 tokens'), raw: raw(logRole) },
 });

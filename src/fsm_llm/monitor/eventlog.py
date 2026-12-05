@@ -26,11 +26,11 @@ from pathlib import Path
 from typing import Any
 
 from fsm_llm.runtime import EventLog, EventType
-from fsm_llm.runtime.constants import LOG_DIR
+from fsm_llm.runtime.constants import LOG_DIR, USAGE_UNATTRIBUTED_ROLE
 from fsm_llm.runtime.events import EventPayloadError, LogCorruptError
 from fsm_llm.runtime.privacy import shape_only
 from fsm_llm.runtime.stores.jsonl import LOG_SUFFIX, check_conversation_id
-from fsm_llm.runtime.usage import usage_from_events
+from fsm_llm.runtime.usage import usage_by_role, usage_from_events
 
 from .collector import redact_context
 from .constants import (
@@ -86,8 +86,13 @@ def _fold(log: EventLog, conversation_id: str) -> tuple[dict[str, Any], int | No
         except LogCorruptError:
             damaged = True
 
-    usage = usage_from_events(events()).model_dump()
-    return usage, (last if damaged else None)
+    usage = usage_from_events(events())
+    # a second read of the log (the cache of `_usage` pays for it); the split shows only when a
+    # call carries a role label, so a role-free log answers what it always did
+    by_role = usage_by_role(events())
+    if by_role.keys() - {USAGE_UNATTRIBUTED_ROLE}:
+        usage = usage.model_copy(update={"by_role": by_role})
+    return usage.model_dump(), (last if damaged else None)
 
 
 def _usage(
@@ -128,7 +133,8 @@ def timeline(
     At most ``MAX_EVENTLOG_EVENTS`` events after ``since_seq`` (``next_seq`` is
     the last ``seq`` shown when an event follows it, else None). ``usage`` is the
     fold of the whole readable log (``runtime.usage``, cached), shown beside the
-    meter, never added to it. A damaged line stops the reading there: ``skipped``
+    meter, never added to it; it carries ``by_role`` (``usage_by_role``) only when a call of
+    the log has a role label. A damaged line stops the reading there: ``skipped``
     is 1 and ``corrupt_after_seq`` the last readable ``seq`` (else 0 and None).
     Raises ``FileNotFoundError`` (404) for an id the runtime refuses or with no
     regular log file; the id is checked by ``check_conversation_id`` before the

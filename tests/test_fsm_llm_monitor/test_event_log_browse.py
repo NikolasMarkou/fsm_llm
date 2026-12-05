@@ -15,7 +15,7 @@ from fsm_llm.monitor import eventlog
 from fsm_llm.monitor.server import app, configure
 from fsm_llm.runtime import EventLog, EventType
 from fsm_llm.runtime.privacy import SHAPE_FIELDS
-from fsm_llm.runtime.usage import usage_from_events
+from fsm_llm.runtime.usage import usage_by_role, usage_from_events
 from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_monitor.support import _manager
 
@@ -265,6 +265,31 @@ class TestUsageIsTheWholeLogAndCached:
         for name in ("aa", "bb", "aa"):
             assert client.get(f"/api/eventlog/{name}").status_code == 200
         assert len(eventlog._USAGE_CACHE) == 1
+
+
+class TestTheRoleSplitOfTheLog:
+    """Step 39.10 (C-02): the log head carries ``usage.by_role`` from the log's own role labels
+    (a meter knows no role, so nothing else could fill it), and a role-free log carries no key."""
+
+    def test_a_log_with_role_calls_splits_the_usage_by_role(self, tmp_path):
+        from tests.test_fsm_llm import event_log_parity_cells as cells
+
+        work = tmp_path / "store"
+        work.mkdir()
+        with EventLog(tmp_path / "log") as log:
+            run = cells.role_cell(log, False, work)
+            expected = usage_by_role(list(log.read(run.cid)))
+        client = _serve(EventLog(tmp_path / "log"))
+        usage = client.get(f"/api/eventlog/{run.cid}").json()["usage"]
+        assert set(usage["by_role"]) == {"writer", "-"} == set(expected)
+        assert usage["by_role"]["writer"]["calls"] == expected["writer"].calls > 0
+        assert usage["by_role"]["-"]["calls"] == expected["-"].calls > 0
+        assert sum(c["calls"] for c in usage["by_role"].values()) == usage["calls"]
+
+    def test_a_log_with_no_role_label_has_no_by_role_key(self, tmp_path):
+        client = _serve(_long_log(tmp_path))
+        usage = client.get("/api/eventlog/long").json()["usage"]
+        assert "by_role" not in usage and usage["calls"] == 12
 
 
 class TestADamagedLine:

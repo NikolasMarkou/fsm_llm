@@ -1381,9 +1381,10 @@ The pages show it (no new route and no new page): a graph node that wears a role
 pill with the role name on its bottom edge (the Visualizer and the Builder diagram share the renderer), the FSM view
 of the Visualizer has a Roles tab with one row per entry of `fsm.roles` (hidden when there is none), a conversation
 detail and a Control conv-card show the role of the current state, Settings shows the connection names of an attached
-catalog in one line, and the dashboard and the event log head show a per-role usage line when `usage.by_role` is
-present and non-empty (the monitor wires no event log, so it appears for an attached API's log only). Every text is
-escaped; with no role the markup is the one it always was.
+catalog in one line, and the event log head of the Logs page shows a per-role usage line when the log holds at least
+one call under a role (`usage.by_role` of `GET /api/eventlog/{conversation_id}`, the fold `usage_by_role` of that
+log; a log with no role label has none). The dashboard tiles are a meter, which knows no role, so they have no such
+line. Every text is escaped; with no role the markup is the one it always was.
 
 The Builder page does the same (no route, no Python change): the result summary of a built
 FSM has a Roles row (the count and up to eight names) and the design summary cards a Roles section and a `role`
@@ -1411,8 +1412,8 @@ and context-update events never carry it). `fsm_llm.role` is then an attribute o
 `usage` of `GET /api/metrics` also reads the connections of the catalog each FSM was launched with and the
 manager's own, one count per interface object (an interface that is the API's own or sits under two
 connection names counts once), and keeps them when an instance ends or a catalog is replaced. The monitor's
-APIs write no event log, so `usage.by_role` stays empty here: the per-role split is that of the event log of
-a Python host (`fsm_llm.runtime.usage.usage_by_role`). Known limit: the role connections of an API attached
+APIs write no event log, so `usage.by_role` of `GET /api/metrics` stays empty: the per-role split is that of an
+event log (`fsm_llm.runtime.usage.usage_by_role`), shown by the event log route. Known limit: the role connections of an API attached
 with `attach_api` are counted only when its host also attaches that catalog with `attach_roles`.
 
 ### Knowledge page (OKF and Skills)

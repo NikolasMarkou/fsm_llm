@@ -2,7 +2,7 @@
 
 import { state, scheduleRefresh } from '../services/state.js';
 import { fetchJson } from '../services/api.js';
-import { $, esc, statusBadge, hashInstances, showToast, levelClass, renderPagination, setHtmlIfChanged, roleUsageHtml } from '../utils/dom.js';
+import { $, esc, statusBadge, hashInstances, showToast, levelClass, renderPagination, setHtmlIfChanged } from '../utils/dom.js';
 import { formatTime, relativeTime, formatNumber } from '../utils/format.js';
 
 // --- Instance Grid State ---
@@ -183,12 +183,6 @@ export function updateMetrics(m) {
         set('m-llm-calls', m.usage.calls);
         set('m-llm-tokens', m.usage.total_tokens);
         set('m-llm-errors', m.usage.errors);
-    }
-    const roleUsage = $('m-role-usage');
-    if (roleUsage) {
-        const line = m.usage ? roleUsageHtml(m.usage.by_role) : '';
-        roleUsage.innerHTML = line;
-        roleUsage.style.display = line ? '' : 'none';
     }
 
     const errorsCard = $('m-errors-card');
