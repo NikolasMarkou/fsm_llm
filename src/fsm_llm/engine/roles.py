@@ -75,9 +75,10 @@ never across a factory call, so a slow factory blocks nothing but the first use 
 and ``usage()``, ``built_interfaces()`` and the cached read path never wait behind a factory. The
 factory runs on the calling thread under the lock of its name, which may be the loop thread (a
 slow factory blocks the loop). Concurrent first uses of one name call the factory once; the
-others wait and get the same object. A factory may ask for another connection; two factories
-that ask for each other on two threads can still wait on each other, so a connection must not
-depend on one that depends on it.
+others wait and get the same object, for at most ``ROLE_FACTORY_WAIT_SECONDS``: past that bound
+the waiter gets an ``FSMError`` naming the connection and nothing stays held. A factory may ask
+for another connection; two factories that ask for each other on two threads end by that bound,
+so a connection must not depend on one that depends on it.
 
 - ``check_roles(value) -> RoleCatalog | None``: the one check of the ``roles=`` argument of
   ``API``, ``FSMManager`` and ``MessagePipeline``: ``None`` or a ``RoleCatalog``, returned as is;
@@ -97,6 +98,7 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from fsm_llm.constants import ROLE_FACTORY_WAIT_SECONDS
 from fsm_llm.core.definitions import FSMError, LLMUsage, MissingExecutorError
 from fsm_llm.core.definitions.role import (
     ROLE_APPROVAL_MODE_FLAGGED,
@@ -223,7 +225,17 @@ class RoleCatalog:
                 "again: a factory must not ask for its own connection",
                 {"connection": name, "error_type": "reentry"},
             )
-        with self._name_locks[name]:
+        lock = self._name_locks[name]
+        if not lock.acquire(timeout=ROLE_FACTORY_WAIT_SECONDS):
+            # another thread has run the factory of `name` for the whole bound: two factories
+            # that ask for each other, or a factory stuck for good
+            raise FSMError(
+                f"role connection {name!r} is still being built by another thread after "
+                f"{ROLE_FACTORY_WAIT_SECONDS:g} seconds: factories that ask for each other "
+                "cannot be served",
+                {"connection": name, "error_type": "wait_timeout"},
+            )
+        try:
             built = self._built.get(name)
             if built is not None:
                 return built
@@ -246,6 +258,8 @@ class RoleCatalog:
             finally:
                 with self._table_lock:
                     self._builder.pop(name, None)
+        finally:
+            lock.release()
 
     @staticmethod
     def _failed(name: str, exc: Exception) -> FSMError:

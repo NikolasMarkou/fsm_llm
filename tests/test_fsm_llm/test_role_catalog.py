@@ -300,6 +300,71 @@ class TestConnections:
         assert "writer" in str(caught.value) and "str" in str(caught.value)
         assert _SECRET not in str(caught.value)
 
+    def test_two_factories_that_ask_for_each_other_end_by_the_bound(self, monkeypatch):
+        # R2-01: on two threads the cycle used to wait forever, and so did every later caller
+        monkeypatch.setattr("fsm_llm.engine.roles.ROLE_FACTORY_WAIT_SECONDS", 0.3)
+        barrier = threading.Barrier(2)
+        calls: dict[str, int] = {"a": 0, "b": 0}
+
+        def factory(mine: str, other: str):
+            def build() -> LLMInterface:
+                calls[mine] += 1
+                if calls[mine] == 1:
+                    barrier.wait(5)
+                    catalog.interface(other)
+                return _llm()
+
+            return build
+
+        catalog = RoleCatalog({"a": factory("a", "b"), "b": factory("b", "a")})
+        outcome: dict[str, str] = {}
+
+        def run(name: str) -> None:
+            try:
+                catalog.interface(name)
+                outcome[name] = "ok"
+            except FSMError as exc:
+                outcome[name] = str(exc)
+
+        threads = [threading.Thread(target=run, args=(n,), daemon=True) for n in "ab"]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(10)
+        assert not any(thread.is_alive() for thread in threads)
+        assert set(outcome) == {"a", "b"}
+        assert any("failed (FSMError)" in text for text in outcome.values())
+        # nothing stays held: a later caller of either name gets an interface or a clear error
+        third = threading.Thread(target=run, args=("a",), daemon=True)
+        third.start()
+        third.join(10)
+        assert not third.is_alive()
+        assert outcome["a"] == "ok"
+
+    def test_a_wait_past_the_bound_names_the_connection(self, monkeypatch):
+        monkeypatch.setattr("fsm_llm.engine.roles.ROLE_FACTORY_WAIT_SECONDS", 0.2)
+        inside, release = threading.Event(), threading.Event()
+
+        def slow() -> LLMInterface:
+            inside.set()
+            release.wait(10)
+            return _llm()
+
+        catalog = RoleCatalog({"writer": slow})
+        holder = threading.Thread(
+            target=catalog.interface, args=("writer",), daemon=True
+        )
+        holder.start()
+        assert inside.wait(5)
+        try:
+            with pytest.raises(FSMError, match="'writer'") as caught:
+                catalog.interface("writer")
+            assert caught.value.details["error_type"] == "wait_timeout"
+        finally:
+            release.set()
+            holder.join(10)
+        assert catalog.interface("writer") is catalog.interface("writer")
+
     def test_interrupt_passes_through_the_factory(self):
         def interrupted() -> LLMInterface:
             raise KeyboardInterrupt

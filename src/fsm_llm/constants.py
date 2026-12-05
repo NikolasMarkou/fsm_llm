@@ -267,6 +267,10 @@ DEFAULT_MAX_FSM_CACHE_SIZE = 64
 # FSMManager.end_conversation).
 END_CONVERSATION_LOCK_TIMEOUT_SECONDS = 30.0
 
+# How long a `RoleCatalog.interface` call waits for the factory of the same connection name that
+# another thread is running (two factories that ask for each other end here with an FSMError).
+ROLE_FACTORY_WAIT_SECONDS = 30.0
+
 # --------------------------------------------------------------
 # Environment Variable Keys
 # --------------------------------------------------------------
