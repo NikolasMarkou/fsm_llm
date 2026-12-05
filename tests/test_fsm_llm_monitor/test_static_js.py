@@ -3659,8 +3659,9 @@ class TestRolesOnThePage:
         assert d["plain"] == {"display": "none", "html": ""}
         assert d["gone"] == {"display": "none", "html": ""}
         assert d["raw"] is False and d["role"]["display"] == ""
-        assert "By role: &lt;img onerror=x&gt; 2 calls, 5 tokens; - 1 calls" in (
-            d["role"]["html"]
+        assert (
+            "By role: &lt;img onerror=x&gt; 2 calls, 5 tokens; - 1 calls"
+            in (d["role"]["html"])
         )
         assert out["eventlog"] == {"plain": False, "role": True, "raw": False}
 
@@ -3669,8 +3670,9 @@ class TestRolesOnThePage:
         # a section inside the visualizer page: no new page, the page keys stay
         assert html.count('id="viz-roles-tab"') == 1
         assert 'data-detail="roles" style="display:none">Roles</button>' in html
-        assert 'id="viz-detail-roles" data-detail-panel="roles" style="display:none"' in (
-            html
+        assert (
+            'id="viz-detail-roles" data-detail-panel="roles" style="display:none"'
+            in (html)
         )
         assert 'id="viz-roles-body"' in html
         assert 'id="set-roles" style="display:none"' in html
