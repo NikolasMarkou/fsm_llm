@@ -82,6 +82,11 @@ def check_context_key(key: object) -> str:
     return name
 
 
+# DECISION plan-2026-12-04T145454-32019baf/D-018
+# the role-name rule lives HERE beside `check_context_key`, and
+# `meta_builder/roles.py` re-exports it. `roles.py` imports this module, so `set_role` importing
+# the rule from `roles.py` would be an import cycle. Do NOT move it there and do NOT copy the
+# rule: it is the loader's own `is_role_name`.
 def check_role_name(name: object) -> str:
     """Return ``name`` stripped when it is a role name a model may use, else raise.
 

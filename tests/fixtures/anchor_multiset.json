@@ -1844,6 +1844,66 @@
       "delta": 1,
       "reason": "plan f6945fe6 D-023",
       "token": "plan-2026-12-03T061049-f6945fe6/D-023"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 32019baf close: anchors added",
+      "token": "plan-2026-12-04T145454-32019baf/D-005"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 32019baf close: anchors added",
+      "token": "plan-2026-12-04T145454-32019baf/D-007"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 32019baf close: anchors added",
+      "token": "plan-2026-12-04T145454-32019baf/D-008"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 32019baf close: anchors added",
+      "token": "plan-2026-12-04T145454-32019baf/D-010"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 32019baf close: anchors added",
+      "token": "plan-2026-12-04T145454-32019baf/D-013"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 32019baf close: anchors added",
+      "token": "plan-2026-12-04T145454-32019baf/D-014"
+    },
+    {
+      "delta": 9,
+      "reason": "plan 32019baf close: anchors added",
+      "token": "plan-2026-12-04T145454-32019baf/D-018"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 32019baf close: anchors added",
+      "token": "plan-2026-12-04T145454-32019baf/D-019"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 32019baf close: anchors added",
+      "token": "plan-2026-12-04T145454-32019baf/D-021"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 32019baf close: anchors added",
+      "token": "plan-2026-12-04T145454-32019baf/D-024"
+    },
+    {
+      "delta": 11,
+      "reason": "plan 32019baf close: anchors added",
+      "token": "plan-2026-12-04T145454-32019baf/D-030"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 32019baf close: anchors added",
+      "token": "plan-2026-12-04T145454-32019baf/D-032"
     }
   ]
 }

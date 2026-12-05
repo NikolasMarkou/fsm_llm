@@ -187,6 +187,11 @@ def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
     problems: list[str] = []
     if fsm.get("persona") is not None:
         problems.append("body.fsm sets a persona: a model may not")
+    # DECISION plan-2026-12-04T145454-32019baf/D-007
+    # V7 refuses a `roles` table and a state `role` at origin "model", as G5
+    # `roles-set` and `role-set` do for a compile. Builder documents are operator-origin and never
+    # reach it (D-018). Do NOT relax it for them and do NOT judge a role by its fields: a
+    # persona-only role is refused too.
     # the whole table, as G5 `roles-set`: only an absent, null or empty one passes
     if fsm.get("roles") not in (None, {}):
         problems.append("body.fsm sets a roles table: a model may not")

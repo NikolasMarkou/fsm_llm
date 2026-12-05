@@ -621,6 +621,11 @@ def apply_ops(
     already: list[str] = []
     added: dict[tuple[str, str], int] = {}
     good = 0
+    # DECISION plan-2026-12-04T145454-32019baf/D-018
+    # the table of accepted ops and arguments is chosen from the operator's
+    # FACTS (`roles`) only, never from an op name or a spec field the model wrote (`_apply_one`
+    # reads the same rule): with `roles` None the six ops are all there is, and a reply naming a
+    # role op is refused as before. Do NOT let an op name switch the roles table on.
     table = _ARGS if roles is None else _role_ops().op_args(roles)
     for i, op in enumerate(ops):
         if not _check_op(i, op, errors, table):

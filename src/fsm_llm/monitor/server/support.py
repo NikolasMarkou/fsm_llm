@@ -178,6 +178,11 @@ async def _json_body(request: Request) -> Any:
 _GATED = [Depends(_require_api_key)]
 
 
+# DECISION plan-2026-12-04T145454-32019baf/D-019
+# the facts come ONLY from the catalog the operator attached at start-up
+# (`--roles FILE`), as names and flags, never from a request field and never as a live
+# connection, tool or approval object. Do NOT add a `roles` or `catalog` parameter here or on a
+# route, and do NOT hand the catalog itself to the checker or the builder.
 def role_facts() -> RoleFacts | None:
     """The names-only facts of the catalog the monitor serves, or ``None`` when none is attached.
 

@@ -172,6 +172,11 @@ class RoleFacts:
         return read_facts(catalog)
 
     @classmethod
+    # DECISION plan-2026-12-04T145454-32019baf/D-030
+    # the facts of a builder with NO host catalog carry `host=False` and the
+    # catalog rules skip them (finding C-04). Do NOT return empty facts with `host=True` here:
+    # `--allow-roles` would judge every role that names a connection as unknown to a host catalog
+    # and make a hand-written library FSM invalid and unsaveable though no catalog exists.
     def allow_list(cls) -> RoleFacts:
         """Facts with no connection, tool or approval and NO host behind them: a builder that may
         write persona, instructions and context scope only. The catalog rules skip it."""
@@ -405,6 +410,11 @@ def _role_findings(name: str, role: Any, facts: RoleFacts) -> list[CheckFinding]
             gate = "no approval gates it"
         elif mode == ROLE_APPROVAL_MODE_NONE:
             gate = f"approval '{approval}' has mode none and approves nothing"
+        # DECISION plan-2026-12-04T145454-32019baf/D-010
+        # a `policy` approval is host-decided and NEVER proof of cover, so this
+        # stays a warning for it. Do NOT treat a policy as "approves every call" (no static check can
+        # prove a predicate does) and do NOT read a declared mode: the mode is derived from the object
+        # (`engine/roles._approval_mode`).
         elif mode == ROLE_APPROVAL_MODE_POLICY:
             gate = (
                 f"approval '{approval}' is a policy, so whether it asks is host-decided "

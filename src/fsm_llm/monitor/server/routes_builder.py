@@ -189,9 +189,11 @@ def _build_start_agent(req: BuilderStartRequest) -> Any:
     kwargs: dict[str, Any] = {}
     if mgr.library is not None and mgr.executables is not None:
         kwargs["registry"] = mgr.executables
-    # Roles are offered only with the catalog the operator attached (`--roles FILE`, names only);
-    # without one the builder is roles-off and its prompts are byte-identical (D-018 of plan
-    # 32019baf). Never a request field.
+    # DECISION plan-2026-12-04T145454-32019baf/D-018
+    # roles are offered to the builder only with the catalog the operator
+    # attached at start-up (`--roles FILE`, names only); without one the builder is roles-off and
+    # its prompts are byte-identical. Do NOT read roles, facts or a catalog from the request body,
+    # a header or a reply: a request field that enables roles is the D-058 class hole.
     if (facts := role_facts()) is not None:
         kwargs["roles"] = facts
     return MetaAgent(config=config, **kwargs)

@@ -87,6 +87,11 @@ def _fold(log: EventLog, conversation_id: str) -> tuple[dict[str, Any], int | No
             damaged = True
 
     usage = usage_from_events(events())
+    # DECISION plan-2026-12-04T145454-32019baf/D-030
+    # `by_role` is filled HERE, from the labels of the log (C-02): the meters
+    # carry no role, so nothing else can fill it. It is set only when a call carries a role label,
+    # so a role-free log answers what it always did. Do NOT sum it from `usage_from_events` or
+    # `add_usage` (neither knows a role) and do NOT show an always-empty line.
     # a second read of the log (the cache of `_usage` pays for it); the split shows only when a
     # call carries a role label, so a role-free log answers what it always did
     by_role = usage_by_role(events())

@@ -447,6 +447,11 @@ def _role_overlay(
         approval = None if roles is None else roles.approvals.get(role.approval)
         if approval is None:
             raise _missing(binding, "approval", role.approval)
+        # DECISION plan-2026-12-04T145454-32019baf/D-030
+        # a role that names an `approval` and lists no `tools` is REFUSED (A-02):
+        # the approval would replace the host's gate on the host's whole registry. Do NOT apply an
+        # approval to the host's tools as a default and do NOT drop this raise; the checker has the
+        # same rule (`role-approval-without-tools`).
         if role.tools is None:
             # an approval belongs to the role's own tool subset: with no subset it would replace
             # the host's gate on the host's whole registry (the checker's role-approval-without-tools)
@@ -487,6 +492,12 @@ def _role_reaches(executable: Any, binding: RoleBinding, context: RunContext) ->
     with no tools and no model (a persona, an instruction, a time limit) reaches such a pattern.
     Never raises for a well-formed executable.
     """
+    # DECISION plan-2026-12-04T145454-32019baf/D-030
+    # fail closed (A-01). A role the pattern cannot honour is refused, never
+    # run as a claim: a missing `serves_roles` marker is False, and a role that narrows tools or
+    # model does not reach a pattern whose `role_blocked_by` host callable (an orchestrator's
+    # `worker_factory`) builds its own agents over what the host closed over. Do NOT default the
+    # marker to True and do NOT drop `role_blocked_by`: the run would use the tools the role removed.
     if getattr(executable, "serves_roles", False) is not True:
         return False
     role = binding.role

@@ -148,6 +148,11 @@ class MessagePipeline(
         name = state.role
         if name is None:
             return None
+        # DECISION plan-2026-12-04T145454-32019baf/D-030
+        # only a `conversation` state wears a role in the pipeline (finding B-02).
+        # On a `call` state the role belongs to the delegated run (Tier B); applying its persona or
+        # model to the reply the call state speaks itself would put the role on the parent's own reply
+        # as well. Do NOT widen this test to `call`.
         if kind_of(state).name != CompletionStateKind.CONVERSATION.value:
             # a `call` state's role belongs to the delegated run (Tier B), never to the reply it
             # speaks itself: that reply stays on the conversation's interface, with no role text
@@ -181,6 +186,11 @@ class MessagePipeline(
         call this. The classifier and the tie-break are NOT routed through it: they keep the
         conversation's own interface (944e2692 D-006).
         """
+        # DECISION plan-2026-12-04T145454-32019baf/D-014
+        # the role's interface serves the EXTRACTION and REPLY calls only. The
+        # classifier and the tie-break keep the conversation's own interface (and its credentials)
+        # unless a classification entry names its own model. Do NOT route `Classifier` through
+        # `llm_for`, and do NOT wrap `self.llm_interface` here: a role-free state gets the same object.
         role = self.role_for(instance, state)
         if role is None or role.model is None:
             return self.llm_interface

@@ -235,6 +235,10 @@ def watch_provider_errors(
                 read = meters[id(one)]
                 if read is None:
                     continue
+                # DECISION plan-2026-12-04T145454-32019baf/D-030
+                # each meter is read in its OWN try (B-06). A role catalog adds interfaces
+                # to the watch, and one broken `usage()` must add 0, not lose the errors of the others or drop
+                # the whole count to the next reader. Do NOT wrap the loop in one try.
                 try:
                     total += read()
                 except Exception:

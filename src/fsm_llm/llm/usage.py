@@ -147,6 +147,10 @@ def add_usage(total: LLMUsage | None, more: LLMUsage) -> LLMUsage:
     """
     if total is None:
         return more
+    # DECISION plan-2026-12-04T145454-32019baf/D-032
+    # this sums METERS only (the counters and `by_kind`) and resets `by_role`
+    # to `{}`. A per-role split is a projection of the event log (`runtime.usage.usage_by_role`),
+    # never a sum of snapshots: a meter holds no role label. Do NOT add a `by_role` sum here.
     names, zero = tuple(LLMCallCounts.model_fields), LLMCallCounts()
 
     def _sum(a: LLMCallCounts, b: LLMCallCounts) -> dict[str, int]:

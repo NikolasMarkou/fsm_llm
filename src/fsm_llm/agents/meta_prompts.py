@@ -329,6 +329,11 @@ def _roles_block(artifact_type: ArtifactType, roles: RoleFacts | None) -> str:
     )
 
 
+# DECISION plan-2026-12-04T145454-32019baf/D-018
+# the role rules enter the build prompt only when roles are on for an FSM,
+# else this is "" and the prompt is byte-identical to a roles-off one (pinned by
+# `tests/fixtures/builder_prompt_bytes.json`). Do NOT add role text, or a sentence about roles
+# being off, to the default prompt.
 def _role_rules(artifact_type: ArtifactType, roles: RoleFacts | None) -> str:
     """``ROLE_RULES`` plus its model sentence for an FSM with roles on, else ``""``."""
     if roles is None or artifact_type != ArtifactType.FSM:

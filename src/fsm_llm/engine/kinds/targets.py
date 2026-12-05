@@ -361,6 +361,11 @@ class RoleRunLauncher(RunLauncher, Protocol):
     ) -> bool: ...
 
 
+# DECISION plan-2026-12-04T145454-32019baf/D-013
+# a launcher serves a role only when its CLASS says `serves_roles = True`
+# and it is a full launcher; one written before roles, a mock or a `__getattr__` proxy ends the
+# call `push_failed` and nothing starts. Do NOT read the marker off the instance and do NOT pass
+# `role=` to a launcher without it: a role silently ignored is a claim that does nothing.
 def serves_roles(obj: object) -> TypeGuard[RoleRunLauncher]:
     """Whether *obj* is a launcher that serves roles: ``serves_roles`` is ``True`` on its CLASS.
 
@@ -390,6 +395,11 @@ def role_seconds(
     return limit if max_seconds is None else min(max_seconds, limit)
 
 
+# DECISION plan-2026-12-04T145454-32019baf/D-030
+# ONE order for the wall-clock bound of a delegated role call (B-01):
+# `delegated_seconds` (default and cap) first, THEN the role narrows it; `settle`, the call
+# executor and the launcher all read it here. Do NOT apply the role before the cap, spell a
+# second order in a consumer, or let a role widen the call's own `max_seconds`: a role only narrows.
 def role_deadline_seconds(
     max_seconds: float | None, binding: RoleBinding | None
 ) -> float:

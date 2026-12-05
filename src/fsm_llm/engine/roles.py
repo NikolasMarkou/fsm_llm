@@ -101,6 +101,11 @@ def _checked_names(mapping: Any, what: str) -> dict[str, Any]:
     return copy
 
 
+# DECISION plan-2026-12-04T145454-32019baf/D-010
+# the mode of an approval is DERIVED from the object (policy, else
+# callback, else none), never declared beside it: a declared mode could disagree with the
+# object and the static check would trust the claim. Do NOT add an `all` mode (no static check
+# can prove a predicate approves every call) and do NOT let the catalog build an approver.
 def _approval_mode(approval: HumanInTheLoop) -> str:
     """The mode of an approval object, read from what it holds (see the module contract)."""
     if approval.has_approval_policy:
@@ -193,6 +198,12 @@ class RoleCatalog:
                 "again: a factory must not ask for its own connection",
                 {"connection": name, "error_type": "reentry"},
             )
+        # DECISION plan-2026-12-04T145454-32019baf/D-030
+        # one lock per connection NAME and a BOUNDED wait (B-05). A factory may
+        # ask for another connection, so one catalog-wide lock would deadlock on that re-entry, and a
+        # waits-for graph is more machinery than the case needs: own-name re-entry on the same thread is
+        # an FSMError (above) and any other cycle ends after ROLE_FACTORY_WAIT_SECONDS with an FSMError.
+        # Do NOT use one catalog lock or an unbounded `acquire()`: a cycle would hang a turn.
         lock = self._name_locks[name]
         if not lock.acquire(timeout=ROLE_FACTORY_WAIT_SECONDS):
             # another thread has run the factory of `name` for the whole bound: two factories

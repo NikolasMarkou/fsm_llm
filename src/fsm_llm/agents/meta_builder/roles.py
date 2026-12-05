@@ -81,6 +81,10 @@ def _text(
     if len(text) > cap:
         errors.append(f"{label} {field} is over {cap} characters")
         return None
+    # DECISION plan-2026-12-04T145454-32019baf/D-018
+    # a role text with a control, format or ANSI character is REFUSED with an
+    # error line, never cleaned. Do NOT swap this for `text = strip_unsafe_text(...)`: the document
+    # would hold text the model did not write and the repair loop could not correct.
     if strip_unsafe_text(text, multiline=True) != text:
         errors.append(
             f"{label} {field} holds control characters; write plain text "

@@ -42,6 +42,12 @@ __all__ = [
 # (`core/definitions/executable.py`); the envelope's own versions live in that module.
 EXECUTABLE_SCHEMA_ID = "fsm-llm/executable"
 
+# DECISION plan-2026-12-04T145454-32019baf/D-005
+# the default moved 4.3 to 4.4 WITH the role fields, in one commit.
+# `fsm_id` hashes the non-default fields, so an explicit `"version": "4.3"` now moves its id
+# (the remedy is `fsm-llm-validate --upgrade`, recorded as BREAKING in CHANGELOG.md). Do NOT
+# put the role fields at tier "4.3" (a field with no honest tier fails the registry test) and
+# do NOT add a tier above the default.
 # The version an omitted `FSMDefinition.version` takes.
 SCHEMA_VERSION_DEFAULT = "4.4"
 

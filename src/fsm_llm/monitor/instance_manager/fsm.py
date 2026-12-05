@@ -50,6 +50,12 @@ def _refusal(e: MissingExecutorError, fsm_data: dict[str, Any] | None = None) ->
     A ``call`` state keeps the D-034 text below byte for byte; when that state wears a role
     (read from ``fsm_data``) one clause names the role and says it is shown, not run.
 
+    # DECISION plan-2026-12-04T145454-32019baf/D-021
+    # a refusal that names a role says so in `roles.role_error_text` words; the
+    # D-034 text of a `call` state stays byte-identical and only gains one clause when the state
+    # wears a role. Do NOT reword that text, do NOT wire `targets=` to run a role on a call state
+    # (Tier B runs from Python, `fsm-llm-run` or a workflow) and do NOT refuse a persona-only role:
+    # it needs no catalog.
     # DECISION plan-2026-11-28T175224-276ef57a/D-022
     # Core's message tells a Python caller to pass `executors=`/`targets=`, which a dashboard user
     # cannot do: do NOT pass it through. A `synthesize` state runs only under `--library` (D-035,

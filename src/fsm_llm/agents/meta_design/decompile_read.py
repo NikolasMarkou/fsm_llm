@@ -251,6 +251,11 @@ def read_fsm(
     ):
         why.append("it is not an FSM document with states")
         return None
+    # DECISION plan-2026-12-04T145454-32019baf/D-018
+    # `roles` and `state.role` are read as spec only with the operator's facts,
+    # and each role only when `compile_role` accepts it; with `roles` None they stay fields the
+    # builder "cannot write", so the document opens read-only and a save never drops a role. Do NOT
+    # pass them through unjudged (a second representation of the definition) and do NOT strip them.
     top = _FSM_TOP if roles is None else _FSM_TOP | {"roles"}
     for extra in sorted(set(doc) - top, key=str):
         why.append(

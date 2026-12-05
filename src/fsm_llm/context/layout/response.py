@@ -228,6 +228,11 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         they are persona-free (D-047 of plan 8a03483a), so a role changes what an extraction
         MEANS only through the model that serves it.
         """
+        # DECISION plan-2026-12-04T145454-32019baf/D-014
+        # role text is a `<role>` section of PASS 2 only, after the state context;
+        # the `<persona>` section and every extraction and classification prompt stay as they were.
+        # Do NOT replace the persona section (it moves the prefix bytes of the whole conversation) and
+        # do NOT put role text in Pass 1.
         if role is None or not (role.persona or role.instructions):
             return []
         sections = ["<role>"]

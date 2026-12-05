@@ -244,6 +244,12 @@ class InstanceManager(
             for i in self._instances.values()
         )
 
+    # DECISION plan-2026-12-04T145454-32019baf/D-030
+    # a catalog `attach_roles` replaced is kept (bounded, strong references)
+    # and its usage is read LIVE with the current one, so a catalog attached again or still held by
+    # an instance is counted once (B-03, C-06). Do NOT fold a replaced catalog into `_ended_usage`
+    # at the swap (a meter only grows: a re-attach would count it twice); only the oldest one no
+    # instance holds is folded, when the bound is passed.
     def _evict_retired_roles(self) -> None:
         """Hold at most ``MAX_RETIRED_ROLE_CATALOGS`` retired catalogs: fold the oldest one no
         instance holds into ``_ended_usage`` and drop it. Only the interfaces no live source

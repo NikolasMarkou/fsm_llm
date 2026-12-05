@@ -145,6 +145,12 @@ class AssemblyMixin(_MetaBuilderSurface):
         builder.set_overview(
             name=spec.name, description=spec.description, persona=spec.persona
         )
+        # DECISION plan-2026-12-04T145454-32019baf/D-018
+        # roles are written only when the OPERATOR gave names-only facts
+        # (`MetaBuilderAgent(roles=)`, `--allow-roles`, `--role-catalog`, monitor `--roles`). With
+        # `roles` None the spec's `roles` and each state's `role` are never read, so a roles-off build
+        # is byte-identical to today. Do NOT turn roles on from a reply or a request field, and do NOT
+        # call G5 or V7 from here: they stay the model-origin gates (D-007), the builder is not one.
         if roles is not None:
             errors.extend(AssemblyMixin._assemble_roles(spec.roles, builder, roles))
         state_ids: list[str] = []

@@ -461,6 +461,11 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
         add("unknown-key", "", f"unknown top-level keys: {_q(', '.join(unknown))}")
     if data.get("persona") is not None:
         add("persona-set", "", "a compile may not set a persona")
+    # DECISION plan-2026-12-04T145454-32019baf/D-007
+    # a compile never writes a role. G5 refuses the whole `roles` table and
+    # every `State.role` by presence (`roles-set`, `role-set`); the builders are operator-origin
+    # (D-018) and never pass here. Do NOT let the unknown-key rule stand in for these codes (the
+    # fields are known, so it accepts them) and do NOT accept a persona-only role as harmless.
     # Roles per phase (plan 32019baf step 5): a role names a connection, tools and an approval
     # object of the HOST and carries operator text, so a compile may never write one. The whole
     # table is refused, whatever its entries hold (`Role.model` and every other role field are

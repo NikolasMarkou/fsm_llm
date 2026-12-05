@@ -160,6 +160,12 @@ def _with_editable(
         )
     except Exception:  # a file that cannot be read is listed, and is not editable
         return {**row, "editable": False, "editable_reason": "the file cannot be read"}
+    # DECISION plan-2026-12-04T145454-32019baf/D-030
+    # the role check applies only to a row whose document HAS a `roles` table
+    # and only when a catalog is attached (C-01), so the list agrees with the open and validate
+    # routes and a monitor with no catalog answers what it always did. Do NOT judge a role-free row
+    # against a catalog and do NOT call `decompile` without the same `roles` facts: the list would
+    # contradict the routes that open the file.
     if (
         kind == "fsm"
         and roles is not None

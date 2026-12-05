@@ -125,6 +125,12 @@ def _field(name: object) -> str:
     return "<a field>"
 
 
+# DECISION plan-2026-12-04T145454-32019baf/D-019
+# the role file is DATA that names a credential (`api_key_env`) and never
+# holds one: a credential-looking field name or value is refused, and a refusal names the part
+# and the rule, never a byte of the value (`_field` hides a pasted secret). Do NOT accept an
+# inline key for convenience, do NOT echo the offending value and do NOT let a request supply
+# this file: a request can never supply code.
 def _unknown(where: str, key: object, value: object) -> ValueError:
     if isinstance(key, str) and is_forbidden_context_entry(key, value):
         return _bad(
@@ -203,6 +209,11 @@ def _record(name: str, raw: object) -> ConnectionRecord:
             f"{where} 'max_tokens'",
             f"must be an integer from 1 to {ROLE_FILE_MAX_TOKENS}",
         )
+    # DECISION plan-2026-12-04T145454-32019baf/D-030
+    # `api_key_env` and `api_base` are checked for SHAPE only (A-03). The file
+    # is operator configuration, as trusted as the process environment: it can point any variable
+    # at any host, and no filter of names or hosts here could limit that. Do NOT add one that
+    # pretends to, and do NOT load a role file from another party or from a request.
     if api_key_env is not None and not (
         isinstance(api_key_env, str) and _ENV_NAME.fullmatch(api_key_env)
     ):

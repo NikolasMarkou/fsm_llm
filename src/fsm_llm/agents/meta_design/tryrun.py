@@ -509,6 +509,11 @@ class FsmTryPort:
 
         trial = play(make_api, context, list(messages), stop=stop)
         seconds = time.monotonic() - started
+        # DECISION plan-2026-12-04T145454-32019baf/D-018
+        # a try has no role catalog, so a design whose role names a connection is
+        # REFUSED here, naming the role and what it needs, never run on the base model as if the role
+        # held. Do NOT build a catalog for a try and do NOT drop the refusal to "try anyway": the result
+        # would show the behaviour of the wrong model.
         if held and (role := (held[0].details or {}).get("role")) is not None:
             needs = held[0].details.get("needs", "a name")
             name = held[0].details.get("name", "?")
