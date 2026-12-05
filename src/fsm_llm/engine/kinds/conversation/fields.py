@@ -25,7 +25,7 @@ from fsm_llm.core.definitions import (
     FSMInstance,
     State,
 )
-from fsm_llm.core.expressions.comparison import as_float
+from fsm_llm.core.expressions import as_float
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.llm.purpose import role_scope
 from fsm_llm.logging import logger

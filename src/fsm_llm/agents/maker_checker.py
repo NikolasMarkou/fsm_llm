@@ -12,7 +12,6 @@ a555dcfe step 16); its handlers are the library factories ``agents.revision_coun
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any, ClassVar
 
 from fsm_llm.agents.constants import ContextKeys, Defaults
@@ -23,6 +22,10 @@ from .definitions import AgentConfig
 from .pattern_agent import PatternAgent
 
 
+# DECISION plan-2026-09-24T045559-3e4eb3e5/D-014: no `-1` in the limiter. The forced pass is read
+# by the check edge, so triggering one iteration early skips a real check round (at
+# max_iterations=2 the checker never judges at all). Do NOT drop `early: false` from the
+# `agents.iteration_limiter` binding of patterns/maker_checker.json without re-measuring.
 class MakerCheckerAgent(PatternAgent):
     """
     Agent that uses a maker-checker pattern for quality assurance.
@@ -117,12 +120,3 @@ class MakerCheckerAgent(PatternAgent):
             ContextKeys.MAX_REVISIONS: self.max_revisions,
             ContextKeys.QUALITY_THRESHOLD: self.quality_threshold,
         }
-
-    def _make_iteration_limiter(self) -> Callable[[dict[str, Any]], dict[str, Any]]:
-        """The closure ``agents.iteration_limiter`` registers for this agent (the file's binding)."""
-        # DECISION plan-2026-09-24T045559-3e4eb3e5/D-014: no `-1` here. The
-        # forced pass is read by the check edge, so triggering one iteration
-        # early skips a real check round (at max_iterations=2 the checker never
-        # judges at all). Do NOT drop `early: false` from the binding of
-        # patterns/maker_checker.json without re-measuring.
-        return super()._make_iteration_limiter()

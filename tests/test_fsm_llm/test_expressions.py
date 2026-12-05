@@ -1610,3 +1610,27 @@ class TestGetVarIndexing:
     @pytest.mark.parametrize("path", ["items.3", "items.-4", "code.9", "items.x"])
     def test_an_index_out_of_range_or_not_a_number_is_not_found(self, path):
         assert get_var(self._DATA, path, "NF") == "NF"
+
+
+class TestThePackageIsTheOneImportSurface:
+    """R2-07: ``as_float`` was public and the engine imported it from the submodule."""
+
+    def test_as_float_is_exported_and_no_module_outside_the_package_reaches_a_submodule(
+        self,
+    ):
+        import ast
+        from pathlib import Path
+
+        assert "as_float" in expressions.__all__
+        root = Path(expressions.__file__).parents[2]
+        inside = Path(expressions.__file__).parent
+        offenders = []
+        for path in root.rglob("*.py"):
+            if inside in path.parents:
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.ImportFrom) and (node.module or "").startswith(
+                    "fsm_llm.core.expressions."
+                ):
+                    offenders.append(f"{path.relative_to(root)}:{node.lineno}")
+        assert offenders == []

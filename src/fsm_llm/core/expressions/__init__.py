@@ -93,6 +93,7 @@ from __future__ import annotations
 
 from .access import get_var, is_missing, missing, missing_some
 from .comparison import (
+    as_float,
     greater,
     greater_or_equal,
     hard_equals,
@@ -105,6 +106,7 @@ from .logic_and_text import cat
 from .registry import operations
 
 __all__ = [
+    "as_float",
     "cat",
     "evaluate_logic",
     "get_var",

@@ -22,6 +22,11 @@ from .definitions import AgentConfig, EvaluationResult
 from .pattern_agent import PatternAgent
 
 
+# DECISION plan-2026-09-29T103145-06a5ec0a/D-051: no forced reason in the limiter's keys. Do NOT
+# add FORCED_STOP_REASON back to the `agents.iteration_limiter` binding of
+# patterns/evaluator_optimizer.json: the limiter fires on every transition past the limit,
+# including the one after a genuine pass, so a real pass read as forced_pass. The evaluator
+# records it only when it overrides a failing verdict.
 class EvaluatorOptimizerAgent(PatternAgent):
     """
     Agent that iteratively refines output using external evaluation.
@@ -105,13 +110,3 @@ class EvaluatorOptimizerAgent(PatternAgent):
             **super()._context_seed(),
             ContextKeys.MAX_REFINEMENTS: self.max_refinements,
         }
-
-    def _make_iteration_limiter(self) -> Callable[[dict[str, Any]], dict[str, Any]]:
-        """The closure ``agents.iteration_limiter`` registers for this agent (the file's binding)."""
-        # DECISION plan-2026-09-29T103145-06a5ec0a/D-051: no forced reason
-        # in the limiter's keys. Do NOT add FORCED_STOP_REASON back to the
-        # binding of patterns/evaluator_optimizer.json: the limiter fires on
-        # every transition past the limit, including the one after a genuine
-        # pass, so a real pass read as forced_pass. The evaluator records it
-        # only when it overrides a failing verdict.
-        return super()._make_iteration_limiter()
