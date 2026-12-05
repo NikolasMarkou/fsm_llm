@@ -843,9 +843,9 @@ def _without_version(data: dict[str, Any]) -> dict[str, Any]:
 
 
 class TestUpgradeFsmFile:
-    """`upgrade_fsm_file` validates first and stamps a file of any version from 4.0 up to below the default (4.0, 4.1 and 4.2 today)."""
+    """`upgrade_fsm_file` validates first and stamps a file of any version from 4.0 up to below the default (4.0, 4.1, 4.2 and 4.3 today)."""
 
-    @pytest.mark.parametrize("version", ["4.0", "4.1"])
+    @pytest.mark.parametrize("version", ["4.0", "4.1", "4.2", "4.3"])
     def test_an_older_version_is_rewritten_and_loads_clean(self, tmp_path, version):
         from fsm_llm.core.verify import upgrade_fsm_file
 
