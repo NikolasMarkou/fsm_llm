@@ -37,7 +37,13 @@ Interface contract:
   instance is read again by ``read_facts``, so a malformed one is refused there too. A
   ``RoleFacts`` stands wherever a catalog does: ``check_fsm(catalog=)``, ``check_executable(
   catalog=)``, ``save_fsm(catalog=)`` give the same report for it and for the catalog it was
-  read from.
+  read from. Every connection, tool and approval name is held to the pattern a role's own
+  field has (the loader's ``ROLE_NAME_PATTERN`` for a connection or an approval,
+  ``ROLE_TOOL_NAME_PATTERN`` for a tool): a name no role can write is refused with one line that
+  names the kind and the position, never the name, as the role file refuses it.
+  ``RoleFacts.allow_list()`` is the facts of a builder with no host catalog (``host`` False,
+  ``fsm-llm-meta --allow-roles``): ``catalog_findings`` gives ``[]`` for it, since no host
+  exists that could lack a connection, a tool or an approval.
 - ``role_errors(name, role, facts) -> list[CheckFinding]``: the ERROR findings of ONE role, in the
   order of ``catalog_findings`` (``facts`` as there; ``ValueError`` when malformed). It is the
   run-time check of a delegated role call (``engine.kinds.targets.role_refusal``): the same rules
@@ -104,6 +110,7 @@ Interface contract:
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -113,6 +120,8 @@ from fsm_llm.core.definitions.role import (
     ROLE_APPROVAL_MODE_FLAGGED,
     ROLE_APPROVAL_MODE_NONE,
     ROLE_APPROVAL_MODE_POLICY,
+    ROLE_NAME_PATTERN,
+    ROLE_TOOL_NAME_PATTERN,
 )
 from fsm_llm.core.state_kinds import kind_of
 
@@ -135,6 +144,10 @@ _APPROVAL_MODES = (
     ROLE_APPROVAL_MODE_NONE,
 )
 _NAMES_SHOWN = 8  # how many catalog names a fix lists
+_NAME = re.compile(
+    ROLE_NAME_PATTERN
+)  # a connection or an approval name, as a role carries it
+_TOOL_NAME = re.compile(ROLE_TOOL_NAME_PATTERN)
 
 
 def unused_role_findings(definition: Any) -> list[CheckFinding]:
@@ -182,11 +195,19 @@ class RoleFacts:
     Build it with ``from_catalog``, ``from_dict`` or ``from_json``; ``read_facts`` reads a
     hand-built instance again, so it cannot smuggle a malformed shape past the checker.
     ``tools`` and ``approvals`` are read-only views.
+
+    ``host`` is ``True`` for the facts of a host catalog (every constructor but ``allow_list``)
+    and ``False`` for ``allow_list()``: what a BUILDER may write with no host catalog behind it
+    (``fsm-llm-meta --allow-roles``). The catalog rules (``catalog_findings``, ``role_errors``'
+    callers) judge a role against host facts only, so a role that names a connection is not
+    "unknown to the host catalog" when there is none; ``facts()`` and the frozen dict shape do
+    not carry it.
     """
 
     connections: tuple[str, ...]
     tools: Mapping[str, ToolFacts]
     approvals: Mapping[str, str]
+    host: bool = True
 
     def facts(self) -> dict[str, Any]:
         """The frozen facts dict (JSON-serializable, a fresh copy on every call)."""
@@ -212,6 +233,12 @@ class RoleFacts:
                 "source", "must be an object with a facts() method, not a mapping"
             )
         return read_facts(catalog)
+
+    @classmethod
+    def allow_list(cls) -> RoleFacts:
+        """Facts with no connection, tool or approval and NO host behind them: a builder that may
+        write persona, instructions and context scope only. The catalog rules skip it."""
+        return cls((), MappingProxyType({}), MappingProxyType({}), host=False)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> RoleFacts:
@@ -244,9 +271,13 @@ def _flag(where: str, name: str, value: object, *, nullable: bool) -> Any:
 
 def read_facts(source: object) -> RoleFacts:
     """Normalise a catalog or its facts (see the module contract). Raises ``ValueError``."""
+    host = True
     if isinstance(source, RoleFacts):
         # read again, never trusted as built: a hand-made instance is as untrusted as a
         # host's dict (the result is an equal, validated, read-only copy)
+        host = source.host
+        if not isinstance(host, bool):
+            raise _bad("RoleFacts", "is malformed")
         try:
             source = source.facts()
         except (AttributeError, TypeError):
@@ -274,15 +305,18 @@ def read_facts(source: object) -> RoleFacts:
     names = tuple(connections)
     if not all(isinstance(name, str) for name in names):
         raise _bad("'connections'", "must hold only strings")
+    for position, name in enumerate(names, 1):
+        _check_name(_NAME, "connection", position, name)
     tools_in, approvals_in = raw["tools"], raw["approvals"]
     if not isinstance(tools_in, Mapping):
         raise _bad("'tools'", "must be a mapping of tool name to flags")
     if not isinstance(approvals_in, Mapping):
         raise _bad("'approvals'", "must be a mapping of approval name to mode")
     tools: dict[str, ToolFacts] = {}
-    for tool, flags in tools_in.items():
+    for position, (tool, flags) in enumerate(tools_in.items(), 1):
         if not isinstance(tool, str) or not isinstance(flags, Mapping):
             raise _bad("'tools'", "must map a string name to a mapping of flags")
+        _check_name(_TOOL_NAME, "tool", position, tool)
         where = f"tool {tool!r}"
         lacking = [name for name in _TOOL_FLAGS if name not in flags]
         if lacking:
@@ -298,11 +332,27 @@ def read_facts(source: object) -> RoleFacts:
             _flag(where, "open_world", flags["open_world"], nullable=True),
         )
     approvals: dict[str, str] = {}
-    for name, mode in approvals_in.items():
+    for position, (name, mode) in enumerate(approvals_in.items(), 1):
         if not isinstance(name, str) or mode not in _APPROVAL_MODES:
             raise _bad(f"approval {name!r}", f"must have a mode of {_APPROVAL_MODES}")
+        _check_name(_NAME, "approval", position, name)
         approvals[name] = mode
-    return RoleFacts(names, MappingProxyType(tools), MappingProxyType(approvals))
+    return RoleFacts(
+        names, MappingProxyType(tools), MappingProxyType(approvals), host=host
+    )
+
+
+def _check_name(rule: re.Pattern[str], kind: str, position: int, name: str) -> None:
+    """``ValueError`` unless *name* is one a role can carry (the loader's pattern for that kind).
+
+    A name no role can write is dead: the builder would offer it and refuse its own offer. The
+    refusal names the kind and the position (1-based) and never quotes the name, which failed
+    the character set it would have to be quoted from."""
+    if not rule.fullmatch(name):
+        raise _bad(
+            f"{kind} name no. {position}",
+            f"must match {rule.pattern} (as a role's name does)",
+        )
 
 
 def _listed(names: Iterable[str]) -> str:
@@ -504,8 +554,14 @@ def _taint_findings(definition: Any, facts: RoleFacts) -> list[CheckFinding]:
                     f"returns {keys}, which state '{target}' takes as input while its role "
                     f"holds tool '{tool}', which is {nature}: text from outside can steer "
                     "that tool (direct edges only, a longer path is not checked)",
-                    f"do not hand {keys} to state '{target}', or put an approval that asks "
-                    f"before '{tool}' runs on its role",
+                    f"do not hand {keys} to state '{target}', or remove '{tool}' from the "
+                    "tools of its role (an approval on that role does not clear this note)"
+                    + (
+                        ""
+                        if acting[0][1].read_only is False
+                        else f"; if '{tool}' only reads, annotate it read_only in the host "
+                        "registry"
+                    ),
                 )
             )
     return found
@@ -520,7 +576,7 @@ def catalog_findings(definition: Any, facts: object) -> list[CheckFinding]:
     """
     catalog = read_facts(facts)
     roles = getattr(definition, "roles", None) or {}
-    if not roles:
+    if not roles or not catalog.host:  # no host catalog: nothing the host could lack
         return []
     found: list[CheckFinding] = []
     for name, role in roles.items():

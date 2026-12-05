@@ -141,6 +141,41 @@ class TestFlags:
         facts = meta_cli._role_facts(args)
         assert isinstance(facts, RoleFacts) and facts.connections == ()
 
+    def test_allow_roles_alone_is_no_host_catalog_so_a_connection_is_not_judged(self):
+        """Step 39.9 (C-04): a hand-written FSM whose role names a connection is valid and
+        saveable under the flag, as without it; a role file (a host catalog) still judges it."""
+        from fsm_llm.agents.meta_design import check_draft
+
+        document = {
+            "name": "Bot",
+            "description": "A bot",
+            "initial_state": "ask",
+            "version": "4.4",
+            "roles": {"clerk": {"model": "fast"}},
+            "states": {
+                "ask": {
+                    "id": "ask",
+                    "description": "Ask",
+                    "purpose": "Ask",
+                    "response_instructions": "Ask",
+                    "role": "clerk",
+                    "transitions": [{"target_state": "done", "description": "d"}],
+                },
+                "done": {
+                    "id": "done",
+                    "description": "Close",
+                    "purpose": "Close",
+                    "response_instructions": "Confirm",
+                },
+            },
+        }
+        args = meta_cli._build_parser().parse_args(["--allow-roles"])
+        facts = meta_cli._role_facts(args)
+        assert check_draft("fsm", document, roles=facts).is_valid is True
+        assert check_draft("fsm", document, roles=None).is_valid is True
+        host = RoleFacts.from_dict({"connections": [], "tools": {}, "approvals": {}})
+        assert check_draft("fsm", document, roles=host).is_valid is False
+
     def test_a_catalog_file_gives_its_names_and_implies_the_first_flag(self, tmp_path):
         args = meta_cli._build_parser().parse_args(
             ["--role-catalog", str(_file(tmp_path))]

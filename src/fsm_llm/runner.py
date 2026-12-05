@@ -57,8 +57,9 @@ def _refusal(e: MissingExecutorError) -> str:
     role = (e.details or {}).get("role")
     if role is not None:
         needs, name = e.details.get("needs", "a name"), e.details.get("name", "?")
+        where = f" (state '{e.state_id}')" if e.state_id else ""
         return (
-            f"this FSM has role '{role}' (state '{e.state_id}') that names {needs} "
+            f"this FSM has role '{role}'{where} that names {needs} "
             f"'{name}', and fsm-llm has no role catalog: run it from Python with "
             "API(roles=RoleCatalog(...))"
         )

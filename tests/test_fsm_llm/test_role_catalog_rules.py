@@ -562,6 +562,35 @@ class TestTaint:
         assert "direct edges only" in finding.message  # the named limit is stated
         assert report.is_valid is True
 
+    def test_the_fix_names_what_clears_the_warning_and_each_of_those_clears_it(self):
+        """Step 39.9 (C-05): the fix once told the user to put an approval on the sink role, which
+        the rule never reads; every step the fix names now makes the warning go."""
+        (finding,) = _role_findings(_run(self._chain()), "role-taint")
+        assert "approval that asks" not in finding.fix
+        assert "does not clear this note" in finding.fix  # said plainly, as the rule is
+        assert "do not hand 'found'" in finding.fix
+        assert "remove 'sender' from the tools of its role" in finding.fix
+        # 1. stop handing the key
+        assert _role_findings(_run(self._chain(inputs=())), "role-taint") == []
+        # 2. remove the tool from the role (an empty tools list holds nothing)
+        assert _role_findings(_run(self._chain(sink_tools=())), "role-taint") == []
+        # 3. the host annotates a tool that only reads (named for an unannotated tool only)
+        (guess,) = _role_findings(
+            _run(self._chain(sink_tools=("guess",))), "role-taint"
+        )
+        assert "annotate it read_only in the host registry" in guess.fix
+        assert (
+            "annotate" not in finding.fix
+        )  # sender is known side-effecting: no such hint
+        annotated = _catalog_facts()
+        annotated["tools"]["guess"]["read_only"] = True
+        assert (
+            _role_findings(
+                _run(self._chain(sink_tools=("guess",)), annotated), "role-taint"
+            )
+            == []
+        )
+
     def test_a_two_hop_chain_is_not_followed(self):
         report = _run(self._chain(hops=1))
         assert _role_findings(report, "role-taint") == []

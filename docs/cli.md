@@ -211,7 +211,9 @@ fsm-llm-meta --resume NAME --library DIR [--overwrite] [--model M] [--env-file P
   command unless `--strict` is given.
 - `--allow-roles` lets an FSM build write [roles](agents_in_fsm.md) (a `persona`, `instructions` and a
   `context_scope.read_keys` for a phase, named by `state.role`): the schema, the prompt and the check
-  gain them, at most 8 roles, and no connection is offered, so no role names a model. `--role-catalog
+  gain them, at most 8 roles, and no connection is offered, so no role names a model. With this flag
+  alone there is no host catalog, so a role of an FSM you open or save that names a connection is not
+  judged against one (the check and the save treat it as they do without the flag). `--role-catalog
   FILE` reads the data-only role file of [`fsm-llm-monitor --roles`](#fsm-llm-monitor) and implies
   `--allow-roles`: only its names are used, a role's `model` is then one of its connection names
   (an enum in the schema; a model id, URL or key of the file never reaches a prompt), and the check

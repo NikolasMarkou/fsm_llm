@@ -850,3 +850,89 @@ class TestRoleNeedingACatalogIsAValueError:
 
     def test_the_loader_of_the_definition_is_unchanged_by_the_facts_type(self) -> None:
         FSMDefinition(**_chat("writer"))
+
+
+_FLAGS = {"requires_approval": False, "read_only": True, "open_world": None}
+
+
+def _codes(report) -> list[str]:
+    return [f.code for f in report.findings if f.code in CODES]
+
+
+class TestAllowListFacts:
+    """Step 39.9 (C-04): the facts of ``fsm-llm-meta --allow-roles`` are what a builder may write,
+    not a host catalog: the catalog rules judge nothing against them."""
+
+    def test_a_role_that_names_a_connection_is_clean_against_the_allow_list(
+        self,
+    ) -> None:
+        body = _one_role(model="fast")
+        assert _codes(check_fsm(body, catalog=RoleFacts.allow_list())) == []
+        # the same facts as a HOST catalog with no connection do refuse it
+        host = RoleFacts.from_dict({"connections": [], "tools": {}, "approvals": {}})
+        assert _codes(check_fsm(body, catalog=host)) == ["role-connection-unknown"]
+
+    def test_the_allow_list_offers_nothing_and_saves_what_a_catalog_less_save_saves(
+        self, tmp_path: Path
+    ) -> None:
+        facts = RoleFacts.allow_list()
+        assert facts.connections == () and not facts.tools and not facts.approvals
+        save_fsm(tmp_path, "kept", _one_role(model="fast"), catalog=facts)
+        assert [row["name"] for row in list_fsms(tmp_path)] == ["kept"]
+
+    def test_the_flag_survives_a_second_read(self) -> None:
+        assert read_facts(RoleFacts.allow_list()).host is False
+        assert read_facts(RoleFacts.from_dict(_catalog_facts())).host is True
+        with pytest.raises(ValueError, match="malformed"):
+            read_facts(RoleFacts((), {}, {}, host="no"))  # type: ignore[arg-type]
+
+    def test_a_persona_only_document_is_judged_the_same_either_way(self) -> None:
+        body = _one_role(persona="Calm.")
+        assert check_fsm(body, catalog=RoleFacts.allow_list()).as_dict() == (
+            check_fsm(body).as_dict()
+        )
+
+
+class TestFactsNames:
+    """Step 39.9 (C-07): a name no role can carry is refused by ``from_dict`` as the role file
+    refuses it, in one line that names the kind and the position and never the name."""
+
+    @pytest.mark.parametrize(
+        ("facts", "line"),
+        [
+            (
+                {"connections": ["fast", "ollama_chat/qwen3:4b"]},
+                "connection name no. 2",
+            ),
+            ({"connections": ["a b"]}, "connection name no. 1"),
+            ({"tools": {"ok": _FLAGS, "a b": _FLAGS}}, "tool name no. 2"),
+            ({"approvals": {"bad/name": "none"}}, "approval name no. 1"),
+        ],
+    )
+    def test_each_kind_is_refused_by_position(self, facts, line) -> None:
+        data = {"connections": [], "tools": {}, "approvals": {}, **facts}
+        with pytest.raises(ValueError) as caught:
+            RoleFacts.from_dict(data)
+        message = str(caught.value)
+        assert line in message and "must match" in message
+        assert "qwen3" not in message and "a b" not in message and "bad/" not in message
+
+    def test_from_json_and_from_dict_agree(self, tmp_path: Path) -> None:
+        for name in ("ollama_chat/x", "a b"):
+            data = {"connections": {name: {"model": "ollama_chat/x"}}}
+            with pytest.raises(ValueError):
+                read_role_file(_write(tmp_path, data))
+            with pytest.raises(ValueError):
+                RoleFacts.from_dict(
+                    {"connections": [name], "tools": {}, "approvals": {}}
+                )
+
+    def test_the_names_a_role_can_carry_are_accepted(self) -> None:
+        facts = RoleFacts.from_dict(
+            {
+                "connections": ["fast", "a.b-c_1"],
+                "tools": {"read_it-2": _FLAGS},
+                "approvals": {"asks": "flagged"},
+            }
+        )
+        assert facts.connections == ("fast", "a.b-c_1")

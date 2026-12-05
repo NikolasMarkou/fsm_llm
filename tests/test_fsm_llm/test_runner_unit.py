@@ -952,6 +952,17 @@ class TestRunnerAndRoles:
             "API(roles=RoleCatalog(...))"
         )
 
+    def test_a_role_no_state_wears_names_no_state(self, monkeypatch, tmp_path, capsys):
+        data = _role_fsm({"model": "strong"})
+        del data["states"]["a"]["role"]  # the role is in the table and worn by nobody
+        assert self._run(monkeypatch, tmp_path, data) == 1
+        err = capsys.readouterr().err.strip()
+        assert err == (
+            "Error: this FSM has role 'writer' that names connection 'strong', and "
+            "fsm-llm has no role catalog: run it from Python with "
+            "API(roles=RoleCatalog(...))"
+        )
+
     def test_a_persona_only_role_loads_and_the_conversation_runs(
         self, monkeypatch, tmp_path, capsys
     ):

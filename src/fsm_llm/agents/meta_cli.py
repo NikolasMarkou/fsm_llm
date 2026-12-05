@@ -305,8 +305,10 @@ def _role_facts(args: argparse.Namespace) -> RoleFacts | None:
 
     ``MetaBuilderError`` for a role file that cannot be read or is invalid: ONE line that names the
     flag and the class of the problem, never the file's content (``RoleFacts.from_json`` states no
-    value and no path). ``--allow-roles`` alone gives facts with no connection, so no role may name a
-    model. This is the only source: no reply or request field enables roles (D-018 of plan 32019baf).
+    value and no path). ``--allow-roles`` alone gives ``RoleFacts.allow_list()``: no connection, so no
+    role may name a model, and no host catalog behind it, so the checker and the save judge nothing
+    about the host (an FSM whose role names a connection is checked and saved as without the flag).
+    This is the only source: no reply or request field enables roles (D-018 of plan 32019baf).
     """
     if args.role_catalog is not None:
         try:
@@ -314,7 +316,7 @@ def _role_facts(args: argparse.Namespace) -> RoleFacts | None:
         except ValueError as exc:
             raise MetaBuilderError(f"--role-catalog: {exc}") from None
     if args.allow_roles:
-        return RoleFacts.from_dict({"connections": [], "tools": {}, "approvals": {}})
+        return RoleFacts.allow_list()
     return None
 
 
