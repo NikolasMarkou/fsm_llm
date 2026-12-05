@@ -160,7 +160,8 @@ class TestTheCatalogIsBuiltFromTheFile:
         path = tmp_path / "roles.json"
         digits = "9" * 5000
         path.write_text(
-            '{"connections": {"fast": {"model": "m", "max_tokens": ' + digits + "}}}"
+            '{"connections": {"fast": {"model": "m", "max_tokens": ' + digits + "}}}",
+            encoding="utf-8",
         )
         with pytest.raises(ValueError) as caught:
             build_role_catalog(path)
