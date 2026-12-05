@@ -19,6 +19,7 @@ from fsm_llm.logging import logger
 from fsm_llm.runtime import EventLog
 
 from ..collector import EventCollector
+from ..constants import MAX_RETIRED_ROLE_CATALOGS
 from ..definitions import (
     ConversationSnapshot,
     DashboardConfig,
@@ -92,9 +93,10 @@ class InstanceManager(
         self._skills_root: Path | None = None
         # The role catalog given by `--roles FILE` or `attach_roles` (a launch passes it to its API)
         self._roles: RoleCatalog | None = None
-        # The catalogs `attach_roles` replaced, by id (strong references, so an id stays unique):
-        # read live by `_usage_total` like the current one, never folded, so a catalog that is
-        # attached again or still held by an instance is counted once (a meter only grows)
+        # The catalogs `attach_roles` replaced, by id (strong references, so an id stays unique),
+        # at most MAX_RETIRED_ROLE_CATALOGS: read live by `_usage_total` like the current one, so
+        # a catalog that is attached again or still held by an instance is counted once (a meter
+        # only grows); past the bound the oldest one no instance holds is folded and dropped
         self._retired_roles: dict[int, RoleCatalog] = {}
         # What the interfaces of torn-down FSM instances used (see _fold_usage)
         self._ended_usage: LLMUsage | None = None
@@ -221,7 +223,10 @@ class InstanceManager(
         """Serve *catalog* to the FSMs this manager launches (``TypeError`` for anything but a
         ``RoleCatalog``). ``fsm-llm-monitor --roles FILE`` attaches the data-only one that
         ``instance_manager.roles.build_role_catalog`` builds; a Python host may attach a full one
-        (real tools and approvals). An instance already launched keeps the catalog it was built with."""
+        (real tools and approvals). An instance already launched keeps the catalog it was built with.
+        At most ``MAX_RETIRED_ROLE_CATALOGS`` replaced catalogs are kept to be read live; the oldest
+        beyond that, if no instance holds it, is folded into the ended usage and dropped (attaching
+        such a catalog again counts what it used before the fold twice)."""
         if not isinstance(catalog, RoleCatalog):
             raise TypeError(
                 f"attach_roles takes a RoleCatalog, not {type(catalog).__name__}"
@@ -230,6 +235,44 @@ class InstanceManager(
             previous, self._roles = self._roles, catalog
             if previous is not None and previous is not catalog:
                 self._retired_roles[id(previous)] = previous
+        self._evict_retired_roles()
+
+    def _held_by_instance(self, catalog: RoleCatalog) -> bool:
+        """True when a listed FSM was launched with *catalog* (call with ``_lock`` held)."""
+        return any(
+            isinstance(i, ManagedFSM) and i.roles is catalog
+            for i in self._instances.values()
+        )
+
+    def _evict_retired_roles(self) -> None:
+        """Hold at most ``MAX_RETIRED_ROLE_CATALOGS`` retired catalogs: fold the oldest one no
+        instance holds into ``_ended_usage`` and drop it. Only the interfaces no live source
+        reads are folded (a connection shared with the current catalog stays counted once, live).
+        The meters are read outside the lock, as ``end_instance`` does, and the swap re-checks."""
+        while True:
+            with self._lock:
+                if len(self._retired_roles) <= MAX_RETIRED_ROLE_CATALOGS:
+                    return
+                victim = next(
+                    (
+                        c
+                        for c in self._retired_roles.values()
+                        if not self._held_by_instance(c)
+                    ),
+                    None,
+                )
+            if victim is None:
+                return
+            live = {key for key, _ in self._usage_found(skip=victim)[1]}
+            mine = [usage for key, usage in catalog_usage(victim) if key not in live]
+            with self._lock:
+                if self._retired_roles.get(
+                    id(victim)
+                ) is not victim or self._held_by_instance(victim):
+                    continue  # changed meanwhile: look again
+                del self._retired_roles[id(victim)]
+                for usage in mine:
+                    self._ended_usage = add_usage(self._ended_usage, usage)
 
     def _catalog_held(self, catalog: RoleCatalog | None) -> bool:
         """True when *catalog* is the manager's, a retired one or the one a listed FSM was
@@ -238,10 +281,7 @@ class InstanceManager(
         return catalog is not None and (
             catalog is self._roles
             or id(catalog) in self._retired_roles
-            or any(
-                isinstance(i, ManagedFSM) and i.roles is catalog
-                for i in self._instances.values()
-            )
+            or self._held_by_instance(catalog)
         )
 
     @property
@@ -403,15 +443,12 @@ class InstanceManager(
         metrics.usage = self._usage_total()
         return metrics
 
-    def _usage_total(self) -> LLMUsage | None:
-        """The LLM usage of the managed FSMs and the attached API plus what
-        ended instances used, from the interfaces' read-only ``usage()`` (one
-        count per interface, however many APIs or catalogs share it); None when no
-        interface reports one. The role connections of every catalog in use (the
-        manager's, the ones it replaced and the one each FSM was launched with) are read too, since a role
-        call is not in the API's own meter; an interface that is both counts once.
-        A host that resets an attached interface's meter lowers the total: the
-        meter is the host's, never reset from here."""
+    def _usage_found(
+        self, skip: RoleCatalog | None = None
+    ) -> tuple[LLMUsage | None, list[tuple[int, LLMUsage]]]:
+        """What ended instances used and the ``(interface id, usage)`` of every live source: the
+        managed FSMs and the attached API, and the role connections of every catalog in use (the
+        manager's, the ones it replaced and the one each FSM was launched with), *skip* left out."""
         with self._lock:
             fsms = [i for i in self._instances.values() if isinstance(i, ManagedFSM)]
             apis = [i.api for i in fsms]
@@ -422,16 +459,27 @@ class InstanceManager(
                 *self._retired_roles.values(),
                 *(i.roles for i in fsms),
             ]
-            catalogs = {id(c): c for c in held if c is not None}
-            total = self._ended_usage
+            catalogs = {id(c): c for c in held if c is not None and c is not skip}
+            ended = self._ended_usage
         found = [api_usage(api) for api in apis]
         for catalog in catalogs.values():
             found.extend(catalog_usage(catalog))
+        return ended, [one for one in found if one is not None]
+
+    def _usage_total(self) -> LLMUsage | None:
+        """The LLM usage of the managed FSMs and the attached API plus what
+        ended instances used, from the interfaces' read-only ``usage()`` (one
+        count per interface, however many APIs or catalogs share it); None when no
+        interface reports one. The role connections of every catalog in use are read too,
+        since a role call is not in the API's own meter; an interface that is both counts
+        once. A host that resets an attached interface's meter lowers the total: the
+        meter is the host's, never reset from here."""
+        total, found = self._usage_found()
         seen: set[int] = set()
-        for one in found:
-            if one is not None and one[0] not in seen:
-                seen.add(one[0])
-                total = add_usage(total, one[1])
+        for key, usage in found:
+            if key not in seen:
+                seen.add(key)
+                total = add_usage(total, usage)
         return total
 
     def get_events(self, limit: int = 50) -> list[MonitorEvent]:

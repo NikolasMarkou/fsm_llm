@@ -329,6 +329,38 @@ class TestTheFoldsKeepRoleUsage:
         manager.attach_roles(first)  # the same one again changes nothing
         assert manager.get_metrics().usage.calls == 5
 
+    def test_many_attaches_hold_a_bounded_table_and_the_total_does_not_move(self):
+        """R2-06: every replaced catalog was kept for the life of the process."""
+        from fsm_llm.monitor.constants import MAX_RETIRED_ROLE_CATALOGS
+
+        manager = _manager()
+        for _ in range(2000):
+            manager.attach_roles(RoleCatalog({"writer": _fixed(1)}))
+            assert len(manager._retired_roles) <= MAX_RETIRED_ROLE_CATALOGS
+        # 1999 replaced catalogs used one call each and the current one is read live
+        assert manager.get_metrics().usage.calls == 2000
+
+    def test_a_shared_interface_is_counted_once_across_an_eviction(self):
+        from fsm_llm.monitor.constants import MAX_RETIRED_ROLE_CATALOGS
+
+        manager = _manager()
+        shared = _fixed(4)
+        for _ in range(MAX_RETIRED_ROLE_CATALOGS + 3):
+            manager.attach_roles(RoleCatalog({"writer": shared}))
+        assert manager.get_metrics().usage.calls == 4
+
+    def test_a_catalog_an_instance_holds_is_never_evicted(self):
+        from fsm_llm.monitor.constants import MAX_RETIRED_ROLE_CATALOGS
+
+        manager = _manager()
+        held = RoleCatalog({"writer": _fixed(7)})
+        manager.attach_roles(held)
+        _fsm(manager, "f1", _fixed(0), held)
+        for _ in range(MAX_RETIRED_ROLE_CATALOGS * 2):
+            manager.attach_roles(RoleCatalog({"writer": _fixed(1)}))
+        assert id(held) in manager._retired_roles
+        assert manager.get_metrics().usage.calls == 7 + MAX_RETIRED_ROLE_CATALOGS * 2
+
     def test_two_threads_replacing_one_catalog_count_it_once(self, monkeypatch):
         import threading
 

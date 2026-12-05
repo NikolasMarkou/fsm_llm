@@ -27,6 +27,9 @@ MAX_REFRESH_INTERVAL = 60.0
 MIN_BUFFER_SIZE = 10
 MAX_BUFFER_SIZE = 100_000
 MAX_INSTANCES_LIMIT = 10_000
+# replaced role catalogs `InstanceManager.attach_roles` keeps to read live (the oldest beyond it
+# is folded into the ended usage)
+MAX_RETIRED_ROLE_CATALOGS = 16
 MAX_RUNNING_AGENTS_LIMIT = 256
 # Minimum-level ranking for log filters (loguru's numeric levels); the one level list.
 LOG_LEVEL_RANK = {
