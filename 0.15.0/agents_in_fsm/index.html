@@ -1,0 +1,2102 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Finite state machines for large language models">
+      
+      
+      
+        <link rel="canonical" href="https://nikolasmarkou.github.io/fsm_llm/0.15.0/agents_in_fsm/">
+      
+      
+        <link rel="prev" href="../executables/">
+      
+      
+        <link rel="next" href="../results_and_names/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+    
+    
+      
+        <title>Agents in an FSM - FSM-LLM</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#agents-in-an-fsm-roles-per-phase" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="FSM-LLM" class="md-header__button md-logo" aria-label="FSM-LLM" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            FSM-LLM
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Agents in an FSM
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/NikolasMarkou/fsm_llm" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    NikolasMarkou/fsm_llm
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="FSM-LLM" class="md-nav__button md-logo" aria-label="FSM-LLM" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    FSM-LLM
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/NikolasMarkou/fsm_llm" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    NikolasMarkou/fsm_llm
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick Start
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fsm_design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FSM Design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../executables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Executables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agents in an FSM
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agents in an FSM
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-idea-in-one-paragraph" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The idea in one paragraph
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-vocabulary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The vocabulary
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#writing-roles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Writing roles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-a-role-means-on-each-kind-of-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a role means on each kind of state
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-host-catalog-and-where-a-definition-is-refused" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The host catalog and where a definition is refused
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#schema-44-and-identity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Schema 4.4 and identity
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tier-a-the-conversation-state-overlay" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tier A: the conversation-state overlay
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tier-b-a-delegated-call-as-a-role" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tier B: a delegated call as a role
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#where-roles-are-refused-model-written-definitions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where roles are refused: model-written definitions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#observability" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Observability
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-role-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The role file
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-monitor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The monitor
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-builders" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The builders
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tier-c-frame-bound-conversational-resumable-role-agents-designed-not-built" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tier C: frame-bound, conversational, resumable role agents (designed, not built)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-is-out-of-scope-and-why" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is out of scope, and why
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#naming-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Naming notes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#proposed-roadmap-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Proposed roadmap rows
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#examples" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Examples
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results_and_names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runs, results and names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../synthesis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime FSM synthesis
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api_reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_5" id="__nav_5_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Roadmaps
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Roadmaps
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../2026_roadmap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2026 roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-idea-in-one-paragraph" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The idea in one paragraph
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-vocabulary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The vocabulary
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#writing-roles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Writing roles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-a-role-means-on-each-kind-of-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a role means on each kind of state
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-host-catalog-and-where-a-definition-is-refused" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The host catalog and where a definition is refused
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#schema-44-and-identity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Schema 4.4 and identity
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tier-a-the-conversation-state-overlay" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tier A: the conversation-state overlay
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tier-b-a-delegated-call-as-a-role" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tier B: a delegated call as a role
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#where-roles-are-refused-model-written-definitions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where roles are refused: model-written definitions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#observability" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Observability
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-role-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The role file
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-monitor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The monitor
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-builders" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The builders
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tier-c-frame-bound-conversational-resumable-role-agents-designed-not-built" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tier C: frame-bound, conversational, resumable role agents (designed, not built)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-is-out-of-scope-and-why" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is out of scope, and why
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#naming-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Naming notes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#proposed-roadmap-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Proposed roadmap rows
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#examples" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Examples
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="agents-in-an-fsm-roles-per-phase">Agents in an FSM: roles per phase<a class="headerlink" href="#agents-in-an-fsm-roles-per-phase" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p>Covers FSM-LLM v0.15.0</p>
+</blockquote>
+<p>A role is a declarative, checkable property of one phase of a finite state machine (FSM): who speaks (a persona and instructions), on which model, with which tools, behind which approval, inside which budget. With roles an FSM is a verified graph of agents: the graph is the control flow, each phase wears a role, and the checks that already judge the graph (the loader, the validator, <code>check_fsm</code>) judge the roles too. This page is the design record: the vocabulary, what a role means on each kind of state, what is built, what is designed and left unbuilt (frame-bound role agents, Tier C) with its entry criteria, what is out of scope and why, the naming, and proposed roadmap rows for the owner to accept or change.</p>
+<p><strong>Status.</strong> Built: the role table, the field <code>State.role</code>, schema version 4.4, Tier A (a role on a <code>conversation</code> state), Tier B (a role on a <code>call</code> state that runs a delegated pattern), the host <code>RoleCatalog</code>, the static checks, the model-origin refusals, the log label, the graph marks, the monitor (<code>--roles FILE</code>) and operator-enabled role authoring in the builders. Designed and not built: Tier C. The role operations of the design chat have not been measured against a live model. A difference between this page and the code is a defect of the page.</p>
+<h2 id="the-idea-in-one-paragraph">The idea in one paragraph<a class="headerlink" href="#the-idea-in-one-paragraph" title="Permanent link">&para;</a></h2>
+<p>Today an agent reaches an FSM state only through a <code>call</code> state: a frame (an FSM body pushed on the stack) or a delegated run (a pattern on a worker thread). No state can carry its own persona, model, tools, approval or budget, so a debate or a maker and checker cannot give each phase its own model inside one conversation. A role closes that gap with one optional field on a state and one table on the definition. There is no new state kind: a state kind costs an enum member, a spec, a config model, an executor and several tables, and a role is a property of a phase, not a kind of phase. Whether a role runs interactively or autonomously is never a field: it follows from the called target (a target that claims the <code>conversational</code> capability is interactive).</p>
+<h2 id="the-vocabulary">The vocabulary<a class="headerlink" href="#the-vocabulary" title="Permanent link">&para;</a></h2>
+<p>A definition may carry a table <code>roles</code> of name to role, and any state may name one entry with <code>role</code>:</p>
+<div class="highlight"><pre><span></span><code>roles:  { &lt;role name&gt;: Role }
+state:  role: "&lt;role name&gt;"
+Role:   persona, instructions, model, tools, approval, context_scope, max_seconds
+</code></pre></div>
+<p>A role holds names and operator text only. Nothing in it runs code or reaches a provider by itself:</p>
+<ul>
+<li><code>persona</code> and <code>instructions</code> are operator text, capped like state text, and listed with the other text keys the executable verifier judges.</li>
+<li><code>model</code> is a connection name, never a model id. The name pattern refuses <code>/</code> and <code>:</code>, so a provider id such as <code>ollama_chat/some-model</code> cannot be written there. A bare model string could not reach a custom <code>api_base</code> or a local server anyway; the host owns the connection.</li>
+<li><code>tools</code> are tool names. <code>approval</code> is the name of an approval object. <code>context_scope</code> is the same type a state already takes. <code>max_seconds</code> is a finite number above zero.</li>
+</ul>
+<p>The host gives the objects behind the names in a <code>RoleCatalog</code>, passed as <code>API(roles=...)</code>: connections by name (an interface, or a factory called once, lazily), a <code>ToolRegistry</code> that is the superset of tools, and approvals by name (host-built <code>HumanInTheLoop</code> objects). A role that needs only <code>persona</code>, <code>instructions</code> or <code>context_scope</code> needs no catalog, so the monitor and the <code>fsm-llm</code> command line keep running such definitions.</p>
+<p>The approval mode of a catalog entry is derived from the host object, never declared beside it: a policy set means <code>policy</code>, a callback and no policy means <code>flagged</code>, and neither (an object that can approve nothing) or no entry at all means <code>none</code>. A declared mode could disagree with the object and a check would trust the claim, so there is none. No mode <code>all</code> exists, because no static check can prove that a predicate approves every call; a <code>policy</code> approval is reported as decided by the host, never as proof of cover.</p>
+<p>A role is a claim and never authorizes anything. No approval grant, callback, credential or model id with credentials appears in a definition. The catalog is where authority lives, and it is host code.</p>
+<h2 id="writing-roles">Writing roles<a class="headerlink" href="#writing-roles" title="Permanent link">&para;</a></h2>
+<p>Three definitions, each loadable as shown. The first is Tier A: two phases of one conversation, each on its own connection. The names <code>cheap</code> and <code>strong</code> are connections the host gives in a <code>RoleCatalog</code>; the definition loads without it, and an <code>API</code> built without it refuses the definition and names the missing connection.</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"DraftThenReview"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"A draft by a quick model, then a review by a stronger one"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"initial_state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"draft"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"roles"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"drafter"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"persona"</span><span class="p">:</span><span class="w"> </span><span class="s2">"A quick drafter who writes plain, short sentences"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"model"</span><span class="p">:</span><span class="w"> </span><span class="s2">"cheap"</span>
+<span class="w">    </span><span class="p">},</span>
+<span class="w">    </span><span class="nt">"reviewer"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"persona"</span><span class="p">:</span><span class="w"> </span><span class="s2">"A strict reviewer"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"instructions"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Name the weakest point of the draft, then give the improved note."</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"model"</span><span class="p">:</span><span class="w"> </span><span class="s2">"strong"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"context_scope"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="nt">"read_keys"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">          </span><span class="s2">"topic"</span><span class="p">,</span>
+<span class="w">          </span><span class="s2">"draft_text"</span>
+<span class="w">        </span><span class="p">]</span>
+<span class="w">      </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"states"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"draft"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"draft"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Write the first draft"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"purpose"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Get a topic and write a draft"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"drafter"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"extraction_instructions"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Extract topic, and draft_ready as true when the user asks for a review."</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"response_instructions"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Write the draft of the note on the topic."</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"transitions"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"target_state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"review"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The user asks for a review"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"conditions"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">            </span><span class="p">{</span>
+<span class="w">              </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"A topic is known and a review is asked for"</span><span class="p">,</span>
+<span class="w">              </span><span class="nt">"requires_context_keys"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">                </span><span class="s2">"topic"</span><span class="p">,</span>
+<span class="w">                </span><span class="s2">"draft_ready"</span>
+<span class="w">              </span><span class="p">],</span>
+<span class="w">              </span><span class="nt">"logic"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">                </span><span class="nt">"and"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">                  </span><span class="p">{</span>
+<span class="w">                    </span><span class="nt">"has_context"</span><span class="p">:</span><span class="w"> </span><span class="s2">"topic"</span>
+<span class="w">                  </span><span class="p">},</span>
+<span class="w">                  </span><span class="p">{</span>
+<span class="w">                    </span><span class="nt">"=="</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">                      </span><span class="p">{</span>
+<span class="w">                        </span><span class="nt">"var"</span><span class="p">:</span><span class="w"> </span><span class="s2">"draft_ready"</span>
+<span class="w">                      </span><span class="p">},</span>
+<span class="w">                      </span><span class="kc">true</span>
+<span class="w">                    </span><span class="p">]</span>
+<span class="w">                  </span><span class="p">}</span>
+<span class="w">                </span><span class="p">]</span>
+<span class="w">              </span><span class="p">}</span>
+<span class="w">            </span><span class="p">}</span>
+<span class="w">          </span><span class="p">]</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">      </span><span class="p">]</span>
+<span class="w">    </span><span class="p">},</span>
+<span class="w">    </span><span class="nt">"review"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"review"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Review the draft"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"purpose"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Review and improve the draft"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"reviewer"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"response_instructions"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Review the draft above as your role says."</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>The second needs no catalog at all: a role with only <code>persona</code>, <code>instructions</code> or <code>context_scope</code> is plain text, so <code>fsm-llm</code>, the monitor and a bare <code>API</code> run it as it is.</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"SupportDesk"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"One greeter and one specialist, each with its own voice"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"initial_state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"greet"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"roles"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"persona"</span><span class="p">:</span><span class="w"> </span><span class="s2">"A warm receptionist"</span>
+<span class="w">    </span><span class="p">},</span>
+<span class="w">    </span><span class="nt">"billing"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"persona"</span><span class="p">:</span><span class="w"> </span><span class="s2">"A precise billing clerk"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"instructions"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Quote amounts exactly."</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"states"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"greet"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"greet"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Greet and sort the request"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"purpose"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Find out what the user needs"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"host"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"extraction_instructions"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Extract topic: billing when the user asks about an invoice."</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"response_instructions"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Greet the user and ask what they need."</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"transitions"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"target_state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"billing"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The user asks about billing"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"conditions"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">            </span><span class="p">{</span>
+<span class="w">              </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The topic is billing"</span><span class="p">,</span>
+<span class="w">              </span><span class="nt">"requires_context_keys"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">                </span><span class="s2">"topic"</span>
+<span class="w">              </span><span class="p">],</span>
+<span class="w">              </span><span class="nt">"logic"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">                </span><span class="nt">"=="</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">                  </span><span class="p">{</span>
+<span class="w">                    </span><span class="nt">"var"</span><span class="p">:</span><span class="w"> </span><span class="s2">"topic"</span>
+<span class="w">                  </span><span class="p">},</span>
+<span class="w">                  </span><span class="s2">"billing"</span>
+<span class="w">                </span><span class="p">]</span>
+<span class="w">              </span><span class="p">}</span>
+<span class="w">            </span><span class="p">}</span>
+<span class="w">          </span><span class="p">]</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">      </span><span class="p">]</span>
+<span class="w">    </span><span class="p">},</span>
+<span class="w">    </span><span class="nt">"billing"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"billing"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Answer a billing question"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"purpose"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Answer the billing question"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"billing"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"response_instructions"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Answer the billing question."</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>The third is Tier B: a <code>call</code> state that wears a role runs the delegated <code>react</code> pattern as the role, with the tool subset and the budget the role names. The tool <code>search_notes</code> and the key <code>task</code> come from the host (the tool from the <code>RoleCatalog</code> tools, the key from the initial context). The failure edge is the one every <code>call</code> state needs: it passes for <code>failed</code> and for <code>aborted</code> and wins there.</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ResearchThenAnswer"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"A delegated research phase that wears a role, then an answer"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"initial_state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"research"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"roles"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"researcher"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"persona"</span><span class="p">:</span><span class="w"> </span><span class="s2">"A careful researcher"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">        </span><span class="s2">"search_notes"</span>
+<span class="w">      </span><span class="p">],</span>
+<span class="w">      </span><span class="nt">"max_seconds"</span><span class="p">:</span><span class="w"> </span><span class="mi">240</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"states"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"research"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"research"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"A researcher agent looks the facts up"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"purpose"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Collect the facts"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"researcher"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"call"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="nt">"target"</span><span class="p">:</span><span class="w"> </span><span class="s2">"react"</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"inputs"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">          </span><span class="s2">"task"</span>
+<span class="w">        </span><span class="p">],</span>
+<span class="w">        </span><span class="nt">"returns"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"facts"</span><span class="p">:</span><span class="w"> </span><span class="s2">"answer"</span>
+<span class="w">        </span><span class="p">},</span>
+<span class="w">        </span><span class="nt">"result_key"</span><span class="p">:</span><span class="w"> </span><span class="s2">"research_result"</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"on_failure"</span><span class="p">:</span><span class="w"> </span><span class="s2">"failed"</span>
+<span class="w">      </span><span class="p">},</span>
+<span class="w">      </span><span class="nt">"transitions"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"target_state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"answer"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The researcher finished"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"priority"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"conditions"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">            </span><span class="p">{</span>
+<span class="w">              </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The call ended ok"</span><span class="p">,</span>
+<span class="w">              </span><span class="nt">"requires_context_keys"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">                </span><span class="s2">"research_result"</span>
+<span class="w">              </span><span class="p">],</span>
+<span class="w">              </span><span class="nt">"logic"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">                </span><span class="nt">"=="</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">                  </span><span class="p">{</span>
+<span class="w">                    </span><span class="nt">"var"</span><span class="p">:</span><span class="w"> </span><span class="s2">"research_result.status"</span>
+<span class="w">                  </span><span class="p">},</span>
+<span class="w">                  </span><span class="s2">"ok"</span>
+<span class="w">                </span><span class="p">]</span>
+<span class="w">              </span><span class="p">}</span>
+<span class="w">            </span><span class="p">}</span>
+<span class="w">          </span><span class="p">]</span>
+<span class="w">        </span><span class="p">},</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"target_state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"failed"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The call failed or was stopped"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"priority"</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"conditions"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">            </span><span class="p">{</span>
+<span class="w">              </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The call failed or aborted"</span><span class="p">,</span>
+<span class="w">              </span><span class="nt">"requires_context_keys"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">                </span><span class="s2">"research_result"</span>
+<span class="w">              </span><span class="p">],</span>
+<span class="w">              </span><span class="nt">"logic"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">                </span><span class="nt">"in"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">                  </span><span class="p">{</span>
+<span class="w">                    </span><span class="nt">"var"</span><span class="p">:</span><span class="w"> </span><span class="s2">"research_result.status"</span>
+<span class="w">                  </span><span class="p">},</span>
+<span class="w">                  </span><span class="p">[</span>
+<span class="w">                    </span><span class="s2">"failed"</span><span class="p">,</span>
+<span class="w">                    </span><span class="s2">"aborted"</span>
+<span class="w">                  </span><span class="p">]</span>
+<span class="w">                </span><span class="p">]</span>
+<span class="w">              </span><span class="p">}</span>
+<span class="w">            </span><span class="p">}</span>
+<span class="w">          </span><span class="p">]</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">      </span><span class="p">]</span>
+<span class="w">    </span><span class="p">},</span>
+<span class="w">    </span><span class="nt">"answer"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"answer"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Answer from the facts"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"purpose"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Answer the user"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"response_instructions"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Answer from the facts the researcher found."</span>
+<span class="w">    </span><span class="p">},</span>
+<span class="w">    </span><span class="nt">"failed"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"failed"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The research did not finish"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"purpose"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Say so"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"response_instructions"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Say the research did not finish."</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<h2 id="what-a-role-means-on-each-kind-of-state">What a role means on each kind of state<a class="headerlink" href="#what-a-role-means-on-each-kind-of-state" title="Permanent link">&para;</a></h2>
+<p>One field, one reading per kind. The reading is looked up through one hook on the state kind specification (<code>role_fields</code>), never through <code>state.&lt;field&gt;</code> tests.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>On a <code>conversation</code> state (Tier A)</th>
+<th>On a <code>call</code> state (Tier B)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>persona</code></td>
+<td>Added to the Pass 2 prompt in a role section after the state context [1]</td>
+<td>Becomes the leading line of the instructions prefix of the delegated run</td>
+</tr>
+<tr>
+<td><code>instructions</code></td>
+<td>Same role section as the persona</td>
+<td>A prefix of the run's instructions, appended to what the host context already carries and never replacing it</td>
+</tr>
+<tr>
+<td><code>model</code></td>
+<td>Connection name; its interface serves the extraction and reply calls of that state [2]</td>
+<td>Connection name; the run gets that interface and the host's own model settings are inert</td>
+</tr>
+<tr>
+<td><code>tools</code></td>
+<td>Not taken: refused at load</td>
+<td>Names; the run sees only that subset of the host tools [3]</td>
+</tr>
+<tr>
+<td><code>approval</code></td>
+<td>Not taken: refused at load</td>
+<td>Name of a host approval object; the worker's own agent gate uses it [4]</td>
+</tr>
+<tr>
+<td><code>context_scope</code></td>
+<td>Intersected with the state's own <code>context_scope</code> [5]</td>
+<td>Not taken: refused at load</td>
+</tr>
+<tr>
+<td><code>max_seconds</code></td>
+<td>Not taken: refused at load</td>
+<td>A run budget no wider than this [6]</td>
+</tr>
+</tbody>
+</table>
+<p>The role of a <code>call</code> state belongs to the delegated run only. If that state also has <code>response_instructions</code>, the reply it speaks itself is served by the conversation's own interface with no role section, exactly as for a state with no role.</p>
+<p>On a <code>completion</code> state and on a <code>synthesize</code> state a role is refused at load in this version: those kinds already own their model call or their compile, and a role there would be a claim that does nothing. A role used by one conversation state and one call state may set only the fields both kinds take (<code>persona</code>, <code>instructions</code>, <code>model</code>); the loader names the field the other kind does not take.</p>
+<ol>
+<li>Pass 1 prompts are unchanged: before roles the persona was read in Pass 2 only, and the role keeps that. The FSM <code>&lt;persona&gt;</code> section keeps its place in the stable prefix of the prompt; the role text goes after the state context, so a conversation whose states wear different roles still shares one prefix.</li>
+<li>The classifier and the tie-break keep the conversation's own interface unless a classification entry names its own model, as before. A role never routes classification, so the classifier may run on a different model than the phase.</li>
+<li><code>tools</code> omitted keeps the host's own binding unchanged; <code>tools: []</code> gives the run an empty registry, not the host's. A subset keeps the wrapper class of the host registry (see the wrapper policy below).</li>
+<li>A flagged tool with no approval is refused when the catalog shows it (at construction) and again at run time if the registry changed after construction. An approval belongs to the tools the role lists: a role that names an approval and no <code>tools</code> is refused (<code>role-approval-without-tools</code>, at construction and again at run time), because with the host's whole registry still in place its approval would replace the host's own gate on tools the role never named (a policy that asks for nothing would let the host's flagged tool run unasked). <code>tools: []</code> with an approval is allowed: the run holds no tool and the approval gates nothing.</li>
+<li>The effective read scope is the intersection of the state's and the role's <code>read_keys</code> when both are set, else whichever is set: a role can narrow what a state shows and never widen it. An empty list counts as not set, as it does on a state, and two lists with no key in common give an empty read set (the prompts then see no key). <code>write_keys</code> stays advisory and intersects the same way (nothing reads it at run time).</li>
+<li>The role's <code>max_seconds</code>, the call's <code>max_seconds</code> and the host context's <code>max_seconds</code> combine by minimum, after the call's own limit has taken its default (600 seconds) and its cap (3600): a role of 1800 seconds on a call that declares none still gets 600.</li>
+</ol>
+<h2 id="the-host-catalog-and-where-a-definition-is-refused">The host catalog and where a definition is refused<a class="headerlink" href="#the-host-catalog-and-where-a-definition-is-refused" title="Permanent link">&para;</a></h2>
+<p>A definition that needs a catalog and has none, or that names a connection, tool or approval the catalog lacks, is refused with <code>MissingExecutorError</code> (a <code>ValueError</code> too) where a definition enters an <code>API</code>: at construction, at <code>push_fsm</code>, and for the frames of <code>fork</code> and <code>resume</code>. The error names the role and what is missing. A flagged role tool with no approval, and a role on a <code>call</code> state whose target resolves as a frame or as a <code>workflow</code>, are refused there as well.</p>
+<p>Static findings come from <code>check_fsm</code> and <code>check_executable</code> when they are given a catalog (a live <code>RoleCatalog</code> or a names-only facts object, below). Core reads the catalog through a duck-typed <code>facts()</code> and imports nothing above it:</p>
+<ul>
+<li>Errors: an unknown connection, an unknown tool, an unknown approval, a flagged tool with no approval on the role, and an approval on a role that lists no <code>tools</code>.</li>
+<li>Warnings: a tool that is not annotated read-only and that no approval gates (an unannotated tool is worded as unannotated, not as side-effecting); a role holding an open-world tool whose returned key a later role holding a side-effecting tool takes as a declared input (the taint rule, direct edges only, a named limit); a role no state uses.</li>
+</ul>
+<p>The facts type carries names and plain flags only (connection names, per tool <code>requires_approval</code>, <code>read_only</code> and <code>open_world</code>, per approval its derived mode). The monitor and the builders hold facts and never a live connection, tool or approval object.</p>
+<p>For an executable envelope, the claim <code>requires.tools</code> must list every role tool in every origin, because tools named by a role would otherwise bypass the claim check.</p>
+<h2 id="schema-44-and-identity">Schema 4.4 and identity<a class="headerlink" href="#schema-44-and-identity" title="Permanent link">&para;</a></h2>
+<p>Every new field has a version-4.4 row in the field registry and the default version moves to 4.4 in the same change. A definition with no role produces byte-identical model requests, an identical <code>fsm_id</code>, identical snapshots and identical event-log lines. One documented exception: a file that declares <code>"version": "4.3"</code> explicitly sits below the new default, so the version enters the hash and its <code>fsm_id</code> moves once. The remedy is <code>fsm-llm-validate --upgrade</code>, which rewrites the version to the default and restores the old id. Sessions, logs and library entries keyed on the old id of such a file no longer match until it is upgraded; the changelog records this as a breaking change.</p>
+<h2 id="tier-a-the-conversation-state-overlay">Tier A: the conversation-state overlay<a class="headerlink" href="#tier-a-the-conversation-state-overlay" title="Permanent link">&para;</a></h2>
+<p>A role on a <code>conversation</code> state makes that state speak as the role. What is built:</p>
+<ul>
+<li>One holder of the model interface (the message pipeline) gains two lookups: the role of a state, read from the instance's own definition, and the interface for a state, which is the conversation's interface when the state has no role or the role names no model, else the catalog connection. Field extraction, bulk extraction, the Ollama memo gate (it reads the same interface as the call it gates), the Pass 2 reply, its stream and the greeting go through the lookup. Classification, the tie-break and the completion executor keep the conversation's interface.</li>
+<li>A role section in Pass 2, after the final state context, sanitized as the persona is, present only when the role sets persona or instructions. A state with no role adds no section, not even an empty one.</li>
+<li>The effective context scope is computed in the one scoping helper and never copied to a caller.</li>
+<li>A terminal state with a role applies it to the final reply. A pushed child uses its own <code>roles</code> table, never the parent's, even for a name both tables hold; the greeting of the child uses it.</li>
+<li>The role connections count toward the catalog's own usage report. The API's own meter is unchanged: one meter per interface object is the existing rule, and the catalog reports its own.</li>
+</ul>
+<p>Tier A re-resolves names against the live catalog on every turn. A catalog edited between a crash and <code>resume</code> is therefore picked up at once; this is documented behaviour, not a defect.</p>
+<h2 id="tier-b-a-delegated-call-as-a-role">Tier B: a delegated call as a role<a class="headerlink" href="#tier-b-a-delegated-call-as-a-role" title="Permanent link">&para;</a></h2>
+<p>A role on a <code>call</code> state whose target is a <code>pattern</code> runs that pattern as the role. What is built:</p>
+<ul>
+<li>The role is re-read from the parent's own definition at every site that resolves a delegated run (the Pass 1 decision, the poll, and <code>settle</code> after the turn). The call record is evidence, never an instruction: a forged <code>call_result</code> that names another role or tool changes nothing.</li>
+<li>The launcher receives <code>role</code> and <code>roles</code> keywords only when the call state has a role. A launcher counts as serving roles only if it carries a <code>serves_roles</code> marker; a custom launcher without it ends the call as <code>push_failed</code> instead of raising a <code>TypeError</code> inside <code>settle</code>. The same rule holds for the pattern: an executable serves a role only when its own <code>serves_roles</code> is exactly <code>True</code>, and a pattern with no marker is not served. A host that uses no roles sees no change.</li>
+<li><code>ExecutableTargets</code> judges the target against the overlaid context and, on start, applies the role: the connection's interface through the run's model factory, a tool subset and the named approval through the run's host callables, the narrowed <code>max_seconds</code> (also the deadline the poll watches: the default of 600 seconds, or the call's own <code>max_seconds</code>, is applied first and the role's value can only narrow it, in Pass 1 and at the start of the run alike), and the role text (a <code>Persona:</code> line, then the instructions) as a new <code>RunContext.instructions</code> field. That field is appended by <code>derive</code> and never replaced, and the pattern builder applies it as a prefix of the host configuration's instructions. The worker body runs under a role label scope. The agent caps its instructions at 2000 characters, the host's own included: a longer role text ends <code>failed/unexpected_error</code> before any model call.</li>
+<li>Refusals use reasons that already exist, and are decided BEFORE the launcher is asked: Pass 1 and <code>settle</code> read the catalog's facts at that moment (<code>role_refusal</code>, which applies the construction rules of <code>check_fsm(catalog=)</code> to the one role, so a tool registered or flagged after construction counts). <code>approval_required</code>: a flagged tool and no approval (or an approval of mode <code>none</code>; a policy approval is host-decided and never refused here), with the registry changed after construction. <code>push_failed</code>: a launcher without the marker, a launcher that cannot judge the role (a name missing at run time), a frame or <code>workflow</code> target under <code>choose</code> (or a forged frame request on a state that wears a role), a full <code>RunHost</code>. A pattern a role cannot reach resolves to nothing, so the call ends <code>unknown_target</code>: the swarm (it owns its members' models and tools), a pattern with no <code>serves_roles</code> marker, and a pattern that runs a host callable the overlay cannot rebind when the role narrows tools or model, which today is the <code>orchestrator</code> with a host <code>worker_factory</code> (that factory builds workers over the tools and model the host closed over). The orchestrator with no <code>worker_factory</code> (the model fills each subtask) is served, and so is a role that sets only text or limits. The same turn then takes the <code>on_failure</code> edge, as for any failed call.</li>
+<li>Tier B serves <code>pattern</code> targets only. A <code>workflow</code> takes callables, not tools or approvals; a frame target is Tier C.</li>
+<li>Approval runs through the worker's own agent gate, unchanged: approved, denied and timed-out approvals of a role tool behave as they do for a delegated pattern today. No new grant path exists and no approval is requested from the engine. Two limits of delegated runs stay and are pinned by tests: a cancel that lands after a human approved still runs the approved tool (the token is read before the ask), and a blocked approval holds one slot of the <code>RunHost</code> until it ends (see the known limits below).</li>
+<li>A delegated phase has no resume (a handle the host never saw ends <code>failed/run_lost</code> and nothing re-runs, so a changed catalog never meets an old run) and a cancel is read between steps. These are the costs Tier C would remove.</li>
+</ul>
+<p><code>ToolRegistry.subset(names)</code> is the one new method on the tool layer. It returns a registry of the same wrapper class holding only the named tools (an unknown name is <code>ToolNotFoundError</code>), built through a protected <code>_empty_like()</code> that each wrapper overrides to carry its settings: a caching registry gets a fresh cache, a retrying registry keeps its retry policy, a semantic registry gets a narrower index.</p>
+<h2 id="where-roles-are-refused-model-written-definitions">Where roles are refused: model-written definitions<a class="headerlink" href="#where-roles-are-refused-model-written-definitions" title="Permanent link">&para;</a></h2>
+<p>A model-written definition may never carry a role. Synthesis gate G5 refuses a <code>roles</code> table (code <code>roles-set</code>) and a state role (code <code>role-set</code>), and the executable verifier refuses both at <code>origin="model"</code>. This is explicit on purpose: the gates compute their unknown keys from the model fields, so a new field would otherwise be accepted by name. A test lists every field of the definition, the state and the role as allowed or refused for model origin and fails on any field it does not list, so the next added field cannot slip past.</p>
+<p>The meta-builder is not in this regime. The builders are tools an operator drives, they already write <code>persona</code>, and the operator gate described below enables roles for them. The model-origin refusals stay exactly as they are, and a regression test checks that a roles document written by a builder still fails G5 and the verifier at model origin.</p>
+<h2 id="observability">Observability<a class="headerlink" href="#observability" title="Permanent link">&para;</a></h2>
+<ul>
+<li>The graph export carries each node's <code>kind</code> and <code>role</code>; the mermaid, dot and ASCII renderings mark a role only when one is set, so every existing rendering is byte-identical.</li>
+<li><code>llm/request</code> events carry the role name as a label only when a role scope is set (a label never an input of any decision). The label says who, where the existing <code>purpose</code> label says why; the closed <code>purpose</code> vocabulary and its wire strings are not changed. The label is added to the field set that the shape privacy level keeps, so it survives in a shape-level log.</li>
+<li><code>executable/resolve</code> carries the role name and a role digest (the canonical sha256 of the role's name and non-null fields, one way: never the role text), so a log shows which role a delegated run wore. Both fields are absent for a call with no role, and both are in the shape-level allow-list.</li>
+<li>Usage folds by role name from the log (<code>by_role</code>), and <code>RoleCatalog.usage()</code> reports one count per distinct built interface object. Two states wearing one role share one digest and one usage bucket.</li>
+<li>The outage watch of <code>settle</code> counts errors on role connections as it does for the API's own interface.</li>
+</ul>
+<h2 id="the-role-file">The role file<a class="headerlink" href="#the-role-file" title="Permanent link">&para;</a></h2>
+<p>The monitor (<code>--roles FILE</code>) and the builders (<code>--role-catalog FILE</code>) read one data-only JSON format, defined once in <code>fsm_llm.core.verify.role_file</code>. It names a catalog without holding one: no connection, tool body or approval object, and no key.</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"connections"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"fast"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"model"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ollama_chat/qwen3.5:4b"</span><span class="p">,</span><span class="w"> </span><span class="nt">"temperature"</span><span class="p">:</span><span class="w"> </span><span class="mf">0.2</span><span class="p">,</span><span class="w"> </span><span class="nt">"max_tokens"</span><span class="p">:</span><span class="w"> </span><span class="mi">800</span><span class="p">,</span>
+<span class="w">             </span><span class="nt">"api_base"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http://localhost:11434"</span><span class="p">,</span><span class="w"> </span><span class="nt">"api_key_env"</span><span class="p">:</span><span class="w"> </span><span class="s2">"MY_PROVIDER_KEY"</span><span class="p">},</span>
+<span class="w">    </span><span class="nt">"strong"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"model"</span><span class="p">:</span><span class="w"> </span><span class="s2">"anthropic/claude-sonnet-4-20250514"</span><span class="p">}</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"tools"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"search"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"requires_approval"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"read_only"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"open_world"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}},</span>
+<span class="w">  </span><span class="nt">"approvals"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"asks"</span><span class="p">:</span><span class="w"> </span><span class="s2">"flagged"</span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<p><strong>Trust.</strong> A role file is operator configuration, as trusted as the process environment and the command line. It names WHICH environment variable carries a connection's key (<code>api_key_env</code>: any variable name that is not itself shaped like a credential, so it can name a variable that holds a key meant for another service) and WHERE to send the requests (<code>api_base</code>: any <code>http</code> or <code>https</code> URL, a plain <code>http</code> host included), and the monitor sends the value of that variable to that host as the connection's API key. Nothing in the format can limit this, so never load a role file from another party, and pass <code>--roles</code> and <code>--role-catalog</code> only a path you typed yourself (never a path taken from a request, a message or a model reply; no route of the monitor takes one). Known limit: a connection with <code>api_base</code> and no <code>api_key_env</code> has no key of its own, and litellm's OpenAI-compatible path then falls back to the process's <code>OPENAI_API_KEY</code> and sends it to that <code>api_base</code> (litellm <code>main.py</code>, <code>api_key or litellm.api_key or litellm.openai_key or get_secret("OPENAI_API_KEY")</code>); name a variable with <code>api_key_env</code> for every connection that has an <code>api_base</code>, or leave <code>OPENAI_API_KEY</code> unset in the monitor's environment.</p>
+<ul>
+<li>Every top-level key is optional and any other key is refused. A connection name, an approval name and a tool name follow the same rules as in a <code>Role</code> (a connection name is not a provider model id: no <code>/</code> or <code>:</code>).</li>
+<li>A connection record has a required <code>model</code> (one token, at most 200 characters) and the optional <code>temperature</code> (0 to 2), <code>max_tokens</code> (1 to 1,000,000), <code>api_base</code> (an <code>http</code> or <code>https</code> URL with a host and no user, password, query or fragment) and <code>api_key_env</code> (the NAME of the environment variable that holds the key). The builders read the connection names only; the monitor builds its interfaces from the records.</li>
+<li>A tool entry has a required <code>requires_approval</code> (an omitted gate is never read as "no gate") and the optional <code>read_only</code> and <code>open_world</code> (a boolean or null, default null: unannotated). Tool entries are for checking only; a file carries no tool body. An approval is one of <code>flagged</code>, <code>policy</code> and <code>none</code>, also for checking only; what a consumer can serve of them is its own rule (the monitor serves none that asks a human).</li>
+<li>A key is never in the file. A field whose name looks like a credential (<code>api_key</code>, <code>key</code>, <code>token</code>, <code>password</code>, <code>secret</code> and their forms) is refused at any level, as is an unknown field, and a value that has the shape of a credential in <code>api_key_env</code>, or a <code>model</code> that starts with a published vendor key prefix. The shape judge is not applied to <code>model</code> and <code>api_base</code>, because it flags real provider ids; a key pasted into the path of an <code>api_base</code> is not detected, and the file is operator-written.</li>
+<li>The file is read as UTF-8, at most 256 KiB, refusing a duplicate key at any depth, <code>NaN</code> and infinite numbers, and a document nested more than 16 levels deep (an iterative check of the parsed document, so every Python gives the same line). Every refusal is one <code>ValueError</code> that names the part and the rule, never a value or the path.</li>
+</ul>
+<p>In code, <code>RoleFacts.from_json(path)</code> reads the names (connections, tools with flags, approvals) as the same frozen plain data <code>RoleCatalog.facts()</code> gives (<code>RoleFacts.from_catalog(catalog)</code>, <code>RoleFacts.from_dict(data)</code>), and <code>read_role_file(path)</code> also returns the connection records. A <code>RoleFacts</code> stands wherever a catalog does in <code>check_fsm(catalog=)</code>, <code>check_executable(catalog=)</code> and <code>save_fsm(catalog=)</code>, with the same report as the catalog it was read from; <code>save_fsm(catalog=)</code> refuses an FSM whose role the catalog cannot back, and saves exactly as before when no catalog is given.</p>
+<h2 id="the-monitor">The monitor<a class="headerlink" href="#the-monitor" title="Permanent link">&para;</a></h2>
+<p>The monitor is a service that must hold no code from a request, so its catalog is data only.</p>
+<ul>
+<li><code>fsm-llm-monitor --roles FILE</code> attaches a catalog read from a JSON file in the format of <a href="#the-role-file">The role file</a>: connection name to <code>{model, temperature, max_tokens, api_base, api_key_env}</code>, the key given by the name of an environment variable and never inline (an inline key is refused). Tools in this catalog are stubs only and approvals are none or deny. A full catalog with real tools and approvals comes only from a Python host through <code>attach_roles</code> or <code>API(roles=)</code>. The file is validated before the server starts, like <code>--library</code>.</li>
+<li>Persona-only roles launch with no file. A role that names a connection launches when the file serves it. A role that needs a missing catalog is refused with a role-aware message that names the role, the connection and the flag.</li>
+<li>A <code>call</code> state is still refused in the chat entry points with its existing text: a frame call hands the chat to a child built for a run loop. A <code>call</code> state that wears a role is refused as a call and names the role; its role is shown, drawn and validated, not run in the chat. Tier B roles run from a Python host, <code>fsm-llm-run</code> or a workflow.</li>
+<li>No new route is added. Roles ride the capabilities and info routes (names only), the visualize body (<code>role</code> on each node and the role table inside <code>fsm</code>), and the <code>data</code> of events. Launch, validate and library save check against the catalog facts.</li>
+<li>Views show the role of the current state, a Roles tab in the Visualizer, the connection names of the catalog in Settings, a per-role usage line on the event log head when the log holds role calls, and a role pill on the graph node that emits no bytes when no role is set, so a role-free drawing is unchanged. Usage is counted once per role call, de-duplicated by interface object.</li>
+</ul>
+<p>The monitor documentation belongs in the Monitor section of the <a href="../api_reference/">API Reference</a>; there is no separate monitor page.</p>
+<h2 id="the-builders">The builders<a class="headerlink" href="#the-builders" title="Permanent link">&para;</a></h2>
+<p>Roles are authored by an operator through the builders, never by a model reply.</p>
+<ul>
+<li>The gate is a constructor argument or server configuration: <code>--allow-roles</code> (persona, instructions and scope only) and <code>--role-catalog FILE</code> (the same file, read for names only: connections, tools with their flags, approvals; implies the first) on <code>fsm-llm-meta</code>, and the monitor's own <code>--roles FILE</code> for the Builder page. A request field never enables roles. With roles off, every builder prompt, schema, response format and output is byte-identical to what it was.</li>
+<li>The model proposes roles; code validates them. Role names are identifiers, <code>model</code> must be a member of the facts' connections and is an <code>enum</code> in the response schema, text is capped and control characters are refused, the context keys go through the existing key check, and a build holds a small fixed maximum of roles. An unused role is a repairable warning.</li>
+<li>The same facts reach every <code>check_fsm</code> call of the builder (the judge, the repair loop and the design chat), so the repair text and the judge never disagree. A library save checks against the facts too. <code>--strict</code> fails a build with any role warning, as it does for any warning.</li>
+<li>The design chat gains four operations (add, update and remove a role, and set a state's role); removing a role clears it from the states that use it. With roles off the operation list and its response format are the old ones, byte for byte. The saved design, undo and redo, the diff (an area <code>role</code>), the show view and the Builder page carry roles. The role operations have not been measured against a live model; the measured limits of the design chat apply to the six original operations only.</li>
+<li>The builders do not author a <code>call</code> state that wears a role: a model-written role can sit on a <code>conversation</code> state only. A <code>call</code> state with a role is written by hand or in an FSM file, checked by <code>check_fsm(catalog=)</code> and run by a Python host, <code>fsm-llm-run</code> or a workflow. A later design could let the model choose a <code>target</code> from an <code>enum</code> of the pattern ids the operator allowed and name a role, with code writing the result key and the winning edge to <code>on_failure</code> for the failed and aborted statuses (the closed <code>when</code> grammar cannot express that edge, and the model must not write it); it is not built.</li>
+<li>Workflow and agent builds are unchanged: an agent build is a preset, a role is applied by a caller's <code>call</code> state to the target, and the model-origin refusals judge the document as before.</li>
+</ul>
+<h2 id="tier-c-frame-bound-conversational-resumable-role-agents-designed-not-built">Tier C: frame-bound, conversational, resumable role agents (designed, not built)<a class="headerlink" href="#tier-c-frame-bound-conversational-resumable-role-agents-designed-not-built" title="Permanent link">&para;</a></h2>
+<p>Tier C would let a <code>call</code> state run a conversational pattern as a frame under a role: the user talks to the agent through the normal <code>converse</code> path, the agent keeps its own history, the run resumes after a crash, and the artifact returns through <code>returns</code>. It is the role-bearing form of the roadmap row E4.7 (frame-scoped handler bindings). It is not built because it needs a larger set of changes than roles themselves, each with its own risk, and an earlier decision already dropped frame agents for size. The design below is what the first correct version needs.</p>
+<p><strong>Handler scope: a tagged wrapper on the one handler system.</strong> Frame handlers are registered on the single <code>HandlerSystem</code> of the <code>API</code>, each wrapped by a handler whose <code>should_execute</code> returns true only when the context's <code>_conversation_id</code> equals the frame's id and the inner handler agrees. That id is seeded into the instance context before the start handlers run and is a reserved key. The wrapper keeps priority interleaving, error mode, the timeout and straggler cap and the event-log handler records, with no change to the dispatch bridge. A second handler system dispatched after the global one would break each of those and the duck-typed signature, so it is rejected. This needs <code>HandlerSystem.unregister_handler</code> (copy on write under the registration lock; none exists) and detaching from the one teardown funnel <code>_cleanup_conversation_resources</code>, which end, a failed start, a rolled-back push and an abandoned restore all use. Attach happens in the locked region of the start path. While a frame lives, the system's handler list includes its handlers. A frame environment carries an <code>inherit_global</code> flag, default inheriting, because API-wide handlers already fire on pushed frames and the reasoning strategies depend on it; the new work is isolation of colliding state ids (<code>think</code>, <code>act</code>), not the existence of handlers.</p>
+<p><strong>A lazy environment on the resolved target.</strong> <code>resolve_target</code> is called three times per call (the Pass 1 decision and two sites in <code>settle</code>), so an environment built there would be built repeatedly and leak. The resolved target gains a trailing environment that is a lazy factory or a spec, never live resources. The environment lives in a dict on the manager next to the turn budgets, written under the manager lock with the instance, read without a lock (handlers run under the conversation lock, so the lookup must not take another), and dropped in the cleanup funnel; an async close cannot be awaited inside the sync cleanup that holds the lock, so the entry is popped under the lock and closed after. It does not live on the instance, which is a core model whose snapshots are field projections. A <code>synthesize</code> push has no resolved target and is environment-less unless its plan carries one. Every teardown path closes it: <code>pop_fsm</code>, <code>end_conversation</code>, dropped frames, stale-conversation cleanup, a rolled-back push, an abandoned restore and <code>close</code>.</p>
+<p><strong>A terminal result projector.</strong> The pop merge reads child context data only and reports <code>ok</code> for any ended child, and a pattern such as <code>react</code> declares no contract outputs. A frame run would therefore return nothing and would hide forced, stalled, truncated and no-result stops as <code>ok</code>. A projector writes the agent's answer and its stop reason into handler-only public keys of the child at its end, so <code>returns</code> can merge them and the call record can carry the true status.</p>
+<p><strong>A frame HITL guard beside <code>before_step</code>.</strong> The grant is written today by the agent driver before each step. A frame has no such driver, and <code>converse</code> has no between-step hook, so in an interactive frame approval could never be granted and a side-effecting tool would be dead on arrival. The guard is a hook in the run loop beside <code>before_step</code>, using the grant logic extracted as a pure function (<code>ask_and_grant</code>) from the agent driver, with the role name read from the parent's own call state. It must re-check the cancel token after the ask, because today a human who approves after a cancel still gets the tool run. Until the guard exists, frames are limited to roles with no approval and read-only tools, and the loader and resolver refuse an approval role on an interactive target. Asynchronous human approval (suspend and resume) is a separate, later stage that would need a grant validated against a pending call digest.</p>
+<p><strong>An autonomous drive inside <code>settle</code>.</strong> For an autonomous target, <code>settle</code> would loop after pushing the child and step it through the manager's async advance, inside the event scope of the root, not through <code>API.aadvance</code> (which calls <code>settle</code> itself, and a second driver on one root raises <code>FSMError</code> at once). Before each step it checks that the child has not ended and its budget is not spent (<code>advance</code> raises on a terminal state and the turn entry raises on a spent budget), and it applies the host <code>RunContext</code> step hook, which <code>settle</code> does not read today. <code>settle</code> takes no conversation gate: its exclusion is the root settling mark, and the child's own gate is taken per step.</p>
+<p><strong>The continuation rule.</strong> With an unfinished child on top of the stack, <code>settle</code> neither pops (the child is not done) nor pushes (a frame is already there), so the child would silently become interactive and the next user message would go to it. The rule: whether a child is autonomous is read from the parent's own call state and the target's <code>conversational</code> claim, never from the record (the record is evidence), and an autonomous child that is on top at entry is driven to its end before the turn proceeds.</p>
+<p><strong>The cancel rule.</strong> A cancel mid-drive leaves the child pushed and the call record <code>running</code>, and the next entry resumes the drive. This is consistent with the rules already in force: <code>settle</code> catches no <code>CancelledError</code>, a cancelled child step rolls back and the frame stays, a cancel inside a push greeting leaves no child, and a turn budget stays counted. The rule "a cancel ends the child as aborted and pops it" was considered and rejected because it contradicts them. The end-of-turn settle is guarded so that a failure after a committed turn never loses the turn; a drive that fails there must therefore convert the failure into a final record and a pop, as a greeting outage does, instead of raising.</p>
+<p><strong>Restore by re-derivation through the parent call state.</strong> The event log cannot rebuild an environment today: the logged frame projection has no target id and no role. For a frame pushed by <code>settle</code>, restore re-derives the environment from the parent's call state after the parent is restored: it re-resolves the target and accepts it only if the recomputed <code>fsm_id</code> equals the child's. A frame pushed by hand with an environment would need the role or environment key name logged on the push, resolved only against the host catalog and trusted no further than the log already is. A snapshot restore saves the root frame only and re-pushes a pending child on the next entry, so a resolver rebuilds its environment naturally.</p>
+<p><strong>Size and entry criteria.</strong> The planning figure is about 750 to 1050 lines of source and about 1500 to 2100 lines of tests, plus a crash sweep and lock-order rows. It comes from the earlier sizing of the frame-scoped handler work (row E4.7) and is to be re-estimated at the entry, because it was made before the projector, the guard and the drive were designed in this detail. Work on Tier C should start only when all of these hold:</p>
+<ol>
+<li>Tiers A and B are in use, and a named consumer needs what they cannot give: a conversational sub-agent in a frame, resume of a phase after a crash, or a cancel that is honoured inside a step.</li>
+<li>The owner accepts a new decision that supersedes the earlier one that dropped frame agents for size, with the size above as the budget.</li>
+<li>The handler scope (<code>unregister_handler</code>, the tagged wrapper, the cleanup funnel and the lock-order rows) is designed to the point of tests that fail on the parent.</li>
+<li>The frame HITL guard has an accepted answer to the cancel-after-ask hazard, or Tier C ships limited to approval-free read-only roles.</li>
+<li>The continuation and cancel rules above are pinned by tests before the drive is written.</li>
+</ol>
+<h2 id="what-is-out-of-scope-and-why">What is out of scope, and why<a class="headerlink" href="#what-is-out-of-scope-and-why" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>A new <code>agent</code> state kind.</strong> A kind costs a spec, an executor and tables for what is a property of a phase, and it could not overlay a conversation state.</li>
+<li><strong>A proxy mode with a private <code>API</code>.</strong> That is a second engine; the project closes gaps in core instead of building a parallel system.</li>
+<li><strong>Memory per role.</strong> History and working memory are already per conversation frame, an overlay role shares the conversation by design, and semantic memory is a tool.</li>
+<li><strong><code>temperature</code>, <code>max_tokens</code>, <code>max_iterations</code>, <code>output_schema</code> on a role.</strong> Each has its own rules per call type; a field is added when a second call site needs it.</li>
+<li><strong>A model id, a credential or a callback in a definition.</strong> A role would carry code or secrets.</li>
+<li><strong>Roles on <code>completion</code> and <code>synthesize</code> states, on <code>workflow</code> targets and on frame targets.</strong> The first two own their call; a workflow takes callables; frames are Tier C.</li>
+<li><strong>Rewriting the shipped patterns as role graphs.</strong> Their files are pinned byte for byte and a rewrite would move request bytes of shipped behaviour for no new capability. <code>maker_checker</code> and <code>debate</code> stay single-conversation patterns; an FSM of roles is the new way to build the same shape.</li>
+<li><strong>A scripted catalog double in <code>fsm_llm.testing</code>.</strong> A real <code>RoleCatalog</code> whose connections are <code>ScriptedLLM</code> doubles is the per-role double; a helper would be a single-use abstraction over a constructor.</li>
+<li><strong>A dedicated roles route in the monitor.</strong> The data rides existing bodies.</li>
+<li><strong>Running a <code>call</code> state in the monitor chat.</strong> The reason for the current refusal is unchanged by a role.</li>
+<li><strong>Parallel fan-out over roles and a <code>choose</code> over roles.</strong> Parallel execution is a separate roadmap row; a <code>choose</code> list is a different closed list.</li>
+<li><strong>Editing the roadmap.</strong> The rows below are proposals; the roadmap is the maintainer's.</li>
+</ul>
+<p>Known limits of Tier B, each pinned by a test that asserts the CURRENT behaviour (<code>tests/test_fsm_llm/test_call_delegated_roles_hitl.py</code>), so a change that removes one turns a row red and must update this text:</p>
+<ul>
+<li><strong>A cancel that lands after a human approved still runs the approved tool.</strong> The run's cancel token is read before the approval is asked (cancel check, ledger charge, then the approval driver), never after it. A cancel requested while a human is deciding does not stop the call that human then approves: the tool runs once and the run stops at its next step (<code>aborted/cancelled</code>). Any frame HITL (Tier C) must re-read the token after the ask.</li>
+<li><strong>A blocked approval holds one <code>RunHost</code> slot.</strong> A worker parked in the approval callback is a live run, so with <code>max_runs</code> runs live the next delegated call ends <code>failed/push_failed</code> until a thread ends. A timed-out approval (<code>HumanInTheLoop(approval_timeout=)</code>) is a denial, but the callback thread itself is not interrupted and the worker waits the timeout before it goes on.</li>
+<li><strong>The agent's 2000-character cap on instructions counts the role text.</strong> A longer role text ends <code>failed/unexpected_error</code> before any model call. <code>Role.instructions</code> is not capped lower: the persona alone may be 4000 characters, the cap counts the host's own instructions too, and the same role may dress a conversation state (up to 5000).</li>
+</ul>
+<h2 id="naming-notes">Naming notes<a class="headerlink" href="#naming-notes" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong><code>role</code>.</strong> The word already means two other things nearby: the chat-message role in a model request (<code>system</code>, <code>user</code>, <code>assistant</code>, <code>tool</code>), and <code>fsm_llm.simulation.Roles</code>, the distinctness rule between the executor, the judge and the compiler of a simulation. The three do not interact: a role of this page is a property of a state, a message role is a field of a request, and <code>simulation.Roles</code> is a set of models checked for distinctness. Docs and error messages say "state role" or "the role table" when the context could be mistaken.</li>
+<li><strong>Not <code>profile</code>.</strong> The roadmap already uses profile for serve profiles in the app file, for <code>profile=</code> on the MCP tools and for sandbox profiles.</li>
+<li><strong>Not <code>agents</code>.</strong> <code>agents</code> is the name of a package and of the <code>agents.approval_gate</code> handler namespace, and a table of roles holds no agent: an agent is a role together with a body.</li>
+<li><strong>Not <code>mode</code>.</strong> <code>mode</code> is already <code>frame</code> or <code>delegated</code> on a resolved target and in <code>call_result</code> and the <code>executable/resolve</code> event. Interactive versus autonomous is derived from the target's <code>conversational</code> capability and is not a field.</li>
+<li><strong>One field name on two kinds.</strong> <code>State.role</code> on a conversation state and on a call state means a different run. That is the cost of one vocabulary; the table above is the explanation, and the loader refuses a field the kind of the using state does not take. The call field was not given a second name (<code>as_role</code>) because a role table shared by two kinds would then need two references.</li>
+<li><strong>Connection.</strong> A name for a host-owned model interface: it carries the model id, endpoint and credentials, none of which a definition may hold.</li>
+</ul>
+<h2 id="proposed-roadmap-rows">Proposed roadmap rows<a class="headerlink" href="#proposed-roadmap-rows" title="Permanent link">&para;</a></h2>
+<p>These are proposals in the form of the roadmap table. Row numbers, packages, dependencies and status are the owner's to set.</p>
+<table>
+<thead>
+<tr>
+<th>Id</th>
+<th>Row</th>
+<th>Packages</th>
+<th>Depends on</th>
+<th>Status</th>
+<th>Acceptance</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E4.8</td>
+<td>Roles per phase: <code>FSMDefinition.roles</code> and <code>State.role</code> (schema 4.4); a role on a <code>conversation</code> state overlays persona, instructions, model and read scope; a role on a <code>call</code> state runs the delegated pattern with the role's connection, tool subset, approval and narrowed budget; a host <code>RoleCatalog</code> passed as <code>API(roles=)</code>; catalog-aware <code>check_fsm</code> and <code>check_executable</code>; model-origin refusal; role label in the log; monitor <code>--roles FILE</code>; operator-enabled role authoring in the builders</td>
+<td><code>core/</code>, <code>engine/</code>, <code>tools/</code>, <code>agents/</code>, <code>monitor/</code></td>
+<td>E3.2, E4.1, 1.14</td>
+<td>Proposed</td>
+<td>An FSM whose phases wear roles with different models runs with each call on its own connection, a definition with no role is byte-identical in requests and identity, and a model-written role is refused</td>
+</tr>
+<tr>
+<td>E4.9</td>
+<td>Frame-bound role agents (Tier C): conversational patterns run as role frames under a <code>call</code>, with frame-scoped handler bindings, a terminal result projector, a frame HITL guard, an autonomous drive inside <code>settle</code> and restore by re-derivation; extends E4.7</td>
+<td><code>engine/</code>, <code>agents/</code></td>
+<td>E4.8, E4.7</td>
+<td>Proposed, designed, not built</td>
+<td>A parent FSM calls a conversational role agent, the user talks to it, an approved tool runs in it, a cancel leaves it pushed and the next entry resumes it</td>
+</tr>
+</tbody>
+</table>
+<h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">&para;</a></h2>
+<p>These runnable examples show roles end to end (the <a href="../examples/">examples page</a> lists all of them). None has a default model: each reads <code>LLM_MODEL</code> and exits 1 with one line when it is unset.</p>
+<ul>
+<li><a href="https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/basic/triage_persona">triage_persona</a> has persona-only roles on a greeter, a billing and a tech state and builds the <code>API</code> with no catalog, which is all such a role needs.</li>
+<li><a href="https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/agents/role_models_per_phase">role_models_per_phase</a> is Tier A: a <code>drafter</code> role on the connection <code>cheap</code> and a <code>reviewer</code> role on the connection <code>strong</code>. The script builds the <code>RoleCatalog</code> (both connections from <code>LLM_MODEL</code>, the strong one from the optional <code>LLM_MODEL_STRONG</code>, which falls back to it) and prints the connections each turn used.</li>
+<li><a href="https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/agents/research_write_send">research_write_send</a> is Tier B: three <code>call</code> states, each a built-in pattern run as a role (a read-only <code>search_notes</code>, a writer with no tool, and a <code>send_email</code> that is flagged and sits behind the approval <code>console</code>). The script builds the catalog, the launcher and the <code>API</code>. <code>send_email</code> only records and the console approval approves only the answer <code>y</code>, so a default run sends nothing; a denial ends that phase <code>aborted</code> and the FSM takes its <code>failed</code> edge.</li>
+</ul>
+<p>A test per example (<code>tests/test_examples/test_example_roles.py</code>) runs the example's own host code with scripted models, so a role that names a connection, tool or approval the example does not supply fails there.</p>
+<h2 id="next-steps">Next steps<a class="headerlink" href="#next-steps" title="Permanent link">&para;</a></h2>
+<ul>
+<li>The <a href="../fsm_design/">FSM Design Guide</a> covers the state kinds a role is read through, in particular the <code>call</code> state and its settle step.</li>
+<li><a href="../executables/">Executables</a> covers delegated runs, <code>RunContext</code> and the verifier that refuses model-written roles.</li>
+<li>The <a href="../architecture/">Architecture</a> page has the layers and the import contracts the catalog respects.</li>
+<li><a href="../testing/">Testing</a> shows how to test a role with scripted connections.</li>
+<li>The <a href="../api_reference/">API Reference</a> lists the names this page introduces with their signatures.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "search.suggest"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

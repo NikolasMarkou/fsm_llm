@@ -1,0 +1,2849 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Finite state machines for large language models">
+      
+      
+      
+        <link rel="canonical" href="https://nikolasmarkou.github.io/fsm_llm/0.15.0/cli/">
+      
+      
+        <link rel="prev" href="../api_reference/">
+      
+      
+        <link rel="next" href="../architecture/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+    
+    
+      
+        <title>Command line - FSM-LLM</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#command-line" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="FSM-LLM" class="md-header__button md-logo" aria-label="FSM-LLM" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            FSM-LLM
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Command line
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/NikolasMarkou/fsm_llm" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    NikolasMarkou/fsm_llm
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="FSM-LLM" class="md-nav__button md-logo" aria-label="FSM-LLM" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    FSM-LLM
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/NikolasMarkou/fsm_llm" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    NikolasMarkou/fsm_llm
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick Start
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fsm_design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FSM Design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../executables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Executables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents_in_fsm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agents in an FSM
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results_and_names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runs, results and names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../synthesis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime FSM synthesis
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api_reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#common-rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Common rules
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-validate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-validate
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-visualize" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-visualize
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-monitor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-monitor
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-meta" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-meta
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="fsm-llm-meta">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-design-chat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The design chat
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The design chat">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#commands" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Commands
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#opening-a-saved-artifact" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Opening a saved artifact
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#saving" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Saving
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#keeping-a-session" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keeping a session
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#measured-limits-of-the-design-chat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measured limits of the design chat
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-run
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-eval" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-eval
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-okf" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-okf
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-skills" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-skills
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#python-m-fsm_llmreasoning" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        python -m fsm_llm.reasoning
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#python-m-fsm_llmsynthesis" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        python -m fsm_llm.synthesis
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#build-save-and-run-fsms-workflows-and-agents-with-a-local-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Build, save and run FSMs, workflows and agents with a local model
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Build, save and run FSMs, workflows and agents with a local model">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1-build-and-save" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Build and save
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-list-and-validate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. List and validate
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-compile-an-fsm-from-a-goal" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Compile an FSM from a goal
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-the-dashboard" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. The dashboard
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-to-expect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to expect
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#limits-you-will-meet" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limits you will meet
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_5" id="__nav_5_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Roadmaps
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Roadmaps
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../2026_roadmap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2026 roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#common-rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Common rules
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-validate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-validate
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-visualize" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-visualize
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-monitor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-monitor
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-meta" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-meta
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="fsm-llm-meta">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-design-chat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The design chat
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The design chat">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#commands" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Commands
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#opening-a-saved-artifact" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Opening a saved artifact
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#saving" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Saving
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#keeping-a-session" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keeping a session
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#measured-limits-of-the-design-chat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measured limits of the design chat
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-run
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-eval" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-eval
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-okf" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-okf
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fsm-llm-skills" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fsm-llm-skills
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#python-m-fsm_llmreasoning" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        python -m fsm_llm.reasoning
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#python-m-fsm_llmsynthesis" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        python -m fsm_llm.synthesis
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#build-save-and-run-fsms-workflows-and-agents-with-a-local-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Build, save and run FSMs, workflows and agents with a local model
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Build, save and run FSMs, workflows and agents with a local model">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1-build-and-save" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Build and save
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-list-and-validate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. List and validate
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-compile-an-fsm-from-a-goal" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Compile an FSM from a goal
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-the-dashboard" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. The dashboard
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-to-expect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to expect
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#limits-you-will-meet" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limits you will meet
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="command-line">Command line<a class="headerlink" href="#command-line" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p>Covers FSM-LLM v0.15.0</p>
+</blockquote>
+<p>The distribution installs one console script per tool, all prefixed <code>fsm-llm</code>, and the reasoning
+engine and the synthesizer have one more entry each that is run as a module. Each section gives the entry point (the
+<code>module:function</code> of <code>[project.scripts]</code> in <code>pyproject.toml</code>), what it is for and its usage.
+<code>--help</code> on any of them prints every option.</p>
+<h2 id="common-rules">Common rules<a class="headerlink" href="#common-rules" title="Permanent link">&para;</a></h2>
+<p><strong>Model.</strong> The model is never built in. The CLIs that call one (<code>fsm-llm</code>, <code>fsm-llm-eval</code>,
+<code>fsm-llm-meta</code>, <code>fsm-llm-run</code>, <code>python -m fsm_llm.reasoning</code>, <code>python -m fsm_llm.synthesis</code>) take <code>--model</code>
+(<code>-m</code> on <code>fsm-llm</code> and the module CLIs), then the process environment variable <code>LLM_MODEL</code>, then the file named by
+<code>--env-file</code>. With none of the three they exit 1 with one message on stderr
+(<code>ModelNotConfiguredError</code>), <code>fsm-llm-eval</code> included. <code>fsm-llm-monitor</code> starts without a model
+and answers a launch request that names none, with no <code>LLM_MODEL</code>, with HTTP 400. A machine
+that wants a default keeps <code>LLM_MODEL</code> in its own <code>.env</code> (gitignored; <code>make monitor</code> and
+<code>make eval-examples</code> pass <code>--env-file .env</code>), never in code.</p>
+<p><strong><code>--env-file PATH</code>.</strong> Importing <code>fsm_llm</code> reads no <code>.env</code> file. The seven model CLIs
+(<code>fsm-llm</code>, <code>fsm-llm-eval</code>, <code>fsm-llm-meta</code>, <code>fsm-llm-run</code>, <code>fsm-llm-monitor</code>, <code>python -m fsm_llm.reasoning</code>,
+<code>python -m fsm_llm.synthesis</code>) take one flag, <code>--env-file PATH</code>, that loads the file into the environment first. A variable the
+process already has wins; a blank one counts as unset; a missing, unreadable or non-UTF-8 file is one
+stderr line and exit 1 (the line names the path and the class of failure, never a byte of the file). The CLIs that call no model (<code>fsm-llm-validate</code>, <code>fsm-llm-visualize</code>, <code>fsm-llm-okf</code>,
+<code>fsm-llm-skills</code>) do not take it.</p>
+<p><strong>Exit codes.</strong> 0 is success, 1 is a failure, 130 is Ctrl-C. A usage error exits 2 (argparse),
+except in <code>fsm-llm-eval</code>, which exits 1 for it. <code>fsm-llm-eval</code> exits 2 only when the score is
+below <code>--fail-under PCT</code>.</p>
+<h2 id="fsm-llm">fsm-llm<a class="headerlink" href="#fsm-llm" title="Permanent link">&para;</a></h2>
+<p>Entry point: <code>fsm_llm.__main__:main_cli</code>.</p>
+<p>Runs an FSM definition as an interactive conversation, or validates or draws it with
+<code>--mode validate</code> and <code>--mode visualize</code>. Running needs a model.</p>
+<div class="highlight"><pre><span></span><code>fsm-llm<span class="w"> </span>--fsm<span class="w"> </span>&lt;path.json&gt;<span class="w"> </span><span class="o">[</span>--model<span class="w"> </span>M<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env-file<span class="w"> </span>PATH<span class="o">]</span>
+</code></pre></div>
+<p>Other options: <code>--mode {run,validate,visualize}</code>, <code>--style {full,compact,minimal}</code>,
+<code>--history-size N</code> (exchanges kept, default 5), <code>--message-length N</code> (default 1000) and
+<code>--version</code>.</p>
+<p><strong>Library.</strong> <code>--library DIR</code> replaces <code>--fsm</code> with a library of named FSMs, the plain files
+<code>DIR/fsms/&lt;name&gt;.json</code> that <code>fsm-llm-meta --library</code> and <code>fsm-llm-monitor --library</code> also use
+(see <a href="../api_reference/#fsm-library-fsm_llmcorefsm_library">FSM library</a>):</p>
+<div class="highlight"><pre><span></span><code>fsm-llm<span class="w"> </span>--library<span class="w"> </span>DIR<span class="w"> </span>--list<span class="w">             </span><span class="c1"># one JSON array on stdout, no model needed</span>
+fsm-llm<span class="w"> </span>--library<span class="w"> </span>DIR<span class="w"> </span>--name<span class="w"> </span>NAME<span class="w">        </span><span class="c1"># run that FSM (or --mode validate|visualize)</span>
+</code></pre></div>
+<p><code>--list</code> prints <code>[{name, states, valid, mtime, description}]</code> sorted by name; <code>valid</code> means the
+file loads and passes the validator. A name that is not in the library, a file that does not
+load, or <code>--list</code> or <code>--name</code> without <code>--library</code> is one <code>Error:</code> line on stderr and exit 1. A
+usage error (exit 2): <code>--library</code> with neither <code>--list</code> nor <code>--name</code>, <code>--list</code> together with
+<code>--name</code>, and <code>--fsm</code> together with either.</p>
+<p><strong>Roles.</strong> <code>fsm-llm</code> has no role catalog. An FSM whose roles carry only <code>persona</code>, <code>instructions</code> or
+<code>context_scope</code> runs as it is. A role that names a connection (<code>model</code>) is refused with one <code>Error:</code>
+line (exit 1, no traceback) that names the role, the state and the connection and says to run it
+from Python with <code>API(roles=RoleCatalog(...))</code>; a <code>call</code> or <code>synthesize</code> state keeps the refusal
+above, with its own text, even when the state wears a role.</p>
+<h2 id="fsm-llm-validate">fsm-llm-validate<a class="headerlink" href="#fsm-llm-validate" title="Permanent link">&para;</a></h2>
+<p>Entry point: <code>fsm_llm.core.verify.cli:main_cli</code>.</p>
+<p>Validates an FSM definition file, or an <a href="../executables/">executable</a> document: the command reads
+the file and routes on its <code>schema</code> header (<code>fsm-llm/executable</code>), never on the extension. The
+report is JSON on stdout and the exit code is 0 for a valid file and 1 otherwise. For an
+executable the report is the whole load sequence at once, each line tagged by its step, and no
+names are resolved: a <code>pattern</code> document that binds a handler or a hook, or names a generator,
+is therefore reported invalid (the command has no <code>handlers</code> or <code>generators</code> namespace to read),
+and a preset needs its base, which the command does not look up: it checks the preset's envelope (schema, contract, input templates, requires) and says in one info line that its body, placeholders, names and data flow were not checked, because they come from the base. A <code>workflow</code> document gets its body checks (shape and size, the names its steps use against <code>requires</code>, no placeholder) and an info line that the step classes and the structure are checked when a registry loads it. <code>--upgrade</code> validates first and then rewrites a definition that declares
+version 4.0 up to below the current one to the current version; the report is the one of the file
+as it was handed in (its version warnings stay), not of the rewritten file; it exits 1 when the upgrade is
+refused or fails, and it never rewrites an executable (it prints the report, warns and exits 1).
+A definition with a <code>roles</code> table or a state <code>role</code> gets the loader's role rules: an unknown role, a role
+on a state kind that takes none and a field the kind does not take are errors, as they are for the loader,
+and a role in a file that declares a version below 4.4 adds the version warning. The command has no role
+catalog, so the catalog findings (<code>role-connection-unknown</code> and the others) come only from
+<code>check_fsm(catalog=)</code>, the monitor's validate route with <code>--roles</code> and the builders.
+Calls no model.</p>
+<div class="highlight"><pre><span></span><code>fsm-llm-validate<span class="w"> </span>--fsm<span class="w"> </span>&lt;path.json&gt;<span class="w"> </span><span class="o">[</span>--upgrade<span class="o">]</span>
+</code></pre></div>
+<h2 id="fsm-llm-visualize">fsm-llm-visualize<a class="headerlink" href="#fsm-llm-visualize" title="Permanent link">&para;</a></h2>
+<p>Entry point: <code>fsm_llm.core.visualize.cli:main_cli</code>.</p>
+<p>Draws an FSM definition as an ASCII, Mermaid or DOT diagram. <code>--style</code> applies to ASCII only.
+A state that wears a role is marked <code>[role: NAME]</code> in every format (after the state id in ASCII, a
+second label line in DOT, a description in Mermaid); a state with no role adds nothing, so a role-free
+diagram is unchanged. Calls no model.</p>
+<div class="highlight"><pre><span></span><code>fsm-llm-visualize<span class="w"> </span>--fsm<span class="w"> </span>&lt;path.json&gt;<span class="w"> </span><span class="o">[</span>--format<span class="w"> </span>ascii<span class="p">|</span>mermaid<span class="p">|</span>dot<span class="o">]</span><span class="w"> </span><span class="o">[</span>--style<span class="w"> </span>full<span class="p">|</span>compact<span class="p">|</span>minimal<span class="o">]</span>
+</code></pre></div>
+<h2 id="fsm-llm-monitor">fsm-llm-monitor<a class="headerlink" href="#fsm-llm-monitor" title="Permanent link">&para;</a></h2>
+<p>Entry point: <code>fsm_llm.monitor.__main__:main_cli</code>.</p>
+<p>Starts the web dashboard (REST, WebSocket and a single-page app) at <code>http://127.0.0.1:8420</code>.
+Needs the <code>monitor</code> extra. <code>--api-key</code> (or the <code>FSM_LLM_MONITOR_API_KEY</code> variable) guards the
+mutating and sensitive routes; <code>--otel</code> exports monitor events as OpenTelemetry spans.</p>
+<div class="highlight"><pre><span></span><code>fsm-llm-monitor<span class="w"> </span><span class="o">[</span>--host<span class="w"> </span>HOST<span class="o">]</span><span class="w"> </span><span class="o">[</span>--port<span class="w"> </span>PORT<span class="o">]</span><span class="w"> </span><span class="o">[</span>--no-browser<span class="o">]</span><span class="w"> </span><span class="o">[</span>--api-key<span class="w"> </span>KEY<span class="o">]</span><span class="w"> </span><span class="o">[</span>--otel<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env-file<span class="w"> </span>PATH<span class="o">]</span>
+<span class="w">                </span><span class="o">[</span>--executables<span class="w"> </span>DIR<span class="o">]</span><span class="w"> </span><span class="o">[</span>--library<span class="w"> </span>DIR<span class="o">]</span><span class="w"> </span><span class="o">[</span>--okf<span class="w"> </span>DIR<span class="o">]</span><span class="w"> </span><span class="o">[</span>--skills<span class="w"> </span>DIR<span class="o">]</span><span class="w"> </span><span class="o">[</span>--roles<span class="w"> </span>FILE<span class="o">]</span>
+</code></pre></div>
+<p><code>--library DIR</code> serves the library (<code>DIR/fsms/&lt;name&gt;.json</code> and <code>DIR/executables/&lt;name&gt;.json</code>, the
+one <code>fsm-llm --library</code>, <code>fsm-llm-meta --library</code> and <code>fsm-llm-run --library</code> use): the dashboard can
+save a built FSM, workflow or agent to it, list it, validate it and launch an FSM or an agent by name,
+and the routes are in the <a href="../api_reference/#monitor-fsm_llmmonitor">API Reference</a>. A library agent is
+listed with the other agents, runs with the text of the form put into its task template, and is never
+given a stub tool.
+A DIR that exists and is not a directory is one stderr line and exit 1; a missing DIR is created
+by the first save. Without the flag the library routes answer 404 <code>library not configured</code>.</p>
+<p><code>--executables DIR</code> reads the pattern documents (<code>*.json</code>) of a directory, as <code>fsm-llm-meta</code> does,
+and an agent file whose inputs are exactly <code>task</code>, whose required callables are at most <code>tools</code> and
+that is not <code>conversational</code> becomes launchable and drawable in the dashboard by its <code>id</code>, beside
+the built-in patterns (the agent type of a launch request is that id). The dashboard lists the
+agents it can launch at <code>GET /api/agent/types</code>. A file that cannot be read or is not a valid
+document is one <code>warning:</code> line on stderr and is skipped; a file whose id is a built-in one is
+refused the same way and never replaces it; a directory that does not exist, or is a file, is an
+<code>error:</code> line and exit 1 before the server starts. The files are operator input: the directory is as
+trusted as the command line.</p>
+<p><code>--okf DIR</code> and <code>--skills DIR</code> open the Knowledge page (key <code>7</code>): the OKF bundles of DIR (each real
+subfolder is one bundle) and the Agent Skills folders of DIR (each subfolder holding <code>SKILL.md</code> is one
+skill), to view, check, edit and save one file at a time, and to create a bundle, a concept, a skill or
+a skill file and delete one concept or one skill file. A save writes exactly the text in the editor and
+carries the digest of the file it opened: if the file changed on disk meanwhile the save is refused
+and the text is kept (no Overwrite). Nothing in a skill folder is run. A DIR that exists and is not a
+directory is one stderr line and exit 1; a missing DIR starts, and the first create makes it. Without a
+flag the routes of that format answer 404 <code>okf not configured</code> or <code>skills not configured</code>. The routes
+and the limits are in the
+<a href="../api_reference/#knowledge-page-okf-and-skills">API Reference</a>.</p>
+<p><code>--roles FILE</code> attaches a role catalog read from a JSON file (the format of
+<a href="../agents_in_fsm/#the-role-file">The role file</a>): a connection name to
+<code>{model, temperature, max_tokens, api_base, api_key_env}</code>, the key named by an environment variable and
+never written in the file; a tool entry becomes an inert stub and an approval must be <code>none</code> (the
+monitor has no approver). The file is validated before the server starts: a file that cannot be read or
+served is one stderr line (<code>--roles: role file: ...</code>, no content, no path) and exit 1. The key is read
+when a connection is first used, not at start-up. With the catalog an FSM whose roles name those
+connections launches and each role's state calls its own model; without it a role that names a
+connection is refused at launch with the role, the connection and this flag (a role with only a
+persona, instructions or a scope launches either way). <code>GET /api/capabilities</code> lists the connection
+names under <code>roles</code>. The file is operator configuration, as trusted as the process environment: it names
+which environment variable carries a key and which <code>http</code> or <code>https</code> host receives it, so never load a role
+file from another party and pass <code>--roles</code> only a path you typed (details in
+<a href="../agents_in_fsm/#the-role-file">The role file</a>).
+The Builder page is offered roles only through this catalog: with <code>--roles FILE</code> its FSM builds may
+write roles whose <code>model</code> is one of the connection names (<code>fsm-llm-meta --role-catalog FILE</code> is the
+command line twin); without it the Builder is roles-off and every prompt and build is what it was. A
+request field never turns roles on.</p>
+<p>Also <code>--info</code> and <code>--version</code>, which print and exit.</p>
+<h2 id="fsm-llm-meta">fsm-llm-meta<a class="headerlink" href="#fsm-llm-meta" title="Permanent link">&para;</a></h2>
+<p>Entry point: <code>fsm_llm.agents.meta_cli:main_cli</code>.</p>
+<p>A builder that produces an FSM, workflow or agent definition as a JSON artifact: a conversation
+(say "build it" when ready) that ends at the first build, one build from a request with no terminal,
+or a design chat that keeps changing the draft after the first build (<code>--chat</code>, <code>--edit NAME</code>,
+<code>--resume NAME</code>; see <a href="#the-design-chat">The design chat</a>). Needs a model, and
+the model must be named (<code>--model</code>, <code>LLM_MODEL</code> or <code>--env-file</code>; there is no built-in one).</p>
+<div class="highlight"><pre><span></span><code>fsm-llm-meta<span class="w"> </span><span class="o">[</span>--model<span class="w"> </span>M<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env-file<span class="w"> </span>PATH<span class="o">]</span><span class="w"> </span><span class="o">[</span>--output<span class="w"> </span>FILE<span class="o">]</span><span class="w"> </span><span class="o">[</span>--temperature<span class="w"> </span>T<span class="o">]</span><span class="w"> </span><span class="o">[</span>--max-turns<span class="w"> </span>N<span class="o">]</span>
+<span class="w">             </span><span class="o">[</span>--executables<span class="w"> </span>DIR<span class="o">]</span><span class="w"> </span><span class="o">[</span>--allow-executable<span class="w"> </span>ID<span class="w"> </span>...<span class="o">]</span>
+<span class="w">             </span><span class="o">[</span>--request<span class="w"> </span>TEXT<span class="p">|</span>-<span class="o">]</span><span class="w"> </span><span class="o">[</span>--type<span class="w"> </span>fsm<span class="p">|</span>workflow<span class="p">|</span>agent<span class="o">]</span><span class="w"> </span><span class="o">[</span>--json<span class="o">]</span>
+<span class="w">             </span><span class="o">[</span>--library<span class="w"> </span>DIR<span class="w"> </span>--name<span class="w"> </span>NAME<span class="w"> </span><span class="o">[</span>--overwrite<span class="o">]]</span><span class="w"> </span><span class="o">[</span>--repair-rounds<span class="w"> </span>N<span class="o">]</span><span class="w"> </span><span class="o">[</span>--strict<span class="o">]</span>
+<span class="w">             </span><span class="o">[</span>--allow-roles<span class="o">]</span><span class="w"> </span><span class="o">[</span>--role-catalog<span class="w"> </span>FILE<span class="o">]</span>
+fsm-llm-meta<span class="w"> </span>--chat<span class="w"> </span><span class="o">[</span>--type<span class="w"> </span>fsm<span class="p">|</span>workflow<span class="p">|</span>agent<span class="o">]</span><span class="w"> </span><span class="o">[</span>--library<span class="w"> </span>DIR<span class="w"> </span><span class="o">[</span>--overwrite<span class="o">]]</span><span class="w"> </span><span class="o">[</span>--model<span class="w"> </span>M<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env-file<span class="w"> </span>PATH<span class="o">]</span>
+<span class="w">             </span><span class="o">[</span>--allow-roles<span class="o">]</span><span class="w"> </span><span class="o">[</span>--role-catalog<span class="w"> </span>FILE<span class="o">]</span>
+fsm-llm-meta<span class="w"> </span>--edit<span class="w"> </span>NAME<span class="w"> </span>--library<span class="w"> </span>DIR<span class="w"> </span><span class="o">[</span>--type<span class="w"> </span>fsm<span class="p">|</span>workflow<span class="p">|</span>agent<span class="o">]</span><span class="w"> </span><span class="o">[</span>--overwrite<span class="o">]</span><span class="w"> </span><span class="o">[</span>--model<span class="w"> </span>M<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env-file<span class="w"> </span>PATH<span class="o">]</span>
+fsm-llm-meta<span class="w"> </span>--resume<span class="w"> </span>NAME<span class="w"> </span>--library<span class="w"> </span>DIR<span class="w"> </span><span class="o">[</span>--overwrite<span class="o">]</span><span class="w"> </span><span class="o">[</span>--model<span class="w"> </span>M<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env-file<span class="w"> </span>PATH<span class="o">]</span>
+</code></pre></div>
+<ul>
+<li><code>--request TEXT</code> builds once from the text with no prompts (<code>-</code> reads the text from stdin).
+  <code>--type</code> fixes the artifact type so the builder does not choose it (it needs <code>--request</code>).</li>
+<li><code>--json</code> prints exactly one JSON object on stdout and sends all prose to stderr:
+  <code>artifact_type</code>, <code>is_valid</code>, <code>runnable</code>, <code>validation_errors</code>, <code>validation_warnings</code>,
+  <code>artifact</code>, <code>saved_to</code>, <code>model</code>, <code>repair_rounds_used</code>, <code>note</code> and <code>strict</code> (<code>{enabled, failed}</code>).
+  An invalid build still prints
+  its object and exits 1; an error before the build (no model, an unwritable library) prints no
+  object.</li>
+<li><code>--library DIR --name NAME</code> saves a valid build in the library (the two go together): an FSM as
+  <code>DIR/fsms/NAME.json</code> (chat with it by <code>fsm-llm --library DIR --name NAME</code>), a workflow or an agent
+  as <code>DIR/executables/NAME.json</code> (run it with <a href="#fsm-llm-run"><code>fsm-llm-run</code></a> <code>NAME --library DIR</code>). A
+  name that is already in the library is refused before the first model call unless <code>--overwrite</code>
+  is given, and so is the id of a built-in executable, in any case (<code>React</code>): the registry never lets a
+  file replace one. A workflow or agent is saved through <code>save_executable</code> (the check of a model's
+  document runs again, against the same targets the build was offered, and the id of the saved
+  document is the NAME, whatever the model wrote); a build that does not pass is not saved. An FSM and
+  an executable of one name live side by side. <code>--library</code> and <code>--output</code> are two ways to save and
+  cannot be combined.</li>
+<li><code>--repair-rounds N</code> sets how many extra build calls the builder may spend on fixing an FSM that
+  the real checks fault (default 2, 0 turns the repair off). See
+  <a href="../api_reference/#check-an-fsm-check_fsm">the check and the repair loop</a>.</li>
+<li>The warnings of the check are printed on stderr, one <code>warning:</code> line each; they do not fail the
+  command unless <code>--strict</code> is given.</li>
+<li><code>--allow-roles</code> lets an FSM build write <a href="../agents_in_fsm/">roles</a> (a <code>persona</code>, <code>instructions</code> and a
+  <code>context_scope.read_keys</code> for a phase, named by <code>state.role</code>): the schema, the prompt and the check
+  gain them, at most 8 roles, and no connection is offered, so no role names a model. With this flag
+  alone there is no host catalog, so a role of an FSM you open or save that names a connection is not
+  judged against one (the check and the save treat it as they do without the flag). <code>--role-catalog
+  FILE</code> reads the data-only role file of <a href="#fsm-llm-monitor"><code>fsm-llm-monitor --roles</code></a> and implies
+  <code>--allow-roles</code>: only its names are used, a role's <code>model</code> is then one of its connection names
+  (an enum in the schema; a model id, URL or key of the file never reaches a prompt), and the check
+  judges the roles against those names. The facts come from these two flags only, never from a reply.
+  An unreadable or invalid file is one stderr line (<code>--role-catalog: role file: ...</code>, the class of the
+  problem, never the content or the path) and exit 1 before any model call. Without both flags every
+  prompt, schema and output is what it was. They apply to an FSM build and have no effect on a
+  workflow or agent.</li>
+<li><code>--strict</code> makes any warning of the build (the check's or the verifier's, the same lines as
+  <code>validation_warnings</code>, the role warnings <code>unused-role</code>, <code>role-side-effect-unapproved</code> and
+  <code>role-taint</code> included) a failed run: exit 1, nothing is saved to <code>--output</code> or <code>--library</code>, the
+  warnings show in <code>--json</code> (<code>strict: {enabled: true, failed: true}</code>) and the artifact is still
+  printed. An invalid build is still the invalid-build message. With <code>--request</code> the command makes one
+  build and ends, so to change that build run it again with a changed <code>--request</code>; to keep changing a
+  build, open <a href="#the-design-chat">the design chat</a> (<code>--chat</code>, <code>--edit NAME</code>), which does not take
+  <code>--strict</code>. The <a href="../api_reference/#monitor-fsm_llmmonitor">monitor's Builder</a> is the same chat in a
+  page.</li>
+<li>A workflow or agent build is an <a href="../executables/">executable</a> document, and the verdict is the
+  executable check (<code>check_executable</code>: the load sequence V1 to V7 at origin <code>model</code> and the
+  data-flow rule), repaired by the model like an FSM. The model writes a compact spec and the
+  program writes the document: a workflow is <code>steps</code> of <code>{id, run, reads}</code> (<code>run</code> is one id of the
+  allow-list, <code>reads</code> lists what the step needs: <code>input</code> and/or earlier step ids, and a step id is an
+  identifier, not text: 1 to 64 letters, digits, <code>-</code> or <code>_</code>, lower-cased with spaces turned to <code>-</code>,
+  anything else is refused and repaired; a step that reads
+  more than one source gets them joined into its one input as labelled parts, <code>Original request:</code>
+  and <code>Result of step &lt;id&gt;:</code>, written by the program) and an agent is a preset over the one
+  allowed base pattern, <code>plan_execute</code>, with a <code>task_template</code> (<code>{{request}}</code> marks where the
+  user's text goes) and option defaults for options the base declares. The id, the keys, the
+  contract and the requirements are the program's, and so is one closing sentence it adds after the
+  task text ("Reply with the finished result itself, not with a report that steps were carried
+  out."; once, and only when it fits the 2000-character cap). A valid build has <code>runnable: true</code> and a
+  <code>note</code>: a workflow is a checked document that is not proven to give a good answer, and an agent
+  is a prompt over a fixed pattern, not a tool-using agent: <code>ok</code> means its plan ran to the end and
+  answered, not that the answer is right, and a small model is flaky at it. The agent document names no model.
+  What a step does with what it reads is its executable's, and the limits that follow are in
+  <a href="#limits-you-will-meet">Limits you will meet</a>.</li>
+</ul>
+<p>Exit codes: 0 only for a valid build (and, with <code>--library</code>, a successful save); 1 for an invalid
+build, a failed save, a model that is not named, or a piped session that ended before any build
+(the line says to say "build it" or to use <code>--request</code>); 2 for a usage error such as <code>--library</code>
+without <code>--name</code>; Ctrl-C is as in the common rules.</p>
+<p><code>--executables DIR</code> reads the executable documents (<code>*.json</code>, any case of the suffix, a BOM accepted)
+of a directory beside the built-in ones. A document that needs no callables and takes one text input
+(an <code>fsm</code> envelope with one input, a strategy, a pattern) is a step a workflow may run; both are
+listed to the model with their input and a line of description, and their ids are the enum of the
+build schema (the base of an agent is always <code>plan_execute</code>: a pattern whose file declares text
+variables only its own class fills cannot be the base of a preset that runs). <code>--allow-executable
+ID</code> (repeat it) narrows the steps a workflow may run to the named ids (an id that does not qualify
+is an <code>error:</code> line and exit 1). A file that cannot be read or is not a valid
+document is one <code>warning:</code> line on stderr and is skipped; a file whose id is a built-in one is
+refused the same way and never replaces it (the three shipped presets <code>code-review</code>, <code>summarize</code> and <code>data-extraction</code> count as built in, and a user preset may extend one of them); a directory that does not exist is an <code>error:</code> line
+and exit 1. The files are read as operator input, not as model output: the checks for a document a
+model wrote (V7) do not apply to them, so the directory is as trusted as the command line.
+A workflow can name your own documents only when they sit where <code>fsm-llm-run</code> will look: build with
+<code>--executables DIR/executables --library DIR</code>. This command cannot load a saved <code>workflow</code> document
+(it is not offered as a step either), so a library that holds one prints one <code>warning:</code> line for it
+on stderr; nothing else is affected.</p>
+<h3 id="the-design-chat">The design chat<a class="headerlink" href="#the-design-chat" title="Permanent link">&para;</a></h3>
+<p><code>--chat</code>, <code>--edit NAME</code> and <code>--resume NAME</code> open a chat that does not end at the first build. It is
+the same builder, with a list of versions, a checker and a way to run the draft kept beside it.</p>
+<div class="highlight"><pre><span></span><code>fsm-llm-meta<span class="w"> </span>--chat<span class="w"> </span>--library<span class="w"> </span>./library<span class="w">                    </span><span class="c1"># build a new draft, then keep changing it</span>
+fsm-llm-meta<span class="w"> </span>--edit<span class="w"> </span>visit<span class="w"> </span>--library<span class="w"> </span>./library<span class="w">              </span><span class="c1"># open a saved artifact as version 1</span>
+fsm-llm-meta<span class="w"> </span>--resume<span class="w"> </span>visit<span class="w"> </span>--library<span class="w"> </span>./library<span class="w">            </span><span class="c1"># reopen a design session kept with /save-session</span>
+</code></pre></div>
+<p>The one rule: before the first build, a line is a turn of the requirements chat (say "build it" when
+ready). After the first accepted build, every plain line is ONE change request to the current draft,
+and nothing guesses what a line means. Everything that is not a change starts with <code>/</code> and is a command.
+A chat that is not a terminal (a pipe or a script) echoes each line after the prompt, so a transcript
+reads like a session.</p>
+<p>Flags:</p>
+<ul>
+<li><code>--chat</code> starts a new draft; <code>--type</code> fixes the artifact type of the first build.</li>
+<li><code>--edit NAME</code> (needs <code>--library</code>) opens the saved FSM, workflow or agent <code>NAME</code> as version 1 with no
+  model call. <code>--type</code> says which folder to read when the name exists in both. A missing name, a name
+  the library refuses or a file it cannot read is one stderr line and exit 1, before the prompt and
+  before any model call.</li>
+<li><code>--resume NAME</code> (needs <code>--library</code>, and no <code>--type</code>) reopens the design session <code>NAME</code> that
+  <code>/save-session</code> kept (see <a href="#keeping-a-session">Keeping a session</a>). It cannot be combined with <code>--edit</code>.</li>
+<li><code>--library DIR</code> is what <code>/save</code>, <code>/load</code>, <code>/list</code>, <code>/save-session</code>, <code>/sessions</code> and <code>/resume</code> use.
+  <code>--overwrite</code> lets <code>/save NAME</code> replace any existing <code>NAME</code> (see <a href="#saving">Saving</a>).</li>
+<li>The design chat does not take <code>--request</code>, <code>--json</code>, <code>--output</code>, <code>--strict</code> or <code>--name</code> (a usage
+  error, exit 2): the one-shot modes above are unchanged.</li>
+<li>It needs a model, named as for every model command, and a missing one is exit 1 before the first
+  prompt. The chat exits 0 after <code>/quit</code>, Ctrl-D or the end of the input, and with the Ctrl-C code of the common rules after Ctrl-C (which ends the chat).</li>
+</ul>
+<h4 id="commands">Commands<a class="headerlink" href="#commands" title="Permanent link">&para;</a></h4>
+<p><code>/help</code> prints this list. A command that cannot do what it was asked (nothing to undo, no such
+version, no draft yet) says why in one plain line and changes nothing.</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+<th>Model call</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/show</code></td>
+<td>Draws the draft: an FSM as its states and edges, a workflow as its steps, an agent as its task text and options.</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>/diff [A B]</code></td>
+<td>What changed between two versions (default: the version before the current one and the current one). It lists the states, edges, steps or options added, removed or changed. For an FSM it compares every top-level key but <code>states</code> and <code>initial_state</code> (a new <code>handler_only_keys</code> shows), and it ignores a spacing-only difference of a condition text and the <code>id</code> of a workflow or an agent.</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>/check</code></td>
+<td>The checker's verdict on the draft: errors, warnings and info, each with its fix wording.</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>/suggest</code></td>
+<td>The checker's findings as numbered suggestions. One is made after every new version too.</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>/suggest more</code></td>
+<td>Ideas the model has beyond the checker's list, labelled its opinion (see <a href="#measured-limits-of-the-design-chat">Measured limits</a>). An idea changes nothing by itself.</td>
+<td>one</td>
+</tr>
+<tr>
+<td><code>/apply N</code></td>
+<td>Makes idea <code>N</code> of the last <code>/suggest more</code> ONE change request.</td>
+<td>one</td>
+</tr>
+<tr>
+<td><code>/ask QUESTION</code></td>
+<td>The model answers a question about the draft, under the label "The model's reading of the draft (not the checker's verdict, and not a change)". It adds no version and is never carried into a later change. The question is one line of at most 500 characters (a longer one is refused, not cut); the answer is cut at 180 words, 1500 characters or 12 lines and says so when it is.</td>
+<td>one</td>
+</tr>
+<tr>
+<td><code>/fix N [N...]</code> or <code>/fix all</code></td>
+<td>Sends the chosen suggestions to the builder as ONE change whose text code composes from the findings, then states the checker's result again.</td>
+<td>one</td>
+</tr>
+<tr>
+<td><code>/undo</code>, <code>/redo</code>, <code>/goto N</code></td>
+<td>Move through the versions (at most 20 are kept, the oldest drop first). Undo and redo make no model call and survive a restart when the session is kept.</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>/versions</code></td>
+<td>Lists the versions with the current one marked: the number, where it came from (<code>build</code>, <code>refine</code>, <code>fix</code>, <code>idea</code>, <code>load</code>, <code>adopt</code>), the change, valid or not.</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>/try MSG \| MSG ...</code></td>
+<td>Runs the draft. An FSM runs in process against the messages you give (at most 12 of 2000 characters, 120 seconds). A workflow or agent runs as <code>/try KEY=VALUE \| KEY=VALUE</code> in a child process of <code>fsm-llm-run</code> (240 seconds), against a temporary copy of the library: your library is read, never written. A draft with check errors is not run. The report shows the status, the states visited, the last reply and the data.</td>
+<td>one session</td>
+</tr>
+<tr>
+<td><code>/try auto [N]</code></td>
+<td>An FSM only: the model writes <code>N</code> short user scripts (default 3, at most 5, at most 6 turns each, one of the kinds normal, invalid answer, off topic, correction, missing info) and each is played on the draft. The summary is computed by code: how many scripts reached an ending, the states visited and the states no script reached. No model judges a script. It takes <code>N</code> plus one model sessions and 210 seconds in all. A script is played only on a share of at least 5 seconds of the time left; the scripts that do not fit are skipped and counted in the summary (<code>3 not run because the time budget was spent</code>). <code>/try auto</code> followed by anything but one number is a usage line, not a typed message.</td>
+<td><code>N</code> plus one</td>
+</tr>
+<tr>
+<td><code>/fixrun</code></td>
+<td>One change that fixes what the last <code>/try</code> showed (a run that ended failed, error or timeout). The run text reaches the model only this way, as capped, defanged data; a text a simulated user wrote is never in it. A run that ended on the try's own time bound (<code>timeout</code>, or <code>failed</code> with <code>budget_spent</code>) is refused with no model call, because a bound says nothing about a defect of the draft.</td>
+<td>one</td>
+</tr>
+<tr>
+<td><code>/load NAME [KIND]</code></td>
+<td>Opens a saved artifact as version 1 and replaces the draft.</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>/list</code></td>
+<td>The saved FSMs, workflows and agents: kind, valid or not, editable or read-only.</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>/save [NAME]</code>, <code>/save! [NAME]</code></td>
+<td>Writes the draft to the library (see <a href="#saving">Saving</a>). <code>/save!</code> saves a draft that still has check errors.</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>/save-session [NAME]</code></td>
+<td>Keeps the session in the library (see <a href="#keeping-a-session">Keeping a session</a>).</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>/sessions</code></td>
+<td>The kept sessions: name, kind, number of versions, saved time (UTC).</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>/resume NAME</code></td>
+<td>Reopens a kept session and replaces the draft.</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>/quit</code></td>
+<td>Leaves. A draft that differs from the last one saved or loaded prints <code>Unsaved draft (version N): use /save NAME</code> on stderr; nothing is ever saved by leaving.</td>
+<td>no</td>
+</tr>
+</tbody>
+</table>
+<p>How a change is made: an FSM change is the op lane (the model answers a closed list of operations,
+<code>add_state</code>, <code>update_state</code>, <code>remove_state</code>, <code>add_transition</code>, <code>remove_transition</code>, <code>set_initial_state</code>;
+ten with roles, see below), code applies them to a copy of the spec, and the real loader, validator and flow checks judge the result,
+with up to two repair rounds); one refused operation voids the whole list, except one case: an
+<code>add_transition</code> of an edge the draft already has (same source, same target, same condition) is skipped,
+not counted as a change, and named in the reply under "Already in the draft, not added again" (a list that
+holds only such edges answers "No change" and names them). Every other refusal still voids the list: an
+unknown state, an edge to a state that does not exist, an operation outside the list; an edge with a
+different condition for an existing pair is a new edge and is added. A repair round tells the model that nothing of its last list was kept and
+asks for the whole corrected list. A new edge the model gave no
+description gets the text <code>Go to &lt;state&gt;</code>. A workflow or agent change is a whole-spec rewrite
+(<code>MetaBuilderAgent.refine</code>). A change that comes out equal to the draft says "no change" and adds no
+version; a change that is refused, invalid, unreadable or met an outage leaves the draft as it was and
+says why. The reply of a refused or invalid FSM change lists every refusal line the lane kept (at most
+20, each cut at 300 characters), how many repair rounds ran and one next step (say the change again in
+other words or in smaller parts; <code>/show</code> prints the draft); a read-only draft and an outage keep their
+own short text. The last three changes you typed that were refused are remembered for the next change you type on the
+same version, in your own words (never the refusal lines, a check finding or the model's note), so a
+follow-up such as "yes, do that" still says what "that" is, also after a second refusal. They go into
+that one prompt only: the change after it, accepted or giving no change, uses them up, and they are never
+stored as a requirement of the new version. <code>/undo</code>, <code>/redo</code>, <code>/goto</code>, <code>/load</code>, <code>/resume</code> or a new draft
+forgets them, they are kept in memory only (a <code>/resume</code> does not bring them back), and a change that
+<code>/fix</code>, <code>/fixrun</code> or <code>/apply</code> composed neither reads nor changes them. A repair round that lists operations and
+changes nothing (edges the draft already has, a state written again with the values it has, a change the assembly drops such as a trailing space or a repeated required key) does not end as "No change":
+the change is reported as not applied, with the original refusal lines and the edges named beside them. The same holds
+for the first reply of a change that follows a refused one: with words held, a list that changes nothing is reported as
+not applied (the request was not done) and the held words stay (at most three), and with no words held, or with an empty
+list, it stays "No change". An accepted change that still leaves a state moving on at every message (the repair rounds
+did not clear a <code>redundant-gate</code>, or the change made a state that only narrates) says so after the version line, in
+<code>Still open:</code> lines that name the state and its <code>/fix</code> number. The
+model that writes the edit is told what an edge with no condition does (it is taken on the very next
+message) and how to hold a state until the user asks to go on, with a key of its own gated by <code>exists</code> (to make an
+existing open edge wait, the edit removes it with <code>remove_transition</code> first and adds it again with the
+condition: a gated edge added beside the old one changes nothing, the order matters because <code>remove_transition</code> takes
+every edge between the two states, so a list that removes a pair after adding an edge to it is refused, and the
+checker's <code>redundant-gate</code> warning gives the model a repair round when an edit leaves both);
+the checker's <code>narration-state</code> note (see <a href="../api_reference/#check-an-fsm-check_fsm">the check codes</a>)
+shows a state that moves on at once, as an <code>info</code> suggestion, and <a href="../fsm_design/#a-state-the-user-can-discuss">A State the User Can
+Discuss</a> gives the pattern. The model sees the first request and the last seven messages of the chat (the requirements chat before the
+first build counts as messages; the words that only ask for the build, such as "build it", are not carried),
+never the whole chat, so a long session does not grow the prompt. A draft that already has check errors
+(a hand-written or older file) takes a change that adds none: an unrelated edit and a partial <code>/fix N</code> are
+applied, the version stays flagged invalid in <code>/versions</code>, and <code>/save</code> still refuses it (see
+<a href="#saving">Saving</a>). A change that adds an error is judged as before, and a workflow or agent draft is not
+covered by this (its change must give a valid document).</p>
+<p>Roles in the design chat. <code>fsm-llm-meta --chat</code>, <code>--edit</code> and <code>--resume</code> take the same two flags as a
+one-shot build (<code>--allow-roles</code>, <code>--role-catalog FILE</code>), and the Builder page the roles of the
+monitor's <code>--roles FILE</code>; no message, reply or request field can turn them on. With them an FSM change
+may use four more operations, <code>add_role</code>, <code>update_role</code>, <code>remove_role</code> and <code>set_state_role</code>, and
+<code>add_state</code> takes a <code>role</code> (a role must exist before a state wears it; at most 8 roles; the role texts,
+the <code>model</code> (one of the connection names) and the scope are judged by the same rule as a build). A saved
+FSM that holds roles opens editable only with these facts (without them it opens read-only, as any
+document with a field the builder cannot write), <code>/diff</code> names a changed role, <code>/show</code> lists the roles
+after the diagram, <code>/save</code> judges the roles against the names (a connection the facts lack is refused
+and nothing is written), and <code>/try</code> runs a role that has only a persona, instructions or a scope but
+refuses one that names a connection, in plain words, because a try has no role catalog and runs with
+the one model it was given. This is UNMEASURED: no live run of the role operations on a local model has
+been made, so nothing here says how often a model writes them well.</p>
+<p>A model call prints <code>(took N s)</code> after it when it took a second or more. When stdin is a terminal the
+chat also prints, on stderr, <code>Working on it (a model call can take a minute)...</code> and one line each time
+the stage of the call changes, for example <code>... Writing the change, 9 s in</code>. The stages are
+collecting your requirements, building the draft, writing the change, repairing the draft (round k of n),
+checking the draft, running the draft (script i of n), writing user scripts, reading the draft for your
+question and thinking of more ideas; a line holds these fixed words and two numbers, never text of the
+model. A piped or scripted chat prints none of them.</p>
+<h4 id="opening-a-saved-artifact">Opening a saved artifact<a class="headerlink" href="#opening-a-saved-artifact" title="Permanent link">&para;</a></h4>
+<p><code>--edit NAME</code> and <code>/load NAME</code> read the saved FSM (<code>DIR/fsms/NAME.json</code>), workflow or agent
+(<code>DIR/executables/NAME.json</code>) through the library readers. The document becomes version 1. It opens
+editable only when the builder can write it again: the document is read back as the compact spec the
+builder writes, compiled again by the real assembly, and the result must equal the document (what only
+code writes, such as the version, the id and an agent's closing sentence, is not compared). Everything
+else must be equal, so an edit can never change a saved document in a part nobody looked at.</p>
+<p>A document that does not round trip opens read-only. The reason is one plain line naming the first
+part that differs, for example: it sets a field the builder cannot write, it lacks a field the builder
+always writes, a field is one value in the document and would be another after an edit, or the spec read
+from it does not build. The cases are:</p>
+<ul>
+<li>hand-written gate logic outside the builder's closed condition grammar;</li>
+<li>a state of kind <code>call</code>, <code>synthesize</code> or <code>completion</code>;</li>
+<li>a field the builder never writes, or a condition field it cannot write;</li>
+<li>a workflow that requires callables, or a step input the builder does not write;</li>
+<li>an agent whose base pattern is not one the builder offers, or whose options are not a mapping;</li>
+<li>a document that is not an FSM with states, a workflow with steps or an agent preset;</li>
+<li>an edge with more than one gate, a dangling edge target, a state whose id differs from its key, or an initial state that is not a state;</li>
+<li>a document, or its spec text, over 16000 characters (a change would cut its tail);</li>
+<li>a file the reader cannot read at all (the line names the class of the failure).</li>
+</ul>
+<p>A read-only draft still works with <code>/show</code>, <code>/diff</code>, <code>/check</code>, <code>/versions</code>, <code>/try</code> and a save under a
+new name. A change, <code>/fix</code> and <code>/fixrun</code> are refused with the reason and no model call. The wording of
+every document name in a reason is cut and defanged, because a saved file is untrusted text.</p>
+<h4 id="saving">Saving<a class="headerlink" href="#saving" title="Permanent link">&para;</a></h4>
+<p><code>/save</code> is the only command that writes the FSM, workflow or agent, and a session that never calls it
+leaves the library as it found it. The name defaults to the one this session saved before, else the one
+it loaded. An existing name is replaced only when this session loaded or created it (per folder and
+name: <code>fsms/x</code> and <code>executables/x</code> are two files) or when <code>--overwrite</code> was given; any other existing
+name is refused and the line says to pick another. A draft with check errors is not saved by <code>/save</code>
+(the line gives the error count); <code>/save!</code> saves it anyway when the library accepts it, because the
+library refuses only what the loader or the validator calls an error, and the reply says the draft still
+has errors. Warnings never block. A built-in executable id is refused in any case.</p>
+<p>An entry the session owns is replaced only while the file is still the one it loaded or last saved: the
+session records a digest of each owned entry, and a <code>/save</code> of an entry somebody else changed meanwhile is
+refused (the reply says to pick another name or <code>/load</code> it again). <code>--overwrite</code> replaces it anyway. The
+monitor page saves through the same rules (the command <code>save</code>) and has no overwrite at all. <code>/save!</code> has a
+limit: the library refuses what the loader or the validator calls an error, so a draft that does not even
+load (a dangling edge, no reachable terminal state) cannot be saved whatever the flag says.</p>
+<h4 id="keeping-a-session">Keeping a session<a class="headerlink" href="#keeping-a-session" title="Permanent link">&para;</a></h4>
+<p><code>/save-session [NAME]</code> keeps the design session itself in <code>DIR/design/NAME.json</code>, a third folder beside
+<code>fsms</code> and <code>executables</code>. The name defaults to the one already kept, else the loaded one. Nothing is
+written to that folder before the command; after it, every change (a new version, undo, redo, goto, a
+load, a save) is written again inside the reply that made it, and a failed write is one plain line added
+to that reply while the change stands. An existing name is replaced only when this session created or
+resumed it, or with <code>--overwrite</code>.</p>
+<p>The file holds the versions (document, the builder's own spec text, the request lines, the change text,
+where it came from, when), the position of undo and redo, the kind, the name the session loaded or last
+saved the artifact under, and the library entries the session owned with a digest of each. It never holds
+a model name or setting, a key, a check verdict or a try report. It is a strict, versioned format
+(<code>fsm-llm/design-session</code>, version 1): a file with another tag or version, or any value the format does
+not allow, is refused whole in one plain sentence. The artifact itself is still written only by <code>/save</code>.</p>
+<p>The file holds the request lines in the user's own words, as typed: nothing can tell free text from a
+secret, so a typed secret is stored as typed. The file is therefore created owner-only (mode 0600), the
+other folders of the library follow the umask. Resume only files you or your team made: a request line of
+a resumed file reaches the instruction position of an edit prompt, cleaned (cut, no marker spelling, no
+control character or bracket) but still a person's text. What a hostile line can do stays bounded: the
+model answers a closed list of operations, code applies them to a copy, the real checks judge the result,
+you read the diff, and <code>/save</code> refuses a draft with errors. A stored file is opened without blocking
+(a FIFO named like a library file is <code>invalid</code> at once) and read only when it is a regular file.</p>
+<p><code>--resume NAME</code> and <code>/resume NAME</code> read the file as data from disk: every text is cleaned again, the
+request lines included, every version is judged again by the checker (no stored verdict is read), and
+the history is replaced only after every version was rebuilt. A library entry the session owned is owned
+again only when its file still has the recorded digest; a changed one is named in the reply and a later
+<code>/save</code> of that name is refused like any name this session did not create. A stored spec of a version is
+kept only when it compiles back to that version's document; one that does not match is dropped and the
+next change decompiles the document instead. The loaded name and the last saved name come back only when
+the library has no such entry (a save will create it) or an owned row of the file backs them; otherwise they
+are dropped and the reply names them. <code>/sessions</code> and the Resume list show the newest 100 files, by
+modified time. Resuming makes no model call.
+Not restored: the last try report, the ideas of <code>/suggest more</code> and the requirements chat that came
+before the first build. A chat that never asked to be kept is not resumable. Two processes that resume
+the same file both write it, and the last writer wins (a write is atomic, so no reader sees half a
+file). Windows is not verified for these files.</p>
+<h4 id="measured-limits-of-the-design-chat">Measured limits of the design chat<a class="headerlink" href="#measured-limits-of-the-design-chat" title="Permanent link">&para;</a></h4>
+<p>Stated as measured and nothing more. Every number below is from the 27b model
+(<code>ollama_chat/bonsai-2:27b</code>) on one shared local server, one request at a time, one run per row, read
+by hand. The 9b was not measured for the chat, by the owner's choice, so nothing here says how it
+behaves. No rate is claimed beyond the counts given.</p>
+<p>How the edit method was chosen. Before the chat was built, a probe on the 27b compared three ways to
+change a saved FSM, one task per cell, eight FSM cells per arm (two artifacts, four changes each): a
+rewrite from the compiled text, a rewrite from the decompiled spec, and a closed list of operations on
+the decompiled spec. The first rewrite gave 0 of 8 good cells (it copies the code-written extraction
+prefix into its own text and the compile doubles it), the second 4 of 8, and the operation list 7 of 8
+(a control, a rewrite inside the session that built the draft, scored 3 of 8 by the code's predicates
+and 8 of 8 faithful by hand reading, so the predicates under-score it);
+the median model call was 16.6 seconds for the operation list against 31.7 for the rewrite from the
+decompiled spec. For a workflow or agent, the rewrite from the compiled document was good in 3 of 4
+cells and is what the chat uses. The server is nearly deterministic (eight repeats gave the same
+documents), so these are counts of documents, not a rate and not a significance. In the operation list,
+7 of 8 edge descriptions came back as the code text (<code>Go to &lt;state&gt;</code>), which is why a description is
+required on a new edge and the code text is only the fallback.</p>
+<p>Seconds on a warm 27b, one reading each (a cold model load took 87 seconds for the first FSM build):</p>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Seconds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FSM build from a chat (collect, then "build it")</td>
+<td>8 to 15 each</td>
+</tr>
+<tr>
+<td>FSM change</td>
+<td>3 to 12</td>
+</tr>
+<tr>
+<td>Workflow or agent build, then a change</td>
+<td>8 to 12</td>
+</tr>
+<tr>
+<td><code>/try</code> of an FSM, 3 to 5 messages</td>
+<td>18 to 35</td>
+</tr>
+<tr>
+<td><code>/try auto</code>, 3 scripts</td>
+<td>69 to 88 in all, 18 to 36 per script</td>
+</tr>
+<tr>
+<td><code>/try auto</code>, 5 scripts</td>
+<td>119 and 146 in all</td>
+</tr>
+<tr>
+<td><code>/ask</code></td>
+<td>1 to 4</td>
+</tr>
+<tr>
+<td><code>/suggest more</code></td>
+<td>6 to 10 (20 once, with long ideas); <code>/apply N</code> 4 to 11</td>
+</tr>
+<tr>
+<td><code>/fix all</code> on one finding</td>
+<td>3 to 4</td>
+</tr>
+<tr>
+<td>show, diff, check, undo, redo, versions, save, load, resume</td>
+<td>under a second, no model call</td>
+</tr>
+</tbody>
+</table>
+<p><code>/suggest more</code> is the model's opinion, not a finding, and it was built because the owner asked for it
+and not because it measured well. In a hand reading on the 27b, 7 of 15 such ideas were useful (a real gap
+the checker did not list and the builder can make), 6 neutral (true, trivial or already there) and 2 wrong
+(the same suggestion twice: required keys on a terminal state). That is under the 60 percent the probe had
+set, so every idea is labelled and nothing is applied without <code>/apply N</code>. The count of 7 is the generous
+reading: three of those seven add a way out of a state that stays in place by design (a gate that is not
+met keeps the conversation there), and the stricter reading of the same notes, which does not call a
+designed stay-in-state a gap, finds 4 of 15 useful (27 percent). Either way the ideas are labelled
+experimental. A later reading of 14 shown
+ideas agreed within what 14 ideas can say (6 useful, 6 neutral, 2 wrong; both wrong ones were gates
+written backwards). Code drops an idea that names a state, step or key the draft does not have, promises
+mail, SMS, a payment, a database, an outside call, a timer, a calendar or a login, repeats the checker, or
+is over 220 characters; it cannot catch the right names with the wrong logic. Workflow and agent ideas
+read better than FSM ideas in that reading.</p>
+<p><code>/ask</code> was read on 8 questions across the three kinds: 7 correct, 1 partly (it gave the condition of a
+retry edge that has none), 0 wrong. The question is the user's own words and steers only its own
+labelled answer, and a user can make the model say anything about a draft; the label says whose words
+they are. Each question is independent and an answer is not checked by code.</p>
+<p><code>/try auto</code>: the scripts read by hand mostly did what their kind says (8 of 9 read in full; the ninth
+stopped one message short before the program told the writer the shortest route). The invalid-answer
+scripts were always an invalid SIZE of the pizza FSM, never an invalid address or confirmation, so that
+kind is narrow. A script that stops early only means its messages ran out: "never reached" means no
+script got there, not that no user could. The scenario writer gave no usable script on 3 of its first 9
+calls and 4 of 38 direct calls (the outer brace dropped, or a runaway reply of 18 or more scripts cut at
+the token limit); a second writer call is made only when the first gave none and came back within 45
+seconds, the reply says so, and the 7 tries after that fix all wrote their scripts. A script of more than
+6 turns is dropped whole. The <code>/fixrun</code> path after an auto try that failed was not seen live, only
+covered by tests with a fake run.</p>
+<p>Limits you will meet:</p>
+<ul>
+<li>A workflow <code>/try</code> can hit its 240 second cap: a workflow of three reasoning-strategy steps ended
+  <code>failed (budget_spent)</code> at 244 seconds, one run. The result is honest, but <code>/fixrun</code> would turn that
+  into a change request about a budget, which no edit of the task fixes: do not use it for a cap. Run it
+  with <code>fsm-llm-run --max-seconds</code> after <code>/save</code> instead.</li>
+<li>The first FSM the 27b built in one reading gated the greeting on the size existing, so a greeting
+  with no size never moved on, and the checker called it valid. The chat lets you see it (<code>/try</code>, <code>/show</code>)
+  and fix it (one change, 4 seconds). A check is not a proof of good behaviour.</li>
+<li>A small model can promise what nothing does: a 27b closing reply once said a confirmation email would
+  be sent. <code>/ask</code> and <code>/suggest more</code> are read-only and labelled for that reason, and nothing here sends
+  mail.</li>
+<li>After a hand-written or older file is opened, the first <code>/diff</code> of an unrelated change can show
+  <code>extraction_instructions: removed ...</code> or <code>field_extractions: added</code> on a state, because the compile
+  rewrites an older saved text. It is true (the text did change), not a fault of the change you asked for.</li>
+<li>An agent built on <code>plan_execute</code> carries three warnings of its base pattern (data flow and a liveness
+  cycle of its own states). They are not offered as suggestions, because no edit of the task text can
+  change them.</li>
+<li><code>/try</code> of a workflow or agent needs a process start and a model load on top of the run, and a leftover
+  child or temporary directory was seen after the runs read.</li>
+<li>Two chats that resume or save the same name write the same file, and the last one wins.</li>
+<li>The page was driven in headless Chromium at 1500 by 1000 pixels (and read at 800 pixels wide, where it
+  stacks and does not overflow), one session at a time: opening a saved
+  artifact, a change with its progress line, the tabs, a try and an auto try, an ask, a kept session and
+  its resume, a hostile file resumed. In the page, the Diagram scales a long chain to fit its pane (a
+  wide one is about 65 percent, so its text is small), a try prints its transcript in the chat as well
+  as in the Try tab (long for three scripts), and the monitor's content security policy blocks the web
+  font request (existing, not this feature). The stage line of a start that carries a first message shows no
+  stage, because no session id exists yet, and a workflow or agent change reads <code>Writing the change</code> for the
+  5 seconds of its first call before <code>Building the draft</code>.</li>
+<li>Not verified: Windows (the process kill of a try, the design files), any model but the 27b, and a
+  browser other than headless Chromium.</li>
+</ul>
+<h2 id="fsm-llm-run">fsm-llm-run<a class="headerlink" href="#fsm-llm-run" title="Permanent link">&para;</a></h2>
+<p>Entry point: <code>fsm_llm.run_cli:main_cli</code>.</p>
+<p>Runs one executable by id: a built-in one (the agent patterns <code>react</code>, <code>plan_execute</code> and the
+others, the three presets, the strategies <code>reasoning.analytical</code>, <code>reasoning.solve</code> and the rest) or
+a document of a library, which is what <code>fsm-llm-meta --library</code> saves for a workflow or an agent.
+Needs a model, named as in the common rules.</p>
+<div class="highlight"><pre><span></span><code>fsm-llm-run<span class="w"> </span>ID<span class="w"> </span><span class="o">[</span>--library<span class="w"> </span>DIR<span class="o">]</span><span class="w"> </span><span class="o">[</span>--input<span class="w"> </span><span class="nv">KEY</span><span class="o">=</span>VALUE<span class="w"> </span>...<span class="o">]</span><span class="w"> </span><span class="o">[</span>--json<span class="o">]</span><span class="w"> </span><span class="o">[</span>--model<span class="w"> </span>M<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env-file<span class="w"> </span>PATH<span class="o">]</span>
+<span class="w">               </span><span class="o">[</span>--max-seconds<span class="w"> </span>N<span class="o">]</span>
+fsm-llm-run<span class="w"> </span>--list<span class="w"> </span>--library<span class="w"> </span>DIR
+</code></pre></div>
+<ul>
+<li><code>--library DIR</code> adds the documents of <code>DIR/executables</code> to the built-ins (a library without that
+  directory adds nothing and the directory is not created; a symlinked <code>executables</code> is refused). They
+  are read as operator input, like <code>--executables DIR</code> of the other commands, and a file whose id is a
+  built-in one is skipped with a warning on stderr, never replacing it. <code>ID</code> is matched exactly, else in
+  any case. An FSM of <code>DIR/fsms</code> is not an executable: the command says so and names
+  <code>fsm-llm --library DIR --name ID</code>, which chats with it.</li>
+<li><code>--list</code> prints the library's <code>executables</code> as one JSON array of <code>{name, kind, valid, mtime,
+  description}</code> (<code>valid</code> is "the registry loads it as a document": V1 to V7 and, for a workflow, the
+  step classes the registry builds, so a hand-written <code>returns</code> naming an <code>_</code>-prefixed key or a label
+  with a newline is <code>valid: false</code> here and is refused at a save; a file that does not parse is listed
+  with <code>valid: false</code>). It needs no model and no <code>ID</code>, and a library that does not exist lists <code>[]</code>
+  like <code>fsm-llm --library DIR --list</code>.</li>
+<li><code>--input KEY=VALUE</code> (repeat it; the value may hold <code>=</code>) is DATA: text that fills a declared input, or
+  a <code>{{placeholder}}</code> of the document's <code>contract.input_templates</code> (the way an agent preset takes its
+  task: <code>--input request="plan a launch"</code>). It is never instruction text, a variable or an engine key:
+  an undeclared name or a name that starts with <code>_</code> is refused before any model call.</li>
+<li>The run is the executable's own <code>run</code> under one run context: the model, the registry (so a workflow
+  step finds its targets) and the budget <code>--max-seconds N</code> (default 900, read between steps, so a step
+  in flight finishes first). A three-strategy workflow took 260 to 330 s on a 9b that nothing else was
+  using; the same workflow took 881 s on a 27b in one run and was stopped at 900 s after two of its three
+  steps in another, so raise <code>--max-seconds</code> for a workflow of several strategies on a 27b. A run that
+  spends the budget ends <code>aborted</code> with the reason <code>budget_spent</code> (exit 1), and a prompt over the
+  30000 character cap of core ends it <code>failed</code> with <code>prompt_too_large</code>.</li>
+<li>Output: the status line (<code>id (kind): status (reason) in N s with MODEL</code>), then one <code>key: value</code> line
+  per declared output and the answer. With <code>--json</code> stdout is exactly one JSON object (<code>id</code>, <code>kind</code>,
+  <code>model</code>, <code>seconds</code>, then <code>status</code>, <code>reason</code>, <code>outputs</code>, <code>answer</code>, <code>detail</code>, <code>identity</code>, <code>handle</code>) and
+  the same prose goes to stderr. Text from the model is control-stripped in the prose.</li>
+</ul>
+<p>Exit codes: 0 only when the run ended <code>ok</code> (which says the run reached its end, not that the answer
+is right); 1 for any other status (<code>failed</code>, <code>aborted</code>), an unknown id (named before the model is asked
+for, so it is reported with no model set), a refused input, a model that is not named or a library
+that cannot be read (a run needs it to exist; <code>--list</code> does not); 2 for a usage error (no <code>ID</code>, <code>--list</code> without
+<code>--library</code>, a malformed or repeated <code>--input</code>); Ctrl-C is as in the common rules.</p>
+<h2 id="fsm-llm-eval">fsm-llm-eval<a class="headerlink" href="#fsm-llm-eval" title="Permanent link">&para;</a></h2>
+<p>Entry point: <code>fsm_llm.eval.__main__:run</code>.</p>
+<p>Two commands. <code>examples</code> runs the repository examples and scores each 0 to 4; <code>run</code> plays
+scripted conversations against an FSM, N trials each, and reports pass rates with Wilson
+confidence intervals. Both need a model and write their results under <code>evaluation/</code>. Settings
+precedence is defaults, then the dataset <code>config</code>, then <code>--config FILE</code>, then flags. With one
+model server slot use <code>--workers 1</code>.</p>
+<div class="highlight"><pre><span></span><code>fsm-llm-eval<span class="w"> </span>examples<span class="w"> </span><span class="o">[</span>--category<span class="w"> </span>C<span class="o">]</span><span class="w"> </span><span class="o">[</span>--fail-under<span class="w"> </span>PCT<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env-file<span class="w"> </span>PATH<span class="o">]</span>
+fsm-llm-eval<span class="w"> </span>run<span class="w"> </span>&lt;dataset.json<span class="p">|</span>.jsonl&gt;<span class="w"> </span><span class="o">[</span>--trials<span class="w"> </span>N<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env-file<span class="w"> </span>PATH<span class="o">]</span>
+</code></pre></div>
+<p>Exit codes differ from the common rule: a usage error exits 1, and exit 2 means the score fell
+below <code>--fail-under PCT</code>.</p>
+<h2 id="fsm-llm-okf">fsm-llm-okf<a class="headerlink" href="#fsm-llm-okf" title="Permanent link">&para;</a></h2>
+<p>Entry point: <code>fsm_llm.okf.cli:main_cli</code>.</p>
+<p>Works with Open Knowledge Format bundles. Calls no model.</p>
+<div class="highlight"><pre><span></span><code>fsm-llm-okf<span class="w"> </span>&lt;validate<span class="p">|</span>list<span class="p">|</span>show<span class="p">|</span>search<span class="p">|</span>export&gt;<span class="w"> </span>...
+</code></pre></div>
+<p><code>validate</code> checks a bundle (<code>--strict</code>), <code>list</code> lists its concepts, <code>show</code> prints one concept,
+<code>search</code> searches titles, tags and bodies, and <code>export</code> writes a semantic-memory JSON file as a
+bundle. Every command except <code>export</code> takes <code>--max-seconds</code>.</p>
+<h2 id="fsm-llm-skills">fsm-llm-skills<a class="headerlink" href="#fsm-llm-skills" title="Permanent link">&para;</a></h2>
+<p>Entry point: <code>fsm_llm.skills.cli:main_cli</code>.</p>
+<p>Reads Agent Skills folders (<code>SKILL.md</code>). It only reads (the writer is the Python API
+<code>fsm_llm.skills.editing</code>, which the Knowledge page of <code>fsm-llm-monitor --skills DIR</code> uses) and runs
+nothing from a skill. Calls no model.</p>
+<div class="highlight"><pre><span></span><code>fsm-llm-skills<span class="w"> </span>&lt;validate<span class="p">|</span>list<span class="p">|</span>show&gt;<span class="w"> </span>PATH...
+</code></pre></div>
+<p><code>validate --strict</code> is the strict check; <code>show NAME PATH...</code> prints a skill body, or one bundled
+file with <code>--file RELPATH</code>.</p>
+<h2 id="python-m-fsm_llmreasoning">python -m fsm_llm.reasoning<a class="headerlink" href="#python-m-fsm_llmreasoning" title="Permanent link">&para;</a></h2>
+<p>Entry point: <code>fsm_llm.reasoning.__main__</code> (run as a module: the reasoning CLI has no console
+script).</p>
+<p>Solves a problem with one of the reasoning strategies and prints the answer with a trace. Needs
+a model.</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>fsm_llm.reasoning<span class="w"> </span><span class="s2">"problem"</span><span class="w"> </span><span class="o">[</span>--type<span class="w"> </span>T<span class="o">]</span><span class="w"> </span><span class="o">[</span>--executables<span class="w"> </span>DIR<span class="o">]</span><span class="w"> </span><span class="o">[</span>--model<span class="w"> </span>M<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env-file<span class="w"> </span>PATH<span class="o">]</span>
+</code></pre></div>
+<p><code>--executables DIR</code> adds the strategy documents (<code>*.json</code>) of a directory to the nine built-in
+strategies. It is read first: <code>--type</code> takes the name of any eligible strategy of that registry
+(a name, never an alias) and anything else is a usage error (exit 2); <code>--list-types</code> prints the
+same registry; the classifier can choose them too. A file that cannot be read, or whose id is a
+built-in one (it never replaces it), is one <code>warning:</code> line on stderr and is skipped, and a
+directory that does not exist is an <code>error:</code> line and exit 1. A document that is not an eligible
+strategy (not <code>deprecated</code>, a name that is an ASCII identifier, contract inputs within the four
+problem keys) is skipped as well; run with <code>--verbose</code> to see why. Ctrl-C ends the run with the
+interrupt exit code of the common rules above and closes the engine.</p>
+<p>Other options: <code>--context JSON</code>, <code>--output text|json|detailed</code>, <code>--save FILE</code>, <code>--verbose</code>,
+<code>--quiet</code>, <code>--list-types</code> and <code>--version</code>.</p>
+<h2 id="python-m-fsm_llmsynthesis">python -m fsm_llm.synthesis<a class="headerlink" href="#python-m-fsm_llmsynthesis" title="Permanent link">&para;</a></h2>
+<p>Entry point: <code>fsm_llm.synthesis.__main__</code> (run as a module: there is no console script).</p>
+<p>Asks a model to compile a goal into an FSM, judges it with the synthesis gates (G1 to G6a: load,
+structure, data flow, liveness, policy, dead edges), and prints one JSON object. Needs a model.</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>fsm_llm.synthesis<span class="w"> </span>--goal<span class="w"> </span><span class="s2">"ask for a full name and an email, then confirm both"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--return-key<span class="w"> </span>full_name<span class="w"> </span>--return-key<span class="w"> </span>email<span class="w"> </span><span class="o">[</span>--input<span class="w"> </span>KEY<span class="o">]</span><span class="w"> </span><span class="o">[</span>--model<span class="w"> </span>M<span class="o">]</span><span class="w"> </span><span class="o">[</span>--env-file<span class="w"> </span>PATH<span class="o">]</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span><span class="o">[</span>--library<span class="w"> </span>DIR<span class="o">]</span><span class="w"> </span><span class="o">[</span>--save-fsm<span class="w"> </span>NAME<span class="w"> </span>--fsm-library<span class="w"> </span>DIR<span class="w"> </span><span class="o">[</span>--overwrite<span class="o">]]</span>
+</code></pre></div>
+<p><code>--return-key</code> (repeat it) names the context keys the procedure must hand back, <code>--input</code> the keys
+the caller provides. <code>--library DIR</code> is the synthesis library (digest-named files, see
+<a href="../synthesis/">Runtime FSM Synthesis</a>): a goal that matches a stored, re-verified procedure is
+served from it with no model call, and a new compile is stored there as <code>verified</code>. Without it
+nothing is stored.</p>
+<p>The JSON object holds <code>status</code>, <code>digest</code>, <code>lifecycle</code>, <code>label</code>, <code>source</code> (<code>compiled</code> or
+<code>library</code>), <code>rounds</code> (the failure codes of each repair round), <code>seconds</code>, <code>usage</code>,
+<code>gates_passed</code>, <code>definition</code>, <code>check</code>, <code>saved</code> and <code>refused</code>. <code>definition</code> is the plain FSM: the
+abort path the synthesizer injects is stripped, and <code>check</code> is what <code>check_fsm</code> says about that
+form (errors and warnings). The <code>label</code> is <code>verified, not approved, not proven correct</code>: the
+gates found no defect they know how to look for, a person approved nothing (this CLI never
+approves, so a compile that needs approval fails closed), and a <code>verified</code> procedure can still be
+wrong. A model that writes <code>{"!": [a, b]}</code> for "a is not b" is caught by the gates and shows as
+the round code <code>negation-operands</code>.</p>
+<p><code>--save-fsm NAME --fsm-library DIR</code> also writes the plain FSM to the FSM library that
+<code>fsm-llm --library DIR --name NAME</code> reads. It saves only a plain FSM: the abort path strips off
+exactly, every state is a conversation state, and <code>check_fsm</code> finds no error (warnings are saved
+and returned in <code>saved.warnings</code>). A refusal prints the report with <code>refused</code> set, one stderr line
+and exit 1; an existing name is refused before the model is called unless <code>--overwrite</code> is given.</p>
+<p>Exit codes: 0 ok; 1 a compile that never passed its gates (one stderr line with the failure codes,
+never provider text, and the JSON with <code>status</code> <code>failed</code>), a refusal, a missing model or an
+unreadable library; 2 a usage error (a missing <code>--goal</code> or <code>--return-key</code>, one of <code>--save-fsm</code> and
+<code>--fsm-library</code> without the other).</p>
+<h2 id="build-save-and-run-fsms-workflows-and-agents-with-a-local-model">Build, save and run FSMs, workflows and agents with a local model<a class="headerlink" href="#build-save-and-run-fsms-workflows-and-agents-with-a-local-model" title="Permanent link">&para;</a></h2>
+<p>This path needs only a local model server such as ollama: no cloud account, no hand-written JSON,
+nothing leaves the machine. The model name is yours to choose (<code>ollama list</code> shows what is
+installed); the commands below use <code>NAME</code> for it. One variable is all the configuration there is.</p>
+<div class="highlight"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">LLM_MODEL</span><span class="o">=</span>ollama_chat/NAME
+</code></pre></div>
+<h3 id="1-build-and-save">1. Build and save<a class="headerlink" href="#1-build-and-save" title="Permanent link">&para;</a></h3>
+<p>One command builds all three kinds. A model writes a compact spec, code turns it into the artifact,
+the real checks judge it, the model repairs what they name (up to <code>--repair-rounds</code>, default 2), and
+only a build that passes is saved. Stdout carries one JSON object with <code>--json</code>; prose is on stderr.</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># An FSM (a chatbot), saved as ./library/fsms/visit.json</span>
+fsm-llm-meta<span class="w"> </span>--type<span class="w"> </span>fsm<span class="w"> </span>--json<span class="w"> </span>--library<span class="w"> </span>./library<span class="w"> </span>--name<span class="w"> </span>visit<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--request<span class="w"> </span><span class="s2">"a bot that books a doctor visit: ask the patient's name, the day and the reason, then confirm"</span><span class="w"> </span>&gt;<span class="w"> </span>build.json
+
+<span class="c1"># A workflow (steps that run existing executables), saved as ./library/executables/complaint_flow.json</span>
+fsm-llm-meta<span class="w"> </span>--type<span class="w"> </span>workflow<span class="w"> </span>--library<span class="w"> </span>./library<span class="w"> </span>--name<span class="w"> </span>complaint_flow<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--request<span class="w"> </span><span class="s2">"take a customer complaint, summarise it, classify how urgent it is, then draft a short reply"</span>
+
+<span class="c1"># An agent (a task template over the plan_execute pattern), saved as ./library/executables/notes_agent.json</span>
+fsm-llm-meta<span class="w"> </span>--type<span class="w"> </span>agent<span class="w"> </span>--library<span class="w"> </span>./library<span class="w"> </span>--name<span class="w"> </span>notes_agent<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--request<span class="w"> </span><span class="s2">"turn meeting notes into a short list of decisions and action items"</span>
+</code></pre></div>
+<ul>
+<li><code>--overwrite</code> replaces a saved name (otherwise a taken name is refused before the first model call).
+  <code>--strict</code> makes any warning of the check a failed run: exit 1, nothing saved.</li>
+<li>A workflow step can run only what its allow-list offers: the built-in strategies and agent patterns,
+  plus the one-input documents of <code>--executables DIR</code>; <code>--allow-executable ID</code> narrows the list. To use
+  your own documents as steps, put them in <code>DIR/executables</code> and build with
+  <code>--executables DIR/executables --library DIR</code>, the directory <code>fsm-llm-run --library DIR</code> reads.</li>
+<li>A refused build exits 1 and <code>validation_errors</code> in the JSON and the stderr lines say what was wrong.
+  A library name is lowercase letters, digits, <code>-</code> and <code>_</code> (spaces become <code>-</code>).</li>
+</ul>
+<h3 id="2-list-and-validate">2. List and validate<a class="headerlink" href="#2-list-and-validate" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>fsm-llm<span class="w"> </span>--library<span class="w"> </span>./library<span class="w"> </span>--list<span class="w">             </span><span class="c1"># the FSMs: name, states, valid</span>
+fsm-llm-run<span class="w"> </span>--library<span class="w"> </span>./library<span class="w"> </span>--list<span class="w">         </span><span class="c1"># the workflows and agents: name, kind, valid</span>
+fsm-llm-validate<span class="w"> </span>--fsm<span class="w"> </span>./library/executables/notes_agent.json
+</code></pre></div>
+<p><code>fsm-llm-validate</code> runs the loader and the validator, and for an executable document the load
+sequence of <a href="../executables/">Executables</a>: a preset whose base pattern is not loaded there is valid
+with one info line that says what was checked (its envelope) and what was not (the body, placeholders, names and data flow that the base supplies). It does not show the findings of the build check (a state that
+passes on the first message, a state that says nothing, an edge that never fires); the dashboard's
+Validate and <code>fsm-llm-meta --json</code> (<code>validation_warnings</code>) do.</p>
+<h3 id="3-run">3. Run<a class="headerlink" href="#3-run" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>fsm-llm<span class="w"> </span>--library<span class="w"> </span>./library<span class="w"> </span>--name<span class="w"> </span>visit<span class="w">                       </span><span class="c1"># chat with the FSM</span>
+fsm-llm-run<span class="w"> </span>complaint_flow<span class="w"> </span>--library<span class="w"> </span>./library<span class="w"> </span>--max-seconds<span class="w"> </span><span class="m">1800</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--input<span class="w"> </span><span class="nv">text</span><span class="o">=</span><span class="s2">"My order 4417 arrived late and damaged. I want a refund or a replacement by Friday."</span>
+fsm-llm-run<span class="w"> </span>notes_agent<span class="w"> </span>--library<span class="w"> </span>./library<span class="w"> </span>--input<span class="w"> </span><span class="nv">request</span><span class="o">=</span><span class="s2">"Ship beta on Friday. Postpone the redesign. Mia ships the beta."</span>
+</code></pre></div>
+<p><code>fsm-llm-run</code> has a 900 second budget by default and a workflow of several strategies on a 27b needs
+more (<code>--max-seconds</code>; the measurements are under <a href="#fsm-llm-run"><code>fsm-llm-run</code></a>). It exits 0
+only when the run ended <code>ok</code>, and <code>ok</code> says the run reached its end, not that the answer is right.
+An FSM with a <code>call</code> or <code>synthesize</code> state is refused by <code>fsm-llm</code> with one <code>Error:</code> line: a <code>call</code>
+hands the chat to the child and your next messages drive it (a strategy is built for a run loop), so
+run the target with <code>fsm-llm-run</code>, or as a workflow step.</p>
+<h3 id="4-compile-an-fsm-from-a-goal">4. Compile an FSM from a goal<a class="headerlink" href="#4-compile-an-fsm-from-a-goal" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>fsm_llm.synthesis<span class="w"> </span>--goal<span class="w"> </span><span class="s2">"ask for a full name and an email, then confirm both"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--return-key<span class="w"> </span>full_name<span class="w"> </span>--return-key<span class="w"> </span>email<span class="w"> </span>--save-fsm<span class="w"> </span>contact<span class="w"> </span>--fsm-library<span class="w"> </span>./library
+fsm-llm<span class="w"> </span>--library<span class="w"> </span>./library<span class="w"> </span>--name<span class="w"> </span>contact
+</code></pre></div>
+<p>The gates (G1 to G6a) judge the compile and the saved FSM has the abort path stripped and passes
+<code>check_fsm</code>. A compile that fails its gates saves nothing and exits 1 with the failure codes. See
+<a href="../synthesis/">Runtime FSM Synthesis</a>.</p>
+<h3 id="5-the-dashboard">5. The dashboard<a class="headerlink" href="#5-the-dashboard" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>fsm-llm-monitor<span class="w"> </span>--library<span class="w"> </span>./library
+</code></pre></div>
+<p>In the Builder, chat until the first build, then keep going: the page is the
+<a href="#the-design-chat">design chat</a> with a workspace beside the conversation (Draft, Diagram, Diff, Checks,
+Try and Versions), command chips and the same typed <code>/commands</code>. Describe a change in the input to make
+it (the type stays, the same repair loop runs, and a draft is replaced only by a result that passes), undo
+and redo through the versions, run the draft in the Try tab (typed messages, or Auto with simulated
+users for an FSM), ask a question, and Save to library (an FSM, or a workflow or agent the build
+marks <code>runnable</code>). Save to library goes through the session like <code>/save</code> does, so there is no Overwrite
+box: a name the session opened or created is replaced (unless somebody changed that entry since), any
+other saved name is refused with its name in the line, and a draft with check errors is refused with
+a "Save anyway" button (a draft that does not even load cannot be saved whatever the button says). The
+typed <code>/save [NAME]</code> and <code>/save! [NAME]</code> of the chat work on the page as well. Cancel stops the page
+waiting; in a design session it keeps the session and its versions (the server cannot stop the model
+call, which runs on until the provider answers, so a command sent meanwhile is refused as busy; before
+the first version Cancel ends the session as before). A typed <code>/command</code> before the first build is
+answered on the page (<code>/help</code>, or "There is no draft yet") and never sent to the model as a requirement.
+Starting another session, opening a saved artifact or resuming frees the design session the page
+leaves (a session you want to keep is kept with Save session, in the library). Open saved brings a saved artifact back for
+editing, with the reason when it opens read-only, and Resume reopens a session kept with Keep as; the
+library work is on a monitor started with <code>--library</code>. A send or a command while another runs is a
+409 busy. The Launch dialog
+lists the library: an FSM opens a conversation, a workflow runs in the background and is polled to its
+end, an agent runs with the text you give as its task, and each row has Validate. A host FSM with a
+<code>synthesize</code> state launches only under <code>--library</code> (its procedures are compiled and stored under
+<code>DIR/synthesis</code>, with no reviewer); an FSM with a <code>call</code> state is refused with the reason. The routes
+are in the <a href="../api_reference/#monitor-fsm_llmmonitor">API Reference</a>.</p>
+<h3 id="what-to-expect">What to expect<a class="headerlink" href="#what-to-expect" title="Permanent link">&para;</a></h3>
+<p>Stated as measured and not as a guarantee. Live runs on a local ollama server, two models (bonsai-2 9b and
+27b), three fixed tasks per type, N=3 per task and arm, repair rounds 2, one run per distinct document and
+one model job at a time. The server is nearly deterministic, so the three runs of a task gave the same
+document: every arm holds three distinct documents (synthesis: two goals), each seen up to three times,
+and no confidence interval is claimed. Every document and transcript was read.</p>
+<p>The whole-script rule is per type. FSM: it was built, saved, listed and run, a first "Hi" left the data
+empty, every information turn stored its text, and the conversation ended inside the script plus one
+confirming "yes". Workflow and agent: built, saved, listed, validated, run or launched, the run ended
+<code>ok</code> and the declared outputs (workflow) or an answer (agent) were present. Synthesis: the compile
+passed the gates, was saved and validated, and the scripted conversation passed as an FSM does (the host
+FSM arm: four turns through a <code>synthesize</code> state).</p>
+<table>
+<thead>
+<tr>
+<th>Arm</th>
+<th>9b whole script</th>
+<th>27b whole script</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FSM, command line</td>
+<td>9 of 9</td>
+<td>9 of 9</td>
+</tr>
+<tr>
+<td>FSM, dashboard</td>
+<td>9 of 9</td>
+<td>9 of 9</td>
+</tr>
+<tr>
+<td>Workflow, command line</td>
+<td>9 of 9</td>
+<td>9 of 9</td>
+</tr>
+<tr>
+<td>Workflow, dashboard</td>
+<td>9 of 9</td>
+<td>9 of 9</td>
+</tr>
+<tr>
+<td>Agent, command line</td>
+<td>9 of 9</td>
+<td>9 of 9</td>
+</tr>
+<tr>
+<td>Agent, dashboard</td>
+<td>9 of 9</td>
+<td>9 of 9</td>
+</tr>
+<tr>
+<td>Synthesis, command line (2 goals)</td>
+<td>4 of 6</td>
+<td>6 of 6</td>
+</tr>
+<tr>
+<td>Synthesis, host FSM in the dashboard (2 goals)</td>
+<td>4 of 6</td>
+<td>6 of 6</td>
+</tr>
+</tbody>
+</table>
+<p>The unchecked build this replaces passed 0 of 9 of the FSM script on the same tasks, so the check still
+rejects the known-wrong build. Passing the stricter rule that the conversation ends inside the information
+turns, without the confirming turn, is lower (3 of 9 per FSM arm): a pizza order and an appointment ask the
+user to confirm, which is a reading of the task, and only the ticket ends on its own.</p>
+<p>A whole-script pass is not a verdict on the answers. Reading every document of the final run
+(38 documents: 11 FSMs, 8 workflows, 9 agents, 10 compiled FSMs of the command line):</p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Good</th>
+<th>Usable with flaws</th>
+<th>Wrong</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FSM</td>
+<td>8</td>
+<td>3</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Workflow</td>
+<td>3</td>
+<td>2</td>
+<td>3</td>
+</tr>
+<tr>
+<td>Agent</td>
+<td>8</td>
+<td>1</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Compiled FSM</td>
+<td>3</td>
+<td>7</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<p>Every wrong answer ended with the status <code>ok</code>. After a workflow step was given every source it reads
+(the original request and the earlier results, joined as labelled parts of its one input), the same
+workflow tasks on both models and both surfaces, plus a chain from an empty directory, gave 3 wrong
+answers where the run before had 6 (one answer per distinct document and surface, a small sample).</p>
+<h3 id="limits-you-will-meet">Limits you will meet<a class="headerlink" href="#limits-you-will-meet" title="Permanent link">&para;</a></h3>
+<ul>
+<li>A 9b workflow or agent is a checked document, not a good one. A creative strategy of a 9b
+  invents another problem, and a workflow built from built-ins only can restate where it should write
+  (<code>adapt</code> and <code>reasoning.*</code> decompose and analyse, they do not write prose): the new-user chain
+  (summarise, classify, draft with built-ins) answered wrongly in every measured run. For a step that
+  must write, add a one-state FSM document that does to <code>--executables DIR</code>; with such a pack a 27b
+  draft step wrote the reply. The allow-list is the operator's lever. Telling the model what each
+  target gives did not move it: a build prompt that labelled every built-in target with its output
+  (strategies "analyses the input and gives findings", patterns "plans or answers a task") and said
+  "pick a step whose output kind is a written reply when the task asks to write or draft" still chose
+  <code>adapt</code> for the draft step in 5 of 5 builds of the same complaint request on a 9b, the same document
+  as before the label (a busy shared server made those builds slow, so the count is a small, loosely
+  timed sample). The label was not kept, and a built-in-only workflow still cannot be told to write.</li>
+<li>An agent is a prompt over the <code>plan_execute</code> pattern with no tools: <code>ok</code> means its plan ran to the end
+  and answered, and a small model is flaky at it. The agent document names no model.</li>
+<li>Synthesis on a 9b: the branching goal (a different follow-up for high urgency) failed its gates in 2 of
+  3 runs, a designed refusal with the failure codes, and the one compile that passed stored a duplicate
+  key and kept asking about symptoms. <code>verified</code> means the gates found no defect they know how to look
+  for, not that the FSM is correct; 7 of the 10 compiled FSMs read were usable with flaws (a silent last
+  state that never reads the details back, a duplicate key).</li>
+<li>A built FSM carries the extraction text of a state as one <code>field_extractions</code> entry per key (and no
+  state-level <code>extraction_instructions</code>), so the engine's additive bulk call does not add keys no state
+  declares: in 15 of 15 earlier 9b builds such a key was in the data and in 12 of 15 one value was stored
+  twice, against 0 of 18 on the final tree. The cost: the bulk call was also a second chance for a key the
+  per-key call missed. An FSM you write by hand keeps the bulk call.</li>
+<li>A closing reply no longer ends in a question by default: a state with no transitions of the ROOT
+  conversation is told this is the last reply (a pushed child, a <code>call</code> target or a synthesized
+  procedure keeps the old follow-up line, because its parent goes on after it), to confirm what was done and say goodbye (a 9b appointment closing reply ended in a
+  question in 10 of 10 runs before and 2 of 10 after; a closing state whose instruction tells the model
+  to ask still asks). A 9b still repeats a key name of the build to the user in a confirm reply ("reply
+  with 'confirmed'"), and a 27b closing reply once promised a confirmation email nothing sends.</li>
+<li>A saved FSM keeps the check's warnings; the library refuses only what the loader or the validator calls
+  an error.</li>
+<li>The first call to a model that is not loaded can take longer than the monitor's 120 second bound (the
+  answer is a plain 504 that says to wait and retry), and a cold 27b load can pass the model server's own
+  limit.</li>
+<li>Not verified: the build, save and run path above was checked with script probes on a stand-in DOM and
+  HTTP calls, not in a browser, and nothing was run on Windows or on any model but the two above. The
+  design workspace of the Builder (the design chat in the page) was driven in headless Chromium on the 27b
+  only, one session at a time; the browser readings are the ones under
+  <a href="#measured-limits-of-the-design-chat">Measured limits of the design chat</a>.</li>
+</ul>
+<h2 id="next-steps">Next steps<a class="headerlink" href="#next-steps" title="Permanent link">&para;</a></h2>
+<ul>
+<li>The <a href="../quickstart/">Quick Start</a> runs <code>fsm-llm</code> on a first definition.</li>
+<li>The <a href="../api_reference/">API Reference</a> covers the same tools from Python.</li>
+<li><a href="../evaluate/">Evaluation</a> describes the scorer behind <code>fsm-llm-eval</code>.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "search.suggest"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
