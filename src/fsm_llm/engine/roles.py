@@ -1,93 +1,61 @@
 """``RoleCatalog``: the host's objects behind the names a role uses.
 
-Layer ``engine`` (plan 32019baf, step 7; design record ``docs/agents_in_fsm.md``). A definition
-holds NAMES (``Role.model``, ``Role.tools``, ``Role.approval``) and a role authorizes nothing;
-the catalog is where authority lives, and it is host code. It gives a connection name an
-``LLMInterface``, a tool name a definition in one ``ToolRegistry`` (the superset a role may
-narrow) and an approval name a ``HumanInTheLoop``. The host hands it to ``API(roles=)``,
-``FSMManager(roles=)`` or ``MessagePipeline(roles=)`` (checked by ``check_roles``); ``API`` refuses
-a definition it cannot serve (``engine/api/helpers.py`` ``_require_roles``, step 9) by the rules of
-``core/verify/roles.py``.
+Layer ``engine`` (plan 32019baf; design record ``docs/agents_in_fsm.md``, signatures in
+``docs/api_reference.md``). A definition holds NAMES (``Role.model``, ``Role.tools``,
+``Role.approval``) and a role authorizes nothing; the catalog is where authority lives, and it is
+host code. It gives a connection name an ``LLMInterface``, a tool name a definition in one
+``ToolRegistry`` (the superset a role may narrow) and an approval name a ``HumanInTheLoop``. The
+host hands it to ``API(roles=)``, ``FSMManager(roles=)`` or ``MessagePipeline(roles=)`` (checked
+by ``check_roles``); ``API`` refuses a definition it cannot serve by the rules of
+``core/verify/roles.py`` (``engine/api/helpers.py`` ``_require_roles``).
 
 Interface contract:
 
-- ``RoleCatalog(connections=None, *, tools=None, approvals=None)``. ``connections`` maps a
-  name to an ``LLMInterface`` or to a zero-argument FACTORY that returns one; ``tools`` is a
-  ``ToolRegistry`` or ``None``; ``approvals`` maps a name to a ``HumanInTheLoop``. A connection
-  or approval name must match ``ROLE_NAME_PATTERN`` (a name no role can write is dead, and a
-  provider model id such as ``ollama_chat/m`` is refused here as it is in a ``Role``), else
-  ``ValueError``; a wrong type is a ``TypeError``. The mappings are copied: editing the
-  caller's dict afterwards changes nothing. ``tools`` and ``approvals`` (a read-only view)
-  are readable attributes; the registry is the host's live object, so a tool registered after
-  construction is seen by the next ``facts()`` call.
-- ``interface(name) -> LLMInterface``: the interface of a connection. An interface given
-  directly is returned as is. A factory is called ONCE, lazily, at the first use of its name,
-  under the lock of THAT name, and the interface it built is cached (the same object every time,
-  so one factory behind two names is two interfaces, and one interface behind two names is one).
-  A factory may ask the catalog for ANOTHER connection (a "cheap" connection that falls back to
-  the "strong" one): that name has its own lock. A factory that asks for its OWN name again, on
-  the thread that is running it, gets an ``FSMError`` naming the connection (a clear error, not
-  a wait for itself). Failures are ``MissingExecutorError`` (a ``ValueError`` too) for an unknown
-  name, with ``details={"connection": name, "known": [...]}``, and ``FSMError`` for a factory
-  that raised or returned a non-``LLMInterface``, naming the connection and the exception CLASS
-  only: the message of the exception, its cause and the factory's closure never reach the
-  error (a factory often closes over a credential, and a provider error may quote it), so the
-  exception is raised ``from None``. A failed factory caches nothing; the next use calls it
-  again. ``KeyboardInterrupt`` and ``SystemExit`` pass through.
-- ``facts() -> dict``: a FROZEN plain-data contract, JSON-serializable, ordered by name, built
-  fresh on every call, read by ``core.verify.roles`` (duck-typed) and by RoleFacts, the names-only facts
-  object of the monitor and the builders::
+- ``RoleCatalog(connections=None, *, tools=None, approvals=None)``: ``connections`` maps a name to
+  an ``LLMInterface`` or to a zero-argument FACTORY returning one. A connection or approval name
+  must match ``ROLE_NAME_PATTERN`` (``ValueError``; a provider model id such as ``ollama_chat/m``
+  is refused as in a ``Role``), a wrong type is a ``TypeError``. The mappings are copied; the
+  ``tools`` registry is the host's live object (a tool registered later is seen by the next
+  ``facts()``); ``approvals`` is a read-only view.
+- ``interface(name) -> LLMInterface``: a given interface is returned as is. A factory is called
+  ONCE, lazily, at the first use of its name under the lock of THAT name, and its result is cached
+  (one factory behind two names is two interfaces). A factory may ask for ANOTHER connection; one
+  that asks for its own name on its own thread gets an ``FSMError`` naming it, and a wait for a
+  factory another thread runs ends after ``ROLE_FACTORY_WAIT_SECONDS`` with an ``FSMError`` (two
+  factories that ask for each other end there) and nothing stays held. An unknown name is a
+  ``MissingExecutorError`` (a ``ValueError`` too, ``details`` ``connection`` and ``known``). A
+  factory that raised or returned a non-interface is an ``FSMError`` naming the connection and the
+  exception CLASS only, raised ``from None``: a factory closes over credentials and a provider
+  error may quote them. A failed factory caches nothing. ``KeyboardInterrupt`` and ``SystemExit``
+  pass through.
+- ``facts() -> dict``: a FROZEN plain-data contract, built fresh, JSON-serializable, ordered by
+  name, read duck-typed by ``core.verify.roles`` and by ``RoleFacts``::
 
       {"connections": ["name", ...],
        "tools": {"tool_name": {"requires_approval": bool,
-                               "read_only": bool | None,
-                               "open_world": bool | None}, ...},
-       "approvals": {"name": "flagged" | "policy" | "none", ...}}
+                               "read_only": bool | None, "open_world": bool | None}},
+       "approvals": {"name": "flagged" | "policy" | "none"}}
 
-  ``requires_approval`` is ``ToolDefinition.requires_approval``; ``read_only`` and
-  ``open_world`` are ``ToolDefinition.annotations.read_only`` and ``.open_world``
-  (``ToolAnnotations``, the MCP hints) and ``None`` means unannotated, which is not the same as
-  ``False``. ``tools`` is ``{}`` for a catalog with no registry. The approval mode is DERIVED
-  from the object and never declared (D-010): a policy gives ``policy`` (the host's predicate
-  decides, so no check can prove cover), a callback and no policy gives ``flagged`` (a tool's own
-  ``requires_approval`` flag decides what is asked), an object holding neither gives ``none``
-  (it can approve nothing); an absent entry is simply not in the map. The strings are the
-  ``ROLE_APPROVAL_MODE_*`` constants of ``core.definitions.role``.
-- ``built_interfaces() -> tuple[LLMInterface, ...]``: a snapshot of the interfaces built so far,
-  one per distinct OBJECT (de-duplicated by ``id``, in connection order of first use), read
-  under ``_table_lock`` for one copy of the dict (so a build on another thread cannot change it
-  during the read, free-threaded builds included) and never behind a factory. A factory not yet called contributes nothing. The outage watch of
-  ``settle`` (``runtime.usage.watch_provider_errors(..., more=)``) and ``usage()`` read it.
-- ``usage() -> LLMUsage``: the sum of ``usage()`` of every interface built so far, ONE count
-  per distinct interface OBJECT (de-duplicated by ``id``, so one interface under two names, or
-  the API's own interface also given as a connection, counts once). A factory not yet called
-  contributes nothing; an interface with no ``usage()``, one whose ``usage()`` raises and one
-  that returns anything but an ``LLMUsage`` contribute nothing (a read-only meter never raises).
-  Only ``usage()`` is called, never ``reset_usage()`` (that moves the owner's marker). The
-  API's own meter is a different object and is not in this sum. ``by_role`` of the result is
-  empty: a connection is not a role (two roles may share one), so the per-role split is the
-  event log's (``runtime.usage.usage_by_role``), never this sum's.
+  ``None`` is unannotated (not ``False``); ``tools`` is ``{}`` with no registry. The approval mode
+  is DERIVED from the object (D-010): a policy gives ``policy`` (the host's predicate decides),
+  a callback and no policy ``flagged``, neither ``none``.
+- ``built_interfaces() -> tuple[LLMInterface, ...]``: the interfaces built so far, one per distinct
+  OBJECT, in order of first use; a snapshot read under the leaf lock, never behind a factory.
+- ``usage() -> LLMUsage``: the sum of ``usage()`` of ``built_interfaces()``, one count per
+  object (an interface under two names, or also the API's own, counts once). An interface with no
+  ``usage()``, a raising one, or a non-``LLMUsage`` result contributes nothing; ``reset_usage()`` is
+  never called. ``by_role`` is empty: a connection is not a role, the split is the event log's.
+- ``check_roles(value) -> RoleCatalog | None``: the one check of the ``roles=`` argument.
 
-Threads: there is one lock PER connection name (``_name_locks``, made at construction, never
-changed) and one short table lock (``_table_lock``). The table lock is a LEAF: it is held only
-for an access to the three small dicts (the built interfaces, the thread running each factory) and
-never across a factory call, so a slow factory blocks nothing but the first use of its own name,
-and ``usage()``, ``built_interfaces()`` and the cached read path never wait behind a factory. The
-factory runs on the calling thread under the lock of its name, which may be the loop thread (a
-slow factory blocks the loop). Concurrent first uses of one name call the factory once; the
-others wait and get the same object, for at most ``ROLE_FACTORY_WAIT_SECONDS``: past that bound
-the waiter gets an ``FSMError`` naming the connection and nothing stays held. A factory may ask
-for another connection; two factories that ask for each other on two threads end by that bound,
-so a connection must not depend on one that depends on it.
-
-- ``check_roles(value) -> RoleCatalog | None``: the one check of the ``roles=`` argument of
-  ``API``, ``FSMManager`` and ``MessagePipeline``: ``None`` or a ``RoleCatalog``, returned as is;
-  anything else (a mapping of connections included) raises ``TypeError``.
+Threads: one lock PER connection name (made at construction) and one short LEAF table lock held
+only for the small dicts, never across a factory call, so ``usage()``, ``built_interfaces()`` and
+the cached read never wait behind a factory. A factory runs on the calling thread, which may be
+the event loop thread (a slow factory blocks it). Concurrent first uses of one name call the
+factory once.
 
 Import rule: ``tools`` and ``policy`` are imported inside ``__init__`` only when a registry or an
-approval is given, so ``import fsm_llm`` and ``import fsm_llm.engine.roles`` load neither
-(``tests/test_fsm_llm_regression/test_import_laziness.py`` pins the first, ``test_role_catalog.py``
-the second). ``fsm_llm.RoleCatalog`` is the public name.
+approval is given, so ``import fsm_llm`` loads neither (``test_import_laziness.py``,
+``test_role_catalog.py``). ``fsm_llm.RoleCatalog`` is the public name.
 """
 
 from __future__ import annotations

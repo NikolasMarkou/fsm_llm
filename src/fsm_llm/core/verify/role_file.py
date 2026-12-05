@@ -1,78 +1,33 @@
 """The role file: the ONE data-only JSON format that names a host catalog without holding it.
 
-Layer ``core`` (plan 32019baf, step 22, D-019; design record ``docs/agents_in_fsm.md``, section
-"The role file"). The monitor (``--roles FILE``) and the builders (``--role-catalog FILE``) must
-check a definition against a catalog and must hold no live connection, tool or approval, and a
-request can never supply code (D-058 of plan 276ef57a). This file is DATA: it names connections,
-tools and approvals, and for a connection says what a host needs to BUILD it (the monitor does;
-the builders read the names only). Nothing in it is code and nothing in it authorizes anything.
+Layer ``core`` (plan 32019baf, step 22, D-019). The format, its record rules and the credential
+refusals are written once in ``docs/agents_in_fsm.md`` ("The role file"); this module is the code
+of that section. A caller that must check a definition against a catalog and hold no live
+connection, tool or approval (the monitor ``--roles FILE``, the builders ``--role-catalog FILE``)
+reads it, because a request can never supply code (D-058 of plan 276ef57a).
 
-Trust: the file is operator configuration, as trusted as the process environment. A connection
-names WHICH environment variable carries its key (``api_key_env``) and WHERE requests go
-(``api_base``), and the monitor sends that variable's value to that host; the format cannot limit
-either. Never load a file from another party, and give ``--roles`` and ``--role-catalog`` only a path
-the operator typed. A connection with ``api_base`` and no ``api_key_env`` leaves the key to litellm,
-whose OpenAI-compatible path falls back to the ambient ``OPENAI_API_KEY`` (``docs/agents_in_fsm.md``,
-"The role file").
-
-Format (UTF-8 JSON object; every top-level key is optional; any other key is refused)::
-
-    {
-      "connections": {"<name>": {"model": "ollama_chat/qwen3.5:4b",
-                                 "temperature": 0.2, "max_tokens": 800,
-                                 "api_base": "http://localhost:11434",
-                                 "api_key_env": "MY_PROVIDER_KEY"}},
-      "tools":       {"<tool name>": {"requires_approval": false,
-                                      "read_only": true, "open_world": false}},
-      "approvals":   {"<name>": "flagged" | "policy" | "none"}
-    }
-
-- ``connections``: a name (``ROLE_NAME_PATTERN``, so a provider id is not a name) to a record
-  with ``model`` (REQUIRED: the provider model id, one token, at most ``ROLE_FILE_MODEL_CHARS``)
-  and the optional ``temperature`` (a finite number from 0 to 2), ``max_tokens`` (an integer from
-  1 to ``ROLE_FILE_MAX_TOKENS``), ``api_base`` (an ``http`` or ``https`` URL with a host and no
-  user, password, query or fragment) and ``api_key_env`` (the NAME of the environment variable
-  that holds the key, ``[A-Za-z_][A-Za-z0-9_]*``; the key itself is NEVER in the file). Any other
-  field, a credential-looking one included, is refused.
-- ``tools``: a tool name (``ROLE_TOOL_NAME_PATTERN``) to its flags, as the facts shape of
-  ``RoleCatalog.facts()``: ``requires_approval`` is REQUIRED (a boolean, so an omitted gate is
-  never read as "no gate"); ``read_only`` and ``open_world`` are a boolean or null and default
-  to null (unannotated, which the checker words as unannotated and never as safe). These entries
-  are for CHECKING only: a file holds no tool body.
-- ``approvals``: a name to one of the three modes of ``core.definitions.role``
-  (``ROLE_APPROVAL_MODE_*``); an entry is for checking only. What a consumer can SERVE of these
-  is its own rule (the monitor serves none that asks a human).
-- A credential pasted into the file is refused by the rule that fits each place, all taken
-  from the security package: a field NAME that is secret-looking (``is_forbidden_context_entry``,
-  so ``api_key``, ``token``, ``password``, ``secret`` and their forms) at any level; an
-  ``api_key_env`` value that has the SHAPE of a credential (the same decision, on the value);
-  a ``model`` that starts with a published vendor key prefix (``security.shape_data``). The
-  generic shape judge is NOT applied to ``model`` or ``api_base``: it flags real provider ids
-  (``claude-sonnet-4-20250514``), so they are judged by structure (one token; a URL with no
-  user, password, query or fragment). A key pasted into the path of an ``api_base`` or into a
-  ``model`` with no known prefix is not detected: a limit, the file is operator-written. A
-  refusal names the part and the rule and NEVER quotes a value; a field name is quoted only
-  when it is short and plain.
+Trust: the file is DATA and operator configuration, as trusted as the process environment. A
+connection names WHICH environment variable carries its key (``api_key_env``) and WHERE requests
+go (``api_base``), and the monitor sends that variable's value to that host; the format cannot
+limit either. Never load a file from another party. A key is never in the file: a credential-
+looking field name or value is refused, and a refusal names the part and the rule, never a value.
+A connection with ``api_base`` and no ``api_key_env`` leaves the key to litellm, whose
+OpenAI-compatible path falls back to the ambient ``OPENAI_API_KEY``.
 
 Interface contract:
 
 - ``read_role_file(path) -> RoleFile``: reads and validates the file. Every failure is ONE
-  ``ValueError`` (``"role file: ..."``) naming the class of the problem, never the content and
-  never the path: a missing path, a directory or other non-regular file, an unreadable file
-  (the ``OSError`` class is named), a file over ``ROLE_FILE_MAX_BYTES``, bytes that are not
-  UTF-8, JSON that does not parse (line and column only), a duplicate key at any depth, a
-  ``NaN`` or infinite number, an integer of more than 4300 digits (Python's own limit, said in
-  one line of this contract), a document nested too deeply, and every rule above.
-- ``read_role_document(data) -> RoleFile``: the same rules over an already parsed value (a
-  mapping; no file I/O, never mutates ``data``), for a caller that holds the JSON in memory.
-- ``read_connection_records(data) -> dict[str, ConnectionRecord]``: the connection rules alone,
-  over the value of the ``connections`` key. The monitor builds its interfaces from these
-  records, so there is one definition of the format.
-- ``RoleFile``: ``connections`` (read-only name to ``ConnectionRecord``, sorted by name) and
-  ``facts`` (the ``RoleFacts`` of the same file, so a checker and a builder of interfaces read
-  one parse). ``ConnectionRecord``: ``model``, ``temperature``, ``max_tokens``, ``api_base``,
-  ``api_key_env`` (frozen; the unset optional ones are ``None``). Neither holds a key, only the
-  NAME of the variable that does.
+  ``ValueError`` (``"role file: ..."``) naming the class of the problem, never the content or the
+  path (a bad path, an unreadable or oversized file, bad UTF-8 or JSON, a duplicate key, a
+  non-finite number, an integer over Python's 4300-digit limit, too deep a document, any rule).
+- ``read_role_document(data) -> RoleFile``: the same rules over a parsed mapping; no I/O, never
+  mutates ``data``.
+- ``read_connection_records(data) -> dict[str, ConnectionRecord]``: the connection rules alone
+  (the value of ``connections``); the monitor builds its interfaces from these records.
+- ``RoleFile``: ``connections`` (read-only, sorted name to ``ConnectionRecord``) and ``facts``
+  (the ``RoleFacts`` of the same parse). ``ConnectionRecord``: ``model``, ``temperature``,
+  ``max_tokens``, ``api_base``, ``api_key_env`` (frozen, unset optionals ``None``); neither holds a
+  key, only the NAME of the variable that does.
 
 Imports only ``core`` and the kernel (``fsm_llm.constants``), never an interface or a registry.
 """

@@ -1,42 +1,32 @@
 """
-The role operations of the op lane (plan 32019baf, step 31, D-018, D-019).
+The role operations of the op lane (plan 32019baf, step 31, D-018, D-019; ``docs/agents_in_fsm.md``
+"The builders").
 
-A design session over an FSM edits the compact spec by a closed list of operations (``ops.py``).
-With the operator's names-only ``RoleFacts`` the list grows by four operations on the spec's
-``roles`` list, and ``add_state`` takes an optional ``role``; with ``roles=None`` NONE of this
-exists: ``OPS``, ``RESPONSE_FORMAT``, the edit prompt and every refusal line of ``ops.py`` are byte
-for byte what they were (``tests/test_fsm_llm_meta/test_builder_prompt_bytes.py``), and a role op is
-"not one of" the six like any other word. The operator gate is the constructor argument that
-carries the facts (``DesignSession(roles=)``, ``EditLane(roles=)``): never a reply or a request
-field.
+With the operator's names-only ``RoleFacts`` the closed list of ops of ``ops.py`` grows by four
+operations on the spec's ``roles`` list, and ``add_state`` takes an optional ``role``. With
+``roles=None`` NONE of this exists: ``OPS``, ``RESPONSE_FORMAT``, the edit prompt and every refusal
+line are byte for byte what they were (``test_builder_prompt_bytes.py``). The gate is the
+constructor argument that carries the facts (``DesignSession(roles=)``, ``EditLane(roles=)``),
+never a reply or a request field. No model call, no state; it imports ``ops``, which imports it
+lazily only for a roles-mode call.
 
-Interface contract
-------------------
-The four role operations
-  ``add_role(name, persona?, instructions?, model?, context_scope?)``, ``update_role(name, <the
-  same fields>)``, ``remove_role(name)`` (every state that wore it stops wearing it) and
-  ``set_state_role(state_id, role)`` (``""`` takes the role off the state).
-``op_args(facts)``
-  the per-op argument table (required, optional) of the roles mode: the six ops of ``ops._ARGS``
-  with ``add_state`` gaining ``role``, then the four role operations; ``model`` is offered only when the facts
-  hold a connection. ``arg_schemas(facts)`` and ``response_format(facts)`` are its structured
-  response (``model`` an ``enum`` of the connections, a role name an identifier).
-``apply_role_op(work, op, label, facts)``
-  one checked role op applied to ``work`` (the working copy of ``ops.apply_ops``) in place: ``None``
-  when it changed the spec, else the refusal line (the whole list is then void, as for any op).
-  Every role text, ``model`` and ``read_keys`` is judged by ``meta_builder.roles.compile_role``, the
-  ONE rule of a model-written role (step 28), never copied here; at most ``MAX_ROLES`` roles. The
-  spec keeps ``roles`` only while it holds one.
-``wear_role(work, state, value, label)``
-  the ``role`` of ``add_state`` and ``set_state_role``: ``value`` must name a role of ``work`` (code
-  checks the membership; the schema only gives the identifier shape) or be empty (no role).
-``bad_arg(arg, value)``
-  why a role argument is refused by type and size (the meaning is ``compile_role``'s).
-``instructions(facts)``
-  the lines the edit prompt gains in the roles mode.
+Interface contract:
 
-This module makes no model call and has no state. It imports ``ops`` (which imports it lazily, only
-for a roles-mode call).
+- The four operations: ``add_role(name, persona?, instructions?, model?, context_scope?)``,
+  ``update_role(name, <same fields>)``, ``remove_role(name)`` (every state that wore it stops
+  wearing it) and ``set_state_role(state_id, role)`` (``""`` takes the role off the state).
+- ``op_args(facts)``: the per-op argument table (required, optional) of the roles mode: the six ops
+  of ``ops._ARGS`` with ``add_state`` gaining ``role``, then the four; ``model`` is offered only when
+  the facts hold a connection. ``arg_schemas(facts)`` and ``response_format(facts)`` are its
+  structured response (``model`` an ``enum`` of the connections).
+- ``apply_role_op(work, op, label, facts)``: one checked role op applied in place to ``work`` (the
+  working copy of ``ops.apply_ops``): ``None`` when it changed the spec, else the refusal line (the
+  whole list is then void, as for any op). Role text, ``model`` and ``read_keys`` are judged by
+  ``meta_builder.roles.compile_role``, the ONE rule of a model-written role; at most ``MAX_ROLES``
+  roles; the spec keeps ``roles`` only while it holds one.
+- ``wear_role(work, state, value, label)``: the ``role`` of ``add_state`` and ``set_state_role``;
+  ``value`` must name a role of ``work`` or be empty. ``bad_arg(arg, value)``: why a role argument
+  is refused by type and size. ``instructions(facts)``: the lines the edit prompt gains.
 """
 
 from __future__ import annotations

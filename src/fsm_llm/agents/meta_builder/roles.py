@@ -1,47 +1,36 @@
 """The safety core of a model-written role (plan 32019baf step 28, D-018, D-019).
 
-A builder may write roles only when the OPERATOR enabled them: ``MetaBuilderAgent(roles=)`` is a
-names-only ``RoleFacts`` (``core.verify.roles``) and never a reply or a request field; with it
-off, a reply's ``roles`` is ignored like any unknown key and nothing here runs. This module is
-the one place where model-proposed role text becomes a role of the document: pure functions, no
-builder, no model call, no I/O.
+A builder writes roles only when the OPERATOR enabled them: ``MetaBuilderAgent(roles=)`` is a
+names-only ``RoleFacts`` and never a reply or a request field; with it off a reply's ``roles`` is
+ignored like any unknown key. This module is the one place where model-proposed role text becomes a
+role of the document: pure functions, no builder, no model call, no I/O (rules in
+``docs/agents_in_fsm.md`` "The builders").
 
 Interface contract:
 
-- ``check_role_name(name) -> str``: the stripped name when it is a role NAME (an ASCII identifier
-  of at most ``ROLE_ID_MAX_LENGTH`` characters, the loader's own rule); else ``BuilderError``.
-  Defined beside ``check_context_key`` in ``meta_builders/fsm.py`` (the builder's ``set_role`` and
-  ``add_state`` need it below this package) and re-exported here.
+- ``check_role_name(name) -> str``: the stripped name when it is a role NAME (the loader's rule),
+  else ``BuilderError``. Defined in ``meta_builders/fsm.py`` and re-exported here.
 - ``compile_role(spec, facts) -> (role | None, errors)``: ``spec`` is ONE role as a mapping with the
   keys ``name``, ``persona``, ``instructions``, ``model`` and ``context_scope`` (``{"read_keys":
-  [...]}``); ``None`` or ``""`` is unset. ``facts`` is the operator's ``RoleFacts`` (``None``: roles
-  are off, every role is refused). ``role`` is the plain dict for ``FSMDefinition.roles[name]``
-  with only the fields that were set, or ``None`` when ANY line was refused (a half role is never
-  written); ``errors`` are refusal lines naming the role, none dropped silently. Never raises for
-  a spec of any shape; a MALFORMED ``facts`` (an operator bug) raises ``ValueError`` from
-  ``read_facts``.
-- ``compile_roles(specs, facts) -> (roles, errors)``: ``specs`` the reply's list. ``roles`` maps a
-  role name to its dict, in reply order; only the first ``MAX_ROLES`` entries are read and the rest
-  are one refusal line; a name defined twice reads the first and refuses the second.
+  [...]}``; ``None`` or ``""`` is unset); ``facts`` the operator's ``RoleFacts`` (``None``: roles
+  are off, every role is refused). ``role`` is the plain dict for ``FSMDefinition.roles[name]`` with
+  the set fields only, or ``None`` when ANY line was refused (a half role is never written);
+  ``errors`` name the role and none is dropped silently. Never raises for a spec of any shape; a
+  MALFORMED ``facts`` raises ``ValueError`` from ``read_facts``.
+- ``compile_roles(specs, facts) -> (roles, errors)``: the reply's list, in reply order; only the
+  first ``MAX_ROLES`` are read (the rest are one refusal line) and a name defined twice refuses
+  the second.
 
-What is refused, each as an error line and never repaired silently:
+Refused, each as an error line and never repaired silently: a bad or repeated name; a key outside
+``ROLE_SPEC_FIELDS`` (``tools``, ``approval`` and ``max_seconds`` are call-only and never offered);
+a ``model`` that is not a connection of the facts (a provider id, a typo or an invented name never
+reaches the document); a ``read_keys`` entry that fails ``check_context_key`` or too many of them;
+a ``persona`` or ``instructions`` over the loader's cap or holding a control, format or ANSI
+character other than ``\\n`` and ``\\t`` (refused, not cut or stripped); a value of the wrong type.
 
-- a name that is not an identifier, a name given twice, more than ``MAX_ROLES`` roles;
-- a key outside the five of ``ROLE_SPEC_FIELDS`` (``tools``, ``approval`` and ``max_seconds`` are
-  call-only and are never offered; ``write_keys`` of the scope is advisory and not offered);
-- ``model`` that is not a member of ``facts.connections`` (so a provider id, a typo or an
-  invented name never reaches the document; with no connection in the facts any ``model`` is
-  refused);
-- a ``read_keys`` entry that fails ``check_context_key`` (internal-prefixed, secret-looking, not
-  an identifier), more than ``MAX_ROLE_READ_KEYS`` of them;
-- ``persona`` or ``instructions`` longer than the loader's cap (refused, not cut) or holding a
-  control, format or ANSI character other than ``\\n`` and ``\\t`` (refused, not stripped: what
-  ``strip_unsafe_text(multiline=True)`` would change is what is refused);
-- a value of the wrong type.
-
-The result is checked once more by the loader's own ``Role`` model, so the builder cannot write
-what the loader would refuse. G5 (``roles-set`` and ``role-set``) and V7 are untouched: the builder
-is an operator tool and its document is never model-origin.
+The result is checked once more by the loader's own ``Role`` model. G5 (``roles-set`` and
+``role-set``) and V7 are untouched: the builder is an operator tool and its document is never
+model-origin.
 """
 
 from __future__ import annotations
