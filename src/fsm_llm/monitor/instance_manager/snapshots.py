@@ -107,6 +107,7 @@ def snapshot_from_api(
                 metadata.get(METADATA_KEY_TRANSITION_CLASSIFICATION)
             ),
             cut_off=cut_off,
+            role=current_state.get("role"),
         )
     except Exception as e:
         logger.debug(f"Failed to get conversation snapshot for {conversation_id}: {e}")

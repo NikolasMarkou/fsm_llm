@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fsm_llm import API
+from fsm_llm import API, RoleCatalog
 from fsm_llm.core.codes import MessageSource, Status, message_source
 from fsm_llm.core.definitions import DEFAULT_SYNTHESIS_RESULT_KEY, MissingExecutorError
 from fsm_llm.core.fsm_library import load_fsm
@@ -33,6 +33,7 @@ from ..exceptions import (
 from .examples import load_preset_json
 from .handlers import register_monitor_handlers
 from .managed import ManagedFSM, _new_instance_id
+from .roles import role_error_text
 from .surface import _InstanceSurface
 
 # the three final `synthesis_result` statuses (the wire strings of `core.codes.Status`; the
@@ -41,8 +42,13 @@ _FINAL = (Status.OK.value, Status.FAILED.value, Status.ABORTED.value)
 _MAX_STEP_ON = 3  # a router state after a failure, then the reply state
 
 
-def _refusal(e: MissingExecutorError) -> str:
+def _refusal(e: MissingExecutorError, fsm_data: dict[str, Any] | None = None) -> str:
     """The 400 text for a state kind the monitor cannot run, in dashboard words.
+
+    A refusal that names a role (``details["role"]``, a role that needs a catalog the monitor has
+    not got or lacks a name of, plan 32019baf step 24) says so in ``roles.role_error_text``'s words.
+    A ``call`` state keeps the D-034 text below byte for byte; when that state wears a role
+    (read from ``fsm_data``) one clause names the role and says it is shown, not run.
 
     # DECISION plan-2026-11-28T175224-276ef57a/D-022
     # Core's message tells a Python caller to pass `executors=`/`targets=`, which a dashboard user
@@ -56,12 +62,19 @@ def _refusal(e: MissingExecutorError) -> str:
     # poll. Do NOT wire `targets=` into the chat and do NOT drop the reason or the remedy
     # (`fsm-llm-run`, or a workflow step).
     """
+    if (text := role_error_text(e)) is not None:
+        return text
     where = f" ('{e.state_id}')" if e.state_id else ""
     if e.kind == "call":
+        states = (fsm_data or {}).get("states")
+        state = states.get(e.state_id) if isinstance(states, dict) else None
+        role = state.get("role") if isinstance(state, dict) else None
+        wears = f" (the state wears role '{role}', which is shown and checked, not run)"
         return (
             f"this FSM has a 'call' state{where}, which the monitor cannot run: a call hands the "
             "chat to the child and the next messages drive it, and a strategy is built for a run "
             "loop, not a chat; run the target with fsm-llm-run or as a workflow step"
+            + (wears if isinstance(role, str) else "")
         )
     what = f"a '{e.kind}' state" if e.kind else "a state of a kind it cannot run"
     return (
@@ -71,13 +84,18 @@ def _refusal(e: MissingExecutorError) -> str:
 
 
 def _build_api(
-    library: Path | None, fsm_data: dict[str, Any], model: str, temperature: float
+    library: Path | None,
+    fsm_data: dict[str, Any],
+    model: str,
+    temperature: float,
+    roles: RoleCatalog | None = None,
 ) -> API:
     """The ``API`` of a definition, with a ``SynthesizeExecutor`` only when a library is attached.
 
-    Contract: raises ``ValueError`` (a 400) for a state kind the monitor cannot run. The executor
-    is built here, in server code, from the launch model and the library; nothing of it comes
-    from a request.
+    Contract: raises ``ValueError`` (a 400) for a state kind the monitor cannot run and for a role
+    that needs a catalog the monitor has not got (*roles* is the manager's catalog or ``None``; a
+    persona-only role needs none). The executor is built here, in server code, from the launch
+    model and the library; nothing of it comes from a request.
     """
     executors = None
     while True:
@@ -87,6 +105,7 @@ def _build_api(
                 model=model,
                 temperature=temperature,
                 executors=executors,
+                roles=roles,
             )
         except MissingExecutorError as e:
             # DECISION plan-2026-11-28T175224-276ef57a/D-035
@@ -113,7 +132,7 @@ def _build_api(
                 )
                 executors = [SynthesizeExecutor(synthesizer)]
                 continue
-            raise ValueError(_refusal(e)) from e
+            raise ValueError(_refusal(e, fsm_data)) from e
 
 
 def _step_on(inst: ManagedFSM, conversation_id: str, response: str) -> str:
@@ -167,7 +186,9 @@ class FsmMixin(_InstanceSurface):
         if fsm_data is None:
             raise ValueError("Must provide either preset_id, fsm_json or library_name")
         instance_id = _new_instance_id()
-        api = _build_api(self._library, fsm_data, resolve_model(model), temperature)
+        api = _build_api(
+            self._library, fsm_data, resolve_model(model), temperature, self.roles
+        )
 
         # Per-instance collector, wired next to the global one
         collector = self._new_collector()
@@ -185,6 +206,11 @@ class FsmMixin(_InstanceSurface):
             sid: state["synthesize"].get("result_key", DEFAULT_SYNTHESIS_RESULT_KEY)
             for sid, state in fsm_data["states"].items()
             if state.get("synthesize")
+        }
+        managed.state_roles = {
+            sid: state["role"]
+            for sid, state in fsm_data["states"].items()
+            if isinstance(state.get("role"), str)
         }
         try:
             self._register_instance(managed, collector, "FSM")

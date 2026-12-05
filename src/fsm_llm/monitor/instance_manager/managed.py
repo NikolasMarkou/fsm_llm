@@ -68,6 +68,8 @@ class ManagedFSM(_ManagedBase):
         self.synthesize_keys: dict[
             str, str
         ] = {}  # synthesize state id -> its result key
+        # state id -> the NAME of the role it wears (read from the launched definition)
+        self.state_roles: dict[str, str] = {}
 
     def to_info(self) -> InstanceInfo:
         return self._info(

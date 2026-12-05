@@ -67,6 +67,7 @@ ROW_FIELDS = {
     "takes_tools",
     "tool_names",
     "drawable",
+    "needs_roles",
 }
 _LOAD = "fsm_llm.engine.executables.registry.ExecutableRegistry.load_sources"
 

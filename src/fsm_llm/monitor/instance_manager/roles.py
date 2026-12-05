@@ -28,6 +28,12 @@ Interface contract:
   ``api_key_env`` is unset or blank; its message names the variable NAME. ``RoleCatalog.interface`` re-raises
   every factory failure as an ``FSMError`` that names the exception CLASS only, so the factory also logs one
   WARNING with the name of the variable for the operator.
+- ``role_error_text(error) -> str | None``: the dashboard words for the ``MissingExecutorError`` that ``API`` raises
+  for a role it cannot serve (``error.details`` holds ``role``, ``missing`` and ``name``, set by core); ``None`` for any
+  other error. With no catalog: "this FSM has role 'x' that names connection 'y'; start the monitor with --roles FILE"
+  (and the state, when core names one); with a catalog that lacks a name: "role 'x' names connection 'y' that the
+  --roles file does not define"; a tool that needs approval and no approval that approves it (the monitor has no
+  approver) has its own line. It never carries core's Python advice, a value, a path or the text of a role.
 - ``first_catalog_need(roles) -> tuple[str, str, str] | None``: ``roles`` is the raw ``roles`` table of a
   definition (a mapping of name to a mapping of fields, as read from JSON); returns ``(role, needs, name)``
   of the first role that names a connection, an approval or a tool (``needs`` is ``connection``, ``approval``
@@ -47,7 +53,13 @@ from fsm_llm.logging import logger
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolAnnotations, ToolRegistry
 
-__all__ = ["RoleConnectionError", "build_role_catalog", "first_catalog_need"]
+__all__ = [
+    "RoleConnectionError",
+    "build_role_catalog",
+    "first_catalog_need",
+    "missing_catalog_text",
+    "role_error_text",
+]
 
 STUB_TOOL_REFUSAL = (
     "this tool is not available in the monitor (a role tool is a stub here)"
@@ -127,6 +139,38 @@ def build_role_catalog(path: str | os.PathLike[str]) -> RoleCatalog:
         tools=_role_tool_stubs(loaded.facts.tools),
         approvals={name: HumanInTheLoop() for name in loaded.facts.approvals},
     )
+
+
+def missing_catalog_text(
+    what: str, role: str, needs: str, name: str, state_id: str | None = None
+) -> str:
+    """The refusal of a *what* (``FSM`` or ``agent``) whose *role* names *needs* *name* and no catalog is attached."""
+    where = f" (state '{state_id}')" if state_id else ""
+    return (
+        f"this {what} has role '{role}' that names {needs} '{name}'; "
+        f"start the monitor with --roles FILE{where}"
+    )
+
+
+def role_error_text(error: Any) -> str | None:
+    """The dashboard words for the role refusal *error* of ``API`` (see the module contract), else ``None``."""
+    details = getattr(error, "details", None) or {}
+    role = details.get("role")
+    if role is None:
+        return None
+    missing, name = details.get("missing"), details.get("name", "?")
+    if missing == "catalog":
+        return missing_catalog_text(
+            "FSM", role, details.get("needs", "a name"), name, error.state_id
+        )
+    if missing == "approval_for_tool":
+        return (
+            f"role '{role}' holds tool '{name}' that needs approval, and no approval of "
+            "the --roles file approves it (the monitor has no approver)"
+        )
+    if missing in ("connection", "tool", "approval"):
+        return f"role '{role}' names {missing} '{name}' that the --roles file does not define"
+    return f"role '{role}' cannot be served by the monitor ({missing})"
 
 
 def first_catalog_need(roles: Any) -> tuple[str, str, str] | None:

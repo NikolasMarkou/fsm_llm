@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from fsm_llm import RoleCatalog
 from fsm_llm.agents import AgentConfig, ToolDefinition, ToolRegistry, create_agent
 from fsm_llm.core.definitions.executable import Capability, scan_placeholders
 from fsm_llm.core.definitions.executable_instance import render_inputs
@@ -49,6 +50,7 @@ from ..exceptions import (
 from .handlers import _build_context_capture_handlers, _build_monitor_handlers
 from .managed import ManagedAgent, _new_instance_id
 from .registry import build_executable_registry
+from .roles import first_catalog_need, missing_catalog_text
 from .surface import _InstanceSurface
 
 # DECISION plan-2026-11-19T025425-51fde95b/D-058
@@ -102,6 +104,11 @@ def _served_from(registry: ExecutableRegistry, ident: str, prefix: str | None) -
     return prefix is not None and source is not None and source.startswith(prefix)
 
 
+def _role_need(preview: dict[str, Any] | None) -> tuple[str, str, str] | None:
+    """``(role, needs, name)`` of the first role of the drawn FSM that needs a catalog, else ``None``."""
+    return first_catalog_need((preview or {}).get("roles"))
+
+
 def _tool_name_ok(name: str) -> bool:
     """Whether ``ToolDefinition`` (the one tool-name rule) takes *name*; a row naming others cannot launch."""
     try:
@@ -125,7 +132,13 @@ def _agent_row(executable: Any, library: bool = False) -> dict[str, Any]:
     ``library`` marks a document served from the library's ``executables`` directory: it is
     launchable only when it needs no tool and never takes one (D-058: no stub tool is ever given
     to a library agent).
+
+    ``needs_roles`` is true when the FSM the row draws holds a role that names a connection, an
+    approval or a tool (a name only a role catalog can serve): such an agent still lists as launchable
+    and a launch with no catalog is refused with the role-aware text (plan 32019baf step 24). A file
+    with no preview (it needs an option, swarm) cannot be read for it and reports false.
     """
+    preview = _preview(executable)
     needs = "tools" in executable.requires.callables
     tools = executable.requires.tools
     names = list(tools) if isinstance(tools, list) else []
@@ -140,7 +153,8 @@ def _agent_row(executable: Any, library: bool = False) -> dict[str, Any]:
         "needs_tools": needs,
         "takes_tools": takes and not library,
         "tool_names": names,
-        "drawable": _preview(executable) is not None,
+        "drawable": preview is not None,
+        "needs_roles": _role_need(preview) is not None,
     }
 
 
@@ -366,6 +380,14 @@ class AgentsMixin(_InstanceSurface):
             raise ValueError(
                 f"{agent_type} requires at least one tool to be configured"
             )
+        # a role that names a connection, an approval or a tool needs the monitor's catalog (the one
+        # `--roles FILE` or `attach_roles` gave; a request never names one): refused here, in words
+        roles: RoleCatalog | None = None
+        if row["needs_roles"]:
+            roles = self.roles
+            need = _role_need(_preview(executables.get(agent_type)))
+            if roles is None and need is not None:
+                raise ValueError(missing_catalog_text("agent", *need))
         self._check_agent_capacity()
         run_task = _rendered_task(executables.get(agent_type), task)
 
@@ -401,7 +423,7 @@ class AgentsMixin(_InstanceSurface):
 
         thread = threading.Thread(
             target=self._run_agent,
-            args=(managed, config, registry, handlers, executables, run_task),
+            args=(managed, config, registry, handlers, executables, run_task, roles),
             name=f"agent-{instance_id}",
             daemon=True,
         )
@@ -449,11 +471,13 @@ class AgentsMixin(_InstanceSurface):
         handlers: list[Any],
         executables: ExecutableRegistry,
         run_task: str,
+        roles: RoleCatalog | None = None,
     ) -> None:
         """Body of the agent's background thread; ``executables`` is the registry the launch
         read its rows from (never re-read: an ``attach_executables`` in between must not change it)
         and ``run_task`` the task text after ``contract.input_templates`` (``managed.task`` is the
-        caller's own)."""
+        caller's own); ``roles`` is the monitor's catalog, passed to ``create_agent`` only for an agent
+        whose FSM holds a role that needs one."""
         try:
             if managed.cancel_event.is_set():
                 with self._lock:
@@ -467,6 +491,8 @@ class AgentsMixin(_InstanceSurface):
             }
             if tools is not None:
                 kwargs["tools"] = tools
+            if roles is not None:
+                kwargs["roles"] = roles
             agent = create_agent(managed.agent_type, **kwargs)
             result = agent.run(run_task)
 

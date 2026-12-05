@@ -16,7 +16,7 @@ from fsm_llm.core.visualize import build_fsm_graph
 from fsm_llm.logging import logger
 
 from ..constants import VIZ_EDGE_LABEL_CHARS
-from ..definitions import FSMSnapshot, StateInfo, TransitionInfo
+from ..definitions import FSMSnapshot, RoleInfo, StateInfo, TransitionInfo
 from ..instance_manager import find_examples_dir, load_preset_json, read_json_file
 from .application import app, get_flows, get_manager
 from .support import _json_body
@@ -45,6 +45,47 @@ def _snapshot_or_400(data: Any) -> FSMSnapshot:
         raise HTTPException(
             status_code=400, detail="failed to parse FSM definition"
         ) from e
+
+
+def _names(value: Any) -> list[str] | None:
+    """*value* as a list of strings, else ``None`` (a role field of a definition no loader has judged)."""
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return value
+    return None
+
+
+def _role_infos(data: dict[str, Any]) -> list[RoleInfo]:
+    """The ``roles`` table of a raw definition as display rows: names and flags, never an instruction text."""
+    table = data.get("roles")
+    if not isinstance(table, dict):
+        return []
+    rows = []
+    for name, role in table.items():
+        if not isinstance(role, dict):
+            continue
+        scope = role.get("context_scope")
+        persona, model, approval = (
+            role.get("persona"),
+            role.get("model"),
+            role.get("approval"),
+        )
+        seconds = role.get("max_seconds")
+        rows.append(
+            RoleInfo(
+                name=str(name),
+                persona=persona if isinstance(persona, str) else None,
+                connection=model if isinstance(model, str) else None,
+                tools=_names(role.get("tools")),
+                approval=approval if isinstance(approval, str) else None,
+                scope=_names(scope.get("read_keys"))
+                if isinstance(scope, dict)
+                else None,
+                max_seconds=float(seconds)
+                if isinstance(seconds, (int, float)) and not isinstance(seconds, bool)
+                else None,
+            )
+        )
+    return rows
 
 
 def _fsm_dict_to_snapshot(data: dict[str, Any]) -> FSMSnapshot:
@@ -77,6 +118,9 @@ def _fsm_dict_to_snapshot(data: dict[str, Any]) -> FSMSnapshot:
                 is_terminal=len(transitions_raw) == 0,
                 transition_count=len(transitions_raw),
                 transitions=transitions,
+                role=state_def["role"]
+                if isinstance(state_def.get("role"), str)
+                else None,
             )
         )
 
@@ -88,6 +132,7 @@ def _fsm_dict_to_snapshot(data: dict[str, Any]) -> FSMSnapshot:
         persona=data.get("persona"),
         state_count=len(states),
         states=states,
+        roles=_role_infos(data),
     )
 
 
