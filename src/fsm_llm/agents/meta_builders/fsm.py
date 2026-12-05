@@ -359,15 +359,6 @@ class FSMArtifactBuilder(ArtifactBuilder):
         self.roles[name] = copy.deepcopy(role)
         return self
 
-    def remove_role(self, name: str) -> FSMArtifactBuilder:
-        """Remove the role ``name`` and take it off every state that wore it. A missing role is
-        a no-op; returns self."""
-        if self.roles.pop(name, None) is not None:
-            for state in self.states.values():
-                if state.get("role") == name:
-                    del state["role"]
-        return self
-
     def remove_state(self, state_id: str) -> FSMArtifactBuilder:
         """Remove a state. A missing item is a no-op; returns self."""
         if state_id not in self.states:

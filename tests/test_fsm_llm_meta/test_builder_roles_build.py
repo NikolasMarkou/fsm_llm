@@ -227,17 +227,6 @@ class TestTheBuilder:
             FSMDefinition.model_fields["version"].default
         )
 
-    def test_remove_role_takes_it_off_every_state(self):
-        builder = self._builder().remove_role("voice")
-
-        assert builder.roles == {} and "roles" not in builder.to_dict()
-        assert "role" not in builder.states["a"]
-
-    def test_removing_a_missing_role_is_a_no_op(self):
-        builder = self._builder()
-
-        assert builder.remove_role("ghost").roles == {"voice": {"persona": "Calm."}}
-
     def test_a_state_may_not_wear_an_undefined_role(self):
         with pytest.raises(BuilderError, match="not defined in roles"):
             FSMArtifactBuilder().add_state("a", "A", "A", role="ghost")

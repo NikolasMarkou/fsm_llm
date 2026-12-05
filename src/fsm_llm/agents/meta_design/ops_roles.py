@@ -12,13 +12,13 @@ field.
 
 Interface contract
 ------------------
-``ROLE_OPS``
+The four role operations
   ``add_role(name, persona?, instructions?, model?, context_scope?)``, ``update_role(name, <the
   same fields>)``, ``remove_role(name)`` (every state that wore it stops wearing it) and
   ``set_state_role(state_id, role)`` (``""`` takes the role off the state).
 ``op_args(facts)``
   the per-op argument table (required, optional) of the roles mode: the six ops of ``ops._ARGS``
-  with ``add_state`` gaining ``role``, then ``ROLE_OPS``; ``model`` is offered only when the facts
+  with ``add_state`` gaining ``role``, then the four role operations; ``model`` is offered only when the facts
   hold a connection. ``arg_schemas(facts)`` and ``response_format(facts)`` are its structured
   response (``model`` an ``enum`` of the connections, a role name an identifier).
 ``apply_role_op(work, op, label, facts)``
@@ -62,7 +62,6 @@ from .ops import (
 
 __all__ = [
     "ROLE_ARG_NAMES",
-    "ROLE_OPS",
     "apply_role_op",
     "arg_schemas",
     "bad_arg",
@@ -72,7 +71,6 @@ __all__ = [
     "wear_role",
 ]
 
-ROLE_OPS = ("add_role", "update_role", "remove_role", "set_state_role")
 _ROLE_FIELDS = ("persona", "instructions", "model", "context_scope")
 ROLE_ARG_NAMES = frozenset({"name", "role", *_ROLE_FIELDS})
 

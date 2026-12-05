@@ -1374,7 +1374,6 @@ fsm_llm.agents.FSMArtifactBuilder class(ArtifactBuilder)
   def add_transition(self, from_state: str, target_state: str, description: str, priority: int = 100, conditions: list[dict[str, Any]] | None = None) -> FSMArtifactBuilder
   property artifact_type
   def get_missing_fields(self) -> list[str]
-  def remove_role(self, name: str) -> FSMArtifactBuilder
   def remove_state(self, state_id: str) -> FSMArtifactBuilder
   def remove_transition(self, from_state: str, target_state: str) -> FSMArtifactBuilder
   property roles
