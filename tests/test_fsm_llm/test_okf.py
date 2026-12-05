@@ -72,6 +72,7 @@ from fsm_llm.okf.cli import main as okf_cli_main
 from fsm_llm.security import resolve_within
 from fsm_llm.testing import MockLLM2Interface
 from tests.conftest import cpu_timer, symlink_or_skip
+from tests.test_fsm_llm.support import _isolated
 
 
 class TestResolveWithin:
@@ -2136,16 +2137,7 @@ class TestLayering:
             "    assert lazy not in sys.modules, lazy\n"
             "print('ok')\n"
         )
-        result = subprocess.run(
-            [sys.executable, "-I", "-c", probe],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            cwd=Path(__file__).resolve().parents[2],
-        )
-
-        assert result.returncode == 0, result.stderr
-        assert result.stdout.strip() == "ok"
+        _isolated(probe, stdout="ok")
 
 
 _SRC_ROOT = Path(__file__).parents[2] / "src" / "fsm_llm"

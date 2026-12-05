@@ -19,7 +19,7 @@ The test files come in these kinds.
 ```mermaid
 flowchart LR
     conf[tests/conftest.py<br/>MockLLM2Interface, fixtures] --> T[test_*.py]
-    lconf[conftest.py<br/>minimal_fsm_dict, log] --> T
+    lconf[conftest.py<br/>minimal_fsm_dict, log, after_crash] --> T
     fx[fixtures/<br/>secret-filter corpora] --> ctx[test_context_unit.py]
     T --> core[src core modules]
     ctx --> core
@@ -29,9 +29,9 @@ The `fixtures/` package holds hand-written lists of context key names and values
 
 ## Files
 
-- `conftest.py` - the `minimal_fsm_dict` fixture (a one-state FSM with only required fields) and the `log` fixture (an `EventLog` in a temporary directory, closed at teardown, shared by the event log tests).
+- `conftest.py` - the `minimal_fsm_dict` fixture (a one-state FSM with only required fields) the `log` fixture (an `EventLog` in a temporary directory, closed at teardown, shared by the event log tests) and the `after_crash` fixture (a new `EventLog` on the same directory after the first was closed).
 - `event_log_support.py` - helpers the event log test files share (scripted provider replies and chunks, a wrapper interface, the child process environment, the reopen after a kill, `tree_files` and `tree_bytes` that skip byte-range-locked `.lock` files, and `child_process` and `wait_ready` that start a child Python process and wait for its announced point). Not collected: the name has no `test_` prefix.
-- `support.py` - helpers that more than one test file uses (FSM builders, fake provider responses, scripted providers). Not collected: the name has no `test_` prefix.
+- `support.py` - helpers that more than one test file uses (FSM builders, fake provider responses, scripted providers, `configure_mock_extract_field`, the tree `_snapshot`, `_cli_capture` and `_isolated`, a `python -I` child that must exit 0). Not collected: the name has no `test_` prefix.
 - `kind_corpus.py` - the corpus and recording code behind `test_kind_equality.py` (the example FSMs, the agent, `native_fc`, meta and reasoning builders, the synthesis-bench FSMs and hand-written completion and synthesize fixtures, plus scripted turns). Not collected; `python -m tests.test_fsm_llm.kind_corpus --write` regenerates the baseline, `--show CASE` prints one record.
 - `fixtures/` - labelled corpora for the secret filter (`context_key_corpus.py`, `holdout_key_corpus.py`, `census_key_corpus.py`).
 - `test_api.py`, `test_api_elaborate.py` - the `API` class: loading definitions, starting and running conversations, FSM stacking.

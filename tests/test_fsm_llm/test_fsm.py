@@ -1,33 +1,11 @@
 from __future__ import annotations
 
 import json
+import threading
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-
-
-def configure_mock_extract_field(mock_llm, mock_data=None):
-    """Configure a mock LLM with extract_field support."""
-    from fsm_llm.core.definitions import FieldExtractionResponse
-
-    data = mock_data or {}
-
-    def _side_effect(request):
-        value = data.get(request.field_name)
-        return FieldExtractionResponse(
-            field_name=request.field_name,
-            value=value,
-            confidence=1.0 if value is not None else 0.0,
-            reasoning="Mock field extraction",
-            is_valid=value is not None,
-        )
-
-    mock_llm.extract_field.side_effect = _side_effect
-    return mock_llm
-
-
-import threading
-from typing import Any
 
 from fsm_llm.context.layout import (
     DataExtractionPromptBuilder,
@@ -59,6 +37,7 @@ from tests.test_fsm_llm.support import (
     _blocked_fsm,
     _join_all,
     _mock_llm,
+    configure_mock_extract_field,
 )
 
 # Test fixtures

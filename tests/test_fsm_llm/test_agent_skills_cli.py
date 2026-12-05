@@ -28,6 +28,7 @@ from fsm_llm.skills import AgentSkill, SkillCatalog, SkillIssue
 from fsm_llm.skills import catalog as skills_catalog
 from fsm_llm.skills.cli import main
 from tests.conftest import EveryReadLater, symlink_or_skip
+from tests.test_fsm_llm.support import _isolated
 
 _REPO = Path(__file__).resolve().parents[2]
 _ESC, _BIDI, _ZWSP, _CJK = chr(0x1B), chr(0x202E), chr(0x200B), chr(0x7F51)
@@ -691,15 +692,7 @@ class TestWiring:
             "    assert heavy not in sys.modules, heavy\n"
         )
 
-        result = subprocess.run(
-            [sys.executable, "-I", "-c", probe],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            cwd=_REPO,
-        )
-
-        assert result.returncode == 0, result.stderr
+        _isolated(probe)
 
     def test_the_program_name_is_its_own_and_the_source_is_ascii(self) -> None:
         source = (_REPO / "src" / "fsm_llm" / "skills" / "cli.py").read_text("utf-8")

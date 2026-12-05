@@ -8,36 +8,13 @@ context-key cleaning the extraction commit relies on.
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
-import pytest
-
-
-def configure_mock_extract_field(mock_llm, mock_data=None):
-    """Configure a mock LLM with extract_field support."""
-    from fsm_llm.core.definitions import FieldExtractionResponse
-
-    data = mock_data or {}
-
-    def _side_effect(request):
-        value = data.get(request.field_name)
-        return FieldExtractionResponse(
-            field_name=request.field_name,
-            value=value,
-            confidence=1.0 if value is not None else 0.0,
-            reasoning="Mock field extraction",
-            is_valid=value is not None,
-        )
-
-    mock_llm.extract_field.side_effect = _side_effect
-    return mock_llm
-
-
 import math
 from contextlib import contextmanager
 from decimal import Decimal
 from typing import Any, ClassVar
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 from fsm_llm.context import clean_context_keys
 from fsm_llm.context.layout import (
@@ -66,7 +43,11 @@ from fsm_llm.llm import LLMInterface
 from fsm_llm.llm.providers.embedder import _embedding_vectors
 from fsm_llm.logging import logger
 from fsm_llm.testing import MockLLM2Interface
-from tests.test_fsm_llm.support import _TWO_STATE, _c_log_capture
+from tests.test_fsm_llm.support import (
+    _TWO_STATE,
+    _c_log_capture,
+    configure_mock_extract_field,
+)
 
 # ── Helpers ───────────────────────────────────────────────────
 
@@ -776,6 +757,54 @@ class TestProcess:
         assert any("system" in e for e in exchanges)
 
 
+def _transition_fsm():
+    from fsm_llm.core.definitions import TransitionCondition
+
+    return _make_fsm_definition(
+        {
+            "start": State(
+                id="start",
+                description="start description",
+                purpose="Collect the name",
+                required_context_keys=["user_name"],
+                transitions=[
+                    Transition(
+                        target_state="end",
+                        description="name captured",
+                        priority=100,
+                        conditions=[
+                            TransitionCondition(
+                                description="user_name present",
+                                requires_context_keys=["user_name"],
+                            )
+                        ],
+                    )
+                ],
+            ),
+            "end": _make_state("end"),
+        }
+    )
+
+
+class _WmMetaMutatingHandler(BaseHandler):
+    """Writes the two separate FSMContext fields directly (the delta mechanism only
+    reaches context.data) on the instance it was built with."""
+
+    def __init__(self, captured):
+        super().__init__(name="wm_meta_mutator", priority=100)
+        self.captured = captured
+
+    def should_execute(
+        self, timing, current_state, target_state, context, updated_keys=None
+    ):
+        return True
+
+    def execute(self, context):
+        self.captured.context.working_memory.set("scratch", "turn_key", "turn_value")
+        self.captured.context.metadata["turn_meta"] = "turn_value"
+        return {}
+
+
 class TestProcessPass2FailureIsAtomic:
     """H2: a Pass-2 (response-generation) failure must not leave a half-applied
     turn. Pass 1 may commit a transition + extracted data; if Pass 2 raises,
@@ -783,41 +812,13 @@ class TestProcessPass2FailureIsAtomic:
     against the state the user was actually responded from. See decisions.md D-012.
     """
 
-    def _transition_fsm(self):
-        from fsm_llm.core.definitions import TransitionCondition
-
-        return _make_fsm_definition(
-            {
-                "start": State(
-                    id="start",
-                    description="start description",
-                    purpose="Collect the name",
-                    required_context_keys=["user_name"],
-                    transitions=[
-                        Transition(
-                            target_state="end",
-                            description="name captured",
-                            priority=100,
-                            conditions=[
-                                TransitionCondition(
-                                    description="user_name present",
-                                    requires_context_keys=["user_name"],
-                                )
-                            ],
-                        )
-                    ],
-                ),
-                "end": _make_state("end"),
-            }
-        )
-
     def test_pass2_failure_reverts_transition_and_extraction(self):
         llm = _make_mock_llm()
         configure_mock_extract_field(llm, {"user_name": "Alice"})
         # Pass 2 blows up AFTER Pass 1 has committed the transition + extraction.
         llm.generate_response.side_effect = RuntimeError("pass-2 boom")
 
-        pipeline = _make_pipeline(llm=llm, fsm_def=self._transition_fsm())
+        pipeline = _make_pipeline(llm=llm, fsm_def=_transition_fsm())
         instance = _make_instance()
 
         # The exception must propagate to the caller.
@@ -864,25 +865,8 @@ class TestProcessPass2FailureIsAtomic:
 
         captured = instance  # closure ref for the mutating handler
 
-        class _WmMetaMutatingHandler(BaseHandler):
-            """Writes the two separate FSMContext fields directly (the delta
-            mechanism only reaches context.data)."""
-
-            def __init__(self):
-                super().__init__(name="wm_meta_mutator", priority=100)
-
-            def should_execute(
-                self, timing, current_state, target_state, context, updated_keys=None
-            ):
-                return True
-
-            def execute(self, context):
-                captured.context.working_memory.set("scratch", "turn_key", "turn_value")
-                captured.context.metadata["turn_meta"] = "turn_value"
-                return {}
-
         hs = HandlerSystem(handler_error_mode="continue")
-        hs.register_handler(_WmMetaMutatingHandler())
+        hs.register_handler(_WmMetaMutatingHandler(captured))
 
         llm = _make_mock_llm()
         llm.generate_response.side_effect = RuntimeError("pass-2 boom")
@@ -908,7 +892,7 @@ class TestProcessPass2FailureIsAtomic:
         configure_mock_extract_field(llm, {"user_name": "Alice"})
         llm.generate_response.side_effect = interrupt()
 
-        pipeline = _make_pipeline(llm=llm, fsm_def=self._transition_fsm())
+        pipeline = _make_pipeline(llm=llm, fsm_def=_transition_fsm())
         instance = _make_instance()
 
         # The interrupt is the exact type that was raised: never wrapped or swallowed.
@@ -931,7 +915,7 @@ class TestProcessPass2FailureIsAtomic:
                 raise interrupt()
 
         llm = _Interrupting(extraction_data={"user_name": "Alice"})
-        pipeline = _make_pipeline(llm=llm, fsm_def=self._transition_fsm())
+        pipeline = _make_pipeline(llm=llm, fsm_def=_transition_fsm())
         instance = _make_instance()
 
         # Caught inside the coroutine: an interrupt that left the task would leave the loop.
@@ -959,9 +943,7 @@ class TestProcessPass2FailureIsAtomic:
         hs.register_handler(_Interrupting())
         llm = _make_mock_llm()
         configure_mock_extract_field(llm, {"user_name": "Alice"})
-        pipeline = _make_pipeline(
-            llm=llm, fsm_def=self._transition_fsm(), handler_system=hs
-        )
+        pipeline = _make_pipeline(llm=llm, fsm_def=_transition_fsm(), handler_system=hs)
         instance = _make_instance()
 
         with pytest.raises(interrupt):
@@ -1042,34 +1024,6 @@ class TestProcessStreamPass2FailureIsAtomic:
     decisions.md D-004 (mirrors H2/D-012/D-013).
     """
 
-    def _transition_fsm(self):
-        from fsm_llm.core.definitions import TransitionCondition
-
-        return _make_fsm_definition(
-            {
-                "start": State(
-                    id="start",
-                    description="start description",
-                    purpose="Collect the name",
-                    required_context_keys=["user_name"],
-                    transitions=[
-                        Transition(
-                            target_state="end",
-                            description="name captured",
-                            priority=100,
-                            conditions=[
-                                TransitionCondition(
-                                    description="user_name present",
-                                    requires_context_keys=["user_name"],
-                                )
-                            ],
-                        )
-                    ],
-                ),
-                "end": _make_state("end"),
-            }
-        )
-
     def test_stream_pass2_failure_reverts_transition_and_extraction(self):
         llm = _make_mock_llm()
         configure_mock_extract_field(llm, {"user_name": "Alice"})
@@ -1077,7 +1031,7 @@ class TestProcessStreamPass2FailureIsAtomic:
         # deterministic start -> end transition and the user_name extraction.
         llm.generate_response_stream.side_effect = RuntimeError("stream boom")
 
-        pipeline = _make_pipeline(llm=llm, fsm_def=self._transition_fsm())
+        pipeline = _make_pipeline(llm=llm, fsm_def=_transition_fsm())
         instance = _make_instance()
 
         # Consuming the generator must surface the mid-stream exception.
@@ -1105,22 +1059,8 @@ class TestProcessStreamPass2FailureIsAtomic:
 
         captured = instance
 
-        class _WmMetaMutatingHandler(BaseHandler):
-            def __init__(self):
-                super().__init__(name="wm_meta_mutator", priority=100)
-
-            def should_execute(
-                self, timing, current_state, target_state, context, updated_keys=None
-            ):
-                return True
-
-            def execute(self, context):
-                captured.context.working_memory.set("scratch", "turn_key", "turn_value")
-                captured.context.metadata["turn_meta"] = "turn_value"
-                return {}
-
         hs = HandlerSystem(handler_error_mode="continue")
-        hs.register_handler(_WmMetaMutatingHandler())
+        hs.register_handler(_WmMetaMutatingHandler(captured))
 
         llm = _make_mock_llm()
         llm.generate_response_stream.side_effect = RuntimeError("stream boom")
@@ -1156,22 +1096,8 @@ class TestProcessStreamPass2FailureIsAtomic:
         instance.context.working_memory = WorkingMemory()
         captured = instance
 
-        class _WmMetaMutatingHandler(BaseHandler):
-            def __init__(self):
-                super().__init__(name="wm_meta_mutator", priority=100)
-
-            def should_execute(
-                self, timing, current_state, target_state, context, updated_keys=None
-            ):
-                return True
-
-            def execute(self, context):
-                captured.context.working_memory.set("scratch", "turn_key", "turn_value")
-                captured.context.metadata["turn_meta"] = "turn_value"
-                return {}
-
         hs = HandlerSystem(handler_error_mode="continue")
-        hs.register_handler(_WmMetaMutatingHandler())
+        hs.register_handler(_WmMetaMutatingHandler(captured))
 
         def _yield_then_raise(_request):
             # Deliver real chunks to the consumer, THEN drop the backend stream.
@@ -1184,9 +1110,7 @@ class TestProcessStreamPass2FailureIsAtomic:
         configure_mock_extract_field(llm, {"user_name": "Alice"})
         llm.generate_response_stream.side_effect = _yield_then_raise
 
-        pipeline = _make_pipeline(
-            llm=llm, fsm_def=self._transition_fsm(), handler_system=hs
-        )
+        pipeline = _make_pipeline(llm=llm, fsm_def=_transition_fsm(), handler_system=hs)
 
         delivered: list[str] = []
         with pytest.raises(RuntimeError, match="backend dropped mid-stream"):
@@ -1225,7 +1149,7 @@ class TestProcessStreamPass2FailureIsAtomic:
         llm = _make_mock_llm()
         configure_mock_extract_field(llm, {"user_name": "Alice"})
         llm.generate_response_stream.side_effect = _yield_then_interrupt
-        pipeline = _make_pipeline(llm=llm, fsm_def=self._transition_fsm())
+        pipeline = _make_pipeline(llm=llm, fsm_def=_transition_fsm())
         instance = _make_instance()
 
         delivered: list[str] = []
@@ -1249,7 +1173,7 @@ class TestProcessStreamPass2FailureIsAtomic:
                 raise interrupt()
 
         llm = _Interrupting(extraction_data={"user_name": "Alice"})
-        pipeline = _make_pipeline(llm=llm, fsm_def=self._transition_fsm())
+        pipeline = _make_pipeline(llm=llm, fsm_def=_transition_fsm())
         instance = _make_instance()
 
         delivered: list[str] = []
@@ -1268,7 +1192,7 @@ class TestProcessStreamPass2FailureIsAtomic:
         and stays `None`, instead of showing the reply of an earlier non-stream turn."""
         llm = _make_mock_llm()
         llm.generate_response_stream.side_effect = lambda _request: iter(["str", "eam"])
-        pipeline = _make_pipeline(llm=llm, fsm_def=self._transition_fsm())
+        pipeline = _make_pipeline(llm=llm, fsm_def=_transition_fsm())
         instance = _make_instance()
         instance.last_response_generation = ResponseGenerationResponse(
             message="previous reply", message_type="response", reasoning="old"
@@ -1281,7 +1205,7 @@ class TestProcessStreamPass2FailureIsAtomic:
     def test_a_rolled_back_stream_turn_restores_the_previous_reply_record(self):
         llm = _make_mock_llm()
         llm.generate_response_stream.side_effect = RuntimeError("stream boom")
-        pipeline = _make_pipeline(llm=llm, fsm_def=self._transition_fsm())
+        pipeline = _make_pipeline(llm=llm, fsm_def=_transition_fsm())
         instance = _make_instance()
         previous = ResponseGenerationResponse(
             message="previous reply", message_type="response", reasoning="old"

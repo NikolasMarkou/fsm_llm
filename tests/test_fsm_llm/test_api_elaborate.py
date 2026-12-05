@@ -13,27 +13,6 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-
-def configure_mock_extract_field(mock_llm, mock_data=None):
-    """Configure a mock LLM with extract_field support."""
-    from fsm_llm.core.definitions import FieldExtractionResponse
-
-    data = mock_data or {}
-
-    def _side_effect(request):
-        value = data.get(request.field_name)
-        return FieldExtractionResponse(
-            field_name=request.field_name,
-            value=value,
-            confidence=1.0 if value is not None else 0.0,
-            reasoning="Mock field extraction",
-            is_valid=value is not None,
-        )
-
-    mock_llm.extract_field.side_effect = _side_effect
-    return mock_llm
-
-
 from fsm_llm.core.definitions import (
     FSMDefinition,
     FSMError,
@@ -45,6 +24,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.engine.api.stack import ContextMergeStrategy
 from fsm_llm.llm import LLMInterface
+from tests.test_fsm_llm.support import configure_mock_extract_field
 
 # ======================================================================
 # ROBUST FIXTURES WITH COMPLETE FSM DEFINITIONS
@@ -1028,42 +1008,6 @@ class TestAdvancedFSMStacking:
         # With UPDATE strategy, context_to_return keys ARE merged (plus shared_context_keys)
         assert "address_data" in final_data  # Merged via context_to_return
         assert "temp_data" in final_data  # Merged via context_to_return
-
-    def test_context_merge_update_strategy(
-        self, multi_step_form_fsm, sub_form_fsm, mock_llm_interface
-    ):
-        """Test UPDATE context merge strategy when popping FSMs."""
-        mock_llm_interface.generate_response.return_value = ResponseGenerationResponse(
-            message="Updated context"
-        )
-
-        api = API(fsm_definition=multi_step_form_fsm, llm_interface=mock_llm_interface)
-
-        conv_id, _ = api.start_conversation(
-            {"user_id": "original_user123", "existing_data": "should_remain"}
-        )
-
-        # Push sub-FSM
-        api.push_fsm(
-            conversation_id=conv_id,
-            new_fsm_definition=sub_form_fsm,
-            shared_context_keys=["user_id"],
-        )
-
-        # Test UPDATE merge strategy (default behavior)
-        api.pop_fsm(
-            conversation_id=conv_id,
-            context_to_return={"new_field": "new_value", "user_id": "updated_user123"},
-            merge_strategy=ContextMergeStrategy.UPDATE,
-        )
-
-        # Verify context was merged with UPDATE strategy
-        data = api.get_data(conv_id)
-        # shared_context_keys takes sub-FSM's value (which inherited original)
-        # context_to_return's user_id is overridden by shared_context_keys
-        assert data["user_id"] == "original_user123"
-        assert data["existing_data"] == "should_remain"  # Should remain unchanged
-        assert data["new_field"] == "new_value"  # Should be added
 
 
 class TestPopMergeStrategies:

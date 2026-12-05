@@ -47,6 +47,7 @@ from fsm_llm.workflows.exceptions import WorkflowValidationError
 from fsm_llm.workflows.loader import builtin_step_classes
 from fsm_llm.workflows.steps import ExecutableStep, ParallelStep
 from tests.test_fsm_llm import kind_corpus as kc
+from tests.test_fsm_llm_workflows.support import _registry
 
 _BOUND = 10  # seconds: a wait that would hang fails instead
 
@@ -121,13 +122,6 @@ class _Code(CodeBackedExecutable):
             answer=self.answer,
             identity=identity,
         )
-
-
-def _registry(*executables: Any) -> ExecutableRegistry:
-    registry = ExecutableRegistry()
-    for executable in executables:
-        registry.register(executable)
-    return registry
 
 
 def _fsm_doc(ident: str = "demo") -> dict[str, Any]:

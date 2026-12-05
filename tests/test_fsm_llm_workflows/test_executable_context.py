@@ -40,6 +40,7 @@ from fsm_llm.workflows import (
 )
 from fsm_llm.workflows.steps import ExecutableStep, ParallelStep
 from fsm_llm.workflows.steps.helpers import _RUN_CONTEXT, _RUN_DEPTH, run_context_scope
+from tests.test_fsm_llm_workflows.support import _registry
 from tests.test_fsm_llm_workflows.test_executable_step import _fsm_doc
 
 _BOUND = 10  # seconds: a wait that would hang fails instead
@@ -72,13 +73,6 @@ def _step(registry: Any, target: str = "probe", **kwargs: Any) -> ExecutableStep
     return ExecutableStep(
         step_id="x", name="X", target=target, registry=registry, **kwargs
     )
-
-
-def _registry(*executables: Any) -> ExecutableRegistry:
-    registry = ExecutableRegistry()
-    for executable in executables:
-        registry.register(executable)
-    return registry
 
 
 async def _run(step: ExecutableStep, parent: RunContext | None):

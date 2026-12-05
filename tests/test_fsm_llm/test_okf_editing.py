@@ -41,31 +41,10 @@ from tests.conftest import (
     skip_if_root,
     symlink_or_skip,
 )
+from tests.test_fsm_llm.support import _snapshot
 
 _FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "knowledge" / "okf"
 _DOC = "---\ntype: Note\ntitle: A note\n---\nThe body.\n"
-
-Snapshot = dict[str, tuple[str, Any, int]]
-
-
-def _snapshot(root: Path) -> Snapshot:
-    """Every entry under *root* (links not followed): kind, content or target, mode."""
-    found: Snapshot = {}
-    for here, dirs, files in os.walk(root):
-        for name in dirs + files:
-            path = Path(here) / name
-            info = os.lstat(path)
-            rel = path.relative_to(root).as_posix()
-            mode = stat.S_IMODE(info.st_mode)
-            if stat.S_ISLNK(info.st_mode):
-                found[rel] = ("link", os.readlink(path), 0)
-            elif stat.S_ISDIR(info.st_mode):
-                found[rel] = ("dir", None, mode)
-            elif stat.S_ISREG(info.st_mode):
-                found[rel] = ("file", path.read_bytes(), mode)
-            else:
-                found[rel] = ("other", None, mode)
-    return found
 
 
 def _digest(data: bytes) -> str:

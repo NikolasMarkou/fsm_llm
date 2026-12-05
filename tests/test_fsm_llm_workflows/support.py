@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.workflows import auto_step, create_workflow, wait_event_step
 from fsm_llm.workflows.definitions import WorkflowDefinition
 
@@ -293,3 +294,11 @@ def every_step_workflow(
     for index, step in enumerate(steps):
         workflow.with_step(step, is_initial=index == 0)
     return workflow
+
+
+def _registry(*executables: Any) -> ExecutableRegistry:
+    """An ``ExecutableRegistry`` with each executable registered, in order."""
+    registry = ExecutableRegistry()
+    for executable in executables:
+        registry.register(executable)
+    return registry

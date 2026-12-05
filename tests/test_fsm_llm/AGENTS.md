@@ -32,7 +32,7 @@ Test styles:
 ```mermaid
 flowchart TD
     root[tests/conftest.py<br/>MockLLM2Interface, mock_llm_interface,<br/>mock_llm2_interface, sample_fsm_definition_v2, ollama_available]
-    local[conftest.py<br/>minimal_fsm_dict, log]
+    local[conftest.py<br/>minimal_fsm_dict, log, after_crash]
     fx[fixtures/*_key_corpus.py]
     phc[test_pipeline_handler_contract.py] --> chs[test_core_hardening_seam.py]
     pu[test_prompts_unit.py] --> chs
@@ -61,9 +61,9 @@ Consuming classes in `test_context_unit.py`: `TestIndependentVocabularyKeyCorpus
 
 | File | Role | Notes |
 | --- | --- | --- |
-| `conftest.py` | `minimal_fsm_dict` fixture; `log` fixture (an `EventLog` under `tmp_path / "events"`, closed at teardown) | one state `only_state`, no transitions; `log` is shared by the event log test files |
+| `conftest.py` | `minimal_fsm_dict` fixture; `log` fixture (an `EventLog` under `tmp_path / "events"`, closed at teardown); `after_crash` fixture (`after_crash()` closes every writer and returns a NEW `EventLog` on the same directory, closed at teardown) | one state `only_state`, no transitions; `log` and `after_crash` are shared by the event log test files |
 | `event_log_support.py` | helpers the event log test files share: `_reply`, `_chunk`, `_Wrapper`, `_Dead`, `child_env()` (the one environment of every child process of these tests), `reopen_after_kill(open_)`, `tree_files(root)` and `tree_bytes(root)` (the regular files under a root and their joined bytes, skipping the byte-range-locked `.lock` files that a Windows reader cannot open), `child_process(args, err, *, stdin=)` (start `python -m <args>`, yield it, kill and reap it on exit) and `wait_ready(proc, ready, err)` (a bounded poll for the announced file, a failure if the child exits first) | not a test file and not collected (no `test_` prefix); imported by the `test_event_log_*` files and `test_llm_observer.py` |
-| `support.py` | helpers shared by several test files: FSM builders (`_correction_fsm`, `_classified_fsm`), fake provider responses (`_fake_response`, `_stream_chunk`), the `_Prov` family of scripted providers, `_PassTwoSpy`, `_mock_llm`, `_api`, `_child_env` (the scrubbed environment of a child Python process) and `_plain_state` | not collected (no `test_` prefix); a helper used by one file stays in that file; a clashing name carries its source as a prefix (`_aiter1_ambiguous_fsm`) |
+| `support.py` | helpers shared by several test files: FSM builders (`_correction_fsm`, `_classified_fsm`), fake provider responses (`_fake_response`, `_stream_chunk`), the `_Prov` family of scripted providers, `_PassTwoSpy`, `_mock_llm`, `_api`, `_child_env` (the scrubbed environment of a child Python process), `_plain_state`, `configure_mock_extract_field` (an empty default, unlike the one of `tests/conftest.py`), `_snapshot` and `Snapshot` (the tree snapshot of the OKF and Agent Skills editing tests), `_cli_capture` and `_isolated` (a `python -I` child that must exit 0) | not collected (no `test_` prefix); a helper used by one file stays in that file; a clashing name carries its source as a prefix (`_aiter1_ambiguous_fsm`) |
 | `test_api.py`, `test_api_elaborate.py` | `API` loading, conversations, stacking | `test_api_elaborate.py` holds `TestBaseExceptionRollsBackUserMessage` |
 | `test_fsm.py`, `test_fsm_elaborate.py` | `FSMManager` data filtering, stacking | nested filtering of `get_conversation_data` |
 | `test_pipeline.py` | `MessagePipeline` 2-pass `process()` | Pass 2 failure is atomic (sync and stream) |
@@ -207,7 +207,7 @@ Fixtures and helpers from `tests/conftest.py` (shared by all suites), and the do
 
 Markers registered there: `slow`, `integration`, `examples`, `real_llm`.
 
-Local `conftest.py`: fixtures `minimal_fsm_dict` and `log` (an `EventLog` in a temporary directory, closed at teardown, for the event log tests).
+Local `conftest.py`: fixtures `minimal_fsm_dict`, `log` (an `EventLog` in a temporary directory, closed at teardown, for the event log tests) and `after_crash` (a new `EventLog` on the same directory after the first one was closed).
 
 Helpers imported across files in this directory (module path `tests.test_fsm_llm.<file>`):
 

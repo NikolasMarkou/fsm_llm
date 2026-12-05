@@ -18,7 +18,6 @@ import json
 import random
 import sys
 import typing
-from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -53,7 +52,7 @@ from fsm_llm.core.verify.cli import main_cli
 from fsm_llm.core.verify.structure import _string_literals
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.handlers import HandlerTiming
-from tests.test_fsm_llm.support import _fsm, _Prov, _typed_fsm
+from tests.test_fsm_llm.support import _cli_capture, _fsm, _Prov, _typed_fsm
 from tests.test_fsm_llm.test_completion_state import _RESULT, _tool_fsm
 
 # ------------------------------------------------------------------
@@ -1921,31 +1920,6 @@ class TestValidatorAgreesWithFromFile:
 # ------------------------------------------------------------------
 # F-04 / SC-16: the CLI must actually SAY something
 # ------------------------------------------------------------------
-
-
-@contextmanager
-def _cli_capture():
-    """Run a console-script body from the library's real default state.
-
-    `logging.py` calls `logger.disable("fsm_llm")` at import; this restores
-    that state first, so the capture measures whether `main()` opts BACK IN --
-    which is exactly the defect. A sink is attached instead of using capsys
-    because loguru binds `sys.stderr` at handler-add time and never sees
-    pytest's replacement.
-    """
-    buffer = io.StringIO()
-    logger.disable("fsm_llm")
-    sink_id = logger.add(buffer, format="{message}", level="DEBUG")
-    try:
-        # Step-14 C8 re-baseline: the primary payload (report / diagram) now
-        # goes to stdout via print() and diagnostics stay on the logger, so
-        # both streams land in the one buffer "the user sees". The stdout
-        # routing itself is pinned by test_handlers_unit.py test_c8_*.
-        with redirect_stdout(buffer):
-            yield buffer
-    finally:
-        logger.remove(sink_id)
-        logger.disable("fsm_llm")
 
 
 class TestValidateCliEmitsOutput:

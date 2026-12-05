@@ -10,8 +10,6 @@ from __future__ import annotations
 
 import copy
 import json
-import subprocess
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -24,6 +22,7 @@ from fsm_llm.core.verify.check import (
     check_fsm,
 )
 from fsm_llm.core.verify.roles import unused_role_findings
+from tests.test_fsm_llm.support import _isolated
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -255,12 +254,4 @@ def test_the_rule_module_imports_first_without_a_cycle():
         "from fsm_llm.core.verify.check import check_fsm; "
         "print(r.unused_role_findings.__name__)"
     )
-    done = subprocess.run(
-        [sys.executable, "-I", "-c", code],
-        capture_output=True,
-        text=True,
-        cwd=REPO,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == "unused_role_findings"
+    _isolated(code, stdout="unused_role_findings")

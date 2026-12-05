@@ -16,12 +16,10 @@ import json
 import os
 import subprocess
 import sys
-from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from loguru import logger
 
 from fsm_llm.core.visualize import visualize_fsm_ascii, visualize_fsm_from_file
 from fsm_llm.core.visualize.ascii_layout import (
@@ -33,6 +31,7 @@ from fsm_llm.core.visualize.ascii_layout import (
 from fsm_llm.core.visualize.ascii_render import build_fancy_header
 from fsm_llm.core.visualize.ascii_styles import generate_enhanced_ascii_diagram
 from fsm_llm.core.visualize.cli import main_cli
+from tests.test_fsm_llm.support import _cli_capture
 
 # ------------------------------------------------------------------
 # Helpers
@@ -444,30 +443,6 @@ class TestVisualizationIsHashSeedIndependent:
 # ------------------------------------------------------------------
 # F-04 / SC-16: the CLI must actually PRINT the diagram
 # ------------------------------------------------------------------
-
-
-@contextmanager
-def _cli_capture():
-    """Run a console-script body from the library's real default state.
-
-    `logging.py` calls `logger.disable("fsm_llm")` at import; this restores
-    that state first, so the capture measures whether `main()` opts BACK IN.
-    A sink is attached rather than using capsys because loguru binds
-    `sys.stderr` at handler-add time and never sees pytest's replacement.
-    """
-    buffer = io.StringIO()
-    logger.disable("fsm_llm")
-    sink_id = logger.add(buffer, format="{message}", level="DEBUG")
-    try:
-        # Step-14 C8 re-baseline: the primary payload (report / diagram) now
-        # goes to stdout via print() and diagnostics stay on the logger, so
-        # both streams land in the one buffer "the user sees". The stdout
-        # routing itself is pinned by test_handlers_unit.py test_c8_*.
-        with redirect_stdout(buffer):
-            yield buffer
-    finally:
-        logger.remove(sink_id)
-        logger.disable("fsm_llm")
 
 
 class TestVisualizeCliEmitsOutput:

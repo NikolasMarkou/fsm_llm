@@ -31,6 +31,7 @@ from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.test_call_settle import _initial_call
 from tests.test_fsm_llm.test_call_state import _call, _parent
+from tests.test_fsm_llm.test_delegated_resolution import _Launcher, _registry
 from tests.test_fsm_llm.test_executable_adapters import _doc
 
 _TARGET = "reasoning.analytical"
@@ -66,13 +67,6 @@ class _BodyBacked(CodeBackedExecutable):
 
     async def execute(self, inputs, objects, context, identity) -> RunResult:
         return RunResult(status=Status.OK, answer="done", identity=identity)
-
-
-def _registry(*executables: Any) -> ExecutableRegistry:
-    registry = ExecutableRegistry()
-    for executable in executables:
-        registry.register(executable)
-    return registry
 
 
 class TestFrameModeRefuses:
@@ -216,37 +210,3 @@ class TestDelegatedModeIsUntouched:
         )
         assert target is not None and target.kind == "pattern"
         assert isinstance(executable.instantiate(), CodeBackedInstance)
-
-
-class _Launcher:
-    """The six methods of a launcher, doing nothing."""
-
-    def resolve_run(
-        self, target_id, *, input_keys=(), max_steps=None, conversation_id=None
-    ):
-        return None
-
-    def claim(self, handle, *, conversation_id):
-        return True
-
-    def start(
-        self,
-        handle,
-        target,
-        inputs,
-        *,
-        conversation_id,
-        max_seconds=None,
-        max_steps=None,
-        announce=None,
-    ):
-        return False
-
-    def poll(self, handle, *, conversation_id):
-        return None
-
-    def cancel(self, handle, *, conversation_id=None):
-        return False
-
-    def cancel_for(self, conversation_id):
-        return 0

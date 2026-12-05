@@ -33,6 +33,7 @@ from fsm_llm.okf import (
 )
 from fsm_llm.okf.cli import main
 from tests.conftest import write_if_creatable
+from tests.test_fsm_llm.support import _isolated
 from tests.test_fsm_llm.test_okf import (
     _LINK_RESOLVERS,
     _FakeClock,
@@ -746,16 +747,7 @@ class TestWiring:
             "assert not bad, bad\n"
             "print('ok')\n"
         )
-        result = subprocess.run(
-            [sys.executable, "-I", "-c", probe],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            cwd=_REPO,
-        )
-
-        assert result.returncode == 0, result.stderr
-        assert result.stdout.strip() == "ok"
+        _isolated(probe, stdout="ok")
 
     def test_the_cli_source_imports_no_subpackage(self) -> None:
         source = (_REPO / "src" / "fsm_llm" / "okf" / "cli.py").read_text(

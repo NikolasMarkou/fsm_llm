@@ -17,7 +17,6 @@ import asyncio
 import copy
 import threading
 import uuid
-from collections.abc import Iterator
 from contextlib import nullcontext
 from typing import Any
 from unittest.mock import patch
@@ -437,22 +436,6 @@ class TestOneRestoreBody:
 # ==============================================================
 
 _PUSH = EventType.STACK_PUSH
-
-
-@pytest.fixture
-def after_crash(log: EventLog) -> Iterator[Any]:
-    """``after_crash()`` is the process dying: every writer closed (the locks are free, the files
-    stay) and a NEW ``EventLog`` on the same directory, which the fixture closes."""
-    opened: list[EventLog] = []
-
-    def crash() -> EventLog:
-        log.close()
-        opened.append(EventLog(log.root))
-        return opened[-1]
-
-    yield crash
-    for fresh in opened:
-        fresh.close()
 
 
 def _lock_is_free(root: Any, cid: str) -> bool:

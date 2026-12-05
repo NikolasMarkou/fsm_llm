@@ -2,6 +2,9 @@ from __future__ import annotations
 
 """Shared fixtures for core fsm_llm tests."""
 
+from collections.abc import Iterator
+from typing import Any
+
 import pytest
 
 from fsm_llm.runtime import EventLog
@@ -31,3 +34,19 @@ def log(tmp_path):
     teardown (an open handle blocks the removal of its directory on Windows)."""
     with EventLog(tmp_path / "events") as opened:
         yield opened
+
+
+@pytest.fixture
+def after_crash(log: EventLog) -> Iterator[Any]:
+    """``after_crash()`` is the process dying: every writer closed (the locks are free, the files
+    stay) and a NEW ``EventLog`` on the same directory, which the fixture closes."""
+    opened: list[EventLog] = []
+
+    def crash() -> EventLog:
+        log.close()
+        opened.append(EventLog(log.root))
+        return opened[-1]
+
+    yield crash
+    for fresh in opened:
+        fresh.close()

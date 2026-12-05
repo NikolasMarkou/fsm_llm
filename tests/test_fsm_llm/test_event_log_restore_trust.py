@@ -11,7 +11,6 @@ from __future__ import annotations
 import copy
 import json
 import os
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -50,22 +49,6 @@ def _restore(log: EventLog, api: API, tid: str, route: str) -> str:
         return api.fork(tid, at_turn=2)[0]
     log.release(tid)  # the hand-written tree's writer, as a dead process would free it
     return api.resume(tid)[0]
-
-
-@pytest.fixture
-def reopened(log: EventLog) -> Iterator[Any]:
-    """``reopened()`` is the process dying: every writer closed and a NEW ``EventLog`` on the
-    same directory, closed at teardown."""
-    opened: list[EventLog] = []
-
-    def crash() -> EventLog:
-        log.close()
-        opened.append(EventLog(log.root))
-        return opened[-1]
-
-    yield crash
-    for fresh in opened:
-        fresh.close()
 
 
 class TestARestoredFrameCarriesNoInternalKey:
@@ -185,10 +168,10 @@ class TestAFrameKeepsItsOwnLifetimeLimits:
 
     @pytest.mark.parametrize("route", _ROUTES)
     def test_a_frame_pushed_with_one_step_allows_one_more_turn_after_the_restore(
-        self, log: EventLog, reopened: Any, route: str
+        self, log: EventLog, after_crash: Any, route: str
     ) -> None:
         cid = _stacked(_api(log), 2, max_steps=1)  # the child spent its one turn
-        fresh = reopened()
+        fresh = after_crash()
         api = _api(fresh)
         root = api.fork(cid, at_turn=2)[0] if route == "fork" else api.resume(cid)[0]
         api.converse("again", root)  # a fresh count: one turn
@@ -222,11 +205,11 @@ class TestAFrameKeepsItsOwnLifetimeLimits:
         assert (push["max_steps"], push["max_seconds"]) == (3, 12.5)
 
     def test_the_api_default_fills_only_a_limit_the_frame_never_had(
-        self, log: EventLog, reopened: Any
+        self, log: EventLog, after_crash: Any
     ) -> None:
         plain = _stacked(_api(log), 2)
         limited = _stacked(_api(log), 2, max_steps=2)
-        api = _api(reopened(), max_steps=9)
+        api = _api(after_crash(), max_steps=9)
         for cid, expected in ((plain, 9), (limited, 2)):
             root = api.resume(cid)[0]
             assert api.fsm_manager._turn_budgets[_kid_id(api, root)].max_steps == (
@@ -316,12 +299,12 @@ class TestASymlinkedLogIsRefusedBeforeTheLock:
     """N2: the appends of a resume must not land outside the log root."""
 
     def test_resume_refuses_a_link_and_the_target_never_grows(
-        self, log: EventLog, reopened: Any, tmp_path: Path
+        self, log: EventLog, after_crash: Any, tmp_path: Path
     ) -> None:
         api = _api(log)
         cid, _ = api.start_conversation()
         api.converse("Ann", cid)
-        fresh = reopened()
+        fresh = after_crash()
         path = fresh.root / "logs" / f"{cid}.jsonl"
         target = tmp_path / "elsewhere.txt"
         path.replace(target)

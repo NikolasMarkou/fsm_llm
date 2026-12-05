@@ -11,8 +11,6 @@ from __future__ import annotations
 import ast
 import importlib
 import importlib.metadata
-import subprocess
-import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -28,6 +26,7 @@ from fsm_llm.core.names import (
     NameRegistryError,
     RegistryFrozenError,
 )
+from tests.test_fsm_llm.support import _isolated
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
 
@@ -622,13 +621,7 @@ class TestNamespaces:
             "assert namespaces.EXECUTABLE_KINDS.list() == ['fsm', 'pattern', 'procedure', 'strategy']\n"
             "assert 'fsm_llm.agents.executables' not in sys.modules\n"
         )
-        done = subprocess.run(
-            [sys.executable, "-I", "-c", code],
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        assert done.returncode == 0, done.stderr
+        _isolated(code, timeout=120)
 
     def test_importing_the_engine_namespace_registers_no_source(self):
         # In-process the list depends on which packages other tests imported (agents and
@@ -640,13 +633,7 @@ class TestNamespaces:
             "assert namespaces.EXECUTABLE_SOURCES.list() == []\n"
             "assert not any(m in sys.modules for m in ('fsm_llm.agents', 'fsm_llm.reasoning'))\n"
         )
-        done = subprocess.run(
-            [sys.executable, "-I", "-c", code],
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        assert done.returncode == 0, done.stderr
+        _isolated(code, timeout=120)
 
     def test_the_handler_library_registers_when_the_agents_package_is_imported(self):
         # D-013 of plan a555dcfe: the engine namespace is empty until a package registers its
@@ -663,13 +650,7 @@ class TestNamespaces:
             "assert names and all(n.startswith('agents.') for n in names), names\n"
             "assert namespaces.GENERATORS.list() == ['agents.prompt_chain']\n"
         )
-        done = subprocess.run(
-            [sys.executable, "-I", "-c", code],
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        assert done.returncode == 0, done.stderr
+        _isolated(code, timeout=120)
 
     def test_the_state_kind_registry_holds_the_two_builtin_executors(self):
         from fsm_llm.engine.kinds import registry as kinds

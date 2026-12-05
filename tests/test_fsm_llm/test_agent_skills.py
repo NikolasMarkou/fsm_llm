@@ -11,8 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
-import sys
 import threading
 import time
 import tracemalloc
@@ -59,6 +57,7 @@ from tests.conftest import (
     symlink_or_skip,
     write_if_creatable,
 )
+from tests.test_fsm_llm.support import _isolated
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
 _SKILLS_DIR = _SRC / "skills"
@@ -601,18 +600,6 @@ class TestConstantsAndError:
             assert text.index('"""') < text.index("from __future__ import annotations")
             assert text.count("__all__ =") == 1, path
         assert Path(__file__).read_text(encoding="utf-8").isascii()
-
-
-def _isolated(probe: str) -> None:
-    """Run *probe* in a ``python -I`` child (no user site, no cwd on the path)."""
-    done = subprocess.run(
-        [sys.executable, "-I", "-c", probe],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        cwd=_SRC.parents[2],
-    )
-    assert done.returncode == 0, done.stderr
 
 
 class TestLayering:

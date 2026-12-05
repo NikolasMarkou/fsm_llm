@@ -12,7 +12,6 @@ import ast
 import errno
 import os
 import stat
-import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -35,6 +34,7 @@ from fsm_llm.frontmatter import (
 )
 from fsm_llm.skills import parse_skill_text
 from tests.conftest import symlink_or_skip
+from tests.test_fsm_llm.support import _isolated
 
 _REPO = Path(__file__).resolve().parents[2]
 _SRC = _REPO / "src" / "fsm_llm"
@@ -709,16 +709,7 @@ class TestLayering:
             "assert 'fsm_llm.engine.okf_bridge' not in sys.modules\n"
             "print('ok')\n"
         )
-        result = subprocess.run(
-            [sys.executable, "-I", "-c", probe],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            cwd=_REPO,
-        )
-
-        assert result.returncode == 0, result.stderr
-        assert result.stdout.strip() == "ok"
+        _isolated(probe, stdout="ok")
 
     def test_core_does_not_import_frontmatter_eagerly(self) -> None:
         probe = (
@@ -727,16 +718,7 @@ class TestLayering:
             "assert 'fsm_llm.frontmatter' not in sys.modules\n"
             "print('ok')\n"
         )
-        result = subprocess.run(
-            [sys.executable, "-I", "-c", probe],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            cwd=_REPO,
-        )
-
-        assert result.returncode == 0, result.stderr
-        assert result.stdout.strip() == "ok"
+        _isolated(probe, stdout="ok")
 
     def test_the_module_imports_only_stdlib_and_yaml(self) -> None:
         tree = ast.parse((_SRC / "frontmatter.py").read_text(encoding="utf-8"))

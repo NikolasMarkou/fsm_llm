@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
+import stat
+import subprocess
+import sys
 import threading
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, redirect_stdout
+from pathlib import Path
 from typing import Any, NamedTuple
 from unittest.mock import MagicMock, patch
 
@@ -28,6 +33,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.handlers import HandlerTiming
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
+from fsm_llm.logging import logger
 
 
 def _mock_llm() -> MagicMock:
@@ -1545,3 +1551,96 @@ def executor_table_copy() -> Any:
     for name, executor in executor_table_snapshot().items():
         copy.register(name, executor)
     return copy
+
+
+def configure_mock_extract_field(mock_llm, mock_data=None):
+    """Configure a mock LLM with extract_field support.
+
+    Interface contract: answers each requested field from ``mock_data`` (None
+    when absent, so the field is invalid); an absent or empty ``mock_data`` answers
+    nothing. ``tests/conftest.py`` has a function of the same name whose empty
+    default is a user record: use that one when the default data is wanted.
+    """
+    data = mock_data or {}
+
+    def _side_effect(request):
+        value = data.get(request.field_name)
+        return FieldExtractionResponse(
+            field_name=request.field_name,
+            value=value,
+            confidence=1.0 if value is not None else 0.0,
+            reasoning="Mock field extraction",
+            is_valid=value is not None,
+        )
+
+    mock_llm.extract_field.side_effect = _side_effect
+    return mock_llm
+
+
+Snapshot = dict[str, tuple[str, Any, int]]
+
+
+def _snapshot(root: Path) -> Snapshot:
+    """Every entry under *root* (links not followed): kind, content or target, mode."""
+    found: Snapshot = {}
+    for here, dirs, files in os.walk(root):
+        for name in dirs + files:
+            path = Path(here) / name
+            info = os.lstat(path)
+            rel = path.relative_to(root).as_posix()
+            mode = stat.S_IMODE(info.st_mode)
+            if stat.S_ISLNK(info.st_mode):
+                found[rel] = ("link", os.readlink(path), 0)
+            elif stat.S_ISDIR(info.st_mode):
+                found[rel] = ("dir", None, mode)
+            elif stat.S_ISREG(info.st_mode):
+                found[rel] = ("file", path.read_bytes(), mode)
+            else:
+                found[rel] = ("other", None, mode)
+    return found
+
+
+@contextmanager
+def _cli_capture():
+    """Run a console-script body from the library's real default state.
+
+    `logging.py` calls `logger.disable("fsm_llm")` at import; this restores
+    that state first, so the capture measures whether `main()` opts BACK IN.
+    A sink is attached rather than using capsys because loguru binds
+    `sys.stderr` at handler-add time and never sees pytest's replacement.
+    """
+    buffer = io.StringIO()
+    logger.disable("fsm_llm")
+    sink_id = logger.add(buffer, format="{message}", level="DEBUG")
+    try:
+        # The primary payload (report / diagram) goes to stdout via print() and
+        # diagnostics stay on the logger, so both streams land in the one buffer
+        # "the user sees".
+        with redirect_stdout(buffer):
+            yield buffer
+    finally:
+        logger.remove(sink_id)
+        logger.disable("fsm_llm")
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _isolated(
+    probe: str, *, timeout: int = 60, stdout: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run *probe* in a ``python -I`` child (no user site, no cwd on the path) from the
+    repository root and assert it exited 0; with *stdout* also that it printed exactly that
+    (stripped). Returns the finished process. Failure mode: ``AssertionError`` carrying the
+    child's stderr, ``subprocess.TimeoutExpired`` after *timeout* seconds."""
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", probe],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        cwd=_REPO_ROOT,
+    )
+    assert done.returncode == 0, done.stderr
+    if stdout is not None:
+        assert done.stdout.strip() == stdout
+    return done
