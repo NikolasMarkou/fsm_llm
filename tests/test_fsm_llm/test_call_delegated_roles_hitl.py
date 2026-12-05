@@ -344,11 +344,13 @@ class TestNoGrantCrossesTheBoundary:
             raw = rig.api.fsm_manager.copy_raw_context_data(frame)
             public = rig.api.get_data(cid)
             record = rig.record(cid)
-            texts = [
-                path.read_text(encoding="utf-8", errors="replace")
-                for path in (tmp_path / "ev").rglob("*")
-                if path.is_file()
-            ]
+        # read the files only after the log is closed: on Windows the writer holds a byte lock
+        # on `<id>.lock` (msvcrt.locking) and a read of that file is a PermissionError
+        texts = [
+            path.read_text(encoding="utf-8", errors="replace")
+            for path in (tmp_path / "ev").rglob("*")
+            if path.is_file()
+        ]
         grant = approval_grant("noop", {"x": "1"})
         for held in (raw, public):
             leaves = list(_walk(held))
