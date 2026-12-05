@@ -76,7 +76,6 @@ import uuid
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from fsm_llm.aio import run_sync
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
     CallStateConfig,
@@ -96,7 +95,7 @@ from fsm_llm.runtime import (
     warn_on_failure,
 )
 
-from .base import StateExecutor
+from .base import AsyncExecutor
 from .call_records import (
     _identities,
     bounded_value,
@@ -235,7 +234,7 @@ def write_delegated_request(
     return record_response(result_key, record)
 
 
-class CallExecutor(StateExecutor):
+class CallExecutor(AsyncExecutor):
     """The call kind: Pass 1 resolves the target and writes a request or a refusal."""
 
     # Why False: the record is the one typed result of the state and is committed as is, like a
@@ -243,18 +242,6 @@ class CallExecutor(StateExecutor):
     # None`` and ``reason`` of a refusal are part of the shape).
     cleans_extracted = False
     kind = "call"
-
-    def extract(
-        self,
-        pipeline: _PipelineServices,
-        instance: FSMInstance,
-        user_message: str | None,
-        conversation_id: str,
-        state: State,
-    ) -> DataExtractionResponse:
-        return run_sync(
-            self.aextract(pipeline, instance, user_message, conversation_id, state)
-        )
 
     async def aextract(
         self,
@@ -285,28 +272,6 @@ class CallExecutor(StateExecutor):
             response = DataExtractionResponse(extracted_data={}, confidence=1.0)
         instance.last_extraction_response = response
         return response
-
-    def after_transition(
-        self,
-        pipeline: _PipelineServices,
-        instance: FSMInstance,
-        user_message: str | None,
-        conversation_id: str,
-        extraction_response: DataExtractionResponse,
-        previous_state: str | None,
-        new_state: State,
-    ) -> None:
-        run_sync(
-            self.aafter_transition(
-                pipeline,
-                instance,
-                user_message,
-                conversation_id,
-                extraction_response,
-                previous_state,
-                new_state,
-            )
-        )
 
     async def aafter_transition(
         self,

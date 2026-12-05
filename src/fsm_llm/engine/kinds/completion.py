@@ -29,11 +29,11 @@ from fsm_llm.llm import LLMInterface, check_tool_transcript
 from fsm_llm.logging import logger
 from fsm_llm.runtime import allm_call
 
-from .base import StateExecutor
+from .base import AsyncExtractExecutor
 from .services import _PipelineServices
 
 
-class CompletionExecutor(StateExecutor):
+class CompletionExecutor(AsyncExtractExecutor):
     """The completion kind: Pass 1 is one ``complete`` call (D-003 of plan
     944e2692). No field, bulk or classification extraction runs beside it, and
     arriving in a completion state runs no call until the next turn."""
@@ -46,18 +46,6 @@ class CompletionExecutor(StateExecutor):
     # calls the consumer runs.
     cleans_extracted = False
     kind = "completion"
-
-    def extract(
-        self,
-        pipeline: _PipelineServices,
-        instance: FSMInstance,
-        user_message: str | None,
-        conversation_id: str,
-        state: State,
-    ) -> DataExtractionResponse:
-        return run_sync(
-            self.aextract(pipeline, instance, user_message, conversation_id, state)
-        )
 
     async def aextract(
         self,

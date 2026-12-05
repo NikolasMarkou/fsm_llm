@@ -58,7 +58,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from fsm_llm.aio import acall, run_sync
+from fsm_llm.aio import acall
 from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import (
     DataExtractionResponse,
@@ -71,7 +71,7 @@ from fsm_llm.core.definitions import (
     fsm_id_of,
 )
 from fsm_llm.core.expressions import is_missing
-from fsm_llm.engine.kinds.base import StateExecutor
+from fsm_llm.engine.kinds.base import AsyncExecutor
 from fsm_llm.engine.kinds.call import write_call_request
 from fsm_llm.engine.kinds.call_records import (
     commit_arrival,
@@ -154,7 +154,7 @@ def _bounded(table: dict[Any, Any], key: Any, value: Any, cap: int) -> None:
 # `BaseException` in Pass 1 (a cancel or an interrupt during `obtain` writes no record and counts
 # no run; a cancel also rolls the turn back whole) and do NOT import `engine.api`, `engine.turn` or the manager.
 # Everything the executor needs of the stack arrives as a plain value (`engine/kinds/requests`).
-class SynthesizeExecutor(TraceEmitters, StateExecutor):
+class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
     """The synthesize kind: Pass 1 obtains and requests, settle pushes and pops (see the module
     docstring for the contract)."""
 
@@ -191,18 +191,6 @@ class SynthesizeExecutor(TraceEmitters, StateExecutor):
 
     # --- Pass 1 --------------------------------------------------------------
 
-    def extract(
-        self,
-        pipeline: _PipelineServices,
-        instance: FSMInstance,
-        user_message: str | None,
-        conversation_id: str,
-        state: State,
-    ) -> DataExtractionResponse:
-        return run_sync(
-            self.aextract(pipeline, instance, user_message, conversation_id, state)
-        )
-
     async def aextract(
         self,
         pipeline: _PipelineServices,
@@ -220,28 +208,6 @@ class SynthesizeExecutor(TraceEmitters, StateExecutor):
             )
         instance.last_extraction_response = response
         return response
-
-    def after_transition(
-        self,
-        pipeline: _PipelineServices,
-        instance: FSMInstance,
-        user_message: str | None,
-        conversation_id: str,
-        extraction_response: DataExtractionResponse,
-        previous_state: str | None,
-        new_state: State,
-    ) -> None:
-        run_sync(
-            self.aafter_transition(
-                pipeline,
-                instance,
-                user_message,
-                conversation_id,
-                extraction_response,
-                previous_state,
-                new_state,
-            )
-        )
 
     async def aafter_transition(
         self,

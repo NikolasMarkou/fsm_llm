@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from fsm_llm.aio import aoffload
+from fsm_llm.aio import aoffload, run_sync
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import DataExtractionResponse, FSMInstance, State
 
@@ -180,3 +180,56 @@ class StateExecutor:
         only): nothing by default. Called at the start and the end of every turn entry of the
         root, so an executor that traces keeps a cursor of the turns it has reported."""
         return None
+
+
+class AsyncExtractExecutor(StateExecutor):
+    """A ``StateExecutor`` whose Pass 1 is its ``aextract``: ``extract`` is ``run_sync`` of it.
+
+    Interface contract: a subclass defines ``aextract`` (the one body) and inherits the sync
+    ``extract`` that drives it with no event loop. A subclass with no ``aextract`` recurses
+    (the default ``aextract`` runs ``extract``). ``ConversationExecutor`` keeps its own sync
+    route (D-012 of plan f150ec28) and is not one.
+    """
+
+    def extract(
+        self,
+        pipeline: _PipelineServices,
+        instance: FSMInstance,
+        user_message: str | None,
+        conversation_id: str,
+        state: State,
+    ) -> DataExtractionResponse:
+        return run_sync(
+            self.aextract(pipeline, instance, user_message, conversation_id, state)
+        )
+
+
+class AsyncExecutor(AsyncExtractExecutor):
+    """``AsyncExtractExecutor`` that also has an ``aafter_transition`` body (``call``, ``synthesize``).
+
+    Interface contract: a subclass defines ``aextract`` and ``aafter_transition``; the sync
+    ``extract`` and ``after_transition`` are ``run_sync`` of them. A subclass with no
+    ``aafter_transition`` recurses, like ``AsyncExtractExecutor`` without ``aextract``.
+    """
+
+    def after_transition(
+        self,
+        pipeline: _PipelineServices,
+        instance: FSMInstance,
+        user_message: str | None,
+        conversation_id: str,
+        extraction_response: DataExtractionResponse,
+        previous_state: str | None,
+        new_state: State,
+    ) -> None:
+        run_sync(
+            self.aafter_transition(
+                pipeline,
+                instance,
+                user_message,
+                conversation_id,
+                extraction_response,
+                previous_state,
+                new_state,
+            )
+        )
