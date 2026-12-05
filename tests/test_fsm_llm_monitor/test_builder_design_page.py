@@ -139,3 +139,21 @@ class TestTheStylesheetBlock:
     def test_no_external_font_cdn_or_url_in_the_block(self):
         assert "url(" not in _BLOCK and "@import" not in _BLOCK
         assert "http" not in _BLOCK
+
+
+class TestTheBuilderRoleSurfacesAreConditional:
+    """Plan 32019baf step 32: what the probes of `test_static_js.py` cannot see in the source."""
+
+    def test_the_roles_row_and_section_are_guarded_by_the_documents_roles(self):
+        assert "if (roleNames.length) html +=" in _BUILDER
+        assert "isObject(artifact.roles)" in _BUILDER
+        assert "kind === 'fsm' ? _obj(a.roles) : {}" in _DESIGN
+        assert "typeof st.role === 'string' && st.role ?" in _DESIGN
+
+    def test_the_role_text_goes_through_esc_and_the_badge_class_has_a_rule(self):
+        assert '<span class="role-badge">${esc(_text(st.role, 40))}</span>' in _DESIGN
+        assert ".role-badge {" in _CSS
+        # no role value is written outside esc() (the page builds every card with _card and _badge)
+        for line in _DESIGN.splitlines():
+            if "role-badge" in line:
+                assert "${esc(" in line

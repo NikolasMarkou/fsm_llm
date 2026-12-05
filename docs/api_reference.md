@@ -1366,6 +1366,11 @@ catalog in one line, and the dashboard and the event log head show a per-role us
 present and non-empty (the monitor wires no event log, so it appears for an attached API's log only). Every text is
 escaped; with no role the markup is the one it always was.
 
+The Builder page does the same (plan 32019baf step 32, no route, no Python change): the result summary of a built
+FSM has a Roles row (the count and up to eight names) and the design summary cards a Roles section and a `role`
+badge on each state that wears one, only when the document has `roles`; the Diff tab shows the `role` area as it
+shows any area, and a launch refused for a missing catalog shows the server's text after `Launch failed:`.
+
 Routes (plan 32019baf step 26, no new route): `POST /api/fsm/visualize` (and the preset and agent draws that
 share its body) gives a node that wears a role the key `role` (the name; a node with none has no such key, not
 `null`), and the table of roles stays INSIDE `fsm` (`fsm.roles`, `fsm.states[].role`), so the body keeps its

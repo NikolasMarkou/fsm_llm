@@ -423,7 +423,8 @@ export function summaryCardsHtml(artifact, kind) {
         cards = ids.slice(0, MAX_CARDS).map(id => {
             const st = _obj(a.states[id]);
             const trans = _list(st.transitions);
-            const badges = (id === a.initial_state ? _badge('initial', 'start') : '') + (trans.length ? '' : _badge('terminal', 'end'));
+            const role = typeof st.role === 'string' && st.role ? `<span class="role-badge">${esc(_text(st.role, 40))}</span>` : '';  // only a state that wears a role
+            const badges = (id === a.initial_state ? _badge('initial', 'start') : '') + (trans.length ? '' : _badge('terminal', 'end')) + role;
             const targets = [...new Set(trans.map(t => _obj(t).target_state).filter(Boolean))];
             return _card(id, badges, _firstText(st, ['purpose', 'description']), targets.length ? `to ${targets.join(', ')}` : 'ends here');
         });
@@ -449,6 +450,17 @@ export function summaryCardsHtml(artifact, kind) {
         total = rows.length;
         cards = rows.slice(0, MAX_CARDS).map(([k, v]) => _card(k, '', v, ''));
     }
+    if (!cards.length) return '';
+    const roles = kind === 'fsm' ? _obj(a.roles) : {};  // a Roles section only when the document has roles
+    const rids = Object.keys(roles);
+    return _section(title, cards, total) + _section('Roles', rids.slice(0, MAX_CARDS).map(id => {
+        const r = _obj(roles[id]), scope = _list(_obj(r.context_scope).read_keys).join(', ');
+        const meta = [_firstText(r, ['instructions']) && `instructions: ${_text(_firstText(r, ['instructions']), 80)}`, scope && `reads ${scope}`].filter(Boolean).join('; ');
+        return _card(id, typeof r.model === 'string' && r.model ? _badge('type', r.model) : '', _firstText(r, ['persona']), meta);
+    }), rids.length);
+}
+
+function _section(title, cards, total) {
     if (!cards.length) return '';
     const more = total > cards.length ? `<p class="ws-hint">and ${total - cards.length} more</p>` : '';
     return `<section class="dcards" aria-label="${esc(title)}"><h3 class="dsection">${esc(title)} <span class="dsection-n">${total}</span></h3><div class="dcards-grid">${cards.join('')}</div>${more}</section>`;

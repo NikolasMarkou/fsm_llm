@@ -3696,3 +3696,61 @@ class TestRolesOnThePage:
         assert "if (c.role) html +=" in (pages / "control.js").read_text(
             encoding="utf-8"
         )
+
+
+class TestRolesOnTheBuilderPage:
+    """Plan 32019baf step 32: the Builder page shows the roles of a document. Each surface draws
+    only when the document has a role, a roleless document keeps its bytes (the hashes were taken
+    on the parent commit), and every role text is escaped."""
+
+    def test_a_roleless_document_keeps_its_bytes(self, probe):
+        out = probe("builder_roles")
+        assert out["cards"]["plain_sha1"] == "881724c9f379b7a815834ba33812d299f01351c1"
+        assert out["page"]["plain"] == {
+            "summary_roles": False,
+            "cards_roles": False,
+            "summary_sha1": "90e912dde8ba1ffd43c3fb75c4b277a4874dca62",
+            "cards_sha1": "881724c9f379b7a815834ba33812d299f01351c1",
+        }
+        # an empty or malformed `roles` is no section either
+        assert out["cards"]["same_with_empty_roles"] is True
+        assert out["cards"]["malformed_same"] is True
+        assert out["cards"]["plain_roles"] is False
+
+    def test_the_result_summary_has_a_roles_row_only_with_roles(self, probe):
+        page = probe("builder_roles")["page"]
+        assert page["role"]["summary"] is True
+        assert page["many"] is True  # eight names at most, the count is the whole
+
+    def test_the_summary_cards_get_a_roles_section_and_a_badge_on_the_wearing_state(
+        self, probe
+    ):
+        c = probe("builder_roles")["cards"]["role"]
+        assert c["section"] is True and c["badges"] == 1 and c["badge"] is True
+        assert c["model"] is True and c["persona"] is True and c["meta"] is True
+
+    def test_the_roles_section_is_capped_and_only_for_an_fsm_with_states(self, probe):
+        c = probe("builder_roles")["cards"]
+        assert c["many"] == {"shown": 40, "n": True, "more": True}
+        assert c["agent"] is False and c["roles_only"] == ""
+
+    def test_hostile_role_text_stays_text_on_every_surface(self, probe):
+        out = probe("builder_roles")
+        assert out["cards"]["role"]["raw"] is False
+        assert out["cards"]["role"]["name_escaped"] is True
+        assert out["cards"]["hostile"] == {"badge": True, "raw": False}
+        assert out["page"]["role"]["raw"] is False
+        assert out["page"]["hostile_state"] == {"raw": False}
+
+    def test_the_diff_draws_the_role_area_as_text_and_a_refused_launch_keeps_its_text(
+        self, probe
+    ):
+        out = probe("builder_roles")
+        assert out["page"]["role"]["diff_area"] is True
+        assert out["page"]["role"]["diff_row"] is True
+        assert out["launch"] == {
+            "html": '<span class="error-message">Launch failed: this FSM has role '
+            "&#39;&lt;img onerror=x&gt;&#39; that names connection &#39;strong&#39;; "
+            "start the monitor with --roles FILE</span>",
+            "raw": False,
+        }

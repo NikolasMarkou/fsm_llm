@@ -535,6 +535,8 @@ function _buildResultSummary(artifact, artifactType) {
         for (const sid of objectStates) transCount += asArray(artifact.states[sid].transitions).length;
         html += `<div class="builder-summary-item"><span class="key">Transitions</span><span class="val">${transCount}</span></div>`;
         if (artifact.persona) html += `<div class="builder-summary-item"><span class="key">Persona</span><span class="val">${esc(artifact.persona)}</span></div>`;
+        const roleNames = isObject(artifact.roles) ? Object.keys(artifact.roles) : [];  // a Roles row only when the document has roles
+        if (roleNames.length) html += `<div class="builder-summary-item"><span class="key">Roles</span><span class="val">${roleNames.length}: ${esc(roleNames.slice(0, 8).join(', '))}</span></div>`;
     } else if (artifactType === 'workflow' && body.steps) {
         if (isObject(body.steps)) html += `<div class="builder-summary-item"><span class="key">Steps</span><span class="val">${Object.keys(body.steps).length}</span></div>`;
         if (body.initial_step_id) html += `<div class="builder-summary-item"><span class="key">Initial Step</span><span class="val">${esc(body.initial_step_id)}</span></div>`;
