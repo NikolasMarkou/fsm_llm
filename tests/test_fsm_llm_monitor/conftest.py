@@ -39,3 +39,17 @@ def _clear_monitor_api_key_env(monkeypatch: pytest.MonkeyPatch) -> None:
     ambient var.
     """
     monkeypatch.delenv("FSM_LLM_MONITOR_API_KEY", raising=False)
+
+
+@pytest.fixture
+def rig(tmp_path, monkeypatch):
+    """A ``_Rig`` of ``test_builder_design`` (one monitor over a library, a scripted model) for
+    the builder route tests; the module state of the builder routes is cleared after the test."""
+    from fsm_llm.monitor.server import routes_builder
+    from tests.test_fsm_llm_monitor.test_builder_design import _Rig
+
+    r = _Rig(tmp_path, monkeypatch)
+    yield r
+    routes_builder._builder_sessions.clear()
+    routes_builder._builder_busy.clear()
+    routes_builder._builder_starting.clear()

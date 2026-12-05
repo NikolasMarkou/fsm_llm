@@ -18,21 +18,10 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.monitor.server import routes_builder
-
 from .test_builder_design import _doc, _put, _Rig
 
 _FSM_KEYS = {"name", "states", "valid", "mtime", "description"}
 _EXE_KEYS = {"name", "kind", "valid", "mtime", "description"}
-
-
-@pytest.fixture
-def rig(tmp_path, monkeypatch):
-    r = _Rig(tmp_path, monkeypatch)
-    yield r
-    routes_builder._builder_sessions.clear()
-    routes_builder._builder_busy.clear()
-    routes_builder._builder_starting.clear()
 
 
 # --------------------------------------------------------------------------- (a) the listing

@@ -849,6 +849,22 @@ class TestADaPTRunsNoTool:
         assert calls == []
 
 
+def _make_mock_classifier(schema, **kwargs):
+    classifier_instance = MagicMock()
+    first_intent = schema.intents[0].name if schema.intents else "unknown"
+
+    def _classify(msg, context=None):
+        result = MagicMock()
+        result.intent = first_intent
+        result.confidence = 0.9
+        result.reasoning = "mock"
+        result.entities = {}
+        return result
+
+    classifier_instance.classify.side_effect = _classify
+    return classifier_instance
+
+
 class TestADaPTSubtaskExecution:
     """
     Verify that _execute_subtasks is actually called when the assessment
@@ -920,21 +936,6 @@ class TestADaPTSubtaskExecution:
 
         # Patch Classifier to avoid real LLM calls for ambiguous transitions.
         # The mock picks the first intent from the schema (like old decide_transition).
-        def _make_mock_classifier(schema, **kwargs):
-            classifier_instance = MagicMock()
-            first_intent = schema.intents[0].name if schema.intents else "unknown"
-
-            def _classify(msg, context=None):
-                result = MagicMock()
-                result.intent = first_intent
-                result.confidence = 0.9
-                result.reasoning = "mock"
-                result.entities = {}
-                return result
-
-            classifier_instance.classify.side_effect = _classify
-            return classifier_instance
-
         with patch(
             "fsm_llm.engine.turn.transitions.Classifier",
             side_effect=_make_mock_classifier,
@@ -986,21 +987,6 @@ class TestADaPTSubtaskExecution:
         agent._execute_subtasks = mock_execute_subtasks
 
         # Patch Classifier to avoid real LLM calls for ambiguous transitions.
-        def _make_mock_classifier(schema, **kwargs):
-            classifier_instance = MagicMock()
-            first_intent = schema.intents[0].name if schema.intents else "unknown"
-
-            def _classify(msg, context=None):
-                result = MagicMock()
-                result.intent = first_intent
-                result.confidence = 0.9
-                result.reasoning = "mock"
-                result.entities = {}
-                return result
-
-            classifier_instance.classify.side_effect = _classify
-            return classifier_instance
-
         with patch(
             "fsm_llm.engine.turn.transitions.Classifier",
             side_effect=_make_mock_classifier,

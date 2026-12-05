@@ -227,27 +227,28 @@ class TestSwarmRegisterHandlersSignature:
         swarm._register_handlers(Mock())
 
 
+def _make_mock_agent(answer: str, context: dict | None = None):
+    """Create a mock agent that returns a fixed answer."""
+    agent = Mock()
+    agent.run = Mock(
+        return_value=AgentResult(
+            answer=answer,
+            status=Status.OK,
+            trace=AgentTrace(total_iterations=1),
+            final_context=context or {},
+        )
+    )
+    return agent
+
+
 class TestSwarmAgent:
     """Tests for SwarmAgent."""
-
-    def _make_mock_agent(self, answer: str, context: dict | None = None):
-        """Create a mock agent that returns a fixed answer."""
-        agent = Mock()
-        agent.run = Mock(
-            return_value=AgentResult(
-                answer=answer,
-                status=Status.OK,
-                trace=AgentTrace(total_iterations=1),
-                final_context=context or {},
-            )
-        )
-        return agent
 
     def test_basic_swarm_no_handoff(self):
         """Swarm with single agent, no handoff."""
         from fsm_llm.agents.swarm import SwarmAgent
 
-        agent_a = self._make_mock_agent("Done!", {})
+        agent_a = _make_mock_agent("Done!", {})
         swarm = SwarmAgent(
             agents={"a": agent_a},
             entry_agent="a",
@@ -261,11 +262,11 @@ class TestSwarmAgent:
         """Swarm with handoff from agent A to agent B."""
         from fsm_llm.agents.swarm import SwarmAgent
 
-        agent_a = self._make_mock_agent(
+        agent_a = _make_mock_agent(
             "Routing to billing",
             {"next_agent": "b", "handoff_message": "Handle billing"},
         )
-        agent_b = self._make_mock_agent("Billing resolved", {})
+        agent_b = _make_mock_agent("Billing resolved", {})
 
         swarm = SwarmAgent(
             agents={"a": agent_a, "b": agent_b},
@@ -282,7 +283,7 @@ class TestSwarmAgent:
         from fsm_llm.agents.swarm import SwarmAgent
 
         # Agent always hands off to itself
-        agent_a = self._make_mock_agent(
+        agent_a = _make_mock_agent(
             "Loop",
             {"next_agent": "a"},
         )
@@ -301,7 +302,7 @@ class TestSwarmAgent:
         """Swarm stops when handoff target doesn't exist."""
         from fsm_llm.agents.swarm import SwarmAgent
 
-        agent_a = self._make_mock_agent(
+        agent_a = _make_mock_agent(
             "Go to unknown",
             {"next_agent": "nonexistent"},
         )
@@ -345,8 +346,8 @@ class TestSwarmAgent:
         """add_agent() adds agents to swarm."""
         from fsm_llm.agents.swarm import SwarmAgent
 
-        agent_a = self._make_mock_agent("A", {})
-        agent_b = self._make_mock_agent("B", {})
+        agent_a = _make_mock_agent("A", {})
+        agent_b = _make_mock_agent("B", {})
 
         swarm = SwarmAgent(agents={"a": agent_a}, entry_agent="a")
         swarm.add_agent("b", agent_b)
@@ -388,25 +389,13 @@ class TestSwarmAgent:
 class TestAgentGraph:
     """Tests for AgentGraphBuilder and AgentGraph."""
 
-    def _make_mock_agent(self, answer: str, context: dict | None = None):
-        agent = Mock()
-        agent.run = Mock(
-            return_value=AgentResult(
-                answer=answer,
-                status=Status.OK,
-                trace=AgentTrace(total_iterations=1),
-                final_context=context or {},
-            )
-        )
-        return agent
-
     def test_linear_graph(self):
         """Linear graph: A -> B -> C."""
         from fsm_llm.agents.agent_graph import AgentGraphBuilder
 
-        a = self._make_mock_agent("A done", {"step": "a"})
-        b = self._make_mock_agent("B done", {"step": "b"})
-        c = self._make_mock_agent("C done", {"step": "c"})
+        a = _make_mock_agent("A done", {"step": "a"})
+        b = _make_mock_agent("B done", {"step": "b"})
+        c = _make_mock_agent("C done", {"step": "c"})
 
         graph = (
             AgentGraphBuilder()
@@ -426,9 +415,9 @@ class TestAgentGraph:
         """Branching graph with conditions."""
         from fsm_llm.agents.agent_graph import AgentGraphBuilder
 
-        classifier = self._make_mock_agent("classified", {"intent": "billing"})
-        billing = self._make_mock_agent("billing handled", {})
-        support = self._make_mock_agent("support handled", {})
+        classifier = _make_mock_agent("classified", {"intent": "billing"})
+        billing = _make_mock_agent("billing handled", {})
+        support = _make_mock_agent("support handled", {})
 
         graph = (
             AgentGraphBuilder()
@@ -459,8 +448,8 @@ class TestAgentGraph:
         """Cycles are detected and rejected."""
         from fsm_llm.agents.agent_graph import AgentGraphBuilder
 
-        a = self._make_mock_agent("A", {})
-        b = self._make_mock_agent("B", {})
+        a = _make_mock_agent("A", {})
+        b = _make_mock_agent("B", {})
 
         with pytest.raises(ValueError, match="cycle"):
             (
@@ -477,8 +466,8 @@ class TestAgentGraph:
         from fsm_llm import BuildError
         from fsm_llm.agents.agent_graph import AgentGraphBuilder
 
-        a = self._make_mock_agent("A", {})
-        b = self._make_mock_agent("B", {})
+        a = _make_mock_agent("A", {})
+        b = _make_mock_agent("B", {})
         with pytest.raises(BuildError, match="cycle") as exc:
             (
                 AgentGraphBuilder()
@@ -495,7 +484,7 @@ class TestAgentGraph:
         from fsm_llm import BuildError
         from fsm_llm.agents.agent_graph import AgentGraphBuilder
 
-        a = self._make_mock_agent("A", {})
+        a = _make_mock_agent("A", {})
         builder = AgentGraphBuilder().add_node("a", a).add_node("a", a)
         builder.set_entry("a")
         with pytest.raises(BuildError, match="Duplicate node name 'a'") as exc:
@@ -506,7 +495,7 @@ class TestAgentGraph:
         from fsm_llm import BuildError
         from fsm_llm.agents.agent_graph import AgentGraphBuilder
 
-        a = self._make_mock_agent("A", {})
+        a = _make_mock_agent("A", {})
         with pytest.raises(BuildError, match="Entry node must be set"):
             AgentGraphBuilder().add_node("a", a).build()
         with pytest.raises(BuildError, match="Edge target 'z' not in nodes"):
@@ -538,8 +527,8 @@ class TestAgentGraph:
         """get_terminal_nodes returns nodes with no outgoing edges."""
         from fsm_llm.agents.agent_graph import AgentGraphBuilder
 
-        a = self._make_mock_agent("A", {})
-        b = self._make_mock_agent("B", {})
+        a = _make_mock_agent("A", {})
+        b = _make_mock_agent("B", {})
 
         graph = (
             AgentGraphBuilder()

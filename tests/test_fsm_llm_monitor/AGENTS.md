@@ -28,7 +28,7 @@ Manager test pattern: `InstanceManager(config=MonitorConfig())`, then `mgr.globa
 
 | File | Role | Notes |
 | --- | --- | --- |
-| `conftest.py` | autouse `_clear_monitor_api_key_env` | `monkeypatch.delenv("FSM_LLM_MONITOR_API_KEY", raising=False)`; without it an exported key makes `test_app.py` tests answer 401 |
+| `conftest.py` | autouse `_clear_monitor_api_key_env`; `rig` (a `_Rig` of `test_builder_design.py` for the builder route tests, the builder module state cleared after the test) | `monkeypatch.delenv("FSM_LLM_MONITOR_API_KEY", raising=False)`; without it an exported key makes `test_app.py` tests answer 401 |
 | `support.py` | `_manager(**config)` (an `InstanceManager` with a cleaned global collector; keyword arguments go to `MonitorConfig`), shared by the feature files; `server_modules()` (the source text of every module of the `fsm_llm.monitor.server` package by module name) and `server_package_modules()` (the module objects), for a test that reads or inspects "the server" as a whole | not collected (no `test_` prefix) |
 | `test_app.py` | routes, static assets, exports, version, API-key gate, WS redaction, UI limits vs server constants | asserts `"0.13.0"` for `/api/info` `monitor_version` and `fsm_llm.monitor.__version__` |
 | `test_server_security.py` | Origin/Host, body limit, headers, gated reads, WebSocket auth, error mapping, bounds, dashboard config, builder busy guard, `validate_preset_id` | autouse `_reset_key` reconfigures with env key `""` after each test |

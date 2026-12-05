@@ -146,15 +146,6 @@ class _Rig:
         return len(self.llm.requests) + len(self.llm.replies)
 
 
-@pytest.fixture
-def rig(tmp_path, monkeypatch):
-    r = _Rig(tmp_path, monkeypatch)
-    yield r
-    routes_builder._builder_sessions.clear()
-    routes_builder._builder_busy.clear()
-    routes_builder._builder_starting.clear()
-
-
 class _FakePort:
     """A run port that answers at once, or blocks on ``gate`` (a slow worker)."""
 

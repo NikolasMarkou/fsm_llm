@@ -16,18 +16,8 @@ from fsm_llm import RoleCatalog
 from fsm_llm.monitor.definitions import BuilderStartRequest
 from fsm_llm.monitor.server import get_manager, routes_builder
 from fsm_llm.testing import ScriptedLLM
-from tests.test_fsm_llm_monitor.test_builder_design import _Rig
 
 pytestmark = pytest.mark.usefixtures("reset_app")
-
-
-@pytest.fixture
-def rig(tmp_path, monkeypatch):
-    r = _Rig(tmp_path, monkeypatch)
-    yield r
-    routes_builder._builder_sessions.clear()
-    routes_builder._builder_busy.clear()
-    routes_builder._builder_starting.clear()
 
 
 _REPLY = {

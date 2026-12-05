@@ -22,7 +22,7 @@ flowchart LR
 
 ## Files
 
-- `conftest.py` - autouse fixture that removes `FSM_LLM_MONITOR_API_KEY` from the environment for every test.
+- `conftest.py` - autouse fixture that removes `FSM_LLM_MONITOR_API_KEY` from the environment for every test, and the `rig` fixture of the builder route tests.
 - `support.py` - helpers that more than one test file uses (`_manager()`, `server_modules()`, `server_package_modules()`). Not collected: the name has no `test_` prefix.
 - `__init__.py` - empty package marker.
 - `test_app.py` - HTTP routes, static files, public exports, version, API-key gate, WebSocket redaction hook, and that the UI log levels, Max Iterations limit and log CSS match the server constants.

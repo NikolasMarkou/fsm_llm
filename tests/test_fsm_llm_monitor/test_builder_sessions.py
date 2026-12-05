@@ -33,15 +33,6 @@ from tests.test_fsm_llm_meta.test_design_session import _ops
 from .test_builder_design import START, _doc, _FakePort, _put, _Rig
 
 
-@pytest.fixture
-def rig(tmp_path, monkeypatch):
-    r = _Rig(tmp_path, monkeypatch)
-    yield r
-    routes_builder._builder_sessions.clear()
-    routes_builder._builder_busy.clear()
-    routes_builder._builder_starting.clear()
-
-
 def _edit(text: str = "Hi") -> str:
     return _ops(
         {"op": "update_state", "state_id": "start", "response_instructions": text}

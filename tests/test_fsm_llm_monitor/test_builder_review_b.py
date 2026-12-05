@@ -22,18 +22,9 @@ from fastapi.testclient import TestClient
 
 from fsm_llm.monitor.server import app, routes_builder
 
-from .test_builder_design import _FakePort, _Rig
+from .test_builder_design import _FakePort
 
 _KEY = {"X-API-Key": "k"}
-
-
-@pytest.fixture
-def rig(tmp_path, monkeypatch):
-    r = _Rig(tmp_path, monkeypatch)
-    yield r
-    routes_builder._builder_sessions.clear()
-    routes_builder._builder_busy.clear()
-    routes_builder._builder_starting.clear()
 
 
 class TestAClientThatStopsWaitingKeepsItsDesignSession:

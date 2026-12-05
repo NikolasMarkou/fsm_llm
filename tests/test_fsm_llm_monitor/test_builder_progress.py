@@ -18,23 +18,12 @@ import time
 from typing import Any
 from unittest import mock
 
-import pytest
-
 from fsm_llm.agents.meta_design.progress import STAGES
 from fsm_llm.monitor.server import routes_builder
 from tests.test_fsm_llm_meta.test_design_session import _ops, say
 from tests.test_fsm_llm_meta.test_meta_fsm import _clean, _hollow
 
 from .test_builder_design import _FakePort, _Rig
-
-
-@pytest.fixture
-def rig(tmp_path, monkeypatch):
-    r = _Rig(tmp_path, monkeypatch)
-    yield r
-    routes_builder._builder_sessions.clear()
-    routes_builder._builder_busy.clear()
-    routes_builder._builder_starting.clear()
 
 
 def _get(rig: _Rig, sid: str) -> dict[str, Any]:
