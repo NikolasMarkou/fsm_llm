@@ -100,8 +100,10 @@ Interface contract:
   registry, so its approval would replace the host's own gate (a policy that asks for nothing,
   a mode ``none``) on tools the role never named. ``tools: []`` with an approval is not an
   error: the run holds no tool, so the approval gates nothing. The run side
-  (``ExecutableTargets``, ``_role_overlay``) refuses the same shape, so no path lets a role's
-  approval gate fewer tools than the host would.
+  (``ExecutableTargets``, ``_role_overlay``) refuses the same shape. An approval on tools the
+  role LISTS is the role's own: a ``flagged`` or ``none`` one is judged by the errors above,
+  and a ``policy`` one is host-decided, so it may ask for less than the host's own gate and the
+  checker only warns (``role-side-effect-unapproved``, worded as host-decided).
 
   A role is NEVER judged by what it claims: the facts are the host's own, and a role that
   names a tool is only a name.
