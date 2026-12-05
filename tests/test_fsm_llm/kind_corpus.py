@@ -335,8 +335,21 @@ def _plain_fsm() -> dict[str, Any]:
 # --------------------------------------------------------------
 
 
+#: The three examples that plan 32019baf (step 35) added: they declare ``roles``, which the
+#: parent cannot load, so the goldens and the baseline that were written on the parent have no
+#: record for them. The corpus and the other parent-pinned file walks leave them out; their own
+#: checks are ``tests/test_examples/test_example_roles.py``.
+EXAMPLES_AFTER_THE_PARENT = frozenset(
+    {
+        "examples/agents/research_write_send/fsm.json",
+        "examples/agents/role_models_per_phase/fsm.json",
+        "examples/basic/triage_persona/fsm.json",
+    }
+)
+
+
 def _example_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
-    """Every FSM JSON under ``examples/`` and the evaluation sample (read only)."""
+    """Every FSM JSON under ``examples/`` (the ones the parent had) and the evaluation sample."""
     paths = sorted(
         [
             *(ROOT / "examples").rglob("*.json"),
@@ -344,6 +357,11 @@ def _example_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
         ],
         key=lambda p: p.relative_to(ROOT).as_posix(),
     )
+    paths = [
+        p
+        for p in paths
+        if p.relative_to(ROOT).as_posix() not in EXAMPLES_AFTER_THE_PARENT
+    ]
     cases: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
     for path in paths:
         data = json.loads(path.read_text(encoding="utf-8"))

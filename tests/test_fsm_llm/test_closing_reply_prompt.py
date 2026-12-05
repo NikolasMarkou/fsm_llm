@@ -31,6 +31,7 @@ from fsm_llm import API
 from fsm_llm.context.layout import ResponseGenerationPromptBuilder
 from fsm_llm.core.definitions import FSMContext, FSMDefinition, FSMInstance, State
 from fsm_llm.testing import MockLLM2Interface
+from tests.test_fsm_llm.kind_corpus import EXAMPLES_AFTER_THE_PARENT
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "tests" / "fixtures" / "closing_prompt_golden.json"
@@ -72,6 +73,8 @@ def _fsm_files() -> list[Path]:
                     FSMDefinition.model_validate(data)
                 except ValueError:
                     continue  # a fixture that is meant not to load
+                if path.relative_to(REPO).as_posix() in EXAMPLES_AFTER_THE_PARENT:
+                    continue  # no parent bytes to compare with (see kind_corpus)
                 found.append(path)
     return found
 
