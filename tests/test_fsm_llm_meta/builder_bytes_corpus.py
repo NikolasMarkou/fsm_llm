@@ -1,4 +1,4 @@
-"""The byte differential of the meta-builder with roles OFF (plan 32019baf, step 29, D-018).
+"""The byte differential of the meta-builder with roles OFF (plan 32019baf, steps 29 and 31, D-018).
 
 The operator gate of roles is a constructor argument: with ``roles=None`` (the default) every
 prompt, JSON schema, response format and output of a build must be BYTE-IDENTICAL to what the
@@ -6,8 +6,9 @@ parent commit produced, and a reply's ``roles`` and ``state.role`` keys must be 
 unknown key. This module records, as sha256 digests, what the builder surfaces produce for a
 fixed corpus, and ``test_builder_prompt_bytes.py`` recomputes the record on the working tree and
 compares it with the golden ``fixtures/builder_prompt_bytes.json``, which was written from the
-PARENT commit (a ``git archive`` of the commit before step 29), so the golden is proven to come
-from code that had no role seam.
+PARENT commit (a ``git archive`` of the commit before step 29, and again of the commit before
+step 31 for the design cases and every older case), so the golden is proven to come from code that
+had no role seam in that surface.
 
 Interface contract (callers: ``test_builder_prompt_bytes.py`` and the regenerate command below):
 
@@ -20,7 +21,11 @@ Interface contract (callers: ``test_builder_prompt_bytes.py`` and the regenerate
   artifact, errors, progress, summary, presentation), ``decompiled/<fixture>`` (every FSM
   document of the recorded builds and design fixtures, decompiled and assembled again) and
   ``run/<n>`` (a scripted ``MetaBuilderAgent.run`` on ``ScriptedMetaLLM``: the build request
-  and the artifact).
+  and the artifact) and, from step 31, the design session surfaces: ``design/ops``,
+  ``design/response-format``, ``design/arg-schemas``, ``design/arg-table``, ``design/prompt/<fixture>``
+  (the edit prompt, with and without a requirement), ``design/errors/<fixture>`` (the op refusal
+  lines), ``design/lane/<fixture>`` (the request a scripted op lane sends and what it returns),
+  ``design/show/<fixture>`` and ``design/diff/<a>-<b>`` of the three design fixtures.
 - ``read_golden(path=GOLDEN_PATH) -> dict``: ``{"parent": <commit>, "cases": {...}}``.
 
 Only the public calls of the surfaces are used, with the arguments the parent accepts, so the
@@ -40,6 +45,7 @@ import argparse
 import hashlib
 import json
 import sys
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -344,6 +350,92 @@ def _run_cases(record: dict[str, str]) -> None:
         record[f"run/{n}-{reply}"] = _safe(run)
 
 
+def _design_cases(record: dict[str, str]) -> None:
+    """The design-session surfaces with roles off (plan 32019baf, step 31): the op constants, the
+    edit prompt and the op refusals, the scripted op lane (the request it sends and what it
+    returns) and ``show`` and ``diff`` of the three design fixtures. Only calls the PARENT of step
+    31 accepts, so the golden is written from it."""
+    from fsm_llm.agents.meta_design import (
+        EditLane,
+        apply_ops,
+        decompile,
+        diff_artifacts,
+    )
+    from fsm_llm.agents.meta_design import ops as ops_module
+    from fsm_llm.agents.meta_design.decompile import spec_text
+    from fsm_llm.agents.meta_design.show import show_draft
+    from fsm_llm.testing import ScriptedLLM
+
+    record["design/ops"] = _safe(lambda: list(ops_module.OPS))
+    record["design/response-format"] = _safe(lambda: ops_module.RESPONSE_FORMAT)
+    record["design/arg-schemas"] = _safe(lambda: ops_module._ARG_SCHEMAS)
+    record["design/arg-table"] = _safe(lambda: ops_module._ARGS)
+    documents: dict[str, Any] = {}
+    for path in sorted((ROOT / "tests" / "fixtures" / "design").glob("*.json")):
+        document = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(document, dict) and "initial_state" in document:
+            documents[path.stem] = document
+    bad_lists: list[Any] = [
+        [{"op": "add_role", "name": "x"}],
+        [{"op": "bogus"}],
+        [
+            {
+                "op": "add_state",
+                "state_id": "s",
+                "description": "d",
+                "purpose": "p",
+                "role": "x",
+            }
+        ],
+        [{"op": "set_state_role", "state_id": "s", "role": "x"}],
+        [{"op": "update_state", "state_id": "nowhere", "description": "d"}],
+        "not a list",
+    ]
+    for name, document in documents.items():
+        spec = decompile("fsm", document).spec
+        change = "make the greeting friendlier"
+        record[f"design/prompt/{name}"] = _safe(
+            lambda s=spec, c=change: ops_module.edit_prompt(spec_text(s), c)
+        )
+        record[f"design/prompt-requirement/{name}"] = _safe(
+            lambda s=spec, c=change: ops_module.edit_prompt(spec_text(s), c, "a bot")
+        )
+        record[f"design/show/{name}"] = _safe(lambda d=document: show_draft("fsm", d))
+        record[f"design/errors/{name}"] = _safe(
+            lambda s=spec: [apply_ops(s, ops).errors for ops in bad_lists]
+        )
+
+        def lane(spec: dict[str, Any] = spec) -> Any:
+            first = spec["states"][0]["state_id"]
+            op = {
+                "op": "update_state",
+                "state_id": first,
+                "response_instructions": "Hello there",
+            }
+            llm = ScriptedLLM([json.dumps({"note": "ok", "ops": [op]})])
+            result = EditLane(llm).edit(spec, "greet", max_rounds=0)
+            (request,) = llm.requests
+            return {
+                "messages": request.messages,
+                "response_format": request.response_format,
+                "outcome": result.outcome.value,
+                "artifact": result.artifact,
+                "spec": result.spec,
+                "errors": result.errors,
+                "warnings": result.warnings,
+            }
+
+        record[f"design/lane/{name}"] = _safe(lane)
+    names = sorted(documents)
+    for a, b in pairwise(names):
+        record[f"design/diff/{a}-{b}"] = _safe(
+            lambda x=documents[a], y=documents[b]: [
+                diff_artifacts("fsm", x, y).as_dict(),
+                diff_artifacts("fsm", x, y).render(),
+            ]
+        )
+
+
 def build_record() -> dict[str, str]:
     """The digests of the whole corpus on the code that is imported; see the module contract."""
     record: dict[str, str] = {}
@@ -353,6 +445,7 @@ def build_record() -> dict[str, str]:
         _assembly_cases,
         _decompiled_cases,
         _run_cases,
+        _design_cases,
     ):
         part(record)
     return dict(sorted(record.items()))

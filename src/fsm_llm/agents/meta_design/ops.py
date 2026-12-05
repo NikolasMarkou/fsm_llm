@@ -17,9 +17,11 @@ This module makes no model call and has no state.
 
 Interface contract
 ------------------
-``apply_ops(spec, ops) -> ApplyResult``
+``apply_ops(spec, ops, roles=None) -> ApplyResult``
   ``spec`` is a compact FSM spec (the ``decompile`` shape: ``states`` and ``transitions`` lists);
-  it is never changed. ``ops`` is the ``ops`` array of a reply (any JSON value). Never raises for
+  it is never changed. ``roles`` is the operator's names-only ``RoleFacts`` (plan 32019baf, step 31):
+  ``None`` is the six ops below and nothing else; with facts the list also holds the four role ops
+  of ``ops_roles.py`` and ``add_state`` takes a ``role`` (the spec then has a ``roles`` list). ``ops`` is the ``ops`` array of a reply (any JSON value). Never raises for
   ``ops``; a ``spec`` that is not that shape is a programmer error (``ValueError``).
   ``ApplyResult`` is frozen: ``spec`` (a new dict; a copy of the input when ``errors`` is not
   empty), ``applied`` (the ops that changed something; 0 when ``errors`` is not empty), ``errors``
@@ -44,7 +46,8 @@ Interface contract
 ``parse_reply(text) -> (note, ops, error)``
   the JSON object of a reply (``extract_json_from_text``); ``error`` names why no op list could be
   read.
-``edit_prompt(spec_text, change, requirement="") -> str`` and ``RESPONSE_FORMAT`` build the call; the
+``edit_prompt(spec_text, change, requirement="", roles=None) -> str`` and ``RESPONSE_FORMAT`` (with
+  ``roles``: ``ops_roles.response_format``) build the call; the
   refusals of ``apply_ops`` are the repair lines as they stand (``editlane`` hands them to the
   builder's own ``repair_message``).
 """
@@ -60,6 +63,7 @@ from fsm_llm.agents.constants import META_WHEN_OPS, MetaDefaults
 from fsm_llm.agents.exceptions import BuilderError
 from fsm_llm.agents.meta_builder.conditions import compile_when
 from fsm_llm.agents.meta_prompts import WHEN_RULES
+from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.llm.json_extraction import extract_json_from_text
 from fsm_llm.text import safe_text
 
@@ -136,11 +140,24 @@ _ARG_SCHEMAS: dict[str, dict[str, Any]] = {
 }
 
 
-def _op_schema(name: str) -> dict[str, Any]:
-    required, optional = _ARGS[name]
+_ArgTable = dict[str, tuple[tuple[str, ...], tuple[str, ...]]]
+
+
+def _role_ops() -> Any:
+    """``ops_roles``, loaded by the first roles-mode call (it imports this module, and with
+    ``roles=None`` nothing of it is read)."""
+    from . import ops_roles
+
+    return ops_roles
+
+
+def _op_schema(
+    name: str, args: _ArgTable, schemas: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
+    required, optional = args[name]
     properties: dict[str, Any] = {"op": {"type": "string", "enum": [name]}}
     for arg in (*required, *optional):
-        properties[arg] = _ARG_SCHEMAS[arg]
+        properties[arg] = schemas[arg]
     return {
         "type": "object",
         "properties": properties,
@@ -148,25 +165,34 @@ def _op_schema(name: str) -> dict[str, Any]:
     }
 
 
-# The structured response of the edit call: one schema per op (so ``description`` is required on
-# ``add_transition`` and an op outside the list cannot be written), built from the table above.
-RESPONSE_FORMAT: dict[str, Any] = {
-    "type": "json_schema",
-    "json_schema": {
-        "name": "edit_ops",
-        "schema": {
-            "type": "object",
-            "properties": {
-                "note": _STRING,
-                "ops": {
-                    "type": "array",
-                    "items": {"anyOf": [_op_schema(name) for name in OPS]},
+def _response_format(
+    args: _ArgTable, schemas: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
+    """The structured response of the edit call over the ops of ``args`` (the six, or the ten of
+    ``ops_roles``): one schema per op, so ``description`` is required on ``add_transition`` and an
+    op outside the list cannot be written."""
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "edit_ops",
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "note": _STRING,
+                    "ops": {
+                        "type": "array",
+                        "items": {
+                            "anyOf": [_op_schema(name, args, schemas) for name in args]
+                        },
+                    },
                 },
+                "required": ["note", "ops"],
             },
-            "required": ["note", "ops"],
         },
-    },
-}
+    }
+
+
+RESPONSE_FORMAT: dict[str, Any] = _response_format(_ARGS, _ARG_SCHEMAS)
 
 
 @dataclass(frozen=True)
@@ -205,7 +231,9 @@ _EXAMPLE = (
 )
 
 
-def edit_prompt(spec_text: str, change: str, requirement: str = "") -> str:
+def edit_prompt(
+    spec_text: str, change: str, requirement: str = "", roles: RoleFacts | None = None
+) -> str:
     """The one user turn of the edit call (every repair round sends it again, unchanged).
 
     ``spec_text`` is the spec as ``decompile.spec_text`` writes it (JSON with the line breaks of
@@ -213,6 +241,7 @@ def edit_prompt(spec_text: str, change: str, requirement: str = "") -> str:
     anyway. ``change`` and ``requirement`` are the user's words: one line each, ``[ ] < >``
     defanged and capped at ``MetaDefaults.REFINE_CHANGE_CHARS`` (``safe_text``, as ``refine``
     does), set between marker lines as data and never as an instruction about the format.
+    ``roles`` (the operator's facts) adds the role ops to the list; ``None`` is the prompt as it was.
     """
     cap = MetaDefaults.REFINE_CHANGE_CHARS
     data = "\n".join(
@@ -240,6 +269,7 @@ def edit_prompt(spec_text: str, change: str, requirement: str = "") -> str:
         f"{WHEN_RULES}\n"
         "- remove_transition: from_state, target_state (it removes every edge between them).\n"
         "- set_initial_state: state_id.\n"
+        f"{_role_ops().instructions(roles) if roles is not None else ''}"
         "To make an existing edge wait for the user, first remove_transition that edge and then "
         "add_transition it again with the when, in that order (and update_state the state's "
         "extraction_instructions to set the key the when reads): a gated edge added beside the "
@@ -346,17 +376,18 @@ def _bad_arg(arg: str, value: Any) -> str | None:
     return None
 
 
-def _check_op(i: int, op: Any, errors: list[str]) -> bool:
-    """True when op #``i`` is an object of the list with exactly its arguments, well typed."""
+def _check_op(i: int, op: Any, errors: list[str], args: _ArgTable = _ARGS) -> bool:
+    """True when op #``i`` is an object of the list with exactly its arguments, well typed.
+    ``args`` is the table of the ops this call accepts (the roles mode passes its own)."""
     if not isinstance(op, dict):
         errors.append(f"op #{i}: not an object")
         return False
     name = op.get("op")
-    if not isinstance(name, str) or name not in _ARGS:
-        errors.append(f"op #{i}: '{_plain(name)}' is not one of {', '.join(OPS)}")
+    if not isinstance(name, str) or name not in args:
+        errors.append(f"op #{i}: '{_plain(name)}' is not one of {', '.join(args)}")
         return False
     label = f"op #{i} ({name})"
-    required, optional = _ARGS[name]
+    required, optional = args[name]
     allowed = {*required, *optional}
     given = {str(k) for k in op} - {"op"}
     ok = True
@@ -368,7 +399,11 @@ def _check_op(i: int, op: Any, errors: list[str]) -> bool:
             errors.append(f"{label}: argument '{missing}' is required")
             ok = False
     for arg in sorted(given & allowed):
-        problem = _bad_arg(arg, op[arg])
+        problem = (
+            _role_ops().bad_arg(arg, op[arg])
+            if args is not _ARGS and arg in _role_ops().ROLE_ARG_NAMES
+            else _bad_arg(arg, op[arg])
+        )
         if problem:
             errors.append(f"{label}: argument '{arg}' {problem}")
             ok = False
@@ -381,7 +416,11 @@ class _Already(str):
 
 
 def _apply_one(
-    work: dict[str, Any], op: dict[str, Any], i: int, added: dict[tuple[str, str], int]
+    work: dict[str, Any],
+    op: dict[str, Any],
+    i: int,
+    added: dict[tuple[str, str], int],
+    roles: RoleFacts | None = None,
 ) -> str | None:
     """Apply op #``i`` (already checked) to ``work`` in place. Returns the refusal text, ``None``
     when the op changed the spec, or an ``_Already`` line when the edge it adds was there and
@@ -391,22 +430,34 @@ def _apply_one(
     name = op["op"]
     label = f"op #{i} ({name})"
     states, edges = work["states"], work["transitions"]
+    if (
+        roles is not None and name not in OPS
+    ):  # a role op: only the roles table has them
+        refusal: str | None = _role_ops().apply_role_op(work, op, label, roles)
+        return refusal
     if name == "add_state":
         state_id = op["state_id"].strip()
         if not state_id:
             return f"{label}: state_id is empty"
         if _state(work, state_id):
             return f"{label}: state '{_plain(state_id)}' already exists"
-        states.append(
-            {
-                "state_id": state_id,
-                "description": op["description"],
-                "purpose": op["purpose"],
-                "extraction_instructions": op.get("extraction_instructions", ""),
-                "response_instructions": op.get("response_instructions", ""),
-                "required_context_keys": list(op.get("required_context_keys", [])),
-            }
-        )
+        new_state = {
+            "state_id": state_id,
+            "description": op["description"],
+            "purpose": op["purpose"],
+            "extraction_instructions": op.get("extraction_instructions", ""),
+            "response_instructions": op.get("response_instructions", ""),
+            "required_context_keys": list(op.get("required_context_keys", [])),
+        }
+        if op.get(
+            "role"
+        ):  # an argument of the roles mode only: no other table allows it
+            problem: str | None = _role_ops().wear_role(
+                work, new_state, op["role"], label
+            )
+            if problem:
+                return problem
+        states.append(new_state)
     elif name == "update_state":
         state_id = op["state_id"].strip()
         state = _state(work, state_id)
@@ -535,7 +586,13 @@ def _apply_one(
     return None
 
 
-def apply_ops(spec: dict[str, Any], ops: Any) -> ApplyResult:
+def _is_role_list(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(r, dict) for r in value)
+
+
+def apply_ops(
+    spec: dict[str, Any], ops: Any, roles: RoleFacts | None = None
+) -> ApplyResult:
     """Apply ``ops`` to a copy of ``spec``; see the module contract. Never raises for ``ops``."""
     if (
         not isinstance(spec, dict)
@@ -543,6 +600,7 @@ def apply_ops(spec: dict[str, Any], ops: Any) -> ApplyResult:
         or not all(isinstance(s, dict) for s in spec["states"])
         or not isinstance(spec.get("transitions", []), list)
         or not all(isinstance(t, dict) for t in spec.get("transitions", []))
+        or (roles is not None and not _is_role_list(spec.get("roles", [])))
     ):
         raise ValueError("spec must be a compact FSM spec with states and transitions")
     untouched = copy.deepcopy(spec)
@@ -563,10 +621,11 @@ def apply_ops(spec: dict[str, Any], ops: Any) -> ApplyResult:
     already: list[str] = []
     added: dict[tuple[str, str], int] = {}
     good = 0
+    table = _ARGS if roles is None else _role_ops().op_args(roles)
     for i, op in enumerate(ops):
-        if not _check_op(i, op, errors):
+        if not _check_op(i, op, errors, table):
             continue
-        problem = _apply_one(work, op, i, added)
+        problem = _apply_one(work, op, i, added, roles)
         if isinstance(problem, _Already):
             already.append(problem)
         elif problem:

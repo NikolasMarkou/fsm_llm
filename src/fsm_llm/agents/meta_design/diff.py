@@ -14,9 +14,11 @@ raises. The inputs are not changed. An unchanged pair gives an empty diff and
 
 What is compared:
 
-- ``fsm``: every top-level key but ``states`` and ``initial_state`` (``name``, ``description``,
+- ``fsm``: every top-level key but ``states``, ``initial_state`` and ``roles`` (``name``, ``description``,
   ``persona``, ``version`` and any other, such as ``handler_only_keys``, which decides what the model
-  may write: a change there is a change, D-045); the initial state; states
+  may write: a change there is a change, D-045); the roles (area ``role``: added, removed and
+  changed, keyed by role name, with the fields that differ; a state's ``role`` is a field of the
+  state, plan 32019baf step 31); the initial state; states
   added, removed and changed (every state key but ``transitions`` is compared, so a text field,
   ``required_context_keys``, a classification or a field extraction is named when it differs);
   edges keyed ``(source, target)``: added, removed and changed (``priority``, ``description``,
@@ -66,7 +68,9 @@ _RESERVE = 60  # room kept for the "... N more changes" line
 _KINDS = ("fsm", "workflow", "agent")
 _MISSING = object()
 _KEYED = ("field_name", "name", "id", "step_id", "target_state")
-_FSM_OWN = frozenset({"states", "initial_state"})  # compared below, not in the header
+_FSM_OWN = frozenset(
+    {"states", "initial_state", "roles"}
+)  # compared below, not in the header
 _NO_HEADER = frozenset(
     {"id"}
 )  # a workflow or an agent id follows the name or the library
@@ -83,7 +87,7 @@ class FieldChange:
 
 @dataclass(frozen=True)
 class Change:
-    """One change. ``area`` is ``header``, ``initial``, ``state``, ``edge``, ``step``,
+    """One change. ``area`` is ``header``, ``initial``, ``role``, ``state``, ``edge``, ``step``,
     ``base``, ``task`` or ``option``; ``op`` is ``added``, ``removed`` or ``changed``;
     ``key`` names the thing (a state id, ``source -> target``, a step id, an option name);
     ``fields`` says what differs inside a changed (or what an added edge carries)."""
@@ -420,6 +424,7 @@ def _diff_fsm(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[Change]:
                 ),
             )
         )
+    out += _by_op("role", _dict(old.get("roles")), _dict(new.get("roles")))
     so, sn = _dict(old.get("states")), _dict(new.get("states"))
     out += _by_op("state", so, sn, skip=("transitions",))
     out += _diff_edges(so, sn)

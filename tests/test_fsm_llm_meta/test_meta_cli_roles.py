@@ -303,3 +303,40 @@ class TestStrict:
         )
 
         assert code == 0 and json.loads(out)["saved_to"]
+
+
+class TestChat:
+    """``--chat`` and ``--edit`` give the design session the same facts as a one-shot build
+    (plan 32019baf, step 31): the flags are the operator's, the session never takes them from a
+    reply."""
+
+    @pytest.fixture
+    def sessions(self, monkeypatch):
+        from fsm_llm.agents.meta_design import DesignSession
+
+        seen: list[dict[str, Any]] = []
+        llm = ScriptedMetaLLM()
+
+        def factory(**kwargs: Any) -> DesignSession:
+            seen.append(kwargs)
+            return DesignSession(llm_interface=llm, **kwargs)
+
+        monkeypatch.setattr(meta_cli, "DesignSession", factory)
+        monkeypatch.setattr(sys, "stdin", io.StringIO("/quit\n"))
+        return seen
+
+    def test_no_flag_gives_the_session_no_facts(self, sessions):
+        assert meta_cli.main(["--model", _MODEL, "--chat"]) == 0
+
+        assert sessions[0]["roles"] is None
+
+    def test_allow_roles_gives_facts_with_no_connection(self, sessions):
+        assert meta_cli.main(["--model", _MODEL, "--chat", "--allow-roles"]) == 0
+
+        assert sessions[0]["roles"].connections == ()
+
+    def test_a_catalog_gives_the_names_of_its_connections(self, sessions, tmp_path):
+        path = str(_file(tmp_path))
+        assert meta_cli.main(["--model", _MODEL, "--chat", "--role-catalog", path]) == 0
+
+        assert sessions[0]["roles"].connections == ("fast", "strong")

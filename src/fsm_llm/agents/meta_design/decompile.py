@@ -13,13 +13,16 @@ The spec is read by ``decompile_read`` (what the builder could have written) and
 
 Interface contract
 ------------------
-``decompile(kind, document, *, registry=None) -> Decompiled``
+``decompile(kind, document, *, registry=None, roles=None) -> Decompiled``
   ``kind`` is ``fsm``, ``workflow`` or ``agent`` (an ``ArtifactType`` is accepted); ``document`` is
   anything and is never changed. ``registry`` is the ``ExecutableRegistry`` whose executables a
   workflow step may run and an agent may extend (``None``: the built-ins, loaded once per
-  process); it is not read for an FSM. Never raises: every document the builder cannot edit is a
+  process); it is not read for an FSM. ``roles`` is the operator's names-only ``RoleFacts`` (plan
+  32019baf step 31): with it an FSM that holds ``roles`` and ``state.role`` opens editable when the
+  spec read from it compiles back to it (the builder writes roles only then); without it such a
+  document opens read-only, as a document with any field the builder cannot write. Never raises: every document the builder cannot edit is a
   ``Decompiled`` with ``editable`` false and the reason in plain words.
-``spec_matches(kind, spec, document, *, registry=None) -> bool``
+``spec_matches(kind, spec, document, *, registry=None, roles=None) -> bool``
   true when ``spec`` (a spec text or a dict), compiled through the real assembly, gives ``document``
   (compared as ``editable`` is, after NORM). It is how a spec KEPT beside a document (a design file
   stores both) is proven to be that document's: a pair that does not match must not be edited from
@@ -76,6 +79,7 @@ from fsm_llm.agents.meta_builders.executables import (
     workflow_targets,
 )
 from fsm_llm.agents.meta_output import format_artifact_json
+from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
 
 from .checks import KINDS, plain
@@ -186,6 +190,18 @@ def _norm_fsm(doc: Mapping[str, Any]) -> dict[str, Any]:
     for field in ("name", "description", "persona"):
         out[field] = _s(doc.get(field))
     out["states"] = {sid: _norm_state(sid, st) for sid, st in doc["states"].items()}
+    if isinstance(
+        doc.get("roles"), Mapping
+    ):  # the compile strips the text of a role too
+        out["roles"] = {
+            name: {
+                k: _s(v) if k in ("persona", "instructions") else v
+                for k, v in r.items()
+            }
+            if isinstance(r, Mapping)
+            else r
+            for name, r in doc["roles"].items()
+        }
     return out
 
 
@@ -261,7 +277,10 @@ def _explain(found: tuple[str, Any, Any]) -> str:
 
 
 def _rebuild(
-    kind: str, spec: dict[str, Any], registry: ExecutableRegistry | None
+    kind: str,
+    spec: dict[str, Any],
+    registry: ExecutableRegistry | None,
+    roles: RoleFacts | None = None,
 ) -> tuple[dict[str, Any] | None, list[str]]:
     """Compile ``spec`` through the real assembly: ``(document, assembly errors)``; the document
     is None when the spec is not even the right shape. The builder's own completeness errors
@@ -278,7 +297,7 @@ def _rebuild(
         lookup = bases_lookup(registry) if kind == "agent" else None
     builder = AssemblyMixin._create_builder(atype, targets, lookup)
     outcome, assembly_errors, _ = AssemblyMixin._assemble_parts(
-        builder, atype, json.dumps(spec, ensure_ascii=False)
+        builder, atype, json.dumps(spec, ensure_ascii=False), roles
     )
     if outcome == MetaBuildOutcome.MALFORMED:
         return None, list(assembly_errors)
@@ -295,7 +314,10 @@ def spec_text(spec: dict[str, Any]) -> str:
 
 
 def _decompile(
-    kind: str, document: Any, registry: ExecutableRegistry | None
+    kind: str,
+    document: Any,
+    registry: ExecutableRegistry | None,
+    roles: RoleFacts | None = None,
 ) -> Decompiled:
     if kind not in KINDS:
         return _refused(
@@ -304,7 +326,7 @@ def _decompile(
     why: list[str] = []
     spec: dict[str, Any] | None
     if kind == "fsm":
-        spec = read_fsm(document, why)
+        spec = read_fsm(document, why, roles)
     else:
         reg = _builtin_registry() if registry is None else registry
         if kind == "workflow":
@@ -330,7 +352,7 @@ def _decompile(
                 f"its spec is {len(text)} characters and a revision shows at most {cap}, so an edit would cut its tail"
             ],
         )
-    rebuilt, errors = _rebuild(kind, spec, registry)
+    rebuilt, errors = _rebuild(kind, spec, registry, roles)
     if rebuilt is None or errors:
         first = plain(errors[0], 200) if errors else "the spec has the wrong shape"
         return _refused(kind, [f"the spec read from it does not build: {first}"])
@@ -346,13 +368,17 @@ def _decompile(
 
 
 def decompile(
-    kind: str, document: Any, *, registry: ExecutableRegistry | None = None
+    kind: str,
+    document: Any,
+    *,
+    registry: ExecutableRegistry | None = None,
+    roles: RoleFacts | None = None,
 ) -> Decompiled:
     """The compact spec of ``document`` and whether the builder can edit it; see the module
     contract. Never raises."""
     name = str(getattr(kind, "value", kind))
     try:
-        return _decompile(name, document, registry)
+        return _decompile(name, document, registry, roles)
     except (
         Exception
     ) as e:  # a bug here must open a document read-only, never crash a chat
@@ -365,6 +391,7 @@ def spec_matches(
     document: Any,
     *,
     registry: ExecutableRegistry | None = None,
+    roles: RoleFacts | None = None,
 ) -> bool:
     """Whether ``spec`` compiles to ``document``; see the module contract. Never raises."""
     name = str(getattr(kind, "value", kind))
@@ -372,7 +399,7 @@ def spec_matches(
         parsed = json.loads(spec) if isinstance(spec, str) else spec
         if name not in KINDS or not isinstance(parsed, dict):
             return False
-        rebuilt, errors = _rebuild(name, parsed, registry)
+        rebuilt, errors = _rebuild(name, parsed, registry, roles)
         if rebuilt is None or errors:
             return False
         if name == "fsm":

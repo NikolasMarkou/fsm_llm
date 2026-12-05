@@ -447,6 +447,7 @@ def _run_chat(args: argparse.Namespace) -> int:
     config = _config(args)
     resolve_model(config.model)
     session = DesignSession(
+        roles=_role_facts(args),
         config=config,
         registry=registry,
         allow_executables=args.allow_executable,

@@ -33,7 +33,10 @@ Interface contract
   without one a ``LiteLLMInterface`` is built for ``llm.resolve_model(model)`` (no built-in model:
   a missing one is an ``error`` report). A definition holding a ``call`` or a ``synthesize`` state
   is refused up front (the engine has no executor for it here, as for ``fsm-llm``, D-034 and D-035
-  of plan 276ef57a). The bound ``max_seconds`` is read between turns: a model call in flight is not
+  of plan 276ef57a), and so is one whose role names a connection (a try has no role catalog: it
+  runs with the one model it was given, so a role with only a persona, instructions or a scope
+  runs and shows its persona, and a role with a ``model`` is refused with the role and the
+  connection named; plan 32019baf step 31). The bound ``max_seconds`` is read between turns: a model call in flight is not
   cut (a limit of running in process; a workflow or an agent runs killable, in a child).
 
 ``validate_request`` is the one rule both ports apply to a request, so they refuse the same things.
@@ -93,6 +96,11 @@ _NO_EXECUTOR = {
     "synthesize": (
         "a synthesize state needs a SynthesizeExecutor that a design session does not have; "
         "run it from Python with API(executors=...) or in the monitor with a library"
+    ),
+    "role": (
+        "a try has no role catalog and runs with the base model only; run the FSM where "
+        "the catalog is (the monitor started with --roles FILE, or API(roles=) from Python), "
+        "or take the model off the role to try its persona here"
     ),
 }
 
@@ -501,6 +509,14 @@ class FsmTryPort:
 
         trial = play(make_api, context, list(messages), stop=stop)
         seconds = time.monotonic() - started
+        if held and (role := (held[0].details or {}).get("role")) is not None:
+            needs = held[0].details.get("needs", "a name")
+            name = held[0].details.get("name", "?")
+            return RunReport.refused(
+                "fsm",
+                f"this design has role '{plain(role, _KEY)}' that names {plain(needs, _KEY)} "
+                f"'{plain(name, _KEY)}': {_NO_EXECUTOR['role']}",
+            )
         if held:
             exc = held[0]
             why = _NO_EXECUTOR.get(exc.kind or "", "it has no executor here")

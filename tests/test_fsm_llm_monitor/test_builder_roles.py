@@ -107,6 +107,27 @@ class TestWithACatalog:
         assert rig.agents[-1]._roles.connections == ()
 
 
+class TestTheDesignSession:
+    """The session the page keeps (plan 32019baf, step 31) gets the same facts as its agent."""
+
+    def test_the_session_holds_the_facts_of_the_attached_catalog(self, rig):
+        get_manager().attach_roles(_catalog())
+
+        sid, _ = _build(rig)
+
+        session = routes_builder._builder_sessions[sid][0]
+        assert session._roles is not None
+        assert session._roles.connections == ("fast", "strong")
+        assert session._roles == rig.agents[-1]._roles
+
+    def test_the_session_is_roles_off_with_no_catalog_and_a_request_field_changes_nothing(
+        self, rig
+    ):
+        sid, _ = _build(rig, roles=["clerk"], allow_roles=True)
+
+        assert routes_builder._builder_sessions[sid][0]._roles is None
+
+
 class TestWithoutACatalog:
     def test_the_agent_is_roles_off_and_the_prompt_has_no_role_text(self, rig):
         _, data = _build(rig)

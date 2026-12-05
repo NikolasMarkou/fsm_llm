@@ -13,7 +13,8 @@ Interface contract
 ------------------
 ``DesignSession(llm_interface=None, *, config=None, registry=None, allow_executables=(),
 executables_dir=None, adapter=None, banner="", run_ports=None, save_port=None, library_dir=None,
-env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.time, agent=None)``
+env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.time, agent=None,
+roles=None)``
   The construction inputs are those the CLI gives ``MetaBuilderAgent`` (``config``,
   ``registry``, ``allow_executables``, an injected ``llm_interface``; with none the agent and the
   edit lane build ``LiteLLMInterface`` for the configured model, and no model means
@@ -26,7 +27,12 @@ env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.
   bound of a try. ``banner`` is the measured-limit sentence of the design object. ``agent`` is an
   already built ``MetaBuilderAgent`` the session wraps (the monitor builds its own from its request
   config and its attached registry); with it ``config``, ``allow_executables`` and ``llm_interface``
-  are not used to build one.
+  are not used to build one. ``roles`` is the operator's names-only ``RoleFacts`` (plan 32019baf
+  step 31, D-018; never a reply or a request field): with it the agent it builds may write roles,
+  the op lane gains the role ops, a saved FSM that wears roles opens editable, and the checker, the
+  save and every decompile judge roles against those names; with ``None`` every prompt, schema, op
+  list and output is what it was and such an FSM opens read-only. A wrapped ``agent`` is given its
+  own ``roles=`` by its builder; pass the same facts here.
 ``start(first_message="", *, artifact_type=None) -> DesignReply`` and ``send(message) -> DesignReply``
   Before the first accepted build a message goes to the agent unchanged (collect, the 'build it'
   trigger, a type switch, the repair loop): the reply kind is ``collect`` until the build is
@@ -118,6 +124,7 @@ from fsm_llm.agents.constants import META_BUILD_TRIGGERS
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.core.fsm_library import LibraryError, safe_name
+from fsm_llm.core.verify.roles import RoleFacts, read_facts
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm import LiteLLMInterface, LLMInterface, resolve_model
 from fsm_llm.text import safe_text
@@ -221,10 +228,14 @@ class DesignSession(
         history_cap: int = HISTORY_CAP,
         clock: Callable[[], float] = time.time,
         agent: MetaBuilderAgent | None = None,
+        roles: RoleFacts | None = None,
     ) -> None:
         kwargs: dict[str, Any] = {}
         if llm_interface is not None:
             kwargs["llm_interface"] = llm_interface
+        self._roles = None if roles is None else read_facts(roles)
+        if self._roles is not None:
+            kwargs["roles"] = self._roles
         self._only = tuple(dict.fromkeys(allow_executables))
         self._agent = (
             agent
@@ -358,6 +369,7 @@ class DesignSession(
                 temperature=config.temperature,
                 max_tokens=config.max_tokens,
                 on_stage=self.progress.lane,
+                roles=self._roles,
             )
         return self._lane
 
@@ -493,6 +505,7 @@ class DesignSession(
             registry=self._registry,
             only=self._only,
             adapter=self._adapter,
+            roles=self._roles,
         )
 
     def _check_of(self, version: DraftVersion) -> DraftCheck:

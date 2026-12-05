@@ -19,8 +19,9 @@ Interface contract
 ------------------
 ``EditLane(llm, *, temperature=None, max_tokens=None, clock=time.monotonic, on_stage=None, roles=None)``
   ``roles`` is the operator's names-only ``RoleFacts`` (``None``: judged as before): the same facts
-  go to every ``check_fsm(catalog=)`` of the lane (plan 32019baf step 29; the lane's role ops
-  are step 31). ``llm`` is any ``LLMInterface``: the one call is ``llm.complete(CompletionRequest)`` with the
+  go to every ``check_fsm(catalog=)`` of the lane (plan 32019baf step 29) and, with them, the model
+  is offered the four role ops of ``ops_roles.py`` (the prompt and the response format of the
+  roles mode, step 31); with ``None`` the request is byte for byte the six-op one. ``llm`` is any ``LLMInterface``: the one call is ``llm.complete(CompletionRequest)`` with the
   structured op schema and no tools (``None`` keeps the interface's own temperature and token
   limit). ``clock`` is read for the seconds bound. ``on_stage(stage, round, rounds)`` is an
   observer (``progress.Progress.lane``), called with ``edit`` or ``repair`` before each model call
@@ -85,6 +86,7 @@ from fsm_llm.llm import LLMInterface
 from .checks import plain
 from .decompile import spec_text
 from .ops import RESPONSE_FORMAT, apply_ops, edit_prompt, parse_reply
+from .ops_roles import response_format as role_response_format
 from .session_surface import canon
 
 __all__ = ["MAX_ERRORS", "EditLane", "EditOutcome", "EditResult", "finding_key"]
@@ -268,6 +270,7 @@ class EditLane:
         roles: RoleFacts | None = None,
     ) -> None:
         self._roles = roles
+        self._format = RESPONSE_FORMAT if roles is None else role_response_format(roles)
         self._on_stage = on_stage
         self._llm = llm
         self._temperature = temperature
@@ -346,7 +349,7 @@ class EditLane:
                 0,
                 text,
             )
-        applied = apply_ops(base, ops)
+        applied = apply_ops(base, ops, self._roles)
         if applied.errors:
             data = _failed(MetaBuildOutcome.INVALID, list(applied.errors))
             return _Round(_REFUSED, data, None, note, 0, text)
@@ -452,7 +455,7 @@ class EditLane:
                 f"the op lane edits an FSM; a {kind!r} edit is a MetaBuilderAgent.refine"
             )
         apply_ops(
-            spec, []
+            spec, [], self._roles
         )  # a spec that is not a compact FSM spec raises ValueError here
         started = self._clock()
 
@@ -468,7 +471,7 @@ class EditLane:
                 f"the FSM is {len(shown)} characters and an edit shows at most "
                 f"{MetaDefaults.REFINE_ARTIFACT_CHARS}"
             )
-        prompt = edit_prompt(shown, change, requirement)
+        prompt = edit_prompt(shown, change, requirement, self._roles)
         memo: list[_Baseline] = []
 
         def baseline() -> _Baseline:
@@ -493,7 +496,7 @@ class EditLane:
                 reply = self._llm.complete(
                     CompletionRequest(
                         messages=[{"role": "user", "content": prompt}, *history],
-                        response_format=RESPONSE_FORMAT,
+                        response_format=self._format,
                         temperature=self._temperature,
                         max_tokens=self._max_tokens,
                     )

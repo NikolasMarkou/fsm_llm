@@ -428,12 +428,12 @@ class EditMixin(_SessionSurface):
             try:
                 kept = json.loads(version.spec)
                 if isinstance(kept, dict):
-                    apply_ops(kept, [])
+                    apply_ops(kept, [], self._roles)
                     _drop_blank_whens(kept)
                     return kept, ""
             except (ValueError, TypeError):
                 pass
-        read = decompile("fsm", version.artifact)
+        read = decompile("fsm", version.artifact, roles=self._roles)
         if read.editable:
             return read.spec, ""
         return None, plain(read.editable_reason or _UNREADABLE, _PROBLEM_CHARS)

@@ -326,8 +326,8 @@ version, no draft yet) says why in one plain line and changes nothing.
 | `/quit` | Leaves. A draft that differs from the last one saved or loaded prints `Unsaved draft (version N): use /save NAME` on stderr; nothing is ever saved by leaving. | no |
 
 How a change is made: an FSM change is the op lane (the model answers a closed list of operations,
-`add_state`, `update_state`, `remove_state`, `add_transition`, `remove_transition`, `set_initial_state`,
-code applies them to a copy of the spec, and the real loader, validator and flow checks judge the result,
+`add_state`, `update_state`, `remove_state`, `add_transition`, `remove_transition`, `set_initial_state`;
+ten with roles, see below), code applies them to a copy of the spec, and the real loader, validator and flow checks judge the result,
 with up to two repair rounds); one refused operation voids the whole list, except one case: an
 `add_transition` of an edge the draft already has (same source, same target, same condition) is skipped,
 not counted as a change, and named in the reply under "Already in the draft, not added again" (a list that
@@ -370,6 +370,20 @@ never the whole chat, so a long session does not grow the prompt. A draft that a
 applied, the version stays flagged invalid in `/versions`, and `/save` still refuses it (see
 [Saving](#saving)). A change that adds an error is judged as before, and a workflow or agent draft is not
 covered by this (its change must give a valid document).
+
+Roles in the design chat. `fsm-llm-meta --chat`, `--edit` and `--resume` take the same two flags as a
+one-shot build (`--allow-roles`, `--role-catalog FILE`), and the Builder page the roles of the
+monitor's `--roles FILE`; no message, reply or request field can turn them on. With them an FSM change
+may use four more operations, `add_role`, `update_role`, `remove_role` and `set_state_role`, and
+`add_state` takes a `role` (a role must exist before a state wears it; at most 8 roles; the role texts,
+the `model` (one of the connection names) and the scope are judged by the same rule as a build). A saved
+FSM that holds roles opens editable only with these facts (without them it opens read-only, as any
+document with a field the builder cannot write), `/diff` names a changed role, `/show` lists the roles
+after the diagram, `/save` judges the roles against the names (a connection the facts lack is refused
+and nothing is written), and `/try` runs a role that has only a persona, instructions or a scope but
+refuses one that names a connection, in plain words, because a try has no role catalog and runs with
+the one model it was given. This is UNMEASURED: no live run of the role operations on a local model has
+been made, so nothing here says how often a model writes them well.
 
 A model call prints `(took N s)` after it when it took a second or more. When stdin is a terminal the
 chat also prints, on stderr, `Working on it (a model call can take a minute)...` and one line each time

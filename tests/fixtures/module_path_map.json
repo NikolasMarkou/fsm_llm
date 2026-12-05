@@ -1040,6 +1040,7 @@
     "fsm_llm.agents.meta_design.history",
     "fsm_llm.agents.meta_design.ideas",
     "fsm_llm.agents.meta_design.ops",
+    "fsm_llm.agents.meta_design.ops_roles",
     "fsm_llm.agents.meta_design.progress",
     "fsm_llm.agents.meta_design.reply",
     "fsm_llm.agents.meta_design.run_port",

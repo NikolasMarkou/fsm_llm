@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from fsm_llm.agents.meta_builder import MetaBuilderAgent
+    from fsm_llm.core.verify.roles import RoleFacts
     from fsm_llm.engine.executables import ExecutableRegistry
     from fsm_llm.llm import LLMInterface
 
@@ -50,6 +51,7 @@ class _SessionSurface:
         _agent: MetaBuilderAgent
         _llm: LLMInterface | None
         _registry: ExecutableRegistry | None
+        _roles: RoleFacts | None
         _only: tuple[str, ...]
         _adapter: Callable[[Any], Iterable[str]] | None
         _history: DraftHistory

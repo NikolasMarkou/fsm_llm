@@ -287,7 +287,7 @@ class DurableMixin(_SessionSurface):
         check = self._judge(saved.kind, row.artifact)
         spec = row.spec
         if spec is not None and not spec_matches(
-            saved.kind, spec, row.artifact, registry=self._registry
+            saved.kind, spec, row.artifact, registry=self._registry, roles=self._roles
         ):
             spec = None
         version = DraftVersion(

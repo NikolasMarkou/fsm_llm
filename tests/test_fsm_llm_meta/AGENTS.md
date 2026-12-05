@@ -48,7 +48,7 @@ LLM isolation methods used:
 | `test_builders_elaborate.py` | Builder edge cases, exceptions, config validators |
 | `test_builder_roles.py` | The safety core of a model-written role (`meta_builder/roles.py`) and the G5 and V7 regression rows |
 | `test_builder_roles_build.py` | Roles ON in a build: schema, prompt, builder, assembly, scripted end to end, the five `check_fsm` sites |
-| `test_builder_prompt_bytes.py` | Roles OFF is byte-identical to the parent (`builder_bytes_corpus.py` against `tests/fixtures/builder_prompt_bytes.json`) |
+| `test_builder_prompt_bytes.py` | Roles OFF is byte-identical to the parent, the builder surfaces and, from step 31, the design session ones: ops, edit prompt, refusals, lane request, show, diff (`builder_bytes_corpus.py` against `tests/fixtures/builder_prompt_bytes.json`) |
 | `test_meta_cli_roles.py` | `--allow-roles` and `--role-catalog FILE` of `fsm-llm-meta` (plan 32019baf step 30): the flags, a bad file as one stderr line and exit 1 with no content, a one-shot build with roles on and off, `--strict` on a role warning |
 | `test_tools.py` | Tool registries; the `_make_call(tool_name, **kwargs)` helper is at the file bottom |
 | `test_integration.py` | Cross-piece checks |
@@ -68,6 +68,7 @@ LLM isolation methods used:
 | `test_design_load.py`, `test_design_save.py`, `test_design_fix.py`, `test_design_try.py`, `test_design_tryrun.py`, `test_design_port.py`, `test_design_adopt_hint.py` | `load` and `adopt_document`, `save` and its overwrite and errors rules, `suggestions` and `fix`, `try_run` and `fix_run`, `RunReport` and `FsmTryPort`, `SubprocessRunPort` over a fake child and over the real `fsm_llm.run_cli` |
 | `test_design_ideas.py`, `test_design_ask.py`, `test_design_auto.py`, `test_design_progress.py` | `suggest_more` and `apply_idea` and the idea filter, `ask`, `try_auto`, the stage holder and the stages a call reports |
 | `test_design_resume.py`, `test_design_store.py`, `test_design_chat.py`, `test_design_cli.py`, `test_design_resume_cli.py` | `save_session` and `resume`, the design file format and the plain-file store, the slash-command loop, `--chat` and `--edit`, `--resume` and the session commands over piped stdin |
+| `test_design_roles.py` | Roles in the design session (plan 32019baf step 31): roles off keeps the six ops, the refusal line and the response format; the four role ops and `add_state(role=)` (each success and refusal, judged by `compile_role`, the cap, the void list); the roles-mode format and prompt; the lane; decompile and the round trip (editable only with the facts); session undo, redo and diff; show; save and try; ideas and a resumed design file |
 | `test_design_docs.py` | The sentences of the one-shot builder (cannot take another message, no refine, `resume_name` answered 400, a `progress` that is always null, an unbuilt command, the old `is_valid` description) are gone from the docs, the page and the source texts, and the measured rate is quoted as 7 of 15 with the 27b-only note |
 | `test_live_design.py`, `test_live_edit.py` | Live checks of the design chat and of the op lane against a real local model (`real_llm`, opt-in through `FSM_LLM_LIVE_DESIGN_MODEL` and `FSM_LLM_LIVE_EDIT_MODEL`, also scripts) |
 | `test_agent_adopt.py` | `MetaBuilderAgent.adopt` and `get_draft` (the seam of the design session) |

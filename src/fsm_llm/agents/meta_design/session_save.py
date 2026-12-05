@@ -156,6 +156,7 @@ class SaveMixin(_SessionSurface):
             registry=self._registry,
             only=self._only,
             adapter=self._adapter,
+            roles=self._roles,
         )
         return self.save_port
 

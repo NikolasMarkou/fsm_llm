@@ -212,8 +212,12 @@ def _design_of(agent: Any, mgr: Any) -> Any:
         return agent
     library = mgr.library
     registry = mgr.executables if library is not None else None
+    facts = (
+        role_facts()
+    )  # the start-up catalog only, the same facts the agent was built with
     return DesignSession(
         agent=agent,
+        roles=facts,
         registry=registry,
         adapter=adapter_problems,
         library_dir=library,
@@ -225,6 +229,7 @@ def _design_of(agent: Any, mgr: Any) -> Any:
                 registry=registry,
                 adapter=adapter_problems,
                 reserved_ids=mgr.library_reserved_ids,
+                roles=facts,
             )
             if library is not None
             else None

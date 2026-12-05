@@ -319,7 +319,7 @@ class LibraryMixin(_SessionSurface):
             )
         except LibraryError:
             return None
-        read = decompile(kind, document, registry=self._registry)
+        read = decompile(kind, document, registry=self._registry, roles=self._roles)
         return {
             "name": plain(name, 64),
             "kind": kind,

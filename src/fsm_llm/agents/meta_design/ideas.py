@@ -248,6 +248,11 @@ def _strings(values: Any) -> set[str]:
 def _fsm_names(spec: dict[str, Any]) -> DraftNames:
     names: set[str] = set()
     ids: set[str] = set()
+    for role in (
+        spec.get("roles") or ()
+    ):  # the roles of the draft are names an idea may be about
+        if isinstance(role, dict) and isinstance(role.get("name"), str):
+            names.add(role["name"])
     for state in spec.get("states") or ():
         if isinstance(state, dict) and isinstance(state.get("state_id"), str):
             ids.add(state["state_id"])

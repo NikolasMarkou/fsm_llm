@@ -5,7 +5,9 @@ Interface contract
 ------------------
 ``show_draft(kind, document) -> str``
   ``kind`` is ``fsm``, ``workflow`` or ``agent`` (``ValueError`` otherwise); ``document`` is
-  anything and is never changed. An FSM is the compact ASCII diagram of ``core.visualize``; a
+  anything and is never changed. An FSM is the compact ASCII diagram of ``core.visualize`` (and,
+  when it holds ``roles``, a ``Roles:`` list after it: the name, the connection or the default
+  model and the persona clipped to ``_ROLE_PERSONA``, every text defanged; plan 32019baf step 31); a
   workflow is its steps, one line each, with the step that starts it marked; an agent is its base
   pattern, its task text and its options. Every name and text of the document is untrusted: it
   is control-stripped and defanged (``checks.plain``) before it is echoed, and the whole text is
@@ -29,6 +31,8 @@ MAX_SHOW_CHARS = 4000
 _NAME = 80
 _TEXT = 300
 _MAX_STEPS = 60
+_MAX_ROLES = 20
+_ROLE_PERSONA = 120
 _MAX_OPTIONS = 40
 _CUT = "\n... (cut)"
 
@@ -57,6 +61,26 @@ def _fsm(document: Any) -> str:
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError) as e:
         return f"The FSM cannot be drawn: {plain(str(e), _TEXT)}"
     return strip_unsafe_text(text, multiline=True)
+
+
+def _roles(document: Any) -> str:
+    """The ``Roles:`` appendix of an FSM document, ``""`` when it holds none (so a role-free
+    document draws exactly as before)."""
+    roles = _dict(_dict(document).get("roles"))
+    if not roles:
+        return ""
+    lines = ["", "Roles:"]
+    for i, (name, raw) in enumerate(roles.items()):
+        if i >= _MAX_ROLES:
+            lines.append(f"... {len(roles) - _MAX_ROLES} more roles")
+            break
+        role = _dict(raw)
+        model = plain(role.get("model"), _NAME) or "default model"
+        persona = plain(role.get("persona"), _ROLE_PERSONA)
+        lines.append(
+            f"- {plain(name, _NAME)} ({model})" + (f": {persona}" if persona else "")
+        )
+    return "\n".join(lines)
 
 
 def _workflow(document: Any) -> str:
@@ -113,6 +137,8 @@ def show_draft(kind: str, document: Any) -> str:
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
     drawn = {"fsm": _fsm, "workflow": _workflow, "agent": _agent}[kind](document)
+    if kind == "fsm":
+        drawn += _roles(document)
     if len(drawn) > MAX_SHOW_CHARS:
         return drawn[: MAX_SHOW_CHARS - len(_CUT)] + _CUT
     return drawn

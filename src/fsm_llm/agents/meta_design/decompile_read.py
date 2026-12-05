@@ -9,9 +9,13 @@ spec compiles back to the document: that is the round trip of ``decompile.py``.
 
 Interface contract
 ------------------
-``read_fsm(doc, why)``, ``read_workflow(doc, targets, why)`` and ``read_agent(doc, bases, why)``
+``read_fsm(doc, why, roles=None)``, ``read_workflow(doc, targets, why)`` and ``read_agent(doc, bases, why)``
   return the spec dict, or ``None`` after appending one plain reason per refusal to ``why`` (every
-  name from the document defanged by ``quote``). ``targets`` and ``bases`` are the ids of the
+  name from the document defanged by ``quote``). ``roles`` (the operator's ``RoleFacts``, plan
+  32019baf step 31) lets an FSM document hold ``roles`` and ``state.role``: each role is read as a
+  spec only when ``compile_role`` accepts it (so a call-only field, a connection outside the facts or
+  a text over a cap leaves the document read-only with that line), and a state's ``role`` must name
+  one; with ``None`` both stay fields the builder cannot write. ``targets`` and ``bases`` are the ids of the
   executables a workflow step may run and an agent may extend. They never raise for a document of
   JSON types and never change it.
 ``entry_text(entry)``
@@ -27,6 +31,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from fsm_llm.agents.constants import META_WHEN_OPS
+from fsm_llm.agents.meta_builder.roles import compile_role
 from fsm_llm.agents.meta_builders.executables import (
     AGENT_CLOSING,
     CLOSING_STEP,
@@ -37,12 +42,14 @@ from fsm_llm.agents.meta_builders.fsm import (
     FIELD_NULL_SENTENCE,
 )
 from fsm_llm.core.definitions.executable_workflow import executable_result_prefixes
+from fsm_llm.core.verify.roles import RoleFacts
 
 from .checks import plain
 
 __all__ = ["entry_text", "quote", "read_agent", "read_fsm", "read_workflow"]
 
 _NAME_CHARS = 40
+_REASON_CHARS = 200
 _ORDERED = frozenset({">", ">=", "<", "<="})
 
 _FSM_TOP = frozenset(
@@ -146,8 +153,11 @@ def _when_of(
     return None
 
 
-def _read_state(sid: str, st: Any, ids: set[str], why: list[str]) -> None:
-    """Reasons a state of ``doc`` cannot be written by the builder (none appended when it can)."""
+def _read_state(
+    sid: str, st: Any, ids: set[str], why: list[str], roles: bool = False
+) -> None:
+    """Reasons a state of ``doc`` cannot be written by the builder (none appended when it can).
+    ``roles`` is true when the operator enabled roles: ``role`` is then a field of the state."""
     if not isinstance(st, dict):
         why.append(f"state {quote(sid)} is not an object")
         return
@@ -156,7 +166,8 @@ def _read_state(sid: str, st: Any, ids: set[str], why: list[str]) -> None:
             why.append(
                 f"state {quote(sid)} is a {name} state, which the builder cannot write"
             )
-    for extra in sorted(set(st) - _STATE_KEYS - set(_KIND_FIELDS), key=str):
+    known = _STATE_KEYS | {"role"} if roles else _STATE_KEYS
+    for extra in sorted(set(st) - known - set(_KIND_FIELDS), key=str):
         why.append(
             f"state {quote(sid)} uses the field {quote(extra)}, which the builder cannot write"
         )
@@ -209,7 +220,29 @@ def _read_state(sid: str, st: Any, ids: set[str], why: list[str]) -> None:
                 _when_of(conds[0], where, why)
 
 
-def read_fsm(doc: Any, why: list[str]) -> dict[str, Any] | None:
+def _read_roles(table: Any, facts: RoleFacts, why: list[str]) -> list[dict[str, Any]]:
+    """The ``roles`` list of the spec from the ``roles`` table of a document (the reasons a role
+    is not one the builder could write appended to ``why``, every name defanged)."""
+    if table is None:
+        return []
+    if not isinstance(table, dict):
+        why.append("the roles of the document are not an object")
+        return []
+    out: list[dict[str, Any]] = []
+    for name, role in table.items():
+        if not isinstance(role, dict):
+            why.append(f"the role {quote(name)} is not an object")
+            continue
+        read, errors = compile_role({"name": name, **role}, facts)
+        why.extend(plain(e, _REASON_CHARS) for e in errors)
+        if read is not None:
+            out.append({"name": name, **read})
+    return out
+
+
+def read_fsm(
+    doc: Any, why: list[str], roles: RoleFacts | None = None
+) -> dict[str, Any] | None:
     """The ``_FSMSpec`` dict of an FSM document, or None with the reasons appended to ``why``."""
     if (
         not isinstance(doc, dict)
@@ -218,7 +251,8 @@ def read_fsm(doc: Any, why: list[str]) -> dict[str, Any] | None:
     ):
         why.append("it is not an FSM document with states")
         return None
-    for extra in sorted(set(doc) - _FSM_TOP, key=str):
+    top = _FSM_TOP if roles is None else _FSM_TOP | {"roles"}
+    for extra in sorted(set(doc) - top, key=str):
         why.append(
             f"the top-level field {quote(extra)} is one the builder cannot write"
         )
@@ -228,7 +262,16 @@ def read_fsm(doc: Any, why: list[str]) -> dict[str, Any] | None:
         why.append(f"the initial state {quote(initial)} is not a state")
     ids = set(states)
     for sid, st in states.items():
-        _read_state(sid, st, ids, why)
+        _read_state(sid, st, ids, why, roles is not None)
+    out_roles = [] if roles is None else _read_roles(doc.get("roles"), roles, why)
+    held = {r["name"] for r in out_roles}
+    for sid, st in states.items():
+        wears = st.get("role") if isinstance(st, dict) and roles is not None else None
+        if wears is not None and not (isinstance(wears, str) and wears in held):
+            why.append(
+                f"state {quote(sid)} wears the role {quote(wears)}, which is not a role the "
+                "builder can write"
+            )
     if why:
         return None
     order = [str(initial)] + [s for s in states if s != initial]
@@ -248,6 +291,9 @@ def read_fsm(doc: Any, why: list[str]) -> dict[str, Any] | None:
                 "extraction_instructions": text,
                 "response_instructions": st.get("response_instructions") or "",
                 "required_context_keys": list(st.get("required_context_keys") or []),
+                **(
+                    {"role": st["role"]} if roles is not None and st.get("role") else {}
+                ),
             }
         )
         for edge in st.get("transitions") or []:
@@ -265,6 +311,8 @@ def read_fsm(doc: Any, why: list[str]) -> dict[str, Any] | None:
     }
     if doc.get("persona"):
         spec["persona"] = doc["persona"]
+    if out_roles:
+        spec["roles"] = out_roles
     spec["states"] = out_states
     spec["transitions"] = out_edges
     return spec
