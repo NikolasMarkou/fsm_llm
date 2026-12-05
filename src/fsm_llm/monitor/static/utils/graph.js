@@ -190,6 +190,13 @@ export function renderGraph(svgId, data, opts = {}) {
         html += `<text class="node-label" x="${n.x}" y="${n.y - 6}">${esc(n.label || n.id)}</text>`;
         const subtitle = n.step_type || (n.description ? n.description.substring(0, 24) : '');
         if (subtitle) html += `<text class="node-subtitle" x="${n.x}" y="${n.y + 12}">${esc(subtitle)}</text>`;
+        // A role pill straddles the bottom edge; a node with no role adds no byte (the box does not change either).
+        if (n.role) {
+            const name = String(n.role), text = name.length > 14 ? `${name.slice(0, 13)}\u2026` : name;
+            const pw = text.length * 6 + 12;
+            html += `<rect class="role-pill" x="${n.x - pw / 2}" y="${n.y + H / 2 - 9}" width="${pw}" height="14" rx="7"/>`;
+            html += `<text class="role-pill-text" x="${n.x}" y="${n.y + H / 2 - 2}">${esc(text)}<title>${esc(name)}</title></text>`;
+        }
     }
 
     svg.innerHTML = html;

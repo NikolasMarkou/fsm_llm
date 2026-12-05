@@ -3,7 +3,7 @@
 import { state } from '../services/state.js';
 import { fetchJson } from '../services/api.js';
 import { getApiKey, setApiKey, clearApiKey, checkAuthRequired } from '../services/auth.js';
-import { $, esc, showError, showStatus, showToast } from '../utils/dom.js';
+import { $, esc, asArray, showError, showStatus, showToast } from '../utils/dom.js';
 
 // Server-side MonitorConfig bounds (the server answers 422 outside them).
 const LIMITS = {
@@ -44,6 +44,18 @@ export async function loadSettings() {
         showToast('Failed to load system info', 'error');
     }
     _renderApiKeyState();
+    await _renderRoleCatalog();
+}
+
+/** One line of connection names when the server serves a role catalog (`capabilities.roles`); nothing is shown (or left over) otherwise. */
+async function _renderRoleCatalog() {
+    const row = $('set-roles'), names = $('set-roles-names');
+    if (!row || !names) return;
+    let roles = null;
+    try { roles = (await fetchJson('/api/capabilities')).roles; } catch (e) { console.error('loadSettings capabilities:', e); }
+    const list = asArray(roles);
+    names.textContent = list.length > 8 ? `${list.slice(0, 8).join(', ')} (+${list.length - 8} more)` : list.join(', ');
+    row.style.display = Array.isArray(roles) ? '' : 'none';
 }
 
 /** Read and validate one numeric field; returns {value} or {error}. */

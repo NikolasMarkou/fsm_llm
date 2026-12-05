@@ -1358,6 +1358,14 @@ only while a catalog is attached; no route is added. The snapshot models gain `C
 persona clipped to 200 characters on one line, connection, tool and approval names, read scope,
 `max_seconds`; never an instruction text, a key or an object).
 
+The pages show it (plan 32019baf step 27, no new route and no new page): a graph node that wears a role gets a
+pill with the role name on its bottom edge (the Visualizer and the Builder diagram share the renderer), the FSM view
+of the Visualizer has a Roles tab with one row per entry of `fsm.roles` (hidden when there is none), a conversation
+detail and a Control conv-card show the role of the current state, Settings shows the connection names of an attached
+catalog in one line, and the dashboard and the event log head show a per-role usage line when `usage.by_role` is
+present and non-empty (the monitor wires no event log, so it appears for an attached API's log only). Every text is
+escaped; with no role the markup is the one it always was.
+
 Routes (plan 32019baf step 26, no new route): `POST /api/fsm/visualize` (and the preset and agent draws that
 share its body) gives a node that wears a role the key `role` (the name; a node with none has no such key, not
 `null`), and the table of roles stays INSIDE `fsm` (`fsm.roles`, `fsm.states[].role`), so the body keeps its

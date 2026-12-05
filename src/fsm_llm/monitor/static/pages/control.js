@@ -496,6 +496,7 @@ async function _buildFSMDetail(instanceId, inst) {
                 html += '<div class="conv-info">';
                 html += `<span class="mono-id">${esc(convId.substring(0, 12))}</span>`;
                 html += `<span class="conv-state">${esc(c.current_state)}</span>`;
+                if (c.role) html += `<span class="role-badge">${esc(c.role)}</span>`;
                 html += `<span class="text-dim">${c.message_history ? c.message_history.length : 0} msgs</span>`;
                 html += '</div>';
                 html += '<div class="flex-row-gap-4">';

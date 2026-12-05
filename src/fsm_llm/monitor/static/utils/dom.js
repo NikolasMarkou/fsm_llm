@@ -18,6 +18,13 @@ export function jsonViewHtml(text, tag = 'span') {
     return `<${tag} class="${JSON_VIEW_CLASS}">${esc(text)}</${tag}>`;
 }
 
+/** One line of per-role usage (`by_role` of a usage record: role to counters), escaped; '' when there is none to show. */
+export function roleUsageHtml(byRole) {
+    const rows = Object.entries(isObject(byRole) ? byRole : {}).filter(([, c]) => isObject(c));
+    if (!rows.length) return '';
+    return `<span class="role-usage">By role: ${rows.map(([r, c]) => `${esc(r)} ${esc(c.calls ?? 0)} calls, ${esc(c.total_tokens ?? 0)} tokens`).join('; ')}</span>`;
+}
+
 /** Is `v` a plain object (not null, not an array)? Server and hand-edited JSON is read through this before any key walk. */
 export function isObject(v) {
     return !!v && typeof v === 'object' && !Array.isArray(v);

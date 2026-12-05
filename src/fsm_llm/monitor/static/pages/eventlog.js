@@ -1,7 +1,7 @@
 // FSM-LLM Monitor: Event log browser (read only; the server cuts every event to a field whitelist)
 
 import { fetchJson } from '../services/api.js';
-import { $, esc, jsonViewHtml } from '../utils/dom.js';
+import { $, esc, jsonViewHtml, roleUsageHtml } from '../utils/dom.js';
 import { highlightJsonIn } from '../utils/json_highlight.js';
 
 const failure = e => `<span class="error-message">${esc(e.message)}</span>`;
@@ -37,7 +37,8 @@ function _take(log, d) {
     const rows = d.events.map(_row);   // all of it can throw before the log is touched: a bad page changes nothing
     // Page 1 says it is the first events; a later page says how many are loaded so far.
     const more = d.next_seq == null ? '' : log.pages === 0 ? '; the first events only' : `; ${esc(log.rows.length + rows.length)} events loaded, more follow`;
-    const head = `<div class="text-small-dim">${esc(d.conversation_id)}: ${esc(u.calls)} LLM calls, ${esc(u.total_tokens)} tokens, ${esc(u.errors)} errors (from the log)${more}${d.skipped ? `; damaged after seq ${esc(d.corrupt_after_seq)}, the rest is not shown` : ''}</div>`;
+    const byRole = roleUsageHtml(u.by_role);
+    const head = `<div class="text-small-dim">${esc(d.conversation_id)}: ${esc(u.calls)} LLM calls, ${esc(u.total_tokens)} tokens, ${esc(u.errors)} errors (from the log)${more}${d.skipped ? `; damaged after seq ${esc(d.corrupt_after_seq)}, the rest is not shown` : ''}</div>${byRole && `<div class="text-small-dim">${byRole}</div>`}`;
     Object.assign(log, { head, next: d.next_seq, error: null });
     log.rows.push(...rows);
     log.pages++;

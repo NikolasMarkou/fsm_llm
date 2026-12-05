@@ -3383,3 +3383,20 @@ pre { white-space: pre-wrap; }
 @media (prefers-reduced-motion: reduce) {
     #page-knowledge.page { animation: none; }
 }
+
+/* === ROLES (plan 32019baf step 27) === */
+.role-pill { fill: var(--surface); stroke: var(--info); stroke-width: 1; }
+.role-pill-text { fill: var(--info); font-size: 9px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.role-badge {
+    display: inline-block;
+    padding: 1px var(--space-2);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--info);
+    border: 1px solid rgba(var(--info-rgb), 0.3);
+    background: rgba(var(--info-rgb), 0.08);
+    border-radius: var(--radius-full);
+}
+.settings-conn#set-roles { flex-wrap: wrap; }
+.role-usage { color: var(--text-dim); }

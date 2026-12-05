@@ -103,6 +103,7 @@ export async function showConversationDetail(convId) {
         let html = '<div class="kv">';
         html += `<span class="key">ID:</span><span class="val mono-id">${esc(data.conversation_id)}</span>`;
         html += `<span class="key">State:</span><span class="val text-primary-bold">${esc(data.current_state)}</span>`;
+        if (data.role) html += `<span class="key">Role:</span><span class="val"><span class="role-badge">${esc(data.role)}</span></span>`;
         html += `<span class="key">Description:</span><span class="val">${esc(data.state_description)}</span>`;
         html += `<span class="key">Terminal:</span><span class="val">${data.is_terminal ? '<span class="text-error">Yes</span>' : '<span class="text-success">No</span>'}</span>`;
         html += `<span class="key">Stack Depth:</span><span class="val">${esc(data.stack_depth || 1)}</span>`;

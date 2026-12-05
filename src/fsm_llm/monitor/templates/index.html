@@ -86,6 +86,7 @@
                 <div class="metric-card"><div class="metric-value color-info" id="m-llm-tokens">0</div><div class="metric-label">LLM tokens</div></div>
                 <div class="metric-card"><div class="metric-value color-danger" id="m-llm-errors">0</div><div class="metric-label">LLM errors</div></div>
             </div>
+            <div id="m-role-usage" class="text-small-dim" style="display:none"></div>
             <div class="panel">
                 <div class="panel-title panel-title-flex">
                     <span>Managed Instances <span class="count-badge" id="instances-title-count" aria-live="polite">0</span></span>
@@ -157,12 +158,16 @@
                             <div class="viz-details-tabs">
                                 <button class="viz-dtab active" data-action="switch-viz-detail" data-detail="info">Info</button>
                                 <button class="viz-dtab" data-action="switch-viz-detail" data-detail="transitions">Transitions</button>
+                                <button class="viz-dtab" id="viz-roles-tab" data-action="switch-viz-detail" data-detail="roles" style="display:none">Roles</button>
                             </div>
                             <div class="viz-details-content" id="viz-detail-info" data-detail-panel="info">
                                 <div class="viz-info-flow" id="viz-info"></div>
                             </div>
                             <div class="viz-details-content" id="viz-detail-transitions" data-detail-panel="transitions" style="display:none">
                                 <table class="viz-trans-table"><caption class="sr-only">FSM transitions</caption><thead><tr><th>From</th><th>To</th><th>Pri</th><th>Description</th></tr></thead><tbody id="viz-trans-body"></tbody></table>
+                            </div>
+                            <div class="viz-details-content" id="viz-detail-roles" data-detail-panel="roles" style="display:none">
+                                <table class="viz-trans-table"><caption class="sr-only">FSM roles</caption><thead><tr><th>Role</th><th>Connection</th><th>Tools</th><th>Approval</th><th>Scope</th><th>Max s</th><th>Persona</th></tr></thead><tbody id="viz-roles-body"></tbody></table>
                             </div>
                         </div>
                     </div>
@@ -541,6 +546,7 @@
                     <div class="panel-title panel-title-spaced">System Info</div>
                     <div class="kv" id="sys-info"><span class="key">Loading...</span><span class="val"></span></div>
                     <div class="settings-conn"><span class="settings-conn-label">Connection</span><div id="conn-status" class="conn-status">Connecting...</div></div>
+                    <div class="settings-conn" id="set-roles" style="display:none"><span class="settings-conn-label">Role catalog</span><span id="set-roles-names"></span></div>
                 </div>
                 <div class="panel settings-side">
                     <div class="panel-title">API Key</div>

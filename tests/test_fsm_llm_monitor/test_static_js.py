@@ -3600,3 +3600,97 @@ class TestKnowledgeEditor:
                 line for line in text.splitlines() if not line.lstrip().startswith("//")
             )
             assert "overwrite" not in code.lower(), name
+
+
+class TestRolesOnThePage:
+    """Plan 32019baf step 27: roles on the pages. Each role surface draws only when the server
+    sent a role (the DOM and the SVG of a role-free run keep their bytes) and escapes every text."""
+
+    _TEMPLATE = (_STATIC.parent / "templates" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    _CSS = (_STATIC / "style.css").read_text(encoding="utf-8")
+
+    def test_the_roleless_svg_keeps_its_pinned_bytes_and_a_role_adds_only_a_pill(
+        self, probe
+    ):
+        g = probe("roles_page")["graph"]
+        # the same graph and the same hash as `graph_unmoved` of stale_state.mjs
+        assert g["sha1"] == "f263de7bd06eb1280c2d5f36c1708c720105b48d"
+        assert g["viewBox"] == "0 0 900 400"
+        assert g["plain_pills"] == 0 and g["empty_role_same"] is True
+        assert g["pills"] == 2 and g["boxes_same"] is True and g["pill_text"] is True
+
+    def test_a_hostile_role_name_is_escaped_in_the_pill_and_its_title(self, probe):
+        g = probe("roles_page")["graph"]
+        assert g["hostile_escaped"] is True and g["hostile_title"] is True
+
+    def test_the_role_row_and_the_conv_card_badge_exist_only_with_a_role(self, probe):
+        out = probe("roles_page")
+        assert out["conversation"] == {"plain": False, "role": True, "raw": False}
+        assert out["card"] == {
+            "plain": False,
+            "role": True,
+            "raw": False,
+            "state_kept": True,
+        }
+
+    def test_the_roles_tab_follows_the_drawn_fsm_and_escapes_every_cell(self, probe):
+        v = probe("roles_page")["visualizer"]
+        assert v["none"] == {"tab": "none", "html": ""}
+        assert v["roles"]["tab"] == "" and v["roles"]["raw"] is False
+        assert v["roles"]["html"] == (
+            "<tr><td>&lt;img onerror=x&gt;</td><td>fast</td><td>a, &lt;script&gt;t</td>"
+            "<td>none</td><td>k</td><td>30</td><td>&lt;img onerror=x&gt; be kind</td></tr>"
+        )
+        # a graph with no roles hides the tab and leaves it when it was the open one (and only then)
+        assert v["back_to_info"] == {"tab": "none", "html": "", "switched": [0, 1]}
+
+    def test_the_catalog_line_shows_only_with_a_catalog(self, probe):
+        s = probe("roles_page")["settings"]
+        assert s["none"] == {"display": "none", "names": ""}
+        assert s["catalog"] == {"display": "", "names": "fast, <img onerror=x>"}
+        assert s["names_inner_html"] == ""  # set as text, never as markup
+        assert s["many"]["names"] == "c0, c1, c2, c3, c4, c5, c6, c7 (+2 more)"
+
+    def test_the_role_usage_line_shows_only_with_by_role(self, probe):
+        out = probe("roles_page")
+        d = out["dashboard"]
+        assert d["plain"] == {"display": "none", "html": ""}
+        assert d["gone"] == {"display": "none", "html": ""}
+        assert d["raw"] is False and d["role"]["display"] == ""
+        assert "By role: &lt;img onerror=x&gt; 2 calls, 5 tokens; - 1 calls" in (
+            d["role"]["html"]
+        )
+        assert out["eventlog"] == {"plain": False, "role": True, "raw": False}
+
+    def test_the_static_contract_names_what_the_pages_read(self):
+        html = self._TEMPLATE
+        # a section inside the visualizer page: no new page, the page keys stay
+        assert html.count('id="viz-roles-tab"') == 1
+        assert 'data-detail="roles" style="display:none">Roles</button>' in html
+        assert 'id="viz-detail-roles" data-detail-panel="roles" style="display:none"' in (
+            html
+        )
+        assert 'id="viz-roles-body"' in html
+        assert 'id="set-roles" style="display:none"' in html
+        assert 'id="m-role-usage" class="text-small-dim" style="display:none"' in html
+        for rule in (".role-pill {", ".role-pill-text {", ".role-badge {"):
+            assert rule in self._CSS, rule
+        # every role pill, badge and line class the code emits has a rule
+        for name in ("graph.js", "dom.js"):
+            text = (_STATIC / "utils" / name).read_text(encoding="utf-8")
+            for cls in re.findall(r'class="(role-[a-z-]+)', text):
+                assert f".{cls}" in self._CSS, cls
+
+    def test_every_role_surface_is_conditional_in_the_source(self):
+        pages = _STATIC / "pages"
+        assert "if (n.role) {" in (_STATIC / "utils" / "graph.js").read_text(
+            encoding="utf-8"
+        )
+        assert "if (data.role) html +=" in (pages / "conversations.js").read_text(
+            encoding="utf-8"
+        )
+        assert "if (c.role) html +=" in (pages / "control.js").read_text(
+            encoding="utf-8"
+        )

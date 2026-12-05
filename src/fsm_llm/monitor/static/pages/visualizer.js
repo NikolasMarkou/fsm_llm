@@ -2,7 +2,7 @@
 
 import { state, DEFAULT_AGENT_TYPE } from '../services/state.js';
 import { fetchJson, loadAgentTypes } from '../services/api.js';
-import { $, esc, fillSelect, showToast } from '../utils/dom.js';
+import { $, esc, fillSelect, showToast, asArray } from '../utils/dom.js';
 import { attachJsonOverlay } from '../utils/json_highlight.js';
 import { renderGraph } from '../utils/graph.js';
 
@@ -79,6 +79,8 @@ export async function visualizeGraph(type, typeValue) {
             infoEl.innerHTML = html;
         }
 
+        if (type === 'fsm') _paintRoles(data.fsm?.roles);
+
         // Transitions table
         const tbody = $(view.trans);
         if (tbody && data.edges) {
@@ -102,6 +104,17 @@ export async function visualizeGraph(type, typeValue) {
         showToast(`Visualization failed: ${e.message || e}`, 'error');
         return false;
     }
+}
+
+/** The Roles tab of the FSM view: a row per `fsm.roles` entry (names and flags, the persona clipped by the server); the tab shows only when there are roles. */
+function _paintRoles(roles) {
+    const rows = asArray(roles), tab = $('viz-roles-tab'), body = $('viz-roles-body');
+    if (!tab || !body) return;
+    const list = v => esc(asArray(v).join(', '));
+    body.innerHTML = rows.map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.connection)}</td><td>${list(r.tools)}</td><td>${esc(r.approval)}</td><td>${list(r.scope)}</td><td>${esc(r.max_seconds)}</td><td>${esc(r.persona)}</td></tr>`).join('');
+    tab.style.display = rows.length ? '' : 'none';
+    const info = tab.parentElement?.querySelector('[data-detail="info"]');
+    if (!rows.length && tab.classList.contains('active') && info) switchVizDetail('info', info);
 }
 
 /** The empty view of an agent or workflow tab: no graph, no details, the hint again (the source pane and both tables are cleared). */
