@@ -34,3 +34,7 @@ pip show litellm | grep Version
 
 litellm versions 1.82.7 and 1.82.8 contained credential-stealing malware injected via
 `.pth` file. See CHANGELOG.md for details and remediation steps.
+
+## Roles and Approvals
+
+A role of an FSM (`roles` and `State.role`, see `docs/agents_in_fsm.md`) is a claim and never an authorization. A definition names a connection, tools and an approval by name; it holds no model id, key, callback or grant, and a model never writes one (synthesis gate G5 and `check_executable` at `origin="model"` refuse the table and the field). Authority is host code: a `RoleCatalog` passed as `API(roles=)` holds the connections, the tool registry and the approval objects, and the approval objects are built by the host, never by a definition, a request field or a model reply. A catalog approval whose mode is `policy` is decided by the host's own predicate, and the static checks report it as host-decided and never as proof that every call is covered. The check `role-taint` warns, on direct edges only, when a phase that holds an open-world tool feeds a phase that holds a side-effecting one; it is a warning and a named limit, not a guarantee. The monitor and the builders read a role file that names connections, tools and approvals as data: a key is never in it (an environment variable NAME is), and a request can neither attach a catalog nor turn roles on.

@@ -104,6 +104,7 @@ To see what happened inside a run, several files wrap agent internals: `_on_loop
 - `test_self_consistency_parallel.py` - parallel sampling matches serial.
 - `test_semantic_memory.py` - `SemanticMemoryStore` and its `remember`/`recall` tools, loaders.
 - `test_semantic_tools.py` - `SemanticToolRegistry`: retrieval, `top_k` bounds, embedding-failure log level.
+- `test_tool_registry_subset.py` - `ToolRegistry.subset(names)` and the wrapper policy of each registry class.
 - `test_session_save_and_restore.py` - core session paths run from this suite: `converse_stream` auto-save, partial streams, restore seed (core code, kept here to keep the pinned ids).
 - `test_presets.py` - presets: `extends` (depth, cycles, V7), the `input_templates` renderer, the three shipped presets run by id on the task their SOPs rendered, the config options, the clean break.
 - `test_swarm_graph.py` - `SwarmAgent` and `AgentGraph`: hand-offs, shared memory, iteration counts, edge-condition safety.

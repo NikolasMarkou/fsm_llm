@@ -158,6 +158,7 @@ Keep changing a draft after the first build (a design chat: plain lines are chan
 fsm-llm-meta --chat --library ./library              # build a new draft, then keep adjusting it
 fsm-llm-meta --edit visit --library ./library        # open the saved artifact `visit` and change it
 fsm-llm-meta --resume visit --library ./library      # reopen a session kept with /save-session
+fsm-llm-meta --chat --role-catalog roles.json        # let an FSM build write roles (--allow-roles: persona and text only)
 ```
 
 The commands, how a saved artifact opens read-only, and the measured limits (one model only, the 27b) are on [the command line page](../../../docs/cli.md#the-design-chat). The monitor's Builder page is the same chat in a browser.

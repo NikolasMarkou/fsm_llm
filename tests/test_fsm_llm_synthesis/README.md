@@ -23,6 +23,7 @@ The pytest suite for `fsm_llm.synthesis`, the runtime FSM synthesis package of t
 - `test_simulation.py` - G6b: the verdict rule over trial results, stuck and forged procedures.
 - `test_happy_path.py` - the G6b happy path built from the definition, with an honest executor.
 - `test_synthesizer.py` - the compile and repair loop, the strong-model contract, the goal fence, approval.
+- `test_role_outage.py` - the outage watch of `settle` counts the role connections of the host's catalog.
 - `test_library.py` - the content-addressed store, the lifecycle edge table, atomic writes, corruption handling, signature-first search, lineage.
 - `rig.py` - the rig of the driver rows (an `API` with `SynthesizeExecutor` registered, `ExecutorDriver`, the doubles).
 - `test_driver_rows.py` - what a host sees of a run on a host FSM with a `synthesize` state, both `run` and `converse`, and every failure the parent can see.

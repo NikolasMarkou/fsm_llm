@@ -35,6 +35,7 @@ Layout: most files test one module, named `test_<module>.py`. Cross-module files
 | `test_simulation.py` | G6b verdict rule, stuck and forged procedures, bounds read between turns, replay |
 | `test_happy_path.py` | the happy path built from the definition, an honest executor, value-typed edges |
 | `test_synthesizer.py` | compile and repair rounds, cut or malformed replies, outage, the goal fence read from the REAL request, approval, reuse |
+| `test_role_outage.py` | the outage watch of `settle` counts the role connections of the host's catalog |
 | `test_library.py` | digest, lifecycle `_EDGES`, atomic write, corruption never overwritten, search, traces, scenarios, lineage |
 | `rig.py` | The rig of the driver rows: a real `API` on a host with a `synthesize` state and `SynthesizeExecutor` registered, and `ExecutorDriver` (`run`, `converse`, `end_conversation`: a thin wrapper over the `API` that steps the parent after a pop, which the engine does not do), `make_rig` (`host_edit`) and the helpers `make_host`, `make_procedure`, `serve_procedure`, `Metered` |
 | `test_executor.py` | What only `SynthesizeExecutor` does: a Pass 2 failure after an obtain, the child greeting, the compile under the turn gate, a cancel and an interrupt during `obtain`, a forged running record, the declared inputs only and no grant, a restart proved by the frame's `fsm_id`, the persona rule, trace mode, one lock-order row, the layering |
