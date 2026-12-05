@@ -12,7 +12,7 @@ import threading
 from pathlib import Path
 from typing import Any, TypeVar
 
-from fsm_llm import API, LLMUsage
+from fsm_llm import API, LLMUsage, RoleCatalog
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm.usage import add_usage
 from fsm_llm.logging import logger
@@ -89,6 +89,8 @@ class InstanceManager(
         # `fsm_llm.okf.editing`'s and `fsm_llm.skills.editing`'s; a request never names a path)
         self._okf_root: Path | None = None
         self._skills_root: Path | None = None
+        # The role catalog given by `--roles FILE` or `attach_roles` (a launch passes it to its API)
+        self._roles: RoleCatalog | None = None
         # What the interfaces of torn-down FSM instances used (see _fold_usage)
         self._ended_usage: LLMUsage | None = None
 
@@ -204,6 +206,25 @@ class InstanceManager(
                 )
 
     @property
+    def roles(self) -> RoleCatalog | None:
+        """The role catalog attached with ``attach_roles``, else None (a role that names a connection,
+        a tool or an approval is then refused at launch; a persona-only role needs none)."""
+        with self._lock:
+            return self._roles
+
+    def attach_roles(self, catalog: RoleCatalog) -> None:
+        """Serve *catalog* to the FSMs this manager launches (``TypeError`` for anything but a
+        ``RoleCatalog``). ``fsm-llm-monitor --roles FILE`` attaches the data-only one that
+        ``instance_manager.roles.build_role_catalog`` builds; a Python host may attach a full one
+        (real tools and approvals). An instance already launched keeps the catalog it was built with."""
+        if not isinstance(catalog, RoleCatalog):
+            raise TypeError(
+                f"attach_roles takes a RoleCatalog, not {type(catalog).__name__}"
+            )
+        with self._lock:
+            self._roles = catalog
+
+    @property
     def okf_root(self) -> Path | None:
         """The OKF root attached with ``attach_okf``, else None (the OKF routes answer 404)."""
         with self._lock:
@@ -313,13 +334,19 @@ class InstanceManager(
         )
 
     def get_capabilities(self) -> dict[str, Any]:
-        """Flags per extension and ``agent_types``, the ids of the launchable rows (may load: run off the loop)."""
-        return {
+        """Flags per extension and ``agent_types``, the ids of the launchable rows (may load: run off the loop).
+
+        ``roles``, present only when a catalog is attached, is the sorted connection NAMES it serves
+        (names only: never a model id, a URL or a variable name)."""
+        caps: dict[str, Any] = {
             "fsm": True,
             "workflows": True,
             "agents": True,
             "agent_types": [r["id"] for r in self.agent_types() if r["launchable"]],
         }
+        if (catalog := self.roles) is not None:
+            caps["roles"] = sorted(catalog.facts()["connections"])
+        return caps
 
     def list_instances(self, type_filter: str | None = None) -> list[InstanceInfo]:
         with self._lock:

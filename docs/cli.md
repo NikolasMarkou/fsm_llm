@@ -106,7 +106,7 @@ mutating and sensitive routes; `--otel` exports monitor events as OpenTelemetry 
 
 ```bash
 fsm-llm-monitor [--host HOST] [--port PORT] [--no-browser] [--api-key KEY] [--otel] [--env-file PATH]
-                [--executables DIR] [--library DIR] [--okf DIR] [--skills DIR]
+                [--executables DIR] [--library DIR] [--okf DIR] [--skills DIR] [--roles FILE]
 ```
 
 `--library DIR` serves the library (`DIR/fsms/<name>.json` and `DIR/executables/<name>.json`, the
@@ -138,6 +138,18 @@ directory is one stderr line and exit 1; a missing DIR starts, and the first cre
 flag the routes of that format answer 404 `okf not configured` or `skills not configured`. The routes
 and the limits are in the
 [API Reference](api_reference.md#knowledge-page-okf-and-skills).
+
+`--roles FILE` attaches a role catalog read from a JSON file (the format of
+[The role file](agents_in_fsm.md#the-role-file)): a connection name to
+`{model, temperature, max_tokens, api_base, api_key_env}`, the key named by an environment variable and
+never written in the file; a tool entry becomes an inert stub and an approval must be `none` (the
+monitor has no approver). The file is validated before the server starts: a file that cannot be read or
+served is one stderr line (`--roles: role file: ...`, no content, no path) and exit 1. The key is read
+when a connection is first used, not at start-up. With the catalog an FSM whose roles name those
+connections launches and each role's state calls its own model; without it a role that names a
+connection is refused at launch with the role, the connection and this flag (a role with only a
+persona, instructions or a scope launches either way). `GET /api/capabilities` lists the connection
+names under `roles`.
 
 Also `--info` and `--version`, which print and exit.
 

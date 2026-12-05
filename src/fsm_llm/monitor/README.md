@@ -33,7 +33,7 @@ flowchart LR
 
 ## Files
 
-- `__main__.py` - the `fsm-llm-monitor` command: `--host`, `--port`, `--api-key`, `--otel`, `--no-browser`, `--executables`, `--library`, `--event-log`, `--okf`, `--skills`, `--version`, `--info`; then runs uvicorn.
+- `__main__.py` - the `fsm-llm-monitor` command: `--host`, `--port`, `--api-key`, `--otel`, `--no-browser`, `--executables`, `--library`, `--event-log`, `--okf`, `--skills`, `--roles`, `--version`, `--info`; then runs uvicorn.
 - `server/` - FastAPI app (a package: `application.py` holds the app, `configure` and the security checks; the route modules and `websocket.py` register on it): HTML page, REST API, WebSocket, optional API key, meta-builder chat sessions.
 - `instance_manager/` - (a package) creates, runs, queries, and destroys FSM, agent, and workflow instances; attaches the observer hooks; `attach_api` shows an `API` object you already have (its events and conversations; one at a time).
 - `collector.py` - `EventCollector` (thread-safe bounded store of events and logs, metric counters, hook callbacks) and `redact_context`.

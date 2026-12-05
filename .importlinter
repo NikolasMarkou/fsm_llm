@@ -805,6 +805,7 @@ source_modules =
     fsm_llm.monitor.instance_manager.handlers
     fsm_llm.monitor.instance_manager.lifecycle
     fsm_llm.monitor.instance_manager.managed
+    fsm_llm.monitor.instance_manager.roles
     fsm_llm.monitor.instance_manager.snapshots
     fsm_llm.monitor.instance_manager.surface
     fsm_llm.monitor.instance_manager.workflow
@@ -822,6 +823,7 @@ source_modules =
     fsm_llm.monitor.instance_manager.handlers
     fsm_llm.monitor.instance_manager.lifecycle
     fsm_llm.monitor.instance_manager.managed
+    fsm_llm.monitor.instance_manager.roles
     fsm_llm.monitor.instance_manager.snapshots
     fsm_llm.monitor.instance_manager.surface
     fsm_llm.monitor.instance_manager.workflow

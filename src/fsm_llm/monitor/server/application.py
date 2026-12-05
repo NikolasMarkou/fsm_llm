@@ -101,7 +101,7 @@ async def _lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         # D-055: its setup is data the caller supplied, its runtime state is gone.
         logger.warning(
             "the configured manager was closed; serving a fresh one with its "
-            "config, event log, library, knowledge roots and dashboard config"
+            "config, event log, library, role catalog, knowledge roots and dashboard config"
         )
         fresh = InstanceManager(_manager.config)
         if (log := _manager.event_log) is not None:
@@ -110,6 +110,8 @@ async def _lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
             fresh.attach_executables(registry)
         if (library := _manager.library) is not None:
             fresh.attach_library(library)
+        if (catalog := _manager.roles) is not None:
+            fresh.attach_roles(catalog)
         if (okf_root := _manager.okf_root) is not None:
             fresh.attach_okf(okf_root)
         if (skills_root := _manager.skills_root) is not None:

@@ -1197,6 +1197,7 @@
     "fsm_llm.monitor.exceptions",
     "fsm_llm.monitor.instance_manager.fsm",
     "fsm_llm.monitor.instance_manager.registry",
+    "fsm_llm.monitor.instance_manager.roles",
     "fsm_llm.monitor.instance_manager.surface",
     "fsm_llm.monitor.instance_manager.workflow_presets",
     "fsm_llm.monitor.knowledge",

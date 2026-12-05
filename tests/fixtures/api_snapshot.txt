@@ -1770,6 +1770,7 @@ fsm_llm.monitor.ConversationSnapshot class(BaseModel)
   field classification_results: dict[str, Any] | None = None
   field transition_classification: dict[str, Any] | None = None
   field cut_off: dict[str, Any] | None = None
+  field role: str | None = None
 fsm_llm.monitor.DEFAULT_LOG_LEVEL = 'INFO'
 fsm_llm.monitor.DEFAULT_MAX_EVENTS = 1000
 fsm_llm.monitor.DEFAULT_MAX_LOG_LINES = 5000
@@ -1842,6 +1843,7 @@ fsm_llm.monitor.FSMSnapshot class(BaseModel)
   field persona: str | None = None
   field state_count: int = 0
   field states: list[StateInfo] = factory
+  field roles: list[RoleInfo] = factory
 fsm_llm.monitor.InstanceInfo class(BaseModel)
   field instance_id: str required
   field instance_type: str required
@@ -1864,6 +1866,7 @@ fsm_llm.monitor.InstanceManager class
   def attach_executables(self, registry: ExecutableRegistry) -> None
   def attach_library(self, root: str | Path) -> None
   def attach_okf(self, root: str | Path) -> None
+  def attach_roles(self, catalog: RoleCatalog) -> None
   def attach_skills(self, root: str | Path) -> None
   def cancel_agent(self, instance_id: str) -> bool
   def cancel_workflow(self, instance_id: str, wf_instance_id: str, reason: str = '') -> bool
@@ -1902,6 +1905,7 @@ fsm_llm.monitor.InstanceManager class
   def list_instances(self, type_filter: str | None = None) -> list[InstanceInfo]
   property okf_root
   def reload_executables(self) -> None
+  property roles
   def send_message(self, instance_id: str, conversation_id: str, message: str) -> dict[str, Any]
   def send_workflow_event(self, instance_id: str, event_type: str, payload: dict[str, Any] | None = None, wf_instance_id: str | None = None) -> list[str]
   property skills_root
@@ -1983,6 +1987,14 @@ fsm_llm.monitor.OTELExporter class
   def enable(self, collector: Any) -> None
   property is_enabled
   def shutdown(self) -> None
+fsm_llm.monitor.RoleInfo class(BaseModel)
+  field name: str required
+  field persona: str | None = None
+  field connection: str | None = None
+  field tools: list[str] | None = None
+  field approval: str | None = None
+  field scope: list[str] | None = None
+  field max_seconds: float | None = None
 fsm_llm.monitor.SendMessageRequest class(BaseModel)
   field message: str required
   field conversation_id: str required
@@ -1996,6 +2008,7 @@ fsm_llm.monitor.StateInfo class(BaseModel)
   field is_terminal: bool = False
   field transition_count: int = 0
   field transitions: list[TransitionInfo] = factory
+  field role: str | None = None
 fsm_llm.monitor.StubToolConfig class(BaseModel)
   field name: str required
   field description: str required

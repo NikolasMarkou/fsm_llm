@@ -55,6 +55,7 @@ MAX_COMMAND_LENGTH = 40  # a design command name
 MAX_LABEL_LENGTH = 200
 MAX_STUB_NAME_LENGTH = 100
 MAX_STUB_DESCRIPTION_LENGTH = 1000
+MAX_ROLE_PERSONA_CHARS = 200  # a role's persona as the Roles view shows it
 MAX_STUB_RESPONSE_LENGTH = 10_000
 MAX_REASON_LENGTH = 1000  # the reason of a workflow cancel
 MAX_EVENT_TYPE_LENGTH = 200  # the name of a workflow event

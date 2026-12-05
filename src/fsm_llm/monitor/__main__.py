@@ -2,8 +2,8 @@
 CLI entry point for fsm_llm.monitor.
 
 Usage:
-    python -m fsm_llm.monitor [--host HOST] [--port PORT] [--api-key KEY] [--otel] [--env-file PATH]
-    fsm-llm-monitor [--host HOST] [--port PORT] [--api-key KEY] [--otel] [--env-file PATH]
+    python -m fsm_llm.monitor [--host HOST] [--port PORT] [--api-key KEY] [--otel] [--roles FILE] [--env-file PATH]
+    fsm-llm-monitor [--host HOST] [--port PORT] [--api-key KEY] [--otel] [--roles FILE] [--env-file PATH]
 """
 
 from __future__ import annotations
@@ -131,6 +131,15 @@ def main_cli() -> None:
         help="Browse and edit the Agent Skills folders in DIR on the Knowledge page (each "
         "subfolder holding SKILL.md is one skill; nothing in a skill is ever run)",
     )
+    parser.add_argument(
+        "--roles",
+        metavar="FILE",
+        default=None,
+        help="Serve the roles of an FSM that name a connection from the role file FILE (JSON: "
+        "connection name to model, temperature, max_tokens, api_base and api_key_env, the key "
+        "given by the NAME of an environment variable and never inline; tools are stubs and "
+        "approvals none). Without it a role that names a connection is refused at launch",
+    )
     add_env_file(parser)
     args = parser.parse_args()
 
@@ -198,6 +207,19 @@ def main_cli() -> None:
         report_error("fsm-llm-monitor", f"error: {e}")
         sys.exit(CLI_EXIT_FAILURE)
 
+    # The role file is read before the server starts, like `--library`: a bad one is one line and
+    # exit 1, never a dashboard whose launches fail later. Nothing of it reads a key: a connection
+    # reads its `api_key_env` variable at its first use.
+    roles_catalog = None
+    if args.roles:
+        from .instance_manager.roles import build_role_catalog
+
+        try:
+            roles_catalog = build_role_catalog(args.roles)
+        except ValueError as e:
+            report_error("fsm-llm-monitor", f"error: --roles: {e}")
+            sys.exit(CLI_EXIT_FAILURE)
+
     # Launch the web server
     try:
         import uvicorn
@@ -263,6 +285,11 @@ def main_cli() -> None:
         from .server import get_manager
 
         get_manager().attach_library(args.library)
+
+    if roles_catalog is not None:
+        from .server import get_manager
+
+        get_manager().attach_roles(roles_catalog)
 
     if args.okf:
         from .server import get_manager

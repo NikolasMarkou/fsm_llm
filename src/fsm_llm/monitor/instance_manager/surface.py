@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     import threading
     from pathlib import Path
 
-    from fsm_llm import API, LLMUsage
+    from fsm_llm import API, LLMUsage, RoleCatalog
     from fsm_llm.engine.executables import ExecutableRegistry
 
     from ..collector import EventCollector
@@ -41,11 +41,15 @@ class _InstanceSurface:
         _executables: ExecutableRegistry | None
         _executables_attached: bool
         _library: Path | None
+        _roles: RoleCatalog | None
         _workflow_registry: ExecutableRegistry | None
         _agent_rows: list[dict[str, Any]] | None
 
         @property
         def config(self) -> MonitorConfig: ...
+
+        @property
+        def roles(self) -> RoleCatalog | None: ...
 
         # InstanceManager (manager.py)
         def _new_collector(self) -> EventCollector: ...

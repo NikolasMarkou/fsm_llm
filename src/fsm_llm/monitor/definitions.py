@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from fsm_llm import LLMUsage
 from fsm_llm.constants import OKF_MAX_FILE_BYTES, SKILL_MAX_FILE_BYTES
+from fsm_llm.text import capped_line
 
 from .constants import (
     DEFAULT_AGENT_MAX_ITERATIONS,
@@ -41,6 +42,7 @@ from .constants import (
     MAX_MESSAGE_LENGTH,
     MAX_REASON_LENGTH,
     MAX_REFRESH_INTERVAL,
+    MAX_ROLE_PERSONA_CHARS,
     MAX_RUNNING_AGENTS_LIMIT,
     MAX_STUB_DESCRIPTION_LENGTH,
     MAX_STUB_NAME_LENGTH,
@@ -145,6 +147,9 @@ class ConversationSnapshot(BaseModel):
     # extraction was cut at ``max_tokens`` (the internal ``_cut_off`` key,
     # read before the internal keys are dropped); None when nothing was cut
     cut_off: dict[str, Any] | None = None
+    # The NAME of the role the current state wears (core's ``current_state["role"]``); None
+    # when the state wears none
+    role: str | None = None
 
 
 class ActivityItem(BaseModel):
@@ -172,6 +177,33 @@ class StateInfo(BaseModel):
     is_terminal: bool = False
     transition_count: int = 0
     transitions: list[TransitionInfo] = Field(default_factory=list)
+    role: str | None = None  # the NAME of the role the state wears, else None
+
+
+class RoleInfo(BaseModel):
+    """One entry of the ``roles`` table of an FSM definition, for display: names and flags only.
+
+    Contract: ``persona`` is one line of control-stripped text clipped to
+    ``MAX_ROLE_PERSONA_CHARS`` (``None`` when the role has none or it is blank); ``instructions``
+    are never shown; ``connection``, ``tools`` and ``approval`` are NAMES the host catalog
+    resolves, never an object or a key; ``scope`` is the ``read_keys`` of the role's
+    ``context_scope`` (``None`` when it sets none); ``max_seconds`` the role's own budget.
+    """
+
+    name: str
+    persona: str | None = None
+    connection: str | None = None
+    tools: list[str] | None = None
+    approval: str | None = None
+    scope: list[str] | None = None
+    max_seconds: float | None = None
+
+    @field_validator("persona", mode="before")
+    @classmethod
+    def _clip_persona(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        return capped_line(value, MAX_ROLE_PERSONA_CHARS) or None
 
 
 class TransitionInfo(BaseModel):
@@ -194,6 +226,7 @@ class FSMSnapshot(BaseModel):
     persona: str | None = None
     state_count: int = 0
     states: list[StateInfo] = Field(default_factory=list)
+    roles: list[RoleInfo] = Field(default_factory=list)  # the ``roles`` table, in order
 
 
 class MonitorConfig(BaseModel):
