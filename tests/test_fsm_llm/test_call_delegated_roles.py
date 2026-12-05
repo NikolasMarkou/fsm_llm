@@ -90,6 +90,9 @@ def _short_wait(monkeypatch):
 class _Spy(CodeBackedExecutable):
     """A code-backed pattern: records what the worker was given, optionally parks, then returns."""
 
+    #: a launcher serves a role only for an executable that says so (a missing marker is no)
+    serves_roles = True
+
     def __init__(
         self, id: str = _TARGET, *, kind: str = "pattern", hold: bool = False
     ) -> None:
@@ -935,6 +938,74 @@ class TestALauncherThatCannotServeARole:
         binding = RoleBinding("r", fsm_llm.core.definitions.Role(persona="p"))
         assert targets.resolve_run("swarm") is not None  # no role: as before
         assert targets.resolve_run("swarm", role=binding, roles=None) is None
+
+    def test_a_pattern_with_no_marker_is_not_served_by_a_role(self) -> None:
+        """A-01: the launcher's read of ``serves_roles`` fails CLOSED. A host-registered pattern
+        that never heard of roles ignores the overlay, so serving it would be a claim.
+        Kills: the default flipped back to True."""
+
+        class Bare(CodeBackedExecutable):  # no `serves_roles` at all
+            async def execute(self, inputs, objects, context, identity):
+                raise AssertionError("never run by a resolution")
+
+        bare = Bare(
+            id=_TARGET,
+            kind="pattern",
+            impl="tests.roles.Bare",
+            contract=Contract(inputs=["topic"], outputs=["findings"]),
+        )
+        assert not hasattr(bare, "serves_roles")
+        binding = RoleBinding("r", Role(persona="p"))
+        for executable, served in ((bare, False), (_Spy(), True)):
+            registry = ExecutableRegistry()
+            registry.register(executable)
+            targets = ExecutableTargets(registry, RunContext())
+            assert targets.resolve_run(_TARGET) is not None  # no role: as before
+            found = targets.resolve_run(_TARGET, role=binding, roles=None)
+            assert (found is not None) is served, type(executable).__name__
+
+    def test_the_orchestrator_with_a_host_worker_factory_is_not_served_a_narrowing_role(
+        self,
+    ) -> None:
+        """A-01: the host's ``worker_factory`` builds workers over the tools and the model the
+        host closed over, which a role's overlay cannot rebind: a role that narrows tools or
+        model there would narrow nothing. Same refusal as the swarm (``None``).
+        Kills: a launcher that serves it (the worker would see the host's full registry)."""
+        registry = ExecutableRegistry()
+        assert not registry.load_sources().failed
+        orchestrator = registry.get("orchestrator")
+        assert orchestrator.role_blocked_by == ("worker_factory",)
+        assert registry.get("react").role_blocked_by == ()
+        host_tools = ToolRegistry()
+        host_tools.register_function(_noop, name="search", description="finds")
+        catalog = RoleCatalog(
+            {"writer": ScriptedLLM([])}, tools=_catalog_tools(), approvals={}
+        )
+
+        def served(role: Role, **host: Any) -> bool:
+            targets = ExecutableTargets(
+                registry,
+                RunContext(callables=_host_callables(tools=host_tools, **host)),
+            )
+            return (
+                targets.resolve_run(
+                    "orchestrator", role=RoleBinding("r", role), roles=catalog
+                )
+                is not None
+            )
+
+        def factory(subtask: str) -> Any:
+            raise AssertionError("never run by a resolution")
+
+        assert served(Role(tools=["search"]), worker_factory=factory) is False
+        assert served(Role(model="writer"), worker_factory=factory) is False
+        assert served(Role(tools=[]), worker_factory=factory) is False
+        # nothing narrowed, or no host worker: the role reaches the orchestrator's own agent
+        assert served(Role(persona="p", instructions="i"), worker_factory=factory)
+        assert served(
+            Role(tools=["search"])
+        )  # no worker_factory: the model does the work
+        assert served(Role(model="writer"))
 
 
 # ---------------------------------------------------------------------------------------

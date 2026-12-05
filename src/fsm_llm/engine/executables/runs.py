@@ -63,8 +63,10 @@ Interface contract:
   ``call`` state that wears a role. With a role, ``resolve_run`` judges the target against the host
   context OVERLAID by the role (a role's tool subset binds ``tools``, so a pattern that needs tools
   resolves when the role supplies them) and answers ``None`` for an executable that does not serve a
-  role (``serves_roles`` is ``False`` on it: a swarm owns its members' models and tools, so a role
-  would be a claim that does nothing). ``start`` runs the target as the role: the connection's
+  role (``serves_roles`` is not exactly ``True`` on it, a missing marker included: a swarm owns its
+  members' models and tools, so a role would be a claim that does nothing), and for one whose
+  ``role_blocked_by`` names a host callable the context binds when the role sets tools or model (an
+  orchestrator's ``worker_factory`` builds workers over what the host closed over). ``start`` runs the target as the role: the connection's
   interface through ``llm_factory`` (``llm_interface`` is cleared: a context holds one or the other;
   the factory returns the catalog's SHARED interface object, so its usage is counted once, in the
   catalog), ``callables`` overlaid with ``tools`` (``catalog.tools.subset(role.tools)``; a role with no
@@ -458,6 +460,27 @@ def _role_overlay(
     return dataclasses.replace(base, **changes) if changes else base
 
 
+def _role_reaches(executable: Any, binding: RoleBinding, context: RunContext) -> bool:
+    """Whether a role can really change what *executable* does under *context* (fail closed).
+
+    Contract: ``False`` unless the executable says ``serves_roles`` is exactly ``True`` (a
+    missing marker is a pattern that never heard of roles), and ``False`` when the role narrows
+    the tools or the model and the executable runs a host callable named in its
+    ``role_blocked_by`` that *context* binds: that callable (an orchestrator's
+    ``worker_factory``) builds its own agents over the tools and the model the host closed over,
+    which the overlay cannot rebind, so the role would be a claim that narrows nothing. A role
+    with no tools and no model (a persona, an instruction, a time limit) reaches such a pattern.
+    Never raises for a well-formed executable.
+    """
+    if getattr(executable, "serves_roles", False) is not True:
+        return False
+    role = binding.role
+    blocked = getattr(executable, "role_blocked_by", ())
+    if (role.tools is None and role.model is None) or context.callables is None:
+        return True
+    return not any(name in context.callables for name in blocked)
+
+
 class ExecutableTargets:
     """The registry and the run host behind the one ``API(targets=)``."""
 
@@ -529,12 +552,9 @@ class ExecutableTargets:
             input_keys=input_keys,
             max_steps=max_steps,
         )
-        if (
-            role is not None
-            and found is not None
-            and getattr(found.executable, "serves_roles", True) is False
-        ):
-            return None  # a pattern a role cannot reach: never a silent claim
+        if role is not None and found is not None:
+            if not _role_reaches(found.executable, role, context):
+                return None  # a pattern a role cannot reach: never a silent claim
         return found
 
     def claim(self, handle: str, *, conversation_id: str) -> bool:
