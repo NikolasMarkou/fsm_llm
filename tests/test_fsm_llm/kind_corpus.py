@@ -419,6 +419,7 @@ def _builder_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
     """The agent pattern builders, ``native_fc`` and the meta builder."""
     from fsm_llm.agents import fsm_definitions as fd
     from fsm_llm.agents.definitions import ChainStep
+    from tests import pattern_fsms as pf
 
     registry = _registry()
     schemas = registry.get_json_schemas()
@@ -437,13 +438,13 @@ def _builder_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
         ),
     ]
     built: dict[str, dict[str, Any]] = {
-        "agents/orchestrator": fd.build_orchestrator_fsm(["city"]),
+        "agents/orchestrator": pf.build_orchestrator_fsm(["city"]),
         "agents/adapt": fd.build_adapt_fsm(3, ["city"]),
-        "agents/reflexion": fd.build_reflexion_fsm(registry, "Fix the bug"),
-        "agents/reflexion-approval": fd.build_reflexion_fsm(
+        "agents/reflexion": pf.build_reflexion_fsm(registry, "Fix the bug"),
+        "agents/reflexion-approval": pf.build_reflexion_fsm(
             registry, "Fix the bug", include_approval_state=True
         ),
-        "agents/plan-execute": fd.build_plan_execute_fsm(registry, "Plan and run"),
+        "agents/plan-execute": pf.build_plan_execute_fsm(registry, "Plan and run"),
         "agents/react": fd.build_react_fsm(registry, "Find the weather"),
         "agents/react-approval": fd.build_react_fsm(
             registry, "Find the weather", include_approval_state=True
@@ -459,10 +460,10 @@ def _builder_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
         ),
         "agents/prompt-chain": fd.build_prompt_chain_fsm(chain),
         "agents/self-consistency": fd.build_self_consistency_fsm(),
-        "agents/debate": fd.build_debate_fsm("Pro", "Con", "Judge", 2),
-        "agents/rewoo": fd.build_rewoo_fsm(registry, "Plan then solve", ["city"]),
-        "agents/evalopt": fd.build_evalopt_fsm(),
-        "agents/maker-checker": fd.build_maker_checker_fsm(
+        "agents/debate": pf.build_debate_fsm("Pro", "Con", "Judge", 2),
+        "agents/rewoo": pf.build_rewoo_fsm(registry, "Plan then solve", ["city"]),
+        "agents/evalopt": pf.build_evalopt_fsm(),
+        "agents/maker-checker": pf.build_maker_checker_fsm(
             "Write the text.", "Check the text.", 2
         ),
         "agents/meta-builder": fd.build_meta_builder_fsm(),

@@ -2549,13 +2549,10 @@ class TestHandlerOnlyKeysValidatorWarnings:
 
     def test_agent_fsms_get_no_handler_only_keys_warning(self):
         """RED on a167edc: every agent FSM warned once per framework key."""
-        from fsm_llm.agents.fsm_definitions import (
-            build_debate_fsm,
-            build_plan_execute_fsm,
-            build_react_fsm,
-        )
+        from fsm_llm.agents.fsm_definitions import build_react_fsm
         from fsm_llm.core.definitions import FSMDefinition
         from fsm_llm.tools import ToolRegistry
+        from tests.pattern_fsms import build_debate_fsm, build_plan_execute_fsm
 
         built = (
             build_react_fsm(ToolRegistry()),
@@ -2627,11 +2624,9 @@ class TestHandlerOnlyKeysValidatorWarnings:
         import json
         from pathlib import Path
 
-        from fsm_llm.agents.fsm_definitions import (
-            build_plan_execute_fsm,
-            build_react_fsm,
-        )
+        from fsm_llm.agents.fsm_definitions import build_react_fsm
         from fsm_llm.core.verify import FSMValidator
+        from tests.pattern_fsms import build_plan_execute_fsm
 
         root = Path(__file__).resolve().parents[2]
         checked = 0

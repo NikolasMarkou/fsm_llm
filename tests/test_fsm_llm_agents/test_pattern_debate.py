@@ -26,7 +26,6 @@ from fsm_llm.agents.constants import (
     HandlerPriorities,
     StopReason,
 )
-from fsm_llm.agents.fsm_definitions import build_debate_fsm
 from fsm_llm.agents.fsm_definitions.debate import debate_texts
 from fsm_llm.agents.handlers import library_stepwise as lib
 from fsm_llm.agents.handlers.context import HandlerContext
@@ -38,6 +37,7 @@ from fsm_llm.core.definitions.executable_instance import InstantiationError
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.handlers import HandlerTiming
 from tests import pattern_runs as runs
+from tests.pattern_fsms import build_debate_fsm
 
 
 class _FakeApi:

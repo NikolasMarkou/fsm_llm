@@ -13,10 +13,10 @@ from fsm_llm.agents.constants import (
 from fsm_llm.agents.definitions import (
     AgentConfig,
 )
-from fsm_llm.agents.fsm_definitions import build_rewoo_fsm
 from fsm_llm.agents.rewoo import REWOOAgent
 from fsm_llm.core.definitions import AgentError, FSMDefinition
 from fsm_llm.tools import ToolRegistry
+from tests.pattern_fsms import build_rewoo_fsm
 
 
 def _search(params):

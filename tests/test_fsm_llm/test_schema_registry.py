@@ -767,6 +767,7 @@ def _example_definition_bodies() -> list[tuple[str, dict[str, Any]]]:
 def _agent_definition_bodies() -> list[tuple[str, dict[str, Any]]]:
     from fsm_llm.agents import fsm_definitions as fd
     from fsm_llm.tools import ToolRegistry
+    from tests import pattern_fsms as pf
 
     registry = ToolRegistry()
     registry.register_function(lambda: "ok", name="search", description="Search")
@@ -781,17 +782,17 @@ def _agent_definition_bodies() -> list[tuple[str, dict[str, Any]]]:
         }
     ]
     return [
-        ("orchestrator", fd.build_orchestrator_fsm()),
+        ("orchestrator", pf.build_orchestrator_fsm()),
         ("adapt", fd.build_adapt_fsm()),
-        ("reflexion", fd.build_reflexion_fsm(registry)),
-        ("plan_execute", fd.build_plan_execute_fsm(registry)),
+        ("reflexion", pf.build_reflexion_fsm(registry)),
+        ("plan_execute", pf.build_plan_execute_fsm(registry)),
         ("react", fd.build_react_fsm(registry)),
         ("react_approval", fd.build_react_fsm(registry, include_approval_state=True)),
         ("self_consistency", fd.build_self_consistency_fsm()),
-        ("debate", fd.build_debate_fsm()),
-        ("rewoo", fd.build_rewoo_fsm(registry)),
-        ("evalopt", fd.build_evalopt_fsm()),
-        ("maker_checker", fd.build_maker_checker_fsm("make it", "check it")),
+        ("debate", pf.build_debate_fsm()),
+        ("rewoo", pf.build_rewoo_fsm(registry)),
+        ("evalopt", pf.build_evalopt_fsm()),
+        ("maker_checker", pf.build_maker_checker_fsm("make it", "check it")),
         ("meta_builder", fd.build_meta_builder_fsm()),
         ("native_fc", fd.build_native_fc_fsm(schemas, instructions="Use the tools.")),
     ]

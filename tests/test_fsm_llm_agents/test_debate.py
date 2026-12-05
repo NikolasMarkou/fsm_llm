@@ -11,7 +11,6 @@ import pytest
 from fsm_llm.agents.constants import ContextKeys, DebateStates, Defaults, HandlerNames
 from fsm_llm.agents.debate import DebateAgent
 from fsm_llm.agents.definitions import AgentConfig, DebateRound
-from fsm_llm.agents.fsm_definitions import build_debate_fsm
 from fsm_llm.core.definitions import (
     AgentError,
     DataExtractionResponse,
@@ -23,6 +22,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.testing import PromptGroundedLLM
+from tests.pattern_fsms import build_debate_fsm
 
 
 class TestDebateAgentCreation:

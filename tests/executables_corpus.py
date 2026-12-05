@@ -35,6 +35,7 @@ from fsm_llm.core.definitions import FSMDefinition, definition_digest, fsm_id_of
 from fsm_llm.reasoning.strategy_files import FSM_NAMES, STRATEGY_ORDER, strategy_facts
 from fsm_llm.reasoning.utilities import get_reasoning_fsm
 from fsm_llm.tools import ToolRegistry
+from tests import pattern_fsms as pf
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "executables"
@@ -93,22 +94,22 @@ def _chain(*gated: bool) -> list[ChainStep]:
 #: case name -> (callable, is a full FSM definition that core can load)
 CASES: dict[str, tuple[Callable[[], Any], bool]] = {
     # orchestrator and ADaPT
-    "orchestrator": (lambda: fd.build_orchestrator_fsm(), True),
-    "orchestrator_keys": (lambda: fd.build_orchestrator_fsm(_KEYS), True),
+    "orchestrator": (lambda: pf.build_orchestrator_fsm(), True),
+    "orchestrator_keys": (lambda: pf.build_orchestrator_fsm(_KEYS), True),
     "adapt": (lambda: fd.build_adapt_fsm(), True),
     "adapt_depth": (lambda: fd.build_adapt_fsm(max_depth=5), True),
     # reflexion
-    "reflexion": (lambda: fd.build_reflexion_fsm(_registry(*_TOOLS)), True),
+    "reflexion": (lambda: pf.build_reflexion_fsm(_registry(*_TOOLS)), True),
     "reflexion_approval": (
-        lambda: fd.build_reflexion_fsm(_registry(*_TOOLS), _TASK, True, _KEYS),
+        lambda: pf.build_reflexion_fsm(_registry(*_TOOLS), _TASK, True, _KEYS),
         True,
     ),
-    "reflexion_empty": (lambda: fd.build_reflexion_fsm(ToolRegistry()), True),
+    "reflexion_empty": (lambda: pf.build_reflexion_fsm(ToolRegistry()), True),
     # plan-execute
-    "plan_execute": (lambda: fd.build_plan_execute_fsm(), True),
-    "plan_execute_empty": (lambda: fd.build_plan_execute_fsm(ToolRegistry()), True),
+    "plan_execute": (lambda: pf.build_plan_execute_fsm(), True),
+    "plan_execute_empty": (lambda: pf.build_plan_execute_fsm(ToolRegistry()), True),
     "plan_execute_tools": (
-        lambda: fd.build_plan_execute_fsm(_registry(*_TOOLS), _TASK),
+        lambda: pf.build_plan_execute_fsm(_registry(*_TOOLS), _TASK),
         True,
     ),
     # react
@@ -147,24 +148,24 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
     "self_consistency": (lambda: fd.build_self_consistency_fsm(), True),
     "self_consistency_task": (lambda: fd.build_self_consistency_fsm(), True),
     # debate
-    "debate": (lambda: fd.build_debate_fsm(), True),
+    "debate": (lambda: pf.build_debate_fsm(), True),
     "debate_personas": (
-        lambda: fd.build_debate_fsm("a proposer", "a critic", "a judge", 5),
+        lambda: pf.build_debate_fsm("a proposer", "a critic", "a judge", 5),
         True,
     ),
     # rewoo
-    "rewoo": (lambda: fd.build_rewoo_fsm(_registry(*_TOOLS)), True),
+    "rewoo": (lambda: pf.build_rewoo_fsm(_registry(*_TOOLS)), True),
     "rewoo_task_keys": (
-        lambda: fd.build_rewoo_fsm(_registry(*_TOOLS), _TASK, _KEYS),
+        lambda: pf.build_rewoo_fsm(_registry(*_TOOLS), _TASK, _KEYS),
         True,
     ),
     # evaluator-optimizer
-    "evalopt": (lambda: fd.build_evalopt_fsm(), True),
-    "evalopt_task": (lambda: fd.build_evalopt_fsm(), True),
+    "evalopt": (lambda: pf.build_evalopt_fsm(), True),
+    "evalopt_task": (lambda: pf.build_evalopt_fsm(), True),
     # maker-checker
-    "maker_checker": (lambda: fd.build_maker_checker_fsm("make it", "check it"), True),
+    "maker_checker": (lambda: pf.build_maker_checker_fsm("make it", "check it"), True),
     "maker_checker_cap": (
-        lambda: fd.build_maker_checker_fsm("make it", "check it", 2),
+        lambda: pf.build_maker_checker_fsm("make it", "check it", 2),
         True,
     ),
     # meta builder and native function calling

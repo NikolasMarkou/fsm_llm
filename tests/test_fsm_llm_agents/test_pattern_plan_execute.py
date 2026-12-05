@@ -23,7 +23,6 @@ from fsm_llm.agents import PlanExecuteAgent, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.fsm_definitions import build_plan_execute_fsm
 from fsm_llm.agents.handlers import library_react
 from fsm_llm.agents.handlers import library_stepwise as lib
 from fsm_llm.agents.handlers.context import HandlerContext
@@ -33,6 +32,7 @@ from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
+from tests.pattern_fsms import build_plan_execute_fsm
 
 
 class _FakeApi:

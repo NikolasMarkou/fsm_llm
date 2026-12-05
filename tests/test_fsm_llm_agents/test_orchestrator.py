@@ -13,7 +13,6 @@ from fsm_llm.agents.constants import (
     OrchestratorStates,
 )
 from fsm_llm.agents.definitions import AgentConfig, AgentResult
-from fsm_llm.agents.fsm_definitions import build_orchestrator_fsm
 from fsm_llm.agents.orchestrator import OrchestratorAgent
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
@@ -26,6 +25,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
+from tests.pattern_fsms import build_orchestrator_fsm
 
 
 def _dummy_tool(params):

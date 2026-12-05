@@ -1,0 +1,100 @@
+"""The FSM dict of seven shipped pattern files, instantiated the way ``PatternAgent`` does.
+
+``fsm_llm.agents.fsm_definitions`` held a ``build_<x>_fsm`` wrapper for each of these patterns
+that no source module read (plan 32019baf step 41); the tests still read the dict a pattern
+file makes, so the wrappers live here, with the signatures and the bodies they had.
+
+Interface contract: each function takes the arguments of the builder it replaced and returns
+the FSM dict (``pattern_fsm`` over ``load_envelope(<id>)``); a disallowed context key raises
+``ValueError`` from ``pattern_fsm``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+from fsm_llm.agents.fsm_definitions.debate import debate_texts
+from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
+from fsm_llm.agents.pattern_files import load_envelope
+from fsm_llm.agents.pattern_inputs import pattern_fsm
+from fsm_llm.tools import ToolRegistry
+
+
+def build_evalopt_fsm() -> dict[str, Any]:
+    return pattern_fsm(load_envelope("evaluator_optimizer"), tools=None)
+
+
+def build_orchestrator_fsm(context_keys: Sequence[str] = ()) -> dict[str, Any]:
+    return pattern_fsm(
+        load_envelope("orchestrator"), tools=None, context_keys=context_keys
+    )
+
+
+def build_plan_execute_fsm(
+    registry: ToolRegistry | None = None, task_description: str = ""
+) -> dict[str, Any]:
+    return pattern_fsm(
+        load_envelope("plan_execute"),
+        tools=registry,
+        task_description=task_description,
+    )
+
+
+def build_rewoo_fsm(
+    registry: ToolRegistry, task_description: str = "", context_keys: Sequence[str] = ()
+) -> dict[str, Any]:
+    return pattern_fsm(
+        load_envelope("rewoo"),
+        tools=registry,
+        task_description=task_description,
+        context_keys=context_keys,
+    )
+
+
+def build_reflexion_fsm(
+    registry: ToolRegistry,
+    task_description: str = "",
+    include_approval_state: bool = False,
+    context_keys: Sequence[str] = (),
+) -> dict[str, Any]:
+    return pattern_fsm(
+        load_envelope("reflexion"),
+        tools=registry,
+        task_description=task_description,
+        approval=bool(include_approval_state),
+        context_keys=context_keys,
+    )
+
+
+def build_debate_fsm(
+    proposer_persona: str = "",
+    critic_persona: str = "",
+    judge_persona: str = "",
+    max_rounds: int = 3,
+) -> dict[str, Any]:
+    return pattern_fsm(
+        load_envelope("debate"),
+        tools=None,
+        options={"max_rounds": max_rounds},
+        variables=debate_texts(
+            proposer_persona, critic_persona, judge_persona, max_rounds
+        ),
+    )
+
+
+def build_maker_checker_fsm(
+    maker_instructions: str,
+    checker_instructions: str,
+    max_revisions: int | None = None,
+) -> dict[str, Any]:
+    return pattern_fsm(
+        load_envelope("maker_checker"),
+        tools=None,
+        options=(
+            {}
+            if max_revisions is None
+            else {"cap": True, "max_revisions": max_revisions}
+        ),
+        variables=maker_checker_texts(maker_instructions, checker_instructions),
+    )

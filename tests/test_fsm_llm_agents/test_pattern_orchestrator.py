@@ -21,7 +21,6 @@ from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, Defaults, OrchestratorStates
 from fsm_llm.agents.definitions import AgentResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
-from fsm_llm.agents.fsm_definitions import build_orchestrator_fsm
 from fsm_llm.agents.handlers import library_workers as lib
 from fsm_llm.agents.handlers.context import HandlerContext
 from fsm_llm.agents.pattern_agent import PatternAgent
@@ -32,6 +31,7 @@ from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import HANDLERS, namespace_resolver
 from tests import pattern_runs as runs
+from tests.pattern_fsms import build_orchestrator_fsm
 
 
 class _FakeApi:

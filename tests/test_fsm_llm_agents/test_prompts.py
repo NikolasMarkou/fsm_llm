@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm.agents.fsm_definitions import build_debate_fsm
 from fsm_llm.agents.prompts import (
     build_conclude_response_instructions,
     build_plan_steps_instructions,
     build_think_extraction_instructions,
 )
 from fsm_llm.tools import ToolRegistry
+from tests.pattern_fsms import build_debate_fsm
 
 
 def _dummy(params):
@@ -131,7 +131,7 @@ class TestPlanStepsInstructions:
 
     def test_plan_and_replan_states_carry_the_rules(self):
         from fsm_llm.agents.constants import ContextKeys, PlanExecuteStates
-        from fsm_llm.agents.fsm_definitions import build_plan_execute_fsm
+        from tests.pattern_fsms import build_plan_execute_fsm
 
         fsm = build_plan_execute_fsm(_make_registry(), task_description="t")
         for state in (PlanExecuteStates.PLAN, PlanExecuteStates.REPLAN):

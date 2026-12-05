@@ -2589,7 +2589,7 @@ class TestCoveredStatesMakeNoBulkCall:
         assert llm.calls("extract_bulk_data") == []
 
     def test_orchestrator_states_carry_no_bulk_instructions(self):
-        from fsm_llm.agents.fsm_definitions import build_orchestrator_fsm
+        from tests.pattern_fsms import build_orchestrator_fsm
 
         states = build_orchestrator_fsm()["states"]
 
@@ -2643,12 +2643,13 @@ class TestNarrowedPlannerFields:
         self, builder, state, field, field_type
     ):
         from fsm_llm.agents import fsm_definitions as defs
+        from tests import pattern_fsms as pf
 
         fsm = {
-            "orchestrator": lambda: defs.build_orchestrator_fsm(),
+            "orchestrator": lambda: pf.build_orchestrator_fsm(),
             "adapt": lambda: defs.build_adapt_fsm(),
-            "rewoo": lambda: defs.build_rewoo_fsm(_rewoo_registry([]), "t"),
-            "debate": lambda: defs.build_debate_fsm(),
+            "rewoo": lambda: pf.build_rewoo_fsm(_rewoo_registry([]), "t"),
+            "debate": lambda: pf.build_debate_fsm(),
         }[builder]()
         configs = {
             c["field_name"]: c for c in fsm["states"][state]["field_extractions"]
@@ -2675,7 +2676,7 @@ class TestGeneratedFieldsAreComposed:
     _SENTENCE = "compose it yourself now and never return null"
 
     def test_reflexion_text_fields(self):
-        from fsm_llm.agents.fsm_definitions import build_reflexion_fsm
+        from tests.pattern_fsms import build_reflexion_fsm
 
         fsm = build_reflexion_fsm(_rewoo_registry([]))
         reflect = _field_instructions(fsm, "reflect")
@@ -2691,7 +2692,7 @@ class TestGeneratedFieldsAreComposed:
 
     @pytest.mark.parametrize("with_tools", [True, False])
     def test_plan_execute_step_result(self, with_tools):
-        from fsm_llm.agents.fsm_definitions import build_plan_execute_fsm
+        from tests.pattern_fsms import build_plan_execute_fsm
 
         registry = _rewoo_registry([]) if with_tools else None
         fields = _field_instructions(build_plan_execute_fsm(registry), "execute_step")
@@ -3325,18 +3326,19 @@ class TestSuccessReflectsWhoConcluded:
         from fsm_llm.agents import fsm_definitions as fd
         from fsm_llm.agents.definitions import ChainStep
         from fsm_llm.agents.parallel_react import build_parallel_react_fsm
+        from tests import pattern_fsms as pf
 
         registry = _lookup_registry([])
         defs = [
-            fd.build_orchestrator_fsm(),
+            pf.build_orchestrator_fsm(),
             fd.build_adapt_fsm(),
-            fd.build_reflexion_fsm(registry, "t"),
-            fd.build_plan_execute_fsm(registry, "t"),
+            pf.build_reflexion_fsm(registry, "t"),
+            pf.build_plan_execute_fsm(registry, "t"),
             fd.build_react_fsm(registry, "t"),
             fd.build_self_consistency_fsm(),
-            fd.build_debate_fsm(),
-            fd.build_rewoo_fsm(registry, "t"),
-            fd.build_evalopt_fsm(),
+            pf.build_debate_fsm(),
+            pf.build_rewoo_fsm(registry, "t"),
+            pf.build_evalopt_fsm(),
             fd.build_prompt_chain_fsm(
                 [
                     ChainStep(
@@ -3347,7 +3349,7 @@ class TestSuccessReflectsWhoConcluded:
                     )
                 ],
             ),
-            fd.build_maker_checker_fsm("make", "check"),
+            pf.build_maker_checker_fsm("make", "check"),
             build_parallel_react_fsm(ToolRegistry(), "t"),
         ]
         for fsm in defs:

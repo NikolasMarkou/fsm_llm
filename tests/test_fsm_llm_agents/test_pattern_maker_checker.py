@@ -21,7 +21,6 @@ from fsm_llm.agents import MakerCheckerAgent, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, Defaults, MakerCheckerStates
-from fsm_llm.agents.fsm_definitions import build_maker_checker_fsm
 from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
 from fsm_llm.agents.handlers import library_stepwise as lib
 from fsm_llm.agents.handlers.context import HandlerContext
@@ -32,6 +31,7 @@ from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable_instance import InstantiationError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
+from tests.pattern_fsms import build_maker_checker_fsm
 
 
 class _FakeApi:

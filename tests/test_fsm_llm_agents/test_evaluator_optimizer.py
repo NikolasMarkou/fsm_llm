@@ -7,7 +7,6 @@ import pytest
 from fsm_llm.agents.constants import ContextKeys, Defaults, EvalOptStates, HandlerNames
 from fsm_llm.agents.definitions import AgentConfig, EvaluationResult
 from fsm_llm.agents.evaluator_optimizer import EvaluatorOptimizerAgent
-from fsm_llm.agents.fsm_definitions import build_evalopt_fsm
 from fsm_llm.core.definitions import (
     FieldExtractionRequest,
     FieldExtractionResponse,
@@ -16,6 +15,7 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
 from fsm_llm.llm import LLMInterface
+from tests.pattern_fsms import build_evalopt_fsm
 
 
 def _always_pass(output: str, context: dict) -> EvaluationResult:

@@ -16,7 +16,6 @@ from fsm_llm.agents.definitions import (
     AgentConfig,
     PlanStep,
 )
-from fsm_llm.agents.fsm_definitions import build_plan_execute_fsm
 from fsm_llm.agents.plan_execute import PlanExecuteAgent
 from fsm_llm.core.definitions import (
     AgentError,
@@ -26,6 +25,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
+from tests.pattern_fsms import build_plan_execute_fsm
 
 
 def _search(params):

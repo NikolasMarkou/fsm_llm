@@ -67,16 +67,9 @@ from fsm_llm.agents.definitions import AgentResult, EvaluationResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
 from fsm_llm.agents.fsm_definitions import (
     build_adapt_fsm,
-    build_debate_fsm,
-    build_evalopt_fsm,
-    build_maker_checker_fsm,
-    build_orchestrator_fsm,
     build_parallel_react_fsm,
-    build_plan_execute_fsm,
     build_prompt_chain_fsm,
     build_react_fsm,
-    build_reflexion_fsm,
-    build_rewoo_fsm,
     build_self_consistency_fsm,
 )
 from fsm_llm.agents.handlers import AgentHandlers, approval_grant
@@ -95,6 +88,15 @@ from fsm_llm.engine.turn import transitions
 from fsm_llm.policy import ApprovalRequest
 from fsm_llm.testing import PromptGroundedLLM, state_in_prompt
 from tests.conftest import EveryReadLater, bind_api_clock
+from tests.pattern_fsms import (
+    build_debate_fsm,
+    build_evalopt_fsm,
+    build_maker_checker_fsm,
+    build_orchestrator_fsm,
+    build_plan_execute_fsm,
+    build_reflexion_fsm,
+    build_rewoo_fsm,
+)
 from tests.test_fsm_llm_agents.test_grounded_patterns import _TurnAwareLLM
 
 _TASK = "What is the capital of France?"

@@ -671,7 +671,7 @@ class TestReflexionAsksFirst:
         assert refusals == [], "Reflexion burned turns on refused gated calls"
 
     def test_fsm_has_await_approval_under_policy(self):
-        from fsm_llm.agents.fsm_definitions import build_reflexion_fsm
+        from tests.pattern_fsms import build_reflexion_fsm
 
         agent = ReflexionAgent(
             tools=_registry([], "danger"),
