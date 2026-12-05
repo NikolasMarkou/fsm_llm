@@ -42,6 +42,7 @@ class _InstanceSurface:
         _executables_attached: bool
         _library: Path | None
         _roles: RoleCatalog | None
+        _retired_roles: dict[int, RoleCatalog]
         _workflow_registry: ExecutableRegistry | None
         _agent_rows: list[dict[str, Any]] | None
 

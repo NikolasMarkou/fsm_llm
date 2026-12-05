@@ -315,6 +315,67 @@ class TestTheFoldsKeepRoleUsage:
         usage = manager.get_metrics().usage
         assert usage is not None and usage.calls == 3
 
+    def test_a_catalog_attached_again_after_a_swap_is_counted_once(self):
+        """Step 39.10b (B-03/C-06): the old fold counted a replaced catalog and then read it live
+        again once it was re-attached."""
+        manager = _manager()
+        first = RoleCatalog({"writer": _fixed(5)})
+        manager.attach_roles(first)
+        assert manager.get_metrics().usage.calls == 5
+        manager.attach_roles(RoleCatalog({"writer": ScriptedLLM()}))
+        assert manager.get_metrics().usage.calls == 5
+        manager.attach_roles(first)
+        assert manager.get_metrics().usage.calls == 5
+        manager.attach_roles(first)  # the same one again changes nothing
+        assert manager.get_metrics().usage.calls == 5
+
+    def test_two_threads_replacing_one_catalog_count_it_once(self, monkeypatch):
+        import threading
+
+        from fsm_llm.monitor.instance_manager import manager as manager_mod
+
+        manager = _manager()
+        first = RoleCatalog({"writer": _fixed(5)})
+        manager.attach_roles(first)
+        barrier = threading.Barrier(2)
+        real = manager_mod.catalog_usage
+
+        def meet(
+            catalog,
+        ):  # both attaches would have read `first` before either swapped it
+            out = real(catalog)
+            if catalog is first:
+                try:
+                    barrier.wait(0.5)
+                except threading.BrokenBarrierError:
+                    pass
+            return out
+
+        monkeypatch.setattr(manager_mod, "catalog_usage", meet)
+        threads = [
+            threading.Thread(
+                target=manager.attach_roles, args=(RoleCatalog({"w": ScriptedLLM()}),)
+            )
+            for _ in range(2)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        monkeypatch.setattr(manager_mod, "catalog_usage", real)
+        assert manager.get_metrics().usage.calls == 5
+
+    def test_ending_the_last_instance_of_a_replaced_catalog_does_not_count_it_twice(
+        self,
+    ):
+        manager = _manager()
+        old = RoleCatalog({"writer": _fixed(3)})
+        manager.attach_roles(old)
+        _fsm(manager, "f1", _fixed(1), old)
+        manager.attach_roles(RoleCatalog({"writer": ScriptedLLM()}))
+        manager.end_instance("f1")
+        assert manager.get_metrics().usage.calls == 4
+
     def test_a_replaced_catalog_a_live_instance_holds_is_not_folded_twice(self):
         manager = _manager()
         old = RoleCatalog({"writer": _fixed(3)})
