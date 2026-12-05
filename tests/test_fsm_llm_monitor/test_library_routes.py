@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import copy
 import json
-import sys
 from unittest import mock
 
 import pytest
@@ -21,7 +20,6 @@ from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.verify.check import check_fsm
 from fsm_llm.core.verify.validator import validate_fsm_from_file
-from fsm_llm.monitor import __main__ as monitor_main
 from fsm_llm.monitor.instance_manager import fsm as fsm_mod
 from fsm_llm.monitor.server import app, configure, get_manager
 from fsm_llm.monitor.server.support import LLM_TIMEOUT_DETAIL, _clean_detail
@@ -29,7 +27,7 @@ from fsm_llm.runtime import EventLog
 from fsm_llm.testing import MockLLM2Interface
 from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm.test_check_fsm import REPO, _example_fsms
-from tests.test_fsm_llm_monitor.support import _manager
+from tests.test_fsm_llm_monitor.support import _manager, run_main_cli
 
 pytestmark = pytest.mark.usefixtures("reset_app")
 
@@ -672,16 +670,7 @@ class TestSynthesizeAndCallStatesAreRefusedClearly:
 
 
 class TestCliFlag:
-    def _run(self, monkeypatch, *args):
-        import uvicorn
-
-        monkeypatch.setattr(sys, "argv", ["fsm-llm-monitor", "--no-browser", *args])
-        monkeypatch.setattr(
-            uvicorn.Server, "run", mock.Mock(side_effect=KeyboardInterrupt)
-        )
-        with pytest.raises(SystemExit) as stop:
-            monitor_main.main_cli()
-        return stop.value.code
+    _run = staticmethod(run_main_cli)
 
     def test_a_directory_is_attached_and_a_missing_one_too(self, tmp_path, monkeypatch):
         self._run(monkeypatch, "--library", str(tmp_path))

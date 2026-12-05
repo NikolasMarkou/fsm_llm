@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import sys
 from types import SimpleNamespace
+from unittest import mock
 
+import pytest
+
+from fsm_llm.monitor import __main__ as monitor_main
 from fsm_llm.monitor.definitions import MonitorConfig
 from fsm_llm.monitor.instance_manager import InstanceManager
 
@@ -12,6 +17,18 @@ def _manager(**config) -> InstanceManager:
     mgr = InstanceManager(config=MonitorConfig(**config))
     mgr.global_collector.cleanup()
     return mgr
+
+
+def run_main_cli(monkeypatch, *args: str):
+    """Run ``fsm-llm-monitor --no-browser *args`` with the server stubbed out (it stops at once);
+    returns the ``SystemExit`` code."""
+    import uvicorn
+
+    monkeypatch.setattr(sys, "argv", ["fsm-llm-monitor", "--no-browser", *args])
+    monkeypatch.setattr(uvicorn.Server, "run", mock.Mock(side_effect=KeyboardInterrupt))
+    with pytest.raises(SystemExit) as stop:
+        monitor_main.main_cli()
+    return stop.value.code
 
 
 class QuickAgent:

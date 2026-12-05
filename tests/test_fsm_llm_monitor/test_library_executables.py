@@ -37,12 +37,11 @@ from fsm_llm.agents.meta_builders.executables import (
 )
 from fsm_llm.core.executable_library import executables_path
 from fsm_llm.engine.executables.directory import load_directory_registry
-from fsm_llm.monitor import __main__ as monitor_main
 from fsm_llm.monitor.definitions import SaveLibraryRequest, ValidateFSMRequest
 from fsm_llm.monitor.instance_manager import agent as agent_mod
 from fsm_llm.monitor.server import app, configure, get_manager
 from tests.conftest import symlink_or_skip
-from tests.test_fsm_llm_monitor.support import _manager
+from tests.test_fsm_llm_monitor.support import _manager, run_main_cli
 from tests.test_fsm_llm_monitor.test_library_routes import _detail, _good
 
 pytestmark = pytest.mark.usefixtures("reset_app")
@@ -147,16 +146,7 @@ def _wait(client, instance_id):
 class TestRegistryComposition:
     """``__main__`` builds one registry; the first save reloads it."""
 
-    def _run(self, monkeypatch, *args):
-        import uvicorn
-
-        monkeypatch.setattr(sys, "argv", ["fsm-llm-monitor", "--no-browser", *args])
-        monkeypatch.setattr(
-            uvicorn.Server, "run", mock.Mock(side_effect=KeyboardInterrupt)
-        )
-        with pytest.raises(SystemExit) as stop:
-            monitor_main.main_cli()
-        return stop.value.code
+    _run = staticmethod(run_main_cli)
 
     def test_a_library_file_saved_before_the_start_is_a_library_agent(
         self, lib, monkeypatch

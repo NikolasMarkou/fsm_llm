@@ -35,7 +35,7 @@ from fsm_llm.monitor.instance_manager.roles import (
 )
 from fsm_llm.monitor.server import app, configure, get_manager
 from fsm_llm.testing import ScriptedLLM
-from tests.test_fsm_llm_monitor.support import QuickAgent, _manager
+from tests.test_fsm_llm_monitor.support import QuickAgent, _manager, run_main_cli
 from tests.test_fsm_llm_monitor.test_agent_types import _doc, _user_registry, _write
 from tests.test_fsm_llm_monitor.test_library_routes import _kind_fsm
 
@@ -131,16 +131,7 @@ class TestARestartKeepsTheCatalog:
 
 
 class TestTheFlag:
-    def _run(self, monkeypatch, *args):
-        import uvicorn
-
-        monkeypatch.setattr(sys, "argv", ["fsm-llm-monitor", "--no-browser", *args])
-        monkeypatch.setattr(
-            uvicorn.Server, "run", mock.Mock(side_effect=KeyboardInterrupt)
-        )
-        with pytest.raises(SystemExit) as stop:
-            monitor_main.main_cli()
-        return stop.value.code
+    _run = staticmethod(run_main_cli)
 
     def test_a_file_is_attached_as_a_catalog_that_reads_no_key_yet(
         self, tmp_path, monkeypatch
