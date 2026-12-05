@@ -35,6 +35,7 @@ from fsm_llm.agents.meta_prompts import (
 )
 from fsm_llm.context import clear_keys_delta
 from fsm_llm.core.verify.check import check_fsm
+from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.llm.json_extraction import extract_json_from_text
 from fsm_llm.logging import logger
@@ -86,7 +87,11 @@ class HandlersMixin(_MetaBuilderSurface):
         api.register_handler(
             api.create_handler(MetaHandlerNames.BUILD_ENTRY)
             .on_state_entry(_S.BUILD)
-            .do(lambda ctx: self._write_build_request(ctx, self._targets_for))
+            .do(
+                lambda ctx: self._write_build_request(
+                    ctx, self._targets_for, self._roles
+                )
+            )
         )
         api.register_handler(
             api.create_handler(MetaHandlerNames.BUILD_REPLY)
@@ -95,7 +100,7 @@ class HandlersMixin(_MetaBuilderSurface):
             .critical()
             .do(
                 lambda ctx: self._judge_build_reply(
-                    ctx, self._targets_for, self._lookup
+                    ctx, self._targets_for, self._lookup, self._roles
                 )
             )
         )
@@ -176,6 +181,7 @@ class HandlersMixin(_MetaBuilderSurface):
     def _write_build_request(
         context: dict[str, Any],
         targets_for: Callable[[ArtifactType], tuple[Target, ...]] = lambda _: (),
+        roles: RoleFacts | None = None,
     ) -> dict[str, Any]:
         """``build`` entry: the build request, and every old output cleared.
 
@@ -184,7 +190,9 @@ class HandlersMixin(_MetaBuilderSurface):
         result key is set. The transcript is the build prompt, then the repair history of
         the driver (the model's earlier replies and the repair messages, empty on a build a
         user asked for). ``targets_for`` gives the executables a workflow or agent build may name
-        (shown in the prompt and the enum of the schema).
+        (shown in the prompt and the enum of the schema). ``roles`` is the operator's
+        names-only facts (``MetaBuilderAgent(roles=)``): ``None`` leaves the request byte for byte
+        as it was, facts add the role schema and rules of an FSM build.
         """
         artifact_type = ArtifactType(context[_K.ARTIFACT_TYPE])
         requirement = "\n".join(context.get(_K.REQUIREMENTS) or [])
@@ -205,12 +213,14 @@ class HandlersMixin(_MetaBuilderSurface):
                 {
                     "role": "user",
                     "content": build_artifact_prompt(
-                        artifact_type, requirement, targets, refine
+                        artifact_type, requirement, targets, refine, roles
                     ),
                 },
                 *(context.get(_K.REPAIR_HISTORY) or []),
             ],
-            _K.BUILD_RESPONSE_FORMAT: build_response_format(artifact_type, targets),
+            _K.BUILD_RESPONSE_FORMAT: build_response_format(
+                artifact_type, targets, roles
+            ),
         }
 
     @classmethod
@@ -219,6 +229,7 @@ class HandlersMixin(_MetaBuilderSurface):
         context: dict[str, Any],
         targets_for: Callable[[ArtifactType], tuple[Target, ...]] = lambda _: (),
         lookup: Callable[[], Callable[[str], Any]] | None = None,
+        roles: RoleFacts | None = None,
     ) -> dict[str, Any]:
         """``build_reply`` committed: parse, assemble on a fresh builder, judge.
 
@@ -228,7 +239,9 @@ class HandlersMixin(_MetaBuilderSurface):
         or a wrong-typed field is a ``malformed`` outcome whose errors name
         the problem; nothing in the reply can make this handler raise. A workflow or agent is
         judged by the builder's own check of the compiled document (``validate_complete``), for
-        which ``targets_for`` and ``lookup`` give the allow-list and the base patterns.
+        which ``targets_for`` and ``lookup`` give the allow-list and the base patterns. ``roles``
+        is the operator's facts (``None``: a reply's roles are ignored): the SAME facts go to the
+        assembly and to ``check_fsm(catalog=)``, as at every other check of the build.
         """
         # DECISION plan-2026-10-01T093600-944e2692/D-035: every reply is
         # assembled on a fresh builder and every output goes into context.
@@ -250,7 +263,7 @@ class HandlersMixin(_MetaBuilderSurface):
             lookup() if lookup and artifact_type == ArtifactType.AGENT else None,
         )
         outcome, errors = cls._assemble_reply(
-            builder, artifact_type, text if isinstance(text, str) else ""
+            builder, artifact_type, text if isinstance(text, str) else "", roles
         )
         warnings: list[str] = []
         if artifact_type == ArtifactType.FSM and outcome != MetaBuildOutcome.MALFORMED:
@@ -262,7 +275,7 @@ class HandlersMixin(_MetaBuilderSurface):
             # DECISION plan-2026-11-28T175224-276ef57a/D-004: `check_fsm` is the one verdict
             # (loop, save, validate route). Do NOT run the flow analyses or `FSMValidator`
             # beside it here, and do NOT turn a warning into an invalid build.
-            report = check_fsm(builder.to_dict())
+            report = check_fsm(builder.to_dict(), catalog=roles)
             warnings = report.warnings
             if outcome == MetaBuildOutcome.VALID and not report.is_valid:
                 outcome, errors = MetaBuildOutcome.INVALID, [*errors, *report.errors]

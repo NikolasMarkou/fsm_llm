@@ -23,6 +23,7 @@ from fsm_llm.agents.exceptions import BuilderError, MetaValidationError
 from fsm_llm.agents.meta_prompts import repair_message
 from fsm_llm.core.definitions import LLMResponseError
 from fsm_llm.core.verify.check import check_fsm, with_fix
+from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.handlers import HandlerExecutionError
 from fsm_llm.logging import logger
 
@@ -141,7 +142,10 @@ class RunMixin(_MetaBuilderSurface):
                     "content": echoed[: MetaDefaults.REPAIR_REPLY_CHARS]
                     or "(no reply)",
                 },
-                {"role": "user", "content": repair_message(self._repair_text(data))},
+                {
+                    "role": "user",
+                    "content": repair_message(self._repair_text(data, self._roles)),
+                },
             ]
             # Not a user turn: no type switch, and the trigger the failure edge reads.
             api.update_context(
@@ -175,13 +179,15 @@ class RunMixin(_MetaBuilderSurface):
             )
 
     @staticmethod
-    def _repair_text(data: dict[str, Any]) -> str:
+    def _repair_text(data: dict[str, Any], roles: RoleFacts | None = None) -> str:
         """The findings of the judged build ``data``, one per line, for ``repair_message``.
 
         The assembly's own errors when it found any (the checks would only add the cascade of
         a dropped item, as the judge does), else the check's lines of the assembled FSM. A
         workflow or agent has only errors: the judge's verdict already holds the check of the
-        document (``validate_complete``), so its lines are the report.
+        document (``validate_complete``), so its lines are the report. ``roles`` is the operator's
+        facts: the SAME ones the judge passed to ``check_fsm(catalog=)``, or the lines the model is
+        told to fix would disagree with the verdict.
         """
         errors = list(dict.fromkeys(data.get(_K.VALIDATION_ERRORS) or []))
         artifact = data.get(_K.ARTIFACT)
@@ -191,7 +197,7 @@ class RunMixin(_MetaBuilderSurface):
             or data.get(_K.ARTIFACT_TYPE) != "fsm"
         ):
             return "\n".join(map(with_fix, errors))
-        report = check_fsm(artifact)
+        report = check_fsm(artifact, catalog=roles)
         own = [e for e in errors if e not in {*report.errors, *report.warnings}]
         return "\n".join(map(with_fix, own)) if own else report.repair_text()
 

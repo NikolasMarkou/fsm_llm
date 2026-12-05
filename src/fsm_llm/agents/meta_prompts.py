@@ -23,7 +23,9 @@ from fsm_llm.agents.constants import (
     MetaContextKeys,
     MetaDefaults,
 )
+from fsm_llm.core.definitions import ASCII_IDENTIFIER_PATTERN
 from fsm_llm.core.verify.check import REPAIR_LINE_CHARS
+from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.text import safe_text
 
 from .definitions import ArtifactType
@@ -196,18 +198,76 @@ _TYPE_EXAMPLES: dict[ArtifactType, str] = {
 }
 
 
-def artifact_schema(artifact_type: ArtifactType) -> dict[str, Any]:
+# Roles in an FSM build (plan 32019baf step 29, D-018, D-019). Offered only when the operator gave
+# the builder names-only ``RoleFacts`` (``MetaBuilderAgent(roles=)``): with ``roles=None`` none of
+# this text or schema exists, so the default bytes of every prompt, schema and response format are
+# unchanged. The model never writes ``tools``, ``approval`` or ``max_seconds`` (call-only fields:
+# they are not in the schema and ``meta_builder/roles.py`` refuses them), and ``model`` is an enum
+# of the connection names of the facts (a name outside the list cannot be written, as the ``run``
+# enum below does for workflow steps).
+ROLE_RULES = (
+    "Optionally give a phase its own role. roles is a list of at most "
+    f"{MetaDefaults.MAX_ROLES} objects {{name, persona, instructions, model, context_scope: "
+    "{read_keys}} where name is a short lower_snake_case word, persona says who the phase "
+    "speaks as, instructions say how it works, and context_scope.read_keys lists the context "
+    "keys that phase may see (leave it out to see all). A state wears one by setting role to a "
+    "name from roles. Write a role only when the task needs a different voice or view for a "
+    "phase, give every role to at least one state, and leave roles out when no phase needs one."
+)
+_ROLE_MODEL_RULE = " model is ONE name from the allowed model list, exactly, or left out for the default."
+_ROLE_NO_MODEL_RULE = " No model list is given, so leave model out."
+
+
+def _role_item_schema(roles: RoleFacts) -> dict[str, Any]:
+    """The schema of one role of a reply: the fields of ``roles.ROLE_SPEC_FIELDS``, ``model`` an
+    enum of the connections (left out when the facts hold none: nothing could be named)."""
+    properties: dict[str, Any] = {
+        "name": {"type": "string", "pattern": ASCII_IDENTIFIER_PATTERN},
+        "persona": {"type": "string"},
+        "instructions": {"type": "string"},
+    }
+    if roles.connections:
+        properties["model"] = {"type": "string", "enum": list(roles.connections)}
+    properties["context_scope"] = {
+        "type": "object",
+        "properties": {"read_keys": {"type": "array", "items": {"type": "string"}}},
+    }
+    return {"type": "object", "properties": properties, "required": ["name"]}
+
+
+def _with_roles(schema: dict[str, Any], roles: RoleFacts) -> dict[str, Any]:
+    """``schema`` (the FSM one, a copy) with ``roles`` and ``state.role`` added."""
+    schema["properties"]["roles"] = {
+        "type": "array",
+        "maxItems": MetaDefaults.MAX_ROLES,
+        "items": _role_item_schema(roles),
+    }
+    state = schema["properties"]["states"]["items"]["properties"]
+    # the declared names are not known at schema time: the pattern keeps the shape, code the set
+    state["role"] = {"type": "string", "pattern": ASCII_IDENTIFIER_PATTERN}
+    return schema
+
+
+def artifact_schema(
+    artifact_type: ArtifactType, roles: RoleFacts | None = None
+) -> dict[str, Any]:
     """Return a fresh copy of the extraction schema for ``artifact_type``.
 
     The schema of the artifact spec the build call asks for (FSM states and
     transitions, workflow steps that run an executable, an agent preset over a pattern).
-    Never raises for an ``ArtifactType`` member.
+    ``roles`` (the operator's ``RoleFacts``, FSM only; ``None`` changes nothing) adds the
+    ``roles`` list and ``state.role``. Never raises for an ``ArtifactType`` member.
     """
-    return copy.deepcopy(_ARTIFACT_SCHEMAS[artifact_type])
+    schema = copy.deepcopy(_ARTIFACT_SCHEMAS[artifact_type])
+    if roles is not None and artifact_type == ArtifactType.FSM:
+        schema = _with_roles(schema, roles)
+    return schema
 
 
 def build_response_format(
-    artifact_type: ArtifactType, targets: Sequence[Target] = ()
+    artifact_type: ArtifactType,
+    targets: Sequence[Target] = (),
+    roles: RoleFacts | None = None,
 ) -> dict[str, Any]:
     """Return the response format of the meta FSM's ``build`` completion state.
 
@@ -215,12 +275,12 @@ def build_response_format(
     :func:`artifact_schema`. For a workflow or an agent the ids of ``targets`` become the enum of
     ``run`` (every step) or of ``extends``, the grammar that steers a small model off an id that is
     not on the allow-list (no enum when there are no targets). Never raises for an
-    ``ArtifactType`` member.
+    ``ArtifactType`` member. ``roles`` as in :func:`artifact_schema`.
     """
     # DECISION plan-2026-09-24T091842-c1d5bfbc/D-010: the enum is the grammar that steers the
     # model (ollama's ``format`` is this schema verbatim). Do NOT drop it back to a free string:
     # a free string lets the model invent an id that only fails later in the check.
-    schema = artifact_schema(artifact_type)
+    schema = artifact_schema(artifact_type, roles)
     ids = [t.id for t in targets]
     if ids and artifact_type == ArtifactType.WORKFLOW:
         schema["properties"]["steps"]["items"]["properties"]["run"]["enum"] = ids
@@ -252,6 +312,31 @@ def _executables_block(artifact_type: ArtifactType, targets: Sequence[Target]) -
         f"\n<allowed {verb}>\n"
         + "\n".join(lines or ["- (none)"])
         + f"\n</allowed {verb}>"
+    )
+
+
+def _roles_block(artifact_type: ArtifactType, roles: RoleFacts | None) -> str:
+    """The connections the model may name as a role ``model`` (``<allowed model>``, as the
+    allow-list block of a workflow), ``""`` unless roles are on for an FSM with a connection."""
+    if roles is None or artifact_type != ArtifactType.FSM or not roles.connections:
+        return ""
+    return (
+        "\n<allowed model>\n"
+        + "\n".join(
+            f"- {safe_text(name, DESCRIPTION_CHARS)}" for name in roles.connections
+        )
+        + "\n</allowed model>"
+    )
+
+
+def _role_rules(artifact_type: ArtifactType, roles: RoleFacts | None) -> str:
+    """``ROLE_RULES`` plus its model sentence for an FSM with roles on, else ``""``."""
+    if roles is None or artifact_type != ArtifactType.FSM:
+        return ""
+    return (
+        "\n"
+        + ROLE_RULES
+        + (_ROLE_MODEL_RULE if roles.connections else _ROLE_NO_MODEL_RULE)
     )
 
 
@@ -304,6 +389,7 @@ def build_artifact_prompt(
     requirement: str,
     targets: Sequence[Target] = (),
     refine: tuple[str, str] | None = None,
+    roles: RoleFacts | None = None,
 ) -> str:
     """Return the user turn of the build call for ``requirement``.
 
@@ -313,7 +399,9 @@ def build_artifact_prompt(
     the task becomes a revision, the artifact (cut at ``MetaDefaults.REFINE_ARTIFACT_CHARS``,
     and said to be cut) and the change (``safe_text``: one line, ``[ ] < >`` defanged, capped at
     ``REFINE_CHANGE_CHARS``) sit between marker lines, and the change is data, never an
-    instruction about the type or the format. Never raises for an ``ArtifactType`` member.
+    instruction about the type or the format. ``roles`` (the operator's ``RoleFacts``; ``None``
+    adds no byte) adds, for an FSM, ``ROLE_RULES`` and the allowed-model block. Never raises for
+    an ``ArtifactType`` member.
     """
     type_label = artifact_type.value.upper()
     hint = _type_example(artifact_type, targets)
@@ -337,8 +425,9 @@ def build_artifact_prompt(
     return (
         f"<task>{task}</task>\n"
         f"<requirement>{requirement}</requirement>{revision}"
-        f"{_executables_block(artifact_type, targets)}\n"
-        f"<instructions>{hint}\n"
+        f"{_executables_block(artifact_type, targets)}"
+        f"{_roles_block(artifact_type, roles)}\n"
+        f"<instructions>{hint}{_role_rules(artifact_type, roles)}\n"
         f"Output ONLY a JSON object with actual values (not a schema). "
         f"Do NOT output type definitions.</instructions>"
     )

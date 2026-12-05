@@ -22,11 +22,13 @@ from fsm_llm.agents.meta_builders import (
     WorkflowArtifactBuilder,
 )
 from fsm_llm.agents.meta_builders.executables import Target
-from fsm_llm.agents.meta_builders.fsm import check_context_key
+from fsm_llm.agents.meta_builders.fsm import check_context_key, check_role_name
+from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.llm.json_extraction import extract_json_from_text
 from fsm_llm.logging import logger
 
 from .conditions import compile_when
+from .roles import compile_roles
 from .specs import (
     _SPEC_MODELS,
     _AgentSpec,
@@ -47,6 +49,7 @@ class AssemblyMixin(_MetaBuilderSurface):
         builder: ArtifactBuilder,
         artifact_type: ArtifactType,
         text: str,
+        roles: RoleFacts | None = None,
     ) -> tuple[str, list[str]]:
         """Assemble one build reply on ``builder``; ``(outcome, errors)``.
 
@@ -54,10 +57,12 @@ class AssemblyMixin(_MetaBuilderSurface):
         wrong-typed field; else ``valid``/``invalid``: ``errors`` are the items the
         assembly refused (each named, none dropped silently) then the builder's own
         validation. An empty or unparseable reply assembles nothing and is
-        ``invalid`` (the model answered with no artifact).
+        ``invalid`` (the model answered with no artifact). ``roles`` is the operator's
+        names-only ``RoleFacts`` (``MetaBuilderAgent(roles=)``): ``None`` (the default) ignores a
+        reply's ``roles`` and ``state.role`` like any unknown key, and only an FSM reads them.
         """
         outcome, assembly_errors, builder_errors = cls._assemble_parts(
-            builder, artifact_type, text
+            builder, artifact_type, text, roles
         )
         return outcome, [*assembly_errors, *builder_errors]
 
@@ -67,6 +72,7 @@ class AssemblyMixin(_MetaBuilderSurface):
         builder: ArtifactBuilder,
         artifact_type: ArtifactType,
         text: str,
+        roles: RoleFacts | None = None,
     ) -> tuple[str, list[str], list[str]]:
         """The body of ``_assemble_reply``: ``(outcome, assembly_errors, builder_errors)``.
 
@@ -100,7 +106,7 @@ class AssemblyMixin(_MetaBuilderSurface):
             return MetaBuildOutcome.MALFORMED, _shape_errors(e), []
         assembly_errors: list[str] = []
         if isinstance(spec, _FSMSpec) and isinstance(builder, FSMArtifactBuilder):
-            assembly_errors = cls._assemble_fsm(spec, builder)
+            assembly_errors = cls._assemble_fsm(spec, builder, roles)
         elif isinstance(spec, _WorkflowSpec) and isinstance(
             builder, WorkflowArtifactBuilder
         ):
@@ -116,8 +122,14 @@ class AssemblyMixin(_MetaBuilderSurface):
         return outcome, assembly_errors, builder_errors
 
     @staticmethod
-    def _assemble_fsm(spec: _FSMSpec, builder: FSMArtifactBuilder) -> list[str]:
-        """FSM assembly: overview, states in order (the first is initial), gated edges.
+    def _assemble_fsm(
+        spec: _FSMSpec, builder: FSMArtifactBuilder, roles: RoleFacts | None = None
+    ) -> list[str]:
+        """FSM assembly: overview, roles, states in order (the first is initial), gated edges.
+
+        ``roles`` is the operator's facts; with it ``None`` the spec's ``roles`` and every
+        state's ``role`` are never read. With it, ``compile_roles`` (``roles.py``) is the one
+        judge of the role specs and a state's ``role`` must name a role that compiled.
 
         Returns one error per item the builder refused (a duplicate or empty state id, a bad
         key, an unknown edge end, a gate that does not compile, two edges with no gate);
@@ -133,6 +145,8 @@ class AssemblyMixin(_MetaBuilderSurface):
         builder.set_overview(
             name=spec.name, description=spec.description, persona=spec.persona
         )
+        if roles is not None:
+            errors.extend(AssemblyMixin._assemble_roles(spec.roles, builder, roles))
         state_ids: list[str] = []
         for i, state in enumerate(spec.states):
             sid = _given(state, "state_id", f"state_{i}")
@@ -145,6 +159,10 @@ class AssemblyMixin(_MetaBuilderSurface):
                     keys.append(check_context_key(key))
                 except BuilderError as e:
                     errors.append(f"State '{sid}' required_context_keys: {e}")
+            wears = None
+            if roles is not None:
+                wears, found = AssemblyMixin._state_role(sid, state.role, builder)
+                errors.extend(found)
             try:
                 builder.add_state(
                     state_id=sid,
@@ -153,6 +171,7 @@ class AssemblyMixin(_MetaBuilderSurface):
                     extraction_instructions=state.extraction_instructions,
                     response_instructions=state.response_instructions,
                     required_context_keys=keys,
+                    **({} if wears is None else {"role": wears}),
                 )
             except BuilderError as e:
                 errors.append(f"State #{i} '{sid}': {e}")
@@ -200,6 +219,43 @@ class AssemblyMixin(_MetaBuilderSurface):
                     f"{', '.join(sorted(targets))}; give every edge but one a 'when' gate"
                 )
         return errors
+
+    @staticmethod
+    def _assemble_roles(
+        specs: Any, builder: FSMArtifactBuilder, facts: RoleFacts
+    ) -> list[str]:
+        """The ``roles`` of a reply onto ``builder``, one error line per role refused (roles on)."""
+        if specs is None:
+            return []
+        if not isinstance(specs, list):
+            return ["Reply field 'roles' must be a list of role objects"]
+        table, errors = compile_roles(specs, facts)
+        for name, role in table.items():
+            try:
+                builder.set_role(name, role)
+            except BuilderError as e:
+                errors.append(f"Role '{name}': {e}")
+        return errors
+
+    @staticmethod
+    def _state_role(
+        sid: str, value: Any, builder: FSMArtifactBuilder
+    ) -> tuple[str | None, list[str]]:
+        """The role a state wears: ``(name | None, error lines)`` (roles on). An empty ``role``
+        is no role; a name that is not a defined role is refused and the state is added without
+        one (a role whose own definition was refused is not defined)."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None, []
+        try:
+            name = check_role_name(value)
+        except BuilderError as e:
+            return None, [f"State '{sid}' role: {e}"]
+        if name not in builder.roles:
+            defined = ", ".join(builder.roles) or "none"
+            return None, [
+                f"State '{sid}' role '{name}' is not one of the roles defined in roles ({defined})"
+            ]
+        return name, []
 
     @staticmethod
     def _assemble_workflow(

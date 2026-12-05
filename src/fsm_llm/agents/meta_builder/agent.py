@@ -20,6 +20,7 @@ from fsm_llm.agents.definitions import (
     default_agent_config,
 )
 from fsm_llm.agents.exceptions import MetaBuilderError
+from fsm_llm.core.verify.roles import RoleFacts, read_facts
 from fsm_llm.engine.executables import ExecutableRegistry
 
 from .assembly import AssemblyMixin
@@ -69,6 +70,7 @@ class MetaBuilderAgent(
         *,
         registry: ExecutableRegistry | None = None,
         allow_executables: Iterable[str] = (),
+        roles: RoleFacts | None = None,
         **api_kwargs: Any,
     ) -> None:
         reject_misplaced_kwargs(type(self).__name__, api_kwargs)
@@ -90,6 +92,11 @@ class MetaBuilderAgent(
         # build); ``allow_executables`` keeps only the named ids as workflow step targets.
         self._registry = registry
         self._only = tuple(dict.fromkeys(allow_executables))
+        # Roles (plan 32019baf step 29, D-018, D-019): ``None`` (the default) keeps every prompt,
+        # schema and output as it was and ignores a reply's ``roles``; names-only ``RoleFacts``
+        # from the OPERATOR turns the role authoring of an FSM build on. Never a reply or request
+        # field. Read once here, so malformed facts fail now and the agent holds plain data.
+        self._roles = None if roles is None else read_facts(roles)
         # a name that is no target fails now, not in the middle of a build
         if self._only:
             try:

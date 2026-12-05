@@ -26,6 +26,7 @@ if TYPE_CHECKING:
         WorkflowArtifactBuilder,
     )
     from fsm_llm.agents.meta_builders.executables import Target
+    from fsm_llm.core.verify.roles import RoleFacts
     from fsm_llm.engine.executables import ExecutableRegistry
 
 
@@ -43,6 +44,8 @@ class _MetaBuilderSurface:
         _turn_count: int
         _registry: ExecutableRegistry | None
         _only: tuple[str, ...]
+        # the operator's names-only role facts (plan 32019baf step 29): None keeps roles off
+        _roles: RoleFacts | None
         # an observer of the build loop (plan 030aea07, step 21): ``stage_hook(round, rounds)`` is
         # called before each build call, ``round`` 0 for the first and k for repair round k of
         # ``rounds``; it decides nothing and is ``None`` unless a design session sets it
@@ -70,6 +73,7 @@ class _MetaBuilderSurface:
             builder: ArtifactBuilder,
             artifact_type: ArtifactType,
             text: str,
+            roles: RoleFacts | None = None,
         ) -> tuple[str, list[str]]: ...
 
         @staticmethod

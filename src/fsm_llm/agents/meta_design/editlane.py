@@ -17,8 +17,10 @@ conversation is involved. Workflow and agent edits stay with ``MetaBuilderAgent.
 
 Interface contract
 ------------------
-``EditLane(llm, *, temperature=None, max_tokens=None, clock=time.monotonic, on_stage=None)``
-  ``llm`` is any ``LLMInterface``: the one call is ``llm.complete(CompletionRequest)`` with the
+``EditLane(llm, *, temperature=None, max_tokens=None, clock=time.monotonic, on_stage=None, roles=None)``
+  ``roles`` is the operator's names-only ``RoleFacts`` (``None``: judged as before): the same facts
+  go to every ``check_fsm(catalog=)`` of the lane (plan 32019baf step 29; the lane's role ops
+  are step 31). ``llm`` is any ``LLMInterface``: the one call is ``llm.complete(CompletionRequest)`` with the
   structured op schema and no tools (``None`` keeps the interface's own temperature and token
   limit). ``clock`` is read for the seconds bound. ``on_stage(stage, round, rounds)`` is an
   observer (``progress.Progress.lane``), called with ``edit`` or ``repair`` before each model call
@@ -77,6 +79,7 @@ from fsm_llm.agents.meta_builder.runs import RunMixin
 from fsm_llm.agents.meta_prompts import repair_message
 from fsm_llm.core.definitions import CompletionRequest, LLMResponseError
 from fsm_llm.core.verify.check import CheckFinding, CheckReport, check_fsm
+from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.llm import LLMInterface
 
 from .checks import plain
@@ -262,7 +265,9 @@ class EditLane:
         max_tokens: int | None = None,
         clock: Any = time.monotonic,
         on_stage: Callable[[str, int, int], None] | None = None,
+        roles: RoleFacts | None = None,
     ) -> None:
+        self._roles = roles
         self._on_stage = on_stage
         self._llm = llm
         self._temperature = temperature
@@ -272,7 +277,9 @@ class EditLane:
     # ------------------------------------------------------------------ one reply
 
     @staticmethod
-    def _judge(spec: dict[str, Any], repair_open: bool) -> dict[str, Any]:
+    def _judge(
+        spec: dict[str, Any], repair_open: bool, roles: RoleFacts | None = None
+    ) -> dict[str, Any]:
         """The build judge on ``spec`` as a reply text: assembly, then ``check_fsm``."""
         context = {
             _K.BUILD_REPLY: {
@@ -283,30 +290,36 @@ class EditLane:
             _K.ARTIFACT_TYPE: "fsm",
             _K.REPAIR_OPEN: repair_open,
         }
-        data = _BuildJudge._judge_build_reply(context)
+        data = _BuildJudge._judge_build_reply(context, roles=roles)
         # the judge does not write the type, and ``_BuildJudge._repair_text`` reads it
         data[_K.ARTIFACT_TYPE] = "fsm"
         return data
 
     @classmethod
-    def _baseline(cls, spec: dict[str, Any]) -> _Baseline:
+    def _baseline(
+        cls, spec: dict[str, Any], roles: RoleFacts | None = None
+    ) -> _Baseline:
         """The findings and the error texts of the document compiled from ``spec``: what the
         input already had (empty when it does not assemble)."""
-        data = cls._judge(spec, False)
+        data = cls._judge(spec, False, roles)
         artifact = data.get(_K.ARTIFACT)
         if not isinstance(artifact, dict):
             return _Baseline(frozenset(), ())
-        keys = frozenset(finding_key(f) for f in check_fsm(artifact).findings)
+        keys = frozenset(
+            finding_key(f) for f in check_fsm(artifact, catalog=roles).findings
+        )
         errors = tuple(str(e) for e in data.get(_K.VALIDATION_ERRORS) or ())
         return _Baseline(keys, errors, canon(artifact))
 
     @staticmethod
     def _introduced(
-        artifact: Any, baseline: frozenset[tuple[str, str, str]]
+        artifact: Any,
+        baseline: frozenset[tuple[str, str, str]],
+        roles: RoleFacts | None = None,
     ) -> CheckReport | None:
         """The check of ``artifact`` cut to the findings the input did not have, ``None`` when
         it holds no finding worth a repair round."""
-        report = check_fsm(artifact)
+        report = check_fsm(artifact, catalog=roles)
         new = tuple(f for f in report.findings if finding_key(f) not in baseline)
         fresh = CheckReport(report.fsm_name, new, report.info)
         return fresh if fresh.needs_repair else None
@@ -358,7 +371,7 @@ class EditLane:
                 ],
             )
             return _Round(_REFUSED, data, None, note, 0, text)
-        data = self._judge(applied.spec, repair_open)
+        data = self._judge(applied.spec, repair_open, self._roles)
         compiled = data.get(_K.ARTIFACT)
         if isinstance(compiled, dict) and canon(compiled) == baseline().document:
             # Plan fbd481b2 step 9.1 (pass 4, concern 2): ops that change the spec and not the
@@ -395,14 +408,14 @@ class EditLane:
                 kind = MetaBuildOutcome.VALID
                 data = {**data, _K.BUILD_OUTCOME: kind}
                 if repair_open:
-                    fresh = self._introduced(data[_K.ARTIFACT], old.keys)
+                    fresh = self._introduced(data[_K.ARTIFACT], old.keys, self._roles)
                     if fresh is not None:
                         kind = MetaBuildOutcome.REPAIR
                         data = {**data, _K.BUILD_OUTCOME: kind}
                         repair = fresh.repair_text()
         if kind == MetaBuildOutcome.REPAIR and not inherited:
             # a warning only: a round is worth it only for what the edit introduced
-            fresh = self._introduced(data[_K.ARTIFACT], baseline().keys)
+            fresh = self._introduced(data[_K.ARTIFACT], baseline().keys, self._roles)
             if fresh is None:
                 kind = MetaBuildOutcome.VALID
                 data = {**data, _K.BUILD_OUTCOME: kind}
@@ -460,7 +473,7 @@ class EditLane:
 
         def baseline() -> _Baseline:
             if not memo:
-                memo.append(self._baseline(spec))
+                memo.append(self._baseline(spec, self._roles))
             return memo[0]
 
         history: list[dict[str, str]] = []
@@ -517,7 +530,7 @@ class EditLane:
                     "content": repair_message(
                         current.repair
                         if current.repair is not None
-                        else _BuildJudge._repair_text(current.data),
+                        else _BuildJudge._repair_text(current.data, self._roles),
                         ending=_REPAIR_ENDING,
                     ),
                 },

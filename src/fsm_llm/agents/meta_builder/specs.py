@@ -37,6 +37,11 @@ class _FSMStateSpec(_ReplySpec):
     extraction_instructions: StrictStr | None = None
     response_instructions: StrictStr | None = None
     required_context_keys: list[StrictStr] = Field(default_factory=list)
+    # Read only when the operator enabled roles (`MetaBuilderAgent(roles=)`): typed `Any` on
+    # purpose, so a reply with a wrong-typed `role` is still ignored like any unknown key when
+    # roles are off (a typed field would make it a `ValidationError`, a changed outcome), and
+    # `meta_builder/roles.py` and `assembly.py` judge the value when they are on.
+    role: Any = None
 
 
 class _WhenSpec(_ReplySpec):
@@ -65,6 +70,9 @@ class _FSMSpec(_ReplySpec):
     persona: StrictStr | None = None
     states: list[_FSMStateSpec] = Field(default_factory=list)
     transitions: list[_FSMTransitionSpec] = Field(default_factory=list)
+    # The role specs of the reply, raw: read only when roles are enabled, see `_FSMStateSpec.role`.
+    # `roles.compile_roles` is the one judge of their shape, so there is no `_RoleSpec` model.
+    roles: Any = None
 
 
 class _WorkflowStepSpec(_ReplySpec):

@@ -3,6 +3,7 @@ class body is the old ``agents/meta_builders.py`` one)."""
 
 from __future__ import annotations
 
+import copy
 import re
 from collections.abc import Collection
 from typing import Any, ClassVar
@@ -16,8 +17,10 @@ from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.core.definitions import (
     ASCII_IDENTIFIER_PATTERN,
     FSMDefinition,
+    Role,
     reachable_from,
 )
+from fsm_llm.core.definitions.role import is_role_name
 from fsm_llm.logging import logger
 
 from .base import ArtifactBuilder
@@ -77,6 +80,25 @@ def check_context_key(key: object) -> str:
             action="check_context_key",
         )
     return name
+
+
+def check_role_name(name: object) -> str:
+    """Return ``name`` stripped when it is a role name a model may use, else raise.
+
+    Contract: ``name`` is any object; the result is the stripped name (an ASCII identifier of
+    at most ``ROLE_ID_MAX_LENGTH`` characters: ``is_role_name``, the loader's own rule for the
+    keys of ``roles``); a failure is a ``BuilderError`` that quotes the name through ``repr``,
+    cut, so no control character reaches a message. The one rule for a model-written role name:
+    ``meta_builder/roles.py`` and ``FSMArtifactBuilder.set_role`` both go through it.
+    """
+    if isinstance(name, str) and is_role_name(name.strip()):
+        return name.strip()
+    shown = repr(str(name)[: MetaDefaults.MAX_KEY_CHARS])
+    raise BuilderError(
+        f"Role name {shown} must be an ASCII identifier (letters, digits and "
+        "underscores, not starting with a digit)",
+        action="check_role_name",
+    )
 
 
 def _context_keys(keys: object) -> list[str]:
@@ -148,6 +170,14 @@ class FSMArtifactBuilder(ArtifactBuilder):
         return text
 
     @property
+    def roles(self) -> dict[str, dict[str, Any]]:
+        """The roles of the document by name (lazy, as ``_extraction_text``: a subclass that skips
+        ``__init__`` still has the table). Empty unless the operator enabled roles for the
+        build; ``to_dict`` writes them only when there are some."""
+        table: dict[str, dict[str, Any]] = self.__dict__.setdefault("_role_table", {})
+        return table
+
+    @property
     def artifact_type(self) -> ArtifactType:
         return ArtifactType.FSM
 
@@ -180,6 +210,7 @@ class FSMArtifactBuilder(ArtifactBuilder):
         extraction_instructions: str | None = None,
         response_instructions: str | None = None,
         required_context_keys: list[str] | None = None,
+        role: str | None = None,
     ) -> FSMArtifactBuilder:
         """Add a state. Warnings go to ``take_warnings()``; returns self.
 
@@ -187,7 +218,8 @@ class FSMArtifactBuilder(ArtifactBuilder):
         goes through ``check_context_key`` (a bad one raises ``BuilderError`` and
         adds nothing). A state with keys carries ``extraction_instructions`` as one
         ``field_extractions`` entry per key and no state-level text; a state with no key
-        keeps the text as ``extraction_instructions``.
+        keeps the text as ``extraction_instructions``. ``role`` names a role of ``roles``
+        (``set_role``) the state wears; one the table does not hold is a ``BuilderError``.
         """
         warnings: list[str] = []
         state_id = state_id.strip()
@@ -201,6 +233,13 @@ class FSMArtifactBuilder(ArtifactBuilder):
             # abort the whole artifact.
             raise BuilderError("State ID cannot be empty", action="add_state")
         keys = _context_keys(required_context_keys or [])
+        if role is not None:
+            role = check_role_name(role)
+            if role not in self.roles:
+                raise BuilderError(
+                    f"State '{state_id}' role '{role}' is not defined in roles",
+                    action="add_state",
+                )
         if state_id in self.states:
             warnings.append(f"State '{state_id}' already exists; overwriting")
 
@@ -217,6 +256,8 @@ class FSMArtifactBuilder(ArtifactBuilder):
             )
         if keys:
             self.states[state_id]["required_context_keys"] = keys
+        if role is not None:
+            self.states[state_id]["role"] = role
         self._apply_extraction(state_id)
 
         # Auto-set initial state if this is the first state
@@ -294,6 +335,38 @@ class FSMArtifactBuilder(ArtifactBuilder):
                     except BuilderError:
                         continue
         return list(dict.fromkeys(found))
+
+    def set_role(self, name: str, role: dict[str, Any]) -> FSMArtifactBuilder:
+        """Define (or replace) the role ``name``; returns self.
+
+        Contract: ``role`` is the dict ``roles/compile_role`` returns (only the fields a builder
+        may write, already checked against the operator's facts); here the name goes through
+        ``check_role_name``, at most ``MetaDefaults.MAX_ROLES`` roles are held, and the loader's
+        own ``Role`` has the last word. Any failure is a ``BuilderError`` and changes nothing.
+        """
+        name = check_role_name(name)
+        if name not in self.roles and len(self.roles) >= MetaDefaults.MAX_ROLES:
+            raise BuilderError(
+                f"At most {MetaDefaults.MAX_ROLES} roles are allowed", action="set_role"
+            )
+        try:
+            Role.model_validate(role)
+        except ValidationError as e:
+            raise BuilderError(
+                f"Role '{name}' is not a role: {e.errors()[0]['msg']}",
+                action="set_role",
+            ) from e
+        self.roles[name] = copy.deepcopy(role)
+        return self
+
+    def remove_role(self, name: str) -> FSMArtifactBuilder:
+        """Remove the role ``name`` and take it off every state that wore it. A missing role is
+        a no-op; returns self."""
+        if self.roles.pop(name, None) is not None:
+            for state in self.states.values():
+                if state.get("role") == name:
+                    del state["role"]
+        return self
 
     def remove_state(self, state_id: str) -> FSMArtifactBuilder:
         """Remove a state. A missing item is a no-op; returns self."""
@@ -433,6 +506,9 @@ class FSMArtifactBuilder(ArtifactBuilder):
         }
         if self.persona:
             result["persona"] = self.persona
+        # a build with no role writes no key: the document is as it ever was
+        if self.roles:
+            result["roles"] = copy.deepcopy(self.roles)
         return result
 
     # -- Validation ---------------------------------------------------------
@@ -590,6 +666,8 @@ class FSMArtifactBuilder(ArtifactBuilder):
         if self.persona:
             parts.append(f"Persona: {self.persona}")
         parts.append(f"Initial state: {self.initial_state or '(not set)'}")
+        if self.roles:
+            parts.append(f"Roles ({len(self.roles)}): {', '.join(self.roles)}")
         parts.append(f"States ({len(self.states)}):")
 
         for sid, state in self.states.items():
@@ -610,6 +688,8 @@ class FSMArtifactBuilder(ArtifactBuilder):
                 parts.append(
                     f"    collects: {', '.join(state['required_context_keys'])}"
                 )
+            if state.get("role"):
+                parts.append(f"    role: {state['role']}")
 
             for t in state["transitions"]:
                 cond_count = len(t.get("conditions") or [])

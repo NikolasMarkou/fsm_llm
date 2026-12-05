@@ -46,6 +46,9 @@ LLM isolation methods used:
 | `test_agent.py` | `MetaBuilderAgent` behavior; carries DECISION references |
 | `test_builders.py` | Builder core behavior |
 | `test_builders_elaborate.py` | Builder edge cases, exceptions, config validators |
+| `test_builder_roles.py` | The safety core of a model-written role (`meta_builder/roles.py`) and the G5 and V7 regression rows |
+| `test_builder_roles_build.py` | Roles ON in a build: schema, prompt, builder, assembly, scripted end to end, the five `check_fsm` sites |
+| `test_builder_prompt_bytes.py` | Roles OFF is byte-identical to the parent (`builder_bytes_corpus.py` against `tests/fixtures/builder_prompt_bytes.json`) |
 | `test_tools.py` | Tool registries; the `_make_call(tool_name, **kwargs)` helper is at the file bottom |
 | `test_integration.py` | Cross-piece checks |
 | `test_definitions.py` | Pydantic models and enum |

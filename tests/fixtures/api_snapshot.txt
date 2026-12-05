@@ -1370,14 +1370,17 @@ fsm_llm.agents.EvaluatorOptimizerAgent class(PatternAgent)
   def __init__(self, evaluation_fn: Callable[[str, dict[str, Any]], EvaluationResult], config: AgentConfig | None = None, max_refinements: int = 3, **api_kwargs: Any) -> None
 fsm_llm.agents.FSMArtifactBuilder class(ArtifactBuilder)
   def __init__(self) -> None
-  def add_state(self, state_id: str, description: str, purpose: str, extraction_instructions: str | None = None, response_instructions: str | None = None, required_context_keys: list[str] | None = None) -> FSMArtifactBuilder
+  def add_state(self, state_id: str, description: str, purpose: str, extraction_instructions: str | None = None, response_instructions: str | None = None, required_context_keys: list[str] | None = None, role: str | None = None) -> FSMArtifactBuilder
   def add_transition(self, from_state: str, target_state: str, description: str, priority: int = 100, conditions: list[dict[str, Any]] | None = None) -> FSMArtifactBuilder
   property artifact_type
   def get_missing_fields(self) -> list[str]
+  def remove_role(self, name: str) -> FSMArtifactBuilder
   def remove_state(self, state_id: str) -> FSMArtifactBuilder
   def remove_transition(self, from_state: str, target_state: str) -> FSMArtifactBuilder
+  property roles
   def set_initial_state(self, state_id: str) -> FSMArtifactBuilder
   def set_overview(self, name: str, description: str, persona: str | None = None) -> FSMArtifactBuilder
+  def set_role(self, name: str, role: dict[str, Any]) -> FSMArtifactBuilder
   def to_dict(self) -> dict[str, Any]
   def update_state(self, state_id: str, **fields: Any) -> FSMArtifactBuilder
   def validate_complete(self) -> list[str]
@@ -1417,7 +1420,7 @@ fsm_llm.agents.MemorySessionStore class(SessionStore)
   def save_memory(self, session_id: str, memory: WorkingMemory) -> None
   def save_session_with_memory(self, session_id: str, state: SessionState, memory: WorkingMemory) -> None
 fsm_llm.agents.MetaBuilderAgent class
-  def __init__(self, config: AgentConfig | None = None, *, registry: ExecutableRegistry | None = None, allow_executables: Iterable[str] = (), **api_kwargs: Any) -> None
+  def __init__(self, config: AgentConfig | None = None, *, registry: ExecutableRegistry | None = None, allow_executables: Iterable[str] = (), roles: RoleFacts | None = None, **api_kwargs: Any) -> None
   def adopt(self, artifact: dict[str, Any], *, artifact_type: ArtifactType | str, spec: str | None = None, requirements: Iterable[str] = (), warnings: Iterable[str] = (), is_valid: bool = True) -> None
   def get_draft(self) -> MetaDraft | None
   def get_internal_state(self) -> dict[str, Any]

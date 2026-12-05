@@ -743,7 +743,7 @@ _AGENT_MODULE_OF = {
 _METHODS_OF = {
     "hints": ["_is_build_trigger", "_is_type_switch", "_detect_type_fallback", "_turn_hints"],
     "handlers": ["_create_api", "_targets_for", "_lookup", "_enter_classify", "_resolve_artifact_type", "_write_build_request", "_judge_build_reply"],
-    "assembly": ["_assemble_reply", "_assemble_parts", "_assemble_fsm", "_assemble_workflow", "_assemble_agent", "_is_schema_echo", "_create_builder"],
+    "assembly": ["_assemble_reply", "_assemble_parts", "_assemble_fsm", "_assemble_roles", "_state_role", "_assemble_workflow", "_assemble_agent", "_is_schema_echo", "_create_builder"],
     "runs": ["run", "_advance_build", "_build_loop", "_repair_text", "_keep_build"],
     "session": ["start", "send", "refine", "adopt", "_adopt_lines", "_session", "_session_data", "_turn", "_build_turn", "_record_failed_build", "_collect_fallback"],
     "results": ["is_complete", "get_result", "get_draft", "get_internal_state", "run_interactive", "_result_from"],

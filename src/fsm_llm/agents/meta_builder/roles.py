@@ -8,10 +8,10 @@ builder, no model call, no I/O.
 
 Interface contract:
 
-- ``check_role_name(name) -> str``: the stripped name when it is a role NAME (``is_role_name``: an
-  ASCII identifier of at most ``ROLE_ID_MAX_LENGTH`` characters, the loader's own rule); else
-  ``BuilderError`` naming the rule (the name is shown through ``repr``, cut, so no control
-  character reaches a message). The rule of ``check_context_key`` for a role label.
+- ``check_role_name(name) -> str``: the stripped name when it is a role NAME (an ASCII identifier
+  of at most ``ROLE_ID_MAX_LENGTH`` characters, the loader's own rule); else ``BuilderError``.
+  Defined beside ``check_context_key`` in ``meta_builders/fsm.py`` (the builder's ``set_role`` and
+  ``add_state`` need it below this package) and re-exported here.
 - ``compile_role(spec, facts) -> (role | None, errors)``: ``spec`` is ONE role as a mapping with the
   keys ``name``, ``persona``, ``instructions``, ``model`` and ``context_scope`` (``{"read_keys":
   [...]}``); ``None`` or ``""`` is unset. ``facts`` is the operator's ``RoleFacts`` (``None``: roles
@@ -53,8 +53,8 @@ from pydantic import ValidationError
 
 from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.agents.exceptions import BuilderError
-from fsm_llm.agents.meta_builders.fsm import check_context_key
-from fsm_llm.core.definitions.role import Role, is_role_name
+from fsm_llm.agents.meta_builders.fsm import check_context_key, check_role_name
+from fsm_llm.core.definitions.role import Role
 from fsm_llm.core.verify.roles import RoleFacts, read_facts
 from fsm_llm.text import strip_unsafe_text
 
@@ -74,17 +74,6 @@ _SHOWN_CHARS = 64  # how much of a model-written name or key a line quotes
 def _shown(value: object) -> str:
     """``value`` as text a message may carry: ``repr`` (control characters escaped), cut."""
     return repr(str(value)[:_SHOWN_CHARS])
-
-
-def check_role_name(name: object) -> str:
-    """The stripped *name* when it is a role name, else ``BuilderError`` (see the contract)."""
-    if isinstance(name, str) and is_role_name(name.strip()):
-        return name.strip()
-    raise BuilderError(
-        f"Role name {_shown(name)} must be an ASCII identifier (letters, digits and "
-        "underscores, not starting with a digit)",
-        action="check_role_name",
-    )
 
 
 def _text(

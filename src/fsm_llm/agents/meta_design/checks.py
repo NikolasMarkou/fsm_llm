@@ -65,6 +65,7 @@ from fsm_llm.core.verify.check import (
     check_fsm,
     with_fix,
 )
+from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import adapter_problems, namespace_resolver
 from fsm_llm.text import safe_text
@@ -265,11 +266,13 @@ def check_draft(
     registry: ExecutableRegistry | None = None,
     only: Iterable[str] = (),
     adapter: Callable[[Any], Iterable[str]] | None = None,
+    roles: RoleFacts | None = None,
 ) -> DraftCheck:
-    """Judge ``document`` as a draft of ``kind``; see the module contract."""
+    """Judge ``document`` as a draft of ``kind``; see the module contract. ``roles`` is the
+    operator's names-only facts (an FSM only; ``None`` judges nothing about the host)."""
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
     if kind == "fsm":
-        return DraftCheck(kind, check_fsm(document))
+        return DraftCheck(kind, check_fsm(document, catalog=roles))
     policy: Mapping[str, Any] = save_policy(kind, registry, only, adapter)
     return DraftCheck(kind, check_executable(document, origin="model", **policy))
