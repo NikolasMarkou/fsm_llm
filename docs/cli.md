@@ -79,6 +79,11 @@ and a preset needs its base, which the command does not look up: it checks the p
 version 4.0 up to below the current one to the current version; the report is the one of the file
 as it was handed in (its version warnings stay), not of the rewritten file; it exits 1 when the upgrade is
 refused or fails, and it never rewrites an executable (it prints the report, warns and exits 1).
+A definition with a `roles` table or a state `role` gets the loader's role rules: an unknown role, a role
+on a state kind that takes none and a field the kind does not take are errors, as they are for the loader,
+and a role in a file that declares a version below 4.4 adds the version warning. The command has no role
+catalog, so the catalog findings (`role-connection-unknown` and the others) come only from
+`check_fsm(catalog=)`, the monitor's validate route with `--roles` and the builders.
 Calls no model.
 
 ```bash
@@ -90,7 +95,9 @@ fsm-llm-validate --fsm <path.json> [--upgrade]
 Entry point: `fsm_llm.core.visualize.cli:main_cli`.
 
 Draws an FSM definition as an ASCII, Mermaid or DOT diagram. `--style` applies to ASCII only.
-Calls no model.
+A state that wears a role is marked `[role: NAME]` in every format (after the state id in ASCII, a
+second label line in DOT, a description in Mermaid); a state with no role adds nothing, so a role-free
+diagram is unchanged. Calls no model.
 
 ```bash
 fsm-llm-visualize --fsm <path.json> [--format ascii|mermaid|dot] [--style full|compact|minimal]

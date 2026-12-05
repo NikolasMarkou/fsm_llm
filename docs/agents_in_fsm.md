@@ -4,7 +4,7 @@
 
 A role is a declarative, checkable property of one phase of a finite state machine (FSM): who speaks (a persona and instructions), on which model, with which tools, behind which approval, inside which budget. With roles an FSM is a verified graph of agents: the graph is the control flow, each phase wears a role, and the checks that already judge the graph (the loader, the validator, `check_fsm`) judge the roles too. This page is the design record: the vocabulary, what a role means on each kind of state, what is built, what is designed and left unbuilt (frame-bound role agents, Tier C) with its entry criteria, what is out of scope and why, the naming, and proposed roadmap rows for the owner to accept or change.
 
-**Status.** The role table, the field `State.role`, the schema version 4.4 and the two tiers below are the scope of the change set that adds this page. Tier C is designed here and not built. A sentence in the present tense about Tier A, Tier B, the monitor or the builders states the intended behaviour of that change set; the page is held equal to the code when the change set lands, and any difference found after that is a defect of the page.
+**Status.** Built: the role table, the field `State.role`, schema version 4.4, Tier A (a role on a `conversation` state), Tier B (a role on a `call` state that runs a delegated pattern), the host `RoleCatalog`, the static checks, the model-origin refusals, the log label, the graph marks, the monitor (`--roles FILE`) and operator-enabled role authoring in the builders. Designed and not built: Tier C. The role operations of the design chat have not been measured against a live model. A difference between this page and the code is a defect of the page.
 
 ## The idea in one paragraph
 
@@ -31,6 +31,237 @@ The host gives the objects behind the names in a `RoleCatalog`, passed as `API(r
 The approval mode of a catalog entry is derived from the host object, never declared beside it: a policy set means `policy`, a callback and no policy means `flagged`, and neither (an object that can approve nothing) or no entry at all means `none`. A declared mode could disagree with the object and a check would trust the claim, so there is none. No mode `all` exists, because no static check can prove that a predicate approves every call; a `policy` approval is reported as decided by the host, never as proof of cover.
 
 A role is a claim and never authorizes anything. No approval grant, callback, credential or model id with credentials appears in a definition. The catalog is where authority lives, and it is host code.
+
+## Writing roles
+
+Three definitions, each loadable as shown. The first is Tier A: two phases of one conversation, each on its own connection. The names `cheap` and `strong` are connections the host gives in a `RoleCatalog`; the definition loads without it, and an `API` built without it refuses the definition and names the missing connection.
+
+```json
+{
+  "name": "DraftThenReview",
+  "description": "A draft by a quick model, then a review by a stronger one",
+  "initial_state": "draft",
+  "roles": {
+    "drafter": {
+      "persona": "A quick drafter who writes plain, short sentences",
+      "model": "cheap"
+    },
+    "reviewer": {
+      "persona": "A strict reviewer",
+      "instructions": "Name the weakest point of the draft, then give the improved note.",
+      "model": "strong",
+      "context_scope": {
+        "read_keys": [
+          "topic",
+          "draft_text"
+        ]
+      }
+    }
+  },
+  "states": {
+    "draft": {
+      "id": "draft",
+      "description": "Write the first draft",
+      "purpose": "Get a topic and write a draft",
+      "role": "drafter",
+      "extraction_instructions": "Extract topic, and draft_ready as true when the user asks for a review.",
+      "response_instructions": "Write the draft of the note on the topic.",
+      "transitions": [
+        {
+          "target_state": "review",
+          "description": "The user asks for a review",
+          "conditions": [
+            {
+              "description": "A topic is known and a review is asked for",
+              "requires_context_keys": [
+                "topic",
+                "draft_ready"
+              ],
+              "logic": {
+                "and": [
+                  {
+                    "has_context": "topic"
+                  },
+                  {
+                    "==": [
+                      {
+                        "var": "draft_ready"
+                      },
+                      true
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "review": {
+      "id": "review",
+      "description": "Review the draft",
+      "purpose": "Review and improve the draft",
+      "role": "reviewer",
+      "response_instructions": "Review the draft above as your role says."
+    }
+  }
+}
+```
+
+The second needs no catalog at all: a role with only `persona`, `instructions` or `context_scope` is plain text, so `fsm-llm`, the monitor and a bare `API` run it as it is.
+
+```json
+{
+  "name": "SupportDesk",
+  "description": "One greeter and one specialist, each with its own voice",
+  "initial_state": "greet",
+  "roles": {
+    "host": {
+      "persona": "A warm receptionist"
+    },
+    "billing": {
+      "persona": "A precise billing clerk",
+      "instructions": "Quote amounts exactly."
+    }
+  },
+  "states": {
+    "greet": {
+      "id": "greet",
+      "description": "Greet and sort the request",
+      "purpose": "Find out what the user needs",
+      "role": "host",
+      "extraction_instructions": "Extract topic: billing when the user asks about an invoice.",
+      "response_instructions": "Greet the user and ask what they need.",
+      "transitions": [
+        {
+          "target_state": "billing",
+          "description": "The user asks about billing",
+          "conditions": [
+            {
+              "description": "The topic is billing",
+              "requires_context_keys": [
+                "topic"
+              ],
+              "logic": {
+                "==": [
+                  {
+                    "var": "topic"
+                  },
+                  "billing"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "billing": {
+      "id": "billing",
+      "description": "Answer a billing question",
+      "purpose": "Answer the billing question",
+      "role": "billing",
+      "response_instructions": "Answer the billing question."
+    }
+  }
+}
+```
+
+The third is Tier B: a `call` state that wears a role runs the delegated `react` pattern as the role, with the tool subset and the budget the role names. The tool `search_notes` and the key `task` come from the host (the tool from the `RoleCatalog` tools, the key from the initial context). The failure edge is the one every `call` state needs: it passes for `failed` and for `aborted` and wins there.
+
+```json
+{
+  "name": "ResearchThenAnswer",
+  "description": "A delegated research phase that wears a role, then an answer",
+  "initial_state": "research",
+  "roles": {
+    "researcher": {
+      "persona": "A careful researcher",
+      "tools": [
+        "search_notes"
+      ],
+      "max_seconds": 240
+    }
+  },
+  "states": {
+    "research": {
+      "id": "research",
+      "description": "A researcher agent looks the facts up",
+      "purpose": "Collect the facts",
+      "role": "researcher",
+      "call": {
+        "target": "react",
+        "inputs": [
+          "task"
+        ],
+        "returns": {
+          "facts": "answer"
+        },
+        "result_key": "research_result",
+        "on_failure": "failed"
+      },
+      "transitions": [
+        {
+          "target_state": "answer",
+          "description": "The researcher finished",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call ended ok",
+              "requires_context_keys": [
+                "research_result"
+              ],
+              "logic": {
+                "==": [
+                  {
+                    "var": "research_result.status"
+                  },
+                  "ok"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "failed",
+          "description": "The call failed or was stopped",
+          "priority": 2,
+          "conditions": [
+            {
+              "description": "The call failed or aborted",
+              "requires_context_keys": [
+                "research_result"
+              ],
+              "logic": {
+                "in": [
+                  {
+                    "var": "research_result.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "answer": {
+      "id": "answer",
+      "description": "Answer from the facts",
+      "purpose": "Answer the user",
+      "response_instructions": "Answer from the facts the researcher found."
+    },
+    "failed": {
+      "id": "failed",
+      "description": "The research did not finish",
+      "purpose": "Say so",
+      "response_instructions": "Say the research did not finish."
+    }
+  }
+}
+```
 
 ## What a role means on each kind of state
 
@@ -144,7 +375,7 @@ The monitor is a service that must hold no code from a request, so its catalog i
 - Persona-only roles launch with no file. A role that names a connection launches when the file serves it. A role that needs a missing catalog is refused with a role-aware message that names the role, the connection and the flag.
 - A `call` state is still refused in the chat entry points with its existing text: a frame call hands the chat to a child built for a run loop. A `call` state that wears a role is refused as a call and names the role; its role is shown, drawn and validated, not run in the chat. Tier B roles run from a Python host, `fsm-llm-run` or a workflow.
 - No new route is added. Roles ride the capabilities and info routes (names only), the visualize body (`role` on each node and the role table inside `fsm`), and the `data` of events. Launch, validate and library save check against the catalog facts.
-- Views show the role of the current state, a Roles tab and a catalog card, per-role usage, and a role pill on the graph node that emits no bytes when no role is set, so a role-free drawing is unchanged. Usage is counted once per role call, de-duplicated by interface object.
+- Views show the role of the current state, a Roles tab in the Visualizer, the connection names of the catalog in Settings, a per-role usage line when the usage has one, and a role pill on the graph node that emits no bytes when no role is set, so a role-free drawing is unchanged. Usage is counted once per role call, de-duplicated by interface object.
 
 The monitor documentation belongs in the Monitor section of the [API Reference](api_reference.md); there is no separate monitor page.
 
@@ -156,7 +387,7 @@ Roles are authored by an operator through the builders, never by a model reply.
 - The model proposes roles; code validates them. Role names are identifiers, `model` must be a member of the facts' connections and is an `enum` in the response schema, text is capped and control characters are refused, the context keys go through the existing key check, and a build holds a small fixed maximum of roles. An unused role is a repairable warning.
 - The same facts reach every `check_fsm` call of the builder (the judge, the repair loop and the design chat), so the repair text and the judge never disagree. A library save checks against the facts too. `--strict` fails a build with any role warning, as it does for any warning.
 - The design chat gains four operations (add, update and remove a role, and set a state's role); removing a role clears it from the states that use it. With roles off the operation list and its response format are the old ones, byte for byte. The saved design, undo and redo, the diff (an area `role`), the show view and the Builder page carry roles. The role operations have not been measured against a live model; the measured limits of the design chat apply to the six original operations only.
-- Authoring a `call` state that wears a role is a separable later part. The model would choose a `target` from an `enum` of the pattern ids the operator allowed and name a role; code writes the result key, the winning edge to `on_failure` for the failed and aborted statuses, and the success edge, because the closed `when` grammar cannot express that edge and the model must not write it. The design chat would draw and validate such a design but still refuse to chat it.
+- The builders do not author a `call` state that wears a role: a model-written role can sit on a `conversation` state only. A `call` state with a role is written by hand or in an FSM file, checked by `check_fsm(catalog=)` and run by a Python host, `fsm-llm-run` or a workflow. A later design could let the model choose a `target` from an `enum` of the pattern ids the operator allowed and name a role, with code writing the result key and the winning edge to `on_failure` for the failed and aborted statuses (the closed `when` grammar cannot express that edge, and the model must not write it); it is not built.
 - Workflow and agent builds are unchanged: an agent build is a preset, a role is applied by a caller's `call` state to the target, and the model-origin refusals judge the document as before.
 
 ## Tier C: frame-bound, conversational, resumable role agents (designed, not built)

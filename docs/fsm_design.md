@@ -358,6 +358,31 @@ Design rules:
 
 The reference is the Call state section of [api_reference.md](./api_reference.md).
 
+## Roles per Phase (`roles`, `role`)
+
+A definition may carry a table `roles` and any state may wear one entry of it with `role` (definition version 4.4). A role says who speaks in that phase: a `persona` and `instructions` (operator text), a `model`, and for a `call` state the `tools`, the `approval` and a `max_seconds` budget. It is a property of a phase and not a state kind, so the graph stays the control flow and each phase wears its role. The design record, with the tiers and the limits, is [Agents in an FSM](./agents_in_fsm.md).
+
+```json
+"roles": {
+  "reviewer": {
+    "persona": "A strict reviewer",
+    "instructions": "Name the weakest point, then give the improved note.",
+    "model": "strong"
+  }
+},
+"states": {
+  "review": {"id": "review", "description": "Review the draft", "purpose": "Review it",
+             "role": "reviewer", "response_instructions": "Review the draft above."}
+}
+```
+
+Design rules:
+
+- A role holds names and operator text, never a model id, a key or a callback. `model` is a connection name (no `/` or `:`) that the host gives in a `RoleCatalog` passed as `API(roles=...)`; `tools` and `approval` are names the catalog resolves. A role with only `persona`, `instructions` or `context_scope` needs no catalog.
+- Which fields a role may set depends on the kind of the state that wears it. A `conversation` state takes `persona`, `instructions`, `model` and `context_scope` (the role text goes into the reply prompt after the state context, the model serves extraction and the reply, never the classifier, and the scope can only narrow the state's own). A `call` state takes `persona`, `instructions`, `model`, `tools`, `approval` and `max_seconds`, and runs its delegated `pattern` target as the role. `completion` and `synthesize` states take none. The loader refuses an unknown role, a role on a kind that takes none and a field the kind does not take.
+- A role is a claim and never an authorization. A definition that needs a catalog it does not get, or that names a connection, tool or approval the catalog lacks, is refused with `MissingExecutorError` where it enters an `API`. `check_fsm(catalog=)` reports the same defects before that, plus warnings for a role no state wears, an ungated side-effecting tool and a path from an open-world tool to a side-effecting one.
+- A model never writes a role: synthesis and `origin="model"` executables refuse the table and the field. The builders write roles only when the operator turns them on at start-up.
+
 ## Designing for Agents
 
 Agent patterns (`fsm_llm.agents`) are FSMs too, and most are JSON files (`fsm_llm/agents/patterns/`, kind `pattern`, see [Executables](executables.md)): a static template whose tool section is filled from the run's tool registry, and a list of handlers the agent binds to its states. The core ReAct loop is a 3-4 state FSM: **Think -> Act -> Observe -> Conclude**. Tool execution happens via handlers, not state instructions.

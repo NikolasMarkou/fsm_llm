@@ -102,6 +102,12 @@ The library is organized into these groups of features.
   declared inputs, pops it when it ends and merges only the declared returns. It needs an
   `API(targets=...)` resolver such as an `ExecutableRegistry`. See the `call` section of
   [FSM Design](fsm_design.md).
+* **Roles per phase**: a definition may carry a `roles` table and a state may wear one entry
+  with `role`: a persona and instructions, a model by connection name, and for a `call` state
+  the tools, the approval and a time budget. With roles an FSM is a graph of agents, one per
+  phase, checked by the same loader and `check_fsm` that judge the graph. A role holds names and
+  text only; the host's `RoleCatalog` (`API(roles=...)`) holds the objects behind the names, and
+  a model never writes a role. See [Agents in an FSM](agents_in_fsm.md).
 * **Streaming**: `converse_stream()` yields reply tokens as they arrive.
 * **Steps without a user message**: `advance()` runs one turn and returns an `AdvanceResult`;
   `run_until_terminal()` repeats it within a step and time budget and raises

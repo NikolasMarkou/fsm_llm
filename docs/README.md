@@ -13,6 +13,7 @@ The pages in the table below are current guides for version 0.14.0, and each sta
 | `concepts.md` | Why and where it fits, how a turn works, what each subpackage adds, status, references |
 | `fsm_design.md` | How to design states, transitions, priorities, context, classification, `completion`, `synthesize` and `call` states |
 | `executables.md` | Executables: the envelope (header and body, the two identities, the caller-input rule, the `pattern` kind with its holes, variants, options, hooks and presets, the load sequence V1 to V5 and V7, `fsm-llm-validate`), running one (`RunContext` with its shared ledger and cooperative cancel per runner, the protocol, the FSM-body adapter), the registry (retention, aliases, namespaces), agents from pattern files and user directories, the built-in patterns and strategies, the workflow step and the known limits |
+| `agents_in_fsm.md` | Roles per phase: the `roles` table and `State.role`, what a role means on a `conversation` and on a `call` state, the host `RoleCatalog`, the checks and refusals, the monitor and the builders, the role file, the frame-bound design that is not built, loadable examples |
 | `results_and_names.md` | The status and reason codes, `RunResult` and `Identity`, `NameRegistry`, the JSON patch applier, how the model is chosen |
 | `handlers.md` | The handler timings, `HandlerBuilder`, error modes, patterns |
 | `synthesis.md` | Runtime FSM synthesis: a model writes a procedure, gates judge it, an executor on the engine runs it |
