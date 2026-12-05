@@ -141,6 +141,103 @@ class TestConnections:
         assert all(result is built for result in results)
         assert len(calls) == 1
 
+    # B-05: one lock per name, a short table lock, a clear error for a factory that asks for itself
+
+    @staticmethod
+    def _within(call: Any, seconds: float = 10.0) -> tuple[bool, Any]:
+        """Run *call* on a daemon thread: ``(finished in time, result or exception)``. A hang
+        fails the row at the bound and never hangs the suite."""
+        box: list[Any] = []
+        done = threading.Event()
+
+        def run() -> None:
+            try:
+                box.append(call())
+            except BaseException as exc:
+                box.append(exc)
+            done.set()
+
+        threading.Thread(target=run, daemon=True).start()
+        return done.wait(seconds), (box[0] if box else None)
+
+    def test_a_factory_may_ask_the_catalog_for_another_connection(self):
+        """Kills: one lock for every name (the call never returns on the parent)."""
+        strong = _llm()
+        holder: dict[str, RoleCatalog] = {}
+        catalog = RoleCatalog(
+            {
+                "strong": lambda: strong,
+                "cheap": lambda: holder["catalog"].interface("strong"),
+            }
+        )
+        holder["catalog"] = catalog
+        finished, got = self._within(lambda: catalog.interface("cheap"))
+        assert finished and got is strong
+        assert catalog.interface("cheap") is strong
+        assert catalog.built_interfaces() == (strong,)  # one object under two names
+
+    def test_a_factory_that_asks_for_its_own_name_is_an_error_not_a_wait(self):
+        holder: dict[str, RoleCatalog] = {}
+        catalog = RoleCatalog({"loop": lambda: holder["catalog"].interface("loop")})
+        holder["catalog"] = catalog
+        for _ in range(
+            2
+        ):  # the failed build left nothing held: the next use fails the same way
+            finished, got = self._within(lambda: catalog.interface("loop"))
+            assert finished and isinstance(got, FSMError)
+            assert "loop" in str(got) and got.__cause__ is None
+        assert catalog._builder == {}
+
+    def test_two_factories_that_ask_each_other_end_in_an_error(self):
+        holder: dict[str, RoleCatalog] = {}
+        catalog = RoleCatalog(
+            {
+                "a": lambda: holder["catalog"].interface("b"),
+                "b": lambda: holder["catalog"].interface("a"),
+            }
+        )
+        holder["catalog"] = catalog
+        finished, got = self._within(lambda: catalog.interface("a"))
+        assert finished and isinstance(got, FSMError)
+
+    def test_a_slow_factory_blocks_no_other_connection_and_no_read(self):
+        """Kills: one lock for every name (an unrelated first use, ``usage()`` and
+        ``built_interfaces()`` waited behind the slow factory)."""
+        entered, release = threading.Event(), threading.Event()
+        other = _llm()
+        built_first = _llm()
+
+        def slow() -> LLMInterface:
+            entered.set()
+            release.wait(10)
+            return built_first
+
+        catalog = RoleCatalog({"slow": slow, "other": lambda: other, "direct": _llm()})
+        slow_result: list[Any] = []
+        worker = threading.Thread(
+            target=lambda: slow_result.append(catalog.interface("slow")), daemon=True
+        )
+        worker.start()
+        try:
+            assert entered.wait(10)
+            finished, got = self._within(lambda: catalog.interface("other"), 5)
+            assert finished and got is other
+            finished, _ = self._within(lambda: catalog.usage(), 5)
+            assert finished
+            finished, got = self._within(lambda: catalog.built_interfaces(), 5)
+            assert finished and other in got
+            # a second caller of the SAME name waits for the one build and gets its object
+            second = threading.Thread(
+                target=lambda: slow_result.append(catalog.interface("slow")),
+                daemon=True,
+            )
+            second.start()
+        finally:
+            release.set()
+        worker.join(10)
+        second.join(10)
+        assert slow_result == [built_first, built_first]
+
     def test_two_names_one_factory_object_are_two_interfaces(self):
         catalog = RoleCatalog({"a": _llm, "b": _llm})
         assert catalog.interface("a") is not catalog.interface("b")

@@ -22,11 +22,14 @@ Interface contract:
   construction is seen by the next ``facts()`` call.
 - ``interface(name) -> LLMInterface``: the interface of a connection. An interface given
   directly is returned as is. A factory is called ONCE, lazily, at the first use of its name,
-  under ``_lock``, and the interface it built is cached (the same object every time, so one
-  factory behind two names is two interfaces, and one interface behind two names is one).
-  Failures are ``MissingExecutorError`` (a ``ValueError`` too) for an unknown name, with
-  ``details={"connection": name, "known": [...]}``, and ``FSMError`` for a factory that
-  raised or returned a non-``LLMInterface``, naming the connection and the exception CLASS
+  under the lock of THAT name, and the interface it built is cached (the same object every time,
+  so one factory behind two names is two interfaces, and one interface behind two names is one).
+  A factory may ask the catalog for ANOTHER connection (a "cheap" connection that falls back to
+  the "strong" one): that name has its own lock. A factory that asks for its OWN name again, on
+  the thread that is running it, gets an ``FSMError`` naming the connection (a clear error, not
+  a wait for itself). Failures are ``MissingExecutorError`` (a ``ValueError`` too) for an unknown
+  name, with ``details={"connection": name, "known": [...]}``, and ``FSMError`` for a factory
+  that raised or returned a non-``LLMInterface``, naming the connection and the exception CLASS
   only: the message of the exception, its cause and the factory's closure never reach the
   error (a factory often closes over a credential, and a provider error may quote it), so the
   exception is raised ``from None``. A failed factory caches nothing; the next use calls it
@@ -52,8 +55,8 @@ Interface contract:
   ``ROLE_APPROVAL_MODE_*`` constants of ``core.definitions.role``.
 - ``built_interfaces() -> tuple[LLMInterface, ...]``: a snapshot of the interfaces built so far,
   one per distinct OBJECT (de-duplicated by ``id``, in connection order of first use), read
-  without ``_lock`` like ``usage()`` (a read of the dict is atomic and a reader must not wait
-  behind a slow factory). A factory not yet called contributes nothing. The outage watch of
+  under ``_table_lock`` for one copy of the dict (so a build on another thread cannot change it
+  during the read, free-threaded builds included) and never behind a factory. A factory not yet called contributes nothing. The outage watch of
   ``settle`` (``runtime.usage.watch_provider_errors(..., more=)``) and ``usage()`` read it.
 - ``usage() -> LLMUsage``: the sum of ``usage()`` of every interface built so far, ONE count
   per distinct interface OBJECT (de-duplicated by ``id``, so one interface under two names, or
@@ -65,12 +68,16 @@ Interface contract:
   empty: a connection is not a role (two roles may share one), so the per-role split is the
   event log's (``runtime.usage.usage_by_role``), never this sum's.
 
-Threads: ``_lock`` is a LEAF lock. It is held only around one factory call and the store of its
-result, no other lock of this package is taken under it and ``usage()`` and the cached read
-path never take it. The factory runs on the calling thread under the lock, which may be the
-loop thread (a slow factory blocks the loop), and it must not call back into the catalog (it
-would wait for its own lock). Concurrent first uses of one name call the factory once; the
-others wait and get the same object.
+Threads: there is one lock PER connection name (``_name_locks``, made at construction, never
+changed) and one short table lock (``_table_lock``). The table lock is a LEAF: it is held only
+for an access to the three small dicts (the built interfaces, the thread running each factory) and
+never across a factory call, so a slow factory blocks nothing but the first use of its own name,
+and ``usage()``, ``built_interfaces()`` and the cached read path never wait behind a factory. The
+factory runs on the calling thread under the lock of its name, which may be the loop thread (a
+slow factory blocks the loop). Concurrent first uses of one name call the factory once; the
+others wait and get the same object. A factory may ask for another connection; two factories
+that ask for each other on two threads can still wait on each other, so a connection must not
+depend on one that depends on it.
 
 - ``check_roles(value) -> RoleCatalog | None``: the one check of the ``roles=`` argument of
   ``API``, ``FSMManager`` and ``MessagePipeline``: ``None`` or a ``RoleCatalog``, returned as is;
@@ -168,7 +175,13 @@ class RoleCatalog:
                     f"not {type(source).__name__}"
                 )
         self._names = tuple(sorted(sources))
-        self._lock = threading.Lock()  # a leaf: see the module docstring
+        # one lock per factory name (fixed here, so the dict is never mutated) and a short leaf
+        # table lock for the dicts that change: see the module docstring
+        self._name_locks = {name: threading.Lock() for name in self._factories}
+        self._table_lock = threading.Lock()
+        self._builder: dict[
+            str, int
+        ] = {}  # name -> ident of the thread running its factory
 
         if tools is not None:
             from fsm_llm.tools import ToolRegistry
@@ -201,27 +214,46 @@ class RoleCatalog:
                 f"role connection {name!r} is not in the catalog",
                 details={"connection": name, "known": list(self._names)},
             )
-        with self._lock:
+        me = threading.get_ident()
+        if self._builder.get(name) == me:
+            # this thread is already inside the factory of `name` (the entry is only ever written
+            # by the thread it names, so the read needs no lock): waiting would be forever
+            raise FSMError(
+                f"the factory of role connection {name!r} asked the catalog for {name!r} "
+                "again: a factory must not ask for its own connection",
+                {"connection": name, "error_type": "reentry"},
+            )
+        with self._name_locks[name]:
             built = self._built.get(name)
             if built is not None:
                 return built
+            with self._table_lock:
+                self._builder[name] = me
             try:
-                made = self._factories[name]()
-            except Exception as exc:
-                # `from None`: the message and cause of a factory error may quote a credential.
-                raise FSMError(
-                    f"the factory of role connection {name!r} failed "
-                    f"({type(exc).__name__})",
-                    {"connection": name, "error_type": type(exc).__name__},
-                ) from None
-            if not isinstance(made, LLMInterface):
-                raise FSMError(
-                    f"the factory of role connection {name!r} returned "
-                    f"{type(made).__name__}, not an LLMInterface",
-                    {"connection": name, "error_type": type(made).__name__},
-                )
-            self._built[name] = made
-            return made
+                try:
+                    made = self._factories[name]()
+                except Exception as exc:
+                    raise self._failed(name, exc) from None
+                if not isinstance(made, LLMInterface):
+                    raise FSMError(
+                        f"the factory of role connection {name!r} returned "
+                        f"{type(made).__name__}, not an LLMInterface",
+                        {"connection": name, "error_type": type(made).__name__},
+                    )
+                with self._table_lock:
+                    self._built[name] = made
+                return made
+            finally:
+                with self._table_lock:
+                    self._builder.pop(name, None)
+
+    @staticmethod
+    def _failed(name: str, exc: Exception) -> FSMError:
+        # `from None` at the raise: the message and cause of a factory error may quote a credential
+        return FSMError(
+            f"the factory of role connection {name!r} failed ({type(exc).__name__})",
+            {"connection": name, "error_type": type(exc).__name__},
+        )
 
     def facts(self) -> dict[str, Any]:
         """Plain data for the catalog rules: names, tool flags and approval modes."""
@@ -245,7 +277,9 @@ class RoleCatalog:
     def built_interfaces(self) -> tuple[LLMInterface, ...]:
         """The interfaces built so far, one per distinct object (see the module docstring)."""
         distinct: dict[int, LLMInterface] = {}
-        for llm in list(self._built.values()):
+        with self._table_lock:  # one copy of the dict, never behind a factory
+            built = list(self._built.values())
+        for llm in built:
             distinct.setdefault(id(llm), llm)
         return tuple(distinct.values())
 
