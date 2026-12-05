@@ -24,6 +24,8 @@ Interface contract:
   both take). Never raises on a loaded definition. ``FSMDefinition`` raises it as a
   ``ValueError``, so ``FSMValidator`` reports the same defect as a schema error and is never
   stricter than the loader.
+- ``catalog_need(model, approval, tools) -> (kind, name) | None``: the first thing a role needs
+  from a host catalog (connection, approval, then the first tool), else ``None``. Never raises.
 - ``role_digest(name, role) -> str``: the 64-hex content digest of one role, the evidence the
   ``executable/resolve`` event of a role call carries (plan 32019baf step 16). It is
   ``executable_instance.canonical_digest`` (the one non-FSM recipe: sha256 of the sorted-key JSON)
@@ -36,6 +38,7 @@ Interface contract:
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -55,6 +58,7 @@ __all__ = [
     "ROLE_NAME_PATTERN",
     "ROLE_TOOL_NAME_PATTERN",
     "Role",
+    "catalog_need",
     "is_role_name",
     "role_digest",
     "role_problem",
@@ -175,6 +179,19 @@ def is_role_name(value: object) -> bool:
         and len(value) <= ROLE_ID_MAX_LENGTH
         and _ASCII_IDENTIFIER.fullmatch(value) is not None
     )
+
+
+def catalog_need(
+    model: str | None, approval: str | None, tools: Sequence[str] | None
+) -> tuple[str, str] | None:
+    """What a role with these fields needs from a catalog (see the module contract)."""
+    if model is not None:
+        return "connection", model
+    if approval is not None:
+        return "approval", approval
+    if tools:  # `[]` names nothing: an empty tool set needs no registry behind it
+        return "tool", tools[0]
+    return None
 
 
 def role_problem(definition: Any) -> str | None:

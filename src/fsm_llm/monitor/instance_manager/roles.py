@@ -47,7 +47,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from fsm_llm import LiteLLMInterface, RoleCatalog
-from fsm_llm.core.definitions.role import ROLE_APPROVAL_MODE_NONE
+from fsm_llm.core.definitions.role import ROLE_APPROVAL_MODE_NONE, catalog_need
 from fsm_llm.core.verify.role_file import ConnectionRecord, read_role_file
 from fsm_llm.logging import logger
 from fsm_llm.policy import HumanInTheLoop
@@ -80,14 +80,12 @@ def _connection_factory(
         if record.api_key_env is not None:
             key = (os.environ.get(record.api_key_env) or "").strip() or None
             if key is None:
-                logger.warning(
+                message = (
                     f"role connection '{name}': the environment variable "
                     f"{record.api_key_env} named by 'api_key_env' is not set"
                 )
-                raise RoleConnectionError(
-                    f"role connection '{name}': the environment variable "
-                    f"{record.api_key_env} named by 'api_key_env' is not set"
-                )
+                logger.warning(message)
+                raise RoleConnectionError(message)
         options: dict[str, Any] = {}
         if record.temperature is not None:
             options["temperature"] = record.temperature
@@ -180,15 +178,12 @@ def first_catalog_need(roles: Any) -> tuple[str, str, str] | None:
     for name, role in roles.items():
         if not isinstance(role, Mapping):
             continue
-        model, approval, tools = (
+        tools = role.get("tools")
+        need = catalog_need(
             role.get("model"),
             role.get("approval"),
-            role.get("tools"),
+            tools if isinstance(tools, list) else None,
         )
-        if model is not None:
-            return str(name), "connection", str(model)
-        if approval is not None:
-            return str(name), "approval", str(approval)
-        if isinstance(tools, list) and tools:
-            return str(name), "tool", str(tools[0])
+        if need is not None:
+            return str(name), need[0], str(need[1])
     return None

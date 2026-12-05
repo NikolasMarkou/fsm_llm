@@ -20,6 +20,7 @@ from fsm_llm.core.definitions import (
     MissingExecutorError,
     RunBudgetExceededError,
 )
+from fsm_llm.core.definitions.role import catalog_need
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.engine.kinds import StateExecutor, executor_for
@@ -32,7 +33,6 @@ from fsm_llm.llm import LLMInterface, implements_complete
 from fsm_llm.logging import logger
 
 if TYPE_CHECKING:
-    from fsm_llm.core.definitions import Role
     from fsm_llm.engine.roles import RoleCatalog
 
     from .surface import _ApiSurface
@@ -228,22 +228,11 @@ def _role_refusal(
     )
 
 
-def _first_catalog_need(role: Role) -> tuple[str, str] | None:
-    """What *role* needs from a catalog: ``(connection|approval|tool, name)``, else ``None``."""
-    if role.model is not None:
-        return "connection", role.model
-    if role.approval is not None:
-        return "approval", role.approval
-    if role.tools:  # `[]` names nothing: an empty tool set needs no registry behind it
-        return "tool", role.tools[0]
-    return None
-
-
 def _require_role_catalog(fsm_def: FSMDefinition, roles: RoleCatalog | None) -> None:
     """Refuse a role the catalog cannot back: no catalog, an unknown name, a flagged tool unasked."""
     if roles is None:
         for name, role in fsm_def.roles.items():
-            need = _first_catalog_need(role)
+            need = catalog_need(role.model, role.approval, role.tools)
             if need is not None:
                 raise _role_refusal(
                     fsm_def,
