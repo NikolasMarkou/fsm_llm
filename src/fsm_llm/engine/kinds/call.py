@@ -32,7 +32,8 @@ Roles (plan 32019baf step 15, D-013): the role of a call state is re-read from t
 definition (``role_binding``, never a record) at the decision and the poll and handed to ``resolve_run``
 as ``role=``/``roles=`` ONLY when set. A role call that cannot be served ends ``failed/push_failed``
 in the same turn: a launcher without ``serves_roles``, a frame or non-``pattern`` target, a launcher
-that raises judging the role. The deadline is narrowed by the role's ``max_seconds``. Before the launcher is
+that raises judging the role. The deadline is the narrower of the role's ``max_seconds`` and the call's, taken AFTER the default and the
+cap (``role_deadline_seconds``, the order settle uses too), so a role never widens it. Before the launcher is
 asked, ``role_refusal`` reads the catalog's facts NOW (step 16): a flagged tool with no cover ends
 ``failed/approval_required``, a lost name ``failed/push_failed``, and nothing is reserved. ``executable/resolve``
 of a role call gains ``role`` and ``role_digest`` (absent for a call with no role).
@@ -118,9 +119,9 @@ from .targets import (
     delegated_seconds,
     is_run_launcher,
     role_binding,
+    role_deadline_seconds,
     role_kwargs,
     role_refusal,
-    role_seconds,
     serves_roles,
 )
 
@@ -444,7 +445,11 @@ class CallExecutor(StateExecutor):
                     handle=handle,
                     inputs=inputs,
                     max_steps=config.max_steps,
-                    max_seconds=role_seconds(config.max_seconds, binding),
+                    max_seconds=(
+                        config.max_seconds
+                        if binding is None or binding.role.max_seconds is None
+                        else role_deadline_seconds(config.max_seconds, binding)
+                    ),
                 )
             reason = Reason.PUSH_FAILED  # the host is full: nothing was reserved
         else:

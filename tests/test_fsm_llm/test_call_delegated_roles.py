@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,7 @@ from fsm_llm import API, RoleCatalog
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.aio import aoffload
 from fsm_llm.core.codes import Reason, Status
-from fsm_llm.core.definitions import LLMUsage, MissingExecutorError, Role
+from fsm_llm.core.definitions import FSMInstance, LLMUsage, MissingExecutorError, Role
 from fsm_llm.core.definitions.executable import Contract
 from fsm_llm.core.definitions.role import role_digest
 from fsm_llm.core.names import NameRegistry
@@ -661,6 +662,42 @@ class TestTheOverlay:
         assert spy.entered.wait(_BOUND)
         assert rig.record()["request"]["max_seconds"] == 7
 
+    @pytest.mark.parametrize(
+        ("role_seconds_", "call_seconds", "expected"),
+        [
+            (1800, None, 600.0),  # the default first, then the role: it only narrows
+            (5000, None, 600.0),  # above the cap too
+            (1800, 100, 100.0),
+            (30, None, 30.0),
+            (5000, 3000, 3000.0),
+            (None, None, 600.0),  # no role limit: the default
+        ],
+    )
+    def test_the_deadline_and_the_run_budget_compose_in_one_order(
+        self, rigs, role_seconds_, call_seconds, expected
+    ) -> None:
+        """B-01: the deadline Pass 1 writes and the budget ``settle`` starts the run with are
+        the default (then the cap) first and the narrower of that and the role's second, so a
+        role never widens a call that declared nothing. Kills: Pass 1 applying the role BEFORE
+        the default (a role of 1800 gave a 1800 second deadline over a 600 second run)."""
+        role = {k: v for k, v in _FULL_ROLE.items() if k != "max_seconds"}
+        if role_seconds_ is not None:
+            role["max_seconds"] = role_seconds_
+        spy = _Spy(hold=True)
+        rig = rigs(
+            role,
+            call={} if call_seconds is None else {"max_seconds": call_seconds},
+            spy=spy,
+        )
+        started = time.time()
+        rig.api.advance(rig.cid)
+        assert spy.entered.wait(_BOUND)
+        record = rig.record()
+        assert abs((record["deadline"] - started) - expected) < _BOUND
+        assert spy.runs[0]["context"].max_seconds == expected
+        if role_seconds_ is not None and call_seconds is None:
+            assert record["request"]["max_seconds"] == expected
+
     def test_a_role_with_no_tools_field_keeps_the_host_binding(self, rigs) -> None:
         """Row 6. Kills: an overlay that rebinds tools for a role that names none."""
         role = {k: v for k, v in _FULL_ROLE.items() if k not in ("tools", "approval")}
@@ -1038,6 +1075,71 @@ class TestALauncherThatCannotServeARole:
             ),
         )
         assert found is not None
+
+
+# ---------------------------------------------------------------------------------------
+# B-02: the reply a call state speaks itself is not the role's
+# ---------------------------------------------------------------------------------------
+
+
+class TestASpeakingCallStateKeepsItsOwnReply:
+    def test_the_reply_goes_to_the_conversations_interface_with_no_role_text(
+        self, tmp_path
+    ) -> None:
+        """A call state's role (persona, instructions, model) belongs to the delegated run only:
+        the Pass 2 reply of a call state that has ``response_instructions`` is served by the
+        conversation's own interface and its prompt holds no role section. Kills: ``role_for``
+        returning the role for a ``call`` state (the reply went to the role connection with the
+        run's instructions spoken to the user)."""
+        spy = _Spy(hold=True)
+        registry = ExecutableRegistry()
+        registry.register(spy)
+        targets = ExecutableTargets(
+            registry, RunContext(llm_interface=ScriptedLLM(default_response="h"))
+        )
+        writer = ScriptedLLM([], default_response="w")
+        catalog = RoleCatalog({"writer": writer})
+        definition = _parent(
+            _call(target=_TARGET, inputs=["topic"], returns={"answer": "answer"}),
+            response_instructions="Tell the user the research is running",
+            role="r",
+        )
+        definition["roles"] = {
+            "r": {
+                "persona": "Careful editor",
+                "instructions": "ROLE RULES",
+                "model": "writer",
+            }
+        }
+        own = ScriptedLLM(default_response="own reply")
+        api = API.from_definition(
+            _initial_call(definition), llm_interface=own, targets=targets, roles=catalog
+        )
+        try:
+            cid, _ = api.start_conversation({"topic": "why"})
+            reply = api.converse("go", cid)
+            assert api.get_current_state(cid) == "work"
+            assert reply == "own reply"
+            assert writer.call_history == []  # the role connection served nothing here
+            prompts = [
+                request.system_prompt
+                for method, request in own.call_history
+                if method == "generate_response"
+            ]
+            assert prompts, "the reply was made on the conversation's own interface"
+            assert not any(
+                "ROLE RULES" in p or "Careful editor" in p or "<role" in p
+                for p in prompts
+            )
+            pipeline = api.fsm_manager._pipeline
+            instance = FSMInstance(fsm_id=api.fsm_id, current_state="work")
+            state = pipeline.fsm_resolver(api.fsm_id).states["work"]
+            assert state.role == "r"  # it does wear the role: the kind decides
+            assert pipeline.role_for(instance, state) is None
+            assert pipeline.llm_for(instance, state) is own
+        finally:
+            spy.release.set()
+            api.close()
 
 
 # ---------------------------------------------------------------------------------------

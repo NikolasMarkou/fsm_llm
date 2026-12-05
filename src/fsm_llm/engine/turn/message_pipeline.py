@@ -40,6 +40,7 @@ from fsm_llm.core.definitions import (
     State,
     StateNotFoundError,
 )
+from fsm_llm.core.state_kinds import CompletionStateKind, kind_of
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.engine.kinds import ExecutorsArg, check_executors
@@ -136,12 +137,20 @@ class MessagePipeline(
         ``fsm_resolver(instance.fsm_id)``: a pushed child answers from ITS roles table, never
         its parent's, so a role name means what the frame that holds the state says. A state
         with no role returns ``None`` after one attribute test (no resolver call, no
-        allocation), which is the hot path of every definition that has no roles. A role name
+        allocation), which is the hot path of every definition that has no roles. A state of a
+        kind other than ``conversation`` returns ``None`` too, wearing a role or not: the Tier A
+        overlay (persona, instructions, model, read scope) is the conversation kind's, and a
+        ``call`` state's role is the delegated run's, so the reply it speaks itself gets none of
+        it (a kind is read through ``kind_of``, never a field). A role name
         the table lacks cannot occur after load (the loader refuses it); if it does, ``FSMError``
         names the state and the role and nothing falls back silently.
         """
         name = state.role
         if name is None:
+            return None
+        if kind_of(state).name != CompletionStateKind.CONVERSATION.value:
+            # a `call` state's role belongs to the delegated run (Tier B), never to the reply it
+            # speaks itself: that reply stays on the conversation's interface, with no role text
             return None
         role = self.fsm_resolver(instance.fsm_id).roles.get(name)
         if role is None:
@@ -167,7 +176,8 @@ class MessagePipeline(
 
         Roles do not apply to the other kinds here: a ``completion`` or ``synthesize`` state
         takes no role (the loader refuses it) and a ``call`` state's role is the delegated run's
-        (Tier B), so the pipeline never routes it. Only the conversation executor and Pass 2
+        (Tier B), so ``role_for`` is ``None`` for it and the reply that state speaks itself (a
+        ``call`` state with ``response_instructions``) is served by ``self.llm_interface``. Only the conversation executor and Pass 2
         call this. The classifier and the tie-break are NOT routed through it: they keep the
         conversation's own interface (944e2692 D-006).
         """

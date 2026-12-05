@@ -88,6 +88,10 @@ Tier B): a ``call`` state may wear a role, and the call is then run AS that role
   frame or a ``workflow`` target under a role is ``push_failed`` at run time (a static one is
   refused at ``API`` construction). ``role_seconds(max_seconds, role)``: the narrower of a call's
   wall-clock bound and the role's ``max_seconds`` (narrow only, never wider).
+  ``role_deadline_seconds(max_seconds, binding)``: the ONE order of the wall-clock bound of a role
+  call, ``delegated_seconds`` first (the default and the cap), then the narrower of that and the
+  role's: the limit settle hands the launcher and the deadline Pass 1 writes into the record, so a
+  role can only narrow what a call with no role would get (600 seconds by default), never widen it.
 - ``role_refusal(binding, roles) -> Reason | None`` (plan 32019baf step 16): the run-time judgement of
   a role call, asked by Pass 1 and by ``settle`` BEFORE ``resolve_run``. It reads the catalog's
   facts NOW (``roles.facts()``, the live registry: a tool registered after construction counts)
@@ -132,6 +136,7 @@ __all__ = [
     "delegated_seconds",
     "is_run_launcher",
     "role_binding",
+    "role_deadline_seconds",
     "role_kwargs",
     "role_refusal",
     "role_seconds",
@@ -383,6 +388,21 @@ def role_seconds(
     if limit is None:
         return max_seconds
     return limit if max_seconds is None else min(max_seconds, limit)
+
+
+def role_deadline_seconds(
+    max_seconds: float | None, binding: RoleBinding | None
+) -> float:
+    """The wall-clock bound of a delegated call under a role, in ONE order.
+
+    Contract: ``delegated_seconds(max_seconds)`` first (``None`` is the default, a large number
+    is cut to the cap), then ``role_seconds`` of that: the role can only NARROW. With no binding
+    or a role with no ``max_seconds`` it is exactly ``delegated_seconds(max_seconds)``, so a call
+    with no role gets the bound it always had. Never raises for a number.
+    """
+    seconds = delegated_seconds(max_seconds)
+    narrowed = role_seconds(seconds, binding)
+    return seconds if narrowed is None else narrowed
 
 
 def role_refusal(
