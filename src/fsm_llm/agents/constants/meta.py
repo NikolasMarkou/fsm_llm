@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from fsm_llm.constants import MAX_PERSONA_LENGTH
+from fsm_llm.core.definitions.role import ROLE_INSTRUCTIONS_MAX_LENGTH
+
 
 class MetaDefaults:
     """Default configuration values for the meta-builder."""
@@ -22,6 +25,14 @@ class MetaDefaults:
     FALLBACK_PRIORITY = 900
     MAX_KEY_CHARS = 64
     MAX_WHEN_VALUE_CHARS = 200
+
+    # Roles in a build reply (plan 32019baf step 28, D-018, D-019; `meta_builder/roles.py`): the
+    # most roles one reply may define, the text caps of a role (the loader's own, so the
+    # builder never writes a text the loader refuses) and the most keys of a role's read scope.
+    MAX_ROLES = 8
+    MAX_ROLE_PERSONA_CHARS = MAX_PERSONA_LENGTH
+    MAX_ROLE_INSTRUCTIONS_CHARS = ROLE_INSTRUCTIONS_MAX_LENGTH
+    MAX_ROLE_READ_KEYS = 20
 
     # The repair loop of a build (D-016 of plan 276ef57a): rounds after the first build
     # call, the seconds a build may spend on them, the characters of the findings one repair

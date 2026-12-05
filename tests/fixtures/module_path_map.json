@@ -1023,6 +1023,7 @@
     "fsm_llm.agents.meta_builder.conditions",
     "fsm_llm.agents.meta_builder.handlers",
     "fsm_llm.agents.meta_builder.results",
+    "fsm_llm.agents.meta_builder.roles",
     "fsm_llm.agents.meta_builder.runs",
     "fsm_llm.agents.meta_builder.surface",
     "fsm_llm.agents.meta_builders.executables",
