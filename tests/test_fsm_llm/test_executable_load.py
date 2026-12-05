@@ -772,6 +772,8 @@ class TestModelOriginRefusesRoles:
     def test_the_lines_name_the_setting_and_never_the_text_of_a_role(self):
         _, result = load_executable(_doc(_role_fsm()), origin="model", allow={})
 
+        # the refusal is there (on the parent the list is empty and the next line is vacuous)
+        assert any("sets a roles table" in m for m in result.errors), result.errors
         assert not any("SECRET-ROLE-TEXT" in m for m in result.errors)
 
     def test_a_state_id_in_the_line_is_capped_and_stripped(self):
@@ -781,6 +783,7 @@ class TestModelOriginRefusesRoles:
 
         _, result = load_executable(_doc(fsm), origin="model", allow={})
 
+        assert any("names a role" in m for m in result.errors), result.errors
         assert not any("\x1b" in m for m in result.errors)
 
 

@@ -1094,7 +1094,11 @@ class TestARoleIsNeverWrittenByAModel:
         d = _with_role_table(persona=secret, instructions=secret, model=secret)
         d["states"]["ask"]["role"] = secret
 
-        for finding in check_policy(d, SynthesisPolicy()):
+        findings = check_policy(d, SynthesisPolicy())
+
+        # the refusals are there (on the parent the list is empty and the loop is vacuous)
+        assert [f.code for f in findings] == ["roles-set", "role-set"]
+        for finding in findings:
             assert secret not in finding.message
 
     def test_the_gates_refuse_a_compile_that_writes_a_role(self):
