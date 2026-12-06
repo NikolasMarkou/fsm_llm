@@ -1096,6 +1096,7 @@
     "fsm_llm.core.design_library",
     "fsm_llm.core.executable_library",
     "fsm_llm.core.expressions",
+    "fsm_llm.core.expressions.arrays",
     "fsm_llm.core.fsm_library",
     "fsm_llm.core.kind_call",
     "fsm_llm.core.kind_completion",

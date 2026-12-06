@@ -308,12 +308,39 @@ DEFAULT_RUN_MAX_SECONDS = 900.0
 #: `core.definitions`). Both import it from this one place.
 MAX_JSONLOGIC_DEPTH = 50
 
+#: Work bound of ONE top-level `evaluate_logic` call: every operator evaluation
+#: counts one, and so does every lambda invocation of `map`, `filter`, `reduce`,
+#: `all`, `some` and `none`. Past it the call raises `TransitionEvaluationError`
+#: (a transition condition then fails like any other failed condition). The
+#: depth bound alone cannot stop `map` over `map` over `map`: this one does.
+MAX_JSONLOGIC_ITERATIONS = 10_000
+
+#: Longest array `map`, `filter` and `merge` may produce in one evaluation.
+MAX_JSONLOGIC_RESULT_ITEMS = 1_000
+
+#: Longest string a `reduce` accumulator may hold between two steps: a `cat` of
+#: the accumulator with itself doubles it per step, which the iteration bound
+#: alone would let reach an unusable size.
+MAX_JSONLOGIC_RESULT_CHARS = 100_000
+
 #: JsonLogic operators whose arguments `evaluate_logic` reads as raw DATA (a
 #: var name and default, key names) and never evaluates as logic. The load-time
 #: walk in core/definitions/transition.py skips their arguments for the same reason.
 JSONLOGIC_RAW_ARGUMENT_OPERATIONS: frozenset[str] = frozenset(
     {"var", "missing", "missing_some"}
 )
+
+#: JsonLogic operators that take a LAMBDA: argument 0 is an array evaluated in
+#: the outer scope, and the argument at `JSONLOGIC_LAMBDA_ARGUMENT_INDEX` is a
+#: body evaluated once per element with that element (for `reduce`,
+#: `{"current", "accumulator"}`) as its ONLY data, as in json-logic-js. A `var`
+#: inside a body therefore reads the element, never a context key: the read-key
+#: walk in core/definitions/transition.py skips it, while the load-time walk
+#: still checks the operators, the depth and the allow-list of the body.
+JSONLOGIC_LAMBDA_OPERATIONS: frozenset[str] = frozenset(
+    {"map", "filter", "reduce", "all", "some", "none"}
+)
+JSONLOGIC_LAMBDA_ARGUMENT_INDEX = 1
 
 # Security constants
 ALLOWED_JSONLOGIC_OPERATIONS = {
@@ -345,6 +372,13 @@ ALLOWED_JSONLOGIC_OPERATIONS = {
     "contains",
     "has_context",
     "context_length",
+    "map",
+    "filter",
+    "reduce",
+    "all",
+    "some",
+    "none",
+    "merge",
 }
 
 

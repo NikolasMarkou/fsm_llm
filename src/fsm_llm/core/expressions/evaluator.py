@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from typing import Any
 
-from fsm_llm.constants import ALLOWED_JSONLOGIC_OPERATIONS, MAX_JSONLOGIC_DEPTH
+from fsm_llm.constants import (
+    ALLOWED_JSONLOGIC_OPERATIONS,
+    JSONLOGIC_LAMBDA_ARGUMENT_INDEX,
+    MAX_JSONLOGIC_DEPTH,
+    MAX_JSONLOGIC_ITERATIONS,
+    MAX_JSONLOGIC_RESULT_CHARS,
+)
 from fsm_llm.core.definitions import TransitionEvaluationError
 from fsm_llm.logging import logger
 
 from .access import _op_missing, _op_missing_some, _op_var, get_var
+from .arrays import check_result_items, is_array
 from .logic_and_text import _type_names
 from .registry import _SHORT_CIRCUIT_OPERATORS, operations
 from .undefined import (
@@ -17,6 +25,36 @@ from .undefined import (
     _UNDEFINED_IS_FALSE_OPERATORS,
     _UNDEFINED_PROPAGATING_OPERATORS,
 )
+
+
+class _WorkCounter:
+    """Operator evaluations and lambda invocations of one top-level call."""
+
+    __slots__ = ("count",)
+
+    def __init__(self) -> None:
+        self.count = 0
+
+
+#: The counter of the top-level `evaluate_logic` call in progress. A ContextVar
+#: set at depth 0 and reset in a `finally`, so two threads or tasks never share
+#: a count and a nested top-level call restores its caller's.
+_WORK: ContextVar[_WorkCounter | None] = ContextVar(
+    "fsm_llm_jsonlogic_work", default=None
+)
+
+
+def _charge() -> None:
+    """Count one operator evaluation or lambda invocation against
+    ``MAX_JSONLOGIC_ITERATIONS``; raise ``TransitionEvaluationError`` past it."""
+    work = _WORK.get()
+    if work is None:
+        return
+    work.count += 1
+    if work.count > MAX_JSONLOGIC_ITERATIONS:
+        raise TransitionEvaluationError(
+            f"JsonLogic evaluation exceeds {MAX_JSONLOGIC_ITERATIONS} operations"
+        )
 
 
 def _op_has_context(values: list, data: dict[str, Any], _depth: int) -> bool:
@@ -35,7 +73,8 @@ def _op_has_context(values: list, data: dict[str, Any], _depth: int) -> bool:
         if not isinstance(key, str):
             logger.warning(f"has_context expected string key, got {type(key)}")
             return False
-        return key in data
+        # A lambda body of `map` & co. may hold a non-dict element as its data.
+        return isinstance(data, dict) and key in data
     if len(values) == 2:
         context_obj = evaluate_logic(values[0], data, _depth + 1)
         key = evaluate_logic(values[1], data, _depth + 1)
@@ -72,16 +111,140 @@ def _op_context_length(values: list, data: dict[str, Any], _depth: int) -> int:
     return 0
 
 
+# --------------------------------------------------------------
+# Lambda operators: map, filter, reduce, all, some, none
+# --------------------------------------------------------------
+# Semantics of json-logic-js. Argument 0 is evaluated in the outer scope and
+# must give an array (anything else counts as empty). The lambda body, the
+# argument at JSONLOGIC_LAMBDA_ARGUMENT_INDEX, is evaluated once per element
+# with that element as its ONLY data (`{"var": ""}` is the element, `{"var":
+# "name"}` its field); for `reduce` the data is `{"current", "accumulator"}`.
+# A body cannot read the context, which is also why the read-key walk of
+# core/definitions/transition.py skips it. Pure: no effect, no clock, no call.
+# Empty array: `all` is False (as json-logic-js: it needs one element to
+# hold), `some` is False, `none` is True. A wrong argument count raises, so a
+# malformed `none` never passes as True.
+
+
+def _lambda_call(
+    operator: str, values: list, data: dict[str, Any], _depth: int, *, counts: range
+) -> tuple[Any, Any]:
+    """Check the argument count and evaluate the array argument.
+
+    Contract: returns ``(array_value, raw_lambda_body)``; ``array_value`` is the
+    evaluated argument 0 (``None`` in place of the private UNDEFINED), not yet
+    checked to be an array. Raises ``TransitionEvaluationError`` on a count
+    outside ``counts``.
+    """
+    if len(values) not in counts:
+        raise TransitionEvaluationError(
+            f"{operator} requires {counts.start} to {counts.stop - 1} arguments, "
+            f"got {len(values)}"
+        )
+    array = evaluate_logic(values[0], data, _depth + 1)
+    body = values[JSONLOGIC_LAMBDA_ARGUMENT_INDEX]
+    return (None if array is _UNDEFINED else array), body
+
+
+def _lambda_body(body: Any, scope: Any, _depth: int) -> Any:
+    """One lambda invocation: charge it, then evaluate ``body`` over ``scope``."""
+    _charge()
+    return evaluate_logic(body, scope, _depth + 1)
+
+
+def _op_map(values: list, data: dict[str, Any], _depth: int) -> list[Any]:
+    """``{"map": [array, body]}``: the body's result for each element."""
+    array, body = _lambda_call("map", values, data, _depth, counts=range(2, 3))
+    if not is_array(array):
+        return []
+    check_result_items(len(array), "map")
+    results = (_lambda_body(body, item, _depth) for item in array)
+    return [None if r is _UNDEFINED else r for r in results]
+
+
+def _op_filter(values: list, data: dict[str, Any], _depth: int) -> list[Any]:
+    """``{"filter": [array, body]}``: the elements whose body result is truthy."""
+    array, body = _lambda_call("filter", values, data, _depth, counts=range(2, 3))
+    kept: list[Any] = []
+    if not is_array(array):
+        return kept
+    for item in array:
+        if _lambda_body(body, item, _depth):
+            kept.append(item)
+            check_result_items(len(kept), "filter")
+    return kept
+
+
+def _op_reduce(values: list, data: dict[str, Any], _depth: int) -> Any:
+    """``{"reduce": [array, body, initial]}``: fold with the body over
+    ``{"current", "accumulator"}``; ``initial`` (outer scope) defaults to null.
+    A string accumulator past ``MAX_JSONLOGIC_RESULT_CHARS`` raises."""
+    array, body = _lambda_call("reduce", values, data, _depth, counts=range(2, 4))
+    accumulator: Any = None
+    if len(values) == 3:
+        accumulator = evaluate_logic(values[2], data, _depth + 1)
+    if not is_array(array):
+        return accumulator
+    for item in array:
+        accumulator = _lambda_body(
+            body, {"current": item, "accumulator": accumulator}, _depth
+        )
+        if (
+            isinstance(accumulator, str)
+            and len(accumulator) > MAX_JSONLOGIC_RESULT_CHARS
+        ):
+            raise TransitionEvaluationError(
+                f"JsonLogic 'reduce' accumulator exceeds "
+                f"{MAX_JSONLOGIC_RESULT_CHARS} characters"
+            )
+    return accumulator
+
+
+def _op_all(values: list, data: dict[str, Any], _depth: int) -> bool:
+    """``{"all": [array, body]}``: True when the array is not empty and the
+    body is truthy for every element (False at the first element that fails)."""
+    array, body = _lambda_call("all", values, data, _depth, counts=range(2, 3))
+    if not is_array(array) or not array:
+        return False
+    return all(bool(_lambda_body(body, item, _depth)) for item in array)
+
+
+def _op_some(values: list, data: dict[str, Any], _depth: int) -> bool:
+    """``{"some": [array, body]}``: True when the body is truthy for at least
+    one element (False for an empty array)."""
+    array, body = _lambda_call("some", values, data, _depth, counts=range(2, 3))
+    if not is_array(array):
+        return False
+    return any(bool(_lambda_body(body, item, _depth)) for item in array)
+
+
+def _op_none(values: list, data: dict[str, Any], _depth: int) -> bool:
+    """``{"none": [array, body]}``: True when the body is truthy for no element
+    (True for an empty array, or for a value that is not an array)."""
+    array, body = _lambda_call("none", values, data, _depth, counts=range(2, 3))
+    if not is_array(array):
+        return True
+    return not any(bool(_lambda_body(body, item, _depth)) for item in array)
+
+
 #: Dispatch dict for operators that need direct data access. `var`, `missing`
 #: and `missing_some` never evaluate their arguments; that set is
 #: `constants.JSONLOGIC_RAW_ARGUMENT_OPERATIONS`, which the load-time walk in
-#: core/definitions/transition.py reads. Keep them in step (pinned by the step-10 audit tests).
+#: core/definitions/transition.py reads. The lambda operators evaluate argument 0
+#: and a body per element; their set is `constants.JSONLOGIC_LAMBDA_OPERATIONS`.
+#: Keep them in step (pinned by the step-10 audit tests and test_one_graph_array_ops).
 _data_operators: dict[str, Any] = {
     "var": _op_var,
     "missing": _op_missing,
     "missing_some": _op_missing_some,
     "has_context": _op_has_context,
     "context_length": _op_context_length,
+    "map": _op_map,
+    "filter": _op_filter,
+    "reduce": _op_reduce,
+    "all": _op_all,
+    "some": _op_some,
+    "none": _op_none,
 }
 
 
@@ -210,10 +373,15 @@ def evaluate_logic(
         - "has_context": Check key existence
         - "context_length": Get length of context value
     """
-    result = _evaluate_logic(logic, data, _depth)
-    if _depth == 0 and result is _UNDEFINED:
-        return None
-    return result
+    if _depth != 0:
+        return _evaluate_logic(logic, data, _depth)
+    # Top-level call: one work counter for the whole expression (see `_charge`).
+    token = _WORK.set(_WorkCounter())
+    try:
+        result = _evaluate_logic(logic, data, _depth)
+    finally:
+        _WORK.reset(token)
+    return None if result is _UNDEFINED else result
 
 
 def _evaluate_logic(logic: Any, data: dict[str, Any] | None, _depth: int) -> Any:
@@ -230,8 +398,10 @@ def _evaluate_logic(logic: Any, data: dict[str, Any] | None, _depth: int) -> Any
     if logic is None or not isinstance(logic, dict):
         return logic
 
-    # Ensure we have data to work with
-    data = data or {}
+    # Ensure we have data to work with. Only None becomes {}: a lambda body of
+    # `map` & co. has the element as its data, and 0, "" or [] are elements too.
+    if data is None:
+        data = {}
 
     # Extract operator and arguments from the logic expression
     if not logic:
@@ -257,6 +427,9 @@ def _evaluate_logic(logic: Any, data: dict[str, Any] | None, _depth: int) -> Any
     # Convert single values to list for consistent handling
     if not isinstance(values, list | tuple):
         values = [values]
+
+    # One unit of work per operator evaluation (bound: MAX_JSONLOGIC_ITERATIONS).
+    _charge()
 
     # Data-access operators get raw values + data (no recursive eval)
     data_op = _data_operators.get(operator)

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- JsonLogic array operators `map`, `filter`, `reduce`, `all`, `some`, `none` and `merge` (semantics of json-logic-js: a lambda body sees only its element, so a `var` inside it is never read as a context key by the data-flow checks). One evaluation is bounded: `MAX_JSONLOGIC_ITERATIONS` (10,000 operator evaluations and lambda invocations), `MAX_JSONLOGIC_RESULT_ITEMS` (1,000 items from `map`, `filter` or `merge`) and `MAX_JSONLOGIC_RESULT_CHARS` (100,000 characters of a `reduce` string accumulator); past a bound the evaluation raises `TransitionEvaluationError`, so a transition condition fails like any failed condition. The compile prompt of runtime synthesis lists the seven new names, since it is built from `ALLOWED_JSONLOGIC_OPERATIONS`.
+
 ## [0.15.0] - 2026-12-06
 
 **Highlights**

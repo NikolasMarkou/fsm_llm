@@ -47,6 +47,12 @@ Make conditions explicit with JsonLogic:
 }
 ```
 
+Conditions can also test lists with the array operators `map`, `filter`, `reduce`, `all`, `some`, `none` and `merge`. The first argument of a lambda operator is the array (a context key, usually); the second is a body evaluated once per element, and that body sees only its element (`{"var": ""}` is the element, `{"var": "price"}` a field of it), never the context. `all` of an empty list is false, `some` is false and `none` is true, so gate a list with `requires_context_keys` when "not set" must not count as "none". One evaluation is bounded (10,000 operations, 1,000 items in a result), and a condition that exceeds it fails like any other failed condition.
+
+```json
+{"all": [{"var": "items"}, {">": [{"var": "qty"}, 0]}]}
+```
+
 ### 3. Graceful Error Handling
 
 Always provide paths for error cases -- avoid dead-end states with no transitions.

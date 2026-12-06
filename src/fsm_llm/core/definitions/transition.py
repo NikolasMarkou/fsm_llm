@@ -9,6 +9,8 @@ from pydantic import BaseModel, Field, model_validator
 
 from fsm_llm.constants import (
     ALLOWED_JSONLOGIC_OPERATIONS,
+    JSONLOGIC_LAMBDA_ARGUMENT_INDEX,
+    JSONLOGIC_LAMBDA_OPERATIONS,
     JSONLOGIC_RAW_ARGUMENT_OPERATIONS,
     MAX_JSONLOGIC_DEPTH,
 )
@@ -96,6 +98,19 @@ def _walk_logic_nodes(node: Any, _depth: int = 0) -> Iterator[tuple[str, Any]]:
         MAX_JSONLOGIC_DEPTH, or an operator dict has zero keys (D-007) or more
         than one key.
     """
+    for operator, arguments, _in_lambda in _walk_logic_scoped(node, _depth, False):
+        yield operator, arguments
+
+
+def _walk_logic_scoped(
+    node: Any, _depth: int, in_lambda: bool
+) -> Iterator[tuple[str, Any, bool]]:
+    """`_walk_logic_nodes` with the scope of each node: the third item is True
+    when the node sits in a lambda body (argument `JSONLOGIC_LAMBDA_ARGUMENT_INDEX`
+    of `map`, `filter`, `reduce`, `all`, `some`, `none`, and everything below it),
+    where `var` reads the element and not a context key. The one traversal: the
+    checks (depth, one key, no empty dict) are the same for both views.
+    """
     if _depth > MAX_JSONLOGIC_DEPTH:
         raise ValueError(
             f"JsonLogic nesting exceeds the maximum depth ({MAX_JSONLOGIC_DEPTH})"
@@ -111,13 +126,15 @@ def _walk_logic_nodes(node: Any, _depth: int = 0) -> Iterator[tuple[str, Any]]:
             "object must have exactly one key"
         )
     operator, arguments = next(iter(node.items()))
-    yield operator, arguments
+    yield operator, arguments, in_lambda
     if operator in JSONLOGIC_RAW_ARGUMENT_OPERATIONS:
         return
     if not isinstance(arguments, (list, tuple)):
         arguments = [arguments]
-    for argument in arguments:
-        yield from _walk_logic_nodes(argument, _depth + 1)
+    is_lambda_operator = operator in JSONLOGIC_LAMBDA_OPERATIONS
+    for index, argument in enumerate(arguments):
+        body = is_lambda_operator and index == JSONLOGIC_LAMBDA_ARGUMENT_INDEX
+        yield from _walk_logic_scoped(argument, _depth + 1, in_lambda or body)
 
 
 def _logic_read_names(logic: Any) -> Iterator[Any]:
@@ -129,9 +146,14 @@ def _logic_read_names(logic: Any) -> Iterator[Any]:
     key; `logic_referenced_keys` and `logic_has_unresolvable_reads` read it, so
     the two cannot disagree. A yielded value is whatever the definition holds
     (a string, a computed `{"cat": ...}` dict, a number); the callers judge it.
+    A read inside a lambda body (`map`, `filter`, `reduce`, `all`, `some`,
+    `none`) is a read of the element, never of the context, and is not yielded;
+    the array argument and the `reduce` initial value are outer scope and are.
     Raises ValueError exactly when `_walk_logic_nodes` does.
     """
-    for operator, arguments in _walk_logic_nodes(logic):
+    for operator, arguments, in_lambda in _walk_logic_scoped(logic, 0, False):
+        if in_lambda:
+            continue
         args = list(arguments) if isinstance(arguments, (list, tuple)) else [arguments]
         if operator == "var":
             yield args[0] if args else None

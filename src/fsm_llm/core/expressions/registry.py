@@ -7,6 +7,7 @@ from functools import reduce
 from typing import Any
 
 from .arithmetic import _minus, _safe_div, _safe_mod
+from .arrays import merge
 from .comparison import (
     _number,
     greater,
@@ -49,6 +50,9 @@ operations: dict[str, Callable[..., Any]] = {
     "max": lambda *args: max(_number(a) for a in args) if args else None,
     # String operators
     "cat": cat,
+    # Array operator (the lambda ones, map filter reduce all some none, are in
+    # `evaluator._data_operators`: they need the raw lambda body)
+    "merge": merge,
 }
 
 
