@@ -1062,6 +1062,7 @@
     "fsm_llm.agents.pattern_agent",
     "fsm_llm.agents.pattern_files",
     "fsm_llm.agents.pattern_inputs",
+    "fsm_llm.agents.pattern_tools",
     "fsm_llm.agents.plan_execute",
     "fsm_llm.agents.prompt_chain",
     "fsm_llm.agents.prompts",

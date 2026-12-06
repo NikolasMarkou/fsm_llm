@@ -1,10 +1,13 @@
-"""The graph twins of ``react`` and ``reflexion`` against the handler path and against their own golden (plans 31d45e86 and 984b4c50).
+"""The graph templates of ``react`` and ``reflexion`` against the handler path and against their own golden (plans 31d45e86, 984b4c50 and b6b24aef).
 
-``tests/fixtures/graphs/<name>.json`` are patterns written as plain graphs: kind ``fsm``, no handler, no
-hook, no callable, only the forms of the one graph (``set``, ``visits``, ``call`` of a primitive,
-``obj``, ``result``). ``pattern_runs.run_graph_row`` runs a row through ``FsmBodyExecutable(approver=)``
-and returns the shape of ``run_case``, so a row compares the SAME scripted model, tools and approver on
-both paths: the sha256 of every request the model received, the full normalised requests, and the outcome.
+``tests/fixtures/graph_templates/<name>.json`` are patterns written as graph TEMPLATES: kind ``pattern``,
+``body.fsm`` carries a ``template`` header, no handler, no hook, no callable, only the forms of the one graph
+(``set``, ``visits``, ``call`` of a primitive, ``obj``, ``result``) and ``$each`` over the ``tools`` option,
+which generates one ``call`` state per tool of the run. ``react_approval`` and ``reflexion_approval`` are the
+same documents run with the ``approval`` variant. ``pattern_runs.run_graph_row`` expands a row (options from
+the tools, ``agents.pattern_tools.tool_options``) and returns the shape of ``run_case``, so a row compares
+the SAME scripted model, tools and approver on both paths: the sha256 of every request the model received,
+the full normalised requests, and the outcome.
 
 Three things are pinned here (D-002 of plan 984b4c50):
 
@@ -19,13 +22,15 @@ Three things are pinned here (D-002 of plan 984b4c50):
    ``explain`` cannot attribute to a kind) fails the row.
 
 The enumerated differences (what the model sees, never what the run does: the outcome of every row is
-equal to the handler path):
+equal to the handler path, with the tool inputs read as key names, D-001 of plan b6b24aef):
 
 - ``trace_timestamp``: an ``agent_trace`` entry of the graph has no ``timestamp`` (an expression has no clock).
 - ``memory_timestamp``: the same for an ``episodic_memory`` entry of reflexion (the episode is built by ``obj``).
 - ``call_result_visible``: the uniform record of the ``call`` state shows in the reply prompt.
 - ``timeout_sentence``: a timed-out tool is one fixed sentence, not the registry's failure text.
 - ``context_key_order``: the refusal keys of a denied call are in another place of the context.
+- ``input_values_dropped``: an observation, a trace entry and a refusal text name the key names of a tool
+  input, never its values.
 """
 
 from __future__ import annotations
@@ -41,6 +46,7 @@ from tests import graph_differences as diff
 from tests import pattern_runs as runs
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
 
+_DOCUMENTS = ("react", "reflexion")
 _GRAPHS = ("react", "react_approval", "reflexion", "reflexion_approval")
 _GOLDEN = json.loads(GRAPH_REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
 
@@ -49,40 +55,61 @@ _ROWS = tuple(runs.GRAPH_ROWS)
 #: rows byte equal to the handler path on every request
 _EQUAL = ("react_stall", "react_unknown_tool")
 
-_TRACE = {"trace_timestamp", "call_result_visible"}
+_DROP = {"input_values_dropped"}
+_TRACE = {"trace_timestamp", "call_result_visible", *_DROP}
 _MEMORY = {"memory_timestamp"}
 _LAST_MEMORY = {"memory_timestamp", *_TRACE}
+#: the extraction and reply requests after the tool ran (they show the observation or the refusal)
+_AFTER_TOOL = {i: _DROP for i in range(3, 8)}
 #: the three extraction requests of the think turn after the first reflection (they show the memory)
-_THINK_AFTER = {8: _MEMORY, 9: _MEMORY, 10: _MEMORY}
-#: ... and of a second and a third reflection (the stall and the unknown tool run two)
-_STALLED = {**_THINK_AFTER, **{i: _MEMORY for i in range(14, 20)}}
+_THINK_AFTER = {i: {*_DROP, *_MEMORY} for i in (8, 9, 10)}
+#: ... and of a second and a third reflection (the stall and the unknown tool run two): no tool ran
+_STALLED = {i: _MEMORY for i in (8, 9, 10, 14, 15, 16, 17, 18, 19)}
+_DENIED = {
+    **{i: _DROP for i in range(3, 15)},
+    15: {"call_result_visible", "context_key_order", *_DROP},
+}
+_SLOW = {"timeout_sentence", *_DROP}
 #: row -> request index -> the kinds of difference of that request (the whole list, D-002)
 _DIFFERENCES: dict[str, dict[int, set[str]]] = {
-    "react": {6: _TRACE},
-    "react_approval": {6: _TRACE},
-    "react_denied": {15: {"call_result_visible", "context_key_order"}},
-    "react_forced_stop": {9: _TRACE},
-    "react_empty_input": {6: _TRACE},
+    "react": {3: _DROP, 4: _DROP, 5: _DROP, 6: _TRACE},
+    "react_approval": {3: _DROP, 4: _DROP, 5: _DROP, 6: _TRACE},
+    "react_denied": _DENIED,
+    "react_forced_stop": {**{i: _DROP for i in range(3, 9)}, 9: _TRACE},
+    "react_empty_input": {3: _DROP, 4: _DROP, 5: _DROP, 6: _TRACE},
     "react_timed_out_tool": {
-        3: {"timeout_sentence"},
-        4: {"timeout_sentence"},
-        5: {"timeout_sentence"},
-        6: {"timeout_sentence", "call_result_visible", "trace_timestamp"},
+        3: _SLOW,
+        4: _SLOW,
+        5: _SLOW,
+        6: {*_SLOW, "call_result_visible", "trace_timestamp"},
     },
     # reflexion: the memory entry of a reflection has no timestamp in the prompts that show it
-    "reflexion": {**_THINK_AFTER, 11: _LAST_MEMORY},
-    "reflexion_approval": {**_THINK_AFTER, 11: _LAST_MEMORY},
-    "reflexion_denied": {15: {"call_result_visible", "context_key_order"}},
+    "reflexion": {**_AFTER_TOOL, **_THINK_AFTER, 11: _LAST_MEMORY},
+    "reflexion_approval": {**_AFTER_TOOL, **_THINK_AFTER, 11: _LAST_MEMORY},
+    "reflexion_denied": _DENIED,
     "reflexion_stall": _STALLED,
-    "reflexion_forced_stop": {**_THINK_AFTER, 14: _LAST_MEMORY},
+    "reflexion_forced_stop": {
+        **_AFTER_TOOL,
+        **_THINK_AFTER,
+        **{i: _DROP for i in (11, 12, 13)},
+        14: _LAST_MEMORY,
+    },
     "reflexion_unknown_tool": _STALLED,
-    "reflexion_empty_input": {**_THINK_AFTER, 11: _LAST_MEMORY},
+    "reflexion_empty_input": {**_AFTER_TOOL, **_THINK_AFTER, 11: _LAST_MEMORY},
     "reflexion_timed_out_tool": {
-        **{i: {"timeout_sentence"} for i in range(3, 8)},
-        **{i: {"timeout_sentence", *_MEMORY} for i in (8, 9, 10)},
-        11: {"timeout_sentence", *_LAST_MEMORY},
+        **{i: _SLOW for i in range(3, 8)},
+        **{i: {*_SLOW, *_MEMORY} for i in (8, 9, 10)},
+        11: {*_SLOW, *_LAST_MEMORY},
     },
 }
+
+
+def _keys_only(outcome: dict[str, Any]) -> dict[str, Any]:
+    """*outcome* of the handler path with each tool's parameters read as key names (D-001)."""
+    return {
+        **outcome,
+        "tools": [[name, list(params)] for name, params in outcome["tools"]],
+    }
 
 
 @functools.cache
@@ -95,33 +122,87 @@ def _graph(name: str) -> dict[str, Any]:
     return runs.run_graph_row(name)
 
 
+def _template(name: str) -> dict[str, Any]:
+    return json.loads(runs.graph_doc(name).read_text(encoding="utf-8"))
+
+
+def _instance(name: str, tools: Any = None, **options: Any) -> Any:
+    """The expanded definition of document *name* (``*_approval`` selects the variant) for *tools*."""
+    from fsm_llm.agents.pattern_tools import tool_options
+    from fsm_llm.core.definitions.executable_instance import instantiate_envelope
+    from fsm_llm.core.verify.executable import load_executable
+    from fsm_llm.engine.executables.namespaces import namespace_resolver
+
+    envelope, report = load_executable(_template(name), resolver=namespace_resolver())
+    assert report.is_valid, report.errors
+    values = {
+        "tools": tool_options(tools or runs._tools(many=True)),
+        "max_iterations": 5,
+        **options,
+    }
+    declared = envelope.body.options_schema.properties
+    definition, _record = instantiate_envelope(
+        envelope,
+        options={k: v for k, v in values.items() if k in declared},
+        variables={
+            "think_instructions": "T",
+            "context_names": "C",
+            "tool_names": "search, calc",
+        },
+        variants=runs.graph_variants(name),
+    )
+    return definition
+
+
 class TestTheGraphDocuments:
-    @pytest.mark.parametrize("name", _GRAPHS)
+    @pytest.mark.parametrize("name", _DOCUMENTS)
     def test_a_document_binds_no_handler_hook_or_callable(self, name):
-        document = json.loads(runs.graph_doc(name).read_text(encoding="utf-8"))
-        assert document["kind"] == "fsm"
-        assert set(document["body"]) == {"fsm"}
+        document = _template(name)
+        assert document["kind"] == "pattern"
+        assert set(document["body"]) == {
+            "fsm",
+            "handlers",
+            "options_schema",
+            "options",
+            "variants",
+        }
+        assert document["body"]["handlers"] == []
         assert set(document.get("requires", {})) <= {"tools"}
         assert document["lifecycle"] == "draft"
         body = json.dumps(document["body"])
-        for binding in ('"handlers"', '"hooks"', '"callables"', '"registry"'):
+        for binding in ('"hooks"', '"callables"', '"registry"', '"run"'):
             assert binding not in body
 
-    @pytest.mark.parametrize("name", _GRAPHS)
+    @pytest.mark.parametrize("name", _DOCUMENTS)
+    def test_a_document_is_a_template_with_a_header_of_its_id_alone(self, name):
+        document = _template(name)
+        fsm = document["body"]["fsm"]
+        assert fsm["template"] == {"id": document["id"]}
+        assert fsm["version"] == "5.0"
+        assert "run_tool" not in fsm["states"]
+        assert set(document["body"]["options_schema"]["properties"]) == {
+            "tools",
+            "max_iterations",
+            *(("max_reflections",) if name == "reflexion" else ()),
+        }
+
+    @pytest.mark.parametrize("name", _DOCUMENTS)
     def test_a_document_loads_under_the_current_loader(self, name):
         from fsm_llm.core.verify.executable import load_executable
         from fsm_llm.engine.executables.namespaces import namespace_resolver
 
-        document = json.loads(runs.graph_doc(name).read_text(encoding="utf-8"))
-        assert document["body"]["fsm"]["version"] == "5.0"
-        _envelope, report = load_executable(document, resolver=namespace_resolver())
+        _envelope, report = load_executable(
+            _template(name), resolver=namespace_resolver()
+        )
         assert report.is_valid, report.errors
 
     @pytest.mark.parametrize("name", _GRAPHS)
-    def test_a_document_passes_the_loader_and_validator_of_check_fsm(self, name):
-        document = json.loads(runs.graph_doc(name).read_text(encoding="utf-8"))
-        body = document["body"]["fsm"]
-        report = check_fsm(body, inputs=document["contract"]["inputs"])
+    def test_an_expanded_document_passes_the_loader_and_validator_of_check_fsm(
+        self, name
+    ):
+        definition = _instance(name)
+        body = definition.model_dump(mode="json", exclude_none=True)
+        report = check_fsm(body, inputs=_template(name)["contract"]["inputs"])
         assert report.load_errors == []
         # the data-flow analysis is conservative about a handler-only key read with no default
         # (`forced_stop_reason`) or set on some paths only; nothing else is an error
@@ -132,45 +213,43 @@ class TestTheGraphDocuments:
         )
 
     @pytest.mark.parametrize("name", _GRAPHS)
-    def test_a_document_builds_its_trace_entries_with_obj_and_no_clock(self, name):
+    def test_an_expanded_document_builds_its_trace_entries_with_obj_and_no_clock(
+        self, name
+    ):
         text = runs.graph_doc(name).read_text(encoding="utf-8")
-        document = json.loads(text)
-        states = document["body"]["fsm"]["states"]
+        states = _template(name)["body"]["fsm"]["states"]
         for state in ("recorded_ok", "recorded_failed"):
             entry = states[state]["set"]["agent_trace"]["merge"][1]["obj"]
+            # D-001 of plan b6b24aef: the key names of the input, never its values
             assert entry[0::2] == [
                 "iteration",
                 "thought",
                 "action",
                 "observation",
-                "tool_input",
+                "tool_input_keys",
                 "tool_status",
             ]
         assert "timestamp" not in text
 
     @pytest.mark.parametrize("family", ["react", "reflexion"])
-    def test_the_approval_twin_differs_from_the_plain_one_in_nothing_but_its_gate(
+    def test_the_approval_variant_differs_from_the_plain_run_in_nothing_but_its_gate(
         self, family
     ):
-        plain = json.loads(runs.graph_doc(family).read_text(encoding="utf-8"))
-        approval = json.loads(
-            runs.graph_doc(f"{family}_approval").read_text(encoding="utf-8")
-        )
-        assert set(plain["body"]["fsm"]["states"]) == set(
-            approval["body"]["fsm"]["states"]
-        )
-        changed = {
-            state
-            for state, body in plain["body"]["fsm"]["states"].items()
-            if body != approval["body"]["fsm"]["states"][state]
-        }
-        assert changed == {"run_tool", "conclude"}
+        plain = _instance(family).states
+        approval = _instance(f"{family}_approval").states
+        assert set(plain) == set(approval)
+        changed = {s for s in plain if plain[s] != approval[s]}
+        assert changed == {"run_search", "run_calc", "conclude"}
+        for state in ("run_search", "run_calc"):
+            assert approval[state].set == {
+                **plain[state].set,
+                "approval_required": True,
+            }
 
     def test_the_reflexion_graph_keeps_its_memory_in_a_capped_array_of_obj_entries(
         self,
     ):
-        document = json.loads(runs.graph_doc("reflexion").read_text(encoding="utf-8"))
-        states = document["body"]["fsm"]["states"]
+        states = _template("reflexion")["body"]["fsm"]["states"]
         remember = states["remember"]["set"]
         entry = remember["episodic_memory"]["merge"][1]["obj"]
         assert entry[0::2] == [
@@ -181,8 +260,8 @@ class TestTheGraphDocuments:
             "lessons",
         ]
         assert "timestamp" not in json.dumps(states)
-        # the cap is the document variable, the count is the visit counter of the reflect state
-        assert "{{max_reflections}}" in json.dumps(remember)
+        # the cap is the option, the count is the visit counter of the reflect state
+        assert "options.max_reflections" in json.dumps(remember)
         assert remember["reflection_count"] == {"var": "visits.reflect"}
         assert set(states["reflect"]["clear"]) == {"reflection", "lessons"}
         assert set(states["evaluate"]["clear"]) == {
@@ -265,7 +344,7 @@ class TestTheEnumeratedDifferences:
         assert [r["label"] for r in graph["requests"]] == [
             r["label"] for r in handler["requests"]
         ]
-        assert graph["outcome"] == handler["outcome"]
+        assert graph["outcome"] == _keys_only(handler["outcome"])
 
     def test_no_row_lists_a_kind_outside_the_vocabulary(self):
         listed = set().union(
@@ -296,7 +375,8 @@ class TestTheEnumeratedDifferences:
         finally:
             ToolRegistry.execute = original  # type: ignore[method-assign]
         assert seen[0] == seen[1] == [("search", {"x": runs._TASK})]
-        assert uncached["outcome"]["tools"] == [["search", {"x": runs._TASK}]]
+        # the observation names the key the call passed, never the task text it recovered (D-001)
+        assert uncached["outcome"]["tools"] == [["search", ["x"]]]
 
     @pytest.mark.parametrize("family", ["react", "reflexion"])
     def test_the_timed_out_row_ends_ok_on_both_paths(self, family):
@@ -349,7 +429,7 @@ class TestTheReflectionCap:
         handler, graph = _cap_runs()
         assert handler["outcome"]["stop_reason"] == "forced_pass"
         assert graph["outcome"]["status"] == handler["outcome"]["status"] == "failed"
-        assert graph["outcome"]["tools"] == handler["outcome"]["tools"]
+        assert graph["outcome"]["tools"] == _keys_only(handler["outcome"])["tools"]
 
     def test_the_differences_are_the_listed_kinds_and_one_key_order(self):
         handler, graph = _cap_runs()
@@ -360,6 +440,7 @@ class TestTheReflectionCap:
             "trace_timestamp",
             "memory_timestamp",
             "context_key_order",
+            "input_values_dropped",
         }
 
 
@@ -424,6 +505,116 @@ class TestTheDifferenceVocabularyCatchesWhatItDoesNotList:
         # any other difference in the same entry is not hidden by it
         other = {**entry, "episode": 2}
         assert "unexplained" in diff.explain(extraction(stamped), extraction(other))
+
+    def test_the_dropped_input_values_are_recognised_in_every_place_they_show(self):
+        handler = {
+            "task": "t",
+            "observations": [
+                "[Step 1] Tool: s | Input: {'x': '1', 'n': 2} | Result: r"
+            ],
+            "agent_trace": [
+                {
+                    "iteration": 1,
+                    "action": "s({'x': '1', 'n': 2})",
+                    "tool_input": {"x": "1", "n": 2},
+                    "tool_status": "success",
+                }
+            ],
+            "agent_feedback": "The human reviewer denied the call s({'x': '1'}). Do not repeat it.",
+            "refused_actions": [
+                "s({'x': '1'}): was refused by the human approver and was not performed."
+            ],
+        }
+        graph = {
+            "task": "t",
+            "observations": ["[Step 1] Tool: s | Input keys: ['x', 'n'] | Result: r"],
+            "agent_trace": [
+                {
+                    "iteration": 1,
+                    "action": "s(['x', 'n'])",
+                    "tool_input_keys": ["x", "n"],
+                    "tool_status": "success",
+                }
+            ],
+            "agent_feedback": "The human reviewer denied the call s(['x']). Do not repeat it.",
+            "refused_actions": [
+                "s(['x']): was refused by the human approver and was not performed."
+            ],
+        }
+        assert diff.explain(self._request(handler), self._request(graph)) == {
+            "input_values_dropped"
+        }
+
+        # the flat text of an extraction request (a dict in `context`, the same text in the prompt)
+        def shown(c: dict[str, Any]) -> dict[str, Any]:
+            text = {k: v for k, v in c.items() if k != "agent_trace"}
+            return {"context": text, "system_prompt": json.dumps(text)}
+
+        assert diff.explain(shown(handler), shown(graph)) == {"input_values_dropped"}
+        # a trace entry in a dumped request (compact, keys sorted), an empty input included
+        for values, keys in (({"x": "1"}, ["x"]), ({}, [])):
+            old = {
+                "context": {"agent_trace": [{"tool_input": values, "tool_status": "s"}]}
+            }
+            new = {
+                "context": {
+                    "agent_trace": [{"tool_input_keys": keys, "tool_status": "s"}]
+                }
+            }
+            assert diff.explain(old, new) == {"input_values_dropped"}
+
+    @pytest.mark.parametrize(
+        "mutant",
+        [
+            # the graph still writes a value under the new label
+            {"observations": ["[Step 1] Tool: s | Input keys: {'x': '1'} | Result: r"]},
+            # another key list, another tool, another step
+            {"observations": ["[Step 1] Tool: s | Input keys: ['y'] | Result: r"]},
+            {"observations": ["[Step 1] Tool: t | Input keys: ['x'] | Result: r"]},
+            {"observations": ["[Step 2] Tool: s | Input keys: ['x'] | Result: r"]},
+            # the result is not part of the difference
+            {"observations": ["[Step 1] Tool: s | Input keys: ['x'] | Result: other"]},
+        ],
+    )
+    def test_a_dropped_input_cannot_hide_another_difference(self, mutant):
+        want = self._request(
+            {"observations": ["[Step 1] Tool: s | Input: {'x': '1'} | Result: r"]}
+        )
+        assert "unexplained" in diff.explain(want, self._request(mutant))
+
+    def test_a_trace_entry_that_keeps_its_input_values_is_unexplained(self):
+        want = self._request(
+            {"agent_trace": [{"tool_input": {"x": "1"}, "tool_status": "success"}]}
+        )
+        kept = self._request(
+            {
+                "agent_trace": [
+                    {
+                        "tool_input": {"x": "1"},
+                        "tool_input_keys": ["x"],
+                        "tool_status": "success",
+                    }
+                ]
+            }
+        )
+        assert "unexplained" in diff.explain(want, kept)
+        other = self._request(
+            {"agent_trace": [{"tool_input_keys": ["y"], "tool_status": "success"}]}
+        )
+        assert "unexplained" in diff.explain(want, other)
+
+    def test_an_input_with_nested_braces_or_an_escape_is_not_read(self):
+        nested = "[Step 1] Tool: s | Input: {'x': {'y': 1}} | Result: r"
+        dropped = "[Step 1] Tool: s | Input keys: ['x'] | Result: r"
+        assert "unexplained" in diff.explain(
+            self._request({"observations": [nested]}),
+            self._request({"observations": [dropped]}),
+        )
+        quoted = "[Step 1] Tool: s | Input: {'x': 'say \"hi\"'} | Result: r"
+        assert "unexplained" in diff.explain(
+            self._request({"observations": [quoted]}),
+            self._request({"observations": [dropped]}),
+        )
 
     @pytest.mark.parametrize(
         "mutant",

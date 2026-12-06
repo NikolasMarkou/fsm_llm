@@ -24,11 +24,14 @@ Interface contract:
 - ``graph_agent(pattern, *, tools, approver, model, ...)`` and ``run_graph_case(pattern, *, tools,
   approver, script, ...)`` (plan 31d45e86 steps 1 and 10): the seam of the graph conversion. ``pattern`` is
   the name of a shipped pattern file, the ``Path`` of a pattern document, or the ``Path`` of a graph
-  document (kind ``fsm``, no handler: ``tests/fixtures/graphs/``, ``graph_doc(name)``); ``tools`` a
-  ``ToolRegistry``; ``approver`` a ``HumanInTheLoop`` or ``None``. A pattern runs through ``PatternAgent`` and
-  its handler library. A graph document runs through ``GraphAgent``: an ``FsmBodyExecutable`` built with
-  ``approver=``, instantiated with the text variables the pattern path computes (``think_instructions``,
-  ``context_names``, ``max_iterations``), run on ``RunContext(llm_interface=, tools=)``. Both return the
+  template (kind ``pattern``, ``body.fsm`` carries a ``template`` header, no handler:
+  ``tests/fixtures/graph_templates/``, ``graph_doc(name)``, the ``approval`` variant for ``*_approval``,
+  ``graph_variants(name)``); ``tools`` a ``ToolRegistry``; ``approver`` a ``HumanInTheLoop`` or ``None``.
+  A pattern runs through ``PatternAgent`` and its handler library. A graph template runs through
+  ``GraphAgent``: its options derived from the tools (``agents.pattern_tools.tool_options``) and the
+  config, its text variables the ones the pattern path computes (``think_instructions``,
+  ``context_names``, ``tool_names``), an ``FsmBodyExecutable`` machinery built with ``approver=``, run on
+  ``RunContext(llm_interface=, tools=)``. Both return the
   same shape, so one row compares both paths. ``run_graph_case`` returns ``{"requests", "outcome"}`` of
   ``run_case``. Failure mode: a run that raises is recorded as ``{"raised": <type name>}``; a pattern
   name that is not shipped is a ``KeyError``.
@@ -36,7 +39,8 @@ Interface contract:
   fields are DERIVED because a ``RunResult`` cannot hold them: ``stop_reason`` (from the terminal ``result``
   of the graph: ``ok`` is ``answered``, ``aborted/budget_spent`` is ``max_iterations``, ``failed`` with no
   reason is ``stalled``, the lossy inverse of ``core.codes.status_of_stop_reason``), ``tools`` (the tool
-  name and parameters parsed back from the ``observations`` output, the one place a graph keeps them) and
+  name and the KEY names of its input parsed back from the ``observations`` output, the one place a graph
+  keeps them: D-001 of plan b6b24aef, a graph never records a tool input value) and
   ``answer`` (the last spoken reply, ``RunResult.answer``).
 - The negative-path rows (``_negative_cases``: denied approval, stall, forced stop, unknown tool, empty
   input recovery, timed-out tool, for ``react`` and ``reflexion``) are cases whose agent is built by
@@ -348,12 +352,21 @@ def _document(pattern: str | Path) -> Any:
     return envelope
 
 
-GRAPHS = Path(__file__).resolve().parent / "fixtures" / "graphs"
+TEMPLATES = Path(__file__).resolve().parent / "fixtures" / "graph_templates"
 
 
 def graph_doc(name: str) -> Path:
-    """The path of the graph document *name* (``react``, ``react_approval``, ...) under ``tests/fixtures/graphs``."""
-    return GRAPHS / f"{name}.json"
+    """The path of the template document of *name* (``react``, ``react_approval``, ``reflexion``, ...).
+
+    ``react_approval`` is the document ``react.json`` run with the ``approval`` variant
+    (``graph_variants``): the approval pair of the static twins is one document and a variant.
+    """
+    return TEMPLATES / f"{name.removesuffix('_approval')}.json"
+
+
+def graph_variants(name: str) -> tuple[str, ...]:
+    """The variants a row document name selects (``("approval",)`` for ``*_approval``)."""
+    return ("approval",) if name.endswith("_approval") else ()
 
 
 #: ``(status, reason)`` of a graph terminal state to the ``StopReason`` the agent classes report: the
@@ -364,7 +377,7 @@ _STOP_REASON_OF = {
     ("failed", None): "stalled",
 }
 _OBSERVATION_LINE = re.compile(
-    r"\[Step \d+\] Tool: (.+?) \| Input: (.*) \| Result: ", re.S
+    r"\[Step \d+\] Tool: (.+?) \| Input keys: (.*) \| Result: ", re.S
 )
 
 
@@ -394,12 +407,17 @@ def _graph_tool_calls(observations: Any) -> list[Any]:
 
 
 class GraphAgent:
-    """A graph document run through ``FsmBodyExecutable`` (the graph twin of ``PatternAgent``).
+    """A graph template run through ``FsmBodyExecutable`` machinery (the graph twin of ``PatternAgent``).
 
-    Interface contract: ``GraphAgent(path, *, tools, approver, model, config)``; ``run(task)`` returns a
-    ``GraphResult`` and never keeps state between runs (a fresh executable per run). ``run_stream`` is not
-    supported (a graph has no stream path yet): ``NotImplementedError``. Failure mode: an envelope the
-    loader refuses is an ``AssertionError`` naming the errors; a run error propagates.
+    Interface contract: ``GraphAgent(path, *, tools, approver, model, config, variants=())``; ``run(task)``
+    returns a ``GraphResult`` and never keeps state between runs (a fresh instance per run). The document is
+    a kind ``pattern`` envelope whose ``body.fsm`` is a template (handlers empty); each run derives its
+    options from the tools (``agents.pattern_tools.tool_options``, ``max_iterations`` of the config and
+    ``max_reflections`` of the defaults, only the ones the document declares), its text variables the way
+    ``pattern_fsm`` builds them, instantiates with the *variants* and runs the definition under
+    ``RunContext(llm_interface=, tools=)`` with ``approver=``. ``run_stream`` is not supported (a graph has
+    no stream path yet): ``NotImplementedError``. Failure mode: an envelope the loader refuses is an
+    ``AssertionError`` naming the errors; a run error propagates.
     """
 
     def __init__(
@@ -410,6 +428,7 @@ class GraphAgent:
         approver: HumanInTheLoop | None,
         model: LLMInterface,
         config: AgentConfig,
+        variants: tuple[str, ...] = (),
     ) -> None:
         from fsm_llm.core.verify.executable import load_executable
         from fsm_llm.engine.executables.namespaces import namespace_resolver
@@ -424,13 +443,27 @@ class GraphAgent:
         self.approver = approver
         self.model = model
         self.config = config
+        self.variants = variants
+
+    def options(self) -> dict[str, Any]:
+        """The options of the run: only the ones the document declares."""
+        from fsm_llm.agents.constants import Defaults
+        from fsm_llm.agents.pattern_tools import tool_options
+
+        values = {
+            "tools": tool_options(self.tools),
+            "max_iterations": self.config.max_iterations,
+            "max_reflections": Defaults.MAX_REFLECTIONS,
+        }
+        declared = self.envelope.body.options_schema.properties
+        return {name: value for name, value in values.items() if name in declared}
 
     def variables(self, task: str) -> dict[str, str]:
-        """The text variables of the graph, built the way ``pattern_fsm`` builds them for the pattern.
+        """The text variables of the document, built the way ``pattern_fsm`` builds them for the pattern.
 
         Only the variables the document declares are given. ``context_names`` lists the keys the
         ``think`` fields of the document read (``loop_field_context_keys`` of the pattern, so reflexion
-        adds ``episodic_memory``); ``max_reflections`` is the pattern's default option.
+        adds ``episodic_memory``).
         """
         from fsm_llm.agents.constants import Defaults
         from fsm_llm.agents.fsm_definitions._loop import loop_field_context_keys
@@ -446,21 +479,34 @@ class GraphAgent:
                 self.tools, task_description=task[: Defaults.MAX_TASK_PREVIEW_LENGTH]
             ),
             "context_names": ", ".join(repr(key) for key in keys),
-            "max_iterations": str(self.config.max_iterations),
-            "max_reflections": str(Defaults.MAX_REFLECTIONS),
             "tool_names": ", ".join(tool.name for tool in self.tools.list_tools()),
         }
         declared = set(self.envelope.variables)
         return {name: text for name, text in values.items() if name in declared}
 
+    def definition(self, task: str) -> Any:
+        """The instantiated definition and its record (options, variables, variants) for *task*."""
+        from fsm_llm.core.definitions.executable_instance import instantiate_envelope
+
+        return instantiate_envelope(
+            self.envelope,
+            options=self.options(),
+            variables=self.variables(task),
+            variants=self.variants,
+        )
+
     def run(
         self, task: str, initial_context: dict[str, Any] | None = None
     ) -> GraphResult:
+        from fsm_llm.core.definitions.executable_instance import definition_digest
         from fsm_llm.engine.context import RunContext
-        from fsm_llm.engine.executables.adapters import FsmBodyExecutable
+        from fsm_llm.engine.executables.adapters import FsmBodyExecutable, FsmInstance
 
+        definition, record = self.definition(task)
         executable = FsmBodyExecutable(self.envelope, approver=self.approver)
-        instance = executable.instantiate(variables=self.variables(task))
+        instance = FsmInstance(
+            executable, definition, record, definition_digest(definition)
+        )
         result = instance.run(
             {"task": task, "agent_trace": []},
             context=RunContext(llm_interface=self.model, tools=self.tools),
@@ -483,10 +529,11 @@ class GraphAgent:
 
 
 def _is_graph_document(pattern: str | Path) -> bool:
-    """True for the ``Path`` of a document whose kind is ``fsm`` (a graph, not a pattern)."""
+    """True for the ``Path`` of a pattern document whose ``body.fsm`` is a template (a graph pattern)."""
     if isinstance(pattern, str):
         return False
-    return json.loads(pattern.read_text(encoding="utf-8")).get("kind") == "fsm"
+    body = json.loads(pattern.read_text(encoding="utf-8")).get("body", {})
+    return isinstance(body.get("fsm"), dict) and "template" in body["fsm"]
 
 
 def graph_agent(
@@ -498,13 +545,14 @@ def graph_agent(
     config: AgentConfig | None = None,
     options: Mapping[str, Any] | None = None,
     callables: Mapping[str, Any] | None = None,
+    variants: tuple[str, ...] = (),
 ) -> Any:
     """The agent that runs *pattern* with *tools* and *approver* (``run`` and ``run_stream``).
 
     The seam of the graph conversion (plan 31d45e86): a pattern name or pattern document runs on
-    ``PatternAgent`` and the handler library; a graph document (kind ``fsm``) runs on ``GraphAgent``
-    through ``FsmBodyExecutable``. The signature is the same, so a row built on it compares the two
-    paths unchanged.
+    ``PatternAgent`` and the handler library; a graph template (a pattern document whose ``body.fsm``
+    carries a ``template`` header, plan b6b24aef) runs on ``GraphAgent`` with the *variants* given. The
+    signature is the same, so a row built on it compares the two paths unchanged.
     """
     if not isinstance(pattern, str) and _is_graph_document(pattern):
         return GraphAgent(
@@ -513,6 +561,7 @@ def graph_agent(
             approver=approver,
             model=model,
             config=config or _config(),
+            variants=variants,
         )
     from fsm_llm.agents.pattern_agent import PatternAgent
 
@@ -534,6 +583,7 @@ def _react(
     approver: Callable[[], HumanInTheLoop | None] = lambda: None,
     max_iterations: int = 5,
     options: Mapping[str, Any] | None = None,
+    variants: tuple[str, ...] = (),
 ) -> Callable[[ScriptedModel], BaseAgent]:
     """A ``Case.build`` for a react-family file through ``graph_agent`` (fresh tools per build)."""
     return lambda m: graph_agent(
@@ -543,6 +593,7 @@ def _react(
         model=m,
         config=_config(max_iterations=max_iterations),
         options=options,
+        variants=variants,
     )
 
 
@@ -797,6 +848,7 @@ def run_graph_case(
     script: Mapping[str, Any] | None = None,
     max_iterations: int = 5,
     options: Mapping[str, Any] | None = None,
+    variants: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Run the pattern file *pattern* once on a scripted model: ``{"requests", "outcome"}``.
 
@@ -811,6 +863,7 @@ def run_graph_case(
             approver=approver,
             max_iterations=max_iterations,
             options=options,
+            variants=variants,
         ),
         task=task,
         tool=tool,
@@ -876,6 +929,7 @@ def run_graph_row(name: str) -> dict[str, Any]:
         tool=case.tool,
         script=case.script,
         max_iterations=max_iterations,
+        variants=graph_variants(document),
     )
 
 

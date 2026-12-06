@@ -586,26 +586,29 @@ class TestOriginAndIdentity:
 # ---------------------------------------------------------------- documents with no template
 
 
-_PINNED = {
-    "react.json": "fsm_react_graph_06857add",
-    "react_approval.json": "fsm_react_graph_approval_f8bbca9d",
-    "reflexion.json": "fsm_reflexion_graph_69c23e11",
-    "reflexion_approval.json": "fsm_reflexion_approval_graph_f51b234d",
-}
+#: shipped plain documents (no ``template`` header): the strategy files of ``reasoning`` hold their FSM in
+#: ``body.fsm``. The static graph twins of react and reflexion that pinned this rule before plan b6b24aef
+#: became templates (``tests/fixtures/graph_templates/``).
+_PLAIN = ("analytical", "deductive", "critical", "classifier")
 
 
 class TestPlainDocumentsAreUntouched:
-    @pytest.mark.parametrize("name", sorted(_PINNED))
-    def test_the_graph_twins_keep_their_fsm_id(self, name, tmp_path):
+    @pytest.mark.parametrize("name", _PLAIN)
+    def test_a_shipped_plain_document_keeps_its_object_and_its_fsm_id(
+        self, name, tmp_path
+    ):
         envelope = json.loads(
-            (REPO / "tests/fixtures/graphs" / name).read_text(encoding="utf-8")
+            (REPO / "src/fsm_llm/reasoning/strategies" / f"{name}.json").read_text(
+                encoding="utf-8"
+            )
         )
         body = envelope["body"]["fsm"]
+        assert not is_template(body)
         assert expand_document(body) is body
-        assert fsm_id_of(FSMDefinition(**body)) == _PINNED[name]
+        want = fsm_id_of(FSMDefinition(**body))
         path = tmp_path / "fsm.json"
         path.write_text(json.dumps(body), encoding="utf-8")
-        assert fsm_id_of(load_fsm_from_file(str(path))) == _PINNED[name]
+        assert fsm_id_of(load_fsm_from_file(str(path))) == want
 
     def test_a_sample_of_example_definitions_loads_to_the_same_id(self):
         paths = sorted(glob.glob(str(REPO / "examples/*/*/fsm*.json")))[:25]

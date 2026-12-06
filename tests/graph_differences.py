@@ -19,6 +19,12 @@ The kinds (the only ones ``explain`` ever returns besides ``unexplained``):
   ``tool_timeout`` of the record and writes one fixed sentence.
 - ``context_key_order``: the same context keys with the same values in another order (the refusal keys of
   a denied call are written at another point of the turn).
+- ``input_values_dropped`` (plan b6b24aef, D-001): a graph never writes the VALUES of a tool input into an
+  observation, a trace entry or a refusal text; it writes the key names the call passed. The handler
+  path's ``Input: {'x': '1'}`` is the graph's ``Input keys: ['x']``, ``search({'x': '1'})`` is
+  ``search(['x'])`` (an ``action``, a denied-call feedback, a ``refused_actions`` entry) and a trace
+  entry's ``tool_input`` dict is its ``tool_input_keys`` list. Only a dict repr or JSON object with no
+  nested braces and no escape is read; anything else is left as it is and so is ``unexplained``.
 
 Interface contract:
 
@@ -34,6 +40,7 @@ undone, so one difference cannot hide another: the check ends with a comparison 
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import re
@@ -48,6 +55,7 @@ KINDS = frozenset(
         "call_result_visible",
         "timeout_sentence",
         "context_key_order",
+        "input_values_dropped",
     }
 )
 
@@ -65,6 +73,83 @@ _GRAPH_TIMEOUT = "stopped waiting; its outcome is unknown"
 #: shows it, inside the dumped request text (keys sorted there, so ``timestamp`` is last; the quotes are
 #: escaped because the JSON is a string of the request)
 _MEMORY_TIMESTAMP_TEXT = re.compile(r', \\"timestamp\\": \\"<ts>\\"')
+#: the places a handler writes the VALUES of a tool input, in the flat text of a dumped request (a dict
+#: repr has no nested braces and no backslash here: a value that has either is not read)
+_REPR = r"(\{[^{}\\]*\})"
+_OBSERVED_INPUT = re.compile(r"\| Input: " + _REPR + r" \| Result: ")
+_CALL_AFTER_ACTION = re.compile(r'(\\*"action\\*": \\*")(\w+)\(' + _REPR + r"\)")
+_CALL_DENIED = re.compile(
+    r"(denied the call )(\w+)\(" + _REPR + r"\)(?=\. Do not repeat)"
+)
+_CALL_REFUSED = re.compile(
+    r"()(\w+)\(" + _REPR + r"\)(?=: was refused by the human approver)"
+)
+_TRACE_INPUT_TEXT = re.compile(
+    r'(\\*"tool_input)(\\*": )(\{[^{}\\]*\})(?=, \\*"tool_status)'
+)
+
+
+def _keys_of(text: str) -> list[str] | None:
+    """The key names of a dict repr or a JSON object written as *text*, or ``None`` (not read)."""
+    try:
+        value = ast.literal_eval(text)
+    except (ValueError, SyntaxError):
+        return None
+    return [str(key) for key in value] if isinstance(value, dict) else None
+
+
+def _drop_values_text(text: str) -> tuple[str, bool]:
+    """*text* with every handler-path tool input value written as the graph writes it (and whether any was)."""
+    changed = False
+
+    def observed(found: re.Match[str]) -> str:
+        nonlocal changed
+        keys = _keys_of(found.group(1))
+        if keys is None:
+            return found.group(0)
+        changed = True
+        return f"| Input keys: {keys} | Result: "
+
+    def call(found: re.Match[str]) -> str:
+        nonlocal changed
+        keys = _keys_of(found.group(3))
+        if keys is None:
+            return found.group(0)
+        changed = True
+        return f"{found.group(1)}{found.group(2)}({keys})"
+
+    def entry(found: re.Match[str]) -> str:
+        nonlocal changed
+        try:
+            value = json.loads(found.group(3))
+        except ValueError:
+            return found.group(0)
+        if not isinstance(value, dict):
+            return found.group(0)
+        changed = True
+        return f"{found.group(1)}_keys{found.group(2)}{json.dumps(list(value))}"
+
+    text = _OBSERVED_INPUT.sub(observed, text)
+    for pattern in (_CALL_AFTER_ACTION, _CALL_DENIED, _CALL_REFUSED):
+        text = pattern.sub(call, text)
+    return _TRACE_INPUT_TEXT.sub(entry, text), changed
+
+
+def _drop_trace_inputs(entries: Any) -> bool:
+    """Rename ``tool_input`` (a dict) of each trace entry to ``tool_input_keys`` (its key list), in place."""
+    changed = False
+    if not isinstance(entries, list):
+        return False
+    for position, item in enumerate(entries):
+        if isinstance(item, dict) and isinstance(item.get("tool_input"), dict):
+            entries[position] = {
+                ("tool_input_keys" if key == "tool_input" else key): (
+                    list(value) if key == "tool_input" else value
+                )
+                for key, value in item.items()
+            }
+            changed = True
+    return changed
 
 
 def _context_of(request: dict[str, Any]) -> tuple[dict[str, Any], re.Match[str]] | None:
@@ -108,10 +193,15 @@ def explain(handler: dict[str, Any], graph: dict[str, Any]) -> frozenset[str]:
     if _MEMORY_TIMESTAMP_TEXT.search(handler_text):
         kinds.add("memory_timestamp")
         handler_text = _MEMORY_TIMESTAMP_TEXT.sub("", handler_text)
+    handler_text, dropped = _drop_values_text(handler_text)
+    if dropped:
+        kinds.add("input_values_dropped")
     handler = json.loads(handler_text)
     shown = handler.get(
         "context"
     )  # an extraction request carries the context it shows, as a dict
+    if isinstance(shown, dict) and _drop_trace_inputs(shown.get("agent_trace")):
+        kinds.add("input_values_dropped")
     if isinstance(shown, dict) and isinstance(shown.get("episodic_memory"), list):
         for entry in shown["episodic_memory"]:
             if isinstance(entry, dict) and "timestamp" in entry:
@@ -123,6 +213,8 @@ def explain(handler: dict[str, Any], graph: dict[str, Any]) -> frozenset[str]:
     g_data = copy.deepcopy(graph_context[0]) if graph_context else None
     if h_data is not None and g_data is not None:
         h_data = copy.deepcopy(h_data)
+        if _drop_trace_inputs(h_data.get("agent_trace")):
+            kinds.add("input_values_dropped")
         if "call_result" in g_data and "call_result" not in h_data:
             del g_data["call_result"]
             kinds.add("call_result_visible")
