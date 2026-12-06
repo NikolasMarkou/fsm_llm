@@ -22,6 +22,7 @@ from fsm_llm.constants import (
 from fsm_llm.core.state_kinds import SYNTHESIZE_SAMPLES, definition_problem, kind_of
 from fsm_llm.logging import logger
 
+from .arrival import arrival_problem
 from .classification import ClassificationResult
 from .limits import CONVERSATION_SUMMARY_MAX_CHARS
 from .pass_models import DataExtractionResponse, ResponseGenerationResponse
@@ -259,6 +260,9 @@ class FSMDefinition(BaseModel):
             raise ValueError("No terminal states are reachable from initial state")
 
         self._check_synthesize_states()
+        problem = arrival_problem(self, result_key_names(self))
+        if problem is not None:
+            raise ValueError(problem)
         problem = role_problem(self)
         if problem is not None:
             raise ValueError(problem)

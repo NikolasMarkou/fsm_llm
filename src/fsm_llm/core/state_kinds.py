@@ -68,7 +68,8 @@ Interface contract:
     ``result_names`` (the result keys of the whole definition: classification may
     write a listed ``handler_only`` key, never a result key; ``None`` closes
     classification by ``handler_only`` too), plus its own ``result_key`` (only
-    that state writes it). A ``frozenset``. The one arrival rule of G3 and G4
+    that state writes it), plus the keys of its ``set`` (the engine writes them on
+    arrival, handler-only or not). A ``frozenset``. The one arrival rule of G3 and G4
     (``core.verify.flow.declared_available``).
   - ``read_keys(state)``: the key names the state READS on arrival, in order: a
     kind that takes host keys (``call``: its ``inputs`` then its ``choose`` key).
@@ -92,7 +93,7 @@ Interface contract:
     loader): see the anchor at ``kind_call.check_result_edges``.
 
   - ``mentioned_keys(state)``: the key names the state declares or requires
-    (``required_context_keys``, each extraction's ``field_name``, each
+    (``required_context_keys``, the keys of its ``set``, each extraction's ``field_name``, each
     classification's ``field_name``, each edge condition's
     ``requires_context_keys``), in that order, duplicates kept; a gate that only
     reads a key in its logic does not mention it, and a ``result_key`` is not a
@@ -319,6 +320,9 @@ def _produced_keys(
     keys |= {
         c.field_name for c in getattr(state, "classification_extractions", None) or []
     } - closed
+    # a `set` key is written on arrival by the engine, so it is produced even when the author
+    # lists it handler-only (no extraction channel is involved)
+    keys |= set(getattr(state, "set", None) or {})
     own = spec.result_key(state)
     return frozenset(keys | {own}) if own else frozenset(keys)
 

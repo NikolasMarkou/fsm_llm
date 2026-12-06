@@ -40,7 +40,11 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from fsm_llm.constants import CONTEXT_KEY_AGENT_TRACE, RESERVED_CONTEXT_KEYS
+from fsm_llm.constants import (
+    CONTEXT_KEY_AGENT_TRACE,
+    RESERVED_CONTEXT_KEYS,
+    RESERVED_PUBLIC_CONTEXT_KEYS,
+)
 from fsm_llm.core.definitions import (
     FSMDefinition,
     State,
@@ -84,9 +88,11 @@ _INT_LIMITS = {
 }
 
 #: Names a compile may never declare or read: the framework keys and ours.
-_RESERVED_NAMES = frozenset(
-    {ABORT_CONTEXT_KEY, RESULT_CONTEXT_KEY, CONTEXT_KEY_AGENT_TRACE}
-) | frozenset(RESERVED_CONTEXT_KEYS)
+_RESERVED_NAMES = (
+    frozenset({ABORT_CONTEXT_KEY, RESULT_CONTEXT_KEY, CONTEXT_KEY_AGENT_TRACE})
+    | frozenset(RESERVED_CONTEXT_KEYS)
+    | RESERVED_PUBLIC_CONTEXT_KEYS
+)
 
 #: The keys of a ``classification_extractions`` entry a compile may use.
 _CLASSIFICATION_KEYS = frozenset(
@@ -269,6 +275,20 @@ def _edges(state: dict[str, Any]) -> Iterator[dict[str, Any]]:
     return (t for t in _items(state.get("transitions")) if isinstance(t, dict))
 
 
+def _arrival_key_names(state: dict[str, Any]) -> Iterator[str]:
+    """The names of the `set` keys, of the keys their expressions read and of the `clear`
+    keys of a raw state, at every position (a part that is not an object or list reads as
+    empty: ``bad-shape`` is reported once by ``check_policy``)."""
+    assignments = state.get("set")
+    for key, expression in assignments.items() if isinstance(assignments, dict) else ():
+        yield from _strs([key])
+        try:
+            yield from logic_referenced_keys(expression)
+        except (ValueError, TypeError, RecursionError):
+            pass  # malformed logic is gate G1's finding, not G5's
+    yield from _strs(state.get("clear"))
+
+
 def _key_names(state: dict[str, Any]) -> Iterator[str]:
     """Every context-key name a state declares or reads, at every position."""
     for extraction in _items(state.get("field_extractions")):
@@ -287,6 +307,9 @@ def _key_names(state: dict[str, Any]) -> Iterator[str]:
     completion = state.get("completion")
     if isinstance(completion, dict):
         yield from _strs([completion.get("result_key")])
+    # the `set` keys, the keys its expressions read and the `clear` keys (schema 5.0): a model
+    # may write only a public name, and may not read an internal one either
+    yield from _arrival_key_names(state)
     nested = state.get("synthesize")
     if isinstance(nested, dict):  # read at any depth; an absent result_key is fine
         yield from _strs(nested.get("inputs"))
@@ -421,7 +444,8 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
         ``internal-key``, ``secret-key``, ``control-text``,
         ``priority-reserved``, ``priority-type``, ``model-setting`` (a
         classification entry's ``model`` or ``prompt_config``), ``regex-pattern``,
-        ``completion-tool-not-allowed``, ``nested-synthesize``, ``call-state`` (a state
+        ``completion-tool-not-allowed``, ``nested-synthesize``, ``origin-set`` (a state ``origin``), ``handler-only-key`` (a ``set`` or
+        ``clear`` key the document lists in ``handler_only_keys``), ``call-state`` (a state
         that names a ``call`` target: the policy has no executables allow-list) or ``bad-shape``
         (a part that is not the object or list it must be); ``[]`` means the
         compile passes. Raw versus loaded: a lax load coerces only the
@@ -481,6 +505,7 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
             f"{len(states)} states, at most {policy.max_states}",
         )
     judge_names("", _strs(data.get("handler_only_keys")))
+    listed_handler_only = set(_strs(data.get("handler_only_keys")))
 
     for sid, state in states.items():
         sid = str(sid)
@@ -500,6 +525,27 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
                 sid,
                 f"state {_q(sid)} names a role: a compile may not set one",
             )
+        # One Graph plan 31d45e86, step 3: `origin` names the macro expander that produced a
+        # state, which a compile may not claim: refused by presence, as `role-set` is. Do NOT
+        # accept it as a harmless label (a later reader may trust it) and do NOT let
+        # unknown-key stand in (`origin` is a known field). The `set` and `clear` keys and the
+        # keys a `set` expression reads go through `judge_names` like every other key
+        # position, `visits` and `_visits` included.
+        if state.get("origin") is not None:
+            add(
+                "origin-set",
+                sid,
+                f"state {_q(sid)} sets an origin: only a macro expander may",
+            )
+        for field_name, expected in (("set", dict), ("clear", list)):
+            if state.get(field_name) is not None and not isinstance(
+                state[field_name], expected
+            ):
+                add(
+                    "bad-shape",
+                    sid,
+                    f"{field_name} of {_q(sid)} is not the right shape",
+                )
         if "synthesize" in state and policy.max_synthesis_depth <= 1:
             add("nested-synthesize", sid, "a nested synthesize is refused at depth 1")
         # DECISION plan-2026-11-28T050702-8525c797/D-003: a compile may not write a `call` state
@@ -586,6 +632,20 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
                     str(tool),
                 )
         judge_names(sid, _key_names(state))
+        # a `set` or `clear` key the document lists handler-only is closed to a model: only
+        # a handler or the host writes it (the loader refuses a result key for every origin)
+        assigned = set(
+            _strs(list(state["set"]) if isinstance(state.get("set"), dict) else [])
+        )
+        for name in sorted(
+            (assigned | set(_strs(state.get("clear")))) & listed_handler_only
+        ):
+            add(
+                "handler-only-key",
+                sid,
+                f"key {_q(name)} is handler-only: a compile may not set or clear it",
+                name,
+            )
     return out
 
 

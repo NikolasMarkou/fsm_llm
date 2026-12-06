@@ -232,6 +232,29 @@ def logic_has_extra_negation_operands(logic: Any) -> bool:
         return False
 
 
+def check_logic_operators(logic: Any) -> None:
+    """Raise ``ValueError`` unless `logic` is well-formed JsonLogic over the allow-list.
+
+    The one load-time rule of a JsonLogic expression, read by `TransitionCondition` (a gate)
+    and by the `set` expressions of a state: an empty or multi-key operator object, nesting
+    deeper than `MAX_JSONLOGIC_DEPTH` and an operator outside `ALLOWED_JSONLOGIC_OPERATIONS`
+    are refused (`_walk_logic_nodes` raises the first two). Contract: `logic` is any value; a
+    primitive or a list is data and passes. Never mutates it.
+    """
+    unknown = sorted(
+        {
+            op
+            for op, _arguments in _walk_logic_nodes(logic)
+            if op not in ALLOWED_JSONLOGIC_OPERATIONS
+        }
+    )
+    if unknown:
+        raise ValueError(
+            f"Unsupported JsonLogic operator(s): {unknown}. "
+            f"Allowed: {sorted(ALLOWED_JSONLOGIC_OPERATIONS)}"
+        )
+
+
 class TransitionCondition(BaseModel):
     """
     Enhanced transition condition with evaluation capabilities.
@@ -282,18 +305,7 @@ class TransitionCondition(BaseModel):
         """
         if self.logic is None:
             return self
-        unknown = sorted(
-            {
-                op
-                for op, _arguments in _walk_logic_nodes(self.logic)
-                if op not in ALLOWED_JSONLOGIC_OPERATIONS
-            }
-        )
-        if unknown:
-            raise ValueError(
-                f"Unsupported JsonLogic operator(s): {unknown}. "
-                f"Allowed: {sorted(ALLOWED_JSONLOGIC_OPERATIONS)}"
-            )
+        check_logic_operators(self.logic)
         return self
 
 

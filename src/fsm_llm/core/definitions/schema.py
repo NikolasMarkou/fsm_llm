@@ -48,8 +48,11 @@ EXECUTABLE_SCHEMA_ID = "fsm-llm/executable"
 # (the remedy is `fsm-llm-validate --upgrade`, recorded as BREAKING in CHANGELOG.md). Do NOT
 # put the role fields at tier "4.3" (a field with no honest tier fails the registry test) and
 # do NOT add a tier above the default.
+# Plan 31d45e86 D-012 (appended): the default moved 4.4 to 5.0 WITH the `set`, `clear`, `say`,
+# `result` and `origin` fields of a state, in one commit, by the same rule: an explicit
+# `"version": "4.4"` now moves its id and an omitted version keeps it.
 # The version an omitted `FSMDefinition.version` takes.
-SCHEMA_VERSION_DEFAULT = "4.4"
+SCHEMA_VERSION_DEFAULT = "5.0"
 
 # The oldest version this registry knows the shape of. A declared version
 # below it (or not of the form N.M) is "unknown": no finding, and
@@ -73,7 +76,9 @@ _TABLE: dict[str, dict[str, str]] = {
         "4.2": "synthesize",
         "4.3": "call",
         "4.4": "role",
+        "5.0": "set clear say result origin",
     },
+    "StateResult": {"5.0": "status reason"},
     "Transition": {
         "4.0": "target_state description conditions priority llm_description",
     },

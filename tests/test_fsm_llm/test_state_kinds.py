@@ -31,8 +31,9 @@ from tests.test_fsm_llm.support import _plain_state
 
 _MODULE = Path(sk.__file__)
 _PKG = _MODULE.parent.parent  # src/fsm_llm (the module sits in core/)
-# State fields typed `Model | None` that are not a state kind.
-_NOT_KIND_FIELDS = {"context_scope"}
+# State fields typed `Model | None` that are not a state kind (`result` is the outcome label of
+# a terminal state, plan 31d45e86 step 3).
+_NOT_KIND_FIELDS = {"context_scope", "result"}
 _CORPUS = kc.corpus()
 
 

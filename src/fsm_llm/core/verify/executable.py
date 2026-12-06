@@ -79,6 +79,13 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, Literal
 
+from fsm_llm.constants import (
+    CONTEXT_KEY_AGENT_TRACE,
+    RESERVED_CONTEXT_KEYS,
+    RESERVED_PUBLIC_CONTEXT_KEYS,
+    has_internal_prefix,
+    is_forbidden_context_entry,
+)
 from fsm_llm.core.codes import Lifecycle
 from fsm_llm.core.definitions.executable import (
     PROBLEM_LINE_CHARS,
@@ -96,6 +103,7 @@ from fsm_llm.core.definitions.executable_instance import (
 )
 from fsm_llm.core.definitions.executable_pattern import PatternBodyError
 from fsm_llm.core.definitions.executable_preset import BaseLookup, resolve_extends
+from fsm_llm.core.definitions.transition import logic_referenced_keys
 from fsm_llm.core.state_kinds import raw_kinds
 from fsm_llm.text import capped_line
 
@@ -176,14 +184,61 @@ def _items(value: object) -> list[Any]:
 
 # The settings a model-written body may not carry. A COPY of what synthesis gate G5 refuses
 # (``synthesis/policy.py``: ``persona-set``, ``roles-set``, ``role-set``, ``model-setting`` with
-# ``_MODEL_SETTING_KEYS``, ``regex-pattern`` and ``nested-synthesize``): ``core.verify`` may not
+# ``_MODEL_SETTING_KEYS``, ``regex-pattern``, ``nested-synthesize`` and ``origin-set``): ``core.verify`` may not
 # import ``synthesis``. Key presence decides, as in G5; a message names the key and never its
 # value (D-053).
 _MODEL_SETTING_KEYS = ("model", "prompt_config")
 
+# The names a model-written `set` or `clear` may not use, a COPY of what G5 judges for every key
+# position (`reserved-key`, `internal-key`, `secret-key`, plus `handler-only-key` for a name of
+# the document's own `handler_only_keys`): the framework keys, an internal-prefixed name, a
+# secret-looking one. One predicate each, as in G5 (`has_internal_prefix`,
+# `is_forbidden_context_entry`); never re-inline a prefix test.
+_RESERVED_KEY_NAMES = (
+    frozenset(RESERVED_CONTEXT_KEYS)
+    | RESERVED_PUBLIC_CONTEXT_KEYS
+    | {CONTEXT_KEY_AGENT_TRACE}
+)
+
+
+def _arrival_key_problems(
+    where: str, state: Mapping[str, Any], handler_only: frozenset[str]
+) -> list[str]:
+    """V7: the `set` and `clear` keys of a RAW state (and the keys a `set` expression reads)
+    that a model may not use: reserved, internal-prefixed, secret-looking or handler-only
+    names. A message names the key (capped) and never a value."""
+    names: list[str] = [n for n in _items(state.get("clear")) if isinstance(n, str)]
+    assignments = state.get("set")
+    for key, expression in assignments.items() if isinstance(assignments, dict) else ():
+        names.append(str(key))
+        try:
+            names.extend(sorted(logic_referenced_keys(expression)))
+        except (ValueError, TypeError, RecursionError):
+            pass  # malformed logic is V3's finding (the body does not load)
+    problems: list[str] = []
+    for name in dict.fromkeys(names):
+        if name in _RESERVED_KEY_NAMES:
+            problems.append(
+                f"{where}: key {_shown(name)} is reserved: a model may not use it"
+            )
+        elif has_internal_prefix(name):
+            problems.append(
+                f"{where}: key {_shown(name)} is internal: a model may not use it"
+            )
+        elif is_forbidden_context_entry(name, ""):
+            problems.append(
+                f"{where}: key {_shown(name)} looks like a secret: a model may not use it"
+            )
+        elif name in handler_only:
+            problems.append(
+                f"{where}: key {_shown(name)} is handler-only: a model may not use it"
+            )
+    return problems
+
 
 def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
-    """V7: the persona, roles, model settings, regex patterns and synthesize states of a body."""
+    """V7: the persona, roles, model settings, regex patterns, synthesize states, `origin` and
+    the `set` and `clear` keys of a body."""
     problems: list[str] = []
     if fsm.get("persona") is not None:
         problems.append("body.fsm sets a persona: a model may not")
@@ -196,12 +251,20 @@ def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
     if fsm.get("roles") not in (None, {}):
         problems.append("body.fsm sets a roles table: a model may not")
     states = fsm.get("states")
+    handler_only = frozenset(
+        n for n in _items(fsm.get("handler_only_keys")) if isinstance(n, str)
+    )
     for sid, state in states.items() if isinstance(states, dict) else ():
         if not isinstance(state, dict):
             continue
         where = f"state {_shown(sid)}"
         if state.get("role") is not None:  # as G5 `role-set`
             problems.append(f"{where} names a role: a model may not set one")
+        if (
+            state.get("origin") is not None
+        ):  # as G5 `origin-set`: only an expander stamps it
+            problems.append(f"{where} sets an origin: a model may not")
+        problems += _arrival_key_problems(where, state, handler_only)
         if "synthesize" in state:
             problems.append(f"{where} is a synthesize state: a model may not write one")
         for entry in (

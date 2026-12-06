@@ -7,11 +7,13 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from fsm_llm.constants import (
+    RESERVED_PUBLIC_CONTEXT_KEYS,
     TRANSITION_CLASSIFICATION_THRESHOLD_KEY,
     has_internal_prefix,
 )
 from fsm_llm.core.state_kinds import kind_of, state_problem
 
+from .arrival import StateResult, arrival_state_problem
 from .classification import ClassificationExtractionConfig
 from .extraction import FieldExtractionConfig
 from .kinds import (
@@ -20,7 +22,12 @@ from .kinds import (
     ContextScope,
     SynthesizeConfig,
 )
-from .limits import ASCII_IDENTIFIER_PATTERN
+from .limits import (
+    ARRIVAL_MAX_KEYS,
+    ASCII_IDENTIFIER_PATTERN,
+    STATE_ORIGIN_MAX_LENGTH,
+    STATE_TEXT_MAX_LENGTH,
+)
 from .role import ROLE_ID_MAX_LENGTH
 from .transition import Transition
 
@@ -213,6 +220,63 @@ class State(BaseModel):
         pattern=ASCII_IDENTIFIER_PATTERN,
     )
 
+    # Plan 31d45e86 D-012 (One Graph v3, definition version 5.0): five optional fields, each
+    # None, so a definition that omits them keeps its `fsm_id` (`definition_canonical` hashes
+    # `exclude_defaults`). They are NOT a state kind: do NOT add a config model for them to the
+    # kind registry, do NOT make any of them a `kind_of` input (the config-field set `kind_of`
+    # reads stays `completion`, `synthesize`, `call`), and do NOT resolve `set` names or
+    # expressions here (the rules are `arrival.arrival_state_problem` and `arrival_problem`, so
+    # the loader and `FSMValidator` agree and neither is stricter). Core only loads and judges
+    # them; the engine gives them meaning in a later step, and `origin` only a macro expander
+    # writes (a model-origin gate refuses it). Do NOT annotate a later field with the builtin
+    # `set[...]` inside this class body: the name `set` is a field here.
+    set: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Context keys to write when the state is entered: key to a JsonLogic "
+            "expression, evaluated in insertion order after `clear`. Keys are public, "
+            "non-reserved, non-secret names that are no result key."
+        ),
+        max_length=ARRIVAL_MAX_KEYS,
+    )
+
+    clear: list[str] | None = Field(
+        default=None,
+        description=(
+            "Context keys to drop when the state is entered, before `set` writes "
+            "(public, non-reserved, non-secret names that are no result key)."
+        ),
+        max_length=ARRIVAL_MAX_KEYS,
+    )
+
+    say: str | None = Field(
+        default=None,
+        description=(
+            "Static text shown to the user on this state with no model call (plain "
+            "text, no template)."
+        ),
+        min_length=1,
+        max_length=STATE_TEXT_MAX_LENGTH,
+    )
+
+    result: StateResult | None = Field(
+        default=None,
+        description=(
+            "The outcome a terminal state reports: a status (a core Status value) and "
+            "an optional reason. Valid only on a state with no transitions."
+        ),
+    )
+
+    origin: str | None = Field(
+        default=None,
+        description=(
+            "Where the state came from, written by a macro expander only; a "
+            "model-origin gate refuses it and nothing reads it as authorization."
+        ),
+        min_length=1,
+        max_length=STATE_ORIGIN_MAX_LENGTH,
+    )
+
     @field_validator("transition_classification")
     @classmethod
     def _validate_transition_classification(
@@ -308,10 +372,44 @@ class State(BaseModel):
                     f"State '{self.id}': {channel} {bad_keys} are empty or "
                     "internal-prefixed and can never be extracted"
                 )
+        # The visit counter's public name is the engine's overlay and is never extracted:
+        # not as a field, not as a required key, and not as a key an edge requires (the
+        # pipeline mints an extraction for each).
+        reserved = sorted(
+            {
+                key
+                for key in (
+                    *(self.required_context_keys or []),
+                    *(c.field_name for c in self.field_extractions or []),
+                    *(c.field_name for c in self.classification_extractions or []),
+                    *(
+                        key
+                        for t in self.transitions
+                        for c in t.conditions or []
+                        for key in c.requires_context_keys or []
+                    ),
+                )
+                if key in RESERVED_PUBLIC_CONTEXT_KEYS
+            }
+        )
+        if reserved:
+            raise ValueError(
+                f"State '{self.id}': {reserved} are reserved names (the visit counter) "
+                "and can never be extracted or required"
+            )
         # The completion and synthesize rules (forbidden declarations, needs a
         # transition, on_failure must be a target) live with their kind: see
         # `state_kinds.state_problem`.
         problem = state_problem(self)
+        if problem is not None:
+            raise ValueError(f"State '{self.id}': {problem}")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_arrival_fields(self) -> State:
+        """Refuse a ``set``, ``clear`` or ``result`` that breaks the arrival rules of a
+        state (``arrival.arrival_state_problem``), for every origin."""
+        problem = arrival_state_problem(self)
         if problem is not None:
             raise ValueError(f"State '{self.id}': {problem}")
         return self

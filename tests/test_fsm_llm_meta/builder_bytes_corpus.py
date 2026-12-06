@@ -37,6 +37,13 @@ copy this file into ``DIR/tests/test_fsm_llm_meta/``, and from ``DIR`` run
 --write --parent <full hash> --out <repo>/tests/fixtures/builder_prompt_bytes.json``. The run
 refuses to write when ``fsm_llm`` does not import from ``DIR/src`` (it prints the path). The file
 is written with ``\\n`` line ends, UTF-8, sorted keys, no timestamp and no path.
+
+The default definition version is written into every assembled document
+(``MetaFSMBuilder.to_dict``), so a bump of ``SCHEMA_VERSION_DEFAULT`` moves the digest of each
+case that assembles an FSM. Plan 31d45e86 step 3 (default 5.0) moved 38 digests that way and
+nothing else: with ``FSMDefinition.model_fields["version"].default`` set back to "4.4" the
+working tree equals the parent's golden for every case. The golden was then rewritten from the
+working tree, keeping the ``parent`` field.
 """
 
 from __future__ import annotations

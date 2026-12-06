@@ -19,6 +19,7 @@ from fsm_llm.constants import (
     DEFAULT_COMPLETION_MESSAGES_KEY,
     DEFAULT_COMPLETION_RESULT_KEY,
     RESERVED_CONTEXT_KEYS,
+    RESERVED_PUBLIC_CONTEXT_KEYS,
     has_internal_prefix,
     is_forbidden_context_entry,
 )
@@ -65,12 +66,14 @@ class ContextScope(BaseModel):
 def is_public_result_key(key: str) -> bool:
     """Whether ``key`` is a non-blank, public, non-reserved, non-``agent_trace`` name.
 
-    Shared by the ``CompletionStateConfig`` and ``SynthesizeConfig`` validators.
+    Shared by the ``CompletionStateConfig`` and ``SynthesizeConfig`` validators and by the
+    ``set`` and ``clear`` keys of a state; ``visits`` is reserved (the visit counter).
     """
     return bool(
         key.strip()
         and not has_internal_prefix(key)
         and key not in RESERVED_CONTEXT_KEYS
+        and key not in RESERVED_PUBLIC_CONTEXT_KEYS
         and key != CONTEXT_KEY_AGENT_TRACE
     )
 

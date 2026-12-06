@@ -31,6 +31,7 @@ from fsm_llm.core.definitions import (
     IntentDefinition,
     Role,
     State,
+    StateResult,
     SynthesizeConfig,
     Transition,
     TransitionCondition,
@@ -59,6 +60,7 @@ REGISTERED_MODELS = {
     CallChoose,
     CallTargetsFrom,
     Role,
+    StateResult,
 }
 
 
@@ -218,6 +220,13 @@ class TestRegistryTiers:
     @pytest.mark.parametrize(
         ("key", "version"),
         [
+            ("State.set", "5.0"),
+            ("State.clear", "5.0"),
+            ("State.say", "5.0"),
+            ("State.result", "5.0"),
+            ("State.origin", "5.0"),
+            ("StateResult.status", "5.0"),
+            ("StateResult.reason", "5.0"),
             ("FSMDefinition.roles", "4.4"),
             ("State.role", "4.4"),
             ("Role.persona", "4.4"),
@@ -355,7 +364,7 @@ class TestNewerFields:
         }
         assert newer_fields(FSMDefinition(**body("4.4"))) == ()
 
-    @pytest.mark.parametrize("declared", ["3.0", "v4.1", "4", "4.1.1", "5.0", "3.9"])
+    @pytest.mark.parametrize("declared", ["3.0", "v4.1", "4", "4.1.1", "9.0", "3.9"])
     def test_an_unparseable_older_or_newer_declaration_is_quiet(self, declared):
         assert newer_fields(_definition(declared, solve=_synthesize_state())) == ()
 
@@ -517,7 +526,7 @@ class TestNewerFields:
 class TestDefaultVersion:
     def test_the_model_default_is_the_registry_constant(self):
         assert FSMDefinition.model_fields["version"].default == SCHEMA_VERSION_DEFAULT
-        assert SCHEMA_VERSION_DEFAULT == "4.4"
+        assert SCHEMA_VERSION_DEFAULT == "5.0"
 
     def test_an_omitted_version_loads_as_the_default(self):
         definition = FSMDefinition(
@@ -595,7 +604,7 @@ class TestLoaderWarning:
         assert "synthesize" in definition.states["solve"].model_fields_set
 
     @pytest.mark.parametrize(
-        "version", ["4.2", None, "3.0", "v4.1", "4", "4.1.1", "5.0"]
+        "version", ["4.2", None, "3.0", "v4.1", "4", "4.1.1", "9.0"]
     )
     def test_no_warning_when_nothing_is_newer_or_the_version_is_unchecked(
         self, version
@@ -718,7 +727,7 @@ class TestValidatorWarning:
         assert older.errors == current.errors
         assert not any("needs definition version" in w for w in current.warnings)
 
-    @pytest.mark.parametrize("version", ["4.2", None, "3.0", "v4.1", "4", "5.0"])
+    @pytest.mark.parametrize("version", ["4.2", None, "3.0", "v4.1", "4", "9.0"])
     def test_no_warning_in_the_report_when_nothing_is_newer(self, version):
         from fsm_llm.core.verify import FSMValidator
 
@@ -726,7 +735,7 @@ class TestValidatorWarning:
         assert not any("needs definition version" in w for w in result.warnings)
 
     @pytest.mark.parametrize(
-        "version", ["3.0", "4.0", "4.1", "4.2", "v4.1", "4.1.1", "5.0"]
+        "version", ["3.0", "4.0", "4.1", "4.2", "v4.1", "4.1.1", "9.0"]
     )
     @pytest.mark.parametrize("with_synthesize", [True, False])
     def test_never_stricter_than_the_loader(self, version, with_synthesize):
@@ -942,7 +951,7 @@ class TestUpgradeFsmFile:
         raw = path.read_bytes()
         assert b"\r" not in raw and b'"extra_number": 100.0' in raw
 
-    @pytest.mark.parametrize("version", [SCHEMA_VERSION_DEFAULT, "5.0", "4.10"])
+    @pytest.mark.parametrize("version", [SCHEMA_VERSION_DEFAULT, "9.0", "5.10"])
     def test_a_current_or_newer_version_is_never_touched(self, tmp_path, version):
         from fsm_llm.core.verify import upgrade_fsm_file
 
@@ -1039,7 +1048,10 @@ class TestUpgradeFsmFile:
         path, text = self._definition_nested_to(tmp_path, _MAX_NESTING_DEPTH)
         result = upgrade_fsm_file(str(path))
         assert result.rewritten is True and result.refusal is None
-        assert json.loads(path.read_text(encoding="utf-8"))["version"] == "4.4"
+        assert (
+            json.loads(path.read_text(encoding="utf-8"))["version"]
+            == SCHEMA_VERSION_DEFAULT
+        )
 
         path, text = self._definition_nested_to(tmp_path, _MAX_NESTING_DEPTH + 1)
         result = upgrade_fsm_file(str(path))
@@ -1366,7 +1378,7 @@ class TestValidateMainUpgrade:
         assert after["version"] == SCHEMA_VERSION_DEFAULT
         assert _without_version(after) == _without_version(original)
 
-    @pytest.mark.parametrize("version", [SCHEMA_VERSION_DEFAULT, "4.10", "5.0", None])
+    @pytest.mark.parametrize("version", [SCHEMA_VERSION_DEFAULT, "5.10", "9.0", None])
     def test_a_current_newer_or_omitted_fsm_is_a_no_op_with_the_validation_exit(
         self, tmp_path, capsys, version
     ):

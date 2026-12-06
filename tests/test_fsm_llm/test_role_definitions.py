@@ -683,10 +683,11 @@ class TestValidatorParityForRoles:
 
 
 class TestSchema44:
-    def test_the_default_is_4_4_and_the_model_reads_the_constant(self):
-        assert SCHEMA_VERSION_DEFAULT == "4.4"
-        assert FSMDefinition.model_fields["version"].default == "4.4"
-        assert _load(_body()).version == "4.4"
+    def test_the_default_is_the_constant_and_the_model_reads_it(self):
+        # the roles came with 4.4; the default moved on to 5.0 with the arrival fields
+        assert SCHEMA_VERSION_DEFAULT == "5.0"
+        assert FSMDefinition.model_fields["version"].default == "5.0"
+        assert _load(_body()).version == "5.0"
 
     def test_every_new_field_has_a_4_4_row(self):
         assert FIELD_VERSIONS["FSMDefinition.roles"] == "4.4"
@@ -760,8 +761,13 @@ class TestFsmIdentity:
         assert API.process_fsm_definition(_plain())[1] == _PLAIN_FSM_ID
 
     def test_the_default_spelled_out_is_the_omitted_id(self):
-        explicit = {**_plain(), "version": "4.4"}
+        explicit = {**_plain(), "version": SCHEMA_VERSION_DEFAULT}
         assert API.process_fsm_definition(explicit)[1] == _PLAIN_FSM_ID
+
+    def test_an_explicit_4_4_moves_the_id_once_the_default_is_5_0(self):
+        # the documented BREAKING exception of schema 5.0: 4.4 is below the default now
+        explicit = {**_plain(), "version": "4.4"}
+        assert API.process_fsm_definition(explicit)[1] != _PLAIN_FSM_ID
 
     def test_an_explicit_4_3_moves_the_id_once_the_default_is_4_4(self):
         # the documented BREAKING exception: 4.3 is below the default, so it enters the hash
@@ -782,13 +788,24 @@ class TestFsmIdentity:
         before = API.process_fsm_definition(str(path))[1]
         result = upgrade_fsm_file(str(path))
         assert result.rewritten is True and result.refusal is None
-        assert json.loads(path.read_text(encoding="utf-8"))["version"] == "4.4"
+        assert (
+            json.loads(path.read_text(encoding="utf-8"))["version"]
+            == SCHEMA_VERSION_DEFAULT
+        )
         after = API.process_fsm_definition(str(path))[1]
         assert before != after == _PLAIN_FSM_ID
 
-    def test_a_4_4_file_is_left_alone_by_the_upgrade(self, tmp_path):
+    def test_upgrading_a_4_4_file_restores_the_omitted_id(self, tmp_path):
         path = tmp_path / "fsm.json"
-        text = json.dumps({**_plain(), "version": "4.4"})
+        path.write_text(json.dumps({**_plain(), "version": "4.4"}), encoding="utf-8")
+        before = API.process_fsm_definition(str(path))[1]
+        assert upgrade_fsm_file(str(path)).rewritten is True
+        after = API.process_fsm_definition(str(path))[1]
+        assert before != after == _PLAIN_FSM_ID
+
+    def test_a_current_file_is_left_alone_by_the_upgrade(self, tmp_path):
+        path = tmp_path / "fsm.json"
+        text = json.dumps({**_plain(), "version": SCHEMA_VERSION_DEFAULT})
         path.write_text(text, encoding="utf-8")
         result = upgrade_fsm_file(str(path))
         assert result.rewritten is False and result.refusal is None
@@ -801,6 +818,6 @@ class TestFsmIdentity:
         path.write_text(json.dumps(body), encoding="utf-8")
         assert upgrade_fsm_file(str(path)).rewritten is True
         upgraded = json.loads(path.read_text(encoding="utf-8"))
-        assert upgraded["version"] == "4.4"
+        assert upgraded["version"] == SCHEMA_VERSION_DEFAULT
         assert upgraded["roles"] == body["roles"]
         assert upgraded["states"]["end"]["role"] == "r"

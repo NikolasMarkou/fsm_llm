@@ -1008,6 +1008,8 @@ def _maximal_fsm_data():
             "start": {
                 "id": "start",
                 "role": "speaker",
+                "set": {"greeted": {"var": "name"}},
+                "clear": ["scratch"],
                 "description": "The start state.",
                 "purpose": "Begin the conversation.",
                 "extraction_instructions": "Extract the user name.",
@@ -1176,6 +1178,9 @@ def _maximal_fsm_data():
                 "purpose": "Close the conversation.",
                 "extraction_instructions": "Nothing to extract.",
                 "response_instructions": "Say goodbye.",
+                # schema 5.0 (plan 31d45e86 step 3): anchors StateResult
+                "say": "Goodbye.",
+                "result": {"status": "ok"},
                 "transitions": [],
             },
         },
@@ -1212,6 +1217,7 @@ _MODEL_ANCHORS = {
     "CallChoose": ("states", "call_turn", "call", "choose"),
     "CallTargetsFrom": ("states", "call_turn", "call", "choose", "targets_from"),
     "Role": ("roles", "speaker"),
+    "StateResult": ("states", "done", "result"),
 }
 
 # One violating mutation per `model_validator`/`field_validator`. These cannot be
@@ -1227,6 +1233,12 @@ _VALIDATOR_VIOLATIONS = {
     # (`State._validate_extraction_configs`, ValueError -> value_error).
     ("State", "_validate_extraction_configs"): (
         ("states", "start", "required_context_keys"),
+        ["_internal_only"],
+    ),
+    # Plan 31d45e86 step 3: a `clear` or `set` key is a public name (the loader and the
+    # validator agree: ValueError -> value_error).
+    ("State", "_validate_arrival_fields"): (
+        ("states", "start", "clear"),
         ["_internal_only"],
     ),
     ("FieldExtractionConfig", "validate_validation_rule_keys"): (
@@ -1501,7 +1513,7 @@ class TestConstraintSweepAgreement:
             + "\n".join(disagreements)
         )
 
-    @pytest.mark.parametrize("declared", ["3.0", "4.0", "4.1", "4.2", "v4.1", "5.0"])
+    @pytest.mark.parametrize("declared", ["3.0", "4.0", "4.1", "4.2", "v4.1", "9.0"])
     def test_a_declared_version_never_changes_the_agreement(self, declared):
         """The version warning (schema_registry) is a WARNING in the validator
         and a log line in the loader: stamping any declared version on every

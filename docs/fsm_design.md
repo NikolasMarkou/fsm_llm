@@ -389,6 +389,35 @@ Design rules:
 - A role is a claim and never an authorization. A definition that needs a catalog it does not get, or that names a connection, tool or approval the catalog lacks, is refused with `MissingExecutorError` where it enters an `API`. `check_fsm(catalog=)` reports the same defects before that, plus warnings for a role no state wears, an ungated side-effecting tool and a path from an open-world tool to a side-effecting one.
 - A model never writes a role: synthesis and `origin="model"` executables refuse the table and the field. The builders write roles only when the operator turns them on at start-up.
 
+## Pure States: `set`, `clear`, `say`, `result` (definition version 5.0)
+
+A state may carry five optional fields next to its kind. They default to nothing, so a definition that uses none of them is unchanged, and none of them is a state kind (a state with `set` is still a `conversation` state, or whatever its config says).
+
+```json
+"count": {
+  "id": "count",
+  "description": "Count the visits and decide",
+  "purpose": "Keep a retry counter",
+  "clear": ["draft"],
+  "set": {"attempts": {"+": [{"var": "visits.count"}, 0]}, "last_state": "count"},
+  "transitions": [{"target_state": "give_up", "description": "Too many tries", "priority": 1,
+                   "conditions": [{"description": "Over three", "logic": {">": [{"var": "attempts"}, 3]}}]},
+                  {"target_state": "work", "description": "Try again", "priority": 2}]
+},
+"give_up": {"id": "give_up", "description": "Stop", "purpose": "Report failure",
+            "say": "I could not finish this.", "result": {"status": "failed", "reason": "budget_spent"}}
+```
+
+- `set` maps a context key to a JsonLogic expression, written in insertion order when the state is entered; `clear` names keys dropped on entry, before `set`. An expression passes the same operator allow-list and depth bound as a transition gate, array operators included.
+- Keys are plain public names: no internal-prefixed name (a `set` of `_approval_granted` does not load), no reserved name, no secret-looking name, no result key of the definition, at most 64 keys. `visits` and `_visits` are reserved for the per-state visit counter (`visits.<state_id>`), so no extraction field, required key or edge-required key may use them either; a gate or a `set` may read `visits` and the data-flow check treats it as always declared.
+- `say` is static text shown to the user with no model call (plain text, at most 5000 characters).
+- `result` is `{status, reason}`: a core `Status` (default `ok`) and an optional core `Reason`, valid only on a terminal state (one with no transitions). It labels the outcome and authorizes nothing.
+- `origin` is written by a macro expander and by nothing else; a model-origin document that sets it is refused (G5 `origin-set`, V7).
+- A model-written definition may use `set`, `clear`, `say` and `result` only with public keys (G5 and V7 refuse an internal, reserved or secret-looking key, one it reads in an expression, and one listed in `handler_only_keys`), and may not read `visits` yet.
+- Status of the engine: the fields are loaded, validated and understood by the analyses (a `set` key counts as produced, a `clear` key as dropped, a `set` expression is judged like a gate), and nothing applies them at run time yet. The effects arrive in a later step of the One Graph plan.
+
+The default definition version is 5.0 and the five fields are its tier: a file that declares an older version and uses one gets the usual version warning. An explicit `"version": "4.4"` is below the default now, so its `fsm_id` moves once; `fsm-llm-validate --upgrade` stamps 5.0 and restores it.
+
 ## Designing for Agents
 
 Agent patterns (`fsm_llm.agents`) are FSMs too, and most are JSON files (`fsm_llm/agents/patterns/`, kind `pattern`, see [Executables](executables.md)): a static template whose tool section is filled from the run's tool registry, and a list of handlers the agent binds to its states. The core ReAct loop is a 3-4 state FSM: **Think -> Act -> Observe -> Conclude**. Tool execution happens via handlers, not state instructions.

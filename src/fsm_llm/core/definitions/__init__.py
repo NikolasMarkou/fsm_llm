@@ -17,6 +17,7 @@ here, so a patch or a private-name import aims at the defining module.
 
 from __future__ import annotations
 
+from .arrival import StateResult
 from .classification import (
     ClassificationExtractionConfig,
     ClassificationPromptConfig,
@@ -205,6 +206,7 @@ __all__ = [
     "SkillError",
     "State",
     "StateNotFoundError",
+    "StateResult",
     "SynthesizeConfig",
     "Transition",
     "TransitionCondition",

@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
+from fsm_llm.constants import CONTEXT_KEY_VISITS
 from fsm_llm.core.definitions import (
     FSMDefinition,
     State,
@@ -121,6 +122,51 @@ def _produced(
     return kind_of(state).produced_keys(state, handler_only, results)
 
 
+def _cleared(state: State) -> frozenset[str]:
+    """The keys `state` drops on arrival (`State.clear`), before `set` writes."""
+    return frozenset(state.clear or ())
+
+
+def _on_entry(state: State, arrival_keys: frozenset[str]) -> frozenset[str]:
+    """What is declared once `state` has applied its `clear` and its `set` keys: the
+    context its kind reads on arrival (a `call` state's inputs) is this one."""
+    return (arrival_keys - _cleared(state)) | frozenset(state.set or ())
+
+
+def _set_findings(state: State, arrival_keys: frozenset[str]) -> list[tuple[str, str]]:
+    """`(code, message)` for each key a `set` expression of `state` reads that is not declared
+    on every path to its arrival (after `clear`, plus the keys an earlier `set` of the same
+    state wrote: the expressions run in insertion order), and one `unresolvable-read` when an
+    expression reads a key by a computed or empty name. Findings are sorted by key."""
+    have = set(arrival_keys - _cleared(state))
+    missing: set[str] = set()
+    unresolvable = False
+    for key, expression in (state.set or {}).items():
+        try:
+            missing |= logic_referenced_keys(expression) - have - {CONTEXT_KEY_VISITS}
+            unresolvable |= logic_has_unresolvable_reads(expression)
+        except ValueError:
+            unresolvable = True
+        have.add(key)
+    found = [
+        (
+            "undeclared-input",
+            f"state '{state.id}' reads '{key}' in a set expression, which is not "
+            "declared on every path to it",
+        )
+        for key in sorted(missing)
+    ]
+    if unresolvable:
+        found.append(
+            (
+                "unresolvable-read",
+                f"a set expression of state '{state.id}' reads a key by a computed "
+                "or empty name",
+            )
+        )
+    return found
+
+
 def _proven(transition: Transition) -> set[str]:
     """Keys a taken edge proves present: every condition must pass, and a
     `requires_context_keys` entry passes only when the key is not missing."""
@@ -141,6 +187,8 @@ def _gate_reads(transition: Transition) -> tuple[set[str], bool]:
             unresolvable |= logic_has_unresolvable_reads(condition.logic)
         except ValueError:
             unresolvable = True
+    # the visit counter is the engine's overlay, available on every path (see `_arrival`)
+    reads.discard(CONTEXT_KEY_VISITS)
     return reads, unresolvable
 
 
@@ -154,8 +202,8 @@ def _forward_meet(
     allowed). `entry` holds at the initial state; `edge_out(state, edge, in_)`
     is what crossing `edge` out of `state` leaves. Unreachable states are
     ignored (they would only poison the intersection). The transfer functions
-    are monotone gen-only, so the worklist result equals the meet over all
-    paths. Targets that are not states are skipped."""
+    are gen-kill (a state's `clear` kills, its production gens), which is
+    distributive, so the worklist result equals the meet over all paths. Targets that are not states are skipped."""
     states = definition.states
     initial = definition.initial_state
     reach = (
@@ -224,10 +272,16 @@ def _arrival(
     against this set)."""
     handler_only = handler_only_names(definition)
     results = result_key_names(definition)
+    # A state drops its `clear` keys, then produces its own (a `clear` is a kill, so the
+    # lattice stays a gen-kill meet). `visits` is not seeded here: it is the engine's overlay,
+    # given on every path, and the two read rules (`_gate_reads`, `_set_findings`) skip it, so
+    # `declared_available` keeps listing only what the definition declares.
     return _forward_meet(
         definition,
         frozenset(inputs),
-        lambda state, _t, here: here | _produced(state, handler_only, results),
+        lambda state, _t, here: (
+            (here - _cleared(state)) | _produced(state, handler_only, results)
+        ),
     )
 
 
@@ -237,7 +291,8 @@ def _with_own_production(
     handler_only = handler_only_names(definition)
     results = result_key_names(definition)
     return {
-        sid: keys | _produced(definition.states[sid], handler_only, results)
+        sid: (keys - _cleared(definition.states[sid]))
+        | _produced(definition.states[sid], handler_only, results)
         for sid, keys in arrival.items()
     }
 
@@ -256,7 +311,9 @@ def analyze_data_flow(
     finding per state and key), `undeclared-input` (a key a state of a kind that
     takes host keys reads, its `read_keys`: a `call` state's inputs and choice key,
     a `synthesize` state's inputs, is not declared on every path to ARRIVAL at it,
-    its own production not counted; one finding per state and key), `unresolvable-read` (a gate reads a key by a
+    its own production not counted, and a `set` expression of any state reads a key that is not declared
+    on every path to its arrival, after its `clear` and the `set` keys before it; one finding per state and
+    key; `visits` is always declared), `unresolvable-read` (a gate or a `set` expression reads a key by a
     computed, empty or non-string name), `bulk-extraction` (extraction
     instructions with no declared extraction: the model could write any key),
     `return-key-undeclared` (a return key no reachable state produces and no
@@ -308,7 +365,11 @@ def analyze_data_flow(
                 sid,
                 f"state '{sid}' has extraction_instructions but no declared extraction",
             )
-        for key in sorted(set(kind_of(state).read_keys(state)) - arrival[sid]):
+        for code, message in _set_findings(state, arrival[sid]):
+            add(code, sid, message)
+        for key in sorted(
+            set(kind_of(state).read_keys(state)) - _on_entry(state, arrival[sid])
+        ):
             add(
                 "undeclared-input",
                 sid,

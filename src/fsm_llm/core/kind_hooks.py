@@ -37,6 +37,7 @@ def _mentioned_keys(state: Any) -> tuple[str, ...]:
     """The default ``mentioned_keys``: see the module contract."""
     return (
         *(getattr(state, "required_context_keys", None) or []),
+        *(getattr(state, "set", None) or {}),
         *(f.field_name for f in getattr(state, "field_extractions", None) or []),
         *(
             c.field_name

@@ -200,8 +200,19 @@ RESERVED_CONTEXT_KEYS: frozenset[str] = frozenset(
         "_traceback",
         "_inherited_history",
         "_sub_conversation_summary",
+        "_visits",
     }
 )
+
+# The per-state visit counter (schema 5.0): a gate or a `set` expression reads it as
+# `visits.<state_id>` through a public overlay, the engine keeps it under the internal key
+# (step 4 of the One Graph plan). The two names are reserved: no extraction field, `set` or
+# `clear` key, result key or required key may use either. `_visits` is in RESERVED_CONTEXT_KEYS
+# above (an internal-prefixed name); the public one cannot be (that table holds internal-prefixed
+# names only, pinned by a test), so it is listed here and read with `is_public_result_key`.
+CONTEXT_KEY_VISITS = "visits"
+CONTEXT_KEY_VISITS_INTERNAL = "_visits"
+RESERVED_PUBLIC_CONTEXT_KEYS: frozenset[str] = frozenset({CONTEXT_KEY_VISITS})
 
 # `context.metadata` keys for full classification records (A4, D-005): the
 # latest result per classification-extraction field, and the current turn's

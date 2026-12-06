@@ -44,6 +44,13 @@ SYNTHESIZE_KEY_MAX_LENGTH = 100
 #: here, not in ``constants.py`` (pinned), like the synthesis one.
 DEFAULT_CALL_RESULT_KEY = "call_result"
 
+#: The caps of the arrival fields of a state (schema 5.0): most keys one ``set`` or ``clear``
+#: holds, longest ``say`` text (the cap of ``response_instructions``) and longest ``origin``;
+#: here, not in ``constants.py`` (pinned), like the synthesis and call ones.
+ARRIVAL_MAX_KEYS = 64
+STATE_TEXT_MAX_LENGTH = 5000
+STATE_ORIGIN_MAX_LENGTH = 200
+
 #: The id of an executable, as the envelope spells it and as a ``call`` target names one: the
 #: one spelling (the envelope model and the call models both read it).
 EXECUTABLE_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.:/-]*$"

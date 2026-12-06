@@ -1150,6 +1150,14 @@ _ALLOWED_FIELDS: dict[str, dict[str, str]] = {
         "classification_extractions": "allow-list of keys",
         "context_scope": "names judged",
         "completion": "tools against policy.allowed_tools, names judged",
+        "set": "keys and the keys its expressions read judged; handler-only keys refused",
+        "clear": "keys judged; handler-only keys refused",
+        "say": "text rules (static text, no model call)",
+        "result": "labels a terminal state, the loader judges it, names no key",
+    },
+    "StateResult": {
+        "status": "inert enum, a label and never an authorization",
+        "reason": "inert enum, a label and never an authorization",
     },
     "CompletionStateConfig": {
         "tools": "each tool against policy.allowed_tools",
@@ -1224,6 +1232,8 @@ _REFUSED_FIELDS: dict[
         _set_top("roles", {"r": {"persona": "p"}}),
     ),
     ("State", "role"): ("role-set", "names a role", _set_ask("role", "r")),
+    # plan 31d45e86 step 3: `origin` is stamped by a macro expander only
+    ("State", "origin"): ("origin-set", "sets an origin", _set_ask("origin", "e")),
     ("State", "synthesize"): (
         "nested-synthesize",
         "is a synthesize state",

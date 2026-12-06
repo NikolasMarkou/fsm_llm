@@ -2,7 +2,7 @@
   "name": "PizzaOrderBot",
   "description": "Takes a pizza order by collecting size, toppings, and address",
   "initial_state": "start",
-  "version": "4.4",
+  "version": "5.0",
   "states": {
     "start": {
       "id": "start",

@@ -2,7 +2,7 @@
   "name": "TicketBot",
   "description": "Opens a support ticket by collecting user details",
   "initial_state": "ask_email",
-  "version": "4.4",
+  "version": "5.0",
   "states": {
     "ask_email": {
       "id": "ask_email",

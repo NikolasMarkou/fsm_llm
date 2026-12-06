@@ -398,7 +398,7 @@ Usage counters count every provider call of that instance once, per kind (`gener
 
 ### Completion state
 
-A state may declare one optional `completion` field (`CompletionStateConfig`; additive, introduced in definition version 4.1, the default version is now 4.4):
+A state may declare one optional `completion` field (`CompletionStateConfig`; additive, introduced in definition version 4.1, the default version is now 5.0):
 
 ```json
 "call_model": {
@@ -490,6 +490,10 @@ A state may declare one optional `call` field (`CallStateConfig`, frozen, extras
 ```
 
 Exactly one of `target` (an executable id, the charset of an envelope id) and `choose` (`key`, the context key holding a target id, which may be a handler-only key; `targets`, the closed list of ids, at least one; `fallback`, one of `targets`, called when the value is not in the list; `targets_from {capability}`, a declaration kept beside the resolved list that core never resolves). `inputs` and both sides of `returns` (`{parent_key: child_output}`, empty allowed) hold public key names only, and `result_key` is none of the inputs, the parent return keys or the choose key. `max_steps` and `max_seconds` are positive. The state declares no `completion`, no `synthesize` and no extraction. The loader applies the synthesize edge rule in the call wording (`fsm_llm.core.kind_call.check_result_edges`): every edge reads the result key or a handler-only key, no edge passes before a result exists, and an edge to `on_failure` passes for `failed` and for `aborted` and wins outright there (the unique lowest priority number; no earlier edge that also passes, no tie). `Reason.UNKNOWN_TARGET` (`"unknown_target"`) is the reason a call that names no resolvable target ends with. The data-flow gate (`fsm_llm.core.verify.flow.analyze_data_flow`) reads the inputs and the choice key of a call state as reads that must be declared on every path to the state (finding `undeclared-input`) and its `returns` parent keys as writes; `FSMValidator` stays no stricter than the loader (it knows the result key and warns when a choice key nothing can write).
+
+### Arrival fields of a state
+
+A state may declare `set`, `clear`, `say`, `result` and `origin` (definition version 5.0; the guide is [FSM Design](fsm_design.md), "Pure States"). `set` is `dict[str, Any]` (context key to a JsonLogic expression, in insertion order), `clear` a `list[str]`, `say` a `str` of at most 5000 characters, `result` a `StateResult` (`fsm_llm.core.definitions`; frozen, `extra="forbid"`: `status` a `fsm_llm.core.codes.Status`, default `ok`, and `reason` an optional `Reason`; terminal states only) and `origin` a `str` that only a macro expander writes. All default to `None`. The loader and `FSMValidator` refuse a `set` or `clear` key that is internal-prefixed, reserved (`visits` and `_visits` included), secret-looking or a result key of the definition, an invalid `set` expression, a duplicate `clear` entry and a `result` on a state with transitions. The engine does not apply the fields yet.
 
 ## Roles (`fsm_llm.RoleCatalog`)
 
@@ -605,7 +609,7 @@ print(visualize_fsm_ascii(fsm_dict, style="compact"))
 ```python
 from fsm_llm.core.definitions.schema import FIELD_VERSIONS, SCHEMA_VERSION_DEFAULT, SCHEMA_VERSION_OLDEST, newer_fields, parse_version
 
-SCHEMA_VERSION_DEFAULT              # "4.4": the version a definition without `version` takes
+SCHEMA_VERSION_DEFAULT              # "5.0": the version a definition without `version` takes
 SCHEMA_VERSION_OLDEST               # "4.0": the oldest version whose shape the registry knows
 FIELD_VERSIONS["State.synthesize"]  # "4.2"; keys are "Model.field", values the version that added it
 parse_version("4.1")                # (4, 1); None for a text that is not N.M ("v4.1", "4", "4.1.1")
@@ -613,7 +617,7 @@ newer_fields(definition)            # tuple[SchemaFinding, ...]; each has .model
                                     # .declared, .state_id and .message
 ```
 
-The registry is a leaf core module (imports no other `fsm_llm` module, never logs). Its tiers are coarse: every field of the 4.0 schema is `"4.0"` (including `Transition.llm_description` and `TransitionCondition.evaluation_priority`), every field added since is `"4.1"`, `State.synthesize` with every `SynthesizeConfig` field is `"4.2"`, `State.call` with every `CallStateConfig`, `CallChoose` and `CallTargetsFrom` field is `"4.3"`, and `FSMDefinition.roles`, `State.role` and every `Role` field is `"4.4"`. A test walks the models reachable from `FSMDefinition`, so a field missing from `FIELD_VERSIONS` (or an entry for a field that is gone) fails the build. `newer_fields` lists the fields the author actually set (not `None`, not equal to the default) that the declared version predates; a declared version that does not parse, or is below 4.0, gives no finding.
+The registry is a leaf core module (imports no other `fsm_llm` module, never logs). Its tiers are coarse: every field of the 4.0 schema is `"4.0"` (including `Transition.llm_description` and `TransitionCondition.evaluation_priority`), every field added since is `"4.1"`, `State.synthesize` with every `SynthesizeConfig` field is `"4.2"`, `State.call` with every `CallStateConfig`, `CallChoose` and `CallTargetsFrom` field is `"4.3"`, and `FSMDefinition.roles`, `State.role` and every `Role` field is `"4.4"`, and `State.set`, `State.clear`, `State.say`, `State.result`, `State.origin` and every `StateResult` field is `"5.0"`. A test walks the models reachable from `FSMDefinition`, so a field missing from `FIELD_VERSIONS` (or an entry for a field that is gone) fails the build. `newer_fields` lists the fields the author actually set (not `None`, not equal to the default) that the declared version predates; a declared version that does not parse, or is below 4.0, gives no finding.
 
 The loader logs one warning per definition object for such a field (not again for each conversation or `push_fsm` that holds it) (library logging is off by default) and still loads the definition. `fsm-llm-validate` reports the same facts as warnings in its JSON report; `is_valid` is unchanged, so the validator is never stricter than the loader. A definition that omits `version` takes the current default and never warns. A definition that declares `"4.1"`, `"4.2"` or `"4.3"` explicitly has a different `fsm_id` than before the default moved on (`"4.2"`, then `"4.3"`, then `"4.4"`; the id hashes the declared version, and an omitted `version` keeps the id it had; `fsm-llm-validate --upgrade` rewrites the declared version to the default and so restores it); a stored session of it restores with an `fsm_id` mismatch warning, and a stored synthesis procedure that declares `"4.1"`, `"4.2"` or `"4.3"` is stored again under a new digest.
 

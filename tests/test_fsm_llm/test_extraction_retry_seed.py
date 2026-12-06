@@ -33,7 +33,7 @@ def _fsm(fields: list[dict[str, Any]], retries: int = 1) -> dict[str, Any]:
     return {
         "name": "Dep",
         "description": "d",
-        "version": "4.4",
+        "version": "5.0",
         "initial_state": "s",
         "persona": "x",
         "states": {

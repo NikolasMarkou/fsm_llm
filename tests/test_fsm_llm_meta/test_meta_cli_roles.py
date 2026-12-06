@@ -150,7 +150,7 @@ class TestFlags:
             "name": "Bot",
             "description": "A bot",
             "initial_state": "ask",
-            "version": "4.4",
+            "version": "5.0",
             "roles": {"clerk": {"model": "fast"}},
             "states": {
                 "ask": {

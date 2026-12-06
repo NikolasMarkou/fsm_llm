@@ -1086,6 +1086,7 @@
     "fsm_llm.context.layout",
     "fsm_llm.core",
     "fsm_llm.core.definitions",
+    "fsm_llm.core.definitions.arrival",
     "fsm_llm.core.definitions.executable",
     "fsm_llm.core.definitions.executable_instance",
     "fsm_llm.core.definitions.executable_pattern",
