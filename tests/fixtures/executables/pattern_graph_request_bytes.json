@@ -489,5 +489,721 @@
     "sha256": "b0f150905845d2d906ae65639d56c5f3366d63ecb52ce5d68101f6112fcf38bc"
    }
   ]
+ },
+ "reflexion": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "ok",
+   "stop_reason": "answered",
+   "tools": [
+    [
+     "search",
+     {
+      "x": "1"
+     }
+    ]
+   ]
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "4650172c2bc4a1c39b922ba1c8d6aeb80f9413fd86e56eeb87886e1e98b5faeb"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "c8463fd775da039bd58b8c6dd5618c7d65ffd47dda2b7298c4d7584c5203ffbd"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "93d6c358475ecd0547e796768e2e6c7b960d58c778f899a4c7086a1c2dab4ac3"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_passed",
+    "sha256": "035a9bdf45052a4ab924c8847887428a7b7f6c1d0bca003ba8f3fb9aeb909e4a"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_score",
+    "sha256": "9af03ede73c99183a63ee15aa7a559d084865594adcb28003f903646ac569d50"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_feedback",
+    "sha256": "ba7877bd096b89f4a29ca6f5aa3b6013628c83288f2fb210a3f57ff139b44391"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:reflection",
+    "sha256": "19387743b76488b2df81a88160dec5cbb2be4d6b99ed9300a8f4fb465e771fc1"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:lessons",
+    "sha256": "5c065d1b19afc7f022c05facb915675f0d25e8ef23483d584f2e6b279b7e4f73"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "24f4330a7afd3ddcb40ba1194d6796a0f198cfcace9469a4bbf03bf456318e73"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "1cdc1c3f6c197d6839d06b7f4d60127f91d7ace067b276b50a06d7e57b0e2b3f"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "06e9ef2c4e385a1950bdc7ee4ca9c7733b32e355a1585d40fa258eb8788e2302"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "db0d4cb50924bf5b2035709dda98a257f7cf9e3a89443e32532b314805155704"
+   }
+  ]
+ },
+ "reflexion_approval": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "ok",
+   "stop_reason": "answered",
+   "tools": [
+    [
+     "search",
+     {
+      "x": "1"
+     }
+    ]
+   ]
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "f87d5dd25c2a6bd29834ad8a53cd4751ee6382585cd36dca3408405c826e8c54"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "f06a6b3db9e01acb00cc0698f85aabcda338f47c892a359fb0d3f24023013994"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "93d6c358475ecd0547e796768e2e6c7b960d58c778f899a4c7086a1c2dab4ac3"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_passed",
+    "sha256": "035a9bdf45052a4ab924c8847887428a7b7f6c1d0bca003ba8f3fb9aeb909e4a"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_score",
+    "sha256": "9af03ede73c99183a63ee15aa7a559d084865594adcb28003f903646ac569d50"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_feedback",
+    "sha256": "ba7877bd096b89f4a29ca6f5aa3b6013628c83288f2fb210a3f57ff139b44391"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:reflection",
+    "sha256": "19387743b76488b2df81a88160dec5cbb2be4d6b99ed9300a8f4fb465e771fc1"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:lessons",
+    "sha256": "5c065d1b19afc7f022c05facb915675f0d25e8ef23483d584f2e6b279b7e4f73"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "5396cd904e91cedd01e9555b90363a36be19d9fa091c7e7d393ff39ed1f377f3"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "1c1c658229381524778b57ba403dbc2ce5cf8275e9aecaacfd7d94235e68dc6e"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "06e9ef2c4e385a1950bdc7ee4ca9c7733b32e355a1585d40fa258eb8788e2302"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "a7bc0805ddacf1b1c479bd844832c4bd217110bc28fd26fe3c4ce5126e946c0d"
+   }
+  ]
+ },
+ "reflexion_denied": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "aborted",
+   "stop_reason": "max_iterations",
+   "tools": []
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "f87d5dd25c2a6bd29834ad8a53cd4751ee6382585cd36dca3408405c826e8c54"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "f06a6b3db9e01acb00cc0698f85aabcda338f47c892a359fb0d3f24023013994"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "93d6c358475ecd0547e796768e2e6c7b960d58c778f899a4c7086a1c2dab4ac3"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "fed1bad9695f4473cf72faa580428eaa15b0e9606bf6c24cf9edc4e14a18f19f"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "188845708947145c3fb2ca72150550727e2b50c1b5b8179f9713690922a818bc"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "a2714286ecf2e27811d956be9aaec068e7df89c6965c6567f34052ff7d4be245"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "fed1bad9695f4473cf72faa580428eaa15b0e9606bf6c24cf9edc4e14a18f19f"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "188845708947145c3fb2ca72150550727e2b50c1b5b8179f9713690922a818bc"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "a2714286ecf2e27811d956be9aaec068e7df89c6965c6567f34052ff7d4be245"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "fed1bad9695f4473cf72faa580428eaa15b0e9606bf6c24cf9edc4e14a18f19f"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "188845708947145c3fb2ca72150550727e2b50c1b5b8179f9713690922a818bc"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "a2714286ecf2e27811d956be9aaec068e7df89c6965c6567f34052ff7d4be245"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "fed1bad9695f4473cf72faa580428eaa15b0e9606bf6c24cf9edc4e14a18f19f"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "188845708947145c3fb2ca72150550727e2b50c1b5b8179f9713690922a818bc"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "a2714286ecf2e27811d956be9aaec068e7df89c6965c6567f34052ff7d4be245"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "79ccb9afb762c5720de0248aff172a86a40c5d6647c2632c9a09331b575fbd20"
+   }
+  ]
+ },
+ "reflexion_empty_input": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "ok",
+   "stop_reason": "answered",
+   "tools": [
+    [
+     "search",
+     {
+      "x": "Find the alpha thing, then report it"
+     }
+    ]
+   ]
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "f87d5dd25c2a6bd29834ad8a53cd4751ee6382585cd36dca3408405c826e8c54"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "f06a6b3db9e01acb00cc0698f85aabcda338f47c892a359fb0d3f24023013994"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "1e3a6372d7dbeee3ddd19ccd4b86abb3b0a05366a9b37e7473873752cdd887f0"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_passed",
+    "sha256": "723a6220b2d57ae10c5c8dcbcf605d1d5cbe1e6790e4538d65fef700f192849b"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_score",
+    "sha256": "551992f3ba63dd122873069f861bd2b2192796e01540f97c17682b873d1e3e64"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_feedback",
+    "sha256": "3de2ff0e5830dbdfe6796b462efc56ba944e15a1c700139968398a87dc989b51"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:reflection",
+    "sha256": "0224c3dbb6f8e01da5e2b0af84a01c5508f4165c2ed72789b56e1ecdd1d91970"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:lessons",
+    "sha256": "4d6239fd0f4697218c64ec01fd63fb90d20b345ecd77fed53cdd772705d81eaa"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "306887965c8cf2c1cf4ee08bf800e4a00a027792228ddf04a0a25f37b1b046b5"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "5169adc8c74d1fb4178c38790a6cb4a9c634b75321812b1c011c8a90b1567386"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "34d7ee8359ccde82e1da7979bffd3dd3bd2b08555351681b0b0ef19ff6473f93"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "894fefa8295d5b50975b8384dcc48d242523765fa6ff2c5680502f1d58452c36"
+   }
+  ]
+ },
+ "reflexion_forced_stop": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "aborted",
+   "stop_reason": "max_iterations",
+   "tools": [
+    [
+     "search",
+     {
+      "x": "1"
+     }
+    ],
+    [
+     "search",
+     {
+      "x": "1"
+     }
+    ]
+   ]
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "f87d5dd25c2a6bd29834ad8a53cd4751ee6382585cd36dca3408405c826e8c54"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "f06a6b3db9e01acb00cc0698f85aabcda338f47c892a359fb0d3f24023013994"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "93d6c358475ecd0547e796768e2e6c7b960d58c778f899a4c7086a1c2dab4ac3"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_passed",
+    "sha256": "035a9bdf45052a4ab924c8847887428a7b7f6c1d0bca003ba8f3fb9aeb909e4a"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_score",
+    "sha256": "9af03ede73c99183a63ee15aa7a559d084865594adcb28003f903646ac569d50"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_feedback",
+    "sha256": "ba7877bd096b89f4a29ca6f5aa3b6013628c83288f2fb210a3f57ff139b44391"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:reflection",
+    "sha256": "19387743b76488b2df81a88160dec5cbb2be4d6b99ed9300a8f4fb465e771fc1"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:lessons",
+    "sha256": "5c065d1b19afc7f022c05facb915675f0d25e8ef23483d584f2e6b279b7e4f73"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "5396cd904e91cedd01e9555b90363a36be19d9fa091c7e7d393ff39ed1f377f3"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "1c1c658229381524778b57ba403dbc2ce5cf8275e9aecaacfd7d94235e68dc6e"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "06e9ef2c4e385a1950bdc7ee4ca9c7733b32e355a1585d40fa258eb8788e2302"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_passed",
+    "sha256": "8f1cd56276a0992e083f88445caab6872de37f3b974e83517cfff16dbc346988"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_score",
+    "sha256": "25fa0c97986cd758c20b9006a7aab3c7d2ae934e5eba7d25d54e0b445469ea36"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_feedback",
+    "sha256": "ec5dfd38881ce8e45ab06f392660d859437d596c5afffbe9220bdd0ebd62f182"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "2e0a6c3ccda9734c2c4167b45d93c05e4bb31a7d2cd24bf0b5c9523ac7416918"
+   }
+  ]
+ },
+ "reflexion_stall": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "failed",
+   "stop_reason": "stalled",
+   "tools": []
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "f87d5dd25c2a6bd29834ad8a53cd4751ee6382585cd36dca3408405c826e8c54"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "65205c5cab506d3a15a82e17e2095b79d37ef18a26efaff553a9d45968cd49fe"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "a02a7638d0acfe1c5c383ca0cda554647b646f1b96ce8b62bc651e258e2d65a9"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_passed",
+    "sha256": "b0451ae91ae63ec1e4dc0dd3b068e58273b44ce8b5f44431d8b17143a92f9cca"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_score",
+    "sha256": "225f493420ed249505b14194ad60f261278a5725bf8d941b491af4defb5de8e1"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_feedback",
+    "sha256": "6f03588dfc39a46bcc8df541bc542cc9040fd284f88226c4c11fc1e7e6bc5b19"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:reflection",
+    "sha256": "c7b3a5c0efb5cf56e041a9ec9a27ac6ac173a0b05d719147eeabc3ef614b5aba"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:lessons",
+    "sha256": "e897523862b2f62a4174aae029e070c5ef4170d3d2cfb0ba208fa99c14f4408d"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "9b84b811ede18efe117c456d6159cba0db8eca612a8f8b739521c623e61ac889"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "11870bca41197076f9df714f711cfeca1a7fea08b986247c925a446609c6af8d"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "5a9a5d0f1d2b799056fc32c7fd632de3524c3180fca90ddf528ffbe1ec9cd1d9"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_passed",
+    "sha256": "b0451ae91ae63ec1e4dc0dd3b068e58273b44ce8b5f44431d8b17143a92f9cca"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_score",
+    "sha256": "225f493420ed249505b14194ad60f261278a5725bf8d941b491af4defb5de8e1"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_feedback",
+    "sha256": "6f03588dfc39a46bcc8df541bc542cc9040fd284f88226c4c11fc1e7e6bc5b19"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:reflection",
+    "sha256": "c4c3395e87ac15554c495d504521ec128275b88a243b67711529cd50cf837c66"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:lessons",
+    "sha256": "3f5882147c1bcc5591312ca482a5c8bceb6f8bc7e355a10410f1ff1c077cb085"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "fb4cc397abb147b1b3c1e99be6191d529ab5ff716cc883ff383dcdf956d89b0a"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "3b2a9597a1282af9937c002f976a4567b813d23b19ba8f8ab648069c000bb0de"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "b011f7ef0c4d0a70179332cd1b28bf659810d2b054b030a113df3747aa260b2c"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "2c235511705c8e4510861c3d5173be08534e468fe2e08621656006977750153c"
+   }
+  ]
+ },
+ "reflexion_timed_out_tool": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "ok",
+   "stop_reason": "answered",
+   "tools": [
+    [
+     "search",
+     {
+      "x": "1"
+     }
+    ]
+   ]
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "fdf4271cfcc75501133e3e34b84858bd43ee408150fed4d6e13e2fed133ae031"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "744ae021adff75ed4289a32bc59922358525486a7a55d89e3ef2fb3920a703b5"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "93d6c358475ecd0547e796768e2e6c7b960d58c778f899a4c7086a1c2dab4ac3"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_passed",
+    "sha256": "8ac92f92acb430a102a006cf49f3e036b8418c4ec4bdb3d0a13da7a5b01318ba"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_score",
+    "sha256": "b30ee8ffc44c108c84bc5b7c41cf90d7aea09a45e68416ccde00218f4184f1fe"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_feedback",
+    "sha256": "c2ed354d160a5fe3e5541a38a3a705cffc5621bff5eb2fa765ea742140d73b7b"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:reflection",
+    "sha256": "45b600dcfed3770748a95dd23296b15e81e0f33bd8caf2aba8ac2690c2325428"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:lessons",
+    "sha256": "396f6a769eeac0367587970c1ce8540e004f9de875a654f84694f76db3a72040"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "d3056bff72e22341b16f5d363e41799c173d5fb0f1705b06cc2323d829836590"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "dbee6ab12cd5477b1cc91c761ca30bbfa4fc119b83e1ae42e5d0167133a91d13"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "a434e8b23968c98f75afdcd7d9d77759f59eafebb6089848acf74b57752942da"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "78125d0d67d4d975429dd54d3948dd414cb02cb6765e5d2f830c07564b15ef35"
+   }
+  ]
+ },
+ "reflexion_unknown_tool": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "failed",
+   "stop_reason": "stalled",
+   "tools": []
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "f87d5dd25c2a6bd29834ad8a53cd4751ee6382585cd36dca3408405c826e8c54"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "a5c81a4c722b9f9e5431e93281b2b227ae89a3f85eac16ee4a60cc6375b2ed51"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "59144daf7dde01122ff49569a39663b7af461278f818b11c8c2c539bb0b4760d"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_passed",
+    "sha256": "b0451ae91ae63ec1e4dc0dd3b068e58273b44ce8b5f44431d8b17143a92f9cca"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_score",
+    "sha256": "225f493420ed249505b14194ad60f261278a5725bf8d941b491af4defb5de8e1"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_feedback",
+    "sha256": "6f03588dfc39a46bcc8df541bc542cc9040fd284f88226c4c11fc1e7e6bc5b19"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:reflection",
+    "sha256": "c7b3a5c0efb5cf56e041a9ec9a27ac6ac173a0b05d719147eeabc3ef614b5aba"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:lessons",
+    "sha256": "e897523862b2f62a4174aae029e070c5ef4170d3d2cfb0ba208fa99c14f4408d"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "f3f17d2a169518bbe84c414979943694d922a3b83660d877ab864b80fff37eaf"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "b670cc8313edd73963b5638d48aee6696c4cd8c0e8afc9580a7a7340db977c58"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "efbd13e5cf1a68e4a27ee51245e5cd79e66ba92c4e295f47a6fd39bfae14a894"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_passed",
+    "sha256": "b0451ae91ae63ec1e4dc0dd3b068e58273b44ce8b5f44431d8b17143a92f9cca"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_score",
+    "sha256": "f6d18f48be3725076933ca21ba02f5d72ac18d40e48573598ff35de4d5315699"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:evaluation_feedback",
+    "sha256": "b39fecd569da7c6cfb4fa95de5d72d461ccd298728c266214ce8f30198fda6eb"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:reflection",
+    "sha256": "c4c3395e87ac15554c495d504521ec128275b88a243b67711529cd50cf837c66"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:lessons",
+    "sha256": "3f5882147c1bcc5591312ca482a5c8bceb6f8bc7e355a10410f1ff1c077cb085"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "1e52173a22be6df0dfd05b1e982e6929ce7e29f5a25479dd4c8b1f5bf012eb4d"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "d8bf4e7a1c8d369c6b221fa68aafc74747628468b50fb0d58ab583eecdfd062b"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:should_terminate",
+    "sha256": "44f38a64b706724bdb0a1e3833a3442841645edca630b0f463222350ee4eed59"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "6413983f70528e7dabf1ce1a64937fdb5b3bd08eb6f044dbcc19640d14801c32"
+   }
+  ]
  }
 }

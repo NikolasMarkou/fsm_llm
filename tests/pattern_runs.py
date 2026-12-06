@@ -426,20 +426,32 @@ class GraphAgent:
         self.config = config
 
     def variables(self, task: str) -> dict[str, str]:
-        """The text variables of the graph, built the way ``pattern_fsm`` builds them for the pattern."""
+        """The text variables of the graph, built the way ``pattern_fsm`` builds them for the pattern.
+
+        Only the variables the document declares are given. ``context_names`` lists the keys the
+        ``think`` fields of the document read (``loop_field_context_keys`` of the pattern, so reflexion
+        adds ``episodic_memory``); ``max_reflections`` is the pattern's default option.
+        """
         from fsm_llm.agents.constants import Defaults
         from fsm_llm.agents.fsm_definitions._loop import loop_field_context_keys
         from fsm_llm.agents.prompts import build_think_extraction_instructions
 
-        keys = loop_field_context_keys(("agent_feedback",))
-        return {
+        think = self.envelope.body.fsm["states"]["think"]
+        read = think["field_extractions"][0]["context_keys"]
+        keys = loop_field_context_keys(
+            [k for k in read if k not in ("task", "observations")]
+        )
+        values = {
             "think_instructions": build_think_extraction_instructions(
                 self.tools, task_description=task[: Defaults.MAX_TASK_PREVIEW_LENGTH]
             ),
             "context_names": ", ".join(repr(key) for key in keys),
             "max_iterations": str(self.config.max_iterations),
+            "max_reflections": str(Defaults.MAX_REFLECTIONS),
             "tool_names": ", ".join(tool.name for tool in self.tools.list_tools()),
         }
+        declared = set(self.envelope.variables)
+        return {name: text for name, text in values.items() if name in declared}
 
     def run(
         self, task: str, initial_context: dict[str, Any] | None = None
@@ -827,6 +839,24 @@ GRAPH_ROWS: dict[
     "react_unknown_tool": ("react", _tools, lambda: None, 5),
     "react_empty_input": ("react", _tools, lambda: None, 5),
     "react_timed_out_tool": ("react", _slow_tools, lambda: None, 5),
+    "reflexion": ("reflexion", lambda: _tools(many=True), lambda: None, 5),
+    "reflexion_approval": (
+        "reflexion_approval",
+        lambda: _tools(flagged=True),
+        _hitl,
+        5,
+    ),
+    "reflexion_denied": (
+        "reflexion_approval",
+        lambda: _tools(flagged=True),
+        _denying,
+        5,
+    ),
+    "reflexion_stall": ("reflexion", _tools, lambda: None, 5),
+    "reflexion_forced_stop": ("reflexion", _tools, lambda: None, 3),
+    "reflexion_unknown_tool": ("reflexion", _tools, lambda: None, 5),
+    "reflexion_empty_input": ("reflexion", _tools, lambda: None, 5),
+    "reflexion_timed_out_tool": ("reflexion", _slow_tools, lambda: None, 5),
 }
 
 

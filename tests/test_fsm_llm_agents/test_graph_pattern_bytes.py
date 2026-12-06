@@ -1,4 +1,4 @@
-"""The graph twins of the react family against the handler path and against their own golden (plans 31d45e86 and 984b4c50).
+"""The graph twins of ``react`` and ``reflexion`` against the handler path and against their own golden (plans 31d45e86 and 984b4c50).
 
 ``tests/fixtures/graphs/<name>.json`` are patterns written as plain graphs: kind ``fsm``, no handler, no
 hook, no callable, only the forms of the one graph (``set``, ``visits``, ``call`` of a primitive,
@@ -22,6 +22,7 @@ The enumerated differences (what the model sees, never what the run does: the ou
 equal to the handler path):
 
 - ``trace_timestamp``: an ``agent_trace`` entry of the graph has no ``timestamp`` (an expression has no clock).
+- ``memory_timestamp``: the same for an ``episodic_memory`` entry of reflexion (the episode is built by ``obj``).
 - ``call_result_visible``: the uniform record of the ``call`` state shows in the reply prompt.
 - ``timeout_sentence``: a timed-out tool is one fixed sentence, not the registry's failure text.
 - ``context_key_order``: the refusal keys of a denied call are in another place of the context.
@@ -40,16 +41,21 @@ from tests import graph_differences as diff
 from tests import pattern_runs as runs
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
 
-_GRAPHS = ("react", "react_approval")
+_GRAPHS = ("react", "react_approval", "reflexion", "reflexion_approval")
 _GOLDEN = json.loads(GRAPH_REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
 
-#: the rows of this module (the react family; the reflexion rows are in ``test_graph_pattern_bytes_reflexion``)
-_ROWS = tuple(name for name, row in runs.GRAPH_ROWS.items() if row[0] in _GRAPHS)
+_ROWS = tuple(runs.GRAPH_ROWS)
 
 #: rows byte equal to the handler path on every request
 _EQUAL = ("react_stall", "react_unknown_tool")
 
 _TRACE = {"trace_timestamp", "call_result_visible"}
+_MEMORY = {"memory_timestamp"}
+_LAST_MEMORY = {"memory_timestamp", *_TRACE}
+#: the three extraction requests of the think turn after the first reflection (they show the memory)
+_THINK_AFTER = {8: _MEMORY, 9: _MEMORY, 10: _MEMORY}
+#: ... and of a second and a third reflection (the stall and the unknown tool run two)
+_STALLED = {**_THINK_AFTER, **{i: _MEMORY for i in range(14, 20)}}
 #: row -> request index -> the kinds of difference of that request (the whole list, D-002)
 _DIFFERENCES: dict[str, dict[int, set[str]]] = {
     "react": {6: _TRACE},
@@ -62,6 +68,19 @@ _DIFFERENCES: dict[str, dict[int, set[str]]] = {
         4: {"timeout_sentence"},
         5: {"timeout_sentence"},
         6: {"timeout_sentence", "call_result_visible", "trace_timestamp"},
+    },
+    # reflexion: the memory entry of a reflection has no timestamp in the prompts that show it
+    "reflexion": {**_THINK_AFTER, 11: _LAST_MEMORY},
+    "reflexion_approval": {**_THINK_AFTER, 11: _LAST_MEMORY},
+    "reflexion_denied": {15: {"call_result_visible", "context_key_order"}},
+    "reflexion_stall": _STALLED,
+    "reflexion_forced_stop": {**_THINK_AFTER, 14: _LAST_MEMORY},
+    "reflexion_unknown_tool": _STALLED,
+    "reflexion_empty_input": {**_THINK_AFTER, 11: _LAST_MEMORY},
+    "reflexion_timed_out_tool": {
+        **{i: {"timeout_sentence"} for i in range(3, 8)},
+        **{i: {"timeout_sentence", *_MEMORY} for i in (8, 9, 10)},
+        11: {"timeout_sentence", *_LAST_MEMORY},
     },
 }
 
@@ -129,14 +148,48 @@ class TestTheGraphDocuments:
             ]
         assert "timestamp" not in text
 
-    def test_the_approval_twin_differs_from_react_in_nothing_but_its_gate(self):
-        react = json.loads(runs.graph_doc("react").read_text(encoding="utf-8"))
+    @pytest.mark.parametrize("family", ["react", "reflexion"])
+    def test_the_approval_twin_differs_from_the_plain_one_in_nothing_but_its_gate(
+        self, family
+    ):
+        plain = json.loads(runs.graph_doc(family).read_text(encoding="utf-8"))
         approval = json.loads(
-            runs.graph_doc("react_approval").read_text(encoding="utf-8")
+            runs.graph_doc(f"{family}_approval").read_text(encoding="utf-8")
         )
-        assert set(react["body"]["fsm"]["states"]) == set(
+        assert set(plain["body"]["fsm"]["states"]) == set(
             approval["body"]["fsm"]["states"]
         )
+        changed = {
+            state
+            for state, body in plain["body"]["fsm"]["states"].items()
+            if body != approval["body"]["fsm"]["states"][state]
+        }
+        assert changed == {"run_tool", "conclude"}
+
+    def test_the_reflexion_graph_keeps_its_memory_in_a_capped_array_of_obj_entries(
+        self,
+    ):
+        document = json.loads(runs.graph_doc("reflexion").read_text(encoding="utf-8"))
+        states = document["body"]["fsm"]["states"]
+        remember = states["remember"]["set"]
+        entry = remember["episodic_memory"]["merge"][1]["obj"]
+        assert entry[0::2] == [
+            "episode",
+            "task_summary",
+            "outcome",
+            "reflection",
+            "lessons",
+        ]
+        assert "timestamp" not in json.dumps(states)
+        # the cap is the document variable, the count is the visit counter of the reflect state
+        assert "{{max_reflections}}" in json.dumps(remember)
+        assert remember["reflection_count"] == {"var": "visits.reflect"}
+        assert set(states["reflect"]["clear"]) == {"reflection", "lessons"}
+        assert set(states["evaluate"]["clear"]) == {
+            "evaluation_passed",
+            "evaluation_score",
+            "evaluation_feedback",
+        }
 
 
 class TestTheGraphGolden:
@@ -245,10 +298,69 @@ class TestTheEnumeratedDifferences:
         assert seen[0] == seen[1] == [("search", {"x": runs._TASK})]
         assert uncached["outcome"]["tools"] == [["search", {"x": runs._TASK}]]
 
-    def test_the_timed_out_row_ends_ok_on_both_paths(self):
+    @pytest.mark.parametrize("family", ["react", "reflexion"])
+    def test_the_timed_out_row_ends_ok_on_both_paths(self, family):
         for run in (_graph, _handler):
-            outcome = run("react_timed_out_tool")["outcome"]
+            outcome = run(f"{family}_timed_out_tool")["outcome"]
             assert (outcome["status"], outcome["stop_reason"]) == ("ok", "answered")
+
+    def test_the_reflexion_rows_reflected_where_the_handler_path_did(self):
+        """The shape of a reflexion run: evaluate, reflect, then think again (the rows' labels)."""
+        for name in ("reflexion", "reflexion_stall", "reflexion_forced_stop"):
+            labels = [r["label"] for r in _graph(name)["requests"]]
+            assert labels[3:8] == [
+                "field:evaluation_passed",
+                "field:evaluation_score",
+                "field:evaluation_feedback",
+                "field:reflection",
+                "field:lessons",
+            ]
+
+
+_NEVER: dict[str, Any] = {"terminate_at": None, "pass_at": None}
+
+
+@functools.cache
+def _cap_runs() -> tuple[dict[str, Any], dict[str, Any]]:
+    """The handler run and the graph run of reflexion that never passes and never terminates (max 10)."""
+    case = runs.Case(runs._react("reflexion", max_iterations=10), script=_NEVER)
+    return runs._run(case), runs.run_graph_case(
+        runs.graph_doc("reflexion"), script=_NEVER, max_iterations=10
+    )
+
+
+class TestTheReflectionCap:
+    """The cap on reflections is not a corpus row: it is run here against the handler path."""
+
+    def test_the_third_reflection_forces_the_stop_on_the_same_requests(self):
+        handler, graph = _cap_runs()
+        assert len(graph["requests"]) == len(handler["requests"]) == 27
+        assert [r["label"] for r in graph["requests"]] == [
+            r["label"] for r in handler["requests"]
+        ]
+        # think does not ask should_terminate again: the cap set it (2 fields, not 3)
+        assert [r["label"] for r in graph["requests"]][-3:] == [
+            "field:tool_name",
+            "field:tool_input",
+            "reply",
+        ]
+
+    def test_the_cap_ends_failed_on_both_paths(self):
+        handler, graph = _cap_runs()
+        assert handler["outcome"]["stop_reason"] == "forced_pass"
+        assert graph["outcome"]["status"] == handler["outcome"]["status"] == "failed"
+        assert graph["outcome"]["tools"] == handler["outcome"]["tools"]
+
+    def test_the_differences_are_the_listed_kinds_and_one_key_order(self):
+        handler, graph = _cap_runs()
+        found = diff.explain_run(handler, graph)
+        assert set().union(*found.values()) <= diff.KINDS
+        assert found[26] == {
+            "call_result_visible",
+            "trace_timestamp",
+            "memory_timestamp",
+            "context_key_order",
+        }
 
 
 class TestTheDifferenceVocabularyCatchesWhatItDoesNotList:
@@ -266,7 +378,7 @@ class TestTheDifferenceVocabularyCatchesWhatItDoesNotList:
         request = self._request({"a": 1})
         assert diff.explain(request, request) == frozenset()
 
-    def test_the_four_listed_kinds_are_recognised_alone(self):
+    def test_the_listed_kinds_are_recognised_alone(self):
         entry = {"iteration": 1, "timestamp": "<ts>"}
         base = {"task": "t", "agent_trace": [entry]}
         bare = {"task": "t", "agent_trace": [{"iteration": 1}]}
@@ -288,6 +400,30 @@ class TestTheDifferenceVocabularyCatchesWhatItDoesNotList:
             self._request({"o": f"x {slow}"}),
             self._request({"o": "x stopped waiting; its outcome is unknown"}),
         ) == {"timeout_sentence"}
+
+    def test_a_memory_timestamp_is_recognised_in_all_three_places_it_shows(self):
+        entry = {"episode": 1, "task_summary": "t"}
+        stamped = {**entry, "timestamp": "<ts>"}
+        # the reply context
+        assert diff.explain(
+            self._request({"episodic_memory": [stamped]}),
+            self._request({"episodic_memory": [entry]}),
+        ) == {"memory_timestamp"}
+
+        def extraction(memory: dict[str, Any]) -> dict[str, Any]:
+            shown = {"episodic_memory": [memory], "task": "t"}
+            return {
+                "context": shown,
+                "system_prompt": "Already extracted: " + json.dumps(shown),
+            }
+
+        # the context an extraction request carries (a dict) and the `Already extracted:` JSON text
+        assert diff.explain(extraction(stamped), extraction(entry)) == {
+            "memory_timestamp"
+        }
+        # any other difference in the same entry is not hidden by it
+        other = {**entry, "episode": 2}
+        assert "unexplained" in diff.explain(extraction(stamped), extraction(other))
 
     @pytest.mark.parametrize(
         "mutant",

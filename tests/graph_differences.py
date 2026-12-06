@@ -9,6 +9,9 @@ The kinds (the only ones ``explain`` ever returns besides ``unexplained``):
 
 - ``trace_timestamp``: a handler ``agent_trace`` entry carries the wall-clock ``timestamp`` of its
   ``AgentStep``; a graph entry is built by ``obj`` and an expression has no clock.
+- ``memory_timestamp``: a handler ``episodic_memory`` entry (reflexion) carries the ``timestamp`` of its
+  ``ReflexionMemory``; a graph entry is built by ``obj``, with the same keys and no clock (the same cause
+  as ``trace_timestamp``, in the context an extraction or a reply prompt shows).
 - ``call_result_visible``: the uniform record a ``call`` state writes under its ``result_key`` shows in
   the context of a reply prompt; the handler path has no such key and ``set``/``clear`` may not hide one.
 - ``timeout_sentence``: the handler path writes the registry's failure text of a timed-out tool (the
@@ -41,6 +44,7 @@ __all__ = ["KINDS", "explain", "explain_run"]
 KINDS = frozenset(
     {
         "trace_timestamp",
+        "memory_timestamp",
         "call_result_visible",
         "timeout_sentence",
         "context_key_order",
@@ -57,6 +61,10 @@ _HANDLER_TIMEOUT = re.compile(
     r"effects may still happen\. Do not assume it did not run"
 )
 _GRAPH_TIMEOUT = "stopped waiting; its outcome is unknown"
+#: the last key of a ``ReflexionMemory`` entry as the ``Already extracted:`` JSON of an extraction prompt
+#: shows it, inside the dumped request text (keys sorted there, so ``timestamp`` is last; the quotes are
+#: escaped because the JSON is a string of the request)
+_MEMORY_TIMESTAMP_TEXT = re.compile(r', \\"timestamp\\": \\"<ts>\\"')
 
 
 def _context_of(request: dict[str, Any]) -> tuple[dict[str, Any], re.Match[str]] | None:
@@ -97,7 +105,18 @@ def explain(handler: dict[str, Any], graph: dict[str, Any]) -> frozenset[str]:
     if _HANDLER_TIMEOUT.search(handler_text):
         kinds.add("timeout_sentence")
         handler_text = _HANDLER_TIMEOUT.sub(_GRAPH_TIMEOUT, handler_text)
+    if _MEMORY_TIMESTAMP_TEXT.search(handler_text):
+        kinds.add("memory_timestamp")
+        handler_text = _MEMORY_TIMESTAMP_TEXT.sub("", handler_text)
     handler = json.loads(handler_text)
+    shown = handler.get(
+        "context"
+    )  # an extraction request carries the context it shows, as a dict
+    if isinstance(shown, dict) and isinstance(shown.get("episodic_memory"), list):
+        for entry in shown["episodic_memory"]:
+            if isinstance(entry, dict) and "timestamp" in entry:
+                del entry["timestamp"]
+                kinds.add("memory_timestamp")
     handler_context = _context_of(handler)
     graph_context = _context_of(graph)
     h_data = handler_context[0] if handler_context else None
@@ -107,12 +126,16 @@ def explain(handler: dict[str, Any], graph: dict[str, Any]) -> frozenset[str]:
         if "call_result" in g_data and "call_result" not in h_data:
             del g_data["call_result"]
             kinds.add("call_result_visible")
-        entries = h_data.get("agent_trace")
-        if isinstance(entries, list):
-            for entry in entries:
-                if isinstance(entry, dict) and "timestamp" in entry:
-                    del entry["timestamp"]
-                    kinds.add("trace_timestamp")
+        for key, kind in (
+            ("agent_trace", "trace_timestamp"),
+            ("episodic_memory", "memory_timestamp"),
+        ):
+            entries = h_data.get(key)
+            if isinstance(entries, list):
+                for entry in entries:
+                    if isinstance(entry, dict) and "timestamp" in entry:
+                        del entry["timestamp"]
+                        kinds.add(kind)
         if list(h_data) != list(g_data) and h_data == g_data:
             kinds.add("context_key_order")
             g_data = {key: g_data[key] for key in h_data}
