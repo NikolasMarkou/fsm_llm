@@ -425,6 +425,10 @@ A state may carry five optional fields next to its kind. They default to nothing
 
 The default definition version is 5.0 and the five fields are its tier: a file that declares an older version and uses one gets the usual version warning. An explicit `"version": "4.4"` is below the default now, so its `fsm_id` moves once; `fsm-llm-validate --upgrade` stamps 5.0 and restores it.
 
+### The form record
+
+A state that runs a form (today the `call` state) writes one record under its `result_key`. `fsm_llm.core.definitions.results.form_record(state_id, status, reason=None, value=None, **extra)` builds it and `FormRecord` is its type: `status` and `state` are always present; `reason` and `value` are present only when they are not `None`, so an absent key means null; the form's own keys (`target`, `mode` and the identities of a call) follow. A falsy value that is not `None` (`0`, `""`, `False`, `[]`) is kept. The record of a `call` state is built through it and is unchanged. `Reason.MALFORMED_OUTPUT` (`malformed_output`) names a model reply whose tool call the provider could not read.
+
 ## Designing for Agents
 
 Agent patterns (`fsm_llm.agents`) are FSMs too, and most are JSON files (`fsm_llm/agents/patterns/`, kind `pattern`, see [Executables](executables.md)): a static template whose tool section is filled from the run's tool registry, and a list of handlers the agent binds to its states. The core ReAct loop is a 3-4 state FSM: **Think -> Act -> Observe -> Conclude**. Tool execution happens via handlers, not state instructions.

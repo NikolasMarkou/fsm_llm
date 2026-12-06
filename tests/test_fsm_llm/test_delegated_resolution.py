@@ -129,7 +129,9 @@ class TestRunLost:
         self,
     ) -> None:
         values = [m.value for m in Reason]
-        assert len(values) == 20  # `prompt_too_large` is the 20th (plan 276ef57a D-048)
+        assert (
+            len(values) == 21
+        )  # `malformed_output` is the 21st (plan 31d45e86 step 5)
         assert values[18] == "run_lost"
         assert Reason.RUN_LOST.value == "run_lost"
         assert Reason.from_string("run_lost") is Reason.RUN_LOST

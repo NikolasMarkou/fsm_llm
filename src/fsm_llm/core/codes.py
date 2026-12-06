@@ -111,6 +111,8 @@ class Reason(str, Enum):
     ``PROMPT_TOO_LARGE`` is the 20th: a run ended because a request was refused for a system
     prompt or user message over the cap (``PromptTooLargeError``), where it used to say
     ``provider_error``; no request was sent and no provider was involved (plan 276ef57a D-048).
+    ``MALFORMED_OUTPUT`` is the 21st: a model reply that carried a tool call the provider could
+    not read, which no provider outage and no unexpected error describes.
     """
 
     INPUTS_MISSING = "inputs_missing"
@@ -133,6 +135,7 @@ class Reason(str, Enum):
     UNKNOWN_TARGET = "unknown_target"
     RUN_LOST = "run_lost"
     PROMPT_TOO_LARGE = "prompt_too_large"
+    MALFORMED_OUTPUT = "malformed_output"
 
     @classmethod
     def from_string(cls, value: Reason | str) -> Reason:

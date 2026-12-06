@@ -85,6 +85,7 @@ from fsm_llm.core.definitions import (
     MissingExecutorError,
     State,
 )
+from fsm_llm.core.definitions.results import form_record
 from fsm_llm.core.definitions.role import role_digest
 from fsm_llm.logging import logger
 from fsm_llm.runtime import (
@@ -181,14 +182,15 @@ def write_call_request(
     """The ``running`` request record of a call, as the one extracted key ``result_key``.
 
     ``state_id`` is the id of the call state, stamped as ``state`` (``record_belongs``)."""
-    record = {
-        "status": Status.RUNNING.value,
-        "state": state_id,
-        "target": target,
-        **_identities(resolved),
-        "mode": TARGET_MODE_FRAME,
-        "request": _request_body(target, inputs, max_steps, max_seconds),
-    }
+    record = form_record(
+        state_id,
+        Status.RUNNING,
+        target=target,
+        template_identity=resolved.template_identity,
+        instance_identity=resolved.instance_identity,
+        mode=TARGET_MODE_FRAME,
+        request=_request_body(target, inputs, max_steps, max_seconds),
+    )
     return record_response(result_key, record)
 
 
@@ -221,16 +223,17 @@ def write_delegated_request(
 ) -> DataExtractionResponse:
     """The ``running`` request record of a DELEGATED call (``mode: delegated``, the minted
     ``handle`` and the wall-clock ``deadline``), as the one extracted key ``result_key``."""
-    record = {
-        "status": Status.RUNNING.value,
-        "state": state_id,
-        "target": target,
-        **_identities(delegated),
-        "mode": TARGET_MODE_DELEGATED,
-        "handle": handle,
-        "deadline": time.time() + delegated_seconds(max_seconds),
-        "request": _request_body(target, inputs, max_steps, max_seconds),
-    }
+    record = form_record(
+        state_id,
+        Status.RUNNING,
+        target=target,
+        template_identity=delegated.template_identity,
+        instance_identity=delegated.instance_identity,
+        mode=TARGET_MODE_DELEGATED,
+        handle=handle,
+        deadline=time.time() + delegated_seconds(max_seconds),
+        request=_request_body(target, inputs, max_steps, max_seconds),
+    )
     return record_response(result_key, record)
 
 

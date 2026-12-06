@@ -34,6 +34,7 @@ from fsm_llm.core.definitions import (
     DataExtractionResponse,
     FSMInstance,
 )
+from fsm_llm.core.definitions.results import form_record
 from fsm_llm.handlers import HandlerTiming
 from fsm_llm.logging import logger
 from fsm_llm.runtime import to_jsonable
@@ -130,14 +131,16 @@ def final_record(
     Contract: the one builder of a final record, shared by the executor (a refusal, a finished
     delegated run) and by ``settle`` (a pop, a refusal); it copies nothing and checks nothing.
     """
-    return {
-        "status": status.value,
-        "state": state_id,
-        "reason": None if reason is None else reason.value,
-        "target": target,
-        "template_identity": template_identity,
-        "instance_identity": instance_identity,
-    }
+    record = form_record(state_id, status, reason)
+    # A call's final record keeps ``reason: null`` (an ``ok`` pop): the record is rendered into
+    # the next prompt, so the key stays where it always was, before ``target``.
+    record.setdefault("reason", None)
+    record.update(
+        target=target,
+        template_identity=template_identity,
+        instance_identity=instance_identity,
+    )
+    return record
 
 
 def refuse(

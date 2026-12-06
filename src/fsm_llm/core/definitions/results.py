@@ -3,11 +3,65 @@
 from __future__ import annotations
 
 from enum import Enum
+from typing import Any, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from fsm_llm.core.codes import Reason, Status
+
 from .arrival import StateResult
 from .transition import TransitionOption
+
+
+class _FormRecordHead(TypedDict):
+    status: str
+    state: str
+
+
+class FormRecord(_FormRecordHead, total=False):
+    """The shape of the result a form writes under its ``result_key``: ``status`` and ``state``
+    are always present, ``reason`` and ``value`` only when they are not null (an absent key
+    means null). A form adds its own keys beside these. ``form_record`` builds it."""
+
+    reason: str
+    value: Any
+
+
+def form_record(
+    state_id: str,
+    status: Status,
+    reason: Reason | None = None,
+    value: Any = None,
+    **extra: Any,
+) -> dict[str, Any]:
+    """The uniform record of a form: ``status``, ``state``, then ``reason`` and ``value`` when
+    set, then the form's own keys.
+
+    Interface contract (the one place the shared record shape is written; used by the ``call``
+    record builders of ``engine/kinds/call_records.py`` and ``engine/kinds/call.py``):
+
+    - ``state_id``: the id of the state that writes the record, stored as ``state`` (the stamp
+      ``record_belongs`` reads).
+    - ``status``, ``reason``: members, stored as their wire strings.
+    - ``reason`` and ``value`` are OMITTED when ``None``: an absent key means null, so a record
+      with nothing to say carries neither. A falsy value that is not ``None`` (``0``, ``""``,
+      ``False``, ``[]``) is kept. ``value`` is the form's payload, never copied or checked.
+    - ``extra``: the form's own keys, appended after the shared ones in the order given;
+      ``status``, ``reason`` and ``value`` given here are a ``TypeError`` (a keyword given
+      twice) and ``state`` is a ``ValueError``.
+
+    Returns a new dict, key order ``status``, ``state``, ``reason``, ``value`` (each only when
+    present), then the extras. Raises only for a ``state`` extra.
+    """
+    if "state" in extra:
+        raise ValueError("form_record: 'state' is the first argument, not an extra key")
+    record: dict[str, Any] = {"status": status.value, "state": state_id}
+    if reason is not None:
+        record["reason"] = reason.value
+    if value is not None:
+        record["value"] = value
+    record.update(extra)
+    return record
 
 
 class TransitionEvaluationResult(str, Enum):
