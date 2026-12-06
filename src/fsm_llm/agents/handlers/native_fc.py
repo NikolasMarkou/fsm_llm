@@ -235,7 +235,7 @@ class NativeFCHandlers:
         # a caller-supplied transcript, result key or routing flag: a set
         # `model_reply` skips the first model turn (skip-if-set) and a planted
         # transcript speaks for the model. Do NOT seed the task through the
-        # completion state's instructions or a neutral turn either: the golden
+        # llm state's instructions or a neutral turn either: the golden
         # requests send it as the one user turn. See decisions.md D-026.
         task = context.get(ContextKeys.TASK)
         return {

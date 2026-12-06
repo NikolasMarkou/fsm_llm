@@ -551,7 +551,7 @@ def _completion(*names: str) -> dict[str, Any]:
 class TestCompletionTools:
     def _with(self, completion: dict[str, Any]) -> dict[str, Any]:
         d = _good()
-        d["states"]["ask"]["completion"] = completion
+        d["states"]["ask"]["llm"] = completion
         return d
 
     def test_an_unlisted_tool_is_refused(self):
@@ -608,7 +608,7 @@ class TestCheckPolicyNeverRaises:
             {"states": {"a": {"transitions": [1, None]}}},
             {"states": {"a": {"transitions": [{"conditions": [3]}]}}},
             {"states": {"a": {"field_extractions": [1], "required_context_keys": 4}}},
-            {"states": {"a": {"completion": 5}}, "handler_only_keys": "x"},
+            {"states": {"a": {"llm": 5}}, "handler_only_keys": "x"},
             {"states": {"a": {"transitions": [{"conditions": [{"logic": {}}]}]}}},
             {"states": {"a": {"transitions": [{"conditions": [{"logic": 3}]}]}}},
             {"states": {1: {}}, "persona": None},
@@ -979,6 +979,9 @@ class TestModelSettings:
             if any(h in name for h in hints) or name == "prompt_config"
         }
         found.discard(("Transition", "llm_description"))  # prompt text, no setting
+        found.discard(
+            ("State", "llm")
+        )  # the llm state kind's config (tools, transcript), not a model
         # `Role.model` is a connection NAME (plan 32019baf, step 4), reachable only through the
         # `roles` table, and a compile may not write that table at all: G5 refuses it whole
         # (`roles-set`, step 5; `TestEveryModelOriginFieldIsClassified` proves it per field).
@@ -1149,7 +1152,7 @@ _ALLOWED_FIELDS: dict[str, dict[str, str]] = {
         "field_extractions": "count and names judged, pattern refused",
         "classification_extractions": "allow-list of keys",
         "context_scope": "names judged",
-        "completion": "tools against policy.allowed_tools, names judged",
+        "llm": "tools against policy.allowed_tools, names judged",
         "set": "keys and the keys its expressions read judged; handler-only keys refused",
         "clear": "keys judged; handler-only keys refused",
         "say": "text rules (static text, no model call)",
@@ -1159,7 +1162,7 @@ _ALLOWED_FIELDS: dict[str, dict[str, str]] = {
         "status": "inert enum, a label and never an authorization",
         "reason": "inert enum, a label and never an authorization",
     },
-    "CompletionStateConfig": {
+    "LLMStateConfig": {
         "tools": "each tool against policy.allowed_tools",
         "tool_choice": "inert",
         "response_format_key": "name judged",
@@ -1515,7 +1518,7 @@ class TestCompletionKeyNames:
         d = _good()
         ask = d["states"]["ask"]
         del ask["field_extractions"]
-        ask["completion"] = {"response_format_key": "_fmt", **fields}
+        ask["llm"] = {"response_format_key": "_fmt", **fields}
         return d
 
     def test_the_internal_defaults_pass_the_name_rules(self):

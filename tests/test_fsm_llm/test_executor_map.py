@@ -438,7 +438,7 @@ class TestPassiveKindsRunAsTheInstancesConversation:
     def test_a_map_without_conversation_does_not_hide_the_module_entry(
         self, marker_kind
     ):
-        other = ex.CompletionExecutor()
+        other = ex.LLMExecutor()
         assert ex.executor_for(
             _definition().states["marker"], {"completion": other}
         ) is (ex._EXECUTORS.resolve("conversation"))

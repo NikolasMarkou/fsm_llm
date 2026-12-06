@@ -96,13 +96,13 @@ def tool_exchange(
 ) -> list[dict[str, Any]]:
     """The transcript messages of one tool round, paired.
 
-    Interface contract (callers: consumers of a completion state that run the
+    Interface contract (callers: consumers of an llm state that run the
     model's calls, e.g. a tool-running handler appending to the transcript):
         - ``content``: the text the model wrote beside its calls; empty or
           ``None`` gives ``content: None`` (the provider's tool-call shape).
         - ``calls``: the round's calls, as ``ModelToolCall`` or as its JSON
           dict ``{"id", "name", "arguments"}`` (the ``calls`` entries of a
-          completion state's result read back from context); at least one.
+          llm state's result read back from context); at least one.
         - ``results``: one tool-result text per call, in the same order.
         - Returns new dicts: the assistant message ``{"role": "assistant",
           "content", "tool_calls": [{"id", "type": "function", "function":
@@ -257,7 +257,7 @@ def _checked_call_id(call: dict[str, Any], position: int) -> str:
 def check_tool_transcript(messages: Sequence[Any]) -> None:
     """Refuse a transcript a provider must not receive.
 
-    Interface contract (caller: the completion-state turn of the pipeline,
+    Interface contract (caller: the llm-state turn of the pipeline,
     before it sends a consumer-owned transcript):
         - Every entry is a dict whose ``role`` is ``system``, ``user``,
           ``assistant`` or ``tool``; a ``user`` entry has non-``None``

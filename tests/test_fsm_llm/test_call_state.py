@@ -398,7 +398,7 @@ class TestCallStateRules:
                     }
                 ]
             },
-            {"completion": {"response_format_key": "_fmt"}},
+            {"llm": {"response_format_key": "_fmt"}},
             {
                 "synthesize": {
                     "goal": "g",
@@ -569,7 +569,7 @@ class TestHostKeysMayNotBeResultOwned:
             "id": "answer_state",
             "description": "a completion turn",
             "purpose": "p",
-            "completion": {"response_format_key": "_fmt", "result_key": "answer_slot"},
+            "llm": {"response_format_key": "_fmt", "result_key": "answer_slot"},
             "transitions": [{"target_state": "done", "description": "go"}],
         }
         message = _refusal(
@@ -578,7 +578,7 @@ class TestHostKeysMayNotBeResultOwned:
                 extra_states={"answer_state": completion},
             )
         )
-        assert "collides with result_key of a completion state" in message
+        assert "collides with result_key of a llm state" in message
 
 
 class TestTheModelsAreOneSourceOfTruth:

@@ -30,7 +30,7 @@ from .shapes import (
 class FSMGraphNode(BaseModel):
     """One state of an FSM graph. ``is_terminal``: the state has no transitions.
 
-    ``kind`` is the state kind (``conversation``, ``completion``, ``synthesize`` or
+    ``kind`` is the state kind (``conversation``, ``llm``, ``synthesize`` or
     ``call``), data only: no renderer draws it. ``role`` is the NAME of the role the
     state wears (``State.role``), or ``None``; the renderers mark it only when set.
     """

@@ -18,10 +18,11 @@ from .classification import ClassificationExtractionConfig
 from .extraction import FieldExtractionConfig
 from .kinds import (
     CallStateConfig,
-    CompletionStateConfig,
     ContextScope,
+    LLMStateConfig,
     SynthesizeConfig,
 )
+from .legacy import removed_state_field_problem
 from .limits import (
     ARRIVAL_MAX_KEYS,
     ASCII_IDENTIFIER_PATTERN,
@@ -151,10 +152,14 @@ class State(BaseModel):
     # default; the definition default is now 4.2, so an explicit "version":
     # "4.1" is hashed into `fsm_id` and the library digest and differs from an
     # omitted one (omitted-version ids did not move).
-    completion: CompletionStateConfig | None = Field(
+    # Plan 31d45e86 D-021 (appended): the field was `completion` until definition version 5.0
+    # (kind `llm` since). `FSMDefinition` upgrades a 4.x dict before validation
+    # (`core/definitions/legacy.py`) and refuses `completion` at 5.0; a `State(completion=...)`
+    # is refused by `_refuse_removed_fields`. Do NOT keep `completion` as a second spelling.
+    llm: LLMStateConfig | None = Field(
         default=None,
         description=(
-            "Completion state: Pass 1 is one LLM completion (tool calling or a "
+            "LLM state: Pass 1 is one LLM completion (tool calling or a "
             "structured turn) over a consumer-owned transcript in context; the "
             "result {kind, text, calls} is written to its result_key. Excludes "
             "field_extractions, classification_extractions, "
@@ -180,7 +185,7 @@ class State(BaseModel):
         default=None,
         description=(
             "Synthesize state: an executor pushes a procedure for the goal and "
-            "writes the outcome to result_key. Excludes completion and every "
+            "writes the outcome to result_key. Excludes llm and every "
             "extraction field."
         ),
     )
@@ -189,7 +194,7 @@ class State(BaseModel):
     # at definition version 4.3 (the default moved with it; no `fsm_id` moves for a
     # definition that omits `version`). Core only LOADS it; the engine's call
     # executor and settle step run the target. Do NOT make `call` a conversation
-    # or completion option (a call state declares no extraction and no model
+    # or llm option (a call state declares no extraction and no model
     # call), do NOT resolve `choose.targets_from` here (core has no registry; the
     # closed `targets` is required), and do NOT make `FSMValidator.validate()`
     # stricter than this loader.
@@ -198,7 +203,7 @@ class State(BaseModel):
         description=(
             "Call state: the engine runs one target (an executable id, or one "
             "chosen from a closed list by a context key) and writes the outcome to "
-            "result_key. Excludes completion, synthesize and every extraction field."
+            "result_key. Excludes llm, synthesize and every extraction field."
         ),
     )
 
@@ -224,7 +229,7 @@ class State(BaseModel):
     # None, so a definition that omits them keeps its `fsm_id` (`definition_canonical` hashes
     # `exclude_defaults`). They are NOT a state kind: do NOT add a config model for them to the
     # kind registry, do NOT make any of them a `kind_of` input (the config-field set `kind_of`
-    # reads stays `completion`, `synthesize`, `call`), and do NOT resolve `set` names or
+    # reads stays `llm`, `synthesize`, `call`), and do NOT resolve `set` names or
     # expressions here (the rules are `arrival.arrival_state_problem` and `arrival_problem`, so
     # the loader and `FSMValidator` agree and neither is stricter). Core only loads and judges
     # them; the engine gives them meaning in a later step, and `origin` only a macro expander
@@ -322,6 +327,16 @@ class State(BaseModel):
                 )
         return value
 
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_removed_fields(cls, data: Any) -> Any:
+        """Refuse a removed field name (``legacy.removed_state_field_problem``): pydantic
+        would otherwise drop the unknown key and load a state with no work to do."""
+        problem = removed_state_field_problem(data)
+        if problem is not None:
+            raise ValueError(problem)
+        return data
+
     @model_validator(mode="after")
     def _validate_extraction_configs(self) -> State:
         """Reject state configs that can never work (B10).
@@ -397,7 +412,7 @@ class State(BaseModel):
                 f"State '{self.id}': {reserved} are reserved names (the visit counter) "
                 "and can never be extracted or required"
             )
-        # The completion and synthesize rules (forbidden declarations, needs a
+        # The llm and synthesize rules (forbidden declarations, needs a
         # transition, on_failure must be a target) live with their kind: see
         # `state_kinds.state_problem`.
         problem = state_problem(self)
@@ -422,7 +437,7 @@ class State(BaseModel):
     # `model_fields` and the JSON schema; a test pins all three).
     @property
     def kind(self) -> str:
-        """The state's kind name: ``conversation``, ``completion``,
+        """The state's kind name: ``conversation``, ``llm``,
         ``synthesize`` or ``call`` (see ``fsm_llm.core.state_kinds``). Derived from the config
         fields; not part of the definition, its dump or its ``fsm_id``."""
         return kind_of(self).name

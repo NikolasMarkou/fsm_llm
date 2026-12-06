@@ -106,8 +106,8 @@ FINISH_REASON_LENGTH = "length"
 # and/or `{"fields": [names]}` (extractions cut, in call order); the key is
 # ABSENT when nothing was cut. The pipeline removes it at the start of every
 # turn and writes it only through `context.record_cut_off` (the pipeline and the
-# completion executor call it), so it describes the LAST turn only. Do NOT put
-# it in the completion-state result `{kind, text, calls}` (documented shape), do
+# llm executor call it), so it describes the LAST turn only. Do NOT put
+# it in the llm-state result `{kind, text, calls}` (documented shape), do
 # NOT re-inline the literal, and do NOT add a second flag for the same fact. It
 # lives here, not in `constants.py` (a hash-pinned bench file). See decisions.md
 # D-025.

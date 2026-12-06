@@ -129,7 +129,7 @@ _FSM: dict[str, Any] = {
         "call_model": _state(
             "call_model",
             response_instructions="Working on it",
-            completion={"tools": [_ADD], "instructions": "You add."},
+            llm={"tools": [_ADD], "instructions": "You add."},
             transitions=[
                 {
                     "target_state": "done",
@@ -376,7 +376,7 @@ class TestTheProducers:
             ("conversation", "intake"),
             ("conversation", "hello"),
             ("conversation", "left"),
-            ("completion", "call_model"),
+            ("llm", "call_model"),
         ]
         assert [(e["extracted_keys"], e["extraction_failed"]) for e in results] == [
             (["name"], False),
@@ -1381,8 +1381,8 @@ class TestEverySiteIsWrapped:
         assert names == [
             "bulk.py",
             "classification.py",
-            "completion.py",
             "fields.py",
+            "llm.py",
             "pass2.py",
             "pass2.py",
             "pass2.py",

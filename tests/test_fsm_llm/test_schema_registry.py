@@ -24,11 +24,11 @@ from fsm_llm.core.definitions import (
     CallStateConfig,
     CallTargetsFrom,
     ClassificationExtractionConfig,
-    CompletionStateConfig,
     ContextScope,
     FieldExtractionConfig,
     FSMDefinition,
     IntentDefinition,
+    LLMStateConfig,
     Role,
     State,
     StateResult,
@@ -54,7 +54,7 @@ REGISTERED_MODELS = {
     ClassificationExtractionConfig,
     IntentDefinition,
     ContextScope,
-    CompletionStateConfig,
+    LLMStateConfig,
     SynthesizeConfig,
     CallStateConfig,
     CallChoose,
@@ -240,7 +240,7 @@ class TestRegistryTiers:
             ("SynthesizeConfig.goal", "4.2"),
             ("SynthesizeConfig.min_lifecycle", "4.2"),
             ("FSMDefinition.handler_only_keys", "4.1"),
-            ("State.completion", "4.1"),
+            ("State.llm", "5.0"),
             ("State.extraction_instructions", "4.1"),
             ("IntentDefinition.name", "4.1"),
             ("Transition.llm_description", "4.0"),
@@ -827,7 +827,13 @@ class TestShippedDefinitionsUseNoNewerField:
         # never be flagged; declare 4.1 so the check bites.
         flagged = {}
         for label, body in _agent_definition_bodies():
-            findings = newer_fields(FSMDefinition(**{**body, "version": "4.1"}))
+            # `State.llm` is the 5.0 name of the 4.1 field `completion` (plan 31d45e86 D-021):
+            # a builder that wears it is not using a newer FIELD, only its new name.
+            findings = [
+                f
+                for f in newer_fields(FSMDefinition(**{**body, "version": "4.1"}))
+                if (f.model, f.field) != ("State", "llm")
+            ]
             if findings:
                 flagged[label] = [f.message for f in findings]
         assert not flagged

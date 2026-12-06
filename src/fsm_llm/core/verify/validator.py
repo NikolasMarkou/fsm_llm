@@ -12,6 +12,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from fsm_llm.core.definitions import FSMDefinition
+from fsm_llm.core.definitions.legacy import read_older_definition
 from fsm_llm.core.loaders import read_json_object
 
 from .graph import GraphMixin
@@ -41,6 +42,15 @@ class FSMValidator(StructureMixin, GraphMixin):
         Args:
             fsm_data: The FSM definition as a dictionary
         """
+        # Judge what the loader will load: a dict that declares a 4.x version and holds the old
+        # state field `completion` is read as `llm` (`legacy.read_older_definition`, the one
+        # reader step), so the raw rules below see the same states. A both-spellings dict is
+        # kept as given and refused by the schema stage.
+        if isinstance(fsm_data, dict):
+            try:
+                fsm_data = read_older_definition(fsm_data)
+            except ValueError:
+                pass
         self.fsm_data = fsm_data
         self.fsm_name = fsm_data.get("name", "Unnamed FSM")
         self.states = fsm_data.get("states", {})

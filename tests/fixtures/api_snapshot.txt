@@ -132,13 +132,6 @@ fsm_llm.CompletionResponse class(BaseModel)
   field calls: tuple[ModelToolCall, ...] = ()
   field finish_reason: str | None = None
   property truncated
-fsm_llm.CompletionStateConfig class(BaseModel)
-  field tools: list[dict[str, Any]] | None = None
-  field tool_choice: str | None = None
-  field response_format_key: str | None = None
-  field instructions: str | None = None
-  field messages_key: str = '_completion_messages'
-  field result_key: str = 'completion_result'
 fsm_llm.ContextCompactor class
   def __init__(self, transient_keys: set[str] | None = None, prune_on_entry: dict[str, set[str]] | None = None) -> None
   def compact(self, context: dict[str, Any]) -> dict[str, Any]
@@ -407,6 +400,13 @@ fsm_llm.LLMInterface class(ABC)
   def generate_response(self, request: ResponseGenerationRequest) -> ResponseGenerationResponse
   def generate_response_stream(self, request: ResponseGenerationRequest) -> Iterator[str]
 fsm_llm.LLMResponseError class(FSMError)
+fsm_llm.LLMStateConfig class(BaseModel)
+  field tools: list[dict[str, Any]] | None = None
+  field tool_choice: str | None = None
+  field response_format_key: str | None = None
+  field instructions: str | None = None
+  field messages_key: str = '_completion_messages'
+  field result_key: str = 'completion_result'
 fsm_llm.LLMUsage class(LLMCallCounts)
   field calls: int = 0
   field errors: int = 0
@@ -506,7 +506,7 @@ fsm_llm.State class(BaseModel)
   field field_extractions: list[FieldExtractionConfig] | None = None
   field classification_extractions: list[ClassificationExtractionConfig] | None = None
   field context_scope: ContextScope | None = None
-  field completion: CompletionStateConfig | None = None
+  field llm: LLMStateConfig | None = None
   field synthesize: SynthesizeConfig | None = None
   field call: CallStateConfig | None = None
   field role: str | None = None

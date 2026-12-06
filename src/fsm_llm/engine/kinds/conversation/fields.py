@@ -127,8 +127,8 @@ class ConversationFieldsMixin(_ConversationSurface):
         into per-field configs so the pipeline can use the unified
         ``extract_field`` primitive for all extraction.  Explicit
         ``field_extractions`` on the state are appended after the
-        auto-generated ones. A completion state gets none: its Pass 1 is its
-        completion call, and the keys its transitions read (its own
+        auto-generated ones. An llm state gets none: its Pass 1 is its
+        llm call, and the keys its transitions read (its own
         ``result_key`` among them) are never minted into extractions. A
         synthesize state gets none either: an executor writes its result key.
         """

@@ -41,7 +41,7 @@ from fsm_llm.skills import SkillLimits, load_skills
 from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolAnnotations, ToolCall
 from fsm_llm.tools.constants import Defaults as ToolDefaults
-from tests.test_fsm_llm.test_completion_state import _ScriptedLLM
+from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 _TOOLS = ("skill_list", "skill_load", "skill_read")
 _MARKERS = ("namepwn-1", "DESCPWN-2", "BODYPWN-3", "FILEPWN-4", "TEXTPWN-5")

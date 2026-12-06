@@ -8,7 +8,7 @@
       "id": "call_model",
       "description": "One model turn with the tools declared",
       "purpose": "Let the model call tools or give its final answer",
-      "completion": {
+      "llm": {
         "tools": [
           {
             "type": "function",
@@ -193,7 +193,7 @@
       "id": "force_final",
       "description": "One model turn that must call the final tool",
       "purpose": "Make the model record its findings with the forced tool",
-      "completion": {
+      "llm": {
         "tools": [
           {
             "type": "function",
@@ -246,7 +246,7 @@
       "id": "repair",
       "description": "One structured model turn with no tools",
       "purpose": "Get the final answer as JSON matching the output schema",
-      "completion": {
+      "llm": {
         "response_format_key": "_output_response_format",
         "instructions": "Use the tools.",
         "messages_key": "_native_repair_messages",

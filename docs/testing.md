@@ -198,7 +198,7 @@ assert_path(run, ["ask_name", "ask_name", "ask_item", "done"])
 assert run.messages == ("hi", "I am Ada", "tea")
 ```
 
-For an FSM that needs no user message (silent states, completion states, reasoning loops), drive it with `advance_until_terminal(api, *, max_steps)`; it returns the same record and raises `RunBudgetExceededError` when the budget is spent.
+For an FSM that needs no user message (silent states, llm states, reasoning loops), drive it with `advance_until_terminal(api, *, max_steps)`; it returns the same record and raises `RunBudgetExceededError` when the budget is spent.
 
 ```python
 CHAIN = {
@@ -314,7 +314,7 @@ Four plain functions. Each raises `AssertionError` explicitly (never an `assert`
 | `assert_state(source, state_id)` | You care where the conversation is now (read live, so it follows later turns) | How it got there: use `assert_path` |
 | `assert_context(source, **expected)` | Named keys must hold values; other keys are ignored (a subset check) | Internal `_` keys (not visible), or proving a key is absent |
 | `assert_path(source, expected, *, exact=True)` | The route matters: a `ConversationRun`, a list of state ids or a sequence of `AdvanceResult`. `exact=False` accepts an ordered subsequence | A path of a conversation nobody recorded: add a `PathRecorder` |
-| `assert_result(result, *, kind=None, status=None, reason=...)` | A completion state's `{kind, text, calls}`, a synthesis state's `{status, procedure_id, version, reason}` or a `CompletionResponse` | Plain FSM states |
+| `assert_result(result, *, kind=None, status=None, reason=...)` | An llm state's `{kind, text, calls}`, a synthesis state's `{status, procedure_id, version, reason}` or a `CompletionResponse` | Plain FSM states |
 
 Expected values may be `fsm_llm.core.codes` members or their strings; a typo raises `ValueError` listing the vocabulary instead of passing as a wrong guess. `reason=None` asserts the result carries no reason; leaving `reason` out checks nothing.
 

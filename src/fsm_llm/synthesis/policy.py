@@ -311,9 +311,9 @@ def _key_names(state: dict[str, Any]) -> Iterator[str]:
     if isinstance(scope, dict):
         yield from _strs(scope.get("read_keys"))
         yield from _strs(scope.get("write_keys"))
-    completion = state.get("completion")
-    if isinstance(completion, dict):
-        yield from _strs([completion.get("result_key")])
+    llm = state.get("llm")
+    if isinstance(llm, dict):
+        yield from _strs([llm.get("result_key")])
     # the `set` keys, the keys its expressions read and the `clear` keys (schema 5.0): a model
     # may write only a public name, and may not read an internal one either
     yield from _arrival_key_names(state)
@@ -430,7 +430,7 @@ def _raw_tool_names(state: dict[str, Any]) -> list[str | None]:
 
 def needs_approval(data: object, policy: SynthesisPolicy) -> bool:
     """Whether a human must approve this compile before it runs: the policy
-    demands it, or a ``completion`` state lists tools. Never raises."""
+    demands it, or an ``llm`` state lists tools. Never raises."""
     return policy.require_approval or any(
         _raw_tool_names(state) for _, state in _states(data)
     )
@@ -616,16 +616,16 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
                 )
             elif on_failure == ABORT_STATE_ID:
                 add("reserved-state", sid, f"on_failure names '{ABORT_STATE_ID}'")
-        completion = state.get("completion")
-        if "completion" in state and not isinstance(completion, dict):
-            add("bad-shape", sid, f"completion of {_q(sid)} is not an object")
-        elif isinstance(completion, dict):
+        llm = state.get("llm")
+        if "llm" in state and not isinstance(llm, dict):
+            add("bad-shape", sid, f"llm of {_q(sid)} is not an object")
+        elif isinstance(llm, dict):
             judge_names(  # internal by design: only reserved or secret names count
                 sid,
                 _strs(
                     [
-                        completion.get("messages_key"),
-                        completion.get("response_format_key"),
+                        llm.get("messages_key"),
+                        llm.get("response_format_key"),
                     ]
                 ),
                 internal_ok=True,

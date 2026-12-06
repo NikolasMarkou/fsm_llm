@@ -25,12 +25,12 @@ from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.event_log_support import tree_files
 from tests.test_fsm_llm.support import _state
-from tests.test_fsm_llm.test_completion_state import (
+from tests.test_fsm_llm.test_event_log_stack import _ROOT, _blob_path, _of, _view
+from tests.test_fsm_llm.test_llm_state import (
     _MESSAGES,
     _structured_fsm,
     _tool_fsm,
 )
-from tests.test_fsm_llm.test_event_log_stack import _ROOT, _blob_path, _of, _view
 
 _GRANT = {"tool": "add", "arguments": {"a": 2, "b": 3}}
 _START, _END, _REC, _PUSH = (
@@ -469,7 +469,7 @@ class TestForgedRoutes:
     def test_a_forged_response_format_key_seeds_no_grant(self, log: EventLog) -> None:
         api = _api(log)
         child = _structured_fsm()
-        child["states"]["call_model"]["completion"]["response_format_key"] = (
+        child["states"]["call_model"]["llm"]["response_format_key"] = (
             "_approval_granted"
         )
         tid = _forge(

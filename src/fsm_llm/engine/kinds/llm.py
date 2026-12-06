@@ -1,9 +1,9 @@
-"""``CompletionExecutor``: the completion kind, Pass 1 is one ``LLMInterface.complete`` call.
+"""``LLMExecutor``: the llm kind, Pass 1 is one ``LLMInterface.complete`` call.
 
 Layer ``engine`` (plan d454fd62, step 80): split out of the old ``fsm_llm.executors``; the
 class and its D-021 and D-029 anchors are moved unchanged, except that ``pipeline`` is typed
 ``_PipelineServices`` instead of ``Any``. Interface contract: the package docstring of
-``fsm_llm.engine.kinds`` (``StateExecutor``) and ``CompletionExecutor.turn`` below.
+``fsm_llm.engine.kinds`` (``StateExecutor``) and ``LLMExecutor.turn`` below.
 """
 
 from __future__ import annotations
@@ -16,15 +16,18 @@ from pydantic import ValidationError
 from fsm_llm.aio import acall, run_sync
 from fsm_llm.constants import COMPLETION_TOOL_CHOICE_KEYWORDS
 from fsm_llm.context import record_cut_off, was_cut_off
+from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
     CompletionRequest,
-    CompletionStateConfig,
+    CompletionResponse,
     DataExtractionResponse,
     FSMError,
     FSMInstance,
     LLMResponseError,
+    LLMStateConfig,
     State,
 )
+from fsm_llm.core.definitions.results import form_record
 from fsm_llm.llm import LLMInterface, check_tool_transcript
 from fsm_llm.logging import logger
 from fsm_llm.runtime import allm_call
@@ -33,19 +36,20 @@ from .base import AsyncExtractExecutor
 from .services import _PipelineServices
 
 
-class CompletionExecutor(AsyncExtractExecutor):
-    """The completion kind: Pass 1 is one ``complete`` call (D-003 of plan
+class LLMExecutor(AsyncExtractExecutor):
+    """The llm kind: Pass 1 is one ``complete`` call (D-003 of plan
     944e2692). No field, bulk or classification extraction runs beside it, and
-    arriving in a completion state runs no call until the next turn."""
+    arriving in an llm state runs no call until the next turn. Plan 31d45e86 D-021: this was
+    the ``completion`` kind and its executor ``CompletionExecutor`` until definition version 5.0."""
 
-    # Why False: a completion state's data is its one typed result and is
+    # Why False: an llm state's data is its one typed result and is
     # committed as is (the D-021 anchor at the call site in ``engine/turn/pass1.py``,
     # ``_execute_extraction_and_transition_pass``, holds the rule). Do NOT set it
     # to True and do NOT clean the data elsewhere: ``clean_context_keys`` would
     # drop ``text: None`` and a tool argument such as ``{"_id": 1}`` from the
     # calls the consumer runs.
     cleans_extracted = False
-    kind = "completion"
+    kind = "llm"
 
     async def aextract(
         self,
@@ -55,23 +59,23 @@ class CompletionExecutor(AsyncExtractExecutor):
         conversation_id: str,
         state: State,
     ) -> DataExtractionResponse:
-        # A completion state's Pass-1 work is its one completion call (D-003);
+        # An llm state's Pass-1 work is its one completion call (D-003);
         # no field, bulk or classification extraction runs beside it.
         # An explicit error, never ``assert`` (stripped under ``python -O``): the
-        # dispatch picks this executor only for a state with a ``completion``
+        # dispatch picks this executor only for a state with an ``llm``
         # config, so a state without one is a mis-registered or hand-built case.
-        if state.completion is None:
+        if state.llm is None:
             raise FSMError(
-                f"CompletionExecutor.extract needs a state with a completion "
+                f"LLMExecutor.extract needs a state with an llm "
                 f"config; state '{state.id}' has none"
             )
         response: DataExtractionResponse = await acall(
             self,
             "turn",
-            # Not `llm_for`: a completion state takes no role (the loader refuses it).
+            # Not `llm_for`: an llm state takes no role (the loader refuses it).
             pipeline.llm_interface,
             instance,
-            state.completion,
+            state.llm,
             conversation_id,
         )
         instance.last_extraction_response = response
@@ -81,22 +85,22 @@ class CompletionExecutor(AsyncExtractExecutor):
     def turn(
         llm_interface: LLMInterface,
         instance: FSMInstance,
-        config: CompletionStateConfig,
+        config: LLMStateConfig,
         conversation_id: str,
     ) -> DataExtractionResponse:
         """``run_sync`` over ``aturn``, the one body."""
         return run_sync(
-            CompletionExecutor.aturn(llm_interface, instance, config, conversation_id)
+            LLMExecutor.aturn(llm_interface, instance, config, conversation_id)
         )
 
     @staticmethod
     async def aturn(
         llm_interface: LLMInterface,
         instance: FSMInstance,
-        config: CompletionStateConfig,
+        config: LLMStateConfig,
         conversation_id: str,
     ) -> DataExtractionResponse:
-        """Pass-1 work of a completion state: one ``complete`` call.
+        """Pass-1 work of an llm state: one ``complete`` call.
 
         Contract: sends exactly ``[system(config.instructions)]`` (when set)
         plus a copy of ``context[config.messages_key]`` (absent or ``None``:
@@ -194,7 +198,7 @@ class CompletionExecutor(AsyncExtractExecutor):
         except NotImplementedError as e:
             raise LLMResponseError(
                 f"{type(llm_interface).__name__} does not implement "
-                "complete, which a completion state needs"
+                "complete, which an llm state needs"
             ) from e
         log.debug(
             f"Completion turn: kind={reply.kind}, calls={[c.name for c in reply.calls]}"
@@ -206,9 +210,28 @@ class CompletionExecutor(AsyncExtractExecutor):
             # the documented {kind, text, calls} (the provider's reason is on
             # the CompletionResponse and in the WARNING for a cut reply).
             extracted_data={
-                config.result_key: reply.model_dump(
-                    mode="json", exclude={"finish_reason"}
-                )
+                config.result_key: _result_record(instance.current_state, reply)
             },
             confidence=1.0,
         )
+
+
+def _result_record(state_id: str, reply: CompletionResponse) -> dict[str, Any]:
+    """The record an llm state writes to its ``result_key``: ``{kind, text, calls}`` first
+    (``finish_reason`` stays out), then the uniform form record of ``form_record`` (D-017 and
+    D-021 of plan 31d45e86).
+
+    Contract: ``state_id`` is the state that ran the call. ``calls`` and ``final`` are status
+    ``ok`` with ``value`` the text (``final``, omitted when the text is ``None``) or a deep copy
+    of the calls (``calls``); ``malformed`` is status ``failed`` with reason
+    ``malformed_output`` and no value. Key order: ``kind``, ``text``, ``calls``, ``status``,
+    ``state``, then ``reason`` and ``value`` only when set. Returns a new dict; never raises.
+    """
+    record: dict[str, Any] = reply.model_dump(mode="json", exclude={"finish_reason"})
+    if reply.kind == "malformed":
+        form = form_record(state_id, Status.FAILED, Reason.MALFORMED_OUTPUT)
+    else:
+        value = copy.deepcopy(record["calls"]) if reply.kind == "calls" else reply.text
+        form = form_record(state_id, Status.OK, value=value)
+    record.update(form)
+    return record

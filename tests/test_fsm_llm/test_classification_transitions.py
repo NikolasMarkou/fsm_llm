@@ -86,7 +86,7 @@ from tests.test_fsm_llm.support import (
     _tie_fsm,
     configure_mock_extract_field,
 )
-from tests.test_fsm_llm.test_completion_state import _tool_fsm
+from tests.test_fsm_llm.test_llm_state import _tool_fsm
 
 # ---------------------------------------------------------------------------
 # Helpers

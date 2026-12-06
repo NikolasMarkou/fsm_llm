@@ -144,7 +144,7 @@ def _output_response_format(schema: Any) -> dict[str, Any] | None:
     # This helper is the ONE builder of the `{"type": "json_schema", ...}`
     # envelope in this package. It has ONE call site, `_init_context` below,
     # which writes the envelope under CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT; the
-    # native_fc repair turn (a core completion state, D-009 of plan 944e2692)
+    # native_fc repair turn (a core llm state, D-009 of plan 944e2692)
     # reads it from there (`response_format_key`). The alternative -- native_fc
     # building its own envelope -- is a second builder of the same provider
     # contract, kept in lockstep by hand, which is the drift `hardening.py`'s

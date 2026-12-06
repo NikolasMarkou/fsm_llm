@@ -53,7 +53,7 @@ from fsm_llm.core.verify.structure import _string_literals
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.handlers import HandlerTiming
 from tests.test_fsm_llm.support import _cli_capture, _fsm, _Prov, _typed_fsm
-from tests.test_fsm_llm.test_completion_state import _RESULT, _tool_fsm
+from tests.test_fsm_llm.test_llm_state import _RESULT, _tool_fsm
 
 # ------------------------------------------------------------------
 # Helpers
@@ -1068,13 +1068,13 @@ def _maximal_fsm_data():
                 "context_scope": {"read_keys": ["name"], "write_keys": ["name"]},
             },
             # A completion state (plan 944e2692 step 6): anchors
-            # CompletionStateConfig; reached from `start` on a second edge.
+            # LLMStateConfig; reached from `start` on a second edge.
             "tool_turn": {
                 "id": "tool_turn",
                 "description": "One native tool-calling turn.",
                 "purpose": "Let the model call a tool.",
                 "response_instructions": "",
-                "completion": {
+                "llm": {
                     "tools": [
                         {
                             "type": "function",
@@ -1211,7 +1211,7 @@ _MODEL_ANCHORS = {
         "intents",
         0,
     ),
-    "CompletionStateConfig": ("states", "tool_turn", "completion"),
+    "LLMStateConfig": ("states", "tool_turn", "llm"),
     "SynthesizeConfig": ("states", "synth_turn", "synthesize"),
     "CallStateConfig": ("states", "call_turn", "call"),
     "CallChoose": ("states", "call_turn", "call", "choose"),
@@ -1268,10 +1268,23 @@ _VALIDATOR_VIOLATIONS = {
     # `TransitionCondition._validate_logic` (ValueError -> value_error), so the
     # loader raises and the validator promotes to ERROR -- both agree.
     # Plan 944e2692 step 6: a tool_choice naming no declared tool is refused by
-    # `CompletionStateConfig._validate_completion` (ValueError -> value_error).
-    ("CompletionStateConfig", "_validate_completion"): (
-        ("states", "tool_turn", "completion", "tool_choice"),
+    # `LLMStateConfig._validate_llm` (ValueError -> value_error).
+    ("LLMStateConfig", "_validate_llm"): (
+        ("states", "tool_turn", "llm", "tool_choice"),
         "undeclared_tool",
+    ),
+    # Plan 31d45e86 step 9 (D-021): the field `completion` is `llm` since 5.0. A state that
+    # still holds it is refused by `State._refuse_removed_fields` (under the default version),
+    # and a state that holds both spellings by `FSMDefinition._read_older_shape` under a 4.x
+    # version and by the state rule under any other: the loader raises and the validator, which
+    # reads the same upgraded dict, promotes it to ERROR (ValueError -> value_error).
+    ("State", "_refuse_removed_fields"): (
+        ("states", "start", "completion"),
+        {"response_format_key": "_k"},
+    ),
+    ("FSMDefinition", "_read_older_shape"): (
+        ("states", "tool_turn", "completion"),
+        {"response_format_key": "_k"},
     ),
     # Plan 2cefeb61 step 1: `SynthesizeConfig` refuses a non-public key name
     # (`_validate_key_names`) and a blank goal (`_validate_config`), both

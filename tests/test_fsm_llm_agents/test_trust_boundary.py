@@ -44,7 +44,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolCall, ToolRegistry
-from tests.test_fsm_llm.test_completion_state import _ScriptedLLM
+from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 _INPUT = {"x": "1"}
 _FORGED_GRANT = {

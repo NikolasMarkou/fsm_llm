@@ -253,7 +253,7 @@ class TestSynthesizeStateRules:
                 ]
             },
             {
-                "completion": {
+                "llm": {
                     "response_format_key": "_fmt",
                 }
             },
@@ -295,7 +295,7 @@ def _completion_state(state_id: str, **completion: Any) -> dict[str, Any]:
         "id": state_id,
         "description": "a completion turn",
         "purpose": "p",
-        "completion": {"response_format_key": "_fmt", **completion},
+        "llm": {"response_format_key": "_fmt", **completion},
         "transitions": [{"target_state": "done", "description": "go"}],
     }
 
@@ -479,7 +479,7 @@ class TestHostKeysMayNotCollideWithRunnerKeys:
         [
             ("handler_only", "answer", "handler_only_keys"),
             ("other_result", "second_result", "result_key"),
-            ("completion_result", "tool_out", "completion"),
+            ("completion_result", "tool_out", "llm"),
         ],
     )
     def test_a_return_key_collision_is_refused(self, mutate, key, name):

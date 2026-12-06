@@ -317,7 +317,7 @@ class TestStateBlob:
 
     def test_only_the_declared_transcript_keys_travel(self, log: EventLog):
         from fsm_llm.engine.events import declared_internal_keys, state_blob
-        from tests.test_fsm_llm.test_completion_state import _tool_fsm
+        from tests.test_fsm_llm.test_llm_state import _tool_fsm
 
         transcript = [{"role": "user", "content": "What is 2 + 3?"}]
         api = API.from_definition(

@@ -53,8 +53,8 @@ from tests.test_fsm_llm.support import (
     _reentry_fsm,
     _Session,
 )
-from tests.test_fsm_llm.test_completion_state import _tool_fsm
 from tests.test_fsm_llm.test_llm_complete import _Provider, _reply
+from tests.test_fsm_llm.test_llm_state import _tool_fsm
 
 # ======================================================================
 # ROBUST FIXTURES WITH COMPLETE FSM DEFINITIONS

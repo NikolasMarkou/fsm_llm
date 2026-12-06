@@ -129,7 +129,7 @@
       "id": "build",
       "description": "Generate the artifact spec in one structured call",
       "purpose": "Ask the model for the whole artifact spec as JSON matching the per-type schema",
-      "completion": {
+      "llm": {
         "response_format_key": "_build_response_format",
         "messages_key": "_build_messages",
         "result_key": "build_reply"

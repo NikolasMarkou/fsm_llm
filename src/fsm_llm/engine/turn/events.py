@@ -8,7 +8,7 @@ pipeline cannot import ``engine/fsm/`` (the import contract), where the state bl
 Interface contract (callers: ``pass1.py`` and ``transitions.py``):
     - ``record_executor_start(state)`` and ``record_executor_result(state, response)`` append
       ``executor/start`` and ``executor/result``: ``kind`` (the registry name of the state's
-      kind: ``conversation``, ``completion``, ``synthesize``) and ``state`` (its id); the result
+      kind: ``conversation``, ``llm``, ``synthesize``) and ``state`` (its id); the result
       adds ``extracted_keys`` (the key NAMES of the extracted data, sorted, never a value) and
       ``extraction_failed``. Written around the one dispatch seam of Pass 1 only, so the
       re-extraction after a transition (``after_transition``) is not an executor event of its own.

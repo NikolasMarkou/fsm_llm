@@ -19,7 +19,7 @@ from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT, _models_in
 from fsm_llm.core.loaders import load_fsm_definition
 from fsm_llm.core.verify import FSMValidator
 from tests.test_fsm_llm.support import _a2026_09_22_api, _fsm
-from tests.test_fsm_llm.test_completion_state import _RESULT, _tool_fsm
+from tests.test_fsm_llm.test_llm_state import _RESULT, _tool_fsm
 
 
 class TestStep7HistorySizeZeroSummary:
@@ -263,9 +263,9 @@ class TestFsmIdIgnoresDefaults:
         omitted = _tool_fsm()
         explicit = copy.deepcopy(omitted)
         explicit["version"] = SCHEMA_VERSION_DEFAULT
-        explicit["states"]["intake"]["completion"] = None
+        explicit["states"]["intake"]["llm"] = None
         explicit["states"]["intake"]["extraction_retries"] = 1
-        explicit["states"]["call_model"]["completion"]["result_key"] = _RESULT
+        explicit["states"]["call_model"]["llm"]["result_key"] = _RESULT
         assert (
             API.process_fsm_definition(explicit)[1]
             == API.process_fsm_definition(omitted)[1]
@@ -278,7 +278,9 @@ class TestFsmIdIgnoresDefaults:
         omitted = _tool_fsm()
         explicit = copy.deepcopy(omitted)
         explicit["version"] = SCHEMA_VERSION_DEFAULT
-        assert API.process_fsm_definition(omitted)[1] == "fsm_ToolTurns_4913b97e"
+        # Plan 31d45e86 D-021: this definition holds an llm state, and the field name is part
+        # of the hash, so its id moved from fsm_ToolTurns_4913b97e when `completion` became `llm`.
+        assert API.process_fsm_definition(omitted)[1] == "fsm_ToolTurns_18037629"
         assert (
             API.process_fsm_definition(explicit)[1]
             == API.process_fsm_definition(omitted)[1]

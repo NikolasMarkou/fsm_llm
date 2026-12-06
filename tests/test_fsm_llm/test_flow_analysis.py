@@ -365,7 +365,7 @@ _FLOW_CASES = {
     "completion_result_is_produced": (
         {
             "a": {
-                "completion": {"response_format_key": "_rf"},
+                "llm": {"response_format_key": "_rf"},
                 "transitions": [_edge("b", logic=_FINAL)],
             },
             "b": {"transitions": [_edge("c", logic=_gate("completion_result"))]},
@@ -500,7 +500,7 @@ _FLOW_CASES = {
                 "transitions": [_edge("b", logic=_gate("completion_result"))],
             },
             "b": {
-                "completion": {"response_format_key": "_rf"},
+                "llm": {"response_format_key": "_rf"},
                 "transitions": [_edge("c", logic=_FINAL)],
             },
             "c": {},
@@ -760,7 +760,7 @@ _HAND_STATES = {
     },
     "no_edges_no_keys": {},
     "completion_state_mints_nothing": {
-        "completion": {"response_format_key": "_rf"},
+        "llm": {"response_format_key": "_rf"},
         "transitions": [_edge("t", "x")],
     },
     "synthesize_state_mints_nothing": {

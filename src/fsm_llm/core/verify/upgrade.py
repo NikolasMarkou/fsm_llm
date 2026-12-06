@@ -1,4 +1,8 @@
-"""``upgrade_fsm_file``: stamp the current definition version on an older FSM file in place.
+"""``upgrade_fsm_file``: bring an older FSM file to the current definition version in place.
+
+The upgrade is a structural transform then a stamp: the state field ``completion`` becomes
+``llm`` (definition version 5.0, ``core.definitions.legacy``), then the version string is
+set, and the result must load as an ``FSMDefinition`` before anything is written.
 
 ``--upgrade`` is the one place a user's file is rewritten: it validates first and
 rewrites only a 4.0, 4.1, 4.2, 4.3 or 4.4 file (any version from 4.0 up to below the
@@ -17,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fsm_llm.core.definitions import FSMDefinition
+from fsm_llm.core.definitions.legacy import rename_removed_state_fields
 from fsm_llm.core.definitions.limits import nests_deeper_than
 from fsm_llm.core.definitions.schema import (
     SCHEMA_VERSION_DEFAULT,
@@ -30,7 +35,7 @@ from fsm_llm.logging import logger
 # recursion limit follows the stack (3.14 and later) accepts a 100,000-deep value.
 # The loader bounds the nesting of JsonLogic OPERATORS (MAX_JSONLOGIC_DEPTH), not of
 # data values: a condition at that depth with list arguments is about 108 containers
-# deep, but a list nested inside an `in` argument, `completion.tools` or an unknown
+# deep, but a list nested inside an `in` argument, `llm.tools` or an unknown
 # key is not walked, so a definition the loader accepts can be deeper than the cap
 # (one 309 deep loads on CPython 3.11, where the recursion limit stops the loader
 # near 500). Such a file is refused here, before `json.dumps`, not rewritten. 256 is
@@ -64,7 +69,7 @@ def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def upgrade_fsm_file(path: str) -> UpgradeResult:
-    """Stamp the current definition version on an older FSM file, in place.
+    """Upgrade an older FSM file to the current definition version, in place.
 
     Contract:
         path: an FSM definition JSON file (a symlink is followed; the link is
@@ -80,6 +85,10 @@ def upgrade_fsm_file(path: str) -> UpgradeResult:
             the default: nothing to do.
         Never raises, whatever the file holds (a deeply nested one included):
         the reason is logged and the file is left byte-identical.
+        The upgrade renames each state's ``completion`` to ``llm`` on the raw dict (a state
+        holding both is refused), stamps the version, and loads the result as an
+        ``FSMDefinition`` before the write; a result that does not load is a refusal and the
+        file is left byte-identical.
         Rewriting normalises the file: indent 2, LF line endings, numbers
         re-serialised, key order and non-ASCII text kept; the new version is
         the default, so the file's ``fsm_id`` and library digest change.
@@ -136,7 +145,13 @@ def upgrade_fsm_file(path: str) -> UpgradeResult:
         return UpgradeResult(rewritten=False)  # nothing to do, not a failure
     if nests_deeper_than(data, _MAX_NESTING_DEPTH):
         return _refuse(path, f"it is nested more than {_MAX_NESTING_DEPTH} levels deep")
-    data["version"] = SCHEMA_VERSION_DEFAULT
+    try:
+        data = rename_removed_state_fields(data)
+        data["version"] = SCHEMA_VERSION_DEFAULT
+        FSMDefinition(**data)
+    except Exception as e:  # ValueError (both spellings), pydantic ValidationError, ...
+        detail = " ".join(str(e).split())[:200] or type(e).__name__
+        return _refuse(path, f"the upgraded definition does not load ({detail})")
     text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
     try:

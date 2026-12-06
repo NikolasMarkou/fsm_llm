@@ -389,7 +389,7 @@ class TestSavingThePlainFsm:
             "id": "ask",
             "description": "d",
             "purpose": "p",
-            "completion": {"response_format_key": "_fmt"},
+            "llm": {"response_format_key": "_fmt"},
             "transitions": [
                 {"target_state": "done", "description": "go", "priority": 1}
             ],
@@ -398,7 +398,7 @@ class TestSavingThePlainFsm:
         code = cli.main([*_BASE, "--save-fsm", "n", "--fsm-library", str(tmp_path)])
         out, err = capsys.readouterr()
         report = json.loads(out)
-        assert code == 1 and "completion" in report["refused"]
+        assert code == 1 and "llm" in report["refused"]
         assert "not a plain FSM" in err and not (tmp_path / "fsms").exists()
 
     def test_a_form_the_abort_path_does_not_strip_from_is_refused(

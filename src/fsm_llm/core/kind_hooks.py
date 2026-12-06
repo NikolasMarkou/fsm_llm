@@ -2,7 +2,7 @@
 
 Layer ``core`` (plan 32019baf, step 3: a pure move out of ``state_kinds.py``, which had come
 within the headroom of the module-size cap and gains the role hooks next). A sibling leaf of
-``kind_call`` and ``kind_completion``: it imports only the standard library, never ``fsm_llm``,
+``kind_call`` and ``kind_llm``: it imports only the standard library, never ``fsm_llm``,
 never logs and never raises on a loaded state. ``state_kinds`` imports every name below and
 builds the specs from them; nothing else imports this module.
 

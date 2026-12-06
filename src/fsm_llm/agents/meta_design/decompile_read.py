@@ -67,7 +67,7 @@ _STATE_KEYS = frozenset(
         "field_extractions",
     }
 )
-_KIND_FIELDS = ("call", "synthesize", "completion")
+_KIND_FIELDS = ("call", "synthesize", "llm")
 _ENTRY_KEYS = frozenset({"field_name", "field_type", "extraction_instructions"})
 _EDGE_KEYS = frozenset({"target_state", "description", "priority", "conditions"})
 _COND_KEYS = frozenset({"description", "requires_context_keys", "logic"})

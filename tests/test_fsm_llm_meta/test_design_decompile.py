@@ -437,7 +437,7 @@ class TestFsmRefusals:
         [
             ("call", {"target": "x"}),
             ("synthesize", {"goal": "g", "return_keys": ["a"]}),
-            ("completion", {"tools": []}),
+            ("llm", {"tools": []}),
         ],
     )
     def test_a_state_of_another_kind(self, field, value):

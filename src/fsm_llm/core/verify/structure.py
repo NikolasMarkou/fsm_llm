@@ -36,7 +36,7 @@ from fsm_llm.core.state_kinds import RawLintServices, raw_kinds
 if TYPE_CHECKING:
     from .result import FSMValidationResult
 
-# The result kinds a completion state can produce, read off the one model
+# The result kinds an llm state can produce, read off the one model
 # that defines them: every kind with tools, all but ``calls`` without.
 _RESULT_KINDS: tuple[str, ...] = get_args(
     CompletionResponse.model_fields["kind"].annotation
@@ -45,9 +45,9 @@ _RESULT_KINDS: tuple[str, ...] = get_args(
 
 # Who writes the result key of a kind, for the warning of an extraction channel
 # that names it (D-002 of plan 52ce5464: every channel is closed to it).
-_COMPLETION_WRITER = "a completion call"
+_LLM_WRITER = "an llm call"
 _RESULT_WRITERS = {
-    "completion": _COMPLETION_WRITER,
+    "llm": _LLM_WRITER,
     "synthesize": "the synthesize executor",
     "call": "the call executor",
 }
@@ -330,7 +330,7 @@ class StructureMixin:
         ``raw_result_key`` for the rules over the raw dicts. Two WARNINGs (never
         errors: the loader accepts both shapes):
 
-        - Each kind's own lint (today: a completion state whose transitions do
+        - Each kind's own lint (today: an llm state whose transitions do
           not cover a result kind it can produce).
         - An extraction channel (``field_extractions``,
           ``classification_extractions``, ``required_context_keys``) naming a
@@ -352,9 +352,7 @@ class StructureMixin:
             for spec in raw_kinds(state):
                 key = spec.raw_result_key(state, services)
                 if key is not None:
-                    result_keys[key] = _RESULT_WRITERS.get(
-                        spec.name, _COMPLETION_WRITER
-                    )
+                    result_keys[key] = _RESULT_WRITERS.get(spec.name, _LLM_WRITER)
                 for message in spec.lint_raw(state_id, state, self.fsm_data, services):
                     self.result.add_warning(message)
         handler_only = set(self.fsm_data.get("handler_only_keys") or [])
@@ -376,7 +374,7 @@ class StructureMixin:
                     key in handler_only and channel != "classification_extractions"
                 )
                 if owned:
-                    writer = result_keys.get(key, _COMPLETION_WRITER)
+                    writer = result_keys.get(key, _LLM_WRITER)
                     self.result.add_warning(
                         f"State '{state_id}' {channel} names '{key}', a key only "
                         f"handlers or {writer} write: it is never extracted"

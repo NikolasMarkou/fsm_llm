@@ -1,6 +1,7 @@
-"""The completion state: ``State.completion`` (plan 944e2692, step 6, D-003, D-021).
+"""The llm state: ``State.llm`` (plan 944e2692, step 6, D-003, D-021; the field was
+``completion`` until plan 31d45e86, step 9).
 
-A completion state's Pass-1 work is one ``LLMInterface.complete`` call over
+An llm state's Pass-1 work is one ``LLMInterface.complete`` call over
 ``[system(instructions)] + context[messages_key]`` (tools, or a structured
 turn); the result ``{kind, text, calls}`` lands in a public result key that
 transitions read as ``<result_key>.kind``. Core runs no tool: the FSMs here
@@ -24,7 +25,7 @@ import pytest
 from pydantic import ValidationError
 
 import fsm_llm
-from fsm_llm import API, CompletionStateConfig, FileSessionStore, State, tool_exchange
+from fsm_llm import API, FileSessionStore, LLMStateConfig, State, tool_exchange
 from fsm_llm.constants import (
     CONTEXT_KEY_RESPONSE_TEMPERATURE,
     DEFAULT_COMPLETION_MESSAGES_KEY,
@@ -131,7 +132,7 @@ def _tool_fsm(
             ),
             "call_model": _state(
                 "call_model",
-                completion=config,
+                llm=config,
                 transitions=[
                     {
                         "target_state": "run_tools",
@@ -167,7 +168,7 @@ def _tool_fsm(
 
 def _structured_fsm() -> dict[str, Any]:
     fsm = _tool_fsm()
-    fsm["states"]["call_model"]["completion"] = {
+    fsm["states"]["call_model"]["llm"] = {
         "response_format_key": "_answer_format",
         "instructions": _SYSTEM,
     }
@@ -245,23 +246,23 @@ class TestCompletionStateDefinition:
 
     def test_field_loads_with_its_defaults(self):
         state = FSMDefinition(**_tool_fsm()).states["call_model"]
-        assert isinstance(state.completion, CompletionStateConfig)
-        assert state.completion.messages_key == "_completion_messages"
-        assert state.completion.result_key == "completion_result"
-        assert state.completion.tool_choice is None
-        assert state.completion.response_format_key is None
+        assert isinstance(state.llm, LLMStateConfig)
+        assert state.llm.messages_key == "_completion_messages"
+        assert state.llm.result_key == "completion_result"
+        assert state.llm.tool_choice is None
+        assert state.llm.response_format_key is None
 
     def test_default_version_unchanged_for_definitions_without_it(self):
         # `completion` was introduced in 4.1 and adds no version of its own:
         # a definition without it keeps the default definition version.
         fsm = FSMDefinition(**_tool_fsm())
         assert fsm.version == SCHEMA_VERSION_DEFAULT
-        assert fsm.states["intake"].completion is None
+        assert fsm.states["intake"].llm is None
         plain = State(id="s", description="d", purpose="p")
-        assert plain.completion is None
+        assert plain.llm is None
 
     def test_config_is_frozen(self):
-        config = CompletionStateConfig(tools=[_ADD])
+        config = LLMStateConfig(tools=[_ADD])
         with pytest.raises(ValidationError):
             config.tools = None
 
@@ -292,11 +293,11 @@ class TestCompletionStateDefinition:
     )
     def test_config_rules(self, completion: dict[str, Any], message: str):
         with pytest.raises(ValidationError, match=message):
-            CompletionStateConfig(**completion)
+            LLMStateConfig(**completion)
 
     @pytest.mark.parametrize("choice", ["auto", "required", "none", "add"])
     def test_tool_choice_accepts_keywords_and_declared_names(self, choice: str):
-        config = CompletionStateConfig(tools=[_ADD], tool_choice=choice)
+        config = LLMStateConfig(tools=[_ADD], tool_choice=choice)
         assert config.tool_choice == choice
 
     @pytest.mark.parametrize(
@@ -337,7 +338,7 @@ class TestCompletionStateDefinition:
 
     def test_terminal_completion_state_is_refused(self):
         fsm = _tool_fsm()
-        fsm["states"]["done"]["completion"] = {"tools": [_ADD]}
+        fsm["states"]["done"]["llm"] = {"tools": [_ADD]}
         with pytest.raises(ValidationError, match="needs a transition"):
             FSMDefinition(**fsm)
 
@@ -357,7 +358,7 @@ class TestCompletionStateDefinition:
         assert any("tool_choice" in e for e in result.errors)
 
     def test_public_names(self):
-        assert "CompletionStateConfig" in fsm_llm.__all__
+        assert "LLMStateConfig" in fsm_llm.__all__
         assert "tool_exchange" in fsm_llm.__all__
 
 
@@ -490,6 +491,9 @@ class TestCompletionTurn:
             "kind": "calls",
             "text": None,
             "calls": [{"id": "call_1", "name": "add", "arguments": {"a": 2, "b": 3}}],
+            "status": "ok",
+            "state": "call_model",
+            "value": [{"id": "call_1", "name": "add", "arguments": {"a": 2, "b": 3}}],
         }
 
     def test_result_keeps_the_documented_shape_beside_a_finish_reason(self):
@@ -505,6 +509,9 @@ class TestCompletionTurn:
             "kind": "final",
             "text": "5",
             "calls": [],
+            "status": "ok",
+            "state": "call_model",
+            "value": "5",
         }
 
     @pytest.mark.parametrize(
@@ -536,6 +543,9 @@ class TestCompletionTurn:
             "kind": "malformed",
             "text": "garbled",
             "calls": [],
+            "status": "failed",
+            "state": "call_model",
+            "reason": "malformed_output",
         }
         assert tool_log == []
 
@@ -692,7 +702,7 @@ class TestStructuredTurn:
 
 
 class TestOwnedKeysAreNeverMinted:
-    def test_completion_state_gets_no_field_configs(self):
+    def test_llm_state_gets_no_field_configs(self):
         state = FSMDefinition(**_tool_fsm()).states["call_model"]
         assert ConversationPass1._build_field_configs_from_state(state) == []
 
@@ -776,6 +786,9 @@ class TestEntryPoints:
             "kind": "final",
             "text": "2 + 3 = 5",
             "calls": [],
+            "status": "ok",
+            "state": "call_model",
+            "value": "2 + 3 = 5",
         }
         second = llm.requests[1].messages
         assert second[:2] == [
@@ -881,6 +894,9 @@ class TestThroughLiteLLMInterface:
             "kind": "malformed",
             "text": None,
             "calls": [],
+            "status": "failed",
+            "state": "call_model",
+            "reason": "malformed_output",
         }
         assert llm.usage().errors == 1
 

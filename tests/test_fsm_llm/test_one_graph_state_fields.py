@@ -261,7 +261,7 @@ class TestNamesAreValidated:
                 description="d",
                 purpose="p",
                 response_instructions="",
-                completion={**completion, "result_key": "visits"},
+                llm={**completion, "result_key": "visits"},
                 transitions=[{"target_state": "a", "description": "go"}],
             )
 

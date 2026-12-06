@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 class _PipelineServices(Protocol):
     """The services of the turn pipeline that the kind executors use."""
 
-    # The conversation's own interface: the completion executor, the classifier and the
+    # The conversation's own interface: the llm executor, the classifier and the
     # tie-break use it as it is (a role's model never serves them).
     llm_interface: LLMInterface
     data_extraction_prompt_builder: DataExtractionPromptBuilder

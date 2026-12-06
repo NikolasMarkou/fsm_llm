@@ -1,4 +1,4 @@
-"""Configuration models of the state kinds: context scope, completion, synthesize and call states."""
+"""Configuration models of the state kinds: context scope, llm, synthesize and call states."""
 
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ class ContextScope(BaseModel):
 def is_public_result_key(key: str) -> bool:
     """Whether ``key`` is a non-blank, public, non-reserved, non-``agent_trace`` name.
 
-    Shared by the ``CompletionStateConfig`` and ``SynthesizeConfig`` validators and by the
+    Shared by the ``LLMStateConfig`` and ``SynthesizeConfig`` validators and by the
     ``set`` and ``clear`` keys of a state; ``visits`` is reserved (the visit counter).
     """
     return bool(
@@ -111,19 +111,21 @@ def checked_public_names(value: object, *, argument: str) -> tuple[str, ...]:
     return names
 
 
-class CompletionStateConfig(BaseModel):
-    """The Pass-1 work of a completion state (``State.completion``).
+class LLMStateConfig(BaseModel):
+    """The Pass-1 work of an llm state (``State.llm``).
 
-    A completion state's Pass 1 is ONE ``LLMInterface.complete`` call over
+    An llm state's Pass 1 is ONE ``LLMInterface.complete`` call over
     ``[system(instructions)] + context[messages_key]``: no prompt builder
     text, no conversation history and no neutral user turn. It is either a
     tool-calling turn (``tools``) or a structured turn (``response_format_key``
     names the context key holding a provider response format), never both.
     The reply is written to ``context[result_key]`` as
     ``{"kind": "calls" | "final" | "malformed", "text": str | None,
-    "calls": [{"id", "name", "arguments"}]}``; transitions read
-    ``<result_key>.kind``. The call is made only while ``result_key`` is unset
-    (skip-if-set), so the consumer clears it once it has acted on the result.
+    "calls": [{"id", "name", "arguments"}]}`` followed by the uniform form record
+    (``status``, ``state`` and, only when set, ``reason`` and ``value``; see
+    ``engine/kinds/llm.py``); transitions read ``<result_key>.kind``. The call is made
+    only while ``result_key`` is unset (skip-if-set), so the consumer clears it once it has
+    acted on the result.
 
     The transcript under ``messages_key`` is owned by the consumer (handlers
     append to it, for example with ``fsm_llm.llm.tool_exchange``); core never
@@ -191,11 +193,11 @@ class CompletionStateConfig(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _validate_completion(self) -> CompletionStateConfig:
+    def _validate_llm(self) -> LLMStateConfig:
         """Exactly one turn kind; declared, unique tools; owned keys well placed."""
         if (self.tools is None) == (self.response_format_key is None):
             raise ValueError(
-                "a completion state declares either non-empty tools or a "
+                "an llm state declares either non-empty tools or a "
                 "response_format_key, exactly one"
             )
         names: list[str] = []
@@ -208,22 +210,22 @@ class CompletionStateConfig(BaseModel):
                 or not name
             ):
                 raise ValueError(
-                    f"completion tools[{index}] is not an OpenAI function schema "
+                    f"llm tools[{index}] is not an OpenAI function schema "
                     '({"type": "function", "function": {"name": ...}})'
                 )
             names.append(name)
         duplicates = sorted({name for name in names if names.count(name) > 1})
         if duplicates:
-            raise ValueError(f"completion tools declare {duplicates} more than once")
+            raise ValueError(f"llm tools declare {duplicates} more than once")
         if self.tool_choice is not None:
             if self.tools is None:
-                raise ValueError("completion tool_choice requires tools")
+                raise ValueError("llm tool_choice requires tools")
             if (
                 self.tool_choice not in COMPLETION_TOOL_CHOICE_KEYWORDS
                 and self.tool_choice not in names
             ):
                 raise ValueError(
-                    f"completion tool_choice {self.tool_choice!r} is neither one of "
+                    f"llm tool_choice {self.tool_choice!r} is neither one of "
                     f"{sorted(COMPLETION_TOOL_CHOICE_KEYWORDS)} nor a declared tool"
                 )
         for field, key in (
@@ -232,12 +234,12 @@ class CompletionStateConfig(BaseModel):
         ):
             if key is not None and not has_internal_prefix(key):
                 raise ValueError(
-                    f"completion {field} {key!r} must be internal-prefixed so no "
+                    f"llm {field} {key!r} must be internal-prefixed so no "
                     "prompt, extraction or get_data reaches it"
                 )
         if not is_public_result_key(self.result_key):
             raise ValueError(
-                f"completion result_key {self.result_key!r} must be a public, "
+                f"llm result_key {self.result_key!r} must be a public, "
                 "non-reserved context key (transitions read it)"
             )
         return self

@@ -46,7 +46,7 @@ from fsm_llm.runtime.stores import (
 from fsm_llm.runtime.stores import session as session_module
 from fsm_llm.testing import ScriptedLLM, final_reply, tool_call_reply
 from tests.test_fsm_llm.support import _state
-from tests.test_fsm_llm.test_completion_state import (
+from tests.test_fsm_llm.test_llm_state import (
     _MESSAGES,
     _ScriptedLLM,
     _start,

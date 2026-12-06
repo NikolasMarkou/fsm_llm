@@ -71,9 +71,9 @@ class PushSupportMixin(_ApiSurface):
             except KeyError as e:
                 logger.warning(f"Could not inherit context (missing key): {e!s}")
             # DECISION plan-2026-10-01T093600-944e2692/D-029: an inherited
-            # completion result made the child's completion state skip its
+            # completion result made the child's llm state skip its
             # call (skip-if-set) and "answer" with the parent's reply. Do NOT
-            # inherit a key a child completion state owns (D-021), and do NOT
+            # inherit a key a child llm state owns (D-021), and do NOT
             # drop it from an explicit `context_to_pass`. See D-029.
             # DECISION plan-2026-11-12T073150-d454fd62/D-022: the same drop for
             # a synthesize state's result key, for a different reason. A child

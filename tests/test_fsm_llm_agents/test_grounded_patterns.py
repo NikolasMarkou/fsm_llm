@@ -36,7 +36,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.testing import PromptGroundedLLM, state_in_prompt
 from tests.conftest import network_exempt
-from tests.test_fsm_llm.test_completion_state import _ScriptedLLM
+from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 
 def _field_request(**overrides: object) -> FieldExtractionRequest:

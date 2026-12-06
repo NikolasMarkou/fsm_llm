@@ -258,7 +258,7 @@ class TestSilent:
             },
         }
         dead = {"and": [{">": [X, 5]}, {"<": [X, 3]}]}
-        definition = _two(dead, completion={"tools": [tool]})
+        definition = _two(dead, llm={"tools": [tool]})
         assert _found(definition) == set()
 
     def test_an_edge_with_no_logic_is_never_reported(self):
@@ -329,7 +329,7 @@ class TestNarrowing:
         )
         assert _found(definition) == set()
 
-    @pytest.mark.parametrize("producer", ["completion", "synthesize"])
+    @pytest.mark.parametrize("producer", ["llm", "synthesize"])
     def test_a_result_key_is_a_producer_so_the_key_is_not_narrowed(self, producer):
         """``ok`` is written by a completion or synthesize state elsewhere, so it
         may hold any value: gating it on ``"yes"`` is not a dead edge (D-059,
@@ -342,7 +342,7 @@ class TestNarrowing:
             "logic": {"in": [{"var": "ok.status"}, ["failed", "aborted"]]},
         }
         config = {
-            "completion": {"response_format_key": "_fmt", "result_key": "ok"},
+            "llm": {"response_format_key": "_fmt", "result_key": "ok"},
             "synthesize": {
                 "goal": "Book a table",
                 "inputs": ["topic"],

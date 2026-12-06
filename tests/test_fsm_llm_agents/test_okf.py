@@ -65,7 +65,7 @@ from fsm_llm.okf import (
 from fsm_llm.okf import cli as okf_cli
 from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolCall
-from tests.test_fsm_llm.test_completion_state import _ScriptedLLM
+from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 _TOOLS = ("okf_list", "okf_read", "okf_search", "okf_links")
 _PAST = "2020-01-01T00:00:00+00:00"

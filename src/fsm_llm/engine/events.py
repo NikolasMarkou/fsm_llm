@@ -14,7 +14,7 @@ Interface contract:
       ``conversation_history`` and ``conversation_summary`` as they are,
       ``working_memory`` (buffers through ``filter_context``) and ``hidden_buffers``,
       ``provenance``, and ``internal``: the completion transcript and response format values of
-      the definition's own completion states and NOTHING else (see the D-009 anchor). The
+      the definition's own llm states and NOTHING else (see the D-009 anchor). The
       caller holds the instance's ``conv_lock`` or owns the instance.
     - ``open_turn(manager, conversation_id, message) -> TurnHandle | None``, ``abegin_turn(handle)``
       and ``aend_turn(handle, error_type)``: ``open_turn`` runs with ``conv_lock`` held, BEFORE
@@ -44,7 +44,7 @@ Interface contract:
     - ``delta_blob(delta, definition) -> dict``: the log-safe form of an out-of-turn context write
       (``API.update_context``): ``{"context": ..., "internal": ...}``. ``context`` holds the
       public keys through ``filter_context``; ``internal`` only the keys the definition's
-      completion states declare (the D-009 allow-list), nothing else; a ``None`` value stays
+      llm states declare (the D-009 allow-list), nothing else; a ``None`` value stays
       ``None`` (the write keeps the key with value ``None``).
     - ``record_delta(manager, scope, child_id, delta, *, source) -> int``: append the
       ``context/record`` of an out-of-turn write to conversation *child_id* under *scope*: ``source``,
@@ -140,16 +140,16 @@ def declared_internal_keys(definition: FSMDefinition) -> tuple[str, ...]:
 
     Read through the kind registry (``kind_of(state).config_field``), so the engine never
     names a kind config. Order is the definition's, duplicates dropped; empty for a definition
-    with no completion state.
+    with no llm state.
     """
     # DECISION plan-2026-11-17T100529-21e6f00d/D-009
     # The log carries internal keys ONLY by this allow-list, read from the running definition
-    # (a completion state's `messages_key` and `response_format_key`). Do NOT carry internal
+    # (an llm state's `messages_key` and `response_format_key`). Do NOT carry internal
     # keys by prefix (`_`, `system_`, ...) or by a deny-list: the same namespace holds the
     # driver-only grant `_approval_granted`, `RUN_OUTPUT_KEYS`, a pattern's `_run_output_keys`
     # and counters, and a blob that carried them would be a forgery path into the HITL gate
     # at restore. Do NOT persist the transcript in `FileSessionStore` snapshots either: D-029
-    # and D-039 of plan 944e2692 (anchors in `engine/kinds/completion.py`) still bind that
+    # and D-039 of plan 944e2692 (anchors in `engine/kinds/llm.py`) still bind that
     # path and two pinned tests hold it. Only a restore from the LOG carries a transcript.
     names: list[str] = []
     for state in definition.states.values():

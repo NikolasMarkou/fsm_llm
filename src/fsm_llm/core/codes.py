@@ -149,7 +149,7 @@ class Reason(str, Enum):
 
 
 class CompletionKind(str, Enum):
-    """The ``kind`` of a ``CompletionResponse``, and of a completion-state result."""
+    """The ``kind`` of a ``CompletionResponse``, and of an llm-state result."""
 
     CALLS = "calls"
     FINAL = "final"

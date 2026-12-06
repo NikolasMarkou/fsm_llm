@@ -130,7 +130,7 @@ def tool_fsm() -> dict[str, Any]:
             ),
             "call_model": _state(
                 "call_model",
-                completion={"tools": [_ADD], "instructions": "Use the tools."},
+                llm={"tools": [_ADD], "instructions": "Use the tools."},
                 transitions=[
                     {
                         "target_state": "run_tools",

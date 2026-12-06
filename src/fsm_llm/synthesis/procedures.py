@@ -94,7 +94,7 @@ def runnable_reason(
     gates_passed: object = None,
 ) -> str | None:
     """The reason code a stored procedure may not run, else ``None``: a
-    ``completion`` state, a lifecycle below ``min_lifecycle`` (``verified`` or
+    ``llm`` state, a lifecycle below ``min_lifecycle`` (``verified`` or
     ``trusted``), a record that never passed G6b when ``policy.require_simulation``
     (``gates_passed`` is the record's list; ``None`` means no record, which a
     compile with that policy already simulated) or a failed ``verify_stored``,

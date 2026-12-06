@@ -30,7 +30,7 @@ this package; the old dotted path is gone. Modules:
 - ``base.py``: ``StateExecutor``.
 - ``services.py``: ``_PipelineServices``, the protocol of what an executor may ask of the pipeline.
 - ``registry.py``: the module table, ``register_executor``, ``check_executors``, ``executor_for``.
-- ``completion.py``: ``CompletionExecutor``.
+- ``llm.py``: ``LLMExecutor``.
 - ``call.py``: ``CallExecutor`` (frame and delegated mode) and the shared body ``write_call_request`` / ``refuse`` / ``final_record``.
 - ``conversation/``: ``ConversationExecutor`` and the conversation Pass-1 machinery.
 - ``records.py``: the records and digests both the executors and the turn pipeline use.
@@ -59,7 +59,7 @@ Interface contract:
   executor with only the sync methods works in both modes (the default twin runs the sync one
   on a worker thread), with two limits: after a cancel that thread runs on with the live
   instance and may still write into the conversation, so an executor that must be cancel-safe
-  overrides ``aextract``; and a subclass of ``ConversationExecutor`` or ``CompletionExecutor``
+  overrides ``aextract``; and a subclass of ``ConversationExecutor`` or ``LLMExecutor``
   that overrides only the sync ``extract`` or ``after_transition`` is bypassed by the async
   turn (the inherited native twin is found first): override the ``a`` twin too. No warning is
   raised for either.
@@ -98,13 +98,13 @@ point is public (roadmap C10).
 
 from .base import StateExecutor
 from .call import CallExecutor
-from .completion import CompletionExecutor
 from .conversation import ConversationExecutor
+from .llm import LLMExecutor
 from .registry import ExecutorsArg, check_executors, executor_for, register_executor
 
 __all__ = [
     "CallExecutor",
-    "CompletionExecutor",
+    "LLMExecutor",
     "ConversationExecutor",
     "ExecutorsArg",
     "StateExecutor",

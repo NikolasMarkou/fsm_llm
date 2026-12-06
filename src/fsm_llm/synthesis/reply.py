@@ -121,11 +121,7 @@ _INSTRUCTION_CAP = next(
 
 def _naming_text(state: Any, limit: int) -> str | None:
     """The state-level extraction text ``state`` should have, ``None`` to leave it."""
-    if (
-        not isinstance(state, dict)
-        or state.get("completion")
-        or state.get("synthesize")
-    ):
+    if not isinstance(state, dict) or state.get("llm") or state.get("synthesize"):
         return None
     text = state.get("extraction_instructions") or ""
     fields, edges = state.get("field_extractions"), state.get("transitions")
@@ -170,7 +166,7 @@ def normalise_extraction(data: Any, max_chars: int) -> Any:
         ``logic`` reads such a key gets one ``KEY_NAMING`` sentence per key its
         text does not already name (whole identifier, any case), appended after
         the model's own text; a state with no such gate, a terminal,
-        ``completion`` or ``synthesize`` state, a classification key, a result
+        ``llm`` or ``synthesize`` state, a classification key, a result
         over the cap or any malformed part is left as it is. Returns ``data``
         itself when nothing changes (so its digest is the same), else a shallow
         copy with only the changed states replaced. Pure, idempotent, never raises.

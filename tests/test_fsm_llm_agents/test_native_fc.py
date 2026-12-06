@@ -47,7 +47,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.testing import final_reply
 from fsm_llm.tools import ToolCall, ToolResult
 from tests.conftest import bind_api_clock
-from tests.test_fsm_llm.test_completion_state import _ScriptedLLM
+from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 
 

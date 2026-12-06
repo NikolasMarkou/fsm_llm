@@ -567,7 +567,7 @@ class TestModelOrigin:
 
     def test_a_tool_a_variable_brings_into_the_body_is_judged_too(self):
         fsm = copy.deepcopy(kc._tool_fsm())  # the tool list is shared module state
-        spec = fsm["states"]["call_model"]["completion"]["tools"][0]["function"]
+        spec = fsm["states"]["call_model"]["llm"]["tools"][0]["function"]
         spec["name"] = "{{tool}}"
 
         envelope, result = load_executable(

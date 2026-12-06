@@ -32,7 +32,7 @@ from fsm_llm.memory import BUFFER_CORE, BUFFER_METADATA, WorkingMemory
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
 from fsm_llm.tools import ToolCall, ToolRegistry, redact_secret_entries
 from tests.pattern_seams import execute_all_plans
-from tests.test_fsm_llm.test_completion_state import _ScriptedLLM
+from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 _SECRET = "sk-SECRET-abc123def456ghi789"
 _INPUT = {"q": "weather", "api_key": _SECRET}

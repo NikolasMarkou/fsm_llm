@@ -1711,7 +1711,7 @@ _NEVER = {
 }
 _KIND_STATES = {
     "completion_result": {
-        "completion": {"tools": [_TOOL]},
+        "llm": {"tools": [_TOOL]},
         "transitions": [{"target_state": "end", "description": "go"}],
     },
     "synthesis_result": {

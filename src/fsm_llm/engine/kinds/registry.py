@@ -17,8 +17,8 @@ from fsm_llm.core.state_kinds import get_kind, kind_of
 
 from .base import StateExecutor
 from .call import CallExecutor
-from .completion import CompletionExecutor
 from .conversation import ConversationExecutor
+from .llm import LLMExecutor
 
 # The ``executors=`` argument of ``API``, ``FSMManager`` and ``MessagePipeline``: a
 # ``{kind_name: executor}`` mapping or a list (or tuple) of executors, each naming its ``kind``.
@@ -38,7 +38,7 @@ _CONVERSATION_KIND = "conversation"
 # ``conversation``.
 _EXECUTORS: NameRegistry[StateExecutor] = NameRegistry("state_kinds")
 _EXECUTORS.register(_CONVERSATION_KIND, _CONVERSATION)
-_EXECUTORS.register("completion", CompletionExecutor())
+_EXECUTORS.register("llm", LLMExecutor())
 _EXECUTORS.register("call", CallExecutor())
 
 

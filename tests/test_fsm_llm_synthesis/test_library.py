@@ -35,9 +35,7 @@ def _fsm(name: str = "Collect", tool: str | None = None) -> FSMDefinition:
         "transitions": [{"target_state": "b", "description": "go"}],
     }
     if tool:
-        first["completion"] = {
-            "tools": [{"type": "function", "function": {"name": tool}}]
-        }
+        first["llm"] = {"tools": [{"type": "function", "function": {"name": tool}}]}
     return FSMDefinition(
         name=name,
         description="d",

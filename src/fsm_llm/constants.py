@@ -241,13 +241,13 @@ CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT = "_output_response_format"
 # Internal-prefixed: never extracted, never in a prompt or `get_data` (D-038).
 CONTEXT_KEY_RESPONSE_TEMPERATURE = "_response_temperature"
 
-# Completion state (`State.completion`, `CompletionStateConfig`): the default
+# Completion state (`State.llm`, `LLMStateConfig`): the default
 # context key of the consumer-owned transcript (internal-prefixed, so it never
 # reaches a prompt or `get_data`) and of the public result `{kind, text, calls}`
 # that transitions read as `<result_key>.kind`.
 DEFAULT_COMPLETION_MESSAGES_KEY = "_completion_messages"
 DEFAULT_COMPLETION_RESULT_KEY = "completion_result"
-# `CompletionStateConfig.tool_choice` values that are sent as given; any other
+# `LLMStateConfig.tool_choice` values that are sent as given; any other
 # value names one of the state's tools and is sent as a named-function choice.
 COMPLETION_TOOL_CHOICE_KEYWORDS: frozenset[str] = frozenset(
     {"auto", "required", "none"}

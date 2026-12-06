@@ -263,7 +263,7 @@ class TestTheReadmeNamesAreTrue:
             assert f"`{name}" in readme, name
 
     def test_the_two_state_kinds_beyond_conversation_exist(self, readme):
-        from fsm_llm import CompletionStateConfig  # noqa: F401
+        from fsm_llm import LLMStateConfig  # noqa: F401
         from fsm_llm.core.definitions import SynthesizeConfig  # noqa: F401
 
         for kind in ("`conversation`", "`completion`", "`synthesize`"):

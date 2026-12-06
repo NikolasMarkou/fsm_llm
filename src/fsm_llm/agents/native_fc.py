@@ -6,7 +6,7 @@ The stock agents select tools by typed field extraction (the model writes
 ``tool_name``/``tool_input`` into context). This agent instead declares the
 registry's tools to the provider (``tools=registry.get_json_schemas()``) and
 reads the structured ``tool_calls`` the model returns, through core's
-completion state (``State.completion``, ``LLMInterface.complete``).
+llm state (``State.llm``, ``LLMInterface.complete``).
 
 ``build_native_fc_fsm`` (``fsm_definitions/native_fc.py``) is the FSM: ``call_model``
 (one model turn with the tools) -> ``run_tools`` (``NativeFCHandlers`` run
@@ -199,7 +199,7 @@ class NativeFunctionCallingReactAgent(PatternAgent):
         """The FSM of one run through ``build_native_fc_fsm``: the tools, the system message,
         ``config.force_final_tool`` and ``config.output_schema`` are read now."""
         # DECISION plan-2026-10-01T093600-944e2692/D-028: this agent is an FSM run by core
-        # (`_standard_run`, through `PatternAgent.run`); its model turns are completion states. Do NOT
+        # (`_standard_run`, through `PatternAgent.run`); its model turns are llm states. Do NOT
         # bring back a loop over model turns, a provider call, a request builder or an injectable
         # completion function here: every request rule lives once in core's `llm` package (D-027)
         # and the test seam is `llm_interface=`. See decisions.md D-009, D-028.

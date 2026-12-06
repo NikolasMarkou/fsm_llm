@@ -186,7 +186,7 @@ class HandlersMixin(_MetaBuilderSurface):
         """``build`` entry: the build request, and every old output cleared.
 
         Clearing ``build_reply`` on every entry makes a retry after a failed
-        build call the model again: core skips a completion state whose
+        build call the model again: core skips an llm state whose
         result key is set. The transcript is the build prompt, then the repair history of
         the driver (the model's earlier replies and the repair messages, empty on a build a
         user asked for). ``targets_for`` gives the executables a workflow or agent build may name

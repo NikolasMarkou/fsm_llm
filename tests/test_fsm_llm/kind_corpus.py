@@ -172,7 +172,7 @@ def _tool_fsm(
         _state("intake", transitions=[_go("call_model")]),
         _state(
             "call_model",
-            completion=config,
+            llm=config,
             transitions=[
                 _go("run_tools", priority=10, conditions=_kind_is("calls", result_key)),
                 _go("done", priority=20, conditions=_kind_is("final", result_key)),
@@ -516,7 +516,7 @@ def _fixture_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
     cases: dict[str, dict[str, Any]] = {}
     cases["completion-tools"] = _tool_fsm()
     structured = _tool_fsm()
-    structured["states"]["call_model"]["completion"] = {
+    structured["states"]["call_model"]["llm"] = {
         "response_format_key": "_answer_format",
         "instructions": "Answer in JSON.",
     }
@@ -544,7 +544,7 @@ def _fixture_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
     both = _synth_fsm()
     both["states"]["done"] = _state(
         "done",
-        completion={"tools": _CompletionTools, "instructions": "Say it."},
+        llm={"tools": _CompletionTools, "instructions": "Say it."},
         transitions=[_go("end", conditions=_kind_is("final"))],
     )
     both["states"]["end"] = _state("end", response_instructions="Bye.")
@@ -595,10 +595,10 @@ def _fixture_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
     both_fields = _tool_fsm(response_format_key="_f")
     cases["refused/completion-tools-and-format"] = both_fields
     neither = _tool_fsm()
-    del neither["states"]["call_model"]["completion"]["tools"]
+    del neither["states"]["call_model"]["llm"]["tools"]
     cases["refused/completion-neither-tools-nor-format"] = neither
     unpaired = _synth_fsm()
-    unpaired["states"]["solve"]["completion"] = {"tools": _CompletionTools}
+    unpaired["states"]["solve"]["llm"] = {"tools": _CompletionTools}
     cases["refused/synthesize-and-completion"] = unpaired
     off_target = _synth_fsm(_synth_config(on_failure="nowhere"))
     cases["refused/synthesize-on-failure-not-a-target"] = off_target
@@ -625,7 +625,7 @@ def _fixture_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
     collide = _synth_fsm(result_key="shared_result")
     collide["states"]["done"] = _state(
         "done",
-        completion={
+        llm={
             "tools": _CompletionTools,
             "instructions": "Say it.",
             "result_key": "shared_result",
@@ -824,9 +824,9 @@ def describe(
     record["state_count"] = len(loaded.states)
     # The kind the parent code gives a state; a state of the default kind is left out.
     record["state_kinds"] = {
-        sid: "completion" if state.completion is not None else "synthesize"
+        sid: "llm" if state.llm is not None else "synthesize"
         for sid, state in loaded.states.items()
-        if state.completion is not None or state.synthesize is not None
+        if state.llm is not None or state.synthesize is not None
     }
     dump = loaded.model_dump(exclude_defaults=True)
     record["fsm_id"] = API.process_fsm_definition(copy.deepcopy(raw))[1]
@@ -1009,7 +1009,7 @@ def _scenario_completion() -> dict[str, Any]:
 
     # A structured turn.
     structured = _tool_fsm()
-    structured["states"]["call_model"]["completion"] = {
+    structured["states"]["call_model"]["llm"] = {
         "response_format_key": "_answer_format",
         "instructions": "Answer in JSON.",
     }

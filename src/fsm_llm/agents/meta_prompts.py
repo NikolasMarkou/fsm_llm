@@ -4,7 +4,7 @@ Prompt and request builders for the meta-builder.
 Build request: ``build_artifact_prompt`` (the one user turn of the build
 call), ``artifact_schema`` (the per-type extraction schema) and
 ``build_response_format`` (the response format of the meta FSM's ``build``
-completion state). Collect turn: ``build_meta_collect_response_instructions``
+llm state). Collect turn: ``build_meta_collect_response_instructions``
 (the ``collect`` state's Pass-2 instructions). Also the review presentation
 and the welcome message.
 """
@@ -269,7 +269,7 @@ def build_response_format(
     targets: Sequence[Target] = (),
     roles: RoleFacts | None = None,
 ) -> dict[str, Any]:
-    """Return the response format of the meta FSM's ``build`` completion state.
+    """Return the response format of the meta FSM's ``build`` llm state.
 
     ``{"type": "json_schema", "json_schema": {"name", "schema"}}`` around
     :func:`artifact_schema`. For a workflow or an agent the ids of ``targets`` become the enum of

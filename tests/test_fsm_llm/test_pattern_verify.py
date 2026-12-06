@@ -299,7 +299,7 @@ class TestV3Names:
             variables=[],
         )
 
-        line = _refused(doc, "names", "completion tools")
+        line = _refused(doc, "names", "llm tools")
 
         assert "'lookup'" in line
 

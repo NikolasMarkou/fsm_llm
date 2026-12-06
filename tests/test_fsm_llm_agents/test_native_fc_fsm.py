@@ -50,7 +50,7 @@ from fsm_llm.core.visualize import build_fsm_graph, to_mermaid
 from fsm_llm.llm import check_tool_transcript
 from fsm_llm.llm.json_extraction import extract_json_from_text
 from fsm_llm.testing import final_reply, tool_call_reply
-from tests.test_fsm_llm.test_completion_state import _ScriptedLLM
+from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 
 _K = NativeFCContextKeys
@@ -253,7 +253,7 @@ class TestDefinition:
             last = max(state["transitions"], key=lambda t: t["priority"])
             assert not last.get("conditions"), state["id"]
 
-    def test_completion_states_send_the_instructions_and_their_own_transcript(
+    def test_llm_states_send_the_instructions_and_their_own_transcript(
         self,
     ) -> None:
         policy = f"{_SYSTEM_PROMPT}\n\nAnswer in one sentence."
@@ -261,18 +261,18 @@ class TestDefinition:
         fsm = build_native_fc_fsm(
             schemas, instructions=policy, force_final_tool="write_note", repair=True
         )
-        call = fsm["states"][_S.CALL_MODEL]["completion"]
+        call = fsm["states"][_S.CALL_MODEL]["llm"]
         assert call == {
             "tools": schemas,
             "instructions": policy,
             "messages_key": _K.TRANSCRIPT,
             "result_key": _K.MODEL_REPLY,
         }
-        forced = fsm["states"][_S.FORCE_FINAL]["completion"]
+        forced = fsm["states"][_S.FORCE_FINAL]["llm"]
         assert [s["function"]["name"] for s in forced["tools"]] == ["write_note"]
         assert forced["tool_choice"] == "write_note"
         assert forced["messages_key"] == _K.FORCE_MESSAGES
-        repair = fsm["states"][_S.REPAIR]["completion"]
+        repair = fsm["states"][_S.REPAIR]["llm"]
         assert repair["response_format_key"] == CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
         assert "tools" not in repair
         assert repair["messages_key"] == _K.REPAIR_MESSAGES

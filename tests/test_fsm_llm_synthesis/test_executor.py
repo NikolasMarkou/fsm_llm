@@ -679,9 +679,9 @@ class TestTheExecutorIsAnEngineKindClient:
     def test_the_other_executors_ask_settle_for_nothing(self):
         from fsm_llm.engine.kinds import (
             CallExecutor,
-            CompletionExecutor,
             ConversationExecutor,
+            LLMExecutor,
         )
 
-        for executor in (CallExecutor(), CompletionExecutor(), ConversationExecutor()):
+        for executor in (CallExecutor(), LLMExecutor(), ConversationExecutor()):
             assert (executor.serves_requests, executor.watches_outage) == (False, False)

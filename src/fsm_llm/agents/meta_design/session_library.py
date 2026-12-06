@@ -20,7 +20,7 @@ Interface contract
   (source ``load``, the requirement line code writes, never a user's words), replacing any earlier
   draft and its versions, and the session now owns that file for a later ``save``. ``editable`` and
   ``editable_reason`` of the design object come from ``decompile``: a document the builder cannot
-  write again (hand-written gate logic, a ``call`` or ``completion`` state, a field the builder never
+  write again (hand-written gate logic, a ``call`` or ``llm`` state, a field the builder never
   writes, a document over ``REFINE_ARTIFACT_CHARS``) is READ-ONLY: a change or a fix is refused with
   the reason and no model call, while show, diff, check, versions, try and save still work. No model
   call.

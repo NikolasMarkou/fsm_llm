@@ -40,7 +40,7 @@ from fsm_llm.core.definitions import (
     State,
     StateNotFoundError,
 )
-from fsm_llm.core.state_kinds import CompletionStateKind, kind_of
+from fsm_llm.core.state_kinds import StateKindName, kind_of
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.engine.kinds import ExecutorsArg, check_executors
@@ -169,7 +169,7 @@ class MessagePipeline(
         # On a `call` state the role belongs to the delegated run (Tier B); applying its persona or
         # model to the reply the call state speaks itself would put the role on the parent's own reply
         # as well. Do NOT widen this test to `call`.
-        if kind_of(state).name != CompletionStateKind.CONVERSATION.value:
+        if kind_of(state).name != StateKindName.CONVERSATION.value:
             # a `call` state's role belongs to the delegated run (Tier B), never to the reply it
             # speaks itself: that reply stays on the conversation's interface, with no role text
             return None
@@ -195,7 +195,7 @@ class MessagePipeline(
         conversation's interface). Failures of the catalog (``MissingExecutorError`` for an
         unknown name, ``FSMError`` for a failed factory) propagate unchanged.
 
-        Roles do not apply to the other kinds here: a ``completion`` or ``synthesize`` state
+        Roles do not apply to the other kinds here: a ``llm`` or ``synthesize`` state
         takes no role (the loader refuses it) and a ``call`` state's role is the delegated run's
         (Tier B), so ``role_for`` is ``None`` for it and the reply that state speaks itself (a
         ``call`` state with ``response_instructions``) is served by ``self.llm_interface``. Only the conversation executor and Pass 2

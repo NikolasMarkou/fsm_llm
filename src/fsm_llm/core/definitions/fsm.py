@@ -24,6 +24,7 @@ from fsm_llm.logging import logger
 
 from .arrival import arrival_problem
 from .classification import ClassificationResult
+from .legacy import read_older_definition
 from .limits import CONVERSATION_SUMMARY_MAX_CHARS
 from .pass_models import DataExtractionResponse, ResponseGenerationResponse
 from .role import Role, role_problem
@@ -33,7 +34,7 @@ from .transition import logic_referenced_keys
 
 
 def result_key_names(definition: FSMDefinition) -> frozenset[str]:
-    """The ``result_key`` of every completion and synthesize state: the keys no
+    """The ``result_key`` of every llm and synthesize state: the keys no
     extraction channel may write, classification included (only the state's own
     completion call writes its key, D-021, and only the synthesize executor writes a
     synthesize key, D-002 of plan 2cefeb61, D-041 of plan baa37f40).
@@ -208,6 +209,16 @@ class FSMDefinition(BaseModel):
             "state may wear through State.role (names only; the host gives the objects)"
         ),
     )
+
+    # Plan 31d45e86 D-021: the one reader-side upgrade step (`legacy.read_older_definition`):
+    # a dict that declares a 4.x `version` and holds the old state field `completion` loads as
+    # `llm`, once, before validation, so no second code path reaches the engine. Do NOT widen
+    # it to another field or to an omitted version: a 5.0 file with `completion` is refused by
+    # `State`, and `fsm-llm-validate --upgrade` is the one place a file is rewritten.
+    @model_validator(mode="before")
+    @classmethod
+    def _read_older_shape(cls, data: Any) -> Any:
+        return read_older_definition(data) if isinstance(data, dict) else data
 
     @model_validator(mode="after")
     def validate_fsm_structure(self) -> FSMDefinition:

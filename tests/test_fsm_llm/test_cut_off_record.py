@@ -255,7 +255,7 @@ class TestCompletionStateRecordsTheCut:
     def test_a_cut_completion_turn_names_its_result_key(self):
         """The documented result shape ``{kind, text, calls}`` is unchanged."""
         from fsm_llm.core.definitions import CompletionResponse
-        from tests.test_fsm_llm.test_completion_state import (
+        from tests.test_fsm_llm.test_llm_state import (
             _RESULT,
             _start,
             _to_call_model,
@@ -275,11 +275,18 @@ class TestCompletionStateRecordsTheCut:
         api.advance(cid)  # the call_model turn: one cut `complete` call
 
         assert _raw(api, cid)[CONTEXT_KEY_CUT_OFF] == {"fields": [_RESULT]}
-        assert set(_raw(api, cid)[_RESULT]) == {"kind", "text", "calls"}
+        assert set(_raw(api, cid)[_RESULT]) == {
+            "kind",
+            "text",
+            "calls",
+            "status",
+            "state",
+            "value",
+        }
 
     def test_a_whole_completion_turn_records_nothing(self):
         from fsm_llm.core.definitions import CompletionResponse
-        from tests.test_fsm_llm.test_completion_state import (
+        from tests.test_fsm_llm.test_llm_state import (
             _start,
             _to_call_model,
             _tool_fsm,

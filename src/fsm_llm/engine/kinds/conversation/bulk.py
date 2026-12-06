@@ -88,7 +88,7 @@ class ConversationBulkMixin(_ConversationSurface):
         is not valid JSON: the turn does NOT fail. A cut reply that still
         parses is committed as is. Neither case is recorded in the cut-off
         record (``record_cut_off``): only Pass-2 replies, field extractions and
-        completion-state calls are (D-025); a bulk cut stays unflagged
+        llm-state calls are (D-025); a bulk cut stays unflagged
         (CHANGELOG Known open).
         """
         log = logger.bind(conversation_id=conversation_id)

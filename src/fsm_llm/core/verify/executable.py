@@ -6,7 +6,7 @@ One call reports EVERY failure it can find in a document, each message tagged by
 ``[inputs]`` (V4: variables and the Principle 14 rule: no caller input renders into instruction or
 persona text), ``[contract]`` (V5: the data-flow and liveness analyses against the declared
 contract, WARNINGS only, so a built-in is never refused by a finding), ``[names]`` (V3: the
-completion tool names and the ``roles`` tool names against ``requires.tools``, and every
+llm tool names and the ``roles`` tool names against ``requires.tools``, and every
 required name through an injected resolver) and ``[model]`` (V7, only for ``origin="model"``). V6 (strict mode) is not built.
 
 A ``workflow`` document (plan 7d9c0955 D-006) takes its own rules, read from the BODY and never from
@@ -52,7 +52,7 @@ generators=None, bases=None)
   text, the synthesis and meta-builder output of roadmap E4.6: V7 applies). ``allow``: category
   to the names a model may require; ``None`` is an empty list, so every name is refused (fail
   closed). V7: every ``requires`` name must be on the list; every tool the BODY declares in a
-  completion state (read from the body as written and from the variable-filled body) must be on
+  llm state (read from the body as written and from the variable-filled body) must be on
   the ``tools`` list whatever ``requires.tools`` says, and ``requires.tools`` may not be ``"some"``
   nor ``"none"`` beside declared tools (a PRESET may not write ``requires.tools`` ``"none"`` at all:
   it would replace its base's claim, D-035); the body may not set a persona, a ``model`` or
@@ -103,6 +103,7 @@ from fsm_llm.core.definitions.executable_instance import (
 )
 from fsm_llm.core.definitions.executable_pattern import PatternBodyError
 from fsm_llm.core.definitions.executable_preset import BaseLookup, resolve_extends
+from fsm_llm.core.definitions.legacy import read_older_definition
 from fsm_llm.core.definitions.transition import logic_referenced_keys
 from fsm_llm.core.state_kinds import raw_kinds
 from fsm_llm.text import capped_line
@@ -148,6 +149,13 @@ def _declared_entries(
     """What the RAW states declare through the ``KindSpec`` reader named *reader*
     (``raw_declared_tools`` or ``raw_declared_targets``): one entry per name, ``None`` for a name
     that cannot be read."""
+    # The states as the loader will read them: a body that declares 4.x and holds the old
+    # state field `completion` loads as `llm` (`legacy.read_older_definition`), so its tools are
+    # judged here too, never skipped.
+    try:
+        fsm = read_older_definition(dict(fsm))
+    except ValueError:
+        pass
     states = fsm.get("states")
     entries: list[str | None] = []
     if isinstance(states, dict):
@@ -168,7 +176,7 @@ def _tool_names(fsm: Mapping[str, Any]) -> set[str]:
 def _role_tool_names(fsm: Mapping[str, Any]) -> set[str]:
     """The tool names the RAW ``roles`` table lists (``Role.tools``), read like ``_tool_names``
     so a body that does not load is still read: a role that holds a tool needs it in
-    ``requires.tools`` as a completion state does (plan 32019baf step 8)."""
+    ``requires.tools`` as an llm state does (plan 32019baf step 8)."""
     roles = fsm.get("roles")
     names: set[str] = set()
     for role in roles.values() if isinstance(roles, dict) else ():
@@ -323,7 +331,7 @@ def _model_problems(
         problems.append("requires.tools 'some' cannot be checked; name the tools")
     elif requires.tools == "none" and declared:
         problems.append(
-            "requires.tools 'none' disagrees with the body, which declares completion tools"
+            "requires.tools 'none' disagrees with the body, which declares llm tools"
         )
     reported: set[str | None] = set()
     for category in ("tools", "callables", "executables"):
@@ -337,7 +345,7 @@ def _model_problems(
         if n in reported:
             continue
         if n is None:
-            problems.append("a completion tool of the body has no readable name")
+            problems.append("an llm tool of the body has no readable name")
         elif n not in listed["tools"]:
             problems.append(f"body tool {_shown(n)} is not on the allow-list")
     # DECISION plan-2026-11-28T050702-8525c797/D-003: a call target of the body is judged
@@ -592,8 +600,8 @@ def load_executable(
     declared_tools = {name for body_ in read if body_ for name in _tool_names(body_)}
     if isinstance(tools, list) and (absent := sorted(declared_tools - set(tools))):
         shown = ", ".join(_shown(n) for n in absent)
-        note("names", "error", f"completion tools {shown} are not in requires.tools")
-    # a role lists the tools a delegated run may use: every origin, as a completion tool
+        note("names", "error", f"llm tools {shown} are not in requires.tools")
+    # a role lists the tools a delegated run may use: every origin, as an llm tool
     role_tools = {name for body_ in read if body_ for name in _role_tool_names(body_)}
     if isinstance(tools, list) and (absent := sorted(role_tools - set(tools))):
         shown = ", ".join(_shown(n) for n in absent)

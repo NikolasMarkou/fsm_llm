@@ -8,7 +8,7 @@ files, and since step 80 no conversation extraction config read in
 executor), the three hooks (``extract``, ``cleans_extracted``,
 ``after_transition``) and the dispatch through a real turn. The byte equality of
 every request and result is held by ``test_kind_equality.py`` and
-``test_completion_state.py``; this file only adds what the move is about.
+``test_llm_state.py``; this file only adds what the move is about.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from fsm_llm.engine.kinds import registry as ex
 from fsm_llm.testing import final_reply
 from tests.test_fsm_llm.support import _plain_state
 from tests.test_fsm_llm.support import executor_table_copy as copy_of_table
-from tests.test_fsm_llm.test_completion_state import (
+from tests.test_fsm_llm.test_llm_state import (
     _RESULT,
     _api,
     _context,
@@ -64,7 +64,7 @@ _ENGINE_FILES = (
     *_TURN_FILES,
     # the kind executors package, except the completion executor, which IS the completion
     # kind's code (the conversation machinery was under this ban while it sat in engine/turn/)
-    *(name for name in _KINDS_FILES if name != "engine/kinds/completion.py"),
+    *(name for name in _KINDS_FILES if name != "engine/kinds/llm.py"),
     *_API_FILES,
     "engine/fsm/helpers.py",
     "engine/fsm/manager.py",
@@ -74,13 +74,13 @@ _ENGINE_FILES = (
     "core/verify/flow.py",
     "synthesis/dryrun.py",
 )
-_BANNED_ATTRIBUTES = {"completion", "synthesize"}
-_BANNED_NAMES = {"CompletionStateConfig", "SynthesizeConfig"}
+_BANNED_ATTRIBUTES = {"llm", "synthesize"}
+_BANNED_NAMES = {"LLMStateConfig", "SynthesizeConfig"}
 
 
 def _kind_config_mentions(source: str) -> list[str]:
-    """Every read of a kind config in *source*: `.completion`, `.synthesize`, or
-    a name or import of `CompletionStateConfig` / `SynthesizeConfig`."""
+    """Every read of a kind config in *source*: `.llm`, `.synthesize`, or
+    a name or import of `LLMStateConfig` / `SynthesizeConfig`."""
     found: list[str] = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Attribute) and node.attr in _BANNED_ATTRIBUTES:
@@ -139,8 +139,8 @@ class TestNoKindBranchInTheEngine:
     def test_the_scan_sees_a_violation(self):
         """Guards the guard: each banned shape is found in a snippet."""
         snippet = (
-            "from x import CompletionStateConfig\n"
-            "a = state.completion\n"
+            "from x import LLMStateConfig\n"
+            "a = state.llm\n"
             "b = state.synthesize\n"
             "c = SynthesizeConfig\n"
         )
@@ -150,7 +150,7 @@ class TestNoKindBranchInTheEngine:
         from fsm_llm.engine.turn.message_pipeline import MessagePipeline
 
         assert not hasattr(MessagePipeline, "_execute_completion_turn")
-        assert hasattr(ex.CompletionExecutor, "turn")
+        assert hasattr(ex.LLMExecutor, "turn")
 
 
 # The conversation Pass-1 machinery (step 56, D-015; moved into
@@ -339,7 +339,7 @@ class TestExecutorModule:
         assert {
             "engine/kinds/__init__.py",
             "engine/kinds/base.py",
-            "engine/kinds/completion.py",
+            "engine/kinds/llm.py",
             "engine/kinds/records.py",
             "engine/kinds/registry.py",
             "engine/kinds/services.py",
@@ -394,10 +394,7 @@ class TestExecutorModule:
 class TestExecutorTable:
     def test_each_kind_has_its_executor(self):
         assert type(ex.executor_for(_plain_state())) is ex.ConversationExecutor
-        assert (
-            type(ex.executor_for(_plain_state(completion=_COMPLETION)))
-            is ex.CompletionExecutor
-        )
+        assert type(ex.executor_for(_plain_state(llm=_COMPLETION))) is ex.LLMExecutor
 
     def test_synthesize_needs_an_executor_of_its_own(self):
         """D-041 of plan baa37f40 (supersedes D-002 of plan 2cefeb61): a bare engine no longer
@@ -410,12 +407,12 @@ class TestExecutorTable:
 
     def test_cleans_extracted_is_false_only_for_completion(self):
         assert ex.ConversationExecutor().cleans_extracted is True
-        assert ex.CompletionExecutor().cleans_extracted is False
+        assert ex.LLMExecutor().cleans_extracted is False
 
     def test_a_kind_without_an_executor_runs_as_conversation(self, monkeypatch):
         marker = sk.KindSpec(name="marker", config_field="marker")
         monkeypatch.setattr(sk, "KINDS", (*sk.KINDS, marker))
-        state = SimpleNamespace(completion=None, synthesize=None, marker={"x": 1})
+        state = SimpleNamespace(llm=None, synthesize=None, marker={"x": 1})
         assert sk.kind_of(state).name == "marker"
         assert type(ex.executor_for(state)) is ex.ConversationExecutor
 
@@ -423,7 +420,7 @@ class TestExecutorTable:
         monkeypatch.setattr(ex, "_EXECUTORS", copy_of_table())
         marker = sk.KindSpec(name="marker", config_field="marker")
         monkeypatch.setattr(sk, "KINDS", (*sk.KINDS, marker))
-        state = SimpleNamespace(completion=None, synthesize=None, marker={"x": 1})
+        state = SimpleNamespace(llm=None, synthesize=None, marker={"x": 1})
         mine = ex.StateExecutor()
         ex.register_executor("marker", mine)
         assert ex.executor_for(state) is mine
@@ -439,7 +436,7 @@ class TestExecutorTable:
         response = DataExtractionResponse(extracted_data={}, confidence=1.0)
         # after_transition of the base (and of completion) runs nothing: a
         # pipeline of None would raise on any call.
-        for executor in (base, ex.CompletionExecutor()):
+        for executor in (base, ex.LLMExecutor()):
             assert (
                 executor.after_transition(
                     None,
@@ -454,7 +451,7 @@ class TestExecutorTable:
             )
 
 
-class _Recorder(ex.CompletionExecutor):
+class _Recorder(ex.LLMExecutor):
     """The real completion executor, recording each hook call."""
 
     def __init__(self, log: list[tuple[str, str]], cleans: bool = False) -> None:
@@ -473,7 +470,7 @@ class _Recorder(ex.CompletionExecutor):
 class TestDispatchThroughATurn:
     def _run(self, monkeypatch, executor, replies):
         monkeypatch.setattr(ex, "_EXECUTORS", copy_of_table())
-        ex.register_executor("completion", executor)
+        ex.register_executor("llm", executor)
         llm = _ScriptedLLM(*replies)
         api = _api(_tool_fsm(), llm)
         conv_id = _start(api)
@@ -509,7 +506,7 @@ class TestDispatchThroughATurn:
     def test_a_cut_completion_reply_is_recorded_by_the_executor(self, monkeypatch):
         api, conv_id = self._run(
             monkeypatch,
-            ex.CompletionExecutor(),
+            ex.LLMExecutor(),
             [final_reply("part", finish_reason="length")],
         )
         api.advance(conv_id)
@@ -525,7 +522,7 @@ class TestCompletionExecutorNeedsACompletionConfig:
         from fsm_llm.core.definitions import FSMError
 
         with pytest.raises(FSMError, match="state 's' has none"):
-            ex.CompletionExecutor().extract(
+            ex.LLMExecutor().extract(
                 SimpleNamespace(llm_interface=None),
                 None,  # type: ignore[arg-type]
                 "m",
@@ -539,7 +536,7 @@ class TestCompletionExecutorNeedsACompletionConfig:
         instance = SimpleNamespace(last_extraction_response="untouched")
         pipeline = SimpleNamespace(llm_interface=None)
         with pytest.raises(FSMError):
-            ex.CompletionExecutor().extract(
+            ex.LLMExecutor().extract(
                 pipeline,
                 instance,  # type: ignore[arg-type]
                 "m",

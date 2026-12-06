@@ -685,7 +685,7 @@ def _tool_fsm(valid_fsm: dict[str, Any]) -> dict[str, Any]:
         "description": "call the tool",
         "purpose": "call the tool",
         "response_instructions": "Say the result",
-        "completion": {"tools": [{"type": "function", "function": tool}]},
+        "llm": {"tools": [{"type": "function", "function": tool}]},
         "transitions": [
             {
                 "target_state": "done",
@@ -1688,7 +1688,7 @@ class TestNormaliseExtraction:
         assert KEY_NAMING.format(key=KEY) in _text_of(fixed)
         assert fixed["states"]["bad"] is data["states"]["bad"]
 
-    @pytest.mark.parametrize("kind", ["completion", "synthesize"])
+    @pytest.mark.parametrize("kind", ["llm", "synthesize"])
     def test_a_completion_or_synthesize_state_is_never_touched(self, kind):
         data = _retry(FREE)
         data["states"]["ask"][kind] = {"x": 1}

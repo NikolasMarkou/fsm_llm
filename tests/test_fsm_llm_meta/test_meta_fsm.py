@@ -316,7 +316,7 @@ class TestRouting:
 class TestBuildState:
     def test_completion_config(self, fsm):
         state = fsm.states[S.BUILD]
-        completion = state.completion
+        completion = state.llm
         assert completion is not None
         assert completion.tools is None
         assert completion.tool_choice is None
@@ -328,7 +328,7 @@ class TestBuildState:
         assert not state.classification_extractions
 
     def test_only_build_is_a_completion_state(self, fsm):
-        assert {sid for sid, st in fsm.states.items() if st.completion} == {S.BUILD}
+        assert {sid for sid, st in fsm.states.items() if st.llm} == {S.BUILD}
 
 
 class TestBuildRequest:

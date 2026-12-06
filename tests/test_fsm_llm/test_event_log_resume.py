@@ -33,11 +33,6 @@ from fsm_llm.runtime.stores import fold_stack, jsonl
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm.event_log_support import _Dead
-from tests.test_fsm_llm.test_completion_state import (
-    _MESSAGES,
-    _structured_fsm,
-    _tool_fsm,
-)
 from tests.test_fsm_llm.test_event_log_forks import (
     _DROP,
     _GRANT,
@@ -59,6 +54,11 @@ from tests.test_fsm_llm.test_fsm_lock_order import (
     _RecLock,
     _short,
     order_problems,
+)
+from tests.test_fsm_llm.test_llm_state import (
+    _MESSAGES,
+    _structured_fsm,
+    _tool_fsm,
 )
 
 
@@ -1253,7 +1253,7 @@ class TestForgedRoutesThroughResume:
     ) -> None:
         forged = {"_approval_granted": _GRANT}
         as_structured = _structured_fsm()
-        as_structured["states"]["call_model"]["completion"]["response_format_key"] = (
+        as_structured["states"]["call_model"]["llm"]["response_format_key"] = (
             "_approval_granted"
         )
         for child_def in (_tool_fsm(messages_key="_approval_granted"), as_structured):

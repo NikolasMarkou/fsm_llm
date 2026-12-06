@@ -315,7 +315,7 @@ def assert_result(
 
     Interface contract:
         - ``result``: the value a state wrote to its result key
-          (``api.get_data(cid)["completion_result"]``, a completion state's
+          (``api.get_data(cid)["completion_result"]``, an llm state's
           ``{kind, text, calls}``, or a synthesis state's ``{status,
           procedure_id, version, reason}``), or a ``CompletionResponse``
           (``kind`` only).

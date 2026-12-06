@@ -18,10 +18,10 @@ import pytest
 
 from fsm_llm import HandlerTiming
 from fsm_llm.core.definitions import (
-    CompletionStateConfig,
     FSMDefinition,
     FSMError,
     LLMResponseError,
+    LLMStateConfig,
     LLMUsage,
     RunBudgetExceededError,
 )
@@ -738,7 +738,7 @@ class TestFailuresAreFixedReasons:
         procedure = make_procedure(valid_fsm)
         states = dict(procedure.definition.states)
         states["ask"] = states["ask"].model_copy(
-            update={"completion": CompletionStateConfig(response_format_key="_fmt")}
+            update={"llm": LLMStateConfig(response_format_key="_fmt")}
         )
         definition = procedure.definition.model_copy(update={"states": states})
         serve_procedure(

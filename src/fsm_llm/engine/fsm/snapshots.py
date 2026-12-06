@@ -386,7 +386,7 @@ class SnapshotsMixin:
             ``None``); ``internal_context`` (internal-prefixed context entries
             written as they are when not ``None``: the CALLER vets the keys, only
             ``API.restore_session`` calls this and passes just the names the
-            running definition's completion states declare, plan 21e6f00d D-009).
+            running definition's llm states declare, plan 21e6f00d D-009).
             ``None`` means "keep the fresh conversation's value".
           - Returns: None; mutates the instance in place.
           - Failure: same as ``_read_under_lock`` (``FSMError`` for an unknown

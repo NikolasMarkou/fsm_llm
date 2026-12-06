@@ -32,7 +32,7 @@ from fsm_llm.core.definitions import (
     FSMError,
     RunBudgetExceededError,
 )
-from fsm_llm.engine.kinds import CompletionExecutor, ConversationExecutor, StateExecutor
+from fsm_llm.engine.kinds import ConversationExecutor, LLMExecutor, StateExecutor
 from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM, final_reply
@@ -243,7 +243,7 @@ def dump(response):
 class TestExecutorTwins:
     @pytest.mark.parametrize(
         ("name", "executor"),
-        [("plain", ConversationExecutor), ("completion", CompletionExecutor)],
+        [("plain", ConversationExecutor), ("completion", LLMExecutor)],
     )
     async def test_aextract_answers_like_extract(self, name, executor):
         """Kills: a native ``aextract`` that differs from ``extract``, a model call that skips

@@ -16,9 +16,9 @@ import pytest
 from fsm_llm.agents.constants import OBSERVATION_ENTRY, Defaults
 from fsm_llm.agents.handlers import record_tool_step
 from fsm_llm.core.definitions import (
-    CompletionStateConfig,
     FSMDefinition,
     LLMResponseError,
+    LLMStateConfig,
     LLMUsage,
 )
 from fsm_llm.engine.api.conversation import API
@@ -497,7 +497,7 @@ class TestRun:
         states = dict(definition.states)
         states["ask"] = states["ask"].model_copy(
             update={
-                "completion": CompletionStateConfig(response_format_key="_fmt"),
+                "llm": LLMStateConfig(response_format_key="_fmt"),
                 "field_extractions": [],
             }
         )

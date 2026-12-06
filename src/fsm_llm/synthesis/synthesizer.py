@@ -121,7 +121,7 @@ class ProcedureApprovalRequest:
     (``[ ] < >``) and capped; ``mermaid`` is the only multi-line field. ``text()``
     renders them with ``APPROVAL_UNTRUSTED_LABEL`` as the first line, which no
     field can spell. ``summary`` counts states and transitions and names the
-    return keys and any ``completion`` tools.
+    return keys and any ``llm`` tools.
     """
 
     digest: str
@@ -474,7 +474,7 @@ class FSMSynthesizer:
         cosine does not understand negation, so a goal that differs by "not"
         may be served the stored procedure. For exact reuse pass ``embed=None``
         or set ``reuse_min_score=1.0``. A hit makes no strong call. A compile that needs approval
-        (policy, or any ``completion`` tool) goes to ``reviewer`` and is
+        (policy, or any ``llm`` tool) goes to ``reviewer`` and is
         stored ``verified`` only when approved.
         A compile whose digest is already stored keeps the stored lifecycle: a
         ``draft`` is verified, a ``deprecated`` one raises
@@ -631,7 +631,7 @@ class FSMSynthesizer:
         self, goal: str, return_keys: tuple[str, ...], result: CompileResult
     ) -> str | None:
         """G7 for a gate-passed ``result``: ``None`` when neither the policy nor
-        a ``completion`` tool needs approval, the approver label when the
+        an ``llm`` tool needs approval, the approver label when the
         reviewer said exactly ``True``, else ``SynthesisRefusedError``."""
         return run_sync(self.aapproval(goal, return_keys, result))
 

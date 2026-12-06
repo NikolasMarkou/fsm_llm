@@ -43,7 +43,7 @@ def build_native_fc_fsm(
     """Build the native function-calling FSM (``NativeFunctionCallingReactAgent``).
 
     Contract: returns a v4.1 FSM definition dict that loads as ``FSMDefinition``. Every state is
-    silent (no Pass 2); every model call is a core completion state sending
+    silent (no Pass 2); every model call is a core llm state sending
     ``[system(instructions)] + transcript``. ``ValueError`` for no tool schema.
 
     Args:
@@ -61,7 +61,7 @@ def build_native_fc_fsm(
     ``handlers/native_fc.py``; the handler-only keys are the file's too.
     """
     # DECISION plan-2026-10-01T093600-944e2692/D-009: native_fc is this FSM run by core; each model
-    # turn is a completion state, never an LLM call in a handler or a loop in the agent. Do NOT
+    # turn is an llm state, never an LLM call in a handler or a loop in the agent. Do NOT
     # append the forced-tool or repair nudge to the shared transcript: each post-loop turn sends its
     # own copy (transcript + nudge) under its own messages key, so the repair turn never sees the
     # forced turn's nudge and the final answer is never appended (the golden requests pin both). Do

@@ -156,7 +156,7 @@ class TestExecutorFor:
     def test_an_unflagged_kind_keeps_the_conversation_fallback(self, monkeypatch):
         marker = sk.KindSpec(name="marker", config_field="marker")
         monkeypatch.setattr(sk, "KINDS", (*sk.KINDS, marker))
-        state = SimpleNamespace(completion=None, synthesize=None, marker={"x": 1})
+        state = SimpleNamespace(llm=None, synthesize=None, marker={"x": 1})
         assert type(ex.executor_for(state)) is ex.ConversationExecutor
 
 
@@ -272,19 +272,19 @@ class TestTheListForm:
     @pytest.mark.parametrize("build", [_build_api, _build_manager, _build_pipeline])
     def test_a_list_or_tuple_of_executors_is_accepted_by_all_three(self, build):
         build([ex.ConversationExecutor()])
-        build((ex.CompletionExecutor(),))
+        build((ex.LLMExecutor(),))
         build([])
 
     def test_the_list_form_equals_the_mapping_form(self):
-        one, two = ex.ConversationExecutor(), ex.CompletionExecutor()
+        one, two = ex.ConversationExecutor(), ex.LLMExecutor()
         from_list = ex.check_executors([one, two])
-        from_map = ex.check_executors({"conversation": one, "completion": two})
+        from_map = ex.check_executors({"conversation": one, "llm": two})
         assert dict(from_list) == dict(from_map)
         assert isinstance(from_list, MappingProxyType)
 
     def test_the_built_in_executors_name_their_kind(self):
         assert ex.ConversationExecutor.kind == "conversation"
-        assert ex.CompletionExecutor.kind == "completion"
+        assert ex.LLMExecutor.kind == "llm"
         assert ex.StateExecutor.kind is None
 
     def test_a_list_run_equals_a_mapping_run(self):

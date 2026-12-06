@@ -134,7 +134,7 @@ class ConversationPostTransitionMixin(_ConversationSurface):
         # classifier call per unset listed field of the new state). Do NOT filter
         # by `handler_only` here again (that re-closes the listed key and makes
         # Pass 1 and this pass disagree) and do NOT drop the result-key filter
-        # (a classified `completion_result` starves the completion call). The
+        # (a classified `completion_result` starves the llm call). The
         # same rule filters Pass 1: `_classification_configs` in extraction.py.
         class_configs = (
             [

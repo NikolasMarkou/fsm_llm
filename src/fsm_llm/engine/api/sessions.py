@@ -384,7 +384,7 @@ class SessionsMixin(_ApiSurface):
 
     def _restorable_internal(self, state: SessionState) -> dict[str, Any] | None:
         """The internal context entries a restore may seed: only the keys the RUNNING
-        definition's completion states declare (``declared_internal_keys``).
+        definition's llm states declare (``declared_internal_keys``).
 
         Everything else a session carries under ``completion_context`` is refused, above all the
         driver-only grant ``_approval_granted``: a forged log or snapshot must never hand a

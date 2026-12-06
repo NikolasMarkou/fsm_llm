@@ -117,9 +117,9 @@ def check_result_edges(
        failure edge.
     3. Host keys a state returns or takes may not be producer-owned: a
        return key merged by ``pop_fsm`` would write a value the child's model
-       extracted over a handler-only key, a synthesize result or a completion
+       extracted over a handler-only key, a synthesize result or an llm
        result; an input named like a result would be overwritten by the producer.
-       (A completion ``messages_key`` is internal-prefixed and so can never be a
+       (An llm ``messages_key`` is internal-prefixed and so can never be a
        public return key.)
     """
     handler_only = frozenset(getattr(definition, "handler_only_keys", None) or ())

@@ -70,9 +70,9 @@ Plugin architecture with a timing point for each stage of a turn. Handlers self-
 - `extract_field(request)` -- Extract a targeted field from input (Pass 1)
 - `generate_response_stream(request)` -- Stream the Pass-2 response token-by-token
 - `extract_bulk_data(request)` -- Bulk extraction for states with `extraction_instructions`
-- `complete(request: CompletionRequest) -> CompletionResponse` -- The one primitive for tool calling, plain and structured completion (classifier, completion states, the agents' LLM judge). Not abstract: the base method raises `NotImplementedError`
+- `complete(request: CompletionRequest) -> CompletionResponse` -- The one primitive for tool calling, plain and structured completion (classifier, llm states, the agents' LLM judge). Not abstract: the base method raises `NotImplementedError`
 
-Every method has an async twin named with an `a` prefix (`acomplete`, `agenerate_response`, `agenerate_response_stream`, `aextract_field`, `aextract_bulk_data`), none abstract. The default runs the sync method on a worker thread, so a sync-only interface works from async code; `LiteLLMInterface` implements the twins natively over `acompletion` and its sync names are thin `run_sync` wrappers over them (`fsm_llm.aio`, a kernel module), so a sync caller needs no event loop and a patch of `completion` still intercepts the sync names.
+Every method has an async twin named with an `a` prefix (`acomplete`, `agenerate_response`, `agenerate_response_stream`, `aextract_field`, `aextract_bulk_data`), none abstract. The default runs the sync method on a worker thread, so a sync-only interface works from async code; `LiteLLMInterface` implements the twins natively over `acompletion` and its sync names are thin `run_sync` wrappers over them (`fsm_llm.aio`, a kernel module), so a sync caller needs no event loop and a patch of `llm` still intercepts the sync names.
 
 `LiteLLMInterface` provides the built-in implementation supporting every provider litellm supports. It is the one place a provider request is built (`_build_call_params`) and sent (one send path that counts every call on the instance: `usage()`), for every call kind; `LiteLLMEmbedder` is the one embedding path. `litellm` is imported in exactly one module, `llm/providers/litellm.py`; nothing else in the package (agents, reasoning, meta-builder) calls a provider by itself. The classifier of a conversation sends its `complete` requests through the conversation's own `llm_interface`. Request models carry `user_message: str | None`; the request builder sends `None` (no user message) as the fixed `NEUTRAL_USER_TURN` and an empty or whitespace message as `EMPTY_USER_MESSAGE_TURN`, so the provider never sees an empty user turn and never reads an empty message as an instruction.
 
@@ -150,18 +150,19 @@ API.run_until_terminal(conversation_id, *, max_steps, max_seconds=None, before_s
 
 This is how the agents, the reasoning engine and any program that drives an FSM by itself run a conversation: no synthetic user message is ever sent. The reasoning engine runs one orchestrator run whose `execute_reasoning` state is a `call` state: the engine pushes the chosen strategy FSM as a frame and pops it when it ends or spends its 30 steps. `advance_stream` and `run_until_terminal_stream` are the streaming forms (reply text only).
 
-### Completion States (tool calling and structured output)
+### LLM States (tool calling and structured output)
 
 ```
-State with "completion": {tools | response_format_key, tool_choice, instructions,
+State with "llm": {tools | response_format_key, tool_choice, instructions,
                           messages_key, result_key}
   Pass 1 → one LLMInterface.complete() over [system(instructions)] + context[messages_key]
-         → context[result_key] = {kind: calls | final | malformed, text, calls: [{id, name, arguments}]}
+         → context[result_key] = {kind: calls | final | malformed, text, calls: [{id, name, arguments}],
+                                 status, state, reason?, value?}   # the uniform form record
   transitions read <result_key>.kind; a handler runs the calls, appends
   tool_exchange(content, calls, results) to the transcript and clears result_key
 ```
 
-The transcript is a context list the consumer owns (an internal key), never the conversation history. Core runs no tool, adds no prompt text and no history, and refuses an unpaired transcript with `LLMResponseError` before sending (the turn rolls back). `NativeFunctionCallingReactAgent` (tool loop, forced final tool, repair turn) and the meta-builder's build call are completion states.
+The transcript is a context list the consumer owns (an internal key), never the conversation history. Core runs no tool, adds no prompt text and no history, and refuses an unpaired transcript with `LLMResponseError` before sending (the turn rolls back). `NativeFunctionCallingReactAgent` (tool loop, forced final tool, repair turn) and the meta-builder's build call are llm states.
 
 ### Synthesize States (procedures written on demand)
 
@@ -205,7 +206,7 @@ The reasoning orchestrator is the first user: its `execute_reasoning` state is a
 
 ### State Kinds and Executors
 
-A state has exactly one kind, derived from the config it carries: `conversation` (the default: field, bulk and classification extraction, then a reply), `completion` (a `completion` config), `synthesize` (a `synthesize` config) or `call` (a `call` config). `State.kind` returns the name. It is a plain read-only property, not a field: it is absent from `model_dump`, `model_fields` and the JSON schema, so a definition cannot declare it and no `fsm_id` or library digest moves.
+A state has exactly one kind, derived from the config it carries: `conversation` (the default: field, bulk and classification extraction, then a reply), `llm` (an `llm` config), `synthesize` (a `synthesize` config) or `call` (a `call` config). `State.kind` returns the name. It is a plain read-only property, not a field: it is absent from `model_dump`, `model_fields` and the JSON schema, so a definition cannot declare it and no `fsm_id` or library digest moves.
 
 The extension point has two halves, and a new kind needs both:
 
@@ -326,7 +327,7 @@ fsm_llm (core, includes classification)
 ├── fsm_llm.workflows  -- Uses API (via ConversationStep); lifecycle hooks via add_hook
 ├── fsm_llm.agents     -- Uses API (auto-generates FSMs, drives them with run_until_terminal)
 │                          + handlers for tool execution; most patterns are JSON files run by PatternAgent;
-│                          native_fc and the meta-builder use completion states
+│                          native_fc and the meta-builder use llm states
 ├── fsm_llm.monitor    -- Uses API + handlers (observer callbacks at priority 9999)
 ├── fsm_llm.eval       -- Runs example scripts as subprocesses; drives scripted conversations
 │                          through API (one instance per trial) and checks the outcome
@@ -346,7 +347,7 @@ layers is in Package Layout above.
 | Classification | Built into core | Structured `complete` call through the conversation's `llm_interface` |
 | Reasoning | One message-free run + a `call` state | `run_until_terminal` on the orchestrator; the `execute_reasoning` call state (`choose` on the handler-written `classified_problem_type`, fallback `reasoning.analytical`) pushes a strategy FSM as a frame and pops it when it ends; a strategy over its 30 steps ends `aborted/budget_spent` and the solve still answers; a spent 170-step budget raises `ReasoningExecutionError` |
 | Workflows | Async engine + ConversationStep | ConversationStep creates API instance for FSM conversations |
-| Agents | Auto-generated FSMs + handlers, driven by core `run_until_terminal` | most patterns are JSON files under `agents/patterns/` that a `PatternAgent` instantiates and binds handlers to (`build_react_fsm()` and the `build_<x>_fsm` of the other file patterns wrap their file; the remaining patterns are code builders); handlers execute tools on state entry; core owns the step and time budgets; no synthetic message is sent. `native_fc` runs on core completion states (native tool calls); the meta-builder is an FSM driven with `converse`/`advance`. Also covers multi-agent graph/swarm orchestration, MCP tools, A2A remote agents, and semantic tool retrieval |
+| Agents | Auto-generated FSMs + handlers, driven by core `run_until_terminal` | most patterns are JSON files under `agents/patterns/` that a `PatternAgent` instantiates and binds handlers to (`build_react_fsm()` and the `build_<x>_fsm` of the other file patterns wrap their file; the remaining patterns are code builders); handlers execute tools on state entry; core owns the step and time budgets; no synthetic message is sent. `native_fc` runs on core llm states (native tool calls); the meta-builder is an FSM driven with `converse`/`advance`. Also covers multi-agent graph/swarm orchestration, MCP tools, A2A remote agents, and semantic tool retrieval |
 | Monitor | Observer handlers + loguru sink + core graph data | Registers observer handlers (priority 9999; not POST_TRANSITION), never modifies state; FSM graphs come from `build_fsm_graph` |
 | Eval | Subprocesses + public API only | `fsm-llm-eval examples` scores example output with a 0-4 heuristic; `fsm-llm-eval run` sends each case's turns through a fresh `API`, reads `get_current_state`/`get_data`/`has_conversation_ended`, and checks declared expectations over N trials. No handlers, no core changes |
 | Synthesis | A silent `synthesize` state + a `SynthesizeExecutor` on the engine | A model compiles a goal into an FSM, gates G1 to G7 judge it, a content-addressed library stores it, and the `SynthesizeExecutor` pushes it as a child (no inherited context), runs it on the host model and merges back only the declared return keys. Core adds the `synthesize` state field, the loader checks of its edges and `core/verify/flow.py`; no handler and no second engine |
@@ -374,7 +375,7 @@ class CustomLLM(LLMInterface):
         ...  # needed by states with extraction_instructions; the base class raises NotImplementedError
 
     def complete(self, request: CompletionRequest) -> CompletionResponse:
-        ...  # needed by classification and completion states; API refuses a definition with
+        ...  # needed by classification and llm states; API refuses a definition with
              # classification_extractions when this is not implemented
 ```
 

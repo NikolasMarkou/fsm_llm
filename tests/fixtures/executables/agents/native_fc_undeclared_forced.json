@@ -8,7 +8,7 @@
       "id": "call_model",
       "description": "One model turn with the tools declared",
       "purpose": "Let the model call tools or give its final answer",
-      "completion": {
+      "llm": {
         "tools": [
           {
             "type": "function",

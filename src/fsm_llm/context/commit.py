@@ -100,7 +100,7 @@ def record_cut_off(
     """Note in ``context.data[CONTEXT_KEY_CUT_OFF]`` that a model reply was cut.
 
     Contract: ``reply=True`` records the Pass-2 reply; ``field`` appends the name
-    of an extraction (a field, or a completion state's result key) once. The
+    of an extraction (a field, or an llm state's result key) once. The
     record is a new dict each call (copy-on-write: a snapshot a caller holds
     never changes) holding JSON-native values only. Written straight into
     ``context.data``: the key is internal, so it never reaches a prompt or
@@ -108,7 +108,7 @@ def record_cut_off(
     greeting remove it before they start, so it describes the current turn only.
     A streamed reply is never flagged (the stream carries no finish reason).
     Callers: the Pass-2 reply and the bulk and field extractions in ``engine/kinds/conversation/``, and
-    the completion executor in ``engine/kinds/completion.py`` (it lives here so the
+    the llm executor in ``engine/kinds/llm.py`` (it lives here so the
     executors need no import of the pipeline).
     """
     # DECISION plan-2026-11-06T093029-0068b055/D-025: ONE key, set by the

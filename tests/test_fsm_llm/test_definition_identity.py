@@ -48,7 +48,7 @@ _DEFINITIONS = {
 }
 _FEATURE = {
     "classification": "classification_extractions",
-    "completion": "completion",
+    "completion": "llm",
     "synthesize": "synthesize",
     "handler_only_keys": "handler_only_keys",
 }

@@ -84,8 +84,8 @@ from .kinds import (
     CallChoose,
     CallStateConfig,
     CallTargetsFrom,
-    CompletionStateConfig,
     ContextScope,
+    LLMStateConfig,
     SynthesizeConfig,
     is_public_result_key,
 )
@@ -156,7 +156,7 @@ __all__ = [
     "ClassificationSchema",
     "CompletionRequest",
     "CompletionResponse",
-    "CompletionStateConfig",
+    "LLMStateConfig",
     "ContextScope",
     "Conversation",
     "ConversationBusyError",

@@ -111,7 +111,7 @@ class TestCorpusCoverage:
             for record in _BASELINE["cases"].values()
             for kind in record.get("state_kinds", {}).values()
         }
-        assert kinds == {"completion", "synthesize"}
+        assert kinds == {"llm", "synthesize"}
         refused = [r for r in _BASELINE["cases"].values() if r["loads"] is False]
         assert len(refused) >= 10
         assert all(r["load_errors"] for r in refused)
@@ -119,7 +119,7 @@ class TestCorpusCoverage:
     def test_loaded_states_of_every_builder_have_a_kind(self):
         """native_fc and the meta builder ship completion states."""
         for name in ("builder/agents/native-fc", "builder/agents/meta-builder"):
-            assert "completion" in _BASELINE["cases"][name]["state_kinds"].values()
+            assert "llm" in _BASELINE["cases"][name]["state_kinds"].values()
 
     def test_scenarios_record_request_bytes(self):
         for name, scenario in _BASELINE["scenarios"].items():

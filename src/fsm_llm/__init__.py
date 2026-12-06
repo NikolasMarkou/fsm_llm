@@ -51,7 +51,6 @@ from .core.definitions import (
     # Completion models (LLMInterface.complete)
     CompletionRequest,
     CompletionResponse,
-    CompletionStateConfig,
     # Context and conversation management
     ContextScope,
     Conversation,
@@ -75,6 +74,7 @@ from .core.definitions import (
     # Usage counter snapshots (LiteLLMInterface.usage)
     LLMCallCounts,
     LLMResponseError,
+    LLMStateConfig,
     LLMUsage,
     MissingExecutorError,
     ModelNotConfiguredError,
@@ -220,7 +220,7 @@ __all__ = [
     "Transition",
     "TransitionCondition",
     "ContextScope",
-    "CompletionStateConfig",
+    "LLMStateConfig",
     "Conversation",
     # 2-pass architecture components
     "DataExtractionResponse",

@@ -260,7 +260,7 @@ class TestRoleMarks:
         ("config", "kind"),
         [
             ({}, "conversation"),
-            ({"completion": {"response_format_key": "_k"}}, "completion"),
+            ({"llm": {"response_format_key": "_k"}}, "llm"),
             ({"synthesize": {"goal": "g", "return_keys": ["k"]}}, "synthesize"),
             ({"call": {"target": "react"}}, "call"),
         ],

@@ -164,7 +164,7 @@ an and beside a test of the same key. A state with no \
 transitions is terminal. Use no other fields.
 
 RULES (a checker rejects the FSM and sends you the failures):
-- Never set persona, handler_only_keys, completion or synthesize. No state is \
+- Never set persona, handler_only_keys, llm or synthesize. No state is \
 named abort. Never use the names procedure_abort or synthesis_result, a name \
 starting with an underscore, system_ or internal_, or a name that looks like a \
 secret (password, token, api key).

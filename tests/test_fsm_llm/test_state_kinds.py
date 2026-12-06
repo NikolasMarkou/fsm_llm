@@ -61,7 +61,7 @@ class TestRegistryShape:
     def test_names_are_the_four_built_in_kinds_in_order(self):
         assert [spec.name for spec in sk.KINDS] == [
             "conversation",
-            "completion",
+            "llm",
             "synthesize",
             "call",
         ]
@@ -73,12 +73,10 @@ class TestRegistryShape:
         assert [s.name for s in sk.KINDS if s.config_field is None] == ["conversation"]
 
     def test_the_vocabulary_enum_equals_the_registry_names(self):
-        assert [m.value for m in sk.CompletionStateKind] == [s.name for s in sk.KINDS]
-        assert sk.CompletionStateKind.from_string("completion") is (
-            sk.CompletionStateKind.COMPLETION
-        )
+        assert [m.value for m in sk.StateKindName] == [s.name for s in sk.KINDS]
+        assert sk.StateKindName.from_string("llm") is (sk.StateKindName.LLM)
         with pytest.raises(ValueError):
-            sk.CompletionStateKind.from_string("Completion ")
+            sk.StateKindName.from_string("Completion ")
 
     def test_config_fields_equal_the_model_valued_optional_fields_of_state(self):
         """Guards: a new `State` kind field with no spec (and a spec naming no field)."""
@@ -92,7 +90,7 @@ class TestRegistryShape:
 
     def test_specs_are_frozen(self):
         with pytest.raises(Exception):
-            sk.COMPLETION.name = "other"  # type: ignore[misc]
+            sk.LLM.name = "other"  # type: ignore[misc]
 
     def test_get_kind_finds_by_name_and_refuses_an_unknown_one(self):
         assert sk.get_kind("synthesize") is sk.SYNTHESIZE
@@ -105,7 +103,7 @@ class TestKindOf:
         assert sk.kind_of(_plain_state()) is sk.CONVERSATION
 
     def test_a_completion_state_is_completion(self):
-        assert sk.kind_of(_plain_state(completion=_completion())) is sk.COMPLETION
+        assert sk.kind_of(_plain_state(llm=_completion())) is sk.LLM
 
     def test_a_synthesize_state_is_synthesize(self):
         assert sk.kind_of(_plain_state(synthesize=_synthesize())) is sk.SYNTHESIZE
@@ -114,10 +112,10 @@ class TestKindOf:
         """Guards: `model_construct` bypasses the validator that refuses both."""
         state = State.model_construct(
             id="s",
-            completion=_plain_state(completion=_completion()).completion,
+            llm=_plain_state(llm=_completion()).llm,
             synthesize=_plain_state(synthesize=_synthesize()).synthesize,
         )
-        assert sk.kind_of(state) is sk.COMPLETION
+        assert sk.kind_of(state) is sk.LLM
 
     def test_a_state_like_object_with_no_config_attribute_is_conversation(self):
         class Bare:
@@ -127,7 +125,7 @@ class TestKindOf:
 
     def test_the_state_property_returns_the_kind_name(self):
         assert _plain_state().kind == "conversation"
-        assert _plain_state(completion=_completion()).kind == "completion"
+        assert _plain_state(llm=_completion()).kind == "llm"
         assert _plain_state(synthesize=_synthesize()).kind == "synthesize"
         assert type(_plain_state().kind) is str
 
@@ -146,8 +144,8 @@ class TestKindOf:
                 ]
                 assert len(configs) <= 1, (name, state_id, configs)
                 parent_rule = (
-                    "completion"
-                    if state.completion is not None
+                    "llm"
+                    if state.llm is not None
                     else "synthesize"
                     if state.synthesize is not None
                     else "call"  # the corpus holds one call state: the orchestrator (D-031)
@@ -169,7 +167,7 @@ class TestKindIsNotData:
         assert "kind" not in getattr(State, "__private_attributes__", {})
 
     def test_kind_is_absent_from_model_dump_in_every_mode(self):
-        state = _plain_state(completion=_completion())
+        state = _plain_state(llm=_completion())
         for kwargs in ({}, {"exclude_defaults": True}, {"mode": "json"}):
             assert "kind" not in state.model_dump(**kwargs)
         assert "kind" not in state.model_dump_json()
@@ -185,12 +183,12 @@ class TestKindIsNotData:
 
     def test_a_kind_keyword_is_still_not_a_field_input(self):
         """Guards: a settable `kind` would let a definition declare its own kind."""
-        state = _plain_state(kind="completion")
+        state = _plain_state(kind="llm")
         assert state.kind == "conversation"
 
     def test_assigning_kind_is_refused(self):
         with pytest.raises((AttributeError, ValidationError, ValueError)):
-            _plain_state().kind = "completion"  # type: ignore[misc]
+            _plain_state().kind = "llm"  # type: ignore[misc]
 
     def test_fsm_id_of_every_kind_bearing_corpus_case_is_the_parents(self):
         """Guards: a `computed_field` kind would move the hash of `model_dump`."""
@@ -217,7 +215,7 @@ class TestHooks:
     """The declarative hooks equal the rule the code applies today."""
 
     def test_result_key_reads_the_config_result_key(self):
-        done = _plain_state(completion={**_completion(), "result_key": "r1"})
+        done = _plain_state(llm={**_completion(), "result_key": "r1"})
         synth = _plain_state(synthesize={**_synthesize(), "result_key": "r2"})
         assert sk.kind_of(done).result_key(done) == "r1"
         assert sk.kind_of(synth).result_key(synth) == "r2"
@@ -225,9 +223,9 @@ class TestHooks:
         assert sk.kind_of(plain).result_key(plain) is None
 
     def test_result_key_default_names_match_the_config_defaults(self):
-        done = _plain_state(completion=_completion())
+        done = _plain_state(llm=_completion())
         synth = _plain_state(synthesize=_synthesize())
-        assert sk.COMPLETION.result_key(done) == "completion_result"
+        assert sk.LLM.result_key(done) == "completion_result"
         assert sk.SYNTHESIZE.result_key(synth) == "synthesis_result"
 
     def test_result_key_agrees_with_handler_only_names_over_the_corpus(self):
@@ -248,15 +246,15 @@ class TestHooks:
     def test_a_result_owning_kind_drops_its_inherited_result_on_push(self):
         """Both result-owning kinds drop the key (the step 55 fix of the old asymmetry)."""
         assert sk.CONVERSATION.inherits_result_on_push is True
-        assert sk.COMPLETION.inherits_result_on_push is False
+        assert sk.LLM.inherits_result_on_push is False
         assert sk.SYNTHESIZE.inherits_result_on_push is False
 
-    @pytest.mark.parametrize("spec_name", ["completion", "synthesize"])
+    @pytest.mark.parametrize("spec_name", ["llm", "synthesize"])
     def test_each_forbidden_declaration_is_refused_by_the_state_validator(
         self, spec_name
     ):
         spec = sk.get_kind(spec_name)
-        config = _completion() if spec_name == "completion" else _synthesize()
+        config = _completion() if spec_name == "llm" else _synthesize()
         values: dict[str, Any] = {
             "field_extractions": [
                 {
@@ -277,7 +275,7 @@ class TestHooks:
             ],
             "required_context_keys": ["k"],
             "extraction_instructions": "extract",
-            "completion": _completion(),
+            "llm": _completion(),
         }
         assert spec.forbidden_declarations
         for field in spec.forbidden_declarations:
@@ -290,14 +288,14 @@ class TestHooks:
                 assert field in State.model_fields
 
     def test_the_forbidden_sets_equal_the_loader_lists(self):
-        assert sk.COMPLETION.forbidden_declarations == (
+        assert sk.LLM.forbidden_declarations == (
             "field_extractions",
             "classification_extractions",
             "required_context_keys",
             "extraction_instructions",
         )
         assert sk.SYNTHESIZE.forbidden_declarations == (
-            "completion",
+            "llm",
             "field_extractions",
             "classification_extractions",
             "required_context_keys",
@@ -307,7 +305,7 @@ class TestHooks:
 
     def test_dryrun_judged_is_false_only_for_the_two_config_kinds(self):
         assert sk.CONVERSATION.dryrun_judged is True
-        assert sk.COMPLETION.dryrun_judged is False
+        assert sk.LLM.dryrun_judged is False
         assert sk.SYNTHESIZE.dryrun_judged is False
 
 
@@ -325,11 +323,11 @@ def _function_node(path: Path, name: str, owner: str | None = None) -> ast.AST:
 
 
 def _config_attributes(node: ast.AST) -> set[str]:
-    """The kind-config attributes (`.completion`, `.synthesize`) a function reads."""
+    """The kind-config attributes (`.llm`, `.synthesize`) a function reads."""
     return {
         n.attr
         for n in ast.walk(node)
-        if isinstance(n, ast.Attribute) and n.attr in {"completion", "synthesize"}
+        if isinstance(n, ast.Attribute) and n.attr in {"llm", "synthesize"}
     }
 
 
@@ -346,7 +344,7 @@ class TestResultKeyReaders:
 
     def test_the_readers_equal_the_old_inline_rule_over_the_corpus(self):
         """Guards: the hook output is the rule the readers applied before the
-        registry (`state.completion or state.synthesize`), for every corpus state."""
+        registry (`state.llm or state.synthesize`), for every corpus state."""
         from fsm_llm.core.definitions import handler_only_names
         from fsm_llm.core.state_kinds import kind_of
 
@@ -354,7 +352,7 @@ class TestResultKeyReaders:
         for name, loaded in self._loaded():
             old = set()
             for state in loaded.states.values():
-                config = state.completion or state.synthesize or state.call
+                config = state.llm or state.synthesize or state.call
                 expected = config.result_key if config is not None else None
                 assert kind_of(state).result_key(state) == expected, (name, state.id)
                 if expected is not None:
@@ -374,7 +372,7 @@ class TestResultKeyReaders:
     )
     def test_no_reader_branches_on_a_kind_config(self, path, name, owner):
         """Guards (D-015): these readers ask the kind registry, never
-        `.completion` or `.synthesize` (a new kind would need an edit in each)."""
+        `.llm` or `.synthesize` (a new kind would need an edit in each)."""
         node = _function_node(_PKG / path, name, owner)
         assert _config_attributes(node) == set(), (path, name)
 
@@ -386,7 +384,7 @@ class TestResultKeyReaders:
             "_check_synthesize_states",
             "FSMDefinition",
         )
-        assert "completion" not in _config_attributes(node)
+        assert "llm" not in _config_attributes(node)
 
     def test_a_result_key_collision_names_the_owning_kind(self):
         """The refusal text is unchanged: the label is built from the kind name."""
@@ -394,7 +392,7 @@ class TestResultKeyReaders:
             "id": "ask",
             "description": "d",
             "purpose": "p",
-            "completion": {**_completion(), "result_key": "answer_slot"},
+            "llm": {**_completion(), "result_key": "answer_slot"},
             "transitions": [{"target_state": "work", "description": "go"}],
         }
         work = {
@@ -426,7 +424,7 @@ class TestResultKeyReaders:
             ],
         }
         end = {"id": "end", "description": "d", "purpose": "p"}
-        with pytest.raises(ValueError, match="result_key of a completion state"):
+        with pytest.raises(ValueError, match="result_key of a llm state"):
             FSMDefinition(
                 name="n",
                 description="d",
@@ -440,7 +438,7 @@ class TestResultKeyReaders:
         from a pushed child's inherited context (step 55 fixed the old asymmetry
         that kept the synthesize one), and the registry flag decides."""
         calls = {
-            "completion": {"kind": "final", "text": "parent", "calls": []},
+            "llm": {"kind": "final", "text": "parent", "calls": []},
             "synthesis": {"status": "ok"},
         }
         fsm = {
@@ -453,7 +451,7 @@ class TestResultKeyReaders:
                     "id": "a",
                     "description": "d",
                     "purpose": "p",
-                    "completion": {**_completion(), "result_key": "completion_result"},
+                    "llm": {**_completion(), "result_key": "completion_result"},
                     "transitions": [{"target_state": "b", "description": "go"}],
                 },
                 "b": {
@@ -490,7 +488,7 @@ class TestResultKeyReaders:
             @staticmethod
             def get_conversation_data(_conversation_id: str) -> dict[str, Any]:
                 return {
-                    "completion_result": calls["completion"],
+                    "completion_result": calls["llm"],
                     "synthesis_result": calls["synthesis"],
                     "other": 1,
                 }
@@ -512,7 +510,7 @@ class TestMintingHooks:
         """Frozen oracle: the rule `ConversationPass1._build_field_configs_from_state`
         spelled before the hook (ordered list of the config field names)."""
         if (
-            state.completion is not None
+            state.llm is not None
             or state.synthesize is not None
             or state.call
             is not None  # the call kind is newer than this oracle: it mints none
@@ -539,7 +537,7 @@ class TestMintingHooks:
     def _old_produced(state: State, handler_only: frozenset[str]) -> set[str]:
         """Frozen oracle: `flow_analysis._produced` and `_minted_keys` before the hooks."""
         minted: set[str] = set()
-        if state.completion is None and state.synthesize is None and state.call is None:
+        if state.llm is None and state.synthesize is None and state.call is None:
             minted = set(state.required_context_keys or [])
             for transition in state.transitions or []:
                 for condition in transition.conditions or []:
@@ -550,7 +548,7 @@ class TestMintingHooks:
             }
         keys = minted | {c.field_name for c in state.classification_extractions or []}
         keys -= handler_only
-        config = state.completion or state.synthesize or state.call
+        config = state.llm or state.synthesize or state.call
         return keys | {config.result_key} if config is not None else keys
 
     def _states(self):
@@ -591,7 +589,7 @@ class TestMintingHooks:
         explicit extraction still mints nothing: the kind decides, as before."""
         from fsm_llm.core.definitions import FieldExtractionConfig
 
-        state = _plain_state(completion=_completion())
+        state = _plain_state(llm=_completion())
         bypass = state.model_copy(
             update={
                 "field_extractions": [
@@ -604,7 +602,7 @@ class TestMintingHooks:
                 "required_context_keys": ["k"],
             }
         )
-        assert sk.kind_of(bypass).name == "completion"
+        assert sk.kind_of(bypass).name == "llm"
         assert sk.kind_of(bypass).minted_keys(bypass) == ()
         assert ConversationPass1._build_field_configs_from_state(bypass) == []
 
@@ -632,7 +630,7 @@ class TestMintingHooks:
     )
     def test_no_reader_branches_on_a_kind_config(self, path, name, owner):
         """Guards (D-015): the minting and arrival rules ask the registry, never
-        `.completion` or `.synthesize`."""
+        `.llm` or `.synthesize`."""
         node = _function_node(_PKG / path, name, owner)
         assert _config_attributes(node) == set(), (path, name)
 
@@ -691,7 +689,7 @@ class TestStateValidationHooks:
         """Frozen oracle: the text the State validator built for the completion
         and synthesize rules before the hooks (None when it accepts)."""
         sid = raw["id"]
-        completion, synthesize = raw.get("completion"), raw.get("synthesize")
+        completion, synthesize = raw.get("llm"), raw.get("synthesize")
         extraction = (
             "field_extractions",
             "classification_extractions",
@@ -701,16 +699,14 @@ class TestStateValidationHooks:
         if completion is not None:
             conflicts = [n for n in extraction if raw.get(n)]
             if conflicts:
-                return (
-                    f"State '{sid}': a completion state cannot also declare {conflicts}"
-                )
+                return f"State '{sid}': a llm state cannot also declare {conflicts}"
             if not raw.get("transitions"):
                 return (
-                    f"State '{sid}': a completion state needs a transition "
+                    f"State '{sid}': an llm state needs a transition "
                     "(a terminal state runs no turn)"
                 )
         if synthesize is not None:
-            conflicts = [n for n in ("completion", *extraction) if raw.get(n)]
+            conflicts = [n for n in ("llm", *extraction) if raw.get(n)]
             if conflicts:
                 return (
                     f"State '{sid}': a synthesize state cannot also declare {conflicts}"
@@ -739,7 +735,7 @@ class TestStateValidationHooks:
                         "purpose": "p",
                     }
                     if has_completion:
-                        raw["completion"] = _completion()
+                        raw["llm"] = _completion()
                     if has_synthesize:
                         raw["synthesize"] = _synthesize()
                     for name in picked:
@@ -757,7 +753,7 @@ class TestStateValidationHooks:
 
     def test_the_validator_reads_no_kind_config(self):
         """Guards (D-015): `State._validate_extraction_configs` never reads
-        `.completion` or `.synthesize` (a new kind would need an edit there)."""
+        `.llm` or `.synthesize` (a new kind would need an edit there)."""
         node = _function_node(
             _PKG / "core" / "definitions" / "state.py",
             "_validate_extraction_configs",
@@ -778,7 +774,7 @@ class TestStateValidationHooks:
                 if expected is None:
                     # another rule of the same validator or model refused it
                     for rule in (
-                        "a completion state",
+                        "llm state",
                         "a synthesize state",
                         "on_failure",
                     ):
@@ -792,13 +788,11 @@ class TestStateValidationHooks:
         assert refused > 50 and accepted > 5
 
     def test_state_problem_is_the_one_refusal_rule(self):
-        done = _plain_state(completion=_completion())
+        done = _plain_state(llm=_completion())
         assert sk.state_problem(done) is None
-        bare = State.model_construct(
-            id="s", completion=_completion_config(), transitions=[]
-        )
+        bare = State.model_construct(id="s", llm=_completion_config(), transitions=[])
         assert sk.state_problem(bare) == (
-            "a completion state needs a transition (a terminal state runs no turn)"
+            "an llm state needs a transition (a terminal state runs no turn)"
         )
 
     def test_a_state_holding_two_configs_is_judged_by_both_kinds_in_order(self):
@@ -807,7 +801,7 @@ class TestStateValidationHooks:
         synthesize one, as before the hooks."""
         both = State.model_construct(
             id="s",
-            completion=_completion_config(),
+            llm=_completion_config(),
             synthesize=_synthesize_config(),
             transitions=[_edge("t")],
             field_extractions=None,
@@ -816,7 +810,7 @@ class TestStateValidationHooks:
             extraction_instructions=None,
         )
         assert sk.state_problem(both) == (
-            "a synthesize state cannot also declare ['completion']"
+            "a synthesize state cannot also declare ['llm']"
         )
 
     def test_a_kind_with_its_own_rules_needs_no_edit_in_the_validator(self):
@@ -930,7 +924,7 @@ def _host_scenarios() -> dict[str, dict[str, Any]]:
             "id": "ask",
             "description": "d",
             "purpose": "p",
-            "completion": {**_completion(), "result_key": "answer_slot"},
+            "llm": {**_completion(), "result_key": "answer_slot"},
             "transitions": [{"target_state": "end", "description": "go"}],
         }
     }
@@ -1052,7 +1046,7 @@ _HOST_EXPECTED: dict[str, str | None] = {
     "handler-only-failure-edge": "Value error, State 'work': no transition to 'fail' fires when the procedure failed or aborted (it does not pass when 'synthesis_result' is failed, {'status': 'failed', 'reason': 'compile_failed'})",
     "return-key-handler-only": "Value error, State 'work': synthesize return_keys entry 'flag' collides with a handler_only_keys entry",
     "input-handler-only-ok": None,
-    "return-key-is-completion-result": "Value error, State 'work': synthesize return_keys entry 'answer_slot' collides with result_key of a completion state",
+    "return-key-is-completion-result": "Value error, State 'work': synthesize return_keys entry 'answer_slot' collides with result_key of a llm state",
     "input-is-synthesize-result-of-other-state": "Value error, State 'work': synthesize inputs entry 'other_result' collides with result_key of a synthesize state",
 }
 
@@ -1105,9 +1099,7 @@ class TestDefinitionCheckHooks:
         ]
         assert samples[0][1] is None
         assert sk.CONVERSATION.sample_results(_plain_state()) == ()
-        assert (
-            sk.COMPLETION.sample_results(_plain_state(completion=_completion())) == ()
-        )
+        assert sk.LLM.sample_results(_plain_state(llm=_completion())) == ()
 
     def test_the_sample_constant_of_the_loader_is_the_hook_data(self):
         """`test_codes` reads `definitions._SYNTHESIZE_SAMPLES`; the name stays and
@@ -1122,7 +1114,7 @@ class TestDefinitionCheckHooks:
         assert kind_call._RUNNING == Status.RUNNING.value
 
     def test_only_the_synthesize_kind_has_a_definition_check(self):
-        for spec in (sk.CONVERSATION, sk.COMPLETION):
+        for spec in (sk.CONVERSATION, sk.LLM):
             assert spec.check_definition is sk._no_definition_problem
         assert sk.SYNTHESIZE.check_definition is not sk._no_definition_problem
 
@@ -1157,7 +1149,7 @@ class TestDefinitionCheckHooks:
             check_definition=lambda d, s, e, k: f"stub rule on {s.id}",
         )
         original = sk.KINDS
-        sk.KINDS = (sk.CONVERSATION, sk.COMPLETION, stub)
+        sk.KINDS = (sk.CONVERSATION, sk.LLM, stub)
         try:
             with pytest.raises(ValidationError) as excinfo:
                 FSMDefinition(**copy.deepcopy(_host_scenarios()["valid"]))
@@ -1175,7 +1167,7 @@ class TestDefinitionCheckHooks:
         did), not only the rules of `kind_of`'s kind."""
         both = State.model_construct(
             id="s",
-            completion=_completion_config(),
+            llm=_completion_config(),
             synthesize=_synthesize_config(),
             transitions=[_edge("t")],
         )
@@ -1189,10 +1181,10 @@ class TestDefinitionCheckHooks:
         assert problem is not None and "must read the synthesize result key" in problem
 
     def test_owned_result_keys_labels_each_key_with_its_kind(self):
-        done = _plain_state(completion={**_completion(), "result_key": "slot"})
+        done = _plain_state(llm={**_completion(), "result_key": "slot"})
         host = _plain_state(synthesize=_synthesize())
         assert sk.owned_result_keys([done, host, _plain_state()]) == {
-            "slot": "result_key of a completion state",
+            "slot": "result_key of a llm state",
             "synthesis_result": "result_key of a synthesize state",
         }
 
@@ -1277,7 +1269,7 @@ class TestVerifierHooks:
         states = fsm_data.get("states", {})
         result_keys: set[str] = set()
         for state_id, state in states.items():
-            completion = state.get("completion")
+            completion = state.get("llm")
             if not isinstance(completion, dict):
                 continue
             result_keys.add(completion.get("result_key") or "completion_result")
@@ -1292,7 +1284,7 @@ class TestVerifierHooks:
             missing = [kind for kind in kinds if kind not in named]
             if missing:
                 out.append(
-                    f"Completion state '{state_id}' has no transition for result "
+                    f"LLM state '{state_id}' has no transition for result "
                     f"kind(s) {missing} and no unconditional transition: such a "
                     "turn stays in the state and makes no further call"
                 )
@@ -1316,12 +1308,12 @@ class TestVerifierHooks:
                 ):
                     out.append(
                         f"State '{state_id}' {channel} names '{key}', a key only "
-                        "handlers or a completion call write: it is never "
+                        "handlers or an llm call write: it is never "
                         "extracted"
                     )
         return out
 
-    _WANTED = ("Completion state '", "a key only handlers or a completion call")
+    _WANTED = ("LLM state '", "a key only handlers or an llm call")
 
     @staticmethod
     def _stage_warnings(fsm_data: dict[str, Any]) -> list[str]:
@@ -1381,7 +1373,7 @@ class TestVerifierHooks:
         assert _config_attributes(node) == set(), name
 
     def test_the_validator_asks_the_kinds_for_its_raw_rules(self):
-        """`FSMValidator` never names a kind config: no `.get("completion")`."""
+        """`FSMValidator` never names a kind config: no `.get("llm")`."""
         # `FSMValidator` is a shell over two mixins (step 75 of plan d454fd62):
         # read the three classes, or the check would see only the shell.
         verify = self._ROOT / "core" / "verify"
@@ -1408,7 +1400,7 @@ class TestVerifierHooks:
             and call.func.attr == "get"
             and call.args
             and isinstance(call.args[0], ast.Constant)
-            and call.args[0].value in {"completion", "synthesize"}
+            and call.args[0].value in {"llm", "synthesize"}
         }
         assert named == set()
 
@@ -1465,7 +1457,7 @@ class TestVerifierHooks:
         """`dryrun_judged` is False for exactly the kinds that were skipped."""
         for name, _loaded, state in self._states():
             skipped = (
-                state.completion is not None
+                state.llm is not None
                 or state.synthesize is not None
                 or state.call is not None
             )
@@ -1547,7 +1539,7 @@ class TestVerifierHooks:
                     "id": "a",
                     "description": "d",
                     "purpose": "p",
-                    "completion": completion,
+                    "llm": completion,
                     "transitions": edges,
                 }
                 other: dict[str, Any] = {"id": "b", "description": "d", "purpose": "p"}
@@ -1574,7 +1566,7 @@ class TestVerifierHooks:
             "name": "N",
             "description": "d",
             "initial_state": "a",
-            "states": {"a": {"id": "a", "completion": "nope"}},
+            "states": {"a": {"id": "a", "llm": "nope"}},
         }
         assert self._stage_kind_warnings(raw) == []
         assert self._old_kind_warnings(raw) == []
@@ -1758,15 +1750,12 @@ class TestVerifierHooks:
             sk.SYNTHESIZE.raw_result_key({"synthesize": {"result_key": "r"}}, services)
             == "r"
         )
-        assert sk.COMPLETION.raw_result_key({"completion": {}}, services) == "k"
-        assert (
-            sk.COMPLETION.raw_result_key({"completion": {"result_key": "r"}}, services)
-            == "r"
-        )
+        assert sk.LLM.raw_result_key({"llm": {}}, services) == "k"
+        assert sk.LLM.raw_result_key({"llm": {"result_key": "r"}}, services) == "r"
 
     def test_a_kind_that_forbids_bulk_extraction_cannot_raise_the_bulk_finding(self):
         """`analyze_data_flow` asks the kind (its forbidden declarations) instead of
-        testing `.completion`: a state built around the loader with both is silent
+        testing `.llm`: a state built around the loader with both is silent
         for the kinds that refuse the declaration, and flagged for the default."""
         from fsm_llm.core.verify.flow import analyze_data_flow
 
@@ -1789,9 +1778,7 @@ class TestVerifierHooks:
 
         loaded = definition()
         assert [f.code for f in analyze_data_flow(loaded)] == ["bulk-extraction"]
-        bypass = loaded.states["a"].model_copy(
-            update={"completion": _completion_config()}
-        )
+        bypass = loaded.states["a"].model_copy(update={"llm": _completion_config()})
         loaded.states["a"] = bypass
         assert analyze_data_flow(loaded) == []
 
@@ -1811,8 +1798,8 @@ class TestToolAndProcedureHooks:
             {
                 t["function"]["name"]
                 for s in states
-                if s.completion and s.completion.tools
-                for t in s.completion.tools
+                if s.llm and s.llm.tools
+                for t in s.llm.tools
             }
         )
 
@@ -1822,8 +1809,8 @@ class TestToolAndProcedureHooks:
             {
                 t["function"]["name"]
                 for s in definition.states.values()
-                if s.completion and s.completion.tools
-                for t in s.completion.tools
+                if s.llm and s.llm.tools
+                for t in s.llm.tools
                 if isinstance(t.get("function"), dict)
                 and isinstance(t["function"].get("name"), str)
             }
@@ -1873,7 +1860,9 @@ class TestToolAndProcedureHooks:
         assert [
             n.lineno
             for n in ast.walk(tree)
-            if isinstance(n, ast.Attribute) and n.attr == "completion"
+            if isinstance(n, ast.Attribute)
+            and n.attr == "llm"
+            and not (isinstance(n.value, ast.Name) and n.value.id == "self")
         ] == [], module
 
     def test_the_policy_keeps_no_copy_of_the_tool_reader(self):
@@ -1900,29 +1889,27 @@ class TestToolAndProcedureHooks:
     def test_the_raw_hook_equals_the_parent_policy_reader(self):
         for tools in self._RAW_TOOLS:
             completion = {"tools": tools}
-            assert list(
-                sk.COMPLETION.raw_declared_tools({"completion": completion})
-            ) == (self._old_policy(completion)), tools
-        assert list(sk.COMPLETION.raw_declared_tools({"completion": {}})) == []
+            assert list(sk.LLM.raw_declared_tools({"llm": completion})) == (
+                self._old_policy(completion)
+            ), tools
+        assert list(sk.LLM.raw_declared_tools({"llm": {}})) == []
 
     def test_the_raw_hook_equals_the_parent_over_the_corpus_states(self):
         for name, (raw, _options) in _CORPUS.items():
             for state in (raw.get("states") or {}).values():
                 if not isinstance(state, dict):
                     continue
-                completion = state.get("completion")
+                completion = state.get("llm")
                 if isinstance(completion, dict):
-                    assert list(
-                        sk.COMPLETION.raw_declared_tools(state)
-                    ) == self._old_policy(completion), name
+                    assert list(sk.LLM.raw_declared_tools(state)) == self._old_policy(
+                        completion
+                    ), name
 
     def test_the_typed_hook_reads_a_state_around_the_loader(self):
         state = _plain_state().model_copy(
-            update={
-                "completion": SimpleNamespace(tools=[{"function": {"name": "x"}}, 3])
-            }
+            update={"llm": SimpleNamespace(tools=[{"function": {"name": "x"}}, 3])}
         )
-        assert sk.COMPLETION.declared_tools(state) == ("x",)
+        assert sk.LLM.declared_tools(state) == ("x",)
 
     def test_a_kind_without_tools_declares_none(self):
         state = _plain_state(synthesize=_synthesize())
@@ -1937,7 +1924,7 @@ class TestToolAndProcedureHooks:
     def test_only_completion_and_call_are_unsupported_in_a_procedure(self):
         assert {spec.name: spec.supported_in_procedure for spec in sk.KINDS} == {
             "conversation": True,
-            "completion": False,
+            "llm": False,
             "synthesize": True,
             "call": False,
         }
@@ -1948,7 +1935,7 @@ class TestToolAndProcedureHooks:
 
         refused = 0
         for name, definition in self._loaded():
-            old = any(s.completion or s.call for s in definition.states.values())
+            old = any(s.llm or s.call for s in definition.states.values())
             got = runnable_reason(
                 definition,
                 "verified",
@@ -1993,8 +1980,8 @@ class TestToolAndProcedureHooks:
         assert reason() == "completion_unsupported"
 
     def _swap_completion(self, monkeypatch, **changes):
-        spec = replace(sk.COMPLETION, **changes)
-        monkeypatch.setattr(sk, "COMPLETION", spec)
+        spec = replace(sk.LLM, **changes)
+        monkeypatch.setattr(sk, "LLM", spec)
         monkeypatch.setattr(sk, "KINDS", (sk.KINDS[0], spec, sk.KINDS[2]))
 
     def test_the_library_reads_the_tools_the_hook_names(self, monkeypatch, tmp_path):
@@ -2009,7 +1996,7 @@ class TestToolAndProcedureHooks:
                     "id": "a",
                     "description": "d",
                     "purpose": "p",
-                    "completion": _completion(),
+                    "llm": _completion(),
                     "transitions": [{"target_state": "t", "description": "go"}],
                 },
                 "t": {"id": "t", "description": "d", "purpose": "p"},
@@ -2039,7 +2026,7 @@ class TestToolAndProcedureHooks:
                     "id": "a",
                     "description": "d",
                     "purpose": "p",
-                    "completion": _completion(),
+                    "llm": _completion(),
                     "transitions": [{"target_state": "t", "description": "go"}],
                 },
                 "t": {"id": "t", "description": "d", "purpose": "p"},
@@ -2071,7 +2058,7 @@ class TestToolAndProcedureHooks:
             "states": {
                 "a": {
                     "id": "a",
-                    "completion": {"response_format_key": "_shape"},
+                    "llm": {"response_format_key": "_shape"},
                     "transitions": [{"target_state": "t"}],
                 },
                 "t": {"id": "t"},
@@ -2088,9 +2075,9 @@ class TestToolAndProcedureHooks:
 
 
 def _completion_config():
-    from fsm_llm.core.definitions import CompletionStateConfig
+    from fsm_llm.core.definitions import LLMStateConfig
 
-    return CompletionStateConfig(**_completion())
+    return LLMStateConfig(**_completion())
 
 
 def _synthesize_config():
@@ -2111,7 +2098,7 @@ class TestLeafModule:
     #: 32019baf step 3: the hook defaults; none imports anything from `fsm_llm`).
     _SIBLING_LEAVES = (
         "fsm_llm.core.kind_call",
-        "fsm_llm.core.kind_completion",
+        "fsm_llm.core.kind_llm",
         "fsm_llm.core.kind_hooks",
     )
 
@@ -2139,11 +2126,9 @@ class TestLeafModule:
         for name in self._imports():
             assert name.split(".")[0] in stdlib or name in self._SIBLING_LEAVES, name
 
-    @pytest.mark.parametrize(
-        "leaf", ["kind_call.py", "kind_completion.py", "kind_hooks.py"]
-    )
+    @pytest.mark.parametrize("leaf", ["kind_call.py", "kind_llm.py", "kind_hooks.py"])
     def test_the_sibling_leaf_imports_nothing_from_fsm_llm(self, leaf):
-        """Guards: `kind_call`, `kind_completion` and `kind_hooks` are imported by `state_kinds`, so
+        """Guards: `kind_call`, `kind_llm` and `kind_hooks` are imported by `state_kinds`, so
         they may import nothing of the package (a cycle) and only the standard library."""
         stdlib = set(__import__("sys").stdlib_module_names)
         for name in self._imports(_PKG / "core" / leaf):
@@ -2232,7 +2217,7 @@ class TestRawDeclaredTargets:
 
     def test_only_the_call_kind_declares_targets(self):
         assert sk.CONVERSATION.raw_declared_targets({}) == ()
-        assert sk.COMPLETION.raw_declared_targets({"completion": {"tools": []}}) == ()
+        assert sk.LLM.raw_declared_targets({"llm": {"tools": []}}) == ()
         assert sk.SYNTHESIZE.raw_declared_targets({"synthesize": {"goal": "g"}}) == ()
 
     @pytest.mark.parametrize(

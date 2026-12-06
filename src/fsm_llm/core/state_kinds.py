@@ -1,7 +1,7 @@
 """The state kinds: which kinds of state exist and the rules each kind owns.
 
 A state is one of four kinds today: ``conversation`` (the default: field,
-bulk and classification extraction, then a reply), ``completion`` (Pass 1 is
+bulk and classification extraction, then a reply), ``llm`` (Pass 1 is
 one model completion over a consumer-owned transcript), ``synthesize`` (an executor
 outside core, ``fsm_llm.synthesis.SynthesizeExecutor``, obtains a compiled procedure and the
 engine runs it as a child; an engine with no such executor refuses the state, ``requires_executor``)
@@ -10,12 +10,12 @@ of the first two non-default kinds were spelled out in the State validator, the
 definition loader, the data-flow and liveness analyses, the dry-run gate, the
 pipeline and ``API.push_fsm``. Row 0.14 of the roadmap gathered them here, one
 spec per kind: those places now read the spec instead of testing
-``state.completion`` or ``state.synthesize`` (an AST test bans the reads in the
+``state.llm`` or ``state.synthesize`` (an AST test bans the reads in the
 engine and the analyses).
 
 A leaf core module, like ``definitions.schema`` and ``codes``: it imports only the
 standard library and its sibling leaves ``kind_call`` (the edge rule the result-key
-kinds share), ``kind_completion`` (the completion hooks, D-037) and ``kind_hooks`` (the
+kinds share), ``kind_llm`` (the llm hooks, D-037) and ``kind_hooks`` (the
 hook defaults and the hooks that read no registry, plan 32019baf), never logs and
 never raises on a loaded state. A state is read
 through ``getattr`` (its kind config by field name), so this module needs no
@@ -59,7 +59,7 @@ Interface contract:
     the keys a ``classification_extractions`` entry owns, minus the names an
     explicit extraction overrides) followed by the explicit
     ``field_extractions`` names, in list order. Empty for a kind that
-    mints nothing (completion, synthesize). The ONE minting rule: the pipeline
+    mints nothing (llm, synthesize). The ONE minting rule: the pipeline
     builds its extraction configs from it and the data-flow and liveness
     analyses read the same tuple (never re-spell it elsewhere).
   - ``produced_keys(state, handler_only, result_names=None)``: the keys the
@@ -117,7 +117,7 @@ Interface contract:
     on an extraction channel naming such a key (it is never extracted).
 
   - ``declared_tools(state)``: the names of the tools the state's config declares
-    (``completion.tools``, each entry's ``function.name``), in declaration order;
+    (``llm.tools``, each entry's ``function.name``), in declaration order;
     an entry with no readable name is skipped. Empty for a kind that declares no
     tools. Read through ``declared_tool_names`` (below), the one place that
     spells the rule.
@@ -148,13 +148,13 @@ Interface contract:
   - ``role_fields``: the ``Role`` field names a state of the kind takes (plan 32019baf, step 4;
     ``docs/agents_in_fsm.md``): ``conversation`` takes ``persona``, ``instructions``, ``model`` and
     ``context_scope``; ``call`` takes ``persona``, ``instructions``, ``model``, ``tools``,
-    ``approval`` and ``max_seconds``; ``completion`` and ``synthesize`` take none, so a role on
+    ``approval`` and ``max_seconds``; ``llm`` and ``synthesize`` take none, so a role on
     one is refused at load. Data, not a hook, read by ``definitions.role.role_problem`` (the
     loader rule) and never through ``state.<field>``; names only, core resolves nothing.
 
 - ``RawLintServices``: the facts the raw lint needs and this leaf may not
   import (``result_kinds`` the reply kinds of a completion reply read off
-  ``CompletionResponse``, ``default_result_key`` the completion result key a
+  ``CompletionResponse``, ``default_result_key`` the llm result key a
   state without one gets, ``string_literals`` the string leaves of a JsonLogic
   node, ``default_synthesis_result_key`` the synthesize result key a state
   without one gets, defaulted because this leaf cannot import ``limits``);
@@ -201,13 +201,6 @@ from fsm_llm.core.kind_call import (
     call_read_keys,
     check_result_edges,
 )
-from fsm_llm.core.kind_completion import (
-    _completion_check_state,
-    _completion_declared_tools,
-    _completion_lint_raw,
-    _completion_raw_declared_tools,
-    _completion_raw_result_key,
-)
 from fsm_llm.core.kind_hooks import (
     _mentioned_keys,
     _no_declared_tools,
@@ -226,15 +219,22 @@ from fsm_llm.core.kind_hooks import (
     _synthesize_raw_result_key,
     _typed_keys,
 )
+from fsm_llm.core.kind_llm import (
+    _llm_check_state,
+    _llm_declared_tools,
+    _llm_lint_raw,
+    _llm_raw_declared_tools,
+    _llm_raw_result_key,
+)
 
 __all__ = [
     "CALL",
-    "COMPLETION",
+    "LLM",
     "CONVERSATION",
     "KINDS",
     "SYNTHESIZE",
     "SYNTHESIZE_SAMPLES",
-    "CompletionStateKind",
+    "StateKindName",
     "KindSpec",
     "RawLintServices",
     "declared_tool_names",
@@ -249,7 +249,7 @@ __all__ = [
 _E = TypeVar("_E", bound=Enum)
 
 
-class CompletionStateKind(str, Enum):
+class StateKindName(str, Enum):
     """The names of the four built-in state kinds (the values of ``State.kind``).
 
     Named for the state kinds, not ``codes.CompletionKind`` (the ``kind`` of a
@@ -257,7 +257,7 @@ class CompletionStateKind(str, Enum):
     """
 
     CONVERSATION = "conversation"
-    COMPLETION = "completion"
+    LLM = "llm"
     SYNTHESIZE = "synthesize"
     CALL = "call"
 
@@ -277,7 +277,7 @@ class CompletionStateKind(str, Enum):
 # `_build_field_configs_from_state` and a hand mirror `_minted_keys` in
 # core/verify/flow.py, kept equal by a parity test); both now read it through
 # `KindSpec.minted_keys`. Do NOT re-spell it in either place and do NOT change
-# it without the corpus: the completion/synthesize exclusion (those kinds use
+# it without the corpus: the llm/synthesize exclusion (those kinds use
 # `_no_minted_keys`), the classification-owned filter (anchored below, D-006 of
 # plan 21cd7f8e) and explicit `field_extractions` winning over an auto-minted
 # key.
@@ -479,43 +479,43 @@ _EXTRACTION_DECLARATIONS = (
 )
 
 CONVERSATION = KindSpec(
-    name=CompletionStateKind.CONVERSATION.value,
+    name=StateKindName.CONVERSATION.value,
     minted_keys=_conversation_minted_keys,
     role_fields=("persona", "instructions", "model", "context_scope"),
 )
 
-COMPLETION = KindSpec(
-    name=CompletionStateKind.COMPLETION.value,
-    config_field="completion",
-    result_key=_result_key_of("completion"),
-    # An inherited completion result made the child's completion state skip its
+LLM = KindSpec(
+    name=StateKindName.LLM.value,
+    config_field="llm",
+    result_key=_result_key_of("llm"),
+    # An inherited llm result made the child's llm state skip its
     # call (skip-if-set) and answer with the parent's reply, so the key is
     # dropped on push (the rule stays anchored in `API.push_fsm`).
     inherits_result_on_push=False,
     forbidden_declarations=_EXTRACTION_DECLARATIONS,
     dryrun_judged=False,
-    check_state=_completion_check_state,
-    lint_raw=_completion_lint_raw,
-    raw_result_key=_completion_raw_result_key,
-    declared_tools=_completion_declared_tools,
-    raw_declared_tools=_completion_raw_declared_tools,
-    # A stored procedure may not hold a completion state (the reason code
+    check_state=_llm_check_state,
+    lint_raw=_llm_lint_raw,
+    raw_result_key=_llm_raw_result_key,
+    declared_tools=_llm_declared_tools,
+    raw_declared_tools=_llm_raw_declared_tools,
+    # A stored procedure may not hold an llm state (the reason code
     # `completion_unsupported`, kept unchanged).
     supported_in_procedure=False,
 )
 
 SYNTHESIZE = KindSpec(
-    name=CompletionStateKind.SYNTHESIZE.value,
+    name=StateKindName.SYNTHESIZE.value,
     config_field="synthesize",
     result_key=_result_key_of("synthesize"),
     # DECISION plan-2026-11-12T073150-d454fd62/D-022: a child pushed with
     # `inherit_context=True` routed on the parent's stale `synthesis_result`
     # (its edges must read that key) before any run wrote one, so the key is
-    # dropped on push like the completion one. The executor is not the reason: it
+    # dropped on push like the llm one. The executor is not the reason: it
     # pushes its own children with `inherit_context=False` and never serves a
     # user-pushed child. The rule is anchored in `API._build_push_context`.
     inherits_result_on_push=False,
-    forbidden_declarations=("completion", *_EXTRACTION_DECLARATIONS),
+    forbidden_declarations=("llm", *_EXTRACTION_DECLARATIONS),
     dryrun_judged=False,
     check_state=_synthesize_check_state,
     sample_results=_synthesize_samples,
@@ -534,11 +534,11 @@ SYNTHESIZE = KindSpec(
 # registers (step 11); `requires_targets` is True from step 10 (D-021): the target is
 # resolved through the `TargetResolver` an API is given.
 CALL = KindSpec(
-    name=CompletionStateKind.CALL.value,
+    name=StateKindName.CALL.value,
     config_field="call",
     result_key=_result_key_of("call"),
     inherits_result_on_push=False,
-    forbidden_declarations=("completion", "synthesize", *_EXTRACTION_DECLARATIONS),
+    forbidden_declarations=("llm", "synthesize", *_EXTRACTION_DECLARATIONS),
     dryrun_judged=False,
     check_state=call_check_state,
     sample_results=_call_samples,
@@ -560,7 +560,7 @@ CALL = KindSpec(
     ),
 )
 
-KINDS: tuple[KindSpec, ...] = (CONVERSATION, COMPLETION, SYNTHESIZE, CALL)
+KINDS: tuple[KindSpec, ...] = (CONVERSATION, LLM, SYNTHESIZE, CALL)
 
 
 def get_kind(name: str) -> KindSpec:
@@ -609,7 +609,7 @@ def state_problem(state: Any) -> str | None:
     """The first rule of a kind that *state* breaks, as a message, else ``None``.
 
     Applies to every kind whose config the state holds, in ``KINDS`` order
-    (completion before synthesize): the forbidden declarations first, then the
+    (llm before synthesize): the forbidden declarations first, then the
     kind's ``check_state``. The message has no state id; the State validator
     prefixes it. Reads ``state`` by ``getattr`` only.
     """

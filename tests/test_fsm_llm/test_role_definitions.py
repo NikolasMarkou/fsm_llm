@@ -27,7 +27,7 @@ from fsm_llm.core.definitions.schema import (
     SCHEMA_VERSION_DEFAULT,
     newer_fields,
 )
-from fsm_llm.core.state_kinds import CALL, COMPLETION, CONVERSATION, KINDS, SYNTHESIZE
+from fsm_llm.core.state_kinds import CALL, CONVERSATION, KINDS, LLM, SYNTHESIZE
 from fsm_llm.core.verify import FSMValidator, upgrade_fsm_file
 
 _ROLE_FIELDS = set(Role.model_fields)
@@ -67,7 +67,7 @@ def _call_state(state_id: str = "work", **extra: Any) -> dict[str, Any]:
 def _completion_state(state_id: str = "tools", **extra: Any) -> dict[str, Any]:
     return _state(
         state_id,
-        completion={
+        llm={
             "tools": [
                 {
                     "type": "function",
@@ -267,7 +267,7 @@ class TestKindRoleFields:
             "approval",
             "max_seconds",
         )
-        assert COMPLETION.role_fields == ()
+        assert LLM.role_fields == ()
         assert SYNTHESIZE.role_fields == ()
 
     def test_every_listed_field_is_a_role_field_and_every_role_field_is_taken(self):
@@ -382,8 +382,9 @@ class TestDefinitionRoles:
         ],
     )
     def test_a_role_on_a_kind_that_takes_none_is_refused(self, kind, state):
+        kind_name = "llm" if kind == "completion" else kind
         message = _refusal(_body({"r": {"persona": "p"}}, **{state["id"]: state}))
-        assert f"a {kind} state cannot wear a role" in message
+        assert f"a {kind_name} state cannot wear a role" in message
         assert f"State '{state['id']}'" in message
 
     def test_a_removed_or_unknown_role_keyword_in_a_table_raises(self):

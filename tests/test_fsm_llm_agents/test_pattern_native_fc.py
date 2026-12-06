@@ -37,7 +37,7 @@ from fsm_llm.core.definitions.executable_instance import (
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.testing import final_reply
 from tests import pattern_runs as runs
-from tests.test_fsm_llm.test_completion_state import _ScriptedLLM
+from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 from tests.test_fsm_llm_agents.support import _FakeApi
 
@@ -109,14 +109,14 @@ class TestNativeFcIsAPatternAgent:
             "repair",
             "conclude",
         ]
-        assert fsm["states"]["repair"]["completion"]["instructions"].endswith("RULES")
+        assert fsm["states"]["repair"]["llm"]["instructions"].endswith("RULES")
 
     def test_a_tool_added_after_construction_is_in_the_next_runs_request(self):
         agent = _agent()
-        before = agent._fsm_for_run("t", None)["states"]["call_model"]["completion"]
+        before = agent._fsm_for_run("t", None)["states"]["call_model"]["llm"]
         agent.tools.register_function(lambda params: "x", name="late", description="d")
 
-        after = agent._fsm_for_run("t", None)["states"]["call_model"]["completion"]
+        after = agent._fsm_for_run("t", None)["states"]["call_model"]["llm"]
 
         assert len(after["tools"]) == len(before["tools"]) + 1
 
@@ -272,7 +272,7 @@ class TestTheFileIsTheFullMachineWithTwoRemovals:
         )
 
         for state in ("call_model", "repair"):
-            assert fsm["states"][state]["completion"]["instructions"] == text
+            assert fsm["states"][state]["llm"]["instructions"] == text
 
     def test_a_tool_description_with_braces_is_not_a_template(self):
         schema = {
@@ -282,7 +282,7 @@ class TestTheFileIsTheFullMachineWithTwoRemovals:
 
         fsm = build_native_fc_fsm([schema], instructions="real")
 
-        assert fsm["states"]["call_model"]["completion"]["tools"] == [schema]
+        assert fsm["states"]["call_model"]["llm"]["tools"] == [schema]
 
     def test_no_tool_schema_is_a_value_error(self):
         with pytest.raises(ValueError, match="at least one tool schema"):

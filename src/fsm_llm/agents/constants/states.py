@@ -135,7 +135,7 @@ class NativeFCContextKeys:
     """Context keys of the native function-calling FSM.
 
     ``MODEL_REPLY``, ``FORCED_REPLY`` and ``REPAIR_REPLY`` are the result keys
-    of the three completion states (core treats them as handler-only). The
+    of the three llm states (core treats them as handler-only). The
     three message keys are the transcripts those states send (internal: no
     prompt, extraction or ``get_data`` reaches them). Every other key is
     written only by the native handlers (``NATIVE_FC_HANDLER_ONLY_KEYS``).

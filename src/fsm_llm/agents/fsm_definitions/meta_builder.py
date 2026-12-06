@@ -39,7 +39,7 @@ def build_meta_builder_fsm() -> dict[str, Any]:
       ``type_switch``, ``-> build`` p20 on ``build_requested`` (a message
       that does both is reclassified first, then ``classify -> build``),
       otherwise BLOCKED (stay).
-    - ``build`` (silent completion state): one structured completion over
+    - ``build`` (silent llm state): one structured completion over
       ``_build_messages`` with the response format in
       ``_build_response_format``, result in ``build_reply``. ``-> done`` p10
       when ``build_outcome == "valid"``, else ``-> build_failed`` p900.
@@ -55,7 +55,7 @@ def build_meta_builder_fsm() -> dict[str, Any]:
     ``handler_only_keys`` (``META_HANDLER_ONLY_KEYS``). Never raises.
     """
     # DECISION plan-2026-10-01T093600-944e2692/D-011: five states with the
-    # artifact type in context, and the build as a core completion state.
+    # artifact type in context, and the build as a core llm state.
     # Do NOT split this into per-artifact-type states (three copies of the
     # same transitions), do NOT make the build an LLM call inside a handler
     # (a second call path beside Pass 1, outside rollback and the meter), and
@@ -171,7 +171,7 @@ def build_meta_builder_fsm() -> dict[str, Any]:
                     900,
                 ),
             ],
-            completion={
+            llm={
                 "response_format_key": keys.BUILD_RESPONSE_FORMAT,
                 "messages_key": keys.BUILD_MESSAGES,
                 "result_key": keys.BUILD_REPLY,

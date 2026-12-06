@@ -655,7 +655,7 @@ class TestNamespaces:
     def test_the_state_kind_registry_holds_the_two_builtin_executors(self):
         from fsm_llm.engine.kinds import registry as kinds
 
-        assert {"conversation", "completion"} <= set(kinds._EXECUTORS.list())
+        assert {"conversation", "llm"} <= set(kinds._EXECUTORS.list())
         assert kinds._EXECUTORS.name_of(kinds._CONVERSATION) == "conversation"
 
 

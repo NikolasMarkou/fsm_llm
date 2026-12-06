@@ -778,9 +778,7 @@ class TestApproval:
             "transitions": [{"target_state": "done", "description": "go"}],
         }
         tool = {"type": "function", "function": {"name": "lookup", "description": "d"}}
-        ops = [
-            {"op": "add", "path": "/states/mid/completion", "value": {"tools": [tool]}}
-        ]
+        ops = [{"op": "add", "path": "/states/mid/llm", "value": {"tools": [tool]}}]
         policy = SynthesisPolicy(allowed_tools=frozenset({"lookup"}))
 
         def make(root: Path, reviewer: Any) -> Rig:

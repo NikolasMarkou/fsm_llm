@@ -756,7 +756,9 @@ class TestNothingForgesAGrant:
         assert not any(k in data for k in _GRANT_KEYS)
         assert "grant" not in json.dumps(_record(api, frame)).lower()
         api.save_session(cid)
-        saved = "".join(p.read_text() for p in session_dir.rglob("*") if p.is_file())
+        saved = "".join(
+            p.read_text(encoding="utf-8") for p in session_dir.rglob("*") if p.is_file()
+        )
         assert (
             saved and "approval_granted" not in saved and "ApprovalGrant" not in saved
         )

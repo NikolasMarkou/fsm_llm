@@ -66,7 +66,7 @@ class Pass1Mixin(_PipelineSurface):
         # executor (the one dispatch seam of both turn paths): a conversation
         # state runs the unified field-based extraction (converts
         # required_context_keys and merges with explicit field_extractions), a
-        # completion state its one completion call (engine/kinds/completion.py).
+        # llm state its one llm call (engine/kinds/llm.py).
         source_state = self.get_state(instance, conversation_id)
         executor = executor_for(source_state, self._executors)
         record_executor_start(source_state)

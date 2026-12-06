@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from fsm_llm.core.definitions import FSMDefinition
-from fsm_llm.core.state_kinds import CALL, COMPLETION, CONVERSATION, SYNTHESIZE
+from fsm_llm.core.state_kinds import CALL, CONVERSATION, LLM, SYNTHESIZE
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.flow import (
     analyze_data_flow,
@@ -130,7 +130,7 @@ def _codes(findings) -> list[tuple[str, str]]:
 
 class TestTheReadHook:
     def test_a_conversation_and_a_completion_state_read_no_declared_input(self):
-        for spec in (CONVERSATION, COMPLETION):
+        for spec in (CONVERSATION, LLM):
             assert spec.read_keys(object()) == ()
 
     def test_a_call_state_reads_its_inputs_then_its_choice_key(self):

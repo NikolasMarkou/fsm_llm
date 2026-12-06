@@ -90,6 +90,8 @@ Calls no model.
 fsm-llm-validate --fsm <path.json> [--upgrade]
 ```
 
+`--upgrade` validates the file first and reports that result, then rewrites a file that declares a version from 4.0 up to below the default: each state's `completion` field becomes `llm` (the 5.0 name; a state holding both is refused), the version is stamped, the result must load as an FSM definition, and the file is replaced atomically. A file that declares 4.x and still holds `completion` also loads without `--upgrade` (the reader renames the key), with a warning that `State.llm` needs 5.0; a 5.0 file with `completion` is refused.
+
 ## fsm-llm-visualize
 
 Entry point: `fsm_llm.core.visualize.cli:main_cli`.
