@@ -118,6 +118,7 @@ from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.engine.kinds import ExecutorsArg, check_executors
 from fsm_llm.engine.kinds.primitives import (
     ToolSource,
+    check_approver,
     check_tools,
     targets_with_tools,
     tools_for,
@@ -204,6 +205,7 @@ class API(
         targets: TargetResolver | None = None,
         roles: RoleCatalog | None = None,
         tools: ToolSource | None = None,
+        approver: Any = None,
         event_log: EventLog | str | os.PathLike[str] | None = None,
         max_steps: int | None = None,
         max_seconds: float | None = None,
@@ -273,6 +275,15 @@ class API(
                 of ``roles=`` are the same source: left unset, ``tools`` defaults to them; a
                 different registry beside ``roles=`` is a ``ValueError``. A tool name that is not
                 a valid executable id (a leading ``_`` or ``-``) cannot be named by a call state.
+            approver: Optional ``fsm_llm.policy.HumanInTheLoop`` (or an object with its four members:
+                ``requires_approval``, ``request_approval``, ``has_approval_policy``,
+                ``has_approval_callback``), keyword-only beside ``tools``: who decides a tool a ``call``
+                state applies in place (plan 31d45e86 step 8). A flagged tool (``requires_approval``)
+                runs only when the approver granted that exact call, asked after the turn committed
+                (``engine/api/primitive_approval.py``); with no approver it ends
+                ``failed/approval_required``. A policy decides alone, as for the agents. Host
+                authority only: no document, role, option or context value can supply it or a
+                grant. ``TypeError`` for a value that is not shaped like one.
             event_log: Opt-in durable event log: an ``EventLog`` (shared, left
                 open by ``close``) or a directory path (the API owns the log and
                 closes it). Off by default, and then nothing changes. See
@@ -357,6 +368,7 @@ class API(
         self._roles = check_roles(roles)
         # the one tool source: `tools=`, else the catalog's registry (two different ones refuse)
         self._tools = tools_for(explicit_tools, self._roles)
+        self._approver = check_approver(approver)
         _require_roles(self.fsm_definition, self._roles, self._targets)
 
         # DECISION plan-2026-11-06T093029-0068b055/D-004

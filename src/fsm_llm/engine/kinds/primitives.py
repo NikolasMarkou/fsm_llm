@@ -15,6 +15,13 @@ Interface contract:
   ``name in source``. ``check_tools(value)``: ``None`` or an object with those callables, returned
   as is; anything else raises ``TypeError``. The one check of ``API(tools=)``,
   ``FSMManager(tools=)``, ``MessagePipeline(tools=)`` and ``RunContext(tools=)``.
+- ``check_approver(value)``: ``None`` or an object that provides the four members of a
+  ``fsm_llm.policy.HumanInTheLoop`` the call form reads (``requires_approval`` and
+  ``request_approval`` callables, ``has_approval_policy`` and ``has_approval_callback``), returned
+  as is; anything else raises ``TypeError``. The one check of ``API(approver=)`` (plan 31d45e86
+  step 8; deliberately not a ``RunContext`` field: an executable's context carries no approver): duck-typed, so ``import fsm_llm`` loads no
+  policy layer. The approver is host authority and never a context value: see
+  ``engine/api/primitive_approval.py``.
 - ``tools_for(tools, roles)``: the ONE source of a pipeline. ``tools`` checked; the catalog's own
   registry (``roles.tools``) is the default when ``tools`` is ``None``; two DIFFERENT objects raise
   ``ValueError`` (one source).
@@ -74,6 +81,7 @@ __all__ = [
     "ToolShape",
     "ToolSource",
     "ToolTargets",
+    "check_approver",
     "check_tools",
     "describe_tool",
     "mount_problems",
@@ -120,6 +128,27 @@ def check_tools(tools: Any) -> ToolSource | None:
         )
     source: ToolSource = tools
     return source
+
+
+_APPROVER_CALLABLES = ("requires_approval", "request_approval")
+_APPROVER_FLAGS = ("has_approval_policy", "has_approval_callback")
+
+
+def check_approver(approver: Any) -> Any:
+    """Return *approver* when it is ``None`` or a ``HumanInTheLoop``-shaped object, else raise ``TypeError``."""
+    if approver is None:
+        return None
+    if not all(callable(getattr(approver, name, None)) for name in _APPROVER_CALLABLES):
+        raise TypeError(
+            "approver must be a HumanInTheLoop or provide requires_approval and "
+            f"request_approval, got {type(approver).__name__}"
+        )
+    if not all(hasattr(approver, name) for name in _APPROVER_FLAGS):
+        raise TypeError(
+            "approver must provide has_approval_policy and has_approval_callback, got "
+            f"{type(approver).__name__}"
+        )
+    return approver
 
 
 def tools_for(tools: Any, roles: Any) -> ToolSource | None:

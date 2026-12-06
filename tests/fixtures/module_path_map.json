@@ -1123,6 +1123,7 @@
     "fsm_llm.engine.api.forks",
     "fsm_llm.engine.api.ledger",
     "fsm_llm.engine.api.pop_outcome",
+    "fsm_llm.engine.api.primitive_approval",
     "fsm_llm.engine.api.primitive_run",
     "fsm_llm.engine.api.push_support",
     "fsm_llm.engine.api.registration",

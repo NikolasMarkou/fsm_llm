@@ -22,27 +22,34 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
   2. Everything below is derived again from the PARENT's own definition and context, never from
      the record (D-023 of plan baa37f40): the target (``chosen_target``), the primitive
      (``resolve_primitive``), the inputs (``call_inputs``, which evaluates the expressions of a
-     mapping), the role and the approval flag. A state that wears a role, a name that is not a
-     tool now, a tool that requires approval, a missing source and an input that is missing or
+     mapping), the role and the approval flag (``requires_approval`` of the tool). A state that wears a role, a name that is not a
+     tool now, a missing source and an input that is missing or
      does not fit the tool's parameter schema end the call with their reason and run nothing.
-  3. The ``started`` marker is written (``update_context``: the record plus ``started: true``).
+  3. ``review`` (approval, see ``primitive_approval.py``) judges the call: no approver and a flagged
+     tool end ``approval_required``, an approver may be asked, a ``no`` ends ``approval_denied`` and a
+     cancel token set before or during the ask ends ``cancelled``; nothing ran and no marker exists.
+  4. The ``started`` marker is written (``update_context``: the record plus ``started: true``).
      It is the durable fact that the run began; a restore of a snapshot taken after it finds it.
-  4. The tool runs ONCE through ``ToolSource.execute`` on a worker thread (``aoffload``), under
+  5. The tool runs ONCE through ``ToolSource.execute`` on a worker thread (``aoffload``), under
      the turn scope of the root (``event_scope``), so the tool seam of ``ToolRegistry.execute``
      writes ``tool/call`` (fsynced before the body of a side-effecting tool) and ``tool/result``;
      there is no second event path. The tool's own ``timeout_seconds`` is the only bound
      (``max_steps`` and ``max_seconds`` of the call do not apply to a primitive).
-  5. ONE ``update_context`` writes the declared ``returns`` and the final record. ``returns`` maps
+  6. ONE ``update_context`` writes the declared ``returns`` and the final record. ``returns`` maps
      a parent key to a child output, and the one output of a primitive is ``value``: a declared
      entry naming another output, or a tool that returned ``None``, ends ``failed/return_keys_missing``
      and merges nothing. A value is cut to ``MAX_DELEGATED_RETURN_CHARS`` (``bounded_value``) in
      the record and in the merge. A failed tool ends ``failed`` with ``tool_timeout`` (it stopped
      waiting: the outcome is unknown), ``inputs_missing`` (the arguments did not bind) or
      ``unexpected_error``; the exception text never reaches the record.
-- A ``CancelledError`` (or any ``BaseException``) in step 4 propagates and leaves the record
+- A ``CancelledError`` (or any ``BaseException``) in step 5 propagates and leaves the record
   ``running`` with the marker: the next entry ends it ``failed/run_lost`` and the tool keeps
   running on its worker thread (the cancel hazard); a late result is dropped.
-- Approval is not decided here yet: a tool that requires approval is refused ``approval_required``.
+- Approval (plan 31d45e86 step 8): ``primitive_approval.review`` runs between the derivation of the
+  inputs and the marker and is the one gate. A call that needs no ask runs as before; a granted one runs
+  with ``gated=True`` on the inputs the grant was bound to; a refusal ends the call with its reason
+  (``approval_required``, ``approval_denied``, ``cancelled``) and writes no marker; a call whose state
+  moved on during the ask is dropped with nothing written (``False``).
 """
 
 from __future__ import annotations
@@ -73,6 +80,7 @@ from fsm_llm.engine.kinds.targets import (
 from fsm_llm.logging import logger
 
 from .events import event_scope
+from .primitive_approval import review
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
@@ -154,8 +162,6 @@ async def settle_primitive(
         )  # a role is served by a delegated pattern only
     if target is None or primitive is None or collided:
         return await end(Reason.UNKNOWN_TARGET)
-    if primitive.requires_approval:
-        return await end(Reason.APPROVAL_REQUIRED)
     source = tool_source(api._targets, api._tools)
     if source is None:
         return await end(Reason.UNKNOWN_TARGET)
@@ -163,14 +169,31 @@ async def settle_primitive(
     if inputs is None or primitive_input_problem(source, target, inputs) is not None:
         return await end(Reason.INPUTS_MISSING)
 
+    # approval is decided here and nowhere else (primitive_approval.py): after it, no await
+    verdict = await review(
+        api, root_id, top, state, config, record, data, target,
+        primitive.requires_approval, inputs,
+    )  # fmt: skip
+    if verdict.stale:
+        return False  # the world moved on during an ask: write nothing, run nothing
+    if verdict.reason is not None:
+        return await end(verdict.reason)
+    inputs = verdict.inputs  # a verdict that runs carries the inputs it was judged on
+    if inputs is None or primitive_input_problem(source, target, inputs) is not None:
+        return await end(Reason.INPUTS_MISSING)
+
     from fsm_llm.tools import ToolCall  # lazy: `import fsm_llm` loads no tool layer
 
     # the marker, then the tool: no await in between
     api.update_context(root_id, {key: {**record, _STARTED: True}})
+    call = ToolCall(tool_name=target, parameters=inputs)
     with event_scope(api, root_id):
-        outcome = await aoffload(
-            source.execute, ToolCall(tool_name=target, parameters=inputs)
-        )
+        if (
+            verdict.gated
+        ):  # an approver granted this exact call: a retrying registry never reruns it
+            outcome = await aoffload(source.execute, call, gated=True)
+        else:
+            outcome = await aoffload(source.execute, call)
 
     merged: dict[str, Any] = {}
     value: Any = None

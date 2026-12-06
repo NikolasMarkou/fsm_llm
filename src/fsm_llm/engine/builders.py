@@ -186,6 +186,10 @@ class APIBuilder:
         """The ``ToolRegistry`` whose tools a ``call`` state may name (``API(tools=)``)."""
         return self._put("tools", tools)
 
+    def set_approver(self, approver: Any) -> APIBuilder:
+        """The ``HumanInTheLoop`` that decides the flagged tools of a ``call`` state (``API(approver=)``)."""
+        return self._put("approver", approver)
+
     def set_max_steps(self, max_steps: int | None) -> APIBuilder:
         """Default lifetime turn budget of the root and every pushed frame (``None``: no limit)."""
         return self._put("max_steps", max_steps)

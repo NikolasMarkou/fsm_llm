@@ -47,6 +47,7 @@ class _ApiSurface:
         _targets: TargetResolver | None
         _roles: RoleCatalog | None
         _tools: ToolSource | None
+        _approver: Any
         _context: Any
         _temp_fsm_definitions: dict[str, FSMDefinition]
         _pending_push_ids: Counter[str]

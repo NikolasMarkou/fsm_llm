@@ -18,8 +18,10 @@ Interface contract:
   worker thread (``aoffload``) and return ``RunResult(outputs={"value": result})``; a failed or
   timed out tool is ``failed/unexpected_error`` (``detail["tool_status"]`` is ``unknown`` for a
   timeout: the tool may still run). A tool that ``requires_approval`` is REFUSED here with
-  ``failed/approval_required``: approval is decided in the ``call`` form (steps 7 and 8 of the
-  plan), and this path has no approver, so it fails closed.
+  ``failed/approval_required``: approval is decided in the ``call`` form only
+  (``engine/api/primitive_approval.py``, plan 31d45e86 step 8). This path takes no approver and no
+  grant (a ``RunContext`` has no approver), so it fails closed; do NOT add a grant parameter
+  here (a caller could then make one: the call form derives its own after the ask).
 - ``ToolMount(tools)``: ``tools`` the source, ``executable(name)`` the overlay answer (``None`` for
   a name that is not a mountable tool), ``clash(executable_id)`` the tool name that equals or
   differs only in case from an executable id, ``overlay(id, version, found, ids)`` the one lookup

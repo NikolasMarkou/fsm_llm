@@ -41,9 +41,9 @@ of a role call gains ``role`` and ``role_digest`` (absent for a call with no rol
 Primitives (plan 31d45e86 step 7, D-019): when no frame answers a target and the pipeline's tool
 source or resolver does (``resolve_primitive``), ``_decide_primitive`` writes the ``running``
 request of ``mode: primitive`` (``write_primitive_request``) or a FINAL refusal (a role on the
-state, a tool that requires approval, no source, an input that is missing or does not fit the
-tool's schema) and runs NOTHING: ``settle`` applies the tool after the commit
-(``engine/api/primitive_run.py``). The declared inputs, a list of key names or a mapping of
+state, no source, an input that is missing or does not fit the tool's schema) and runs NOTHING:
+``settle`` applies the tool after the commit (``engine/api/primitive_run.py``), after the host's
+approver granted a call that needs it (``primitive_approval.py``, step 8). The declared inputs, a list of key names or a mapping of
 JsonLogic expressions, are read by ``call_inputs`` (``call_inputs.py``) at every site.
 
 The record helpers (``bounded_value``, ``record_belongs``, ``record_response``, ``final_record``,
@@ -490,9 +490,11 @@ class CallExecutor(AsyncExecutor):
         of ``mode: primitive`` that ``settle`` applies after the commit (Pass 1 runs nothing).
 
         Refused here, with the FINAL record: a role on the state (a role is served by a
-        delegated pattern only), a tool that requires approval (no approver yet: it never runs
-        unattended), a missing source to run it on, an input that is missing or does not fit the
-        tool's parameter schema (all ``inputs_missing``)."""
+        delegated pattern only), a missing source to run it on, an input that is missing or does not
+        fit the tool's parameter schema (all ``inputs_missing``). Approval is NOT decided here: a
+        tool that requires approval writes the same request, and ``settle`` asks the host's approver
+        before the tool starts (``engine/api/primitive_approval.py``, plan 31d45e86 step 8); nothing
+        runs in Pass 1, so there is one place that decides."""
         key = config.result_key
 
         def refused(reason: Reason) -> DataExtractionResponse:
@@ -503,8 +505,6 @@ class CallExecutor(AsyncExecutor):
         _record_resolve(target, primitive, binding)
         if binding is not None:
             return refused(Reason.PUSH_FAILED)
-        if primitive.requires_approval:
-            return refused(Reason.APPROVAL_REQUIRED)
         source = tool_source(pipeline.target_resolver, getattr(pipeline, "tools", None))
         if source is None:
             return refused(Reason.UNKNOWN_TARGET)
