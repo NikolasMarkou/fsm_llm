@@ -22,13 +22,22 @@ Interface contract:
   pattern that raises is recorded as ``{"raised": <type name>}``, never propagated.
 - ``handler_order()`` and ``request_bytes()``: the two fixtures as plain dicts.
 - ``graph_agent(pattern, *, tools, approver, model, ...)`` and ``run_graph_case(pattern, *, tools,
-  approver, script, ...)`` (plan 31d45e86 step 1): the seam of the graph conversion. ``pattern`` is the
-  name of a shipped pattern file or the ``Path`` of a pattern document; ``tools`` a ``ToolRegistry``;
-  ``approver`` a ``HumanInTheLoop`` or ``None``. Today both run the file through ``PatternAgent`` and its
-  handler library; step 10 adds the branch that runs a handler-free ``fsm`` document through
-  ``FsmBodyExecutable`` and returns the same shape, so one row compares both paths. ``run_graph_case``
-  returns ``{"requests", "outcome"}`` of ``run_case``. Failure mode: a run that raises is recorded as
-  ``{"raised": <type name>}``; a pattern name that is not shipped is a ``KeyError``.
+  approver, script, ...)`` (plan 31d45e86 steps 1 and 10): the seam of the graph conversion. ``pattern`` is
+  the name of a shipped pattern file, the ``Path`` of a pattern document, or the ``Path`` of a graph
+  document (kind ``fsm``, no handler: ``tests/fixtures/graphs/``, ``graph_doc(name)``); ``tools`` a
+  ``ToolRegistry``; ``approver`` a ``HumanInTheLoop`` or ``None``. A pattern runs through ``PatternAgent`` and
+  its handler library. A graph document runs through ``GraphAgent``: an ``FsmBodyExecutable`` built with
+  ``approver=``, instantiated with the text variables the pattern path computes (``think_instructions``,
+  ``context_names``, ``max_iterations``), run on ``RunContext(llm_interface=, tools=)``. Both return the
+  same shape, so one row compares both paths. ``run_graph_case`` returns ``{"requests", "outcome"}`` of
+  ``run_case``. Failure mode: a run that raises is recorded as ``{"raised": <type name>}``; a pattern
+  name that is not shipped is a ``KeyError``.
+- ``GraphAgent.run(task)`` returns a ``GraphResult`` with the fields ``_outcome`` reads. Three outcome
+  fields are DERIVED because a ``RunResult`` cannot hold them: ``stop_reason`` (from the terminal ``result``
+  of the graph: ``ok`` is ``answered``, ``aborted/budget_spent`` is ``max_iterations``, ``failed`` with no
+  reason is ``stalled``, the lossy inverse of ``core.codes.status_of_stop_reason``), ``tools`` (the tool
+  name and parameters parsed back from the ``observations`` output, the one place a graph keeps them) and
+  ``answer`` (the last spoken reply, ``RunResult.answer``).
 - The negative-path rows (``_negative_cases``: denied approval, stall, forced stop, unknown tool, empty
   input recovery, timed-out tool, for ``react`` and ``reflexion``) are cases whose agent is built by
   ``graph_agent``; their golden is the CURRENT handler path's, written before the conversion.
@@ -41,6 +50,7 @@ are pinned there, not here, so ``request_bytes()`` leaves them out).
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import re
@@ -48,6 +58,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
@@ -169,7 +180,7 @@ class Case:
     ``extra(agent)`` adds fields to the outcome after the run (what a memory backend stored).
     """
 
-    build: Callable[[ScriptedModel], BaseAgent]
+    build: Callable[[ScriptedModel], Any]
     task: str = _TASK
     tool: str = "search"
     native: bool = False
@@ -337,6 +348,135 @@ def _document(pattern: str | Path) -> Any:
     return envelope
 
 
+GRAPHS = Path(__file__).resolve().parent / "fixtures" / "graphs"
+
+
+def graph_doc(name: str) -> Path:
+    """The path of the graph document *name* (``react``, ``react_approval``, ...) under ``tests/fixtures/graphs``."""
+    return GRAPHS / f"{name}.json"
+
+
+#: ``(status, reason)`` of a graph terminal state to the ``StopReason`` the agent classes report: the
+#: lossy inverse of ``core.codes.status_of_stop_reason`` for the three endings of the react family.
+_STOP_REASON_OF = {
+    ("ok", None): "answered",
+    ("aborted", "budget_spent"): "max_iterations",
+    ("failed", None): "stalled",
+}
+_OBSERVATION_LINE = re.compile(
+    r"\[Step \d+\] Tool: (.+?) \| Input: (.*) \| Result: ", re.S
+)
+
+
+@dataclass(frozen=True)
+class GraphResult:
+    """What ``GraphAgent.run`` returns: the fields ``_outcome`` reads (see the module docstring)."""
+
+    answer: str
+    status: str
+    stop_reason: str
+    trace: Any
+
+
+def _graph_tool_calls(observations: Any) -> list[Any]:
+    """The tool calls a graph run made, parsed from its ``observations`` lines (name and parameters)."""
+    calls = []
+    for line in observations if isinstance(observations, list) else []:
+        found = _OBSERVATION_LINE.match(str(line))
+        if found is not None:
+            calls.append(
+                SimpleNamespace(
+                    tool_name=found.group(1),
+                    parameters=ast.literal_eval(found.group(2)),
+                )
+            )
+    return calls
+
+
+class GraphAgent:
+    """A graph document run through ``FsmBodyExecutable`` (the graph twin of ``PatternAgent``).
+
+    Interface contract: ``GraphAgent(path, *, tools, approver, model, config)``; ``run(task)`` returns a
+    ``GraphResult`` and never keeps state between runs (a fresh executable per run). ``run_stream`` is not
+    supported (a graph has no stream path yet): ``NotImplementedError``. Failure mode: an envelope the
+    loader refuses is an ``AssertionError`` naming the errors; a run error propagates.
+    """
+
+    def __init__(
+        self,
+        path: Path,
+        *,
+        tools: ToolRegistry | None,
+        approver: HumanInTheLoop | None,
+        model: LLMInterface,
+        config: AgentConfig,
+    ) -> None:
+        from fsm_llm.core.verify.executable import load_executable
+        from fsm_llm.engine.executables.namespaces import namespace_resolver
+
+        envelope, report = load_executable(
+            json.loads(path.read_text(encoding="utf-8")),
+            resolver=namespace_resolver(),
+        )
+        assert report.is_valid, report.errors
+        self.envelope = envelope
+        self.tools = tools
+        self.approver = approver
+        self.model = model
+        self.config = config
+
+    def variables(self, task: str) -> dict[str, str]:
+        """The text variables of the graph, built the way ``pattern_fsm`` builds them for the pattern."""
+        from fsm_llm.agents.constants import Defaults
+        from fsm_llm.agents.fsm_definitions._loop import loop_field_context_keys
+        from fsm_llm.agents.prompts import build_think_extraction_instructions
+
+        keys = loop_field_context_keys(("agent_feedback",))
+        return {
+            "think_instructions": build_think_extraction_instructions(
+                self.tools, task_description=task[: Defaults.MAX_TASK_PREVIEW_LENGTH]
+            ),
+            "context_names": ", ".join(repr(key) for key in keys),
+            "max_iterations": str(self.config.max_iterations),
+            "tool_names": ", ".join(tool.name for tool in self.tools.list_tools()),
+        }
+
+    def run(
+        self, task: str, initial_context: dict[str, Any] | None = None
+    ) -> GraphResult:
+        from fsm_llm.engine.context import RunContext
+        from fsm_llm.engine.executables.adapters import FsmBodyExecutable
+
+        executable = FsmBodyExecutable(self.envelope, approver=self.approver)
+        instance = executable.instantiate(variables=self.variables(task))
+        result = instance.run(
+            {"task": task, "agent_trace": []},
+            context=RunContext(llm_interface=self.model, tools=self.tools),
+        )
+        status = result.status.value
+        reason = result.reason.value if result.reason is not None else None
+        return GraphResult(
+            answer=result.answer or "",
+            status=status,
+            stop_reason=_STOP_REASON_OF.get((status, reason), f"{status}/{reason}"),
+            trace=SimpleNamespace(
+                tool_calls=_graph_tool_calls(result.outputs.get("observations"))
+            ),
+        )
+
+    def run_stream(
+        self, task: str, initial_context: dict[str, Any] | None = None
+    ) -> Any:
+        raise NotImplementedError("a graph run has no stream path yet")
+
+
+def _is_graph_document(pattern: str | Path) -> bool:
+    """True for the ``Path`` of a document whose kind is ``fsm`` (a graph, not a pattern)."""
+    if isinstance(pattern, str):
+        return False
+    return json.loads(pattern.read_text(encoding="utf-8")).get("kind") == "fsm"
+
+
 def graph_agent(
     pattern: str | Path,
     *,
@@ -346,13 +486,22 @@ def graph_agent(
     config: AgentConfig | None = None,
     options: Mapping[str, Any] | None = None,
     callables: Mapping[str, Any] | None = None,
-) -> BaseAgent:
-    """The agent that runs the pattern file *pattern* with *tools* and *approver* (``run`` and ``run_stream``).
+) -> Any:
+    """The agent that runs *pattern* with *tools* and *approver* (``run`` and ``run_stream``).
 
-    The seam of the graph conversion (plan 31d45e86): today ``PatternAgent`` and the handler library
-    run the file. Step 10 adds the branch that runs a handler-free graph through ``FsmBodyExecutable``
-    and keeps this signature, so a row built on it compares the two paths unchanged.
+    The seam of the graph conversion (plan 31d45e86): a pattern name or pattern document runs on
+    ``PatternAgent`` and the handler library; a graph document (kind ``fsm``) runs on ``GraphAgent``
+    through ``FsmBodyExecutable``. The signature is the same, so a row built on it compares the two
+    paths unchanged.
     """
+    if not isinstance(pattern, str) and _is_graph_document(pattern):
+        return GraphAgent(
+            pattern,
+            tools=tools,
+            approver=approver,
+            model=model,
+            config=config or _config(),
+        )
     from fsm_llm.agents.pattern_agent import PatternAgent
 
     return PatternAgent(

@@ -6,10 +6,14 @@ step loop and reports a ``RunResult`` whose identity carries both digests.
 
 Interface contract:
 
-- ``FsmBodyExecutable(envelope, *, setup=None, pins=None)``: ``envelope`` is a parsed
+- ``FsmBodyExecutable(envelope, *, setup=None, pins=None, approver=None)``: ``envelope`` is a parsed
   ``FsmEnvelope``, ``StrategyEnvelope`` or ``ProcedureEnvelope``; ``setup(api)`` is an optional
   seam called once per run on the fresh ``API`` before the conversation starts (the strategy
-  FSMs that need handlers register them there); ``pins`` is anything with ``pin(executable)`` and
+  FSMs that need handlers register them there); ``approver`` is the host's ``HumanInTheLoop`` (or an
+  object shaped like one, ``check_approver``) that decides the flagged tools a ``call`` state of the
+  body applies in place: it is host authority bound to the EXECUTABLE, never a field of
+  ``RunContext`` (a context carries no approver and no grant) and never read from the document, and
+  it is handed to the run's ``API(approver=)`` as is (plan 31d45e86 step 10); ``pins`` is anything with ``pin(executable)`` and
   ``unpin(executable)`` (the registry passes itself; used alone nothing is pinned). Header
   fields are read through (``id``, ``kind``, ``version``, ``contract``, ``requires``,
   ``capabilities``, ``lifecycle``); ``template_identity`` is computed once.
@@ -32,7 +36,10 @@ Interface contract:
   the context, is refused with ``MissingExecutorError`` when the run starts). Results: ``ok``; ``aborted/budget_spent`` (``RunBudgetExceededError``);
   ``aborted/cancelled`` (the token); ``failed/provider_error`` (``LLMResponseError``) or ``failed/prompt_too_large``
   (``PromptTooLargeError``, D-048 of plan 276ef57a);
-  ``failed/return_keys_missing`` (a declared output absent at the terminal state). Anything else
+  ``failed/return_keys_missing`` (a declared output absent at the terminal state). When the last step
+  ended in a terminal state that declares a ``result`` (``State.result``, schema 5.0), the run reports
+  that ``status`` and ``reason`` instead of ``ok`` (the declared outputs and the answer are kept); a
+  terminal state with no ``result`` reports ``ok`` as before (plan 31d45e86 step 10). Anything else
   propagates and an ``asyncio.CancelledError`` is never caught: the engine rolls the turn back
   and the ``finally`` ends the conversation once. ``handle`` is the conversation id.
 - Known limit: a body that needs a user message runs message-free steps until the step budget is
@@ -51,6 +58,7 @@ from fsm_llm.core.definitions import (
     FSMDefinition,
     LLMResponseError,
     RunBudgetExceededError,
+    StateResult,
 )
 from fsm_llm.core.definitions.executable import (
     Capability,
@@ -69,6 +77,7 @@ from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.api import API
 from fsm_llm.engine.context import RunCancelledError, RunContext
+from fsm_llm.engine.kinds.primitives import check_approver
 from fsm_llm.llm.failures import reason_of_llm_error
 from fsm_llm.logging import logger
 
@@ -100,10 +109,12 @@ class FsmBodyExecutable:
         *,
         setup: Callable[[API], None] | None = None,
         pins: PinSink | None = None,
+        approver: Any = None,
     ) -> None:
         self.envelope = envelope
         self.setup = setup
         self.pins = pins
+        self.approver = check_approver(approver)
         self.template_identity: str = identity_of(envelope).template_identity or ""
 
     @property
@@ -225,6 +236,7 @@ class FsmInstance:
                 event_log=context.event_log,
                 targets=context.registry,
                 tools=context.tools,
+                approver=owner.approver,
             )
             if owner.setup is not None:
                 owner.setup(api)
@@ -251,6 +263,7 @@ class FsmInstance:
                 final_state=final_state,
                 handle=conversation_id,
                 identity=identity,
+                terminal=results[-1].result if results else None,
             )
         except RunBudgetExceededError as error:
             return self._stopped(
@@ -306,6 +319,7 @@ class FsmInstance:
         final_state: str,
         handle: str,
         identity: Identity,
+        terminal: StateResult | None = None,
     ) -> RunResult:
         owner = self.executable
         envelope = owner.envelope
@@ -337,7 +351,8 @@ class FsmInstance:
             else (source if isinstance(envelope, StrategyEnvelope) else {})
         )
         return RunResult(
-            status=Status.OK,
+            status=terminal.status if terminal is not None else Status.OK,
+            reason=terminal.reason if terminal is not None else None,
             outputs=outputs,
             answer=answer,
             detail=detail,

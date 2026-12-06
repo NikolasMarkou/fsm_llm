@@ -317,7 +317,7 @@ An instance is built per run and no registry keeps it. Both `run` and `arun` rai
 
 ### An FSM-body executable
 
-`FsmBodyExecutable(envelope, *, setup=None, pins=None)` runs a parsed envelope of kind `fsm`, `strategy` or `procedure`. `setup(api)` is an optional function called once per run on the fresh `API`, before the conversation starts: the strategies that need handlers register them there.
+`FsmBodyExecutable(envelope, *, setup=None, pins=None, approver=None)` runs a parsed envelope of kind `fsm`, `strategy` or `procedure`. `setup(api)` is an optional function called once per run on the fresh `API`, before the conversation starts: the strategies that need handlers register them there. `approver` is the host's `HumanInTheLoop` (or an object shaped like one); it is handed to the run's own `API(approver=)`, so a `call` state of the body that applies a flagged tool asks it (see [FSM Design](fsm_design.md#approval-of-a-tool)). It belongs to the executable, never to `RunContext` (a context carries no approver and no grant) and is never read from the document; with none, a flagged tool is refused.
 
 ```python
 from fsm_llm.core.definitions.executable import parse_executable
@@ -347,6 +347,7 @@ The outcome maps to a result:
 | What happened | `status` | `reason` |
 |---|---|---|
 | The body reached a terminal state and every declared output is there | `ok` | none |
+| The body reached a terminal state that declares a `result` (`State.result`) | its `status` | its `reason` (the declared outputs and the answer are kept) |
 | The body reached a terminal state and a declared output is missing | `failed` | `return_keys_missing` |
 | A declared input was not given | `failed` | `inputs_missing` |
 | The step or time budget was spent | `aborted` | `budget_spent`; a spent shared ledger adds `detail.shared_budget` (`steps` or `seconds`) |
@@ -584,6 +585,21 @@ A `ToolRegistry` stays the store of tools, and its tools are in the same namespa
 - **Collisions fail closed.** A name that is both a tool and an executable (or differs only in case: executable ids are case-insensitive) raises `NameCollisionError` (`fsm_llm.core.names`, namespace `executables`) at the mount, at `register` and at the next lookup, whichever side arrived later. A tool whose name is not a valid executable id (a leading `_` or `-`) refuses the whole mount with a `ValueError` that names it, and so do two tools that differ only in case and a tool whose parameter list does not fit the contract limits; nothing is skipped silently and nothing is mounted. One source: mounting a different registry raises `ValueError`.
 - **`tools=` on the engine.** `API(tools=)`, `FSMManager(tools=)`, `MessagePipeline(tools=)`, `RunContext(tools=)` (and the `set_tools` of the two builders) take the same registry. With no `targets=` the pipeline gets a one-purpose `ToolTargets` resolver (`fsm_llm.engine.kinds.primitives`), so a definition holding a `call` state is accepted and a tool name resolves with `resolve_primitive`. `RoleCatalog.tools` is the same source: `tools=` defaults to it when only `roles=` is given, and a different registry beside it is a `ValueError`. `ToolRegistry.subset(names)` is the narrowing op (`ToolMount.subset`, `ToolTargets.subset`). `import fsm_llm` loads neither the tool layer nor the mount.
 - **The call form runs primitives (step 7).** A `call` state that names a tool applies it in place after the turn committed, behind a durable `started` marker, with `inputs` as a list of key names or a mapping of JsonLogic expressions (see [FSM Design](fsm_design.md#a-tool-as-the-target-and-inputs-as-expressions)). The tool runs on `tools=` of the `API`, or on the registry a mounted `ExecutableRegistry` holds (`mounted_tools`) when `targets=` is that registry. An unknown name ends `failed/unknown_target`; a timeout ends `failed/tool_timeout` (outcome unknown); a tool that requires approval runs only after the host's approver (`API(approver=)`; a `RunContext` carries none) granted that exact call, else it ends `failed/approval_required`, `failed/approval_denied` or `failed/cancelled` and never runs (see [FSM Design](fsm_design.md#approval-of-a-tool)). A `ToolExecutable` run directly (`Executable.run`, for example from a workflow `ExecutableStep`) has no approver and still refuses a flagged tool with `approval_required`: only the call form asks.
+
+## A pattern as a graph
+
+A pattern can also be written as a plain graph: a document of kind `fsm` whose body uses only the forms of the one graph (`set`, `clear`, `visits`, `call` of a primitive with expression `inputs`, and `result` on the terminal states) and binds no handler, hook or callable. It runs through `FsmBodyExecutable`, not `PatternAgent`: the loop of the pattern is the edges of the graph, the tools are applied in place by `call` states, and the host's approval is the `approver=` of the executable. `react` and `react_approval` exist this way as test documents (`tests/fixtures/graphs/`, run by `tests/pattern_runs.run_graph_case`); the shipped patterns are unchanged.
+
+What a graph run reports: the terminal state's `result` is the `status` and `reason` of the `RunResult`, the last spoken reply is its `answer`, and the keys of `contract.outputs` are its outputs.
+
+Known gaps against the handler path, each pinned by a strict xfail in `tests/test_fsm_llm_agents/test_graph_pattern_bytes.py` (the run is correct; what the model sees differs):
+
+- **No trace entry with a timestamp.** `agent_trace` entries are objects with a wall-clock `timestamp`. An expression has no object constructor and no clock, so a graph cannot append one, and the reply prompt of a run that used a tool shows an empty trace.
+- **The record of a call is visible.** A `call` writes its uniform record under its `result_key`, which `set` and `clear` may not touch, so the record appears in the prompts that show the context.
+- **No recovery of an empty tool input in the record.** The handler path records the recovered call (an empty `tool_input` filled from the task) in the observation; a graph runs the same call but can print only the input as extracted.
+- **A timed-out tool has a fixed text.** The record of a failed call carries the closed reason `tool_timeout`, not the registry's message, so the observation cannot carry the timeout value of the tool.
+
+Rows that are equal request for request on a scripted model: a stall (three turns with no tool) and an unknown tool name. `reflexion` has no graph yet.
 
 ## Known limits
 
