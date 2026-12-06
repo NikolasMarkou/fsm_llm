@@ -13,7 +13,11 @@ meta-builder can reuse a rule without the whole load. Each rule says which step 
   equal: the ``hitl`` capability, the ``agents.approval_gate`` binding and an ``await_approval``
   state.
 - V4 ``hole_text_problems``: a hole whose option is free text may not stand where instruction
-  text is read; only a declared ``{{variable}}`` is the text channel of a template.
+  text is read; only a declared ``{{variable}}`` is the text channel of a template. The same rule
+  holds for an expression of a template body (``{"$": ...}``, the ``over`` and ``$key`` of a
+  ``$each``) that reads such an option. ``template_problems``: a template header that is not
+  ``{id}`` and an expression that reads an option the schema does not declare (statically, so it
+  needs no default instance).
 - V7 ``model_problems``: what a document written by a model may not carry (handlers, hooks,
   variants, a generator, an options schema, and the run fields that name code or the driver
   channel).
@@ -22,7 +26,7 @@ Interface contract: ``build_instances(envelope, variables, generators=None) -> P
 ``problems`` are ``[body]`` error lines, ``notes`` info lines); ``pattern_names(envelope) ->
 dict[str, list[str]]`` (keys ``handlers`` and ``generators``, each name once, in document order);
 ``hitl_problems(envelope, bodies) -> list[str]``; ``hole_text_problems(body) -> list[str]``;
-``model_problems(envelope) -> list[str]``. A name that came from a document reaches a line only
+``template_problems(body) -> list[str]``; ``model_problems(envelope) -> list[str]``. A name that came from a document reaches a line only
 through ``capped_line``. Imports no engine module; lazy like ``core.verify.executable``.
 """
 
@@ -48,6 +52,7 @@ from fsm_llm.core.definitions.executable_pattern import (
     HOLE_KEY,
     PatternBody,
 )
+from fsm_llm.core.definitions.expand import TEMPLATE_KEY, option_reads
 from fsm_llm.text import capped_line
 
 __all__ = [
@@ -58,6 +63,7 @@ __all__ = [
     "hole_text_problems",
     "model_problems",
     "pattern_names",
+    "template_problems",
 ]
 
 #: The keys under which a string is instruction or persona text that a model reads. A hole of a
@@ -238,28 +244,88 @@ def _holes_with_parent_key(
             stack.extend((child, key) for child in reversed(current))
 
 
+def _expressions_with_parent_key(
+    node: Any, parent_key: str | None
+) -> Iterator[tuple[Any, str | None]]:
+    """``(expression, key it sits under)`` of every expression of a template in *node*.
+
+    An expression is the value of a well-formed ``{"$": expr}`` node, the ``over`` of a
+    ``$each`` spec and the ``$key`` of an object ``$each``; the first is judged under the key of
+    its parent, the other two under no key (they are not text). The ``do`` of a spec and a
+    ``$value`` are walked on. Iterative, document order; a malformed node is skipped (the
+    expander refuses it with a code).
+    """
+    stack: list[tuple[Any, str | None]] = [(node, parent_key)]
+    while stack:
+        current, key = stack.pop()
+        if isinstance(current, Mapping):
+            if "$" in current:
+                if len(current) == 1:
+                    yield current["$"], key
+                continue
+            pending: list[tuple[Any, str | None]] = []
+            for name, child in current.items():
+                if name == "$each":
+                    for spec in child if isinstance(child, list) else [child]:
+                        if isinstance(spec, Mapping):
+                            yield spec.get("over"), None
+                            pending.append((spec.get("do"), key))
+                elif name == "$key":
+                    yield child, None
+                elif name == "$value":
+                    pending.append((child, None))
+                else:
+                    pending.append((child, str(name)))
+            stack.extend(reversed(pending))
+        elif isinstance(current, list):
+            stack.extend((child, key) for child in reversed(current))
+
+
+def _option_reads_of(expression: Any) -> list[str]:
+    try:
+        return option_reads(expression)
+    except ValueError:  # a malformed tree: the expander refuses it with its own code
+        return []
+
+
 def hole_text_problems(body: PatternBody) -> list[str]:
-    """V4: one line per hole of a free-text option that sits under a text key.
+    """V4: one line per hole or expression of a free-text option that sits under a text key.
 
     The hole of a string option with no ``enum`` would put text the caller chose into
     instruction or persona text; only a declared ``{{variable}}`` may. An ``enum`` string is a
     vocabulary the author listed and may sit anywhere. The ops of the variants are judged with
-    the last segment of the op ``path`` as the key of an op ``value``.
+    the last segment of the op ``path`` as the key of an op ``value``. A template's ``{"$":
+    expr}`` that reads such an option is the same hole by another spelling and is judged the
+    same way.
     """
     properties = body.options_schema.properties
-    sites: list[tuple[str, str | None, str]] = [
-        (name, key, "fsm") for name, key in _holes_with_parent_key(body.fsm, None)
+    sites: list[tuple[str, str | None, str, str]] = [
+        (name, key, "fsm", "hole")
+        for name, key in _holes_with_parent_key(body.fsm, None)
+    ]
+    sites += [
+        (name, key, "fsm", "expression")
+        for expression, key in _expressions_with_parent_key(body.fsm, None)
+        for name in _option_reads_of(expression)
     ]
     for variant, ops in body.variants.items():
         for op in ops:
             path = op.get("path")
             leaf = path.rsplit("/", 1)[-1] if isinstance(path, str) else None
+            where = f"variant {_shown(variant)}"
             sites += [
-                (name, key, f"variant {_shown(variant)}")
+                (name, key, where, "hole")
                 for name, key in _holes_with_parent_key(op.get("value"), leaf)
             ]
+            sites += [
+                (name, key, where, "expression")
+                for expression, key in _expressions_with_parent_key(
+                    op.get("value"), leaf
+                )
+                for name in _option_reads_of(expression)
+            ]
     problems = []
-    for name, key, where in sites:
+    for name, key, where, kind in sites:
         spec = properties.get(name)
         if (
             spec is not None
@@ -268,9 +334,44 @@ def hole_text_problems(body: PatternBody) -> list[str]:
             and key in TEXT_KEYS
         ):
             problems.append(
-                f"the hole of option {_shown(name)} sits under {key!r} in {where}: only a "
+                f"the {kind} of option {_shown(name)} sits under {key!r} in {where}: only a "
                 "declared {{variable}} may put text into instruction text"
             )
+    return list(dict.fromkeys(problems))
+
+
+def template_problems(body: PatternBody) -> list[str]:
+    """V1/V4 of a template body: its header and the options its expressions read.
+
+    Empty for a body with no ``template`` header. A header that is not exactly ``{id}`` (the
+    options of a pattern are its ``options_schema``, never a second declaration) and every
+    expression of the document or of a variant op that reads an option the schema does not
+    declare, one line each (names only). Static, so it holds when an option has no default and
+    the default instance cannot be built.
+    """
+    fsm = body.fsm
+    if not isinstance(fsm, Mapping) or TEMPLATE_KEY not in fsm:
+        return []
+    problems = []
+    header = fsm[TEMPLATE_KEY]
+    if not isinstance(header, Mapping) or set(header) != {"id"}:
+        problems.append(
+            "the template header is {id}: the options of a pattern are its options_schema"
+        )
+    declared = set(body.options_schema.properties)
+    nodes = [(fsm, "fsm")] + [
+        (op.get("value"), f"variant {_shown(variant)}")
+        for variant, ops in body.variants.items()
+        for op in ops
+    ]
+    for node, where in nodes:
+        for expression, _key in _expressions_with_parent_key(node, None):
+            problems += [
+                f"an expression of the template in {where} reads the option "
+                f"{_shown(name)}, which options_schema does not declare"
+                for name in _option_reads_of(expression)
+                if name not in declared
+            ]
     return list(dict.fromkeys(problems))
 
 

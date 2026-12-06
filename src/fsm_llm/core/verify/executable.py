@@ -114,6 +114,7 @@ from .executable_pattern import (
     hitl_problems,
     hole_text_problems,
     pattern_names,
+    template_problems,
 )
 from .executable_pattern import model_problems as pattern_model_problems
 from .executable_workflow import model_problems as workflow_model_problems
@@ -584,6 +585,8 @@ def load_executable(
     if pattern is not None:
         for line in hole_text_problems(pattern.body):
             note("inputs", "error", line)
+        for line in template_problems(pattern.body):
+            note("body", "error", line)
 
     # V5: warnings only
     if definition is not None:

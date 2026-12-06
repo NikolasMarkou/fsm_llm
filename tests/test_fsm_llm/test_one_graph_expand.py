@@ -604,7 +604,7 @@ class TestPlainDocumentsAreUntouched:
         assert expand_document(body) is body
         assert fsm_id_of(FSMDefinition(**body)) == _PINNED[name]
         path = tmp_path / "fsm.json"
-        path.write_text(json.dumps(body))
+        path.write_text(json.dumps(body), encoding="utf-8")
         assert fsm_id_of(load_fsm_from_file(str(path))) == _PINNED[name]
 
     def test_a_sample_of_example_definitions_loads_to_the_same_id(self):
@@ -645,7 +645,7 @@ class TestPlainDocumentsAreUntouched:
 class TestLoadPipeline:
     def _file(self, tmp_path, doc: dict[str, Any] | None = None) -> str:
         path = tmp_path / "template.json"
-        path.write_text(json.dumps(doc or _react_like()))
+        path.write_text(json.dumps(doc or _react_like()), encoding="utf-8")
         return str(path)
 
     def test_the_file_loader_expands(self, tmp_path):

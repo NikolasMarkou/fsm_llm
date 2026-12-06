@@ -45,6 +45,16 @@ Interface contract:
   of the expander's own syntax at any depth (``$``, ``$each``, ``$key``, ``$value``); the model
   refusals (G5 and V7, code ``template-set``) read it. ``$hole`` of a pattern body is another
   mechanism and is not syntax of this module.
+- ``expand_with_options(doc, options) -> dict``: the entry of a ``pattern`` body (plan b6b24aef
+  step 1): the header is ``{"id": ...}`` alone, the effective options are exactly the *options*
+  the pattern resolved (one option mechanism, so a header ``options`` is ``bad_header``), and an
+  option value that could carry syntax into the document is refused first
+  (``refuse_option_syntax``).
+- ``refuse_option_syntax(options)``: ``ExpansionError`` code ``option_syntax`` for a dict key
+  starting with ``$`` at any depth of an option value, ``option_marker`` for a text holding
+  ``{{``; ``details["option"]`` names the option, never its value.
+- ``option_reads(expression) -> list[str]``: the option names (first segment after ``options.``)
+  an expression reads, in order, each once; ``ValueError`` for a malformed tree.
 
 The walk is iterative (a trampoline of generators over an explicit stack), so a deep document
 raises ``too_deep`` and never ``RecursionError``.
@@ -79,7 +89,10 @@ __all__ = [
     "ExpansionError",
     "expand_document",
     "expand_template",
+    "expand_with_options",
     "is_template",
+    "option_reads",
+    "refuse_option_syntax",
     "template_identity",
     "template_syntax_found",
 ]
@@ -100,6 +113,8 @@ EXPANSION_CODES: frozenset[str] = frozenset(
         "bad_each",
         "bad_each_source",
         "bad_binding",
+        "option_syntax",
+        "option_marker",
         "reserved_key",
         "duplicate_key",
         "origin_set",
@@ -238,6 +253,20 @@ def _copy_json(value: Any, budget: _Budget, what: str) -> Any:
     return root
 
 
+def option_reads(expression: Any) -> list[str]:
+    """The option names *expression* reads: the first segment after ``options.``, each once, in order.
+
+    The one reader of "which options does this expression name": the evaluator (``unbound_option``)
+    and the verifier of a pattern template (V4) both call it. ``ValueError`` for a tree the walk
+    refuses (the evaluator reports it as ``bad_expression``).
+    """
+    found: dict[str, None] = {}
+    for name in _logic_read_names(expression):
+        if isinstance(name, str) and name.startswith("options."):
+            found[name.split(".")[1]] = None
+    return list(found)
+
+
 class _Run:
     """One expansion: the options, the budget and the expression evaluator."""
 
@@ -252,10 +281,7 @@ class _Run:
         self.budget.evaluation()
         try:
             check_logic_operators(expression)
-            for name in _logic_read_names(expression):
-                if not isinstance(name, str) or not name.startswith("options."):
-                    continue
-                option = name.split(".")[1]
+            for option in option_reads(expression):
                 if option not in self.options:
                     raise ExpansionError(
                         f"{where} reads the option {_shown(option)}, which is not declared",
@@ -447,6 +473,69 @@ def expand_template(
             code="output_too_large",
         )
     return result
+
+
+def refuse_option_syntax(options: Mapping[str, Any]) -> None:
+    """Refuse an option value that could put template syntax or a text marker into a document.
+
+    A pattern fills holes (and text variables) BEFORE it expands, so an option value reaches the
+    expander as document text: a dict key starting with ``$`` (``$``, ``$each``, ``$key``,
+    ``$value``, and any other, which the expander refuses as ``reserved_key`` anyway) would be
+    EVALUATED. Refused with ``option_syntax``; a text holding ``{{`` is refused with
+    ``option_marker`` (a marker an option supplies must never reach a later text pass). The cost,
+    named: a ``json`` option holding a JSON Schema ``$ref`` or ``$schema`` is refused in a
+    template. Iterative, one pass; the message names the option only.
+    """
+    for name, value in options.items():
+        stack: list[Any] = [value]
+        seen: set[int] = set()
+        while stack:
+            node = stack.pop()
+            if isinstance(node, str):
+                if "{{" in node:
+                    raise ExpansionError(
+                        f"the option {_shown(name)} holds a {{{{ marker: an option value "
+                        "never carries one into a template",
+                        code="option_marker",
+                        details={"option": str(name)},
+                    )
+            elif isinstance(node, (Mapping, list, tuple)) and id(node) not in seen:
+                seen.add(id(node))
+                if isinstance(node, Mapping):
+                    for key in node:
+                        if isinstance(key, str) and key.startswith("$"):
+                            raise ExpansionError(
+                                f"the option {_shown(name)} holds a key starting with $: "
+                                "an option value never carries template syntax",
+                                code="option_syntax",
+                                details={"option": str(name)},
+                            )
+                    stack.extend(node.values())
+                else:
+                    stack.extend(node)
+
+
+def expand_with_options(
+    doc: Mapping[str, Any], options: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Expand the template *doc* of a pattern body over its resolved *options* (see the module doc).
+
+    The header is exactly ``{"id": ...}`` (``bad_header`` otherwise: the options of a pattern are
+    its options schema, there is no second declaration); *options* are the effective options
+    as they are (validated by the pattern, never merged with a header), checked by
+    ``refuse_option_syntax`` before anything is evaluated.
+    """
+    if not is_template(doc):
+        raise ExpansionError("not a template: no template header", code="bad_header")
+    header = doc[TEMPLATE_KEY]
+    if not isinstance(header, Mapping) or set(header) != {"id"}:
+        raise ExpansionError(
+            "a pattern template header is {id}: its options are the options schema of the pattern",
+            code="bad_header",
+        )
+    stamp = _check_id(header["id"])
+    refuse_option_syntax(options)
+    return expand_template(doc, options, template_id=stamp)
 
 
 def _effective(

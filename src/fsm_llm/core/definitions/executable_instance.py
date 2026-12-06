@@ -21,6 +21,19 @@ the caller's ``generators`` lookup (``name -> callable | None``) on the resolved
 lookup, or a name it does not know, it raises ``GeneratorUnavailableError``. Template identity never
 reads options or variants chosen; instance identity is the digest of the instantiated FSM.
 
+A pattern body that carries a ``template`` header (plan b6b24aef step 1, ``core.definitions.expand``)
+is a TEMPLATE. The order is fixed: options resolved, variants applied, holes and text variables
+filled, then the template EXPANDED over the resolved options (``expand_with_options``: the header
+is ``{id}`` alone, the options of the pattern are the only options). Holes and variables are
+filled first because an expanded document has no ``$hole`` left to fill (the expander refuses
+every ``$`` key but its own), so an option value reaches the expander as document text: one with a
+``$`` key or a ``{{`` marker is refused before anything is evaluated (``option_syntax``,
+``option_marker``). The instance identity is the ``definition_digest`` of the EXPANDED, loaded
+definition (every state carries ``origin`` = the template id); the template identity is, as
+always, the digest of the document as written, so a body with no header keeps every digest it had.
+An expansion refusal is one ``TemplateExpansionError`` (an ``InstantiationError``) with the stable
+``code`` of ``EXPANSION_CODES``; its text never holds a value.
+
 Interface contract: as the ``executable`` module docstring states it for ``identity_of``,
 ``instantiate_envelope`` and ``rebuild_instance``. ``canonical_digest(payload) -> str`` is the
 64-hex sha256 of the sorted-key JSON; ``substitute_variables(node, values)`` is a pure copy;
@@ -64,12 +77,14 @@ from .executable_pattern import (
     resolve_options,
 )
 from .executable_workflow import WorkflowBody
+from .expand import ExpansionError, expand_with_options
 from .fsm import FSMDefinition, definition_digest
 from .limits import nests_deeper_than
 
 __all__ = [
     "GeneratorLookup",
     "GeneratorUnavailableError",
+    "TemplateExpansionError",
     "canonical_digest",
     "identity_of",
     "instantiate_body",
@@ -89,6 +104,19 @@ GeneratorLookup = Callable[
 
 class GeneratorUnavailableError(InstantiationError):
     """A pattern declares a generator and the caller gave no lookup that knows its name."""
+
+
+class TemplateExpansionError(InstantiationError):
+    """The template body of a pattern did not expand; ``code`` is one of ``EXPANSION_CODES``.
+
+    The text is the code and, for an option refusal, the option NAME: never a value, an
+    expression or a document string (the expander's own message may quote one).
+    """
+
+    def __init__(self, code: str, option: str | None = None):
+        at = "" if option is None else f", option {option!r}"
+        super().__init__(f"the template does not expand ({code}{at})")
+        self.code = code
 
 
 def canonical_digest(payload: Mapping[str, Any]) -> str:
@@ -423,8 +451,18 @@ def _pattern_instance(
         filled = fill_holes(
             patched, resolved, lambda text: substitute_variables(text, values)
         )
+        # a template body is expanded AFTER the fill, never before (see the module text)
+        if "template" in patched:
+            filled = expand_with_options(filled, resolved)
+            if nests_deeper_than(filled, MAX_DOCUMENT_DEPTH):
+                raise InstantiationError(
+                    f"the expanded body nests deeper than {MAX_DOCUMENT_DEPTH} levels"
+                )
     except PatternBodyError as error:
         raise InstantiationError(str(error)) from None
+    except ExpansionError as error:
+        option = (error.details or {}).get("option")
+        raise TemplateExpansionError(error.code, option) from None
     return filled, record
 
 

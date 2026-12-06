@@ -1094,6 +1094,8 @@ fsm_llm.core.definitions.executable.schema_text def() -> str
 # fsm_llm.core.definitions.executable_instance
 fsm_llm.core.definitions.executable_instance.GeneratorLookup alias Callable[[str], Callable[[Mapping[str, Any]], Mapping[str, Any]] | None]
 fsm_llm.core.definitions.executable_instance.GeneratorUnavailableError class(InstantiationError)
+fsm_llm.core.definitions.executable_instance.TemplateExpansionError class(InstantiationError)
+  def __init__(self, code: str, option: str | None = None)
 fsm_llm.core.definitions.executable_instance.canonical_digest def(payload: Mapping[str, Any]) -> str
 fsm_llm.core.definitions.executable_instance.identity_of def(template: ExecutableEnvelope, instance: FSMDefinition | Mapping[str, Any] | None = None) -> Identity
 fsm_llm.core.definitions.executable_instance.instantiate_body def(envelope: ExecutableEnvelope, options: Mapping[str, Any] | None = None, *, variants: Sequence[str] = (), variables: Mapping[str, str] | None = None, generators: GeneratorLookup | None = None) -> dict[str, Any]

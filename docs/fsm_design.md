@@ -495,6 +495,7 @@ A definition whose top level has a `template` header is a template: it is expand
 - **Origin.** Every state of the output gets `origin` equal to the template id; a template state that sets `origin` itself is `origin_set`.
 - **Identity.** The `fsm_id` of an expanded definition is the digest of the EXPANDED definition, as for any definition (so two option sets give two ids). `fsm_llm.core.definitions.expand.template_identity(doc, options)` is the digest of the template document plus the effective options.
 - **A model never writes a template.** G5 (`template-set`) and V7 (a model-origin body) refuse a top-level `template` key and any key of the syntax (`$`, `$each`, `$key`, `$value`) at any depth. `$hole` of a pattern body is a different mechanism and is not judged. `fsm-llm-validate --upgrade` never rewrites a template file.
+- **A pattern body may be a template** (plan b6b24aef, step 1). The `body.fsm` of a `pattern` executable may carry the header `{"template": {"id": "..."}}` with no `options`: the options are the ones of the pattern, and instantiation expands it after the variants, the holes and the text variables are filled. An option value with a `$` key or a `{{` is refused there (`option_syntax`, `option_marker`). Contract: [Executables](executables.md#the-pattern-body).
 
 ## Designing for Agents
 
