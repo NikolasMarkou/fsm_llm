@@ -976,12 +976,109 @@
                     },
                     " | Input: ",
                     {
-                      "var": "tool_input"
+                      "if": [
+                        {
+                          "!!": [
+                            {
+                              "var": "tool_input"
+                            }
+                          ]
+                        },
+                        {
+                          "var": "tool_input"
+                        },
+                        {
+                          "obj": [
+                            "x",
+                            {
+                              "var": "task"
+                            }
+                          ]
+                        }
+                      ]
                     },
                     " | Result: ",
                     {
                       "var": "call_result.value"
                     }
+                  ]
+                }
+              ]
+            },
+            "agent_trace": {
+              "merge": [
+                {
+                  "var": "agent_trace"
+                },
+                {
+                  "obj": [
+                    "iteration",
+                    {
+                      "var": "visits.tool_ran"
+                    },
+                    "thought",
+                    "",
+                    "action",
+                    {
+                      "cat": [
+                        {
+                          "var": "tool_name"
+                        },
+                        "(",
+                        {
+                          "if": [
+                            {
+                              "!!": [
+                                {
+                                  "var": "tool_input"
+                                }
+                              ]
+                            },
+                            {
+                              "var": "tool_input"
+                            },
+                            {
+                              "obj": [
+                                "x",
+                                {
+                                  "var": "task"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        ")"
+                      ]
+                    },
+                    "observation",
+                    {
+                      "var": "call_result.value"
+                    },
+                    "tool_input",
+                    {
+                      "if": [
+                        {
+                          "!!": [
+                            {
+                              "var": "tool_input"
+                            }
+                          ]
+                        },
+                        {
+                          "var": "tool_input"
+                        },
+                        {
+                          "obj": [
+                            "x",
+                            {
+                              "var": "task"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "tool_status",
+                    "success"
                   ]
                 }
               ]
@@ -1069,7 +1166,26 @@
                     },
                     " | Input: ",
                     {
-                      "var": "tool_input"
+                      "if": [
+                        {
+                          "!!": [
+                            {
+                              "var": "tool_input"
+                            }
+                          ]
+                        },
+                        {
+                          "var": "tool_input"
+                        },
+                        {
+                          "obj": [
+                            "x",
+                            {
+                              "var": "task"
+                            }
+                          ]
+                        }
+                      ]
                     },
                     " | Result: ",
                     {
@@ -1079,6 +1195,103 @@
                           "var": "tool_name"
                         },
                         "' stopped waiting; its outcome is unknown"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "agent_trace": {
+              "merge": [
+                {
+                  "var": "agent_trace"
+                },
+                {
+                  "obj": [
+                    "iteration",
+                    {
+                      "var": "visits.tool_ran"
+                    },
+                    "thought",
+                    "",
+                    "action",
+                    {
+                      "cat": [
+                        {
+                          "var": "tool_name"
+                        },
+                        "(",
+                        {
+                          "if": [
+                            {
+                              "!!": [
+                                {
+                                  "var": "tool_input"
+                                }
+                              ]
+                            },
+                            {
+                              "var": "tool_input"
+                            },
+                            {
+                              "obj": [
+                                "x",
+                                {
+                                  "var": "task"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        ")"
+                      ]
+                    },
+                    "observation",
+                    {
+                      "cat": [
+                        "[TOOL OUTCOME UNKNOWN] Error: Tool '",
+                        {
+                          "var": "tool_name"
+                        },
+                        "' stopped waiting; its outcome is unknown"
+                      ]
+                    },
+                    "tool_input",
+                    {
+                      "if": [
+                        {
+                          "!!": [
+                            {
+                              "var": "tool_input"
+                            }
+                          ]
+                        },
+                        {
+                          "var": "tool_input"
+                        },
+                        {
+                          "obj": [
+                            "x",
+                            {
+                              "var": "task"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "tool_status",
+                    {
+                      "if": [
+                        {
+                          "==": [
+                            {
+                              "var": "call_result.reason"
+                            },
+                            "tool_timeout"
+                          ]
+                        },
+                        "unknown",
+                        "failed"
                       ]
                     }
                   ]
@@ -1160,7 +1373,26 @@
                 },
                 "(",
                 {
-                  "var": "tool_input"
+                  "if": [
+                    {
+                      "!!": [
+                        {
+                          "var": "tool_input"
+                        }
+                      ]
+                    },
+                    {
+                      "var": "tool_input"
+                    },
+                    {
+                      "obj": [
+                        "x",
+                        {
+                          "var": "task"
+                        }
+                      ]
+                    }
+                  ]
                 },
                 "). Do not repeat it; choose another tool or approach."
               ]
@@ -1176,7 +1408,26 @@
                         },
                         "(",
                         {
-                          "var": "tool_input"
+                          "if": [
+                            {
+                              "!!": [
+                                {
+                                  "var": "tool_input"
+                                }
+                              ]
+                            },
+                            {
+                              "var": "tool_input"
+                            },
+                            {
+                              "obj": [
+                                "x",
+                                {
+                                  "var": "task"
+                                }
+                              ]
+                            }
+                          ]
                         },
                         "): was refused by the human approver and was not performed."
                       ]
@@ -1210,7 +1461,26 @@
                         },
                         "(",
                         {
-                          "var": "tool_input"
+                          "if": [
+                            {
+                              "!!": [
+                                {
+                                  "var": "tool_input"
+                                }
+                              ]
+                            },
+                            {
+                              "var": "tool_input"
+                            },
+                            {
+                              "obj": [
+                                "x",
+                                {
+                                  "var": "task"
+                                }
+                              ]
+                            }
+                          ]
                         },
                         "): was refused by the human approver and was not performed."
                       ]

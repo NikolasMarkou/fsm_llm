@@ -17,7 +17,8 @@ Interface contract:
   ``State '<id>':`` prefix, else ``None``. Read by ``getattr``. It refuses a ``say`` on a state
   that also sets ``response_instructions`` (two reply sources), a ``set`` or ``clear``
   key that is not a public name (blank, internal-prefixed, reserved, ``visits``, secret-looking,
-  too long: ``checked_public_names``, the one name rule of the host keys), a ``clear`` that lists a
+  too long: ``checked_public_names``, the one name rule of the host keys; ``agent_trace`` is a
+  public name for a ``set`` only, plan 984b4c50 D-005), a ``clear`` that lists a
   key twice, a ``set`` expression that is not well-formed JsonLogic over the operator allow-list
   (``check_logic_operators``, the one gate rule) and a ``result`` on a state that has
   transitions. The loader applies it for EVERY origin: a model-origin gate (G5, V7) adds the
@@ -43,7 +44,11 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from fsm_llm.constants import CONTEXT_KEY_VISITS, CONTEXT_KEY_VISITS_INTERNAL
+from fsm_llm.constants import (
+    CONTEXT_KEY_AGENT_TRACE,
+    CONTEXT_KEY_VISITS,
+    CONTEXT_KEY_VISITS_INTERNAL,
+)
 from fsm_llm.core.codes import Reason, Status
 
 from .kinds import checked_public_names
@@ -95,8 +100,15 @@ def arrival_state_problem(state: Any) -> str | None:
         )
     assignments = getattr(state, "set", None)
     if assignments:
+        # `agent_trace` is the one framework key a `set` may write: the trace an agent document
+        # keeps (an agent graph builds each entry with `obj`), plan 984b4c50 D-005. A `clear`
+        # and a `result_key` still refuse it, and the model-origin gates (G5, V7) refuse it in
+        # both places, so a model-written document never writes the trace.
         try:
-            checked_public_names(list(assignments), argument="set")
+            checked_public_names(
+                [name for name in assignments if name != CONTEXT_KEY_AGENT_TRACE],
+                argument="set",
+            )
         except ValueError as error:
             return str(error)
         for key, expression in assignments.items():

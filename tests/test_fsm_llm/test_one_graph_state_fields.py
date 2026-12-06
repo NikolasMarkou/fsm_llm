@@ -185,7 +185,6 @@ class TestNamesAreValidated:
             "_conversation_id",  # a RESERVED_CONTEXT_KEYS member
             CONTEXT_KEY_VISITS_INTERNAL,
             CONTEXT_KEY_VISITS,
-            "agent_trace",
             "api_key",
             "password",
             "",
@@ -196,6 +195,17 @@ class TestNamesAreValidated:
     def test_a_set_or_clear_key_that_is_not_public_is_refused(self, name):
         assert "public key names" in _refused(_definition(start={"set": {name: 1}}))
         assert "public key names" in _refused(_definition(start={"clear": [name]}))
+
+    def test_agent_trace_is_the_one_framework_key_a_set_may_write(self):
+        """plan 984b4c50 D-005: an agent graph builds its trace entries with `obj`; a `clear` and
+        a result key still refuse the name, and the model-origin gates refuse both (below)."""
+        assert FSMDefinition(**_definition(start={"set": {"agent_trace": []}}))
+        assert "public key names" in _refused(
+            _definition(start={"clear": ["agent_trace"]})
+        )
+        assert "public key names" in _refused(
+            _definition(start={"set": {"agent_trace": [], "_hidden": 1}})
+        )
 
     def test_every_reserved_name_is_refused_as_a_set_key(self):
         for name in RESERVED_CONTEXT_KEYS | RESERVED_PUBLIC_CONTEXT_KEYS:

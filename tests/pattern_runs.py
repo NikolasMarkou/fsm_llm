@@ -707,6 +707,12 @@ def _request_row(call: str, request: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def _request_text(call: str, request: dict[str, Any]) -> dict[str, Any]:
+    """The normalised request itself (the text ``_request_row`` hashes), for a structural diff."""
+    text = normalise(json.dumps(request, sort_keys=True, ensure_ascii=True))
+    return {"call": call, "label": _label(call, request), "request": json.loads(text)}
+
+
 def _outcome(result: Any) -> dict[str, Any]:
     trace = result.trace
     return {
@@ -736,6 +742,7 @@ def _run(case: Case) -> dict[str, Any]:
     with _frozen_today(), mock.patch.object(BaseAgent, "_prepare_run_api", _spy):
         if case.native:
             result_or_error, requests = _run_native(case)
+            texts: list[dict[str, Any]] = []
         else:
             agent = case.build(model)
             try:
@@ -747,6 +754,7 @@ def _run(case: Case) -> dict[str, Any]:
             except Exception as exc:  # recorded, never propagated
                 result_or_error = {"raised": type(exc).__name__}
             requests = [_request_row(call, req) for call, req in model.log]
+            texts = [_request_text(call, req) for call, req in model.log]
     outcome = (
         result_or_error
         if isinstance(result_or_error, dict)
@@ -758,6 +766,7 @@ def _run(case: Case) -> dict[str, Any]:
         "handlers": seen[0] if len(seen) == 1 else seen,
         "requests": requests,
         "outcome": outcome,
+        "texts": texts,
     }
 
 
@@ -796,7 +805,62 @@ def run_graph_case(
         script=script or {},
     )
     run = _run(case)
-    return {"requests": run["requests"], "outcome": run["outcome"]}
+    return {
+        "requests": run["requests"],
+        "outcome": run["outcome"],
+        "texts": run["texts"],
+    }
+
+
+#: The graph rows: ``row -> (graph document, tools factory, approver factory, max_iterations)``. A row
+#: has the name of the handler row it is compared with (``run_case(row)``): the same task, the same
+#: scripted model, the same tools and approver. The graph golden (``graph_request_bytes``) holds one
+#: entry per row.
+GRAPH_ROWS: dict[
+    str, tuple[str, Callable[[], ToolRegistry], Callable[[], Any], int]
+] = {
+    "react": ("react", lambda: _tools(many=True), lambda: None, 5),
+    "react_approval": ("react_approval", lambda: _tools(flagged=True), _hitl, 5),
+    "react_denied": ("react_approval", lambda: _tools(flagged=True), _denying, 5),
+    "react_stall": ("react", _tools, lambda: None, 5),
+    "react_forced_stop": ("react", _tools, lambda: None, 3),
+    "react_unknown_tool": ("react", _tools, lambda: None, 5),
+    "react_empty_input": ("react", _tools, lambda: None, 5),
+    "react_timed_out_tool": ("react", _slow_tools, lambda: None, 5),
+}
+
+
+def run_graph_row(name: str) -> dict[str, Any]:
+    """Run the graph row *name* of ``GRAPH_ROWS``: ``{"requests", "outcome", "texts"}``.
+
+    The task, tool name and script are those of the handler case of the same name (``CASES()``), so a
+    row compares the two paths on the same scripted model. A name that is no row is a ``KeyError``.
+    """
+    document, tools, approver, max_iterations = GRAPH_ROWS[name]
+    case = CASES()[name]
+    return run_graph_case(
+        graph_doc(document),
+        tools=tools,
+        approver=approver,
+        task=case.task,
+        tool=case.tool,
+        script=case.script,
+        max_iterations=max_iterations,
+    )
+
+
+def graph_request_bytes() -> dict[str, Any]:
+    """``row -> {requests, outcome}`` of one scripted graph run: the graph request-byte golden.
+
+    Written by ``python -m tests.executables_corpus --write`` (``tests/fixtures/executables/
+    pattern_graph_request_bytes.json``); never edited by hand. The graph form's OWN golden: the rows
+    that differ from the handler path differ by the named differences of ``tests/graph_differences.py``.
+    """
+    out = {}
+    for name in GRAPH_ROWS:
+        run = run_graph_row(name)
+        out[name] = {"requests": run["requests"], "outcome": run["outcome"]}
+    return out
 
 
 def _run_native(case: Case) -> tuple[Any, list[Any]]:
