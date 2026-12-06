@@ -326,7 +326,8 @@ MAX_JSONLOGIC_DEPTH = 50
 #: depth bound alone cannot stop `map` over `map` over `map`: this one does.
 MAX_JSONLOGIC_ITERATIONS = 10_000
 
-#: Longest array `map`, `filter` and `merge` may produce in one evaluation.
+#: Longest array `map`, `filter` and `merge` may produce in one evaluation, and the
+#: most key and value pairs of one `obj`.
 MAX_JSONLOGIC_RESULT_ITEMS = 1_000
 
 #: Longest string a `reduce` accumulator may hold between two steps: a `cat` of
@@ -390,6 +391,7 @@ ALLOWED_JSONLOGIC_OPERATIONS = {
     "some",
     "none",
     "merge",
+    "obj",
 }
 
 

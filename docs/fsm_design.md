@@ -53,6 +53,8 @@ Conditions can also test lists with the array operators `map`, `filter`, `reduce
 {"all": [{"var": "items"}, {">": [{"var": "qty"}, 0]}]}
 ```
 
+The operator `obj` builds an object from alternating key and value arguments, for the fields of a `set` expression or a record: `{"obj": ["name", {"var": "n"}, "count", {"+": [{"var": "k"}, 1]}]}`. Keys are evaluated and must be non-empty strings, an odd number of arguments or a repeated key is an error (the last one never wins), one object holds at most 1,000 pairs, and `{"obj": []}` is the empty object (a bare `{}` is not valid logic). The keys of the built object are data: only the key of a `set` entry becomes a context key. A list literal is data, so build a list of objects with `map` or `merge` over bare `obj` arguments, not with `obj` inside a list literal.
+
 ### 3. Graceful Error Handling
 
 Always provide paths for error cases -- avoid dead-end states with no transitions.
