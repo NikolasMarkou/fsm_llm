@@ -309,6 +309,13 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
         (D-033); ``None`` for no such id, another kind or a code-backed pattern."""
         return _as_base(self._snapshot.latest.get(id))
 
+    @property
+    def mounted_tools(self) -> Any:
+        """The tool source mounted by ``mount_tools``, or ``None`` (what a ``call`` state runs a
+        primitive on when the host gave no ``tools=``)."""
+        mount = self._mount
+        return None if mount is None else mount.tools
+
     def mount_tools(self, tools: Any) -> ToolMount:
         """Mount the tools of a ``ToolRegistry`` by id (see the module docstring)."""
         source = check_tools(tools)

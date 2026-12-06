@@ -52,7 +52,6 @@ Interface contract:
 
 from __future__ import annotations
 
-import copy
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, TypeGuard
@@ -68,6 +67,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.engine.kinds import StateExecutor, executor_for
 from fsm_llm.engine.kinds.call import is_delegated_running
+from fsm_llm.engine.kinds.call_inputs import call_inputs
 from fsm_llm.engine.kinds.call_records import (
     chosen_target,
     final_record,
@@ -81,7 +81,9 @@ from fsm_llm.engine.kinds.requests import (
 from fsm_llm.engine.kinds.targets import (
     TARGET_MODE_DELEGATED,
     TARGET_MODE_FRAME,
+    TARGET_MODE_PRIMITIVE,
     DelegatedTarget,
+    ResolvedPrimitive,
     ResolvedTarget,
 )
 from fsm_llm.llm.failures import reason_of_llm_error
@@ -91,6 +93,7 @@ from fsm_llm.runtime.usage import watch_frame_signals, watch_provider_errors
 
 from .delegated import RunMark, flush_run_ends, settle_delegated
 from .pop_outcome import _child_view, _outcome, _pushed_target
+from .primitive_run import is_primitive_running, settle_primitive
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
@@ -224,11 +227,12 @@ def _is_request(record: Any, state_id: str) -> TypeGuard[dict[str, Any]]:
 def _is_unknown_mode(record: Any, state_id: str, *, delegated_ok: bool = True) -> bool:
     """A ``running`` record of this state whose ``mode`` is neither ``frame`` nor ``delegated``
     (a handler, an older snapshot): on a ``call`` state a delegated record is never an unknown
-    mode, it is the run host's (K7.4). ``delegated_ok=False`` is the synthesize path: that kind
+    mode, it is the run host's (K7.4) and a primitive record is the one ``primitive_run.py`` applies.
+    ``delegated_ok=False`` is the synthesize path: that kind
     never delegates, so a forged ``delegated`` record is an unknown mode there too and fails
     instead of waiting for a host that was never asked."""
     modes = (
-        (TARGET_MODE_FRAME, TARGET_MODE_DELEGATED)
+        (TARGET_MODE_FRAME, TARGET_MODE_DELEGATED, TARGET_MODE_PRIMITIVE)
         if delegated_ok
         else (TARGET_MODE_FRAME,)
     )
@@ -409,6 +413,11 @@ async def _try_push(
             return await settle_delegated(
                 api, root_id, frames, state, config, data, _refuse
             )
+        if is_primitive_running(record, state_id):
+            # a tool: applied in place after the commit, once, never pushed (plan 31d45e86)
+            return await settle_primitive(
+                api, root_id, frames, state, config, data, _refuse
+            )
         if _is_unknown_mode(record, state_id):
             # no host of another mode exists in this phase: fail, never wait forever (D-028 (2))
             target = chosen_target(config, data)
@@ -439,15 +448,12 @@ async def _try_push(
             api, root_id, state_id, config, Reason.UNKNOWN_TARGET, target, None
         )
         return True
-    inputs: dict[str, Any] = {}
-    for name in config.inputs:
-        value = data.get(name)
-        if value is None:
-            await _refuse(
-                api, root_id, state_id, config, Reason.INPUTS_MISSING, target, resolved
-            )
-            return True
-        inputs[name] = copy.deepcopy(value)
+    inputs = call_inputs(config, data, copy_values=True)
+    if inputs is None:
+        await _refuse(
+            api, root_id, state_id, config, Reason.INPUTS_MISSING, target, resolved
+        )
+        return True
 
     async def refuse(reason: Reason) -> None:
         await _refuse(api, root_id, state_id, config, reason, target, resolved)
@@ -587,7 +593,7 @@ async def _refuse(
     config: CallStateConfig,
     reason: Reason,
     target: str | None,
-    resolved: ResolvedTarget | DelegatedTarget | None,
+    resolved: ResolvedTarget | DelegatedTarget | ResolvedPrimitive | None,
 ) -> None:
     """Write the FINAL ``failed`` record of a call settle cannot run (through ``update_context``,
     so the log holds it like any context write); the failure edge fires on the next turn."""
@@ -597,6 +603,6 @@ async def _refuse(
         reason,
         target,
         None if resolved is None else resolved.template_identity,
-        None if resolved is None else resolved.instance_identity,
+        getattr(resolved, "instance_identity", None),  # a primitive has none
     )
     api.update_context(root_id, {config.result_key: final})

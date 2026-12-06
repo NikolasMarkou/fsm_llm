@@ -487,7 +487,7 @@ def _taint_findings(definition: Any, facts: RoleFacts) -> list[CheckFinding]:
             acting = [
                 (n, t) for n, t in _held(target_role, facts) if t.read_only is not True
             ]
-            shared = sorted(set(source_call.returns) & set(target_call.inputs))
+            shared = sorted(set(source_call.returns) & set(target_call.input_reads))
             if not acting or not shared:
                 continue
             keys = ", ".join(f"'{key}'" for key in shared)

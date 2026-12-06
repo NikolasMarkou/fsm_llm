@@ -201,7 +201,8 @@ def definition_counts_visits(definition: Any) -> bool:
     """Whether the engine keeps the visit counter for *definition*.
 
     Contract: *definition* is a loaded ``FSMDefinition``. True when a gate or a ``set``
-    expression reads ``visits`` (a computed read name counts: it may name it), or a state has
+    expression or a ``call`` input expression reads ``visits`` (a computed read name counts: it
+    may name it), or a state has
     ``set``, ``clear`` or ``say``; False otherwise, and then the engine writes no ``_visits`` key,
     so the context, the snapshots and the log blobs of such a definition are as they were before
     the counter existed. The answer is memoized per definition object. Never raises.
@@ -231,6 +232,11 @@ def _scan_counts_visits(definition: Any) -> bool:
             return True
         if getattr(state, "say", None) is not None:
             return True
+        inputs = getattr(getattr(state, "call", None), "inputs", None)
+        if isinstance(inputs, Mapping) and any(
+            _reads_visits(expression) for expression in inputs.values()
+        ):
+            return True  # a call input expression reads the counter
         for transition in getattr(state, "transitions", None) or ():
             for condition in getattr(transition, "conditions", None) or ():
                 if _reads_visits(getattr(condition, "logic", None)):

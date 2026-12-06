@@ -362,6 +362,27 @@ Design rules:
 - The result key is skip-if-set per call state. A call state revisited after a final `call_result` of its own state does not call again unless the state clears the key on entry (`clear_keys_on_entry`).
 - Known limits: a target of kind `procedure` runs with no lifecycle check, so do not list a model-written procedure in a `choose` list an untrusted value can reach; a child ended from outside (`end_conversation` on the child) leaves the parent stuck until the host ends the root; delegated mode (a built-in pattern as a polled child run on a daemon thread, with `API(targets=ExecutableTargets(registry, context))`) is built for patterns only, with its limits stated in [Executables](executables.md): a handle the host never saw (after a fork, a restore or a restart) ends `failed/run_lost` and nothing is re-run; a deadline or a cancel only detaches a pattern that may keep running; a delegated parent spends one step per poll and `aadvance` waits at most 0.5 seconds once; `max_seconds` defaults to 600 and is capped at 3600; each merged return is capped at 8000 characters and the pseudo output `answer` reads the pattern's answer; a `workflow` target runs delegated like a pattern, only when the host's `ExecutableTargets` context binds its `requires.callables` (otherwise the call ends `failed/unknown_target`), and has no persisted instance (roadmap E5.3 carried); the mark that owes `run/end` is in memory.
 
+### A tool as the target, and inputs as expressions
+
+A `call` state may name a TOOL instead of an executable (plan 31d45e86, step 7; one namespace, [Executables](executables.md#one-namespace-tools-are-primitives)). Give the engine the tools with `API(tools=ToolRegistry)`; a name that no executable answers is looked up there, in `choose.targets` as well (a list may mix tool names and executable ids). The tool is applied IN PLACE: no frame is pushed. The turn that enters the state only DECIDES (it writes a `running` record of `mode: primitive`, which rolls back with the turn); after the turn committed, `settle` writes a `started` marker into that record, runs the tool once on a worker thread and writes ONE final record plus the declared `returns`. A tool that needs a person's approval is refused with `failed/approval_required` and never runs (the approval gate in the call form comes with the next step of the plan).
+
+`inputs` is either a list of parent context key names (the shorthand: each key is handed over under its own name, so the tool's parameters have those names) or, since definition version 5.0, a mapping `{parameter: JsonLogic expression}`:
+
+```json
+"call": {"target": "add",
+         "inputs": {"a": {"+": [{"var": "n"}, 1]}, "b": {"var": "visits.work"}},
+         "returns": {"total": "value"}, "on_failure": "apology"}
+```
+
+Each expression is evaluated by the one evaluator over the context data plus the `visits` overlay when the call is decided and again, from the parent's own state, when settle runs the tool. A parameter name is a public, non-reserved, non-secret key name (at most 64 parameters); an expression must be well-formed JsonLogic over the gate allow-list and may not read a key by a computed name. A value that is missing (`null`), an expression the evaluator refuses, a parameter the tool does not have, a required parameter that is not given and a value of the wrong JSON type all end the call `failed/inputs_missing` before the tool is asked. The keys an expression reads count as reads of the state for the data-flow check, and an expression that reads `visits` turns the visit counter on. An empty mapping is refused (write `[]`).
+
+- `returns` maps a parent key to a child output; the one output of a tool is `value`. A declared entry that names another output, or a tool that returned nothing, ends `failed/return_keys_missing` and merges nothing. A value is cut to 8000 characters in the record and in the merge.
+- The final record is `{status, state, reason, target, template_identity, instance_identity, value}`: `instance_identity` is always null for a tool and `value` is present only for a non-null result.
+- A tool that raises ends `failed/unexpected_error` (its message never reaches the record). A tool that outlasts its own `timeout_seconds` ends `failed/tool_timeout`: the status is `failed` so that the `on_failure` edge fires, and the reason says the OUTCOME IS UNKNOWN (the tool may still run and its side effect may still land). `max_steps` and `max_seconds` of the call do not apply to a tool.
+- A started tool never runs twice. A record that carries `started` and no final end (a cancel while the tool ran, a crash, a snapshot taken mid-run and restored) ends `failed/run_lost` at the next entry, and nothing is re-run.
+- A role on a call state that names a tool ends `failed/push_failed` (a role is served by a delegated pattern only).
+
+
 The reference is the Call state section of [api_reference.md](./api_reference.md).
 
 ## Roles per Phase (`roles`, `role`)

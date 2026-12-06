@@ -129,9 +129,7 @@ class TestRunLost:
         self,
     ) -> None:
         values = [m.value for m in Reason]
-        assert (
-            len(values) == 21
-        )  # `malformed_output` is the 21st (plan 31d45e86 step 5)
+        assert len(values) == 22  # `tool_timeout` is the 22nd (plan 31d45e86 step 7)
         assert values[18] == "run_lost"
         assert Reason.RUN_LOST.value == "run_lost"
         assert Reason.from_string("run_lost") is Reason.RUN_LOST

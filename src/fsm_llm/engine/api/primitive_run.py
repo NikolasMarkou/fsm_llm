@@ -1,0 +1,207 @@
+"""The primitive part of ``settle``: apply a tool in place after the turn committed.
+
+Layer ``engine`` (plan 31d45e86, step 7, roadmap Phase 1.3a, D-002: the engine runs primitives
+through ``call``). The call executor (``engine/kinds/call.py``) DECIDES in Pass 1 or on arrival:
+for a target that is a tool it writes ``call_result = {status: running, mode: primitive, ...,
+request}`` as handler-only turn data, which rolls back with the turn, and runs nothing. What
+runs the tool is ``settle`` (``calls.py``), after the turn committed, and it hands the record to
+this module. No frame is pushed and nothing is popped.
+
+Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id):
+
+- ``is_primitive_running(record, state_id)``: whether a value at a call state's result key is a
+  ``running`` record of ``mode: primitive`` that belongs to the state (``record_belongs``).
+- ``settle_primitive(api, root_id, frames, state, config, data, refuse) -> bool``: for such a
+  record at the top frame. ``True`` when the stack or the record changed (always: it ends the call
+  with a FINAL record). The steps, in this order and with no ``await`` between the marker and the
+  start of the tool:
+
+  1. A record that already carries ``started`` is one whose tool was started and whose end never
+     landed (a cancel, a crash, a restore of a snapshot taken mid-run): the call ends
+     ``failed/run_lost`` and the tool is NEVER run again. The outcome of that run is unknown.
+  2. Everything below is derived again from the PARENT's own definition and context, never from
+     the record (D-023 of plan baa37f40): the target (``chosen_target``), the primitive
+     (``resolve_primitive``), the inputs (``call_inputs``, which evaluates the expressions of a
+     mapping), the role and the approval flag. A state that wears a role, a name that is not a
+     tool now, a tool that requires approval, a missing source and an input that is missing or
+     does not fit the tool's parameter schema end the call with their reason and run nothing.
+  3. The ``started`` marker is written (``update_context``: the record plus ``started: true``).
+     It is the durable fact that the run began; a restore of a snapshot taken after it finds it.
+  4. The tool runs ONCE through ``ToolSource.execute`` on a worker thread (``aoffload``), under
+     the turn scope of the root (``event_scope``), so the tool seam of ``ToolRegistry.execute``
+     writes ``tool/call`` (fsynced before the body of a side-effecting tool) and ``tool/result``;
+     there is no second event path. The tool's own ``timeout_seconds`` is the only bound
+     (``max_steps`` and ``max_seconds`` of the call do not apply to a primitive).
+  5. ONE ``update_context`` writes the declared ``returns`` and the final record. ``returns`` maps
+     a parent key to a child output, and the one output of a primitive is ``value``: a declared
+     entry naming another output, or a tool that returned ``None``, ends ``failed/return_keys_missing``
+     and merges nothing. A value is cut to ``MAX_DELEGATED_RETURN_CHARS`` (``bounded_value``) in
+     the record and in the merge. A failed tool ends ``failed`` with ``tool_timeout`` (it stopped
+     waiting: the outcome is unknown), ``inputs_missing`` (the arguments did not bind) or
+     ``unexpected_error``; the exception text never reaches the record.
+- A ``CancelledError`` (or any ``BaseException``) in step 4 propagates and leaves the record
+  ``running`` with the marker: the next entry ends it ``failed/run_lost`` and the tool keeps
+  running on its worker thread (the cancel hazard); a late result is dropped.
+- Approval is not decided here yet: a tool that requires approval is refused ``approval_required``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Mapping
+from typing import TYPE_CHECKING, Any, TypeGuard
+
+from fsm_llm.aio import aoffload
+from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.definitions import CallStateConfig, State
+from fsm_llm.core.names import NameCollisionError
+from fsm_llm.engine.kinds.call_inputs import call_inputs
+from fsm_llm.engine.kinds.call_records import (
+    bounded_value,
+    chosen_target,
+    final_record,
+    record_belongs,
+)
+from fsm_llm.engine.kinds.primitives import (
+    primitive_input_problem,
+    resolve_primitive,
+    tool_source,
+)
+from fsm_llm.engine.kinds.targets import (
+    TARGET_MODE_PRIMITIVE,
+    ResolvedPrimitive,
+)
+from fsm_llm.logging import logger
+
+from .events import event_scope
+
+if TYPE_CHECKING:
+    from .stack import FSMStackFrame
+    from .surface import _ApiSurface
+
+__all__ = ["PRIMITIVE_OUTPUT", "is_primitive_running", "settle_primitive"]
+
+#: The one output a primitive has: the value the tool returned (``returns`` maps it to a parent key).
+PRIMITIVE_OUTPUT = "value"
+
+#: The marker key of a record whose tool was started.
+_STARTED = "started"
+
+#: What ``settle`` calls to write the final record of a call it cannot run (``calls._refuse``).
+_Refuse = Callable[..., Awaitable[None]]
+
+
+def is_primitive_running(record: Any, state_id: str) -> TypeGuard[dict[str, Any]]:
+    """Whether *record* is a ``running`` record of ``mode: primitive`` of the state ``state_id``.
+
+    Contract: ``True`` for a dict that belongs to the state (``record_belongs``), whose ``status``
+    is ``running`` and whose ``mode`` is ``primitive``; ``False`` for anything else. Never raises.
+    """
+    return (
+        record_belongs(record, state_id)
+        and record.get("status") == Status.RUNNING.value
+        and record.get("mode") == TARGET_MODE_PRIMITIVE
+    )
+
+
+# Plan 31d45e86 D-019 (prose, no anchor token: the plan's anchors are not in the manifest yet).
+# A tool of a `call` state runs in `settle`, AFTER the turn committed, once, behind a durable
+# `started` marker. Do NOT run it in Pass 1 (a turn that rolls back, or is cancelled, would keep
+# the side effect with the state restored: the cost AGENTS.md already names for Pass 1 handlers),
+# do NOT take the target, the inputs or the approval flag from the record (a forged `call_result`
+# would run whatever it names: re-derive them from the parent's own definition and context), do NOT
+# re-run a record that carries `started` (a restart, a restore or a cancel leaves the outcome
+# unknown, and a second run of a side-effecting tool is worse than a `run_lost`), do NOT put an
+# `await` between the marker and the start of the tool, do NOT catch `BaseException` here (a cancel
+# leaves the record `running` and the next entry ends it `run_lost`), do NOT add a second event path
+# for the run (the tool seam of `ToolRegistry.execute` writes `tool/call` and `tool/result`) and do
+# NOT let the exception text of a tool reach the record. See decisions.md D-019.
+async def settle_primitive(
+    api: _ApiSurface,
+    root_id: str,
+    frames: list[FSMStackFrame],
+    state: State,
+    config: CallStateConfig,
+    data: Mapping[str, Any],
+    refuse: _Refuse,
+) -> bool:
+    """Apply the primitive request at the top of the stack (see the module docstring)."""
+    top = frames[-1]
+    key = config.result_key
+    record = data[key]
+    target = chosen_target(config, data)
+    primitive: ResolvedPrimitive | None = None
+    collided = False
+    if target is not None:
+        try:
+            primitive = resolve_primitive(
+                api._targets,
+                api._tools,
+                target,
+                conversation_id=top.conversation_id,
+            )
+        except NameCollisionError:  # a tool and an executable of one name: fail closed
+            collided = True
+
+    async def end(reason: Reason) -> bool:
+        await refuse(api, root_id, state.id, config, reason, target, primitive)
+        return True
+
+    if record.get(_STARTED) is not None:
+        return await end(Reason.RUN_LOST)  # started, never ended: never run twice
+    if state.role is not None:
+        return await end(
+            Reason.PUSH_FAILED
+        )  # a role is served by a delegated pattern only
+    if target is None or primitive is None or collided:
+        return await end(Reason.UNKNOWN_TARGET)
+    if primitive.requires_approval:
+        return await end(Reason.APPROVAL_REQUIRED)
+    source = tool_source(api._targets, api._tools)
+    if source is None:
+        return await end(Reason.UNKNOWN_TARGET)
+    inputs = call_inputs(config, data, copy_values=True)
+    if inputs is None or primitive_input_problem(source, target, inputs) is not None:
+        return await end(Reason.INPUTS_MISSING)
+
+    from fsm_llm.tools import ToolCall  # lazy: `import fsm_llm` loads no tool layer
+
+    # the marker, then the tool: no await in between
+    api.update_context(root_id, {key: {**record, _STARTED: True}})
+    with event_scope(api, root_id):
+        outcome = await aoffload(
+            source.execute, ToolCall(tool_name=target, parameters=inputs)
+        )
+
+    merged: dict[str, Any] = {}
+    value: Any = None
+    status, reason = Status.OK, None
+    if outcome.success:
+        value = None if outcome.result is None else bounded_value(outcome.result)
+        for parent_key, child_key in (config.returns or {}).items():
+            if child_key != PRIMITIVE_OUTPUT or value is None:
+                merged.clear()  # a declared return is required: merge nothing
+                status, reason = Status.FAILED, Reason.RETURN_KEYS_MISSING
+                break
+            merged[parent_key] = value
+    else:
+        status, reason = Status.FAILED, _failure_reason(outcome)
+        logger.warning(
+            f"Call state {state.id!r}: tool {target!r} failed ({reason.value})"
+        )
+    final = final_record(
+        state.id, status, reason, target, primitive.template_identity, None
+    )
+    if value is not None and status is Status.OK:
+        final[PRIMITIVE_OUTPUT] = value
+    api.update_context(root_id, {**merged, key: final})
+    return True
+
+
+def _failure_reason(outcome: Any) -> Reason:
+    """The closed reason of a failed tool result: never read from its message."""
+    if getattr(outcome, "timed_out", False):
+        return Reason.TOOL_TIMEOUT
+    code = getattr(getattr(outcome, "error_code", None), "value", None)
+    if code == "invalid_args":
+        return Reason.INPUTS_MISSING
+    return Reason.UNEXPECTED_ERROR

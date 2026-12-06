@@ -40,7 +40,12 @@ from fsm_llm.logging import logger
 from fsm_llm.runtime import to_jsonable
 
 from .services import _PipelineServices
-from .targets import MAX_DELEGATED_RETURN_CHARS, DelegatedTarget, ResolvedTarget
+from .targets import (
+    MAX_DELEGATED_RETURN_CHARS,
+    DelegatedTarget,
+    ResolvedPrimitive,
+    ResolvedTarget,
+)
 
 __all__ = [
     "bounded_value",
@@ -98,11 +103,12 @@ def record_belongs(record: Any, state_id: str) -> bool:
 
 
 def _identities(
-    resolved: ResolvedTarget | DelegatedTarget | None,
+    resolved: ResolvedTarget | DelegatedTarget | ResolvedPrimitive | None,
 ) -> dict[str, str | None]:
+    # a primitive (a tool) has a template identity and no instance identity
     return {
         "template_identity": None if resolved is None else resolved.template_identity,
-        "instance_identity": None if resolved is None else resolved.instance_identity,
+        "instance_identity": getattr(resolved, "instance_identity", None),
     }
 
 
@@ -149,7 +155,7 @@ def refuse(
     *,
     state_id: str,
     target: str | None = None,
-    resolved: ResolvedTarget | DelegatedTarget | None = None,
+    resolved: ResolvedTarget | DelegatedTarget | ResolvedPrimitive | None = None,
 ) -> DataExtractionResponse:
     """The FINAL ``failed`` record of a refused call, as the one extracted key ``result_key``.
 

@@ -26,6 +26,7 @@ from fsm_llm.constants import (
 
 from .extraction import checked_key_names
 from .limits import (
+    ARRIVAL_MAX_KEYS,
     ASCII_IDENTIFIER_PATTERN,
     DEFAULT_CALL_RESULT_KEY,
     DEFAULT_SYNTHESIS_RESULT_KEY,
@@ -33,6 +34,11 @@ from .limits import (
     EXECUTABLE_ID_PATTERN,
     SYNTHESIZE_GOAL_MAX_LENGTH,
     SYNTHESIZE_KEY_MAX_LENGTH,
+)
+from .transition import (
+    check_logic_operators,
+    logic_has_unresolvable_reads,
+    logic_referenced_keys,
 )
 
 
@@ -367,8 +373,14 @@ class CallStateConfig(BaseModel):
     """The work of a call state (``State.call``): run one target and merge its outputs.
 
     Exactly one of ``target`` (an executable id) or ``choose`` (see ``CallChoose``).
-    ``inputs`` are the parent context keys handed to the target (declared inputs only,
-    never the whole context), ``returns`` maps a parent key to a child output name
+    ``inputs`` are handed to the target (declared inputs only, never the whole context): a
+    list of parent context key names (each is handed over under its own name, the shorthand),
+    or, since definition version 5.0, a mapping ``{parameter: JsonLogic expression}``
+    evaluated by the one evaluator over the context data plus the ``visits`` overlay when the
+    call is decided (a parameter name is a public, non-reserved, non-secret name; an
+    expression is well-formed JsonLogic over the gate allow-list that reads no key by a
+    computed name). A value that is missing (``None``) fails the call closed with
+    ``inputs_missing``. ``returns`` maps a parent key to a child output name
     (``{parent_key: child_output}``, empty is allowed), ``on_failure`` is a state id one
     transition reaches. The engine writes ``context[result_key]`` (a dict with a
     ``status`` and, once known, a ``reason``, the ``target`` and both identities), which the
@@ -388,7 +400,7 @@ class CallStateConfig(BaseModel):
 
     target: _TargetId | None = None
     choose: CallChoose | None = None
-    inputs: tuple[str, ...] = ()
+    inputs: tuple[str, ...] | dict[str, Any] = ()
     returns: dict[str, str] = Field(default_factory=dict)
     on_failure: str = Field(
         min_length=1, max_length=100, pattern=ASCII_IDENTIFIER_PATTERN
@@ -403,8 +415,52 @@ class CallStateConfig(BaseModel):
 
     @field_validator("inputs", mode="before")
     @classmethod
-    def _validate_inputs(cls, value: object) -> tuple[str, ...]:
-        return checked_public_names(value, argument="call inputs")
+    def _validate_inputs(cls, value: object) -> tuple[str, ...] | dict[str, Any]:
+        if not isinstance(value, dict):
+            return checked_public_names(value, argument="call inputs")
+        if not value:
+            raise ValueError(
+                "call inputs is an empty mapping: use a list for no inputs"
+            )
+        if len(value) > ARRIVAL_MAX_KEYS:
+            raise ValueError(
+                f"call inputs may hold at most {ARRIVAL_MAX_KEYS} parameters, "
+                f"got {len(value)}"
+            )
+        checked_public_names(list(value), argument="call inputs")
+        for name, expression in value.items():
+            try:
+                check_logic_operators(expression)
+                computed = logic_has_unresolvable_reads(expression)
+            except ValueError as error:
+                raise ValueError(
+                    f"call input expression of {name!r} is not valid JsonLogic: {error}"
+                ) from error
+            if computed:
+                raise ValueError(
+                    f"call input expression of {name!r} reads a key by a computed or "
+                    "empty name (the keys a call reads must be named in the expression)"
+                )
+        return dict(value)
+
+    @property
+    def input_names(self) -> tuple[str, ...]:
+        """The names the target receives: the list form, or the parameters of the mapping."""
+        return tuple(self.inputs)
+
+    @property
+    def input_reads(self) -> tuple[str, ...]:
+        """The parent context keys the inputs read (``visits`` excluded: it is the engine's
+        overlay): the list form names them, the mapping form reads them in its expressions.
+        Order of first appearance, no duplicates."""
+        if not isinstance(self.inputs, dict):
+            return self.inputs
+        keys: list[str] = []
+        for expression in self.inputs.values():
+            keys.extend(sorted(logic_referenced_keys(expression)))
+        return tuple(
+            dict.fromkeys(k for k in keys if k not in RESERVED_PUBLIC_CONTEXT_KEYS)
+        )
 
     @field_validator("returns", mode="before")
     @classmethod

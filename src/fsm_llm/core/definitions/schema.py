@@ -107,6 +107,11 @@ _TABLE: dict[str, dict[str, str]] = {
     "SynthesizeConfig": {
         "4.2": "goal inputs return_keys on_failure result_key min_lifecycle",
     },
+    # `CallStateConfig.inputs` (introduced 4.3 as a list of key names) also accepts a mapping
+    # `{parameter: JsonLogic expression}` since 5.0. The table is keyed by field NAME, so that
+    # widening of the SHAPE has no row of its own (plan 31d45e86 step 7): the list form is
+    # unchanged and still loads at any version, and the mapping form loads at any declared
+    # version too (as `set` expressions do), so no `newer_fields` finding names it.
     "CallStateConfig": {
         "4.3": (
             "target choose inputs returns on_failure result_key max_steps max_seconds"

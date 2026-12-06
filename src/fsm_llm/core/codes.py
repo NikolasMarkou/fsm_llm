@@ -113,6 +113,10 @@ class Reason(str, Enum):
     ``provider_error``; no request was sent and no provider was involved (plan 276ef57a D-048).
     ``MALFORMED_OUTPUT`` is the 21st: a model reply that carried a tool call the provider could
     not read, which no provider outage and no unexpected error describes.
+    ``TOOL_TIMEOUT`` is the 22nd: a primitive (a tool applied in place by a ``call`` state) stopped
+    waiting past the tool's own timeout. The outcome is UNKNOWN: the tool may still run and its
+    side effect may still land, so a host must not assume it did not happen. The record's status
+    is ``failed`` (so the ``on_failure`` edge fires), the reason says the outcome is not known.
     """
 
     INPUTS_MISSING = "inputs_missing"
@@ -136,6 +140,7 @@ class Reason(str, Enum):
     RUN_LOST = "run_lost"
     PROMPT_TOO_LARGE = "prompt_too_large"
     MALFORMED_OUTPUT = "malformed_output"
+    TOOL_TIMEOUT = "tool_timeout"
 
     @classmethod
     def from_string(cls, value: Reason | str) -> Reason:

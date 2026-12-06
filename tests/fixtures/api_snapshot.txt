@@ -700,6 +700,7 @@ fsm_llm.core.codes.Reason class(str, Enum)
   Reason.RUN_LOST = 'run_lost'
   Reason.PROMPT_TOO_LARGE = 'prompt_too_large'
   Reason.MALFORMED_OUTPUT = 'malformed_output'
+  Reason.TOOL_TIMEOUT = 'tool_timeout'
 fsm_llm.core.codes.Status class(str, Enum)
   Status.OK = 'ok'
   Status.FAILED = 'failed'
@@ -897,6 +898,7 @@ fsm_llm.engine.executables.ExecutableRegistry class
   def list(self, kind: str | None = None, capability: Capability | str | None = None, launchable: bool | None = None) -> builtins.list[Executable]
   def load_sources(self) -> ReloadReport
   def mount_tools(self, tools: Any) -> ToolMount
+  property mounted_tools
   def pin(self, executable: Executable) -> None
   def rebuild(self, template_identity: str, record: Mapping[str, Any], expected_instance_identity: str) -> Instance
   def register(self, executable: Executable) -> Executable

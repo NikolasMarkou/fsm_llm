@@ -297,7 +297,9 @@ class TestCallRefusals:
         with pytest.raises(ValidationError):
             CallChoose(**_choose(targets_from={"capability": bad}))
 
-    @pytest.mark.parametrize("bad", [None, 5, 1.5, True, "", "abc", {}, {"a": 1}])
+    # `{"a": 1}` is a valid MAPPING since definition version 5.0 (parameter `a`, the literal 1);
+    # an empty mapping stays refused (a list says "no inputs")
+    @pytest.mark.parametrize("bad", [None, 5, 1.5, True, "", "abc", {}])
     def test_bad_input_collections(self, bad):
         with pytest.raises(ValidationError):
             CallStateConfig(**_call(inputs=bad))

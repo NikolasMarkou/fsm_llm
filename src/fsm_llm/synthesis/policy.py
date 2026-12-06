@@ -287,6 +287,13 @@ def _arrival_key_names(state: dict[str, Any]) -> Iterator[str]:
         except (ValueError, TypeError, RecursionError):
             pass  # malformed logic is gate G1's finding, not G5's
     yield from _strs(state.get("clear"))
+    call = state.get("call")
+    inputs = call.get("inputs") if isinstance(call, dict) else None
+    for expression in inputs.values() if isinstance(inputs, dict) else ():
+        try:  # the keys a `call` input expression reads (schema 5.0 mapping form)
+            yield from logic_referenced_keys(expression)
+        except (ValueError, TypeError, RecursionError):
+            pass
 
 
 def _key_names(state: dict[str, Any]) -> Iterator[str]:

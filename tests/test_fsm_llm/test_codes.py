@@ -78,7 +78,7 @@ class TestMembers:
 
     def test_reason_values_are_the_pinned_tuple_then_six_more(self):
         values = [m.value for m in Reason]
-        assert len(values) == 21
+        assert len(values) == 22
         assert values[:15] == list(synth_constants.REASONS)
         assert values[15] == "needs_user_input"
         assert values[16] == "cancelled"
@@ -86,6 +86,7 @@ class TestMembers:
         assert values[18] == "run_lost"
         assert values[19] == "prompt_too_large"
         assert values[20] == "malformed_output"
+        assert values[21] == "tool_timeout"  # plan 31d45e86 step 7
 
     def test_prompt_too_large_is_outside_the_pinned_reasons(self):
         # `prompt_too_large` (plan 276ef57a D-048): a request refused for an over-cap prompt, which

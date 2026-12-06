@@ -47,7 +47,6 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
 
 from __future__ import annotations
 
-import copy
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -55,6 +54,7 @@ from typing import TYPE_CHECKING, Any
 from fsm_llm.aio import aoffload
 from fsm_llm.core.codes import MessageSource, Reason, Status
 from fsm_llm.core.definitions import CallStateConfig, State
+from fsm_llm.engine.kinds.call_inputs import call_inputs
 from fsm_llm.engine.kinds.call_records import chosen_target, record_belongs
 from fsm_llm.engine.kinds.targets import (
     ROLE_TARGET_KIND,
@@ -163,7 +163,7 @@ async def settle_delegated(
             if target is None
             else launcher.resolve_run(
                 target,
-                input_keys=config.inputs,
+                input_keys=config.input_names,
                 max_steps=config.max_steps,
                 conversation_id=top.conversation_id,
                 **role_kwargs(binding, api._roles),
@@ -233,13 +233,7 @@ def _declared_inputs(
     config: CallStateConfig, data: Mapping[str, Any]
 ) -> dict[str, Any] | None:
     """Private deep copies of the declared inputs, or ``None`` when one is missing."""
-    inputs: dict[str, Any] = {}
-    for name in config.inputs:
-        value = data.get(name)
-        if value is None:
-            return None
-        inputs[name] = copy.deepcopy(value)
-    return inputs
+    return call_inputs(config, data, copy_values=True)
 
 
 def _announce(

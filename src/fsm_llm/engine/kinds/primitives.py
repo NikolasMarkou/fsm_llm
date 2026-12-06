@@ -38,6 +38,14 @@ Interface contract:
   one, else of the source; ``None`` for no such tool; ``NameCollisionError`` (namespace
   ``executables``) when the name is a tool AND the resolver also resolves it as a target. A
   mounted ``ExecutableRegistry`` additionally refuses an id that differs only in case.
+- ``tool_source(resolver, tools)``: the source a primitive is RUN on: *tools* when set, else the
+  tools a mounted ``ExecutableRegistry`` resolver holds (``mounted_tools``), else ``None``.
+- ``primitive_input_problem(tools, name, values) -> str | None``: ``None`` when the input *values*
+  (parameter name to value) fit the parameter schema of the tool *name* (every required parameter
+  present; when the schema lists properties, no parameter outside them; each value of the declared
+  JSON ``type`` and, when listed, ``enum``), else one sentence naming the parameter and never the
+  value. ``None`` for a source that does not hold the tool (the run then fails closed by itself).
+  The check is made at the decision, so a value that cannot fit never reaches the tool.
 """
 
 from __future__ import annotations
@@ -69,10 +77,12 @@ __all__ = [
     "check_tools",
     "describe_tool",
     "mount_problems",
+    "primitive_input_problem",
     "primitive_of",
     "resolve_primitive",
     "targets_with_tools",
     "tool_id_problem",
+    "tool_source",
     "tools_for",
 ]
 
@@ -291,3 +301,70 @@ def resolve_primitive(
             name=name,
         )
     return found
+
+
+def tool_source(
+    resolver: TargetResolver | None, tools: ToolSource | None
+) -> ToolSource | None:
+    """The source a primitive is run on (see the module docstring)."""
+    if tools is not None:
+        return tools
+    # a class-level property, as `is_primitive_resolver` reads a method: a mock has none
+    if isinstance(getattr(type(resolver), "mounted_tools", None), property):
+        mounted: ToolSource | None = getattr(resolver, "mounted_tools", None)
+        return mounted
+    return None
+
+
+_JSON_TYPES: dict[str, Callable[[Any], bool]] = {
+    "string": lambda v: isinstance(v, str),
+    # JSON Schema: a number with no fractional part is an integer (JsonLogic arithmetic yields 15.0)
+    "integer": lambda v: (
+        (isinstance(v, int) and not isinstance(v, bool))
+        or (isinstance(v, float) and v.is_integer())
+    ),
+    "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+    "boolean": lambda v: isinstance(v, bool),
+    "array": lambda v: isinstance(v, (list, tuple)),
+    "object": lambda v: isinstance(v, Mapping),
+    "null": lambda v: v is None,
+}
+
+
+def primitive_input_problem(
+    tools: ToolSource | None, name: str, values: Mapping[str, Any]
+) -> str | None:
+    """Why *values* do not fit the parameter schema of the tool *name*, or ``None``."""
+    if tools is None:
+        return None
+    try:
+        schema = tools.get(name).parameter_schema
+    except Exception:  # not a tool of this source: the run fails closed by itself
+        return None
+    if not isinstance(schema, Mapping):
+        return None
+    properties = schema.get("properties")
+    properties = properties if isinstance(properties, Mapping) else {}
+    required = schema.get("required")
+    for parameter in required if isinstance(required, list | tuple) else ():
+        if parameter not in values:
+            return f"the required parameter {parameter!r} of tool {name!r} is not given"
+    for parameter, value in values.items():
+        if not properties:
+            continue
+        declared = properties.get(parameter)
+        if declared is None:
+            return f"tool {name!r} has no parameter {parameter!r}"
+        if not isinstance(declared, Mapping):
+            continue
+        kind = declared.get("type")
+        if (
+            isinstance(kind, str)
+            and kind in _JSON_TYPES
+            and not _JSON_TYPES[kind](value)
+        ):
+            return f"parameter {parameter!r} of tool {name!r} must be of type {kind}"
+        options = declared.get("enum")
+        if isinstance(options, list | tuple) and value not in options:
+            return f"parameter {parameter!r} of tool {name!r} is not one of its options"
+    return None

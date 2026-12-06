@@ -31,8 +31,9 @@ Interface contract:
 - ``call_check_definition(definition, state, evaluator, logic_keys, owned)``: the call
   kind's ``check_definition``: ``check_result_edges`` in the call wording over the state's
   ``call`` config (read by ``getattr``; its ``choose`` key is a read, not a result key).
-- ``call_read_keys(state)``: the call kind's ``read_keys``: its ``inputs`` then its ``choose``
-  key (duplicates dropped), the keys G3 must find declared on arrival.
+- ``call_read_keys(state)``: the call kind's ``read_keys``: the keys its ``inputs`` read (the list
+  form names them, a mapping of expressions reads them: ``CallStateConfig.input_reads``) then its
+  ``choose`` key (duplicates dropped), the keys G3 must find declared on arrival.
 - ``call_raw_declared_targets(state)``: the call kind's ``raw_declared_targets``: the executable ids a
   RAW call state names (its ``target``, every ``choose.targets`` entry, the ``choose.fallback``),
   one entry each, ``None`` for a value with no readable name (not a non-empty string). Never
@@ -274,7 +275,9 @@ def call_check_definition(
         outcome="the call",
         result_key=config.result_key,
         on_failure=config.on_failure,
-        inputs=config.inputs,
+        # the list form names parent keys the engine would never overwrite; the mapping form
+        # names parameters of the target, which are no parent keys, so it has none to collide
+        inputs=config.inputs if not isinstance(config.inputs, dict) else (),
         return_names=tuple(config.returns),
         return_entry="returns",
         samples=CALL_SAMPLES,
@@ -285,7 +288,7 @@ def call_check_definition(
 def call_read_keys(state: Any) -> tuple[str, ...]:
     """The keys a call state reads on arrival: its inputs, then its choice key."""
     config = state.call
-    keys = [*config.inputs]
+    keys = [*config.input_reads]
     if config.choose is not None:
         keys.append(config.choose.key)
     return tuple(dict.fromkeys(keys))

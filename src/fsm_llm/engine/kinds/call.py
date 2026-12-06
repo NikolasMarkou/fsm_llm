@@ -38,6 +38,14 @@ asked, ``role_refusal`` reads the catalog's facts NOW (step 16): a flagged tool 
 ``failed/approval_required``, a lost name ``failed/push_failed``, and nothing is reserved. ``executable/resolve``
 of a role call gains ``role`` and ``role_digest`` (absent for a call with no role).
 
+Primitives (plan 31d45e86 step 7, D-019): when no frame answers a target and the pipeline's tool
+source or resolver does (``resolve_primitive``), ``_decide_primitive`` writes the ``running``
+request of ``mode: primitive`` (``write_primitive_request``) or a FINAL refusal (a role on the
+state, a tool that requires approval, no source, an input that is missing or does not fit the
+tool's schema) and runs NOTHING: ``settle`` applies the tool after the commit
+(``engine/api/primitive_run.py``). The declared inputs, a list of key names or a mapping of
+JsonLogic expressions, are read by ``call_inputs`` (``call_inputs.py``) at every site.
+
 The record helpers (``bounded_value``, ``record_belongs``, ``record_response``, ``final_record``,
 ``refuse``, ``commit_arrival``, ``chosen_target``) live in ``call_records.py`` (plan 32019baf step 16,
 a pure move) and are imported from there, never from this module.
@@ -55,6 +63,8 @@ Interface contract:
   ``final_record(state_id, status, reason, target, template_identity, instance_identity)`` is the one
   builder of a final record (the executor and ``settle``); ``is_delegated_running(record, state_id)``
   is the one test of "poll, do not skip".
+- ``write_primitive_request(result_key, *, state_id, target, primitive, inputs)``: the primitive
+  twin (``mode: primitive``, no identity but the template one, no budgets).
 - ``write_call_request(result_key, *, state_id, target, resolved, inputs, max_steps,
   max_seconds)`` and ``refuse(result_key, reason, *, state_id, target=None, resolved=None)``: the
   shared body (the synthesize executor, plan baa37f40 step 20.2, reuses both, with
@@ -87,6 +97,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.definitions.results import form_record
 from fsm_llm.core.definitions.role import role_digest
+from fsm_llm.core.names import NameCollisionError
 from fsm_llm.logging import logger
 from fsm_llm.runtime import (
     EventType,
@@ -97,6 +108,7 @@ from fsm_llm.runtime import (
 )
 
 from .base import AsyncExecutor
+from .call_inputs import call_inputs
 from .call_records import (
     _identities,
     bounded_value,
@@ -107,12 +119,15 @@ from .call_records import (
     record_response,
     refuse,
 )
+from .primitives import primitive_input_problem, resolve_primitive, tool_source
 from .services import _PipelineServices
 from .targets import (
     ROLE_TARGET_KIND,
     TARGET_MODE_DELEGATED,
     TARGET_MODE_FRAME,
+    TARGET_MODE_PRIMITIVE,
     DelegatedTarget,
+    ResolvedPrimitive,
     ResolvedTarget,
     RoleBinding,
     RunPoll,
@@ -151,7 +166,7 @@ def _recorded(value: Any) -> Any:
 
 def _record_resolve(
     target: str,
-    found: ResolvedTarget | DelegatedTarget,
+    found: ResolvedTarget | DelegatedTarget | ResolvedPrimitive,
     binding: RoleBinding | None = None,
 ) -> None:
     """Append ``executable/resolve``: a target id and the identities and mode it resolved to.
@@ -190,6 +205,29 @@ def write_call_request(
         instance_identity=resolved.instance_identity,
         mode=TARGET_MODE_FRAME,
         request=_request_body(target, inputs, max_steps, max_seconds),
+    )
+    return record_response(result_key, record)
+
+
+def write_primitive_request(
+    result_key: str,
+    *,
+    state_id: str,
+    target: str,
+    primitive: ResolvedPrimitive,
+    inputs: Mapping[str, Any],
+) -> DataExtractionResponse:
+    """The ``running`` request record of a PRIMITIVE call (``mode: primitive``), as the one
+    extracted key ``result_key``. ``settle`` applies the tool after the turn commits; a primitive
+    has no frame and no budget of its own, so ``max_steps`` and ``max_seconds`` are ``None``."""
+    record = form_record(
+        state_id,
+        Status.RUNNING,
+        target=target,
+        template_identity=primitive.template_identity,
+        instance_identity=None,
+        mode=TARGET_MODE_PRIMITIVE,
+        request=_request_body(target, inputs, None, None),
     )
     return record_response(result_key, record)
 
@@ -339,7 +377,24 @@ class CallExecutor(AsyncExecutor):
         if target is None:
             return refuse(key, Reason.UNKNOWN_TARGET, state_id=state.id)
         launcher = resolver if is_run_launcher(resolver) else None
-        resolved = resolver.resolve_target(target, conversation_id=conversation_id)
+        primitive: ResolvedPrimitive | None = None
+        try:
+            resolved = resolver.resolve_target(target, conversation_id=conversation_id)
+            if resolved is None:
+                # one namespace (plan 31d45e86 D-003): a name no frame answers may be a tool
+                primitive = resolve_primitive(
+                    resolver,
+                    getattr(pipeline, "tools", None),
+                    target,
+                    conversation_id=conversation_id,
+                )
+        except NameCollisionError:  # a tool and an executable of one name: fail closed
+            logger.warning(f"Call state {state.id!r}: {target!r} names two things")
+            return refuse(key, Reason.UNKNOWN_TARGET, state_id=state.id, target=target)
+        if primitive is not None:
+            return CallExecutor._decide_primitive(
+                pipeline, data, state, config, binding, target, primitive
+            )
         delegated: DelegatedTarget | None = None
         if resolved is None and launcher is not None:
             if binding is not None and not serves_roles(launcher):
@@ -354,7 +409,7 @@ class CallExecutor(AsyncExecutor):
             try:
                 delegated = launcher.resolve_run(
                     target,
-                    input_keys=config.inputs,
+                    input_keys=config.input_names,
                     max_steps=config.max_steps,
                     conversation_id=conversation_id,
                     **role_kwargs(binding, _catalog(pipeline, binding)),
@@ -380,18 +435,15 @@ class CallExecutor(AsyncExecutor):
                 resolved=found,
             )
         _record_resolve(target, found, binding)
-        inputs: dict[str, Any] = {}
-        for name in config.inputs:
-            value = data.get(name)
-            if value is None:
-                return refuse(
-                    key,
-                    Reason.INPUTS_MISSING,
-                    state_id=state.id,
-                    target=target,
-                    resolved=found,
-                )
-            inputs[name] = value
+        inputs = call_inputs(config, data)
+        if inputs is None:
+            return refuse(
+                key,
+                Reason.INPUTS_MISSING,
+                state_id=state.id,
+                target=target,
+                resolved=found,
+            )
         if resolved is not None:
             return write_call_request(
                 key,
@@ -423,6 +475,45 @@ class CallExecutor(AsyncExecutor):
         else:
             reason = Reason.UNKNOWN_TARGET  # unreachable: `found` is one of the two
         return refuse(key, reason, state_id=state.id, target=target, resolved=found)
+
+    @staticmethod
+    def _decide_primitive(
+        pipeline: _PipelineServices,
+        data: Mapping[str, Any],
+        state: State,
+        config: CallStateConfig,
+        binding: RoleBinding | None,
+        target: str,
+        primitive: ResolvedPrimitive,
+    ) -> DataExtractionResponse:
+        """The decision of a call whose target is a TOOL: a refusal, or the ``running`` request
+        of ``mode: primitive`` that ``settle`` applies after the commit (Pass 1 runs nothing).
+
+        Refused here, with the FINAL record: a role on the state (a role is served by a
+        delegated pattern only), a tool that requires approval (no approver yet: it never runs
+        unattended), a missing source to run it on, an input that is missing or does not fit the
+        tool's parameter schema (all ``inputs_missing``)."""
+        key = config.result_key
+
+        def refused(reason: Reason) -> DataExtractionResponse:
+            return refuse(
+                key, reason, state_id=state.id, target=target, resolved=primitive
+            )
+
+        _record_resolve(target, primitive, binding)
+        if binding is not None:
+            return refused(Reason.PUSH_FAILED)
+        if primitive.requires_approval:
+            return refused(Reason.APPROVAL_REQUIRED)
+        source = tool_source(pipeline.target_resolver, getattr(pipeline, "tools", None))
+        if source is None:
+            return refused(Reason.UNKNOWN_TARGET)
+        inputs = call_inputs(config, data)
+        if inputs is None or primitive_input_problem(source, target, inputs):
+            return refused(Reason.INPUTS_MISSING)
+        return write_primitive_request(
+            key, state_id=state.id, target=target, primitive=primitive, inputs=inputs
+        )
 
     # DECISION plan-2026-11-23T122249-baa37f40/D-051
     # A delegated call is POLLED, never skipped and never waited for. Do NOT skip on a `running`
@@ -469,7 +560,7 @@ class CallExecutor(AsyncExecutor):
                 try:
                     now = launcher.resolve_run(
                         target,
-                        input_keys=config.inputs,
+                        input_keys=config.input_names,
                         max_steps=config.max_steps,
                         conversation_id=conversation_id,
                         **role_kwargs(binding, _catalog(pipeline, binding)),

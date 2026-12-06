@@ -204,7 +204,8 @@ _RESERVED_KEY_NAMES = (
 def _arrival_key_problems(
     where: str, state: Mapping[str, Any], handler_only: frozenset[str]
 ) -> list[str]:
-    """V7: the `set` and `clear` keys of a RAW state (and the keys a `set` expression reads)
+    """V7: the `set` and `clear` keys of a RAW state (and the keys a `set` expression or a `call`
+    input expression reads)
     that a model may not use: reserved, internal-prefixed, secret-looking or handler-only
     names. A message names the key (capped) and never a value."""
     names: list[str] = [n for n in _items(state.get("clear")) if isinstance(n, str)]
@@ -212,6 +213,13 @@ def _arrival_key_problems(
     for key, expression in assignments.items() if isinstance(assignments, dict) else ():
         names.append(str(key))
         try:
+            names.extend(sorted(logic_referenced_keys(expression)))
+        except (ValueError, TypeError, RecursionError):
+            pass  # malformed logic is V3's finding (the body does not load)
+    call = state.get("call")
+    inputs = call.get("inputs") if isinstance(call, dict) else None
+    for expression in inputs.values() if isinstance(inputs, dict) else ():
+        try:  # the keys a call input expression reads, as a `set` expression's
             names.extend(sorted(logic_referenced_keys(expression)))
         except (ValueError, TypeError, RecursionError):
             pass  # malformed logic is V3's finding (the body does not load)
