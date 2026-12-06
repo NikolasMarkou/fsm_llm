@@ -1,0 +1,205 @@
+"""Graph mode of ``PatternAgent``: a handler-free pattern run on the standard run (plan b6b24aef, step 3).
+
+A ``pattern`` document whose ``body.handlers`` is empty and whose ``body.fsm`` is a TEMPLATE (a
+``template`` header, ``core.definitions.expand``) is a GRAPH pattern (``react`` and ``reflexion`` as
+graphs): the whole loop is states, edges, ``set`` and ``call`` states of the one graph, so the agent
+binds no handler, registers none and runs no between-step driver of its own. ``PatternAgent`` runs it on
+``BaseAgent._standard_run`` (stream, hooks, cancel token, ``initial_context``, the full final context and
+the ``AgentResult`` assembly all stay) and this module holds what differs from the handler path:
+
+- Detection: ``is_graph_pattern(envelope)``. A document with a handler binding, or whose body is not a
+  template, is the handler path and is untouched.
+- The API of a run gets ``tools=<the agent's registry>`` and ``approver=<the agent's HumanInTheLoop>``
+  through ``BaseAgent._create_api`` (``graph_api_kwargs``, the one construction seam). The engine asks the
+  approver ONCE per flagged call, after the turn committed, and mints the digest-bound grant itself
+  (``engine/api/primitive_approval.py``); the between-step driver of the handler path
+  (``_handle_hitl_approval``) is off in this mode, so the human is never asked twice.
+- The instantiated FSM (``graph_fsm``) is ``pattern_fsm`` over the options the agent derives: ``tools``
+  (``pattern_tools.tool_options``), ``max_iterations`` (the config's), ``max_reflections`` and
+  ``context_keys`` (the lead keys of the file, then the caller's); the ``approval`` variant is chosen under
+  the agent's one predicate (``BaseAgent._hitl_active``), never from an option.
+- The step ceiling of the run (``graph_step_ceiling``): the handler path's ``max_iterations * 3`` is below
+  what a healthy graph costs, so graph mode has its own rule, below.
+
+Interface contract:
+
+- ``is_graph_pattern(envelope) -> bool``: pure, never raises.
+- ``graph_step_ceiling(max_iterations) -> (ceiling, formula)``: ``ceiling = GRAPH_STEPS_PER_ITERATION *
+  max_iterations + GRAPH_STEP_MARGIN``. ``GRAPH_STEPS_PER_ITERATION`` (8) is the engine steps of the dearest
+  think turn of the two shipped graphs (a reflexion turn that runs a tool, evaluates, reflects and
+  remembers; a react turn costs 5), ``GRAPH_STEP_MARGIN`` (16) covers the start, the conclusion, the
+  stall branch and a denied call. The tool count is NOT an input: the call state of each tool is an
+  alternative of the same turn, never an addition to it. The ceiling is a net under a graph that does not
+  stop, never the stop of a healthy one (a forced stop is the graph's own ``max_iterations`` rule, long
+  before it); ``test_graph_mode_agent.py`` measures the worst row of both documents against it. ``ceiling >= 1``.
+- ``graph_api_kwargs(agent) -> dict``: ``{"tools": registry, "approver": hitl}`` for the entries the agent
+  has. ``AgentError`` when the caller put ``tools`` or ``approver`` into the API keywords (the agent's own
+  value would silently beat, or be beaten by, the caller's: a swapped approver is a security hole).
+- ``graph_fsm(agent, task, initial_context) -> dict``: the FSM of one run.
+- ``graph_run_output_keys(envelope) -> frozenset[str]``: the keys the graph writes for itself: the
+  document's ``handler_only_keys`` and the ``call_result`` record. A caller's ``initial_context`` may
+  not seed them (dropped with a WARNING by ``strip_caller_context``, as the handler path drops its
+  ``_run_output_keys``): a forged ``call_result`` would stand for a tool result nobody ran, a forged
+  ``forced_stop_reason`` or ``refused_actions`` would write into the verdict and the closing prompt.
+- ``carry_cut_off(api, conversation_id, step)`` and ``carried_cut_off(api, conversation_id) -> dict``: a graph
+  answers in ``conclude`` and then takes one or two SILENT steps to its terminal state, and the engine clears
+  the cut-off record at the start of every turn, so the last turn of a graph run never carries the cut of the
+  reply. The before-step hook calls ``carry_cut_off`` first: when the state the previous step ended in is a
+  speaking one, its record (possibly empty) is copied under ``CARRIED_CUT_OFF``; step 1 resets it. The run
+  loop reads it back with ``carried_cut_off`` when its last turn has no record, so a cut reply is judged
+  exactly as the handler path judges it (any cut of the last speaking turn), never an earlier turn's.
+- ``refuse_unsupported(agent)``: ``AgentError`` for what a graph run has no seam for yet
+  (``config.output_schema``: step 4 of plan b6b24aef puts the schema field names into ``conclude``; until
+  then it is refused rather than ignored).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
+
+from fsm_llm.agents.base import caller_prompt_keys
+from fsm_llm.agents.constants import Defaults
+from fsm_llm.agents.pattern_inputs import pattern_fsm
+from fsm_llm.core.definitions import (
+    CONTEXT_KEY_CUT_OFF,
+    DEFAULT_CALL_RESULT_KEY,
+    AgentError,
+)
+from fsm_llm.core.definitions.executable import PatternEnvelope
+from fsm_llm.core.definitions.expand import is_template
+
+if TYPE_CHECKING:
+    from .pattern_agent import PatternAgent
+
+__all__ = [
+    "CARRIED_CUT_OFF",
+    "GRAPH_STEPS_PER_ITERATION",
+    "GRAPH_STEP_MARGIN",
+    "carry_cut_off",
+    "carried_cut_off",
+    "graph_api_kwargs",
+    "graph_fsm",
+    "graph_run_output_keys",
+    "graph_step_ceiling",
+    "is_graph_pattern",
+    "refuse_unsupported",
+]
+
+#: The internal context key a graph run keeps the cut-off record of its last SPEAKING step under (below).
+CARRIED_CUT_OFF = "_answer_cut_off"
+
+#: Engine steps one iteration of the dearest shipped graph costs (a reflexion turn; react costs 5).
+GRAPH_STEPS_PER_ITERATION = 8
+#: Steps the run costs beyond its iterations: the seed, the conclusion, a stall, a denied call.
+GRAPH_STEP_MARGIN = 16
+
+
+def is_graph_pattern(envelope: PatternEnvelope) -> bool:
+    """True for a pattern with no handler binding whose ``body.fsm`` is a template (graph mode)."""
+    body = envelope.body
+    return not body.handlers and isinstance(body.fsm, Mapping) and is_template(body.fsm)
+
+
+def graph_step_ceiling(max_iterations: int) -> tuple[int, str]:
+    """The core step ceiling of a graph run with *max_iterations*, and its formula (see the module text)."""
+    ceiling = GRAPH_STEPS_PER_ITERATION * max_iterations + GRAPH_STEP_MARGIN
+    return (
+        ceiling,
+        f"max_iterations {max_iterations} x GRAPH_STEPS_PER_ITERATION "
+        f"{GRAPH_STEPS_PER_ITERATION} + GRAPH_STEP_MARGIN {GRAPH_STEP_MARGIN}",
+    )
+
+
+def graph_api_kwargs(agent: PatternAgent) -> dict[str, Any]:
+    """The ``tools`` and ``approver`` a graph run hands to its ``API`` (see the module text)."""
+    if clash := sorted({"tools", "approver"} & set(agent._api_kwargs)):
+        raise AgentError(
+            f"{type(agent).__name__} sets {clash} itself in a graph run: they cannot be "
+            "given as keywords (pass tools= and hitl= to the agent)"
+        )
+    out: dict[str, Any] = {}
+    if agent.tools is not None:
+        out["tools"] = agent.tools
+    if agent.hitl is not None:
+        out["approver"] = agent.hitl
+    return out
+
+
+def refuse_unsupported(agent: PatternAgent) -> None:
+    """Raise ``AgentError`` for a config a graph run cannot honour yet (see the module text)."""
+    if agent.config.output_schema is not None:
+        raise AgentError(
+            f"pattern {agent.envelope.id!r} runs as a graph and takes no output_schema yet: "
+            "structured output is not wired into a graph pattern (unset config.output_schema)"
+        )
+
+
+def graph_run_output_keys(envelope: PatternEnvelope) -> frozenset[str]:
+    """The keys a graph pattern writes for itself, which a caller's ``initial_context`` may not seed."""
+    fsm = envelope.body.fsm
+    keys = fsm.get("handler_only_keys") if isinstance(fsm, Mapping) else None
+    named = {k for k in keys if isinstance(k, str)} if isinstance(keys, list) else set()
+    return frozenset({*named, DEFAULT_CALL_RESULT_KEY, CARRIED_CUT_OFF})
+
+
+def carry_cut_off(api: Any, conversation_id: str, step: int) -> None:
+    """Copy the cut-off record of a speaking previous step under ``CARRIED_CUT_OFF`` (see the module text)."""
+    manager = api.fsm_manager
+    raw = manager.copy_raw_context_data(api.get_sub_conversation_id(conversation_id))
+    held = raw.get(CARRIED_CUT_OFF) if raw else None
+    if step <= 1:
+        if held:  # a forged or stale value of a previous run never reaches the verdict
+            api.update_context(conversation_id, {CARRIED_CUT_OFF: {}})
+        return
+    state = api.fsm_definition.states.get(api.get_current_state(conversation_id))
+    if state is None or not (state.response_instructions or state.say):
+        return  # the previous step was silent: its (empty) record says nothing about the answer
+    record = raw.get(CONTEXT_KEY_CUT_OFF) if raw else None
+    record = dict(record) if isinstance(record, dict) else {}
+    if record != (held or {}):
+        api.update_context(conversation_id, {CARRIED_CUT_OFF: record})
+
+
+def carried_cut_off(api: Any, conversation_id: str) -> dict[str, Any]:
+    """The record ``carry_cut_off`` kept, or ``{}`` (never raises for a conversation that is gone)."""
+    if conversation_id not in api.list_active_conversations():
+        return {}
+    raw = api.fsm_manager.copy_raw_context_data(
+        api.get_sub_conversation_id(conversation_id)
+    )
+    record = raw.get(CARRIED_CUT_OFF) if raw else None
+    return dict(record) if isinstance(record, dict) else {}
+
+
+def _graph_options(agent: PatternAgent) -> dict[str, Any]:
+    """The caller's resolved options plus the agent's own ``max_iterations`` and ``max_reflections``."""
+    declared = agent.envelope.body.options_schema.properties
+    options = dict(agent._options)
+    if "max_iterations" in declared:
+        options["max_iterations"] = agent.config.max_iterations
+    if "max_reflections" in declared:
+        options.setdefault("max_reflections", Defaults.MAX_REFLECTIONS)
+    return options
+
+
+def graph_fsm(
+    agent: PatternAgent, task: str, initial_context: dict[str, Any] | None
+) -> dict[str, Any]:
+    """The instantiated FSM of one graph run: ``pattern_fsm`` over the options the agent derives."""
+    refuse_unsupported(agent)
+    envelope = agent.envelope
+    variables: dict[str, str] = {}
+    if "tool_names" in envelope.variables and agent.tools is not None:
+        variables["tool_names"] = ", ".join(t.name for t in agent.tools.list_tools())
+    return pattern_fsm(
+        envelope,
+        tools=agent.tools,
+        task_description=task[: Defaults.MAX_TASK_PREVIEW_LENGTH],
+        approval=agent._hitl_active,
+        options=_graph_options(agent),
+        context_keys=caller_prompt_keys(
+            initial_context, graph_run_output_keys(envelope)
+        ),
+        variables=variables,
+    )

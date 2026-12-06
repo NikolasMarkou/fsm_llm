@@ -178,6 +178,31 @@ def _state_ids(fsm: Mapping[str, Any] | None) -> set[str]:
     )
 
 
+def _is_graph_pattern(envelope: PatternEnvelope) -> bool:
+    """A pattern with no handler binding whose body is a template (graph mode, plan b6b24aef step 3)."""
+    body = envelope.body
+    return (
+        not body.handlers and isinstance(body.fsm, Mapping) and TEMPLATE_KEY in body.fsm
+    )
+
+
+def _has_gate_call(fsm: Mapping[str, Any] | None) -> bool:
+    """True when some state of *fsm* is a ``call`` state whose ``set`` writes ``approval_required``
+    as a truthy constant (the flag the engine reads from the definition, never from the context)."""
+    states = fsm.get("states") if isinstance(fsm, Mapping) else None
+    if not isinstance(states, Mapping):
+        return False
+    for state in states.values():
+        if isinstance(state, Mapping) and state.get("call") is not None:
+            arrival = state.get("set")
+            if (
+                isinstance(arrival, Mapping)
+                and arrival.get("approval_required") is True
+            ):
+                return True
+    return False
+
+
 def hitl_problems(
     envelope: PatternEnvelope, bodies: Sequence[Mapping[str, Any] | None]
 ) -> list[str]:
@@ -197,7 +222,27 @@ def hitl_problems(
     bound = any(b.handler == APPROVAL_GATE_HANDLER for b in body.handlers)
     claimed = Capability.HITL in envelope.capabilities
     problems = []
-    if claimed and not bound:
+    graph = _is_graph_pattern(envelope)
+    if graph and any(b is not None for b in bodies):
+        # Graph mode (plan b6b24aef, D-007 of its decisions.md; anchor placed at the plan's close)
+        # A GRAPH-mode pattern (no handler, a template body) has no gate to bind: its approval is the
+        # `approval_required` flag of a `call` state, asked by the engine after the turn (`API(approver=)`).
+        # The two sides still have to agree, judged on the BODIES and never on the claim alone: `hitl`
+        # is claimed exactly when some instance holds a `call` state that sets `approval_required`.
+        # Do NOT accept the claim with no such state (a claim nothing honours), do NOT read the claim
+        # as the gate (an unflagged call state is no gate), and do NOT drop the model-origin refusal of
+        # a template body: only an operator document reaches here.
+        gated = any(_has_gate_call(b) for b in bodies)
+        if claimed and not gated:
+            problems.append(
+                "capabilities claims hitl but no instance of the graph pattern has a call "
+                "state that sets approval_required"
+            )
+        if gated and not claimed:
+            problems.append(
+                "a call state sets approval_required but capabilities does not claim hitl"
+            )
+    elif claimed and not bound and not graph:
         problems.append(
             f"capabilities claims hitl but {APPROVAL_GATE_HANDLER!r} is not bound in "
             "body.handlers"

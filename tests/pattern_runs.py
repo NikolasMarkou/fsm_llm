@@ -469,8 +469,7 @@ class GraphAgent:
         from fsm_llm.agents.fsm_definitions._loop import loop_field_context_keys
         from fsm_llm.agents.prompts import build_think_extraction_instructions
 
-        think = self.envelope.body.fsm["states"]["think"]
-        read = think["field_extractions"][0]["context_keys"]
+        read = self.envelope.body.options["context_keys"]
         keys = loop_field_context_keys(
             [k for k in read if k not in ("task", "observations")]
         )
@@ -574,6 +573,84 @@ def graph_agent(
         callables=dict(callables or {}),
         llm_interface=model,
     )
+
+
+def graph_pattern_agent(
+    path: Path,
+    *,
+    tools: ToolRegistry | None,
+    approver: HumanInTheLoop | None,
+    model: LLMInterface,
+    config: AgentConfig | None = None,
+    options: Mapping[str, Any] | None = None,
+    **api_kwargs: Any,
+) -> Any:
+    """A ``PatternAgent`` over the graph template at *path* (plan b6b24aef step 3: graph mode).
+
+    The production seam of graph mode, built on a test fixture until step 5 ships the documents: the
+    agent registers no handler, runs the template on the standard run with ``API(tools=, approver=)``
+    and the ``approval`` variant under its own HITL predicate (``variants`` is not an argument).
+    """
+    from fsm_llm.agents.pattern_agent import PatternAgent
+
+    return PatternAgent(
+        _document(path),
+        tools=tools,
+        config=config or _config(),
+        hitl=approver,
+        options=dict(options or {}),
+        llm_interface=model,
+        **api_kwargs,
+    )
+
+
+def run_pattern_graph_case(
+    name: str,
+    *,
+    task: str | None = None,
+    stream: bool = False,
+    initial_context: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run the graph row *name* of ``GRAPH_ROWS`` through ``PatternAgent`` graph mode.
+
+    The same row as ``run_graph_row`` (same task, scripted model, tools and approver) on the production
+    run path instead of ``GraphAgent``. Returns ``{"requests", "outcome", "texts", "result", "model"}``;
+    ``result`` is the ``AgentResult`` (``None`` for a stream or a run that raised) and ``model`` the
+    ``ScriptedModel``.
+    """
+    document, tools, approver, max_iterations = GRAPH_ROWS[name]
+    case = CASES()[name]
+    model = ScriptedModel(case.tool, **case.script)
+    holder: dict[str, Any] = {}
+    with _frozen_today():
+        agent = graph_pattern_agent(
+            graph_doc(document),
+            tools=tools(),
+            approver=approver(),
+            model=model,
+            config=_config(max_iterations=max_iterations),
+        )
+        holder["agent"] = agent
+        run_task = case.task if task is None else task
+        result = None
+        try:
+            if stream:
+                outcome: Any = {
+                    "chunks": [normalise(c) for c in agent.run_stream(run_task)]
+                }
+            else:
+                result = agent.run(run_task, dict(initial_context or {}) or None)
+                outcome = _outcome(result)
+        except Exception as exc:  # recorded, never propagated
+            outcome = {"raised": type(exc).__name__, "error": exc}
+    return {
+        "requests": [_request_row(call, req) for call, req in model.log],
+        "texts": [_request_text(call, req) for call, req in model.log],
+        "outcome": outcome,
+        "result": result,
+        "model": model,
+        "agent": agent,
+    }
 
 
 def _react(

@@ -17,7 +17,8 @@
     "tools": "some"
   },
   "capabilities": [
-    "tools"
+    "tools",
+    "hitl"
   ],
   "lifecycle": "draft",
   "variables": [
@@ -83,34 +84,31 @@
               "field_name": "tool_name",
               "field_type": "str",
               "extraction_instructions": "Extract the 'tool_name' field. {{think_instructions}}",
-              "context_keys": [
-                "task",
-                "observations",
-                "agent_feedback",
-                "episodic_memory"
-              ]
+              "context_keys": {
+                "$": {
+                  "var": "options.context_keys"
+                }
+              }
             },
             {
               "field_name": "tool_input",
               "field_type": "dict",
               "extraction_instructions": "Extract the 'tool_input' field. {{think_instructions}}",
-              "context_keys": [
-                "task",
-                "observations",
-                "agent_feedback",
-                "episodic_memory"
-              ]
+              "context_keys": {
+                "$": {
+                  "var": "options.context_keys"
+                }
+              }
             },
             {
               "field_name": "should_terminate",
               "field_type": "bool",
               "extraction_instructions": "Extract the 'should_terminate' field (bool) from the task and the {{context_names}} values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.",
-              "context_keys": [
-                "task",
-                "observations",
-                "agent_feedback",
-                "episodic_memory"
-              ],
+              "context_keys": {
+                "$": {
+                  "var": "options.context_keys"
+                }
+              },
               "required": false
             }
           ],
@@ -2434,6 +2432,13 @@
           "type": "integer",
           "minimum": 1,
           "description": "Reflect cycles before the run is forced to conclude"
+        },
+        "context_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Context keys every think field prompt lists (filled by the agent: the lead keys of the file, then the caller's)"
         }
       }
     },
@@ -2455,7 +2460,13 @@
         }
       ],
       "max_iterations": 5,
-      "max_reflections": 3
+      "max_reflections": 3,
+      "context_keys": [
+        "task",
+        "observations",
+        "agent_feedback",
+        "episodic_memory"
+      ]
     },
     "variants": {
       "approval": [

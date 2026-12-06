@@ -129,7 +129,9 @@ class RunsMixin(_AgentSurface):
                 # context key is whole when only an unused reply was cut), do
                 # NOT repeat this per pattern, and do NOT read an earlier turn's
                 # cut (the record is cleared every turn). See decisions.md D-027.
-                cut = self._last_turn_cut_off(api, conv_id)
+                cut = self._last_turn_cut_off(api, conv_id) or self._carried_cut_off(
+                    api, conv_id
+                )
                 if cut:
                     final_context[CONTEXT_KEY_CUT_OFF] = cut
             log.info(LogMessages.AGENT_COMPLETE.format(iterations=len(steps)))
@@ -137,6 +139,16 @@ class RunsMixin(_AgentSurface):
 
         finally:
             self._end_run_conversation(api, conv_id)
+
+    def _carried_cut_off(self, api: API, conversation_id: str) -> dict[str, Any]:
+        """The cut-off record of the last SPEAKING turn when the last turn has none (default ``{}``).
+
+        Interface contract (caller: ``_run_conversation_loop``, read only when ``_last_turn_cut_off``
+        is empty): a pattern whose run ends in silent steps after its answer overrides it together
+        with the before-step hook that keeps the record (``PatternAgent`` in graph mode,
+        ``pattern_graph.carry_cut_off``). Never raises.
+        """
+        return {}
 
     @staticmethod
     def _last_turn_cut_off(api: API, conversation_id: str) -> dict[str, Any]:
@@ -292,6 +304,16 @@ class RunsMixin(_AgentSurface):
             "iterations", ceiling, detail=f"{ceiling} loop turns = {formula}"
         )
 
+    def _extra_api_kwargs(self) -> dict[str, Any]:
+        """Keywords one run adds to its ``API`` beyond the caller's (default none).
+
+        Interface contract (caller: ``_create_api``, the one construction seam): a mapping of
+        ``API`` keywords, merged AFTER ``self._api_kwargs``, so an override must refuse a name the
+        caller already gave rather than silently beat it (``pattern_graph.graph_api_kwargs``). Never
+        holds an approval grant. ``PatternAgent`` overrides it for a graph pattern.
+        """
+        return {}
+
     def _create_api(self, fsm_def: dict[str, Any]) -> API:
         """Create an API instance from an FSM definition.
 
@@ -304,6 +326,8 @@ class RunsMixin(_AgentSurface):
         if self._context:  # a cancelled context starts nothing, not even a greeting
             self._context.cancel.raise_if_cancelled()
         kwargs = dict(self._api_kwargs)
+        # a pattern's own keywords for the API of a run (graph mode: tools and approver)
+        kwargs.update(self._extra_api_kwargs())
         if self.config.transition_config is not None:
             kwargs["transition_config"] = self.config.transition_config
         # Additive opt-in config passthroughs (defaults reproduce prior behavior).

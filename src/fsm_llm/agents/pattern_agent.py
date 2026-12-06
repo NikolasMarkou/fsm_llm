@@ -39,7 +39,7 @@ Interface contract:
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from functools import partial
 from typing import Any
 
@@ -58,6 +58,16 @@ from fsm_llm.agents.handlers.library import (
     UNGATED_TOOL_RUNNING,
 )
 from fsm_llm.agents.handlers.library_react import iteration_check
+from fsm_llm.agents.pattern_graph import (
+    carried_cut_off,
+    carry_cut_off,
+    graph_api_kwargs,
+    graph_fsm,
+    graph_run_output_keys,
+    graph_step_ceiling,
+    is_graph_pattern,
+    refuse_unsupported,
+)
 from fsm_llm.agents.pattern_inputs import (
     pattern_fsm,
     refuse_reserved_options,
@@ -81,7 +91,7 @@ from .base import (
     pattern_run_output_keys,
     reject_misplaced_kwargs,
 )
-from .base.helpers import adopt_context
+from .base.helpers import adopt_context, strip_caller_context
 from .definitions import AgentConfig, AgentResult, config_with, default_agent_config
 
 __all__ = ["PatternAgent"]
@@ -163,6 +173,9 @@ class PatternAgent(BaseAgent):
             )
         bound = {binding.handler for binding in body.handlers}
         self._gate = APPROVAL_GATE_HANDLER in bound
+        # graph mode (plan b6b24aef step 3, ``pattern_graph``): no handler binding and a template body.
+        # The in-form approval (`API(approver=)`) replaces the gate handler, so `_gate` stays False.
+        self._graph = is_graph_pattern(envelope)
         # DECISION plan-2026-11-24T043150-a555dcfe/D-035
         # "This file runs tools" is decided by what it BINDS (the library's `TOOL_RUNNING`) or by a
         # `requires.tools` that is not "none" (a list of names or "some"), never by the claim "some"
@@ -177,7 +190,9 @@ class PatternAgent(BaseAgent):
         # a hook that can ask for a retry needs the finished result: a stream goes through `run` (D-035)
         self._retrying = any(hook.hook in RETRY_HOOKS for hook in body.run.hooks)
         self._react_loop = _TOOL_EXECUTOR in bound and _THINK_LIMITER in bound
-        if "tools" in envelope.requires.callables:
+        if "tools" in envelope.requires.callables or (
+            self._graph and envelope.requires.tools != "none"
+        ):
             if tools is None:
                 raise AgentError(
                     f"pattern {envelope.id!r} requires tools and none were given"
@@ -207,7 +222,7 @@ class PatternAgent(BaseAgent):
                 type(self).__name__,
                 {k: v for k, v in (("tools", tools), ("hitl", hitl)) if v is not None},
             )
-        if hitl is not None and not self._gate:
+        if hitl is not None and not self._gate and not self._graph:
             raise AgentError(
                 f"pattern {envelope.id!r} binds no {APPROVAL_GATE_HANDLER}: a HumanInTheLoop "
                 "given to it could never be consulted"
@@ -242,15 +257,21 @@ class PatternAgent(BaseAgent):
 
     def _refuse_run_start(self) -> None:
         """The flagged-tool refusal of the file's HITL shape (construction and every run start)."""
-        if self._gate:
+        if self._gate or self._graph:
             self._refuse_unapprovable_flagged_tools()
-        if self._ungated_runner or (self._executes_tools and not self._gate):
+        if self._ungated_runner or (
+            self._executes_tools and not self._gate and not self._graph
+        ):
             self._refuse_flagged_tools()
+        if self._graph:
+            refuse_unsupported(self)
 
     def _fsm_for_run(
         self, task: str, initial_context: dict[str, Any] | None
     ) -> dict[str, Any]:
         """The FSM of one run: the file instantiated under the agent's state."""
+        if self._graph:
+            return graph_fsm(self, task, initial_context)
         return pattern_fsm(
             self.envelope,
             tools=self.tools,
@@ -270,6 +291,44 @@ class PatternAgent(BaseAgent):
         """The agent's own text variables of the file (the maker and checker prompts of
         ``MakerCheckerAgent``, D-027); none by default."""
         return None
+
+    def _extra_api_kwargs(self) -> dict[str, Any]:
+        """A graph run's ``API`` gets the agent's tools and approver (``pattern_graph``); no other run does."""
+        return graph_api_kwargs(self) if self._graph else {}
+
+    def _before_step_hook(
+        self, api: API, conversation_id: str
+    ) -> Callable[[int], Awaitable[None]]:
+        """Core's ``before_step`` of a run; in graph mode it first keeps the cut-off record of a speaking step."""
+        hook = super()._before_step_hook(api, conversation_id)
+        if not self._graph:
+            return hook
+
+        async def graph_hook(step: int) -> None:
+            carry_cut_off(api, conversation_id, step)
+            await hook(step)
+
+        return graph_hook
+
+    def _carried_cut_off(self, api: API, conversation_id: str) -> dict[str, Any]:
+        """The cut-off record of the last speaking step of a graph run (``pattern_graph``); else ``{}``."""
+        return carried_cut_off(api, conversation_id) if self._graph else {}
+
+    def _step_ceiling(self, max_iterations: int) -> tuple[int, str]:
+        """The core step ceiling: the graph rule in graph mode, else the base ``max_iterations * 3``."""
+        if self._graph:
+            return graph_step_ceiling(max_iterations)
+        return super()._step_ceiling(max_iterations)
+
+    # Graph mode asks the human exactly once, in the engine, after the turn committed
+    # (`engine/api/primitive_approval.py`). The between-step driver of the handler path would ask a
+    # second time before the step and write a second grant into the context. Do NOT call `super()` in
+    # graph mode, and do NOT leave the driver on "for safety": with it on, a flagged call asks twice.
+    def _handle_hitl_approval(self, api: API, conversation_id: str) -> None:
+        """The between-step HITL driver of the handler path; a no-op in graph mode (see above)."""
+        if self._graph:
+            return
+        super()._handle_hitl_approval(api, conversation_id)
 
     def _handler_context(self) -> HandlerContext:
         """A new per-run context: the agent's tools, its own ``hitl`` and its one predicate."""
@@ -313,6 +372,13 @@ class PatternAgent(BaseAgent):
         """
         self._refuse_run_start()
         handlers = handlers or self._handler_context()
+        if self._graph:
+            # the keys the graph writes for itself are never a caller's to seed (`graph_run_output_keys`)
+            initial_context = strip_caller_context(
+                initial_context,
+                source="initial_context",
+                run_keys=graph_run_output_keys(self.envelope),
+            )
         fsm_def = self._fsm_for_run(task, initial_context)
         seed = self._context_seed() or None
         if self._react_loop:

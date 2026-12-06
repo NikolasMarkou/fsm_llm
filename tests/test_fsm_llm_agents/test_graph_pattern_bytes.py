@@ -183,6 +183,7 @@ class TestTheGraphDocuments:
         assert set(document["body"]["options_schema"]["properties"]) == {
             "tools",
             "max_iterations",
+            "context_keys",
             *(("max_reflections",) if name == "reflexion" else ()),
         }
 

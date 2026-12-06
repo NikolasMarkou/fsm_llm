@@ -26,6 +26,9 @@ from fsm_llm.tools import ToolCall
 
 from .surface import _AgentSurface
 
+#: The value shown for each input key of a graph trace entry (the graph never records the value).
+TRACE_INPUT_OMITTED = "<omitted>"
+
 
 class OutcomeMixin(_AgentSurface):
     """The answer, trace and verdict of a finished run."""
@@ -212,6 +215,13 @@ class OutcomeMixin(_AgentSurface):
                     tool_input = step.get("tool_input", {})
                     if not isinstance(tool_input, dict):
                         tool_input = {"input": tool_input}
+                    keys = step.get("tool_input_keys")
+                    if "tool_input" not in step and isinstance(keys, list):
+                        # a GRAPH entry (plan b6b24aef D-001, D-006) never records an input VALUE: it
+                        # names the keys the call passed, shown here as a fixed mark per key
+                        tool_input = dict.fromkeys(
+                            (k for k in keys if isinstance(k, str)), TRACE_INPUT_OMITTED
+                        )
                     trace.tool_calls.append(
                         ToolCall(
                             tool_name=tool_name,

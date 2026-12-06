@@ -14,7 +14,7 @@ pattern with no tools), ``task_description`` is only the retrieval query of a se
 ``approval`` selects the ``approval`` variant, ``options`` are the caller's options,
 ``output_schema`` the config's output model, ``context_keys`` the caller's prompt keys (names
 only, ``caller_prompt_keys``). Derived, filled for the names the envelope declares: options
-``context_keys`` (the default of that option is the file's lead keys, the caller's follow), ``schema_field_names``, ``tool_intents`` (with the ``classification`` variant)
+``context_keys`` (the default of that option is the file's lead keys, the caller's follow), ``schema_field_names``, ``tool_intents`` (with the ``classification`` variant), ``tools`` (a graph pattern: one entry per tool of the run, ``pattern_tools.tool_options``)
 and the text variables ``think_instructions``, ``plan_instructions``, ``step_instructions``,
 ``step_result_instructions``, ``plan_steps_instructions`` and ``replan_steps_instructions`` (the tool sections of the
 ReAct, REWOO and Plan-and-Execute prompts) and ``context_names`` (the key names, quoted, as the field prompts print them); ``variables`` are the agent's own extra text variables (a pattern's system
@@ -35,6 +35,7 @@ from fsm_llm.agents.fsm_definitions._loop import (
     _schema_field_names,
     loop_field_context_keys,
 )
+from fsm_llm.agents.pattern_tools import tool_options
 from fsm_llm.agents.prompts import (
     build_execute_step_instructions,
     build_plan_steps_instructions,
@@ -62,7 +63,9 @@ __all__ = [
 APPROVAL_VARIANT = "approval"
 
 #: The options the agent fills itself (a caller cannot give them).
-DERIVED_OPTIONS = frozenset({"context_keys", "schema_field_names", "tool_intents"})
+DERIVED_OPTIONS = frozenset(
+    {"context_keys", "schema_field_names", "tool_intents", "tools"}
+)
 
 #: The variant a run with no tools (``None`` or an empty registry) selects when the file declares it.
 TOOLLESS_VARIANT = "without_tools"
@@ -186,6 +189,10 @@ def pattern_fsm(
             texts[_KEYS_TEXT] = ", ".join(repr(key) for key in keys)
     if "schema_field_names" in declared:
         values["schema_field_names"] = _schema_field_names(output_schema)
+    if "tools" in declared:
+        # a graph pattern generates one call state per tool (plan b6b24aef): the option is the
+        # run's registry read by `pattern_tools.tool_options`, never a caller's value
+        values["tools"] = tool_options(tools)
     if "tool_intents" in declared and "classification" in variants:
         if tools is None:
             raise AgentError("the classification variant needs the run's tools")
