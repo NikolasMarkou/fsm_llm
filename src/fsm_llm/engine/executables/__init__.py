@@ -4,7 +4,9 @@ the registry with template retention, weighted aliases and the two namespaces.
 Imported by name (``from fsm_llm.engine.executables import ExecutableRegistry``);
 ``import fsm_llm`` loads none of it, and ``fsm_llm.engine.api`` and the engine packages below it
 import none of it (an import contract). It imports no L6 package: a package declares its
-built-ins through the ``executable_sources`` namespace.
+built-ins through the ``executable_sources`` namespace. The tool mount (``ToolExecutable``,
+``ToolMount``, plan 31d45e86 step 6) is imported by module, ``fsm_llm.engine.executables.primitives``,
+so this package keeps its pinned module set.
 """
 
 from .adapters import FsmBodyExecutable, FsmInstance

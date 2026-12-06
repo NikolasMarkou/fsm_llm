@@ -86,9 +86,11 @@ from typing import TYPE_CHECKING, Any, Literal
 from fsm_llm.core.definitions.errors import FSMError, RunBudgetExceededError
 from fsm_llm.core.names import NameRegistry
 from fsm_llm.engine.fsm.budget import EndedFrameOffer, TurnBudget, check_turn_limits
+from fsm_llm.engine.kinds.primitives import check_tools
 from fsm_llm.llm.interface import LLMInterface
 
 if TYPE_CHECKING:
+    from fsm_llm.engine.kinds.primitives import ToolSource
     from fsm_llm.engine.kinds.targets import TargetResolver
     from fsm_llm.runtime import EventLog
 
@@ -197,6 +199,7 @@ class RunContext:
     registry: TargetResolver | None = None
     budget: RunBudget | None = None
     instructions: str | None = None
+    tools: ToolSource | None = None
 
     def __post_init__(self) -> None:
         if self.llm_interface is not None and self.llm_factory is not None:
@@ -231,6 +234,7 @@ class RunContext:
                 f"budget must be a RunBudget, got {type(self.budget).__name__}"
             )
         _check_instructions(self.instructions)
+        check_tools(self.tools)
         check_turn_limits(self.max_steps, self.max_seconds)
 
     def resolve_llm(self) -> LLMInterface | None:

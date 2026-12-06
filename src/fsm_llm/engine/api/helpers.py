@@ -402,6 +402,20 @@ def adopt_run_context(
     )
 
 
+def adopt_context_tools(context: Any, tools: Any) -> Any:
+    """The tool source ``API`` uses: the keyword, or the context's ``tools``; a clash is a ``ValueError``.
+
+    Contract: read by NAME with a default (``getattr(context, "tools", None)``), so a context
+    written before ``tools`` (or a fake without it) offers none; ``None`` context returns *tools*.
+    One source: a context that offers tools beside a keyword refuses, as for the event log."""
+    offered = None if context is None else getattr(context, "tools", None)
+    if offered is not None and tools is not None:
+        raise ValueError(
+            "API(context=...) already supplies ['tools']: drop the keyword"
+        )
+    return tools if tools is not None else offered
+
+
 def refuse_stopped_context(context: Any) -> None:
     """A set token or a spent ledger of *context* raises before a model call; nothing is charged."""
     if context is None:

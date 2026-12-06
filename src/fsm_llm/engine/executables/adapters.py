@@ -224,6 +224,7 @@ class FsmInstance:
                 llm_interface=context.resolve_llm(),
                 event_log=context.event_log,
                 targets=context.registry,
+                tools=context.tools,
             )
             if owner.setup is not None:
                 owner.setup(api)

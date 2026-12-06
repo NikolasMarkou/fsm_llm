@@ -32,6 +32,7 @@ from fsm_llm.core.definitions import (
     State,
 )
 from fsm_llm.engine.classification import Classifier
+from fsm_llm.engine.kinds.primitives import ToolSource
 from fsm_llm.engine.kinds.targets import TargetResolver
 from fsm_llm.handlers import HandlerTiming
 from fsm_llm.llm import LLMInterface
@@ -55,6 +56,9 @@ class _PipelineServices(Protocol):
     # The host catalog behind the names of a role, or None: the call executor hands it to a
     # launcher that serves a role (plan 32019baf, step 15).
     role_catalog: RoleCatalog | None
+    # The one tool source of the pipeline (`tools=`, else the role catalog's registry), the
+    # primitives a `call` state may name (plan 31d45e86, step 6); None when there is none.
+    tools: ToolSource | None
 
     # The interface of the extraction calls of a state: the conversation's own, or the one its
     # role names (plan 32019baf, step 10). The conversation executor reads this, never

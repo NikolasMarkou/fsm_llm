@@ -188,6 +188,7 @@ class TestDeriveCancel:
             "registry",
             "budget",  # the run ledger (plan 7efd5cb4 D-004)
             "instructions",  # the role text of a delegated call (plan 32019baf step 15)
+            "tools",  # the tool source of the one namespace (plan 31d45e86 step 6)
         }
 
 

@@ -182,6 +182,10 @@ class APIBuilder:
         """Turn the event log on: an ``EventLog`` (shared) or a directory path (the API owns it)."""
         return self._put("event_log", event_log)
 
+    def set_tools(self, tools: Any) -> APIBuilder:
+        """The ``ToolRegistry`` whose tools a ``call`` state may name (``API(tools=)``)."""
+        return self._put("tools", tools)
+
     def set_max_steps(self, max_steps: int | None) -> APIBuilder:
         """Default lifetime turn budget of the root and every pushed frame (``None``: no limit)."""
         return self._put("max_steps", max_steps)
@@ -259,6 +263,10 @@ class FSMManagerBuilder:
 
     def set_max_fsm_cache_size(self, size: int) -> FSMManagerBuilder:
         return self._put("max_fsm_cache_size", size)
+
+    def set_tools(self, tools: Any) -> FSMManagerBuilder:
+        """The ``ToolRegistry`` whose tools a ``call`` state may name (``FSMManager(tools=)``)."""
+        return self._put("tools", tools)
 
     def build(self) -> FSMManager:
         return _construct(FSMManager, "FSMManager", **self._set)

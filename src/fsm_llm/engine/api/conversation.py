@@ -116,6 +116,12 @@ from fsm_llm.core.transition_evaluator import (
 from fsm_llm.engine.fsm.budget import check_turn_limits
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.engine.kinds import ExecutorsArg, check_executors
+from fsm_llm.engine.kinds.primitives import (
+    ToolSource,
+    check_tools,
+    targets_with_tools,
+    tools_for,
+)
 from fsm_llm.engine.kinds.targets import TargetResolver, check_targets
 from fsm_llm.engine.roles import RoleCatalog, check_roles
 from fsm_llm.engine.session import SessionStore
@@ -145,6 +151,7 @@ from .helpers import (
     _require_roles,
     _require_state_executors,
     _require_target_resolver,
+    adopt_context_tools,
     adopt_run_context,
 )
 from .lifecycle import MAX_ENDED_CONVERSATIONS_CACHE, LifecycleMixin
@@ -196,6 +203,7 @@ class API(
         executors: ExecutorsArg | None = None,
         targets: TargetResolver | None = None,
         roles: RoleCatalog | None = None,
+        tools: ToolSource | None = None,
         event_log: EventLog | str | os.PathLike[str] | None = None,
         max_steps: int | None = None,
         max_seconds: float | None = None,
@@ -256,6 +264,15 @@ class API(
                 (at construction, ``push_fsm`` and the frames of ``fork`` and ``resume``). A role
                 that sets only persona, instructions, scope or ``max_seconds`` needs no catalog.
                 Allowed beside ``llm_interface`` (it is not a setting of the API's own interface).
+            tools: Optional ``ToolRegistry``, keyword-only beside ``roles``: the primitives of the
+                one namespace (plan 31d45e86 step 6, D-003). A ``call`` state may name a tool by its
+                name, and the tool resolves to a ``ResolvedPrimitive`` (``engine.kinds.primitives``;
+                running it comes with the call form). With no ``targets`` the API gets a
+                one-purpose ``ToolTargets`` resolver, so a definition holding a ``call`` state is
+                accepted. ``TypeError`` for a value that is not a tool source. The catalog tools
+                of ``roles=`` are the same source: left unset, ``tools`` defaults to them; a
+                different registry beside ``roles=`` is a ``ValueError``. A tool name that is not
+                a valid executable id (a leading ``_`` or ``-``) cannot be named by a call state.
             event_log: Opt-in durable event log: an ``EventLog`` (shared, left
                 open by ``close``) or a directory path (the API owns the log and
                 closes it). Off by default, and then nothing changes. See
@@ -334,9 +351,12 @@ class API(
         # The checked map the manager is given and the push and fork sites read.
         self._executors = check_executors(executors)
         _require_state_executors(self.fsm_definition, self._executors)
-        self._targets = check_targets(targets)
+        explicit_tools = check_tools(adopt_context_tools(context, tools))
+        self._targets = targets_with_tools(check_targets(targets), explicit_tools)
         _require_target_resolver(self.fsm_definition, self._targets)
         self._roles = check_roles(roles)
+        # the one tool source: `tools=`, else the catalog's registry (two different ones refuse)
+        self._tools = tools_for(explicit_tools, self._roles)
         _require_roles(self.fsm_definition, self._roles, self._targets)
 
         # DECISION plan-2026-11-06T093029-0068b055/D-004
@@ -392,6 +412,7 @@ class API(
             executors=self._executors,
             targets=self._targets,
             roles=self._roles,
+            tools=explicit_tools,
         )
 
         # Register provided handlers

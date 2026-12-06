@@ -2207,6 +2207,12 @@ _REACHABLE = {
         lambda: RoleCatalog(),
         lambda api: api.fsm_manager._pipeline.role_catalog,
     ),
+    # the tool source of the one namespace (plan 31d45e86 step 6): kept by identity
+    ("FSMManager", "tools"): (
+        "tools",
+        lambda: __import__("fsm_llm.tools", fromlist=["ToolRegistry"]).ToolRegistry(),
+        lambda api: api.fsm_manager._pipeline.tools,
+    ),
 }
 
 

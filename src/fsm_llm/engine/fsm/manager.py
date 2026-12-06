@@ -46,6 +46,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.loaders import load_fsm_definition
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.kinds import ExecutorsArg
+from fsm_llm.engine.kinds.primitives import ToolSource
 from fsm_llm.engine.kinds.targets import TargetResolver
 from fsm_llm.engine.roles import RoleCatalog
 from fsm_llm.engine.turn import MessagePipeline
@@ -90,6 +91,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         executors: ExecutorsArg | None = None,
         targets: TargetResolver | None = None,
         roles: RoleCatalog | None = None,
+        tools: ToolSource | None = None,
     ):
         """Create the manager.
 
@@ -103,7 +105,11 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         callable ``resolve_target``), keyword-only, handed to the pipeline. ``roles`` is the
         ``RoleCatalog`` behind the names of the roles of a definition (``engine.roles.check_roles``:
         ``TypeError`` for any other value), keyword-only, handed to the pipeline; a bare manager
-        does not check a definition against it (``API`` does, at its entries).
+        does not check a definition against it (``API`` does, at its entries). ``tools`` is a
+        ``ToolRegistry`` (``engine.kinds.primitives.check_tools``: ``TypeError`` for anything else),
+        keyword-only, handed to the pipeline: its tools are targets of a ``call`` state by name; with no
+        ``targets`` the pipeline gets a one-purpose ``ToolTargets``, and a different registry beside
+        ``roles=`` (whose catalog tools are the default source) is a ``ValueError``.
 
         ``handler_error_mode`` (default ``None``: ``continue``) configures the manager's own
         ``HandlerSystem``; a ``ValueError`` when given beside ``handler_system``, whose own mode
@@ -235,6 +241,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             executors=executors,
             targets=targets,
             roles=roles,
+            tools=tools,
         )
 
         logger.info(

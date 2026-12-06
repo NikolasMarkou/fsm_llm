@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
 from fsm_llm.core.definitions.executable import PatternEnvelope
-from fsm_llm.core.names import NameRegistry
+from fsm_llm.core.names import NameCollisionError, NameRegistry
 from fsm_llm.frontmatter import read_bytes
 from fsm_llm.logging import logger
 from fsm_llm.security import resolve_within
@@ -409,7 +409,7 @@ class ReadingMixin:
                 self.add_document(item)
             else:
                 self.register(item)
-        except ExecutableCollisionError as error:
+        except (ExecutableCollisionError, NameCollisionError) as error:
             refused.append(f"source {name!r}: {error}")
         except ExecutableError as error:
             return str(error)

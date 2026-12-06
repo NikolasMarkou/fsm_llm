@@ -66,6 +66,7 @@ class TestRunContextFields:
             "registry",
             "budget",
             "instructions",  # the role text of a delegated call (plan 32019baf step 15)
+            "tools",  # the tool source of the one namespace (plan 31d45e86 step 6)
         }
 
     def test_unknown_keywords_are_refused(self) -> None:
@@ -472,8 +473,9 @@ class TestTheBudgetField:
 
     def test_it_is_declared_before_the_role_text_and_defaults_to_none(self) -> None:
         fields = dataclasses.fields(RunContext)
-        # `instructions` (plan 32019baf step 15) is the one field declared after it
-        assert [f.name for f in fields[-2:]] == ["budget", "instructions"]
+        # `instructions` (plan 32019baf step 15) and `tools` (plan 31d45e86 step 6) are the
+        # fields declared after it
+        assert [f.name for f in fields[-3:]] == ["budget", "instructions", "tools"]
         assert RunContext().budget is None
 
     @pytest.mark.parametrize("bad", [3, "ledger", object(), {"max_steps": 3}])

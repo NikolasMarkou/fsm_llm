@@ -30,6 +30,24 @@ Interface contract:
   as is; anything else raises ``TypeError``. The one check of ``API(targets=)``,
   ``FSMManager(targets=)``, ``MessagePipeline(targets=)`` and ``RunContext(registry=)``.
 
+Primitive mode (plan 31d45e86, step 6, D-018; the one namespace, D-003): a tool of a ``ToolRegistry`` is
+a target too. It is a SEPARATE answer, not a second mode of ``ResolvedTarget`` and not a wider
+return of ``resolve_target`` (the D-049 reasoning below: no existing ``TargetResolver`` is
+widened, no frame consumer ever holds a target with nothing to push).
+
+- ``ResolvedPrimitive(name, template_identity, inputs, optional_inputs, requires_approval,
+  executable)``: frozen, the mode is the constant ``TARGET_MODE_PRIMITIVE``. ``inputs`` are the
+  REQUIRED parameter names of the tool's schema, ``optional_inputs`` the others,
+  ``requires_approval`` is read from the tool definition (a claim here: the gate comes with the
+  call kind, steps 7 and 8), ``executable`` is the ``ToolExecutable`` that a mounted registry
+  answers with (``None`` from ``ToolTargets``, which has no registry).
+- ``PrimitiveResolver`` (a Protocol, one method): ``resolve_primitive(target_id, *,
+  conversation_id=None) -> ResolvedPrimitive | None``; ``None`` is "no such tool", never raises for
+  a miss, raises ``NameCollisionError`` for a name that is both a tool and an executable.
+  ``is_primitive_resolver(obj)`` is the class-level test (a mock is none), as ``is_run_launcher``.
+  ``engine.kinds.primitives`` holds the rest of the seam (``ToolSource``, ``ToolTargets``,
+  ``resolve_primitive``).
+
 Delegated mode (plan baa37f40 phase K7, D-049, roadmap E3.2 second half): a code-backed
 ``pattern`` has no FSM body to push, so it is not a ``ResolvedTarget``.
 
@@ -125,7 +143,10 @@ __all__ = [
     "ROLE_TARGET_KIND",
     "TARGET_MODE_DELEGATED",
     "TARGET_MODE_FRAME",
+    "TARGET_MODE_PRIMITIVE",
     "DelegatedTarget",
+    "PrimitiveResolver",
+    "ResolvedPrimitive",
     "ResolvedTarget",
     "RoleBinding",
     "RoleRunLauncher",
@@ -134,6 +155,7 @@ __all__ = [
     "TargetResolver",
     "check_targets",
     "delegated_seconds",
+    "is_primitive_resolver",
     "is_run_launcher",
     "role_binding",
     "role_deadline_seconds",
@@ -147,6 +169,8 @@ __all__ = [
 TARGET_MODE_FRAME = "frame"
 #: The mode of a delegated target: a code-backed run on a host thread, polled by the parent.
 TARGET_MODE_DELEGATED = "delegated"
+#: The mode of a primitive target: a tool applied in place, with no frame and no run (plan 31d45e86).
+TARGET_MODE_PRIMITIVE = "primitive"
 
 #: The wall-clock bound of a delegated call that declares no ``max_seconds`` (owner-visible; plan
 #: baa37f40 D-051): a delegated call is always bounded, because the parent polls a run it cannot
@@ -224,6 +248,42 @@ class DelegatedTarget:
     instance_identity: str | None
     outputs: tuple[str, ...] = ()
     mode: str = field(default=TARGET_MODE_DELEGATED, init=False)
+
+
+# Plan 31d45e86 D-018: a primitive (a tool) is a SEPARATE answer with its own one-method Protocol,
+# as a delegated target is (D-049 above). Widening `resolve_target` to `ResolvedTarget |
+# ResolvedPrimitive | None` would hand every frame consumer (the call executor, settle, the
+# pop outcome, the role check, `ExecutableTargets`) a value with no `definition`. Do NOT widen it,
+# and do NOT put a placeholder definition in a primitive: a consumer picks the primitive branch
+# by asking `resolve_primitive`, and the frame answer of a tool is always `None`.
+@dataclass(frozen=True)
+class ResolvedPrimitive:
+    """What a primitive resolver answers for a tool name: its identity and its input names."""
+
+    name: str
+    template_identity: str
+    inputs: tuple[str, ...] = ()
+    optional_inputs: tuple[str, ...] = ()
+    requires_approval: bool = False
+    executable: Any = None
+    mode: str = field(default=TARGET_MODE_PRIMITIVE, init=False)
+
+
+@runtime_checkable
+class PrimitiveResolver(Protocol):
+    """Resolves a tool name to a ``ResolvedPrimitive``. See the module docstring."""
+
+    def resolve_primitive(
+        self, target_id: str, *, conversation_id: str | None = None
+    ) -> ResolvedPrimitive | None: ...
+
+
+def is_primitive_resolver(obj: object) -> TypeGuard[PrimitiveResolver]:
+    """Whether *obj* is a ``PrimitiveResolver``: ``resolve_primitive`` is defined on its CLASS.
+
+    Contract: never raises; ``False`` for ``None``, a mock (its methods live on the instance) and
+    an object that forwards names through ``__getattr__`` (define the method on the class)."""
+    return callable(getattr(type(obj), "resolve_primitive", None))
 
 
 @dataclass(frozen=True)

@@ -19,6 +19,7 @@ from fsm_llm.core.definitions.executable import Capability, InstantiationError
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.kinds.targets import (
     DelegatedTarget,
+    ResolvedPrimitive,
     ResolvedTarget,
     is_run_launcher,
 )
@@ -26,6 +27,9 @@ from fsm_llm.logging import logger
 
 from .aliases import AliasSpec, is_template_identity, make_alias, pick_route
 from .protocol import Executable, ExecutableNotFoundError
+
+if TYPE_CHECKING:  # lazy at run time: the module set `import fsm_llm.workflows.executable` loads is pinned
+    from .primitives import ToolMount
 
 __all__ = ["Resolution", "ResolutionMixin"]
 
@@ -36,8 +40,9 @@ __all__ = ["Resolution", "ResolutionMixin"]
 # pushed child) and runs delegated through the one kind-generic path. Do NOT key the guard on the
 # type of `instance.definition`, allow delegation with an unbound callable, or add a kind branch.
 _DELEGATED_KINDS = ("pattern", "workflow")
-#: The kinds that are never a frame: their handlers, hooks and per-run objects would not run.
-_NEVER_A_FRAME_KINDS = ("pattern", "workflow")
+#: The kinds that are never a frame: their handlers, hooks and per-run objects would not run. A
+#: mounted tool (``primitive``) has no body at all: it is applied in place (plan 31d45e86).
+_NEVER_A_FRAME_KINDS = ("pattern", "workflow", "primitive")
 
 
 class Resolution(NamedTuple):
@@ -55,6 +60,8 @@ class ResolutionMixin:
         # Provided by ``ExecutableRegistry`` (declared for mypy only).
         _lock: threading.Lock
         _aliases: dict[str, AliasSpec]
+        _mount: ToolMount | None
+        _snapshot: Any
 
         def get(self, id: str, version: str | None = None) -> Executable: ...
 
@@ -167,6 +174,21 @@ class ResolutionMixin:
             None,
             tuple(executable.contract.outputs),
         )
+
+    def resolve_primitive(
+        self, target_id: str, *, conversation_id: str | None = None
+    ) -> ResolvedPrimitive | None:
+        """The mounted tool *target_id* names, or ``None`` (see the registry docstring).
+
+        Raises ``NameCollisionError`` when the name is also an executable of the registry (or
+        differs only in case): the lookup rule of ``ToolMount.overlay``. ``None`` with no mount.
+        """
+        mount = self._mount
+        if mount is None:
+            return None
+        latest = self._snapshot.latest
+        tool = mount.overlay(target_id, None, latest.get(target_id), latest)
+        return None if tool is None else tool.resolved()
 
     # ---- aliases ------------------------------------------------------------------------
 

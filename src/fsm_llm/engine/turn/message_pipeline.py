@@ -44,6 +44,12 @@ from fsm_llm.core.state_kinds import CompletionStateKind, kind_of
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.engine.kinds import ExecutorsArg, check_executors
+from fsm_llm.engine.kinds.primitives import (
+    ToolSource,
+    check_tools,
+    targets_with_tools,
+    tools_for,
+)
 from fsm_llm.engine.kinds.targets import TargetResolver, check_targets
 from fsm_llm.engine.roles import RoleCatalog, check_roles
 from fsm_llm.handlers import HandlerSystem, HandlerTiming
@@ -84,6 +90,7 @@ class MessagePipeline(
         executors: ExecutorsArg | None = None,
         targets: TargetResolver | None = None,
         roles: RoleCatalog | None = None,
+        tools: ToolSource | None = None,
     ):
         self.llm_interface = llm_interface
         self.data_extraction_prompt_builder = data_extraction_prompt_builder
@@ -104,10 +111,17 @@ class MessagePipeline(
         self._executors = check_executors(executors)
         # The resolver of the `call` kind (None: no state of the pipeline resolves a target);
         # the call executor reads it through `_PipelineServices.target_resolver` (D-021).
-        self.target_resolver = check_targets(targets)
+        # An explicit `tools=` with no resolver gives a one-purpose `ToolTargets` (plan 31d45e86 step 6).
+        explicit_tools = check_tools(tools)
+        self.target_resolver = targets_with_tools(
+            check_targets(targets), explicit_tools
+        )
         # The host catalog behind the names of a role (None: no catalog); read-only after this
         # line. `llm_for` is the one reader (plan 32019baf, step 10).
         self.role_catalog = check_roles(roles)
+        # The one tool source (primitives, D-003): `tools=`, else the catalog's own registry; two
+        # different registries are refused (`ValueError`). Read by the call kind from step 7 on.
+        self.tools = tools_for(explicit_tools, self.role_catalog)
 
     def get_state(
         self, instance: FSMInstance, conversation_id: str | None = None
