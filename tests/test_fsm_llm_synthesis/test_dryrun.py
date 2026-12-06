@@ -949,7 +949,9 @@ class TestExamplesProbe:
             name: [(f.code, f.state) for f in analyze_dryrun(definition)]
             for name, definition in _clean_examples()
         }
-        assert len(rows) == 17
+        assert (
+            len(rows) == 16
+        )  # 17 before research_write_send was deleted (plan 984b4c50)
         assert {n: r for n, r in rows.items() if r} == _PROBE
 
     @pytest.mark.parametrize(

@@ -18,25 +18,13 @@ push, the pop, the merge of ``returns``) is ``engine/api/calls.py`` (``settle``)
 target, the inputs and the budgets from the parent's own definition and context, never from the
 record: ``request`` is evidence and the durable intent, not an instruction (D-022, D-023).
 
-Delegated mode (plan baa37f40 phase K7, D-051, roadmap E3.2 second half): when the frame resolver
-answers ``None`` and the resolver is also a ``RunLauncher``, a code-backed ``pattern``
-target (``resolve_run``) is DELEGATED. Pass 1 then reserves a minted handle (``claim``) and writes the
-``running`` record with ``mode: delegated``, the ``handle`` and a wall-clock ``deadline``; settle
-(K7.4) starts the run after the commit. On every later turn the executor POLLS the launcher instead of
-skipping: still running before the deadline writes nothing; finished writes ONE extraction (the final
-record and the declared ``returns``); past the deadline it cancels and writes ``aborted/budget_spent``;
-a handle the launcher never saw for this conversation is ``failed/run_lost``. The executor still makes
-no model call, starts no thread and waits for nothing.
-
-Roles (plan 32019baf step 15, D-013): the role of a call state is re-read from the instance's OWN
-definition (``role_binding``, never a record) at the decision and the poll and handed to ``resolve_run``
-as ``role=``/``roles=`` ONLY when set. A role call that cannot be served ends ``failed/push_failed``
-in the same turn: a launcher without ``serves_roles``, a frame or non-``pattern`` target, a launcher
-that raises judging the role. The deadline is the narrower of the role's ``max_seconds`` and the call's, taken AFTER the default and the
-cap (``role_deadline_seconds``, the order settle uses too), so a role never widens it. Before the launcher is
-asked, ``role_refusal`` reads the catalog's facts NOW (step 16): a flagged tool with no cover ends
-``failed/approval_required``, a lost name ``failed/push_failed``, and nothing is reserved. ``executable/resolve``
-of a role call gains ``role`` and ``role_digest`` (absent for a call with no role).
+Delegated mode is gone (plan 984b4c50 step 4, D-003): a target that is a code-backed ``pattern`` or a
+``workflow`` has no frame to push, and nothing runs it off the turn any more. The decision refuses it
+(``failed/push_failed``, one WARNING naming the target and its kind: ``non_frame_kind`` of the resolver),
+and the same turn takes ``on_failure``. A ``call`` state that wears a ROLE is refused the same way
+(``failed/push_failed``): the role of a call served only a delegated pattern (Tier B), and role frames
+do not exist yet. A ``running`` record of ``mode: delegated`` (a forged one, a snapshot of an older
+version) is an unknown mode: ``settle`` ends it ``failed/unknown_target`` (``calls.py``).
 
 Primitives (plan 31d45e86 step 7, D-019): when no frame answers a target and the pipeline's tool
 source or resolver does (``resolve_primitive``), ``_decide_primitive`` writes the ``running``
@@ -57,12 +45,8 @@ Interface contract:
   non-None value at the result key (any status) returns no data and asks no resolver. A
   pipeline with no resolver raises ``MissingExecutorError``; a state with no ``call`` config
   raises ``FSMError``.
-- ``write_delegated_request(result_key, *, state_id, target, delegated, handle, inputs, max_steps,
-  max_seconds)``: the delegated twin of ``write_call_request``: the same ``request`` body, ``mode:
-  delegated``, the handle it is given and ``deadline = time.time() + delegated_seconds(max_seconds)``.
-  ``final_record(state_id, status, reason, target, template_identity, instance_identity)`` is the one
-  builder of a final record (the executor and ``settle``); ``is_delegated_running(record, state_id)``
-  is the one test of "poll, do not skip".
+- ``final_record(state_id, status, reason, target, template_identity, instance_identity)`` is the one
+  builder of a final record (the executor and ``settle``).
 - ``write_primitive_request(result_key, *, state_id, target, primitive, inputs)``: the primitive
   twin (``mode: primitive``, no identity but the template one, no budgets).
 - ``write_call_request(result_key, *, state_id, target, resolved, inputs, max_steps,
@@ -80,11 +64,8 @@ Interface contract:
 from __future__ import annotations
 
 import json
-import math
-import time
-import uuid
-from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any, TypeGuard
+from collections.abc import Mapping
+from typing import Any
 
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
@@ -111,10 +92,8 @@ from .base import AsyncExecutor
 from .call_inputs import call_inputs
 from .call_records import (
     _identities,
-    bounded_value,
     chosen_target,
     commit_arrival,
-    final_record,
     record_belongs,
     record_response,
     refuse,
@@ -122,26 +101,14 @@ from .call_records import (
 from .primitives import primitive_input_problem, resolve_primitive, tool_source
 from .services import _PipelineServices
 from .targets import (
-    ROLE_TARGET_KIND,
-    TARGET_MODE_DELEGATED,
     TARGET_MODE_FRAME,
     TARGET_MODE_PRIMITIVE,
-    DelegatedTarget,
     ResolvedPrimitive,
     ResolvedTarget,
     RoleBinding,
-    RunPoll,
-    delegated_seconds,
-    is_run_launcher,
+    non_frame_kind,
     role_binding,
-    role_deadline_seconds,
-    role_kwargs,
-    role_refusal,
-    serves_roles,
 )
-
-if TYPE_CHECKING:  # the result envelope loads on request, never with `import fsm_llm`
-    from fsm_llm.core.results import RunResult
 
 #: A declared input whose JSON text is longer than this is recorded as a one-line marker (the
 #: value itself still reaches the child): the record stays small and is never a second copy of
@@ -166,7 +133,7 @@ def _recorded(value: Any) -> Any:
 
 def _record_resolve(
     target: str,
-    found: ResolvedTarget | DelegatedTarget | ResolvedPrimitive,
+    found: ResolvedTarget | ResolvedPrimitive,
     binding: RoleBinding | None = None,
 ) -> None:
     """Append ``executable/resolve``: a target id and the identities and mode it resolved to.
@@ -248,33 +215,6 @@ def _request_body(
     }
 
 
-def write_delegated_request(
-    result_key: str,
-    *,
-    state_id: str,
-    target: str,
-    delegated: DelegatedTarget,
-    handle: str,
-    inputs: Mapping[str, Any],
-    max_steps: int | None,
-    max_seconds: float | None,
-) -> DataExtractionResponse:
-    """The ``running`` request record of a DELEGATED call (``mode: delegated``, the minted
-    ``handle`` and the wall-clock ``deadline``), as the one extracted key ``result_key``."""
-    record = form_record(
-        state_id,
-        Status.RUNNING,
-        target=target,
-        template_identity=delegated.template_identity,
-        instance_identity=delegated.instance_identity,
-        mode=TARGET_MODE_DELEGATED,
-        handle=handle,
-        deadline=time.time() + delegated_seconds(max_seconds),
-        request=_request_body(target, inputs, max_steps, max_seconds),
-    )
-    return record_response(result_key, record)
-
-
 class CallExecutor(AsyncExecutor):
     """The call kind: Pass 1 resolves the target and writes a request or a refusal."""
 
@@ -304,10 +244,6 @@ class CallExecutor(AsyncExecutor):
         if not record_belongs(record, state.id):
             response = self._decide(
                 pipeline, data, conversation_id, state, config, binding
-            )
-        elif is_delegated_running(record, state.id):
-            response = self._poll(
-                pipeline, data, conversation_id, state, config, record, binding
             )
         else:
             response = DataExtractionResponse(extracted_data={}, confidence=1.0)
@@ -376,7 +312,6 @@ class CallExecutor(AsyncExecutor):
         target = chosen_target(config, data)
         if target is None:
             return refuse(key, Reason.UNKNOWN_TARGET, state_id=state.id)
-        launcher = resolver if is_run_launcher(resolver) else None
         primitive: ResolvedPrimitive | None = None
         try:
             resolved = resolver.resolve_target(target, conversation_id=conversation_id)
@@ -395,46 +330,38 @@ class CallExecutor(AsyncExecutor):
             return CallExecutor._decide_primitive(
                 pipeline, data, state, config, binding, target, primitive
             )
-        delegated: DelegatedTarget | None = None
-        if resolved is None and launcher is not None:
-            if binding is not None and not serves_roles(launcher):
-                # a launcher that cannot serve a role never runs the call without it
-                return refuse(key, Reason.PUSH_FAILED, state_id=state.id, target=target)
-            # what the catalog holds NOW (a flagged tool registered after construction): refused
-            # before the launcher is asked, so the worker never starts (plan 32019baf step 16)
-            refused = role_refusal(binding, _catalog(pipeline, binding))
-            if refused is not None:
-                return refuse(key, refused, state_id=state.id, target=target)
-            # only an id the frame resolver does not answer may be a delegated one
-            try:
-                delegated = launcher.resolve_run(
-                    target,
-                    input_keys=config.input_names,
-                    max_steps=config.max_steps,
-                    conversation_id=conversation_id,
-                    **role_kwargs(binding, _catalog(pipeline, binding)),
+        if resolved is None:
+            kind = non_frame_kind(resolver, target)
+            if kind is None:
+                return refuse(
+                    key, Reason.UNKNOWN_TARGET, state_id=state.id, target=target
                 )
-            except Exception as error:
-                if binding is None:
-                    raise
-                logger.warning(
-                    f"Delegated call {state.id!r} could not serve its role: "
-                    f"{type(error).__name__}"
-                )
-                return refuse(key, Reason.PUSH_FAILED, state_id=state.id, target=target)
-        found = resolved or delegated
-        if found is None:
-            return refuse(key, Reason.UNKNOWN_TARGET, state_id=state.id, target=target)
-        if binding is not None and getattr(found, "kind", None) != ROLE_TARGET_KIND:
-            # a role is served by a delegated pattern only, never a frame or a workflow
+            # Plan 984b4c50 D-003 (a prose note, no anchor token). A pattern or a workflow is
+            # refused LOUDLY, never run off the turn: delegated mode
+            # (a host thread, a polled handle) was deleted. Do NOT rebuild a launcher branch here
+            # and do NOT fall back to `unknown_target` for it (that reads as a typo in the target:
+            # `push_failed` plus this WARNING says what happened). Run such an executable through
+            # `Executable.run`, `fsm-llm-run` or the agents.
+            logger.warning(
+                f"Call state {state.id!r}: {target!r} is a {kind}, which a call cannot run "
+                "(delegated mode was removed); run it through Executable.run or an agent"
+            )
+            return refuse(key, Reason.PUSH_FAILED, state_id=state.id, target=target)
+        if binding is not None:
+            # a role was served by a delegated pattern only (Tier B, removed with delegated mode):
+            # a frame is never pushed with the role dropped
+            logger.warning(
+                f"Call state {state.id!r} wears role {binding.name!r}, which no call target "
+                "serves (role frames do not exist yet)"
+            )
             return refuse(
                 key,
                 Reason.PUSH_FAILED,
                 state_id=state.id,
                 target=target,
-                resolved=found,
+                resolved=resolved,
             )
-        _record_resolve(target, found, binding)
+        _record_resolve(target, resolved, binding)
         inputs = call_inputs(config, data)
         if inputs is None:
             return refuse(
@@ -442,39 +369,17 @@ class CallExecutor(AsyncExecutor):
                 Reason.INPUTS_MISSING,
                 state_id=state.id,
                 target=target,
-                resolved=found,
-            )
-        if resolved is not None:
-            return write_call_request(
-                key,
-                state_id=state.id,
-                target=target,
                 resolved=resolved,
-                inputs=inputs,
-                max_steps=config.max_steps,
-                max_seconds=config.max_seconds,
             )
-        if launcher is not None and delegated is not None:
-            handle = f"run-{uuid.uuid4().hex}"
-            if launcher.claim(handle, conversation_id=conversation_id):
-                return write_delegated_request(
-                    key,
-                    state_id=state.id,
-                    target=target,
-                    delegated=delegated,
-                    handle=handle,
-                    inputs=inputs,
-                    max_steps=config.max_steps,
-                    max_seconds=(
-                        config.max_seconds
-                        if binding is None or binding.role.max_seconds is None
-                        else role_deadline_seconds(config.max_seconds, binding)
-                    ),
-                )
-            reason = Reason.PUSH_FAILED  # the host is full: nothing was reserved
-        else:
-            reason = Reason.UNKNOWN_TARGET  # unreachable: `found` is one of the two
-        return refuse(key, reason, state_id=state.id, target=target, resolved=found)
+        return write_call_request(
+            key,
+            state_id=state.id,
+            target=target,
+            resolved=resolved,
+            inputs=inputs,
+            max_steps=config.max_steps,
+            max_seconds=config.max_seconds,
+        )
 
     @staticmethod
     def _decide_primitive(
@@ -489,8 +394,8 @@ class CallExecutor(AsyncExecutor):
         """The decision of a call whose target is a TOOL: a refusal, or the ``running`` request
         of ``mode: primitive`` that ``settle`` applies after the commit (Pass 1 runs nothing).
 
-        Refused here, with the FINAL record: a role on the state (a role is served by a
-        delegated pattern only), a missing source to run it on, an input that is missing or does not
+        Refused here, with the FINAL record: a role on the state (a role is served by no
+        call target), a missing source to run it on, an input that is missing or does not
         fit the tool's parameter schema (all ``inputs_missing``). Approval is NOT decided here: a
         tool that requires approval writes the same request, and ``settle`` asks the host's approver
         before the tool starts (``engine/api/primitive_approval.py``, plan 31d45e86 step 8); nothing
@@ -515,104 +420,6 @@ class CallExecutor(AsyncExecutor):
             key, state_id=state.id, target=target, primitive=primitive, inputs=inputs
         )
 
-    # DECISION plan-2026-11-23T122249-baa37f40/D-051
-    # A delegated call is POLLED, never skipped and never waited for. Do NOT skip on a `running`
-    # record of `mode: delegated` (the run lives on a host thread and its end must land in a later
-    # turn), do NOT wait inside the turn (a lock may be held and the loop would stall: the one
-    # bounded wait is at the end of `aadvance` and of the step streams), do NOT read the target or
-    # the identities of the final record from the record (a forged public `call_result` could name
-    # any: the target is re-derived from the parent's own state, the identities are the host's own,
-    # taken from the poll, D-058), do NOT trust a `deadline` that is not a finite number (a
-    # forged one that never comes is a run that never stops: fail closed), and do NOT write the
-    # returns and the final record in two passes (ONE extraction, so no window shows the returns
-    # with the record still `running`). A handle the launcher never saw FOR THIS conversation is
-    # `failed/run_lost`: nothing is ever re-run.
-    @staticmethod
-    def _poll(
-        pipeline: _PipelineServices,
-        data: Mapping[str, Any],
-        conversation_id: str,
-        state: State,
-        config: CallStateConfig,
-        record: Mapping[str, Any],
-        binding: RoleBinding | None = None,
-    ) -> DataExtractionResponse:
-        launcher = pipeline.target_resolver
-        target = chosen_target(config, data)
-
-        def settled(
-            status: Status,
-            reason: Reason | None,
-            merged: Mapping[str, Any] | None = None,
-            polled: RunPoll | None = None,
-        ) -> DataExtractionResponse:
-            template_identity = instance_identity = None
-            if polled is not None and polled.template_identity is not None:
-                # what the host STARTED the run with: a reload during the run, or a forged
-                # public record, never changes the identities of the end (D-058)
-                template_identity = polled.template_identity
-                instance_identity = polled.instance_identity
-            elif (
-                is_run_launcher(launcher)
-                and target is not None
-                and (binding is None or serves_roles(launcher))
-            ):
-                try:
-                    now = launcher.resolve_run(
-                        target,
-                        input_keys=config.input_names,
-                        max_steps=config.max_steps,
-                        conversation_id=conversation_id,
-                        **role_kwargs(binding, _catalog(pipeline, binding)),
-                    )
-                except Exception:
-                    if binding is None:
-                        raise
-                    now = None  # a role the launcher cannot judge: no identities, no error
-                if now is not None:
-                    template_identity = now.template_identity
-                    instance_identity = now.instance_identity
-            final = final_record(
-                state.id, status, reason, target, template_identity, instance_identity
-            )
-            return DataExtractionResponse(
-                extracted_data={config.result_key: final, **(merged or {})},
-                confidence=1.0,
-            )
-
-        handle = record.get("handle")
-        if not is_run_launcher(launcher) or not isinstance(handle, str):
-            return settled(Status.FAILED, Reason.RUN_LOST)
-        polled = (
-            launcher.poll(handle, conversation_id=conversation_id)
-            if handle.strip()
-            else None
-        )
-        if polled is None:
-            return settled(Status.FAILED, Reason.RUN_LOST)
-        if polled.finished:
-            if polled.result is None:  # a finished run with no result is a lost one
-                return settled(Status.FAILED, Reason.RUN_LOST)
-            return _finished(
-                polled.result,
-                config,
-                lambda status, reason, merged=None: settled(
-                    status, reason, merged, polled
-                ),
-            )
-        deadline = record.get("deadline")
-        if (
-            isinstance(deadline, (int, float))
-            and not isinstance(deadline, bool)
-            and math.isfinite(deadline)
-            and time.time() < deadline
-        ):
-            return DataExtractionResponse(extracted_data={}, confidence=1.0)
-        launcher.cancel(
-            handle, conversation_id=conversation_id
-        )  # a pattern is only detached
-        return settled(Status.ABORTED, Reason.BUDGET_SPENT, None, polled)
-
 
 def _role_evidence(binding: RoleBinding | None) -> dict[str, str]:
     """The role fields of an ``executable/resolve`` event: ``{}`` with no role (the keys are
@@ -633,50 +440,3 @@ def _binding(
     if state.role is None:
         return None
     return role_binding(state, pipeline.fsm_resolver(instance.fsm_id).roles)
-
-
-def _catalog(pipeline: _PipelineServices, binding: RoleBinding | None) -> Any:
-    """The catalog a role call hands the launcher (``None`` with no role: nothing is read)."""
-    return None if binding is None else pipeline.role_catalog
-
-
-def is_delegated_running(record: Any, state_id: str) -> TypeGuard[dict[str, Any]]:
-    """Whether a value at a call state's result key is a ``running`` DELEGATED record of
-    ``state_id`` (the one record the executor polls instead of skipping).
-
-    Contract: ``True`` for a dict that belongs to the state (``record_belongs``), whose
-    ``status`` is ``running`` and whose ``mode`` is ``delegated``; ``False`` for anything else.
-    Never raises."""
-    return (
-        record_belongs(record, state_id)
-        and record.get("status") == Status.RUNNING.value
-        and record.get("mode") == TARGET_MODE_DELEGATED
-    )
-
-
-#: The pseudo output of a delegated target: ``returns`` may name it to take ``RunResult.answer``
-#: (a pattern declares no outputs; D-016 (b)). A declared output of that name wins.
-ANSWER_OUTPUT = "answer"
-
-
-def _finished(
-    result: RunResult,
-    config: CallStateConfig,
-    settled: Callable[..., DataExtractionResponse],
-) -> DataExtractionResponse:
-    """The final record, and the declared ``returns``, of a finished delegated run (D-051 (5))."""
-    if result.status is Status.OK:
-        merged: dict[str, Any] = {}
-        for parent_key, child_key in (config.returns or {}).items():
-            value = result.outputs.get(child_key)
-            if value is None and child_key == ANSWER_OUTPUT:
-                value = result.answer
-            if value is None:
-                return settled(Status.FAILED, Reason.RETURN_KEYS_MISSING)
-            merged[parent_key] = bounded_value(value)
-        return settled(Status.OK, None, merged)
-    if result.status is Status.ABORTED:
-        return settled(Status.ABORTED, result.reason or Reason.BUDGET_SPENT)
-    if result.status is Status.FAILED:
-        return settled(Status.FAILED, result.reason or Reason.UNEXPECTED_ERROR)
-    return settled(Status.FAILED, Reason.UNEXPECTED_ERROR)  # abstained or still running

@@ -25,8 +25,9 @@ Interface contract:
   given as ``targets=``, so a body holding a ``call`` state resolves its target the way a
   bare ``API(targets=)`` does (plan baa37f40 D-021); ``None`` gives that ``API`` no resolver.
   ``budget`` is a ``RunBudget`` (below) or ``None``. ``instructions`` is operator text (a ``str`` or
-  ``None``) that a pattern applies as a PREFIX of its own configuration's instructions: it is set only
-  by the role a ``call`` state wears (plan 32019baf step 15, D-013), never by a caller or a model.
+  ``None``) that a pattern applies as a PREFIX of its own configuration's instructions: it is set by a host
+  only (the role of a ``call`` state used to set it: delegated mode was removed, plan 984b4c50 D-003),
+  never by a caller or a model.
   A violation raises ``ValueError`` (or
   ``TypeError`` for a wrong type of ``cancel``, ``callables``, ``registry`` and ``budget``)
   at construction.
@@ -39,7 +40,7 @@ Interface contract:
   above the parent's own limit raises ``ValueError`` (a parent with no limit accepts any
   valid one; ``None`` keeps the parent's, it never removes a limit). ``cancel=None`` shares the
   parent's token (one cancel reaches every child); a ``CancelToken`` gives the child its OWN
-  token, so cancelling it leaves the parent's untouched (the token of a delegated run, plan
+  token, so cancelling it leaves the parent's untouched (the token of a run a host starts, plan
   baa37f40 D-049; the parent's cancel does not reach the child by itself: the host that made
   the token sets it). A value that is not a ``CancelToken`` raises ``TypeError``. ``max_steps`` and
   ``max_seconds`` are per run: a child's steps are not subtracted from the parent's. ``derive``

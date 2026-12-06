@@ -29,7 +29,6 @@ from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm.support import _state
-from tests.test_fsm_llm.test_call_delegated_settle import run_delegated
 from tests.test_fsm_llm.test_call_log import _api as _call_api
 from tests.test_fsm_llm.test_call_log import _play
 
@@ -351,11 +350,6 @@ class TestExecutableResolve:
         assert event["mode"] == "frame" and event["target"]
         assert event["template_identity"] == f"template:{event['target']}"
         assert event["instance_identity"] == f"instance:{event['target']}"
-
-    def test_a_delegated_call_names_mode_delegated(self, log: EventLog):
-        cid = run_delegated(log)
-        (event,) = [e for e in log.read(cid) if e["type"] == "executable/resolve"]
-        assert event["mode"] == "delegated" and event["template_identity"]
 
     def test_an_unresolvable_target_writes_nothing(self, log: EventLog):
         api = _call_api(log)

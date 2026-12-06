@@ -106,8 +106,8 @@ class Reason(str, Enum):
     reason); no synthesis string names it. ``UNKNOWN_TARGET`` is the 18th: a ``call``
     state named a target that is not resolvable or not in its closed list (``failed``
     with this reason); no synthesis string names it either. ``RUN_LOST`` is the 19th: a
-    delegated ``call`` whose run the host never saw (a crash, a snapshot restore, a fork
-    inside the running window) ends ``failed`` with it, and nothing is re-run.
+    primitive ``call`` whose tool was started and never ended (a crash, a snapshot restore, a
+    fork inside the running window) ends ``failed`` with it, and nothing is re-run.
     ``PROMPT_TOO_LARGE`` is the 20th: a run ended because a request was refused for a system
     prompt or user message over the cap (``PromptTooLargeError``), where it used to say
     ``provider_error``; no request was sent and no provider was involved (plan 276ef57a D-048).

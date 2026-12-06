@@ -131,7 +131,7 @@ class Role(BaseModel):
     tools: list[str] | None = Field(
         default=None,
         description=(
-            "Names of the host tools a delegated run may use; None keeps the host's own "
+            "Names of the host tools a run under this role may use; None keeps the host's own "
             "binding, [] gives the run no tool."
         ),
         max_length=EXECUTABLE_MAX_ITEMS,

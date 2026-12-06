@@ -4,11 +4,11 @@
 
 A role is a declarative, checkable property of one phase of a finite state machine (FSM): who speaks (a persona and instructions), on which model, with which tools, behind which approval, inside which budget. With roles an FSM is a verified graph of agents: the graph is the control flow, each phase wears a role, and the checks that already judge the graph (the loader, the validator, `check_fsm`) judge the roles too. This page is the design record: the vocabulary, what a role means on each kind of state, what is built, what is designed and left unbuilt (frame-bound role agents, Tier C) with its entry criteria, what is out of scope and why, the naming, and proposed roadmap rows for the owner to accept or change.
 
-**Status.** Built: the role table, the field `State.role`, schema version 4.4, Tier A (a role on a `conversation` state), Tier B (a role on a `call` state that runs a delegated pattern), the host `RoleCatalog`, the static checks, the model-origin refusals, the log label, the graph marks, the monitor (`--roles FILE`) and operator-enabled role authoring in the builders. Designed and not built: Tier C. The role operations of the design chat have not been measured against a live model. A difference between this page and the code is a defect of the page.
+**Status.** Built: the role table, the field `State.role`, schema version 4.4, Tier A (a role on a `conversation` state), the host `RoleCatalog`, the static checks, the model-origin refusals, the log label, the graph marks, the monitor (`--roles FILE`) and operator-enabled role authoring in the builders. Removed: Tier B (a role on a `call` state that ran a delegated pattern), with delegated mode (plan 984b4c50). Designed and not built: Tier C. The role operations of the design chat have not been measured against a live model. A difference between this page and the code is a defect of the page.
 
 ## The idea in one paragraph
 
-Today an agent reaches an FSM state only through a `call` state: a frame (an FSM body pushed on the stack) or a delegated run (a pattern on a worker thread). No state can carry its own persona, model, tools, approval or budget, so a debate or a maker and checker cannot give each phase its own model inside one conversation. A role closes that gap with one optional field on a state and one table on the definition. There is no new state kind: a state kind costs an enum member, a spec, a config model, an executor and several tables, and a role is a property of a phase, not a kind of phase. Whether a role runs interactively or autonomously is never a field: it follows from the called target (a target that claims the `conversational` capability is interactive).
+Today an agent reaches an FSM state only through a `call` state: a frame (an FSM body pushed on the stack); a delegated run (a pattern on a worker thread) existed and was removed. No state can carry its own persona, model, tools, approval or budget, so a debate or a maker and checker cannot give each phase its own model inside one conversation. A role closes that gap with one optional field on a state and one table on the definition. There is no new state kind: a state kind costs an enum member, a spec, a config model, an executor and several tables, and a role is a property of a phase, not a kind of phase. Whether a role runs interactively or autonomously is never a field: it follows from the called target (a target that claims the `conversational` capability is interactive).
 
 ## The vocabulary
 
@@ -166,127 +166,29 @@ The second needs no catalog at all: a role with only `persona`, `instructions` o
 }
 ```
 
-The third is Tier B: a `call` state that wears a role runs the delegated `react` pattern as the role, with the tool subset and the budget the role names. The tool `search_notes` and the key `task` come from the host (the tool from the `RoleCatalog` tools, the key from the initial context). The failure edge is the one every `call` state needs: it passes for `failed` and for `aborted` and wins there.
-
-```json
-{
-  "name": "ResearchThenAnswer",
-  "description": "A delegated research phase that wears a role, then an answer",
-  "initial_state": "research",
-  "roles": {
-    "researcher": {
-      "persona": "A careful researcher",
-      "tools": [
-        "search_notes"
-      ],
-      "max_seconds": 240
-    }
-  },
-  "states": {
-    "research": {
-      "id": "research",
-      "description": "A researcher agent looks the facts up",
-      "purpose": "Collect the facts",
-      "role": "researcher",
-      "call": {
-        "target": "react",
-        "inputs": [
-          "task"
-        ],
-        "returns": {
-          "facts": "answer"
-        },
-        "result_key": "research_result",
-        "on_failure": "failed"
-      },
-      "transitions": [
-        {
-          "target_state": "answer",
-          "description": "The researcher finished",
-          "priority": 1,
-          "conditions": [
-            {
-              "description": "The call ended ok",
-              "requires_context_keys": [
-                "research_result"
-              ],
-              "logic": {
-                "==": [
-                  {
-                    "var": "research_result.status"
-                  },
-                  "ok"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "target_state": "failed",
-          "description": "The call failed or was stopped",
-          "priority": 2,
-          "conditions": [
-            {
-              "description": "The call failed or aborted",
-              "requires_context_keys": [
-                "research_result"
-              ],
-              "logic": {
-                "in": [
-                  {
-                    "var": "research_result.status"
-                  },
-                  [
-                    "failed",
-                    "aborted"
-                  ]
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    "answer": {
-      "id": "answer",
-      "description": "Answer from the facts",
-      "purpose": "Answer the user",
-      "response_instructions": "Answer from the facts the researcher found."
-    },
-    "failed": {
-      "id": "failed",
-      "description": "The research did not finish",
-      "purpose": "Say so",
-      "response_instructions": "Say the research did not finish."
-    }
-  }
-}
-```
+The third reading, Tier B (a `call` state that wears a role and runs a delegated pattern as that role), was built and then removed with delegated mode (plan 984b4c50, D-003): nothing runs a code-backed pattern from a `call` state any more, a `call` to a pattern or a workflow ends `failed/push_failed` in Pass 1, and a `call` state that wears a role is refused the same way (and, at `API` construction, with `MissingExecutorError` and `missing="role_target"` when a declared target resolves as a frame, a pattern or a workflow). The role fields a `call` state may take stay in the vocabulary as claims, so a definition that holds them still loads and checks; they have no run-time reader until role frames (Tier C) exist.
 
 ## What a role means on each kind of state
 
 One field, one reading per kind. The reading is looked up through one hook on the state kind specification (`role_fields`), never through `state.<field>` tests.
 
-| Field | On a `conversation` state (Tier A) | On a `call` state (Tier B) |
+| Field | On a `conversation` state (Tier A) | On a `call` state |
 | --- | --- | --- |
-| `persona` | Added to the Pass 2 prompt in a role section after the state context [1] | Becomes the leading line of the instructions prefix of the delegated run |
-| `instructions` | Same role section as the persona | A prefix of the run's instructions, appended to what the host context already carries and never replacing it |
-| `model` | Connection name; its interface serves the extraction and reply calls of that state [2] | Connection name; the run gets that interface and the host's own model settings are inert |
-| `tools` | Not taken: refused at load | Names; the run sees only that subset of the host tools [3] |
-| `approval` | Not taken: refused at load | Name of a host approval object; the worker's own agent gate uses it [4] |
+| `persona` | Added to the Pass 2 prompt in a role section after the state context [1] | Allowed by the loader, no reader (see below) |
+| `instructions` | Same role section as the persona | Allowed by the loader, no reader |
+| `model` | Connection name; its interface serves the extraction and reply calls of that state [2] | Allowed by the loader, no reader |
+| `tools` | Not taken: refused at load | Allowed by the loader, no reader |
+| `approval` | Not taken: refused at load | Allowed by the loader, no reader |
 | `context_scope` | Intersected with the state's own `context_scope` [5] | Not taken: refused at load |
-| `max_seconds` | Not taken: refused at load | A run budget no wider than this [6] |
+| `max_seconds` | Not taken: refused at load | Allowed by the loader, no reader |
 
-The role of a `call` state belongs to the delegated run only. If that state also has `response_instructions`, the reply it speaks itself is served by the conversation's own interface with no role section, exactly as for a state with no role.
+The role fields of a `call` state were read by Tier B (a delegated pattern run as the role), which was removed with delegated mode (plan 984b4c50, D-003). The loader still accepts them as claims, so a document keeps loading, and the engine refuses to run such a state: `API` construction refuses a role on a `call` state whose declared target resolves (`MissingExecutorError`, `missing="role_target"`) and Pass 1 ends the call `failed/push_failed`. If that state also has `response_instructions`, the reply it speaks itself is served by the conversation's own interface with no role section, exactly as for a state with no role.
 
 On a `completion` state and on a `synthesize` state a role is refused at load in this version: those kinds already own their model call or their compile, and a role there would be a claim that does nothing. A role used by one conversation state and one call state may set only the fields both kinds take (`persona`, `instructions`, `model`); the loader names the field the other kind does not take.
 
 1. Pass 1 prompts are unchanged: before roles the persona was read in Pass 2 only, and the role keeps that. The FSM `<persona>` section keeps its place in the stable prefix of the prompt; the role text goes after the state context, so a conversation whose states wear different roles still shares one prefix.
 2. The classifier and the tie-break keep the conversation's own interface unless a classification entry names its own model, as before. A role never routes classification, so the classifier may run on a different model than the phase.
-3. `tools` omitted keeps the host's own binding unchanged; `tools: []` gives the run an empty registry, not the host's. A subset keeps the wrapper class of the host registry (see the wrapper policy below).
-4. A flagged tool with no approval is refused when the catalog shows it (at construction) and again at run time if the registry changed after construction. An approval belongs to the tools the role lists: a role that names an approval and no `tools` is refused (`role-approval-without-tools`, at construction and again at run time), because with the host's whole registry still in place its approval would replace the host's own gate on tools the role never named (a policy that asks for nothing would let the host's flagged tool run unasked). `tools: []` with an approval is allowed: the run holds no tool and the approval gates nothing.
 5. The effective read scope is the intersection of the state's and the role's `read_keys` when both are set, else whichever is set: a role can narrow what a state shows and never widen it. An empty list counts as not set, as it does on a state, and two lists with no key in common give an empty read set (the prompts then see no key). `write_keys` stays advisory and intersects the same way (nothing reads it at run time).
-6. The role's `max_seconds`, the call's `max_seconds` and the host context's `max_seconds` combine by minimum, after the call's own limit has taken its default (600 seconds) and its cap (3600): a role of 1800 seconds on a call that declares none still gets 600.
 
 ## The host catalog and where a definition is refused
 
@@ -317,19 +219,9 @@ A role on a `conversation` state makes that state speak as the role. What is bui
 
 Tier A re-resolves names against the live catalog on every turn. A catalog edited between a crash and `resume` is therefore picked up at once; this is documented behaviour, not a defect.
 
-## Tier B: a delegated call as a role
+## Tier B: removed
 
-A role on a `call` state whose target is a `pattern` runs that pattern as the role. What is built:
-
-- The role is re-read from the parent's own definition at every site that resolves a delegated run (the Pass 1 decision, the poll, and `settle` after the turn). The call record is evidence, never an instruction: a forged `call_result` that names another role or tool changes nothing.
-- The launcher receives `role` and `roles` keywords only when the call state has a role. A launcher counts as serving roles only if it carries a `serves_roles` marker; a custom launcher without it ends the call as `push_failed` instead of raising a `TypeError` inside `settle`. The same rule holds for the pattern: an executable serves a role only when its own `serves_roles` is exactly `True`, and a pattern with no marker is not served. A host that uses no roles sees no change.
-- `ExecutableTargets` judges the target against the overlaid context and, on start, applies the role: the connection's interface through the run's model factory, a tool subset and the named approval through the run's host callables, the narrowed `max_seconds` (also the deadline the poll watches: the default of 600 seconds, or the call's own `max_seconds`, is applied first and the role's value can only narrow it, in Pass 1 and at the start of the run alike), and the role text (a `Persona:` line, then the instructions) as a new `RunContext.instructions` field. That field is appended by `derive` and never replaced, and the pattern builder applies it as a prefix of the host configuration's instructions. The worker body runs under a role label scope. The agent caps its instructions at 2000 characters, the host's own included: a longer role text ends `failed/unexpected_error` before any model call.
-- Refusals use reasons that already exist, and are decided BEFORE the launcher is asked: Pass 1 and `settle` read the catalog's facts at that moment (`role_refusal`, which applies the construction rules of `check_fsm(catalog=)` to the one role, so a tool registered or flagged after construction counts). `approval_required`: a flagged tool and no approval (or an approval of mode `none`; a policy approval is host-decided and never refused here), with the registry changed after construction. `push_failed`: a launcher without the marker, a launcher that cannot judge the role (a name missing at run time), a frame or `workflow` target under `choose` (or a forged frame request on a state that wears a role), a full `RunHost`. A pattern a role cannot reach resolves to nothing, so the call ends `unknown_target`: the swarm (it owns its members' models and tools), a pattern with no `serves_roles` marker, and a pattern that runs a host callable the overlay cannot rebind when the role narrows tools or model, which today is the `orchestrator` with a host `worker_factory` (that factory builds workers over the tools and model the host closed over). The orchestrator with no `worker_factory` (the model fills each subtask) is served, and so is a role that sets only text or limits. The same turn then takes the `on_failure` edge, as for any failed call.
-- Tier B serves `pattern` targets only. A `workflow` takes callables, not tools or approvals; a frame target is Tier C.
-- Approval runs through the worker's own agent gate, unchanged: approved, denied and timed-out approvals of a role tool behave as they do for a delegated pattern today. No new grant path exists and no approval is requested from the engine. Two limits of delegated runs stay and are pinned by tests: a cancel that lands after a human approved still runs the approved tool (the token is read before the ask), and a blocked approval holds one slot of the `RunHost` until it ends (see the known limits below).
-- A delegated phase has no resume (a handle the host never saw ends `failed/run_lost` and nothing re-runs, so a changed catalog never meets an old run) and a cancel is read between steps. These are the costs Tier C would remove.
-
-`ToolRegistry.subset(names)` is the one new method on the tool layer. It returns a registry of the same wrapper class holding only the named tools (an unknown name is `ToolNotFoundError`), built through a protected `_empty_like()` that each wrapper overrides to carry its settings: a caching registry gets a fresh cache, a retrying registry keeps its retry policy, a semantic registry gets a narrower index.
+Tier B ran a `pattern` target of a `call` state as the role, on a worker thread of a run host, with the role's connection, tool subset, approval and narrowed budget. It was part of delegated mode and was removed with it (plan 984b4c50, D-003): the launcher, the poll and the run events of a call are gone, and a `call` state that wears a role is refused (at construction when a declared target resolves, in Pass 1 otherwise, `failed/push_failed`). `ToolRegistry.subset(names)` stays on the tool layer: it returns a registry of the same wrapper class holding only the named tools (an unknown name is `ToolNotFoundError`), built through a protected `_empty_like()` that each wrapper overrides to carry its settings. A role served by a frame (Tier C) is the way back, and its entry criteria are below.
 
 ## Where roles are refused: model-written definitions
 
@@ -341,7 +233,7 @@ The meta-builder is not in this regime. The builders are tools an operator drive
 
 - The graph export carries each node's `kind` and `role`; the mermaid, dot and ASCII renderings mark a role only when one is set, so every existing rendering is byte-identical.
 - `llm/request` events carry the role name as a label only when a role scope is set (a label never an input of any decision). The label says who, where the existing `purpose` label says why; the closed `purpose` vocabulary and its wire strings are not changed. The label is added to the field set that the shape privacy level keeps, so it survives in a shape-level log.
-- `executable/resolve` carries the role name and a role digest (the canonical sha256 of the role's name and non-null fields, one way: never the role text), so a log shows which role a delegated run wore. Both fields are absent for a call with no role, and both are in the shape-level allow-list.
+- `executable/resolve` carries the role name and a role digest (the canonical sha256 of the role's name and non-null fields, one way: never the role text), so a log shows which role a resolved call wore (no producer writes it with a role since Tier B was removed; the fields stay declared). Both fields are absent for a call with no role, and both are in the shape-level allow-list.
 - Usage folds by role name from the log (`by_role`), and `RoleCatalog.usage()` reports one count per distinct built interface object. Two states wearing one role share one digest and one usage bucket.
 - The outage watch of `settle` counts errors on role connections as it does for the API's own interface.
 
@@ -377,7 +269,7 @@ The monitor is a service that must hold no code from a request, so its catalog i
 
 - `fsm-llm-monitor --roles FILE` attaches a catalog read from a JSON file in the format of [The role file](#the-role-file): connection name to `{model, temperature, max_tokens, api_base, api_key_env}`, the key given by the name of an environment variable and never inline (an inline key is refused). Tools in this catalog are stubs only and approvals are none or deny. A full catalog with real tools and approvals comes only from a Python host through `attach_roles` or `API(roles=)`. The file is validated before the server starts, like `--library`.
 - Persona-only roles launch with no file. A role that names a connection launches when the file serves it. A role that needs a missing catalog is refused with a role-aware message that names the role, the connection and the flag.
-- A `call` state is still refused in the chat entry points with its existing text: a frame call hands the chat to a child built for a run loop. A `call` state that wears a role is refused as a call and names the role; its role is shown, drawn and validated, not run in the chat. Tier B roles run from a Python host, `fsm-llm-run` or a workflow.
+- A `call` state is still refused in the chat entry points with its existing text: a frame call hands the chat to a child built for a run loop. A `call` state that wears a role is refused as a call and names the role; its role is shown, drawn and validated, not run in the chat.
 - No new route is added. Roles ride the capabilities and info routes (names only), the visualize body (`role` on each node and the role table inside `fsm`), and the `data` of events. Launch, validate and library save check against the catalog facts.
 - Views show the role of the current state, a Roles tab in the Visualizer, the connection names of the catalog in Settings, a per-role usage line on the event log head when the log holds role calls, and a role pill on the graph node that emits no bytes when no role is set, so a role-free drawing is unchanged. Usage is counted once per role call, de-duplicated by interface object.
 
@@ -437,18 +329,12 @@ Tier C would let a `call` state run a conversational pattern as a frame under a 
 - **Parallel fan-out over roles and a `choose` over roles.** Parallel execution is a separate roadmap row; a `choose` list is a different closed list.
 - **Editing the roadmap.** The rows below are proposals; the roadmap is the maintainer's.
 
-Known limits of Tier B, each pinned by a test that asserts the CURRENT behaviour (`tests/test_fsm_llm/test_call_delegated_roles_hitl.py`), so a change that removes one turns a row red and must update this text:
-
-- **A cancel that lands after a human approved still runs the approved tool.** The run's cancel token is read before the approval is asked (cancel check, ledger charge, then the approval driver), never after it. A cancel requested while a human is deciding does not stop the call that human then approves: the tool runs once and the run stops at its next step (`aborted/cancelled`). Any frame HITL (Tier C) must re-read the token after the ask.
-- **A blocked approval holds one `RunHost` slot.** A worker parked in the approval callback is a live run, so with `max_runs` runs live the next delegated call ends `failed/push_failed` until a thread ends. A timed-out approval (`HumanInTheLoop(approval_timeout=)`) is a denial, but the callback thread itself is not interrupted and the worker waits the timeout before it goes on.
-- **The agent's 2000-character cap on instructions counts the role text.** A longer role text ends `failed/unexpected_error` before any model call. `Role.instructions` is not capped lower: the persona alone may be 4000 characters, the cap counts the host's own instructions too, and the same role may dress a conversation state (up to 5000).
-
 ## Naming notes
 
 - **`role`.** The word already means two other things nearby: the chat-message role in a model request (`system`, `user`, `assistant`, `tool`), and `fsm_llm.simulation.Roles`, the distinctness rule between the executor, the judge and the compiler of a simulation. The three do not interact: a role of this page is a property of a state, a message role is a field of a request, and `simulation.Roles` is a set of models checked for distinctness. Docs and error messages say "state role" or "the role table" when the context could be mistaken.
 - **Not `profile`.** The roadmap already uses profile for serve profiles in the app file, for `profile=` on the MCP tools and for sandbox profiles.
 - **Not `agents`.** `agents` is the name of a package and of the `agents.approval_gate` handler namespace, and a table of roles holds no agent: an agent is a role together with a body.
-- **Not `mode`.** `mode` is already `frame` or `delegated` on a resolved target and in `call_result` and the `executable/resolve` event. Interactive versus autonomous is derived from the target's `conversational` capability and is not a field.
+- **Not `mode`.** `mode` is already `frame` or `primitive` on a resolved target and in `call_result` and the `executable/resolve` event. Interactive versus autonomous is derived from the target's `conversational` capability and is not a field.
 - **One field name on two kinds.** `State.role` on a conversation state and on a call state means a different run. That is the cost of one vocabulary; the table above is the explanation, and the loader refuses a field the kind of the using state does not take. The call field was not given a second name (`as_role`) because a role table shared by two kinds would then need two references.
 - **Connection.** A name for a host-owned model interface: it carries the model id, endpoint and credentials, none of which a definition may hold.
 
@@ -458,7 +344,7 @@ These are proposals in the form of the roadmap table. Row numbers, packages, dep
 
 | Id | Row | Packages | Depends on | Status | Acceptance |
 | --- | --- | --- | --- | --- | --- |
-| E4.8 | Roles per phase: `FSMDefinition.roles` and `State.role` (schema 4.4); a role on a `conversation` state overlays persona, instructions, model and read scope; a role on a `call` state runs the delegated pattern with the role's connection, tool subset, approval and narrowed budget; a host `RoleCatalog` passed as `API(roles=)`; catalog-aware `check_fsm` and `check_executable`; model-origin refusal; role label in the log; monitor `--roles FILE`; operator-enabled role authoring in the builders | `core/`, `engine/`, `tools/`, `agents/`, `monitor/` | E3.2, E4.1, 1.14 | Proposed | An FSM whose phases wear roles with different models runs with each call on its own connection, a definition with no role is byte-identical in requests and identity, and a model-written role is refused |
+| E4.8 | Roles per phase: `FSMDefinition.roles` and `State.role` (schema 4.4); a role on a `conversation` state overlays persona, instructions, model and read scope; (a role on a `call` state ran a delegated pattern, removed with delegated mode); a host `RoleCatalog` passed as `API(roles=)`; catalog-aware `check_fsm` and `check_executable`; model-origin refusal; role label in the log; monitor `--roles FILE`; operator-enabled role authoring in the builders | `core/`, `engine/`, `tools/`, `agents/`, `monitor/` | E3.2, E4.1, 1.14 | Proposed | An FSM whose phases wear roles with different models runs with each call on its own connection, a definition with no role is byte-identical in requests and identity, and a model-written role is refused |
 | E4.9 | Frame-bound role agents (Tier C): conversational patterns run as role frames under a `call`, with frame-scoped handler bindings, a terminal result projector, a frame HITL guard, an autonomous drive inside `settle` and restore by re-derivation; extends E4.7 | `engine/`, `agents/` | E4.8, E4.7 | Proposed, designed, not built | A parent FSM calls a conversational role agent, the user talks to it, an approved tool runs in it, a cancel leaves it pushed and the next entry resumes it |
 
 ## Examples
@@ -467,14 +353,14 @@ These runnable examples show roles end to end (the [examples page](examples.md) 
 
 - [triage_persona](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/basic/triage_persona) has persona-only roles on a greeter, a billing and a tech state and builds the `API` with no catalog, which is all such a role needs.
 - [role_models_per_phase](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/agents/role_models_per_phase) is Tier A: a `drafter` role on the connection `cheap` and a `reviewer` role on the connection `strong`. The script builds the `RoleCatalog` (both connections from `LLM_MODEL`, the strong one from the optional `LLM_MODEL_STRONG`, which falls back to it) and prints the connections each turn used.
-- [research_write_send](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/agents/research_write_send) is Tier B: three `call` states, each a built-in pattern run as a role (a read-only `search_notes`, a writer with no tool, and a `send_email` that is flagged and sits behind the approval `console`). The script builds the catalog, the launcher and the `API`. `send_email` only records and the console approval approves only the answer `y`, so a default run sends nothing; a denial ends that phase `aborted` and the FSM takes its `failed` edge.
+- `research_write_send` (Tier B, three delegated patterns run as roles) was deleted with delegated mode (plan 984b4c50).
 
 A test per example (`tests/test_examples/test_example_roles.py`) runs the example's own host code with scripted models, so a role that names a connection, tool or approval the example does not supply fails there.
 
 ## Next steps
 
 - The [FSM Design Guide](fsm_design.md) covers the state kinds a role is read through, in particular the `call` state and its settle step.
-- [Executables](executables.md) covers delegated runs, `RunContext` and the verifier that refuses model-written roles.
+- [Executables](executables.md) covers `RunContext` and the verifier that refuses model-written roles.
 - The [Architecture](architecture.md) page has the layers and the import contracts the catalog respects.
 - [Testing](testing.md) shows how to test a role with scripted connections.
 - The [API Reference](api_reference.md) lists the names this page introduces with their signatures.

@@ -59,8 +59,10 @@ class EventType(str, Enum):
     CONTEXT_RECORD = "context/record"
     COMPACTION_EPOCH = "compaction/epoch"
     TURN_END = "turn/end"
-    # The run vocabulary of E2.1 (plan ace7a8c8 D-059). ``run/start`` and ``run/end`` are written
-    # by ``settle`` for a delegated ``call`` (plan baa37f40 K7.4, D-052); ``executable/resolve`` is
+    # The run vocabulary of E2.1 (plan ace7a8c8 D-059). ``run/start`` and ``run/end`` were written
+    # by ``settle`` for a delegated ``call`` (plan baa37f40 K7.4, D-052); delegated mode was removed
+    # (plan 984b4c50 step 4) and nothing produces them now, but they stay DECLARED: an older log
+    # holds them and a fold reads them (the format is a wire contract). ``executable/resolve`` is
     # written by the ``call`` executor when a target resolves (plan 3f4530d3 step 5c). Unknown
     # types are refused on write and tolerated on read, so adding members changes no old log and
     # needs no ``LOG_FORMAT_VERSION`` bump. A ``run/*``
@@ -110,7 +112,8 @@ class TurnOutcome(str, Enum):
             ) from None
 
 
-#: Every type the format declares (the 21 of roadmap row 1.1 and the three run types).
+#: Every type the format declares (the 21 of roadmap row 1.1 and the three run types). ``run/start`` and
+#: ``run/end`` stay declared with no producer (delegated mode was removed, plan 984b4c50 step 4).
 DECLARED_TYPES: frozenset[EventType] = frozenset(EventType)
 
 #: The types product code writes today: ``tool/call`` and ``tool/result`` come from
@@ -143,8 +146,6 @@ PRODUCED_TYPES: frozenset[EventType] = frozenset(
         EventType.EXECUTOR_RESULT,
         EventType.TRANSITION,
         EventType.DECISION,
-        EventType.RUN_START,
-        EventType.RUN_END,
     }
 )
 

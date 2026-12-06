@@ -1,8 +1,9 @@
 """The run event vocabulary (plan ace7a8c8 step 22.3, roadmap E2.1, D-059).
 
 ``run/start``, ``run/end`` and ``executable/resolve`` are declared event types. ``run/start`` and
-``run/end`` have a producer since plan baa37f40 K7.4 (a delegated ``call``, proven in
-``test_call_delegated_settle.py``) and ``executable/resolve`` since plan 3f4530d3 step 5
+``run/end`` had a producer from plan baa37f40 K7.4 until delegated mode was removed (plan 984b4c50
+step 4): they stay declared, readable and foldable for the logs an older version wrote, and
+nothing writes them now. ``executable/resolve`` has a producer since plan 3f4530d3 step 5
 (``test_event_log_handlers.py``). Adding members is additive: no ``LOG_FORMAT_VERSION`` bump, an
 unknown type is still refused on write, and a log that holds the new types reads and folds like
 one that does not.
@@ -31,7 +32,7 @@ from tests.test_fsm_llm import kind_corpus as kc
 RUN_TYPES = [EventType.EXECUTABLE_RESOLVE, EventType.RUN_START, EventType.RUN_END]
 
 
-def test_the_three_types_are_declared_and_produced() -> None:
+def test_the_three_types_are_declared_and_only_one_is_produced() -> None:
     assert [t.value for t in RUN_TYPES] == [
         "executable/resolve",
         "run/start",
@@ -40,9 +41,9 @@ def test_the_three_types_are_declared_and_produced() -> None:
     for member in RUN_TYPES:
         assert member in DECLARED_TYPES
         assert EventType.from_string(member.value) is member
-    assert (
-        set(RUN_TYPES) <= PRODUCED_TYPES
-    )  # executable/resolve since plan 3f4530d3 step 5
+    assert EventType.EXECUTABLE_RESOLVE in PRODUCED_TYPES  # since plan 3f4530d3 step 5
+    # no producer since delegated mode was removed (plan 984b4c50 step 4)
+    assert not {EventType.RUN_START, EventType.RUN_END} & PRODUCED_TYPES
     assert LOG_FORMAT_VERSION == 1  # additive: the format version did not move
 
 

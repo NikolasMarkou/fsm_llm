@@ -54,7 +54,7 @@ def _refusal(e: MissingExecutorError, fsm_data: dict[str, Any] | None = None) ->
     # a refusal that names a role says so in `roles.role_error_text` words; the
     # D-034 text of a `call` state stays byte-identical and only gains one clause when the state
     # wears a role. Do NOT reword that text, do NOT wire `targets=` to run a role on a call state
-    # (Tier B runs from Python, `fsm-llm-run` or a workflow) and do NOT refuse a persona-only role:
+    # (a role on a call state is refused by the engine: no role frames yet) and do NOT refuse a persona-only role:
     # it needs no catalog.
     # DECISION plan-2026-11-28T175224-276ef57a/D-022
     # Core's message tells a Python caller to pass `executors=`/`targets=`, which a dashboard user
@@ -64,8 +64,7 @@ def _refusal(e: MissingExecutorError, fsm_data: dict[str, Any] | None = None) ->
     # DECISION plan-2026-11-28T175224-276ef57a/D-034
     # A `call` state stays refused, and the text says why: a frame call hands the conversation to
     # the child, so the user's next messages drive a strategy built for a run loop (12 to 22 s per
-    # message on a 9b while the parent never answers), and a delegated call spends a parent step per
-    # poll. Do NOT wire `targets=` into the chat and do NOT drop the reason or the remedy
+    # message on a 9b while the parent never answers). Do NOT wire `targets=` into the chat and do NOT drop the reason or the remedy
     # (`fsm-llm-run`, or a workflow step).
     """
     if (text := role_error_text(e)) is not None:

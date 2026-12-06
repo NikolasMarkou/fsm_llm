@@ -419,7 +419,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
 
         Contract: under ``_lock`` it pops the instance, the per-conversation gate and the turn
         budget of *conversation_id*; an unknown id is a no-op and nothing raises. It runs no
-        END handler, writes no log line and knows nothing of a call mark or a delegated run
+        END handler, writes no log line and knows nothing of a call mark
         (those belong to the API stack, see ``API.end_conversation``). Callers: the failed-start
         arms of ``starts.py``, ``end_conversation`` after its handlers, and, on purpose, the
         API's interrupt teardown of a half-restored conversation (``_abandon_half_restored``

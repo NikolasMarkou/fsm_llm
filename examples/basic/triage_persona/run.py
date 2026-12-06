@@ -11,7 +11,7 @@ three states, so each phase of a support conversation speaks as its own person.
 A role that sets only a persona and instructions needs nothing from the host: this script
 builds the API exactly as `basic/simple_greeting` does, with no `roles=` catalog. (A role
 that names a model, a tool or an approval needs a `RoleCatalog`; see
-`agents/role_models_per_phase` and `agents/research_write_send`.)
+`agents/role_models_per_phase`.)
 
 The script plays a fixed customer, so it needs no typing:
 

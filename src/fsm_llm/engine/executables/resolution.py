@@ -1,5 +1,5 @@
 """The target resolution of ``ExecutableRegistry`` (``ResolutionMixin``): ``resolve_target``,
-``resolve_delegated``, ``set_alias`` and ``resolve``, with the ``Resolution`` record.
+``non_frame_kind``, ``set_alias`` and ``resolve``, with the ``Resolution`` record.
 
 Layer ``engine`` (plan 0bcc06f1, step 12): split out of ``registry.py`` in a pure move (the
 method bodies are unchanged, ``ast.dump`` equal) so the registry keeps its headroom under the
@@ -10,19 +10,13 @@ module size cap. The contract of each method is in the docstring of ``registry``
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from fsm_llm.core.codes import Lifecycle
 from fsm_llm.core.definitions import FSMDefinition
-from fsm_llm.core.definitions.executable import Capability, InstantiationError
-from fsm_llm.engine.context import RunContext
-from fsm_llm.engine.kinds.targets import (
-    DelegatedTarget,
-    ResolvedPrimitive,
-    ResolvedTarget,
-    is_run_launcher,
-)
+from fsm_llm.core.definitions.executable import InstantiationError
+from fsm_llm.engine.kinds.targets import ResolvedPrimitive, ResolvedTarget
 from fsm_llm.logging import logger
 
 from .aliases import AliasSpec, is_template_identity, make_alias, pick_route
@@ -33,13 +27,9 @@ if TYPE_CHECKING:  # lazy at run time: the module set `import fsm_llm.workflows.
 
 __all__ = ["Resolution", "ResolutionMixin"]
 
-#: The kinds that run as code on a host thread (delegated mode); a body kind is a frame. A
-#: ``workflow`` runs delegated only when the host bound its ``requires.callables``.
-# DECISION plan-2026-11-25T195353-7d9c0955/D-010
-# A workflow is never a frame, BY KIND (its host-bound callables and registry would not run in a
-# pushed child) and runs delegated through the one kind-generic path. Do NOT key the guard on the
-# type of `instance.definition`, allow delegation with an unbound callable, or add a kind branch.
-_DELEGATED_KINDS = ("pattern", "workflow")
+#: The code-backed kinds a ``call`` names and refuses (``non_frame_kind``): delegated mode, which
+#: ran them off the turn, was removed (plan 984b4c50 D-003).
+_REFUSED_CALL_KINDS = ("pattern", "workflow")
 #: The kinds that are never a frame: their handlers, hooks and per-run objects would not run. A
 #: mounted tool (``primitive``) has no body at all: it is applied in place (plan 31d45e86).
 _NEVER_A_FRAME_KINDS = ("pattern", "workflow", "primitive")
@@ -86,7 +76,7 @@ class ResolutionMixin:
         # DECISION plan-2026-11-24T043150-a555dcfe/D-010
         # A frame is a plain child conversation: the engine runs no handler of it. A pattern and
         # any executable whose `requires.handlers` is non-empty is never pushed as a frame (the
-        # call ends `failed/unknown_target`); a pattern runs delegated. Do NOT relax this for
+        # call ends `failed/unknown_target`, or `push_failed` for a pattern: `non_frame_kind`). Do NOT relax this for
         # `requires.handlers` alone, do NOT move it into the loader (an operator document that
         # lists handlers still runs standalone), do NOT judge it from a record: the executable's
         # own claims decide.
@@ -127,53 +117,17 @@ class ResolutionMixin:
             returns=None if decl is None else dict(decl.results),
         )
 
-    def resolve_delegated(
-        self,
-        target_id: str,
-        *,
-        launcher: object | None,
-        context: RunContext | None = None,
-        input_keys: Iterable[str] = (),
-        max_steps: int | None = None,
-    ) -> DelegatedTarget | None:
-        """The code-backed executable a delegated ``call`` runs, or ``None`` (see the docstring)."""
-        if not is_run_launcher(launcher):
-            return None  # no launcher injected: a code-backed kind is never a target
+    def non_frame_kind(self, target_id: str) -> str | None:
+        """``"pattern"`` or ``"workflow"`` when *target_id* names such an executable, else ``None``.
+
+        The kind a ``call`` state is refused for (``failed/push_failed``): neither is a frame, and
+        nothing runs them from a call state. Never raises; an unknown id and a body kind answer
+        ``None``."""
         try:
-            executable = self.get(target_id)
+            kind = getattr(self.get(target_id), "kind", None)
         except ExecutableNotFoundError:
             return None
-        kind = getattr(executable, "kind", None)
-        if kind not in _DELEGATED_KINDS:
-            return None
-        if getattr(executable, "lifecycle", None) is Lifecycle.DEPRECATED:
-            return None
-        if Capability.CONVERSATIONAL in executable.capabilities:
-            return None
-        callables = None if context is None else context.callables
-        if any(
-            callables is None or name not in callables
-            for name in executable.requires.callables
-        ):
-            return None
-        allowed = {
-            *executable.contract.inputs,
-            *getattr(executable, "optional_inputs", ()),
-        }
-        if any(key not in allowed for key in input_keys):
-            return None
-        if max_steps is not None and "max_steps" in getattr(
-            executable, "refused_budgets", ()
-        ):
-            return None
-        return DelegatedTarget(
-            target_id,
-            kind,
-            executable,
-            executable.template_identity,
-            None,
-            tuple(executable.contract.outputs),
-        )
+        return kind if kind in _REFUSED_CALL_KINDS else None
 
     def resolve_primitive(
         self, target_id: str, *, conversation_id: str | None = None

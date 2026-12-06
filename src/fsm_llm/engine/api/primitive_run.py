@@ -38,7 +38,7 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
   6. ONE ``update_context`` writes the declared ``returns`` and the final record. ``returns`` maps
      a parent key to a child output, and the one output of a primitive is ``value``: a declared
      entry naming another output, or a tool that returned ``None``, ends ``failed/return_keys_missing``
-     and merges nothing. A value is cut to ``MAX_DELEGATED_RETURN_CHARS`` (``bounded_value``) in
+     and merges nothing. A value is cut to ``MAX_RETURN_VALUE_CHARS`` (``bounded_value``) in
      the record and in the merge. A failed tool ends ``failed`` with ``tool_timeout`` (it stopped
      waiting: the outcome is unknown), ``inputs_missing`` (the arguments did not bind) or
      ``unexpected_error``; the exception text never reaches the record.
@@ -159,7 +159,7 @@ async def settle_primitive(
     if state.role is not None:
         return await end(
             Reason.PUSH_FAILED
-        )  # a role is served by a delegated pattern only
+        )  # a role is served by no call target (no role frames yet)
     if target is None or primitive is None or collided:
         return await end(Reason.UNKNOWN_TARGET)
     source = tool_source(api._targets, api._tools)

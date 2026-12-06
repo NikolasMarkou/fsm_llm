@@ -23,7 +23,6 @@ from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.logging import logger
 
 from .budget import budget_kwargs
-from .delegated import end_runs_of
 from .events import (
     child_event_scope,
     record_context_update,
@@ -349,10 +348,10 @@ class StackMixin(PushSupportMixin):
                     if end_error is not None:
                         # DECISION plan-2026-12-01T194323-0bcc06f1/D-012
                         # Another pop took this frame off the stack and tore it down (the end
-                        # above found no instance): its pop already released the frame, wrote
-                        # the `stack/pop` and ended the runs. Do NOT count this frame as
+                        # above found no instance): its pop already released the frame and wrote
+                        # the `stack/pop`. Do NOT count this frame as
                         # this call's pop: no second `stack/pop` (it would fold as a phantom
-                        # pop), no `release_dropped_frames`, no `end_runs_of`. Never hold
+                        # pop), no `release_dropped_frames`. Never hold
                         # `_stack_lock` across a manager call to close the race (D-001 of plan
                         # d9092060, anchored above). The merge into the parent above already
                         # happened and is not undone: claiming the frame before the merge is
@@ -361,17 +360,8 @@ class StackMixin(PushSupportMixin):
                         raise end_error
                 # the depth this pop logs: the stack right after ITS removal
                 stack_depth = len(inner_stack)
-            # DECISION plan-2026-11-23T122249-baa37f40/D-056
-            # A popped frame's delegated runs are told to stop HERE (this pop ends the child
-            # through the manager, not through `API.end_conversation`, so the hook of D-050 never
-            # ran for it) and its `run/end` is written right after the `stack/pop` event below.
-            # Do NOT drop the run marks of the frame without a `run/end` (`keep_run_marks`), do
-            # NOT call the launcher under `_stack_lock`, do NOT join the thread, and do NOT run
-            # the hook for a REFUSED end (the frame stays and so does its run). The cleanup is
-            # the one of `ledger.release_dropped_frames` (D-006 of plan 8525c797, D-011).
-            release_dropped_frames(
-                self, [current_frame.conversation_id], keep_run_marks=True
-            )
+            # the frame is gone: its call marks and temp definitions go (D-006 of plan 8525c797)
+            release_dropped_frames(self, [current_frame.conversation_id])
 
             response = self._generate_resume_message(context_to_merge)
             record_pop(
@@ -384,7 +374,6 @@ class StackMixin(PushSupportMixin):
                 stack_depth,
                 parent_id=previous_frame.conversation_id,
             )
-            end_runs_of(self, conversation_id, current_frame.conversation_id)
             if end_error is not None:
                 raise end_error
             logger.info(

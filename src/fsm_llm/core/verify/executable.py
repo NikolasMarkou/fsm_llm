@@ -601,7 +601,7 @@ def load_executable(
     if isinstance(tools, list) and (absent := sorted(declared_tools - set(tools))):
         shown = ", ".join(_shown(n) for n in absent)
         note("names", "error", f"llm tools {shown} are not in requires.tools")
-    # a role lists the tools a delegated run may use: every origin, as an llm tool
+    # a role lists the tools a run under it may use: every origin, as an llm tool
     role_tools = {name for body_ in read if body_ for name in _role_tool_names(body_)}
     if isinstance(tools, list) and (absent := sorted(role_tools - set(tools))):
         shown = ", ".join(_shown(n) for n in absent)

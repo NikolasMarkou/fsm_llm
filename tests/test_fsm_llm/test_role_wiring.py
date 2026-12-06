@@ -6,8 +6,8 @@ Where a definition enters an ``API`` (construction, ``push_fsm`` and the frames 
 ``resume``) it is refused with ``MissingExecutorError`` when its roles cannot be served: a role that
 names a connection, an approval or a tool and no catalog was given, a name the catalog lacks, a
 flagged tool with no approval (the SAME rules ``check_fsm`` reports, read from ``catalog.facts()``),
-and a role on a ``call`` state whose static target resolves as a frame or as a ``workflow`` (only a
-delegated pattern is served). A role that sets only persona, instructions, scope or ``max_seconds``
+and a role on a ``call`` state whose static target resolves as a frame, a ``pattern`` or a
+``workflow`` (no call target serves a role since delegated mode was removed, plan 984b4c50). A role that sets only persona, instructions, scope or ``max_seconds``
 needs no catalog. The planted-mutant proofs are in the step log.
 """
 
@@ -21,7 +21,7 @@ import pytest
 import fsm_llm
 from fsm_llm import API, FSMManager, RoleCatalog
 from fsm_llm.core.definitions import FSMDefinition, MissingExecutorError
-from fsm_llm.engine.kinds.targets import DelegatedTarget, ResolvedTarget
+from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.engine.roles import check_roles
 from fsm_llm.engine.turn import MessagePipeline
 from fsm_llm.policy import HumanInTheLoop
@@ -177,37 +177,17 @@ class _Resolver:
         return None
 
 
-class _Launcher(_Resolver):
-    """A resolver that is a ``RunLauncher`` too: ``delegated`` maps an id to its kind."""
+class _Kinds(_Resolver):
+    """A resolver that also names the non-frame kind of an id (``non_frame_kind``)."""
 
     def __init__(
-        self, frames: tuple[str, ...] = (), delegated: dict[str, str] | None = None
+        self, frames: tuple[str, ...] = (), kinds: dict[str, str] | None = None
     ) -> None:
         super().__init__(frames)
-        self.delegated = delegated or {}
+        self.kinds = kinds or {}
 
-    def resolve_run(
-        self, target_id, *, input_keys=(), max_steps=None, conversation_id=None
-    ):
-        kind = self.delegated.get(target_id)
-        if kind is None:
-            return None
-        return DelegatedTarget(target_id, kind, object(), "t" * 64, None, ())
-
-    def claim(self, handle, *, conversation_id):
-        return True
-
-    def start(self, handle, target, inputs, **kwargs):
-        return True
-
-    def poll(self, handle, *, conversation_id):
-        return None
-
-    def cancel(self, handle, *, conversation_id=None):
-        return False
-
-    def cancel_for(self, conversation_id):
-        return 0
+    def non_frame_kind(self, target_id):
+        return self.kinds.get(target_id)
 
 
 def _wearing_call(**role: Any) -> dict[str, Any]:
@@ -223,11 +203,12 @@ _CALL_FIELDS = {
 
 def _enter(role: dict[str, Any], **kw: Any) -> API:
     """An API over a definition whose one role is worn by a conversation state, or, when the
-    role sets a field only a call state takes, by a call state on a pattern target."""
+    role sets a field only a call state takes, by a call state whose target resolves to nothing
+    (a call target that resolves is refused for any role)."""
     if _CALL_FIELDS & role.keys():
         kw.setdefault(
-            "targets", _Launcher(delegated={"reasoning.analytical": "pattern"})
-        )
+            "targets", _Resolver()
+        )  # a target that resolves to nothing: not judged
         return _api(_wearing_call(**role), **kw)
     return _api(_conv(**role), **kw)
 
@@ -381,25 +362,34 @@ class TestARoleOnACallState:
             _api(_wearing_call(persona="p"))
         assert raised.value.details is None or "role" not in raised.value.details
 
-    def test_a_pattern_target_is_served_even_for_a_persona_only_role(self) -> None:
-        launcher = _Launcher(delegated={"reasoning.analytical": "pattern"})
-        _api(_wearing_call(persona="p"), targets=launcher)
-        _api(_wearing_call(model="writer"), targets=launcher, roles=_catalog())
+    def test_a_pattern_target_is_refused_even_for_a_persona_only_role(self) -> None:
+        """Tier B (a role served by a delegated pattern) was removed with delegated mode."""
+        kinds = _Kinds(kinds={"reasoning.analytical": "pattern"})
+        for kw in ({}, {"roles": _catalog()}):
+            with pytest.raises(MissingExecutorError) as raised:
+                _api(_wearing_call(persona="p"), targets=kinds, **kw)
+            assert raised.value.details == {
+                "role": "r",
+                "missing": "role_target",
+                "name": "reasoning.analytical",
+                "resolves_as": "pattern",
+            }
+            assert "no call target serves a role" in str(raised.value)
 
     def test_a_target_that_resolves_to_nothing_is_not_judged(self) -> None:
         _api(_wearing_call(persona="p"), targets=_Resolver())
-        _api(_wearing_call(persona="p"), targets=_Launcher())
+        _api(_wearing_call(persona="p"), targets=_Kinds())
 
     def test_a_frame_target_is_refused(self) -> None:
         with pytest.raises(MissingExecutorError) as raised:
             _api(
                 _wearing_call(persona="p"),
-                targets=_Launcher(frames=("reasoning.analytical",)),
+                targets=_Kinds(frames=("reasoning.analytical",)),
             )
         error = raised.value
         assert error.details == {
             "role": "r",
-            "missing": "pattern_target",
+            "missing": "role_target",
             "name": "reasoning.analytical",
             "resolves_as": "frame",
         }
@@ -415,17 +405,17 @@ class TestARoleOnACallState:
         assert raised.value.details["resolves_as"] == "frame"
 
     def test_a_workflow_target_is_refused(self) -> None:
-        launcher = _Launcher(delegated={"reasoning.analytical": "workflow"})
+        kinds = _Kinds(kinds={"reasoning.analytical": "workflow"})
         with pytest.raises(MissingExecutorError) as raised:
-            _api(_wearing_call(max_seconds=5), targets=launcher)
+            _api(_wearing_call(max_seconds=5), targets=kinds)
         assert raised.value.details == {
             "role": "r",
-            "missing": "pattern_target",
+            "missing": "role_target",
             "name": "reasoning.analytical",
             "resolves_as": "workflow",
         }
 
-    def test_a_choose_is_refused_when_any_declared_target_is_not_a_pattern(
+    def test_a_choose_is_refused_when_any_declared_target_resolves(
         self,
     ) -> None:
         definition = _wearing_call(persona="p")
@@ -437,27 +427,28 @@ class TestARoleOnACallState:
             },
             "on_failure": "end",
         }
-        launcher = _Launcher(delegated={"pat.a": "pattern", "pat.b": "pattern"})
-        _api(definition, targets=launcher)  # every target a pattern: served
-        launcher.delegated["pat.b"] = "workflow"
+        kinds = _Kinds()
+        _api(definition, targets=kinds)  # nothing resolves: not judged
+        kinds.kinds["pat.b"] = "workflow"  # one declared target is enough
         with pytest.raises(MissingExecutorError) as raised:
-            _api(definition, targets=launcher)
+            _api(definition, targets=kinds)
         assert raised.value.details["name"] == "pat.b"
-        launcher.delegated["pat.b"] = "pattern"
-        launcher.frames = ("pat.b",)
+        assert raised.value.details["resolves_as"] == "workflow"
+        kinds.kinds.clear()
+        kinds.frames = ("pat.b",)
         with pytest.raises(MissingExecutorError) as raised:
-            _api(definition, targets=launcher)
+            _api(definition, targets=kinds)
         assert raised.value.details["resolves_as"] == "frame"
 
     def test_a_call_state_with_no_role_is_not_judged(self) -> None:
         definition = _fsm({"r": {"persona": "p"}}, work=_call("work"))
-        _api(definition, targets=_Launcher(frames=("reasoning.analytical",)))
+        _api(definition, targets=_Kinds(frames=("reasoning.analytical",)))
 
     def test_the_catalog_rules_come_before_the_target_rule(self) -> None:
         with pytest.raises(MissingExecutorError) as raised:
             _api(
                 _wearing_call(model="writer"),
-                targets=_Launcher(frames=("reasoning.analytical",)),
+                targets=_Kinds(frames=("reasoning.analytical",)),
             )
         assert raised.value.details["missing"] == "catalog"
 

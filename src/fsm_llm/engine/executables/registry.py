@@ -71,16 +71,10 @@ Interface contract:
   whose ``requires.handlers`` is non-empty unless it is a built-in strategy with a host ``setup`` (a frame runs no
   handler; plan a555dcfe D-010, D-014). Never raises for a miss, never loads a module
   by the id and keeps no instance.
-- ``resolve_delegated(target_id, *, launcher, context=None, input_keys=(), max_steps=None) ->
-  DelegatedTarget | None`` (plan baa37f40 phase K7, D-049): the delegated twin, for the kinds
-  ``pattern`` and ``workflow`` (plan 7d9c0955 D-010; a workflow is never a frame). ``None`` (the one answer a caller maps to
-  ``failed/unknown_target``) for: a *launcher* that is not a ``RunLauncher`` (``is_run_launcher``), an unknown or
-  deprecated id, a kind that is not code-backed (a body kind stays a frame target), the
-  capability ``conversational`` (a delegated run has no user to talk to), a name of
-  ``requires.callables`` that ``context.callables`` lacks (judged against the HOST context, not
-  the global ``launchable`` flag), an input key outside ``contract.inputs`` plus the executable's
-  ``optional_inputs``, and ``max_steps`` when the executable's ``refused_budgets`` names it. Never
-  raises for a miss, never loads a module by the id and keeps no instance.
+- ``non_frame_kind(target_id) -> str | None``: ``"pattern"`` or ``"workflow"`` when the id names such
+  an executable (never a frame, and no longer run from a call state: delegated mode was removed,
+  plan 984b4c50 D-003), else ``None``; the call executor names it in the ``push_failed`` refusal
+  of a call to it. Never raises for a miss.
 - ``mount_tools(tools) -> ToolMount`` and ``resolve_primitive(target_id, *, conversation_id=None) ->
   ResolvedPrimitive | None`` (plan 31d45e86 step 6, D-003: one namespace): a ``ToolRegistry`` is
   mounted as a LAZY OVERLAY (``engine.executables.primitives``): ``get(id)`` answers a

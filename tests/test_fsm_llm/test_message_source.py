@@ -3,8 +3,7 @@
 Every row drives PRODUCT code with a real ``EventLog``: a plain ``API.converse`` (``user``), the
 scripted user of ``fsm_llm.testing`` and the eval case runner (``simulator``), the monitor send
 route (``remote_client``) and a workflow ``ConversationStep`` (``run``). The rows pin: the four
-values are distinct in the log, a message-free ``advance`` writes none, ``run/start`` still writes
-``run``, the scope resets (a plain turn after a simulated one is ``user``, also after an error),
+values are distinct in the log, a message-free ``advance`` writes none, the scope resets (a plain turn after a simulated one is ``user``, also after an error),
 and the source is RECORD ONLY: its one reader is the event writer and no approval path reads it.
 """
 
@@ -35,7 +34,6 @@ from fsm_llm.testing import ScriptedLLM, ScriptedUser
 from fsm_llm.tools import ToolCall
 from fsm_llm.workflows.steps import ConversationStep
 from tests.test_fsm_llm.support import _state
-from tests.test_fsm_llm.test_call_delegated_settle import run_delegated
 
 _SRC = Path(fsm_llm.__file__).parent
 _CHAT: dict[str, Any] = {
@@ -171,11 +169,6 @@ class TestEachCallerWritesItsSource:
         result = asyncio.run(step.execute({}))
         assert result.success
         assert _all_sources(inject) == ["run"]
-
-    def test_run_start_still_writes_run(self, log: EventLog) -> None:
-        cid = run_delegated(log)
-        starts = [e for e in log.read(cid) if e["type"] == "run/start"]
-        assert starts and {e["source"] for e in starts} == {"run"}
 
     def test_the_four_values_are_distinct_in_one_log(
         self, inject: EventLog, monkeypatch: pytest.MonkeyPatch

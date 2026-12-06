@@ -1904,6 +1904,46 @@
       "delta": 2,
       "reason": "plan 32019baf close: anchors added",
       "token": "plan-2026-12-04T145454-32019baf/D-032"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 984b4c50 step 4 (D-003): delegated mode removed; the anchors of its launcher, settle half, role overlay and delegated poll go with the code",
+      "token": "plan-2026-11-23T122249-baa37f40/D-049"
+    },
+    {
+      "delta": -2,
+      "reason": "plan 984b4c50 step 4 (D-003): delegated mode removed; the anchors of its launcher, settle half, role overlay and delegated poll go with the code",
+      "token": "plan-2026-11-23T122249-baa37f40/D-050"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 984b4c50 step 4 (D-003): delegated mode removed; the anchors of its launcher, settle half, role overlay and delegated poll go with the code",
+      "token": "plan-2026-11-23T122249-baa37f40/D-051"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 984b4c50 step 4 (D-003): delegated mode removed; the anchors of its launcher, settle half, role overlay and delegated poll go with the code",
+      "token": "plan-2026-11-23T122249-baa37f40/D-052"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 984b4c50 step 4 (D-003): delegated mode removed; the anchors of its launcher, settle half, role overlay and delegated poll go with the code",
+      "token": "plan-2026-11-23T122249-baa37f40/D-056"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 984b4c50 step 4 (D-003): delegated mode removed; the anchors of its launcher, settle half, role overlay and delegated poll go with the code",
+      "token": "plan-2026-11-25T195353-7d9c0955/D-010"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 984b4c50 step 4 (D-003): delegated mode removed; the anchors of its launcher, settle half, role overlay and delegated poll go with the code",
+      "token": "plan-2026-12-04T145454-32019baf/D-013"
+    },
+    {
+      "delta": -3,
+      "reason": "plan 984b4c50 step 4 (D-003): delegated mode removed; the anchors of its launcher, settle half, role overlay and delegated poll go with the code",
+      "token": "plan-2026-12-04T145454-32019baf/D-030"
     }
   ]
 }

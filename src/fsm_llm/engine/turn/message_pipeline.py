@@ -156,7 +156,7 @@ class MessagePipeline(
         allocation), which is the hot path of every definition that has no roles. A state of a
         kind other than ``conversation`` returns ``None`` too, wearing a role or not: the Tier A
         overlay (persona, instructions, model, read scope) is the conversation kind's, and a
-        ``call`` state's role is the delegated run's, so the reply it speaks itself gets none of
+        ``call`` state's role has no consumer (Tier B, the delegated run, was removed), so the reply it speaks itself gets none of
         it (a kind is read through ``kind_of``, never a field). A role name
         the table lacks cannot occur after load (the loader refuses it); if it does, ``FSMError``
         names the state and the role and nothing falls back silently.
@@ -166,12 +166,11 @@ class MessagePipeline(
             return None
         # DECISION plan-2026-12-04T145454-32019baf/D-030
         # only a `conversation` state wears a role in the pipeline (finding B-02).
-        # On a `call` state the role belongs to the delegated run (Tier B); applying its persona or
+        # A `call` state's role was served by the delegated run (Tier B, removed); applying its persona or
         # model to the reply the call state speaks itself would put the role on the parent's own reply
         # as well. Do NOT widen this test to `call`.
         if kind_of(state).name != StateKindName.CONVERSATION.value:
-            # a `call` state's role belongs to the delegated run (Tier B), never to the reply it
-            # speaks itself: that reply stays on the conversation's interface, with no role text
+            # a `call` state's role is never the reply it speaks itself: that reply stays on the conversation's interface, with no role text
             return None
         role = self.fsm_resolver(instance.fsm_id).roles.get(name)
         if role is None:
@@ -196,8 +195,8 @@ class MessagePipeline(
         unknown name, ``FSMError`` for a failed factory) propagate unchanged.
 
         Roles do not apply to the other kinds here: a ``llm`` or ``synthesize`` state
-        takes no role (the loader refuses it) and a ``call`` state's role is the delegated run's
-        (Tier B), so ``role_for`` is ``None`` for it and the reply that state speaks itself (a
+        takes no role (the loader refuses it) and a ``call`` state's role is served by nothing
+        (Tier B was removed), so ``role_for`` is ``None`` for it and the reply that state speaks itself (a
         ``call`` state with ``response_instructions``) is served by ``self.llm_interface``. Only the conversation executor and Pass 2
         call this. The classifier and the tie-break are NOT routed through it: they keep the
         conversation's own interface (944e2692 D-006).

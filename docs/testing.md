@@ -303,7 +303,7 @@ assert "A careful writer" not in base.calls("generate_response")[0].system_promp
 
 `catalog.usage()` sums the interfaces built so far, one count per distinct object, and never includes the API's own interface: read the base double (or `api.llm_interface.usage()`) for that, and add the two yourself when you want a total. A role with no `model`, or a persona-only role, uses the base interface and needs no catalog at all. A definition whose role names a connection the catalog lacks is refused where it enters the `API` with `MissingExecutorError`, which names the role and the connection.
 
-A double has no lock. The engine calls a connection on the turn's own thread for a state that wears a role, but a role on a delegated `call` runs on a worker thread of the run host: do not share one `ScriptedLLM` between two concurrent runs, and read its `call_history` after the run has ended.
+A double has no lock. The engine calls a connection on the turn's own thread for a state that wears a role. Do not share one `ScriptedLLM` between two concurrent runs, and read its `call_history` after the run has ended.
 
 ## The assertions
 

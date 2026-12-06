@@ -97,8 +97,7 @@ The `fixtures/` package holds hand-written lists of context key names and values
 - `test_role_prompts.py` - the `<role>` section of the Pass 2 prompt: persona and instructions, sanitized as the persona is, absent without a role.
 - `test_role_scope.py` - the effective read scope of a state and its role: an intersection, never wider.
 - `test_role_metering.py` - role connections in `RoleCatalog.usage()`, the outage watch of `settle` and the usage fold by role.
-- `test_call_delegated_roles.py` - Tier B: a `call` state that wears a role runs its delegated pattern as that role, re-read from the parent's definition at every site.
-- `test_call_delegated_roles_hitl.py` - approval of a role's tools in a delegated call through the worker's own gate, and the pinned known limits.
+- `test_call_delegated_removed.py` - delegated mode is gone: a call to a pattern or a workflow, and a role on a call state, are refused (`failed/push_failed`), a forged `delegated` record and a forged grant start nothing
 - `test_event_log_role.py` - the role label of the event log, end to end: `llm/request` and `executable/resolve`.
 - `test_event_log_hops.py` - a cancel at every lane hop of a logged async turn, of an observed turn and of a start (the job parked on an Event, nothing reads a clock): a rolled-back turn in the log, every request paired with its end, the orphan job ran, the gate is free, a second turn works; the end write of a committed turn consumes the cancel (D-016); a release queued behind an orphan job; a second cancel; a kill after the request hop of an async child; the observer twins.
 - `test_event_log_signals.py` - the signals reader of one frame of an event log: failure counts from every provider error, evidence only from clean turn windows, no blob read, both privacy levels.

@@ -29,8 +29,8 @@ Interface contract:
   order, static (only ``role-taint`` reads states); a ``None`` field names nothing, and ``tools``
   ``None`` keeps the host's binding and is not judged. The four errors set ``CheckFinding.role``
   and ``.subject``, which ``API(roles=)`` reads to refuse the same defect (one rule, one code).
-- ``role_errors(name, role, facts)``: the error findings of ONE role, the run-time check of a
-  delegated role call (``engine.kinds.targets.role_refusal``) read against the live registry.
+- ``role_errors(name, role, facts)``: the error findings of ONE role, the same rules read against
+  the live registry (the run-time check of a role call was removed with delegated mode).
 
 Codes: errors ``role-connection-unknown``, ``role-tool-unknown``, ``role-approval-unknown``,
 ``role-flagged-tool-no-approval``, ``role-approval-without-tools`` (an approval gates only the

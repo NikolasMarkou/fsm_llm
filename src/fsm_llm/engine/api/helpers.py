@@ -24,11 +24,7 @@ from fsm_llm.core.definitions.role import catalog_need
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.engine.kinds import StateExecutor, executor_for
-from fsm_llm.engine.kinds.targets import (
-    ROLE_TARGET_KIND,
-    TargetResolver,
-    is_run_launcher,
-)
+from fsm_llm.engine.kinds.targets import TargetResolver, non_frame_kind
 from fsm_llm.llm import LLMInterface, implements_complete
 from fsm_llm.logging import logger
 
@@ -260,10 +256,15 @@ def _require_role_catalog(fsm_def: FSMDefinition, roles: RoleCatalog | None) -> 
 def _require_role_targets(
     fsm_def: FSMDefinition, targets: TargetResolver | None
 ) -> None:
-    """Refuse a role on a ``call`` state whose static target is a frame or a ``workflow``."""
+    """Refuse a role on a ``call`` state one of whose declared targets resolves to anything.
+
+    No call target serves a role: Tier B (a role served by a delegated pattern) was removed with
+    delegated mode (plan 984b4c50 D-003) and role frames do not exist yet, so a frame, a pattern
+    and a workflow target under a role are all refused here (``missing="role_target"``). A target
+    that resolves to nothing is not judged (the call ends ``failed/unknown_target`` at run time).
+    """
     if targets is None:
         return  # `_require_target_resolver` refuses the call state first
-    launcher = targets if is_run_launcher(targets) else None
     for state in fsm_def.states.values():
         spec = kind_of(state)
         if state.role is None or not spec.requires_targets or spec.config_field is None:
@@ -279,19 +280,17 @@ def _require_role_targets(
             resolves_as = None
             if targets.resolve_target(target) is not None:
                 resolves_as = "frame"
-            elif launcher is not None:
-                run = launcher.resolve_run(target)
-                if run is not None and run.kind != ROLE_TARGET_KIND:
-                    resolves_as = run.kind
+            else:
+                resolves_as = non_frame_kind(targets, target)
             if resolves_as is not None:
                 raise _role_refusal(
                     fsm_def,
                     state.role,
                     f"State '{state.id}' wears role '{state.role}' and calls target "
-                    f"'{target}', which resolves as a {resolves_as}: a role is served only "
-                    f"by a delegated {ROLE_TARGET_KIND} target",
+                    f"'{target}', which resolves as a {resolves_as}: no call target serves a "
+                    "role (delegated mode was removed and role frames do not exist yet)",
                     {
-                        "missing": f"{ROLE_TARGET_KIND}_target",
+                        "missing": "role_target",
                         "name": target,
                         "resolves_as": resolves_as,
                     },
@@ -313,8 +312,8 @@ def _require_roles(
     ``core.verify.roles.catalog_findings`` over ``roles.facts()``, the SAME rules ``check_fsm``
     reports, first in table order (``connection``, ``tool``, ``approval``, ``approval_for_tool``);
     (4) a state of a kind that resolves a target, wearing a role, one of whose declared
-    targets resolves as a frame or as a ``workflow`` (``missing="pattern_target"``): only a
-    delegated pattern is served. A persona-only role needs no catalog. A target that resolves
+    targets resolves as a frame, a ``pattern`` or a ``workflow`` (``missing="role_target"``): no
+    call target serves a role. A persona-only role needs no catalog. A target that resolves
     to nothing is not judged (the call ends ``failed/unknown_target`` at run time). Called
     beside ``_require_target_resolver`` at its four sites (construction, ``push_fsm``, the frames
     of ``fork`` and ``resume``) and after it, so a call state with no resolver is refused as

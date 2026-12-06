@@ -3,7 +3,7 @@
 Layer ``engine`` (plan 31d45e86, step 7, roadmap Phase 1.3). A call state declares ``inputs`` as
 a list of parent context key names (each handed over under its own name) or, since definition
 version 5.0, as a mapping ``{parameter: JsonLogic expression}``. The three sites that gather the
-inputs (``CallExecutor`` at the decision, ``settle`` at the push of a frame, ``settle_delegated``
+inputs (``CallExecutor`` at the decision, ``settle`` at the push of a frame, ``settle_primitive``
 and the run of a primitive) all call ``call_inputs`` here, so there is one rule.
 
 Interface contract:

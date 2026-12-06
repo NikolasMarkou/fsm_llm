@@ -5,8 +5,8 @@ child (D-014: except a built-in strategy whose host binds its handlers). So an e
 non-empty is never pushed as a frame: ``resolve_target`` answers ``None`` and the call ends
 ``failed/unknown_target``. The loader accepts an ``fsm`` envelope that declares
 ``requires.handlers`` for an operator origin (V7 refuses it only for a model), so the document
-row below is a real hole of the parent commit. Delegated resolution of a built-in pattern is
-untouched.
+row below is a real hole of the parent commit. Delegated mode was removed (plan 984b4c50 step 4):
+``non_frame_kind`` names the pattern or workflow a ``call`` is refused for.
 """
 
 from __future__ import annotations
@@ -21,17 +21,14 @@ from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.executable import Contract, Requires
 from fsm_llm.core.results import RunResult
-from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.code_backed import (
     CodeBackedExecutable,
-    CodeBackedInstance,
 )
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.test_call_settle import _initial_call
 from tests.test_fsm_llm.test_call_state import _call, _parent
-from tests.test_fsm_llm.test_delegated_resolution import _Launcher, _registry
 from tests.test_fsm_llm.test_executable_adapters import _doc
 
 _TARGET = "reasoning.analytical"
@@ -40,6 +37,13 @@ _TARGET = "reasoning.analytical"
 def test_the_module_under_test_is_this_checkout() -> None:
     root = Path(__file__).resolve().parents[2]
     assert Path(fsm_llm.__file__).resolve().is_relative_to(root / "src")
+
+
+def _registry(*executables) -> ExecutableRegistry:
+    registry = ExecutableRegistry()
+    for executable in executables:
+        registry.register(executable)
+    return registry
 
 
 @dataclass
@@ -186,27 +190,23 @@ class TestACallEndsFailed:
         assert api.get_stack_depth(cid) == 1  # nothing was pushed
 
 
-class TestDelegatedModeIsUntouched:
-    def test_a_code_backed_pattern_still_resolves_delegated(self) -> None:
-        stub = _BodyBacked("pattern")
-        registry = _registry(stub)
-        launcher = _Launcher()
-        target = registry.resolve_delegated(
-            _TARGET, launcher=launcher, context=RunContext(), input_keys=()
-        )
-        assert target is not None and target.mode == "delegated"
-        assert target.executable is stub
+class TestNonFrameKindNamesWhatACallIsRefusedFor:
+    def test_a_code_backed_pattern_is_named(self) -> None:
+        registry = _registry(_BodyBacked("pattern"))
+        assert registry.non_frame_kind(_TARGET) == "pattern"
+        assert registry.resolve_target(_TARGET) is None
 
-    def test_a_builtin_pattern_still_resolves_delegated(self) -> None:
+    def test_a_builtin_pattern_is_named(self) -> None:
         import fsm_llm.agents  # noqa: F401  (registers the lazy source)
 
         registry = ExecutableRegistry()
         registry.load_sources()
-        executable = registry.get("debate")
-        assert executable.kind == "pattern"
-        assert registry.resolve_target("debate") is None  # a frame: refused
-        target = registry.resolve_delegated(
-            "debate", launcher=_Launcher(), context=RunContext(), input_keys=("task",)
-        )
-        assert target is not None and target.kind == "pattern"
-        assert isinstance(executable.instantiate(), CodeBackedInstance)
+        assert registry.get("debate").kind == "pattern"
+        assert registry.resolve_target("debate") is None
+        assert registry.non_frame_kind("debate") == "pattern"
+
+    def test_a_body_kind_and_an_unknown_id_are_not_named(self) -> None:
+        registry = ExecutableRegistry()
+        registry.add_document(_doc("fsm", _TARGET))
+        assert registry.non_frame_kind(_TARGET) is None
+        assert registry.non_frame_kind("nothing.here") is None

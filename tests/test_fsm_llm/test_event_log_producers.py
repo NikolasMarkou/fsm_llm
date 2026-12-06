@@ -59,7 +59,8 @@ from tests.test_fsm_llm.event_log_support import (
     tree_files,
 )
 from tests.test_fsm_llm.support import _state
-from tests.test_fsm_llm.test_call_delegated_settle import run_delegated
+from tests.test_fsm_llm.test_call_log import _api as _call_api
+from tests.test_fsm_llm.test_call_log import _play as _call_play
 from tests.test_fsm_llm.test_event_log_extraction import (
     _llm as _extraction_llm,
 )
@@ -593,8 +594,9 @@ def _scenario_spent_budget(log: EventLog) -> set[str]:
     return _types_of(log, cid)
 
 
-def _scenario_delegated_call(log: EventLog) -> set[str]:
-    return _types_of(log, run_delegated(log))
+def _scenario_frame_call(log: EventLog) -> set[str]:
+    """A ``call`` state that pushes an FSM body as a frame: ``executable/resolve``."""
+    return _types_of(log, _call_play(_call_api(log)))
 
 
 def _scenario_resume_of_a_tool_in_flight(log: EventLog) -> set[str]:
@@ -666,23 +668,25 @@ _PRODUCT_SCENARIOS: dict[EventType, Callable[[EventLog], set[str]]] = {
     EventType.STACK_POP: _scenario_turns,
     EventType.PROVIDER_ERROR: _scenario_failing_provider,
     EventType.DECISION: _scenario_spent_budget,
-    EventType.RUN_START: _scenario_delegated_call,
-    EventType.RUN_END: _scenario_delegated_call,
     EventType.TOOL_CALL: _scenario_registry_tool,
     EventType.TOOL_RESULT: _scenario_resume_of_a_tool_in_flight,
     EventType.APPROVAL_REQUEST: _scenario_approval,
     EventType.APPROVAL_OUTCOME: _scenario_approval,
     EventType.HANDLER: _scenario_handler,
-    EventType.EXECUTABLE_RESOLVE: _scenario_delegated_call,
+    EventType.EXECUTABLE_RESOLVE: _scenario_frame_call,
     EventType.EXTRACTION: _scenario_turns,
     EventType.EXTRACTION_MISS: _scenario_extraction_family,
     EventType.INTENT_OUT_OF_SCOPE: _scenario_extraction_family,
 }
 
-#: Declared and with no product producer yet: compaction/epoch, which needs roadmap row 2.5 and is out of plan 3f4530d3.
+#: Declared and with no product producer: compaction/epoch (roadmap row 2.5, out of plan 3f4530d3) and
+#: run/start and run/end, which delegated mode wrote until plan 984b4c50 step 4 removed it (they stay
+#: declared: an older log holds them and every fold reads them).
 NOT_YET_PRODUCED = frozenset(
     {
         EventType.COMPACTION_EPOCH,
+        EventType.RUN_START,
+        EventType.RUN_END,
     }
 )
 _DIRECT_WRITERS = {"tool_call", "append_batch"}

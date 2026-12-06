@@ -40,12 +40,11 @@ Interface contract:
   with ``identity = (template digest, None)`` (a code-backed pattern has no static instance: the
   per-run tools shape the instructions) and ``handle
   None``; ``detail`` gains ``pattern``.
-- Roles (plan 32019baf step 15): ``RunContext.instructions`` (set by the role a ``call`` state wears) is
-  applied as a PREFIX of the host config's instructions (``config_with``; with no host config the
-  default one), and the context's interface, tool registry and ``hitl`` are the role's. ``serves_roles`` is
-  ``False`` for the swarm, and ``role_blocked_by`` names ``worker_factory`` where the pattern reads
-  one (the launcher refuses a role that narrows tools or model while the host binds it). Role text longer than ``AgentConfig`` allows (2000 characters with the
-  host's own) fails in the worker, before any model call, as ``failed/unexpected_error``.
+- ``RunContext.instructions`` (host-set operator text) is applied as a PREFIX of the host config's
+  instructions (``config_with``; with no host config the default one), and the context's interface,
+  tool registry and ``hitl`` are the run's. Text longer than ``AgentConfig`` allows (2000 characters
+  with the host's own) fails before any model call, as ``failed/unexpected_error``. (The role of a
+  ``call`` state used to set it through delegated mode, which was removed in plan 984b4c50.)
 - HITL (census D1): the executable never builds a ``HumanInTheLoop`` and never writes an approval
   grant; the host's ``hitl`` passes through unchanged and the agent's own gate stays the only
   place a grant is made. A ``requires_approval`` tool with no ``hitl`` raises ``AgentError`` at
@@ -103,9 +102,6 @@ __all__ = [
     "preset_executables",
 ]
 
-#: Host callables that RUN an agent of their own (see ``PatternExecutable.role_blocked_by``).
-_HOST_WORKER_CALLABLES = ("worker_factory",)
-
 _TOOLS = Capability.TOOLS
 _HITL = Capability.HITL
 
@@ -158,24 +154,6 @@ class PatternExecutable(CodeBackedExecutable):
     refused_budgets = (
         "max_steps",
     )  # `execute` refuses it: set `AgentConfig.max_iterations`
-
-    @property
-    def serves_roles(self) -> bool:
-        """Whether a role can reach this pattern: ``False`` for a swarm, whose members own their
-        models, tools and instructions (a role there would be a claim that does nothing, so
-        ``ExecutableTargets.resolve_run`` answers ``None`` for a role call on it)."""
-        return self.pattern != "swarm"
-
-    @property
-    def role_blocked_by(self) -> tuple[str, ...]:
-        """The host callables this pattern may run that a role's tools and model never reach:
-        ``worker_factory`` (the orchestrator's workers are built by the host over the tools and
-        the model it closed over). ``ExecutableTargets.resolve_run`` answers ``None`` for a role
-        that narrows tools or model when the host binds one of them. The other host callables
-        (``evaluation_fn``, ``chain``, ``memory``) take data and return a verdict or store it:
-        they run no agent."""
-        declared = {*self.requires.callables, *self.optional_callables}
-        return tuple(name for name in _HOST_WORKER_CALLABLES if name in declared)
 
     def __init__(
         self,

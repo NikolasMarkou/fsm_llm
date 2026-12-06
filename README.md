@@ -101,7 +101,7 @@ api.pop_fsm(conv_id)                              # back in the parent, with con
 
 ### Roles per phase
 
-A definition may carry a `roles` table, and a state wears one entry with `role`: a persona and instructions, a model by connection name, and for a `call` state the tools, the approval and a time budget. An FSM becomes a graph of agents, one per phase, and the loader and `check_fsm` judge the roles with the graph. A role holds names and text only; the host's `RoleCatalog` (`API(roles=...)`) holds the connections, tools and approvals behind the names, and a model never writes a role. A role with only a persona or instructions needs no catalog. See [Agents in an FSM](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/agents_in_fsm.md) and the examples `triage_persona`, `role_models_per_phase` and `research_write_send`.
+A definition may carry a `roles` table, and a state wears one entry with `role`: a persona and instructions, a model by connection name (the `call` state fields tools, approval and time budget are accepted as claims and no run reads them). An FSM becomes a graph of agents, one per phase, and the loader and `check_fsm` judge the roles with the graph. A role holds names and text only; the host's `RoleCatalog` (`API(roles=...)`) holds the connections, tools and approvals behind the names, and a model never writes a role. A role with only a persona or instructions needs no catalog. See [Agents in an FSM](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/agents_in_fsm.md) and the examples `triage_persona`, and `role_models_per_phase`.
 
 ### Hooks for everything around the model
 
@@ -554,7 +554,7 @@ Every user message goes through two LLM passes:
 | `synthesize` | Core only loads and validates the field; a `fsm_llm.synthesis.SynthesizeExecutor` registered with `API(executors=...)` has a model write a child FSM for the goal and runs it behind the gates | A sub-conversation that cannot be written ahead of time |
 | `call` | Makes no model call: names an executable by id (or picks one from a closed list), and the engine pushes it as a child that receives only the declared inputs and pops it with only the declared returns; needs `API(targets=...)`, such as an `ExecutableRegistry` | Running a stored FSM or a reasoning strategy from a state, with a result you route on |
 
-Any state may also wear a role (`role`, an entry of the `roles` table): on a `conversation` state it sets the persona, instructions, model and read scope of that phase; on a `call` state it runs the delegated pattern as that role; a `completion` or `synthesize` state takes none.
+Any state may also wear a role (`role`, an entry of the `roles` table): on a `conversation` state it sets the persona, instructions, model and read scope of that phase; a `call` state refuses a role (Tier B was removed with delegated mode); a `completion` or `synthesize` state takes none.
 
 ### The layers
 
@@ -608,7 +608,7 @@ python examples/basic/simple_greeting/run.py     # needs a model: an OpenAI key,
 | Classification | intent_routing, smart_helpdesk, multi_intent |
 | Reasoning | math_tutor |
 | Workflows | order_processing, parallel_steps, conditional_branching |
-| Agents | react_search, plan_execute, reflexion, debate, orchestrator, role_models_per_phase, research_write_send |
+| Agents | react_search, plan_execute, reflexion, debate, orchestrator, role_models_per_phase |
 | Meta | build_fsm, build_workflow, build_agent |
 
 The examples are evaluation baselines: `fsm-llm-eval examples` runs them in parallel and scores each. The list with links is the [examples page](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/examples.md).

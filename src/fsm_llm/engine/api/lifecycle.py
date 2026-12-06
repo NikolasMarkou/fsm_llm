@@ -16,7 +16,6 @@ from fsm_llm.core.definitions import ConversationBusyError, FSMError
 from fsm_llm.handlers import HandlerExecutionError
 from fsm_llm.logging import logger
 
-from .delegated import cancel_delegated_runs, end_runs_of
 from .events import record_pop, release_event_writer
 from .helpers import _read_or_ended, handle_conversation_errors
 from .ledger import release_dropped_frames
@@ -148,8 +147,8 @@ class LifecycleMixin(_ApiSurface):
         ``ConversationBusyError`` (an ``FSMError``) and the conversation stays
         active with its remaining frames; retry after the turn. Frames above
         the refusing one that were already ended are removed from the stack, their call
-        marks, delegated runs and temp definitions are released, and the event log gets one
-        ``stack/pop`` per dropped frame and the ``run/end`` of each run it owed, as for a pop.
+        marks and temp definitions are released, and the event log gets one
+        ``stack/pop`` per dropped frame, as for a pop.
         Any other failure while reading the ended-conversation cache is
         logged and the end proceeds without a cache entry. An END handler that
         raises (a critical one, or ``handler_error_mode="raise"``) fails the end
@@ -210,12 +209,11 @@ class LifecycleMixin(_ApiSurface):
                 if self._frame_instance_present(frame_id):
                     dropped = self._drop_ended_frames(conversation_id, ended)
                     # The frames above the refusing one are gone, and they leave the way a hand
-                    # pop's frame does (D-006 of plan 8525c797, `pop_fsm`): marks, runs and temp
-                    # defs through the one cleanup (the run marks kept for their `run/end`), then
-                    # one `stack/pop` per frame, top first, then the owed `run/end`. The pop
+                    # pop's frame does (D-006 of plan 8525c797, `pop_fsm`): marks and temp
+                    # defs through the one cleanup, then one `stack/pop` per frame, top first. The pop
                     # merges nothing and does NOT read the parent's state: the refusing frame is
                     # held by a turn and a read waits for it. The refusing frame and the root stay.
-                    release_dropped_frames(self, ended, keep_run_marks=True)
+                    release_dropped_frames(self, ended)
                     for frame, parent, depth in dropped:
                         record_pop(
                             self,
@@ -228,8 +226,6 @@ class LifecycleMixin(_ApiSurface):
                             parent_id=parent.conversation_id,
                             read_parent_state=False,
                         )
-                    for frame, _parent, _depth in dropped:
-                        end_runs_of(self, conversation_id, frame.conversation_id)
                     raise
                 ended.add(frame_id)
                 if isinstance(e, HandlerExecutionError) and end_error is None:
@@ -253,14 +249,6 @@ class LifecycleMixin(_ApiSurface):
                 self._ended_conversations[conversation_id] = ended_cache
                 if len(self._ended_conversations) > self._MAX_ENDED_CACHE:
                     self._ended_conversations.pop(next(iter(self._ended_conversations)))
-        # DECISION plan-2026-11-23T122249-baa37f40/D-050
-        # The delegated runs of this conversation are told to stop HERE: after the bookkeeping drop
-        # (a refused end raised above and keeps its runs: the conversation stays) and before the
-        # deferred error, so `close()` and the stale sweep, which both end through this method,
-        # reach it. Do NOT join the run threads here (a daemon thread is cancelled by its token,
-        # never waited for), do NOT call the launcher under `_stack_lock`, and do NOT let a
-        # launcher error fail an end that already tore the conversation down.
-        cancel_delegated_runs(self._targets, conversation_id, frame_ids)
         if unstacked_error is not None:
             # An id this API never held (unknown, ended, or owned by another API on a shared event
             # log) has nothing of this API's to tear down: raise before the writer release, which

@@ -58,10 +58,12 @@ PRODUCED_FINAL = frozenset(
         "tool/call", "tool/result", "approval/request", "approval/outcome", "transition",
         "decision", "executor/start", "executor/result", "stack/push", "stack/pop",
         "context/record", "extraction", "extraction/miss", "intent/out_of_scope",
-        "handler", "executable/resolve", "run/start", "run/end",
+        "handler", "executable/resolve",
     }
 )  # fmt: skip
-NOT_YET_PRODUCED_FINAL = frozenset({"compaction/epoch"})
+#: the declared types nothing writes: ``run/start`` and ``run/end`` since delegated mode was removed
+#: (plan 984b4c50 step 4; they stay declared for the logs an older version wrote)
+NOT_YET_PRODUCED_FINAL = frozenset({"compaction/epoch", "run/start", "run/end"})
 
 
 @dataclass
@@ -521,23 +523,19 @@ class TestTheFinalProducedSet:
         self, runs: dict[tuple[str, str, str], Got]
     ) -> None:
         seen = {e["type"] for got in runs.values() for e in got.flat}
-        # what only another scenario reaches: a provider failure, a spent budget, a delegated
-        # run, a miss and an out-of-scope intent (test_event_log_producers.py holds each)
+        # what only another scenario reaches: a provider failure, a spent budget, a miss and an
+        # out-of-scope intent (test_event_log_producers.py holds each)
         elsewhere = {
-            "provider/error", "decision", "run/start", "run/end", "extraction/miss",
-            "intent/out_of_scope",
+            "provider/error", "decision", "extraction/miss", "intent/out_of_scope",
         }  # fmt: skip
         assert seen == PRODUCED_FINAL - elsewhere
 
 
 class TestTheSweepsCoverTheTypes:
     """A type the product writes is killed at every offset by at least one sweep, so a new
-    producer cannot join ``PRODUCED_TYPES`` without a sweep that dies inside it (the two
-    types left out below, ``run/start`` and ``run/end``, are written by a delegated run of a ``call``
-    state: its worker is a thread outside the engine, and no per-offset kill sweep exists for it yet,
-    a known gap recorded in the plan notes)."""
+    producer cannot join ``PRODUCED_TYPES`` without a sweep that dies inside it."""
 
-    UNSWEPT = frozenset({"run/start", "run/end"})
+    UNSWEPT: frozenset[str] = frozenset()
 
     def test_the_union_of_the_per_offset_sweeps_holds_every_other_produced_type(
         self, tmp_path: Path

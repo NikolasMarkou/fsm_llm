@@ -66,7 +66,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.engine.kinds import StateExecutor, executor_for
-from fsm_llm.engine.kinds.call import is_delegated_running
 from fsm_llm.engine.kinds.call_inputs import call_inputs
 from fsm_llm.engine.kinds.call_records import (
     chosen_target,
@@ -79,10 +78,8 @@ from fsm_llm.engine.kinds.requests import (
     PushPlan,
 )
 from fsm_llm.engine.kinds.targets import (
-    TARGET_MODE_DELEGATED,
     TARGET_MODE_FRAME,
     TARGET_MODE_PRIMITIVE,
-    DelegatedTarget,
     ResolvedPrimitive,
     ResolvedTarget,
 )
@@ -91,7 +88,6 @@ from fsm_llm.logging import logger
 from fsm_llm.runtime.signals import FrameSignals
 from fsm_llm.runtime.usage import watch_frame_signals, watch_provider_errors
 
-from .delegated import RunMark, flush_run_ends, settle_delegated
 from .pop_outcome import _child_view, _outcome, _pushed_target
 from .primitive_run import is_primitive_running, settle_primitive
 
@@ -127,9 +123,7 @@ class CallMarks:
     with no second merge. ``pushed``: child frame id to the ``ResolvedTarget`` settle pushed,
     the source of the identities of the final record (D-027; never the public record).
     ``errors``: child frame id to the reader of the provider errors made since its push, taken
-    only for an executor with ``watches_outage`` (D-038). ``runs``: handle to the ``RunMark`` of a
-    delegated run whose ``run/start`` is written and whose ``run/end`` is owed (``delegated.py``,
-    D-052). ``signals``: child frame id to the reader of its event-log signals since its push,
+    only for an executor with ``watches_outage`` (D-038). ``signals``: child frame id to the reader of its event-log signals since its push,
     taken beside ``errors`` and only with a log (plan c720601d D-012); read once, at its end.
     """
 
@@ -138,20 +132,14 @@ class CallMarks:
     pushed: dict[str, ResolvedTarget] = field(default_factory=dict)
     errors: dict[str, Callable[[], int]] = field(default_factory=dict)
     signals: dict[str, Callable[[], FrameSignals]] = field(default_factory=dict)
-    runs: dict[str, RunMark] = field(default_factory=dict)
 
-    def forget(self, frame_ids: Iterable[str], *, runs: bool = True) -> None:
-        """Drop what is kept for these frames (the caller holds ``_stack_lock``); ``runs=False``
-        keeps the ``runs`` marks, whose ``run/end`` is still owed (``pop_fsm``)."""
-        gone = set(frame_ids)
-        for frame_id in gone:
+    def forget(self, frame_ids: Iterable[str]) -> None:
+        """Drop what is kept for these frames (the caller holds ``_stack_lock``)."""
+        for frame_id in set(frame_ids):
             self.ending.discard(frame_id)
             self.pushed.pop(frame_id, None)
             self.errors.pop(frame_id, None)
             self.signals.pop(frame_id, None)
-        if runs:
-            for handle in [h for h, m in self.runs.items() if m.frame_id in gone]:
-                del self.runs[handle]
 
 
 # DECISION plan-2026-11-23T122249-baa37f40/D-023
@@ -184,14 +172,10 @@ async def settle(api: _ApiSurface, root_id: str) -> Settled:
             )
         marks.settling.add(root_id)
     try:
-        flush_run_ends(
-            api, root_id
-        )  # the end of a delegated run the last turn committed
         for _ in range(_MAX_ROUNDS):
             if not await _round(api, root_id, settled):
                 break
             settled.changed = True
-        flush_run_ends(api, root_id)
         return settled
     finally:
         with api._stack_lock:
@@ -224,16 +208,16 @@ def _is_request(record: Any, state_id: str) -> TypeGuard[dict[str, Any]]:
     )
 
 
-def _is_unknown_mode(record: Any, state_id: str, *, delegated_ok: bool = True) -> bool:
-    """A ``running`` record of this state whose ``mode`` is neither ``frame`` nor ``delegated``
-    (a handler, an older snapshot): on a ``call`` state a delegated record is never an unknown
-    mode, it is the run host's (K7.4) and a primitive record is the one ``primitive_run.py`` applies.
-    ``delegated_ok=False`` is the synthesize path: that kind
-    never delegates, so a forged ``delegated`` record is an unknown mode there too and fails
-    instead of waiting for a host that was never asked."""
+def _is_unknown_mode(record: Any, state_id: str, *, primitive_ok: bool = True) -> bool:
+    """A ``running`` record of this state whose ``mode`` is neither ``frame`` nor ``primitive``
+    (a handler, an older snapshot, a ``delegated`` record of a version that had that mode): on a
+    ``call`` state a primitive record is the one ``primitive_run.py`` applies, so it is never an
+    unknown mode. ``primitive_ok=False`` is the synthesize path: that kind never applies a tool,
+    so a forged ``primitive`` record is an unknown mode there too and fails instead of waiting
+    for a host that was never asked."""
     modes = (
-        (TARGET_MODE_FRAME, TARGET_MODE_DELEGATED, TARGET_MODE_PRIMITIVE)
-        if delegated_ok
+        (TARGET_MODE_FRAME, TARGET_MODE_PRIMITIVE)
+        if primitive_ok
         else (TARGET_MODE_FRAME,)
     )
     return (
@@ -408,18 +392,13 @@ async def _try_push(
     data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
     record = data.get(config.result_key)
     if not _is_request(record, state_id):
-        if is_delegated_running(record, state_id):
-            # a code-backed run: started once from its reservation, polled by the executor
-            return await settle_delegated(
-                api, root_id, frames, state, config, data, _refuse
-            )
         if is_primitive_running(record, state_id):
             # a tool: applied in place after the commit, once, never pushed (plan 31d45e86)
             return await settle_primitive(
                 api, root_id, frames, state, config, data, _refuse
             )
         if _is_unknown_mode(record, state_id):
-            # no host of another mode exists in this phase: fail, never wait forever (D-028 (2))
+            # no host of another mode exists (delegated mode was removed): fail, never wait forever
             target = chosen_target(config, data)
             await _refuse(
                 api, root_id, state_id, config, Reason.UNKNOWN_TARGET, target, None
@@ -429,7 +408,7 @@ async def _try_push(
     # Everything below comes from the parent's own definition and context, never the record.
     target = chosen_target(config, data)
     if state.role is not None:
-        # a role is served by a delegated pattern only (plan 32019baf step 15): a frame request
+        # a role is served by no call target (Tier B was removed with delegated mode): a frame request
         # on a state that wears one (Pass 1 writes none; this is a forged or foreign record) is
         # never pushed with the role dropped
         await _refuse(api, root_id, state_id, config, Reason.PUSH_FAILED, target, None)
@@ -479,7 +458,7 @@ async def _try_push_requested(
         return False
     data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
     record = data.get(result_key)
-    unknown_mode = _is_unknown_mode(record, state.id, delegated_ok=False)
+    unknown_mode = _is_unknown_mode(record, state.id, primitive_ok=False)
     if not (unknown_mode or _is_request(record, state.id)) or not isinstance(
         record, dict
     ):
@@ -593,7 +572,7 @@ async def _refuse(
     config: CallStateConfig,
     reason: Reason,
     target: str | None,
-    resolved: ResolvedTarget | DelegatedTarget | ResolvedPrimitive | None,
+    resolved: ResolvedTarget | ResolvedPrimitive | None,
 ) -> None:
     """Write the FINAL ``failed`` record of a call settle cannot run (through ``update_context``,
     so the log holds it like any context write); the failure edge fires on the next turn."""

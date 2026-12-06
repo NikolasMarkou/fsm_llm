@@ -361,12 +361,12 @@ class SessionsMixin(_ApiSurface):
         uses and the event log writer go too. Never raises for a missing entry, so it is
         safe after a teardown that already ran part of this.
 
-        It skips what ``end_conversation`` also does, the call marks (``_call_marks.forget``) and
-        the cancel of delegated runs, and that is safe: both are made only by ``settle``, and
+        It skips what ``end_conversation`` also does, the call marks (``_call_marks.forget``), and
+        that is safe: they are made only by ``settle``, and
         neither caller has run ``settle`` yet (a restore: ``start_conversation(_suppress_start=True)``,
         the seeds, the state set and the frame rebuild of ``fork`` and ``resume`` go through the
         manager only; the start record hop runs before the first ``settle`` of the start), so no
-        mark and no run exists yet. A caller that one day pushes a call frame first must forget its
+        mark exists yet. A caller that one day pushes a call frame first must forget its
         marks here. Calling the private ``FSMManager._cleanup_conversation_resources`` is on
         purpose (D-010 of plan 0bcc06f1): it is the one cleanup that runs no handler.
         """

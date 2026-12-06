@@ -8,9 +8,9 @@ that build, judge and commit a record. The names are importable from here only, 
 
 Interface contract:
 
-- ``bounded_value(value)``: a JSON-safe copy of a value a finished delegated run returns, capped at
-  ``MAX_DELEGATED_RETURN_CHARS`` (the run host caps a result with it at store time, the merge caps
-  it again).
+- ``bounded_value(value)``: a JSON-safe copy of a value a primitive (a tool) returns, capped at
+  ``MAX_RETURN_VALUE_CHARS`` (8000: a text is cut with a marker, a larger container becomes a
+  one-line marker).
 - ``record_belongs(record, state_id)``: whether a value at a call state's result key is a record of
   ``state_id`` (the one ownership rule of the executor and of ``settle``).
 - ``_identities(resolved)``: the ``template_identity`` and ``instance_identity`` keys of a record;
@@ -40,14 +40,14 @@ from fsm_llm.logging import logger
 from fsm_llm.runtime import to_jsonable
 
 from .services import _PipelineServices
-from .targets import (
-    MAX_DELEGATED_RETURN_CHARS,
-    DelegatedTarget,
-    ResolvedPrimitive,
-    ResolvedTarget,
-)
+from .targets import ResolvedPrimitive, ResolvedTarget
+
+#: The most characters of one value a tool merges into the parent: a text is cut at it (and ends
+#: with a marker), a container over it becomes a one-line marker (was ``MAX_RETURN_VALUE_CHARS``).
+MAX_RETURN_VALUE_CHARS = 8_000
 
 __all__ = [
+    "MAX_RETURN_VALUE_CHARS",
     "bounded_value",
     "chosen_target",
     "commit_arrival",
@@ -59,21 +59,20 @@ __all__ = [
 
 
 def bounded_value(value: Any) -> Any:
-    """A JSON-safe copy of a value a finished delegated run returns, capped (D-051).
+    """A JSON-safe copy of a value a primitive returns, capped (D-051).
 
-    Contract (public since D-057: the run host caps a result with it at STORE time, the merge
-    caps it again): walked iteratively with a depth cap (never a recursive dump: a small Windows
-    stack). A text over ``MAX_DELEGATED_RETURN_CHARS`` is cut there and ends with a marker; any
+    Contract: walked iteratively with a depth cap (never a recursive dump: a small Windows
+    stack). A text over ``MAX_RETURN_VALUE_CHARS`` is cut there and ends with a marker; any
     other value over it is a one-line marker naming its type and size. Never raises for a value
     ``to_jsonable`` accepts (every value).
     """
     safe = to_jsonable(value)
     if isinstance(safe, str):
-        if len(safe) <= MAX_DELEGATED_RETURN_CHARS:
+        if len(safe) <= MAX_RETURN_VALUE_CHARS:
             return safe
-        return f"{safe[:MAX_DELEGATED_RETURN_CHARS]} [cut at {MAX_DELEGATED_RETURN_CHARS} characters]"
+        return f"{safe[:MAX_RETURN_VALUE_CHARS]} [cut at {MAX_RETURN_VALUE_CHARS} characters]"
     size = len(json.dumps(safe, ensure_ascii=False, separators=(",", ":")))
-    if size <= MAX_DELEGATED_RETURN_CHARS:
+    if size <= MAX_RETURN_VALUE_CHARS:
         return safe
     return f"<{type(value).__name__}, {size} characters of JSON, not returned>"
 
@@ -103,7 +102,7 @@ def record_belongs(record: Any, state_id: str) -> bool:
 
 
 def _identities(
-    resolved: ResolvedTarget | DelegatedTarget | ResolvedPrimitive | None,
+    resolved: ResolvedTarget | ResolvedPrimitive | None,
 ) -> dict[str, str | None]:
     # a primitive (a tool) has a template identity and no instance identity
     return {
@@ -134,8 +133,7 @@ def final_record(
     """The FINAL record of a call: the projection the loader's sample results pin
     (``CALL_SAMPLES``) plus the ``state`` stamp (``record_belongs``).
 
-    Contract: the one builder of a final record, shared by the executor (a refusal, a finished
-    delegated run) and by ``settle`` (a pop, a refusal); it copies nothing and checks nothing.
+    Contract: the one builder of a final record, shared by the executor (a refusal) and by ``settle`` (a pop, a refusal); it copies nothing and checks nothing.
     """
     record = form_record(state_id, status, reason)
     # A call's final record keeps ``reason: null`` (an ``ok`` pop): the record is rendered into
@@ -155,7 +153,7 @@ def refuse(
     *,
     state_id: str,
     target: str | None = None,
-    resolved: ResolvedTarget | DelegatedTarget | ResolvedPrimitive | None = None,
+    resolved: ResolvedTarget | ResolvedPrimitive | None = None,
 ) -> DataExtractionResponse:
     """The FINAL ``failed`` record of a refused call, as the one extracted key ``result_key``.
 
