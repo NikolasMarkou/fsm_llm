@@ -143,7 +143,7 @@ _STREAMS_WITHOUT_A_PARENT = [
 def _texts(name: str) -> list[str]:
     """The text of every request the scripted model of case *name* received (not hashed)."""
     case = {**runs.CASES(), **runs._new_stream_cases()}[name]
-    model = runs.ScriptedModel(case.tool)
+    model = runs.make_model(case)
     agent = case.build(model)
     if case.stream:
         list(agent.run_stream(case.task))
@@ -254,3 +254,133 @@ class TestStreamsThatNoOldClassHad:
     def test_these_streams_have_no_golden_entry_of_their_own(self):
         for pattern in _STREAMS_WITHOUT_A_PARENT:
             assert f"{pattern}_stream" not in _GOLDEN
+
+
+# ---- the negative paths of react and reflexion (plan 31d45e86, step 1) ---------------------------
+#
+# The graph conversion has to keep the refusals and the recoveries, not only the happy run. Each row
+# below was written from the CURRENT handler path (before any graph exists); the checks here prove a row
+# reached the path it is named for, so a golden of a run that never got there cannot pass unseen.
+
+_NEGATIVE = (
+    "denied",
+    "stall",
+    "forced_stop",
+    "unknown_tool",
+    "empty_input",
+    "timed_out_tool",
+)
+_FAMILY = ("react", "reflexion")
+
+
+class TestNegativePathRows:
+    def test_every_negative_row_is_in_the_golden(self):
+        for pattern in _FAMILY:
+            for kind in _NEGATIVE:
+                assert f"{pattern}_{kind}" in _GOLDEN
+
+    @pytest.mark.parametrize("pattern", _FAMILY)
+    def test_a_denied_call_never_runs_and_the_refusal_reaches_the_model(self, pattern):
+        outcome = _GOLDEN[f"{pattern}_denied"]["outcome"]
+
+        assert outcome["tools"] == []
+        assert outcome["stop_reason"] == "max_iterations"
+        assert any("refused" in t for t in _texts(f"{pattern}_denied"))
+
+    @pytest.mark.parametrize("pattern", _FAMILY)
+    def test_a_stall_ends_the_run_as_stalled_with_no_tool(self, pattern):
+        outcome = _GOLDEN[f"{pattern}_stall"]["outcome"]
+
+        assert outcome["stop_reason"] == "stalled" and outcome["status"] == "failed"
+        assert outcome["tools"] == []
+        assert any("No tool was called" in t for t in _texts(f"{pattern}_stall"))
+
+    @pytest.mark.parametrize("pattern", _FAMILY)
+    def test_a_forced_stop_ships_the_answer_as_max_iterations(self, pattern):
+        outcome = _GOLDEN[f"{pattern}_forced_stop"]["outcome"]
+
+        assert outcome["stop_reason"] == "max_iterations"
+        assert outcome["status"] == "aborted" and outcome["answer"] == "Answer: ok"
+        assert outcome["tools"]  # the tools ran: it is the budget, not a stall
+
+    @pytest.mark.parametrize("pattern", _FAMILY)
+    def test_an_unknown_tool_is_a_no_tool_turn_and_never_runs(self, pattern):
+        outcome = _GOLDEN[f"{pattern}_unknown_tool"]["outcome"]
+
+        assert outcome["tools"] == [] and outcome["stop_reason"] == "stalled"
+        assert any(
+            "Unknown tool 'ghost'" in t for t in _texts(f"{pattern}_unknown_tool")
+        )
+
+    @pytest.mark.parametrize("pattern", _FAMILY)
+    def test_an_empty_tool_input_is_recovered_from_the_task(self, pattern):
+        outcome = _GOLDEN[f"{pattern}_empty_input"]["outcome"]
+
+        assert outcome["tools"] == [["search", {"x": runs._TASK}]]
+        assert outcome["status"] == "ok"
+
+    @pytest.mark.parametrize("pattern", _FAMILY)
+    def test_a_timed_out_tool_is_recorded_as_unknown_not_failed(self, pattern):
+        texts = _texts(f"{pattern}_timed_out_tool")
+
+        assert any("outcome is unknown" in t for t in texts)
+        assert not any("[TOOL FAILED]" in t for t in texts)
+        assert _GOLDEN[f"{pattern}_timed_out_tool"]["outcome"]["tools"]
+
+    @pytest.mark.parametrize("pattern", _FAMILY)
+    @pytest.mark.parametrize("kind", _NEGATIVE)
+    def test_a_row_is_a_pattern_file_run_through_the_graph_seam(self, pattern, kind):
+        """``run_graph_case`` is the seam step 10 fills: today the same file runs on the handler path
+        and sends the bytes of the row (step 10 asserts the graph path equals this same golden)."""
+        case = runs.CASES()[f"{pattern}_{kind}"]
+        want = _GOLDEN[f"{pattern}_{kind}"]
+        got = runs.run_graph_case(
+            pattern,
+            tools={
+                "denied": lambda: runs._tools(flagged=True),
+                "timed_out_tool": runs._slow_tools,
+            }.get(kind, runs._tools),
+            approver=runs._denying if kind == "denied" else lambda: None,
+            tool=case.tool,
+            script=case.script,
+            max_iterations=3 if kind == "forced_stop" else 5,
+        )
+
+        assert got["requests"] == want["requests"]
+        assert got["outcome"] == want["outcome"]
+
+
+class TestTheGraphSeamReproducesTheFirstGolden:
+    @pytest.mark.parametrize(
+        ("name", "pattern", "tools", "approver"),
+        [
+            ("react", "react", lambda: runs._tools(many=True), lambda: None),
+            (
+                "react_approval",
+                "react",
+                lambda: runs._tools(flagged=True),
+                runs._hitl,
+            ),
+            ("reflexion", "reflexion", lambda: runs._tools(many=True), lambda: None),
+            (
+                "reflexion_approval",
+                "reflexion",
+                lambda: runs._tools(flagged=True),
+                runs._hitl,
+            ),
+        ],
+    )
+    def test_the_seam_sends_the_bytes_of_the_class_path(
+        self, name, pattern, tools, approver
+    ):
+        got = runs.run_graph_case(pattern, tools=tools, approver=approver)
+
+        assert got["requests"] == _GOLDEN[name]["requests"]
+        assert got["outcome"] == _GOLDEN[name]["outcome"]
+
+    def test_a_pattern_path_loads_like_its_shipped_name(self):
+        path = _ROOT / "src/fsm_llm/agents/patterns/react.json"
+
+        by_path = runs.run_graph_case(path, tools=lambda: runs._tools(many=True))
+
+        assert by_path["requests"] == _GOLDEN["react"]["requests"]

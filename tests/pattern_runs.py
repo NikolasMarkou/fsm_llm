@@ -21,6 +21,17 @@ Interface contract:
   normalised; ``outcome`` is the agent result's answer, status and tool trace. Failure mode: a
   pattern that raises is recorded as ``{"raised": <type name>}``, never propagated.
 - ``handler_order()`` and ``request_bytes()``: the two fixtures as plain dicts.
+- ``graph_agent(pattern, *, tools, approver, model, ...)`` and ``run_graph_case(pattern, *, tools,
+  approver, script, ...)`` (plan 31d45e86 step 1): the seam of the graph conversion. ``pattern`` is the
+  name of a shipped pattern file or the ``Path`` of a pattern document; ``tools`` a ``ToolRegistry``;
+  ``approver`` a ``HumanInTheLoop`` or ``None``. Today both run the file through ``PatternAgent`` and its
+  handler library; step 10 adds the branch that runs a handler-free ``fsm`` document through
+  ``FsmBodyExecutable`` and returns the same shape, so one row compares both paths. ``run_graph_case``
+  returns ``{"requests", "outcome"}`` of ``run_case``. Failure mode: a run that raises is recorded as
+  ``{"raised": <type name>}``; a pattern name that is not shipped is a ``KeyError``.
+- The negative-path rows (``_negative_cases``: denied approval, stall, forced stop, unknown tool, empty
+  input recovery, timed-out tool, for ``react`` and ``reflexion``) are cases whose agent is built by
+  ``graph_agent``; their golden is the CURRENT handler path's, written before the conversion.
 - ``scripted_model`` is NOT thread safe by design; the patterns that fan out (orchestrator) run
   their workers on a stub that never reaches the model.
 
@@ -33,8 +44,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Callable
-from dataclasses import dataclass
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
@@ -70,11 +83,26 @@ class ScriptedModel(LLMInterface):
     ``tool_name`` is the first registered tool, ``should_terminate`` is False once and True
     from the second ask, ``evaluation_passed`` is True from the second ask, every other
     field answers by its declared type. ``log`` holds ``(call, request json)`` per request.
+
+    The keyword-only options move one answer and keep every other (the defaults are the
+    answers of the first corpus): ``terminate_at`` and ``pass_at`` are the ask from which
+    ``should_terminate`` and the ``*_passed`` fields are True (``None``: never), ``tool_input``
+    is the value of the ``tool_input`` field.
     """
 
-    def __init__(self, tool: str = "search") -> None:
+    def __init__(
+        self,
+        tool: str = "search",
+        *,
+        terminate_at: int | None = 2,
+        pass_at: int | None = 2,
+        tool_input: Mapping[str, Any] | None = None,
+    ) -> None:
         self.model = "mock-model"
         self.tool = tool
+        self.terminate_at = terminate_at
+        self.pass_at = pass_at
+        self.tool_input = {"x": "1"} if tool_input is None else dict(tool_input)
         self.log: list[tuple[str, dict[str, Any]]] = []
         self.counts: dict[str, int] = {}
 
@@ -89,7 +117,7 @@ class ScriptedModel(LLMInterface):
         if name == "tool_name":
             value: Any = self.tool
         elif name == "tool_input":
-            value = {"x": "1"}
+            value = dict(self.tool_input)
         elif name == "plan_blueprint":
             value = [
                 {
@@ -102,9 +130,9 @@ class ScriptedModel(LLMInterface):
         elif name == "tool_calls":
             value = [{"tool_name": self.tool, "tool_input": {"x": "1"}}]
         elif name == "should_terminate":
-            value = n >= 2
+            value = self.terminate_at is not None and n >= self.terminate_at
         elif name.endswith("_passed") or name == "approved":
-            value = n >= 2
+            value = self.pass_at is not None and n >= self.pass_at
         elif "float" in kind or name.endswith("score"):
             value = 0.9
         elif "bool" in kind:
@@ -147,6 +175,8 @@ class Case:
     native: bool = False
     stream: bool = False
     extra: Callable[[BaseAgent], dict[str, Any]] | None = None
+    #: keyword options of ``ScriptedModel`` (``terminate_at``, ``pass_at``, ``tool_input``)
+    script: Mapping[str, Any] = field(default_factory=dict)
 
 
 def _tools(*, flagged: bool = False, many: bool = False) -> ToolRegistry:
@@ -183,8 +213,28 @@ def _hitl() -> HumanInTheLoop:
     )
 
 
-def _config(model: str = "mock-model") -> AgentConfig:
-    return AgentConfig(max_iterations=5, model=model)
+def _denying() -> HumanInTheLoop:
+    """An approver whose policy gates every call and whose human always says no."""
+    return HumanInTheLoop(
+        approval_policy=lambda call, ctx: True, approval_callback=lambda request: False
+    )
+
+
+def _slow_tools() -> ToolRegistry:
+    """One tool that outlives its timeout (50 ms against a 1 s body): the call ends ``unknown``."""
+    registry = ToolRegistry()
+    registry.register_function(
+        lambda params: time.sleep(1.0) or "late",
+        name="search",
+        description="Tool search {x}",
+        parameter_schema={"properties": {"x": {"type": "string"}}},
+        timeout_seconds=0.05,
+    )
+    return registry
+
+
+def _config(model: str = "mock-model", max_iterations: int = 5) -> AgentConfig:
+    return AgentConfig(max_iterations=max_iterations, model=model)
 
 
 def _chain() -> list[ChainStep]:
@@ -260,7 +310,105 @@ def _cases() -> dict[str, Case]:
     return {
         **_base_cases(),
         **_blind_spot_cases(),
+        **_negative_cases(),
     }
+
+
+def _document(pattern: str | Path) -> Any:
+    """The loaded envelope of a shipped pattern name, or of the pattern document at a path."""
+    from fsm_llm.agents.pattern_files import load_envelope
+
+    if isinstance(pattern, str):
+        return load_envelope(pattern)
+    from fsm_llm.agents.pattern_files import _as_written
+    from fsm_llm.core.verify.executable import load_executable
+    from fsm_llm.engine.executables.namespaces import (
+        GENERATORS,
+        namespace_resolver,
+    )
+
+    envelope, report = load_executable(
+        json.loads(pattern.read_text(encoding="utf-8")),
+        resolver=namespace_resolver(),
+        generators=GENERATORS.get,
+        bases=_as_written,
+    )
+    assert report.is_valid, report.errors
+    return envelope
+
+
+def graph_agent(
+    pattern: str | Path,
+    *,
+    tools: ToolRegistry | None,
+    approver: HumanInTheLoop | None,
+    model: LLMInterface,
+    config: AgentConfig | None = None,
+    options: Mapping[str, Any] | None = None,
+    callables: Mapping[str, Any] | None = None,
+) -> BaseAgent:
+    """The agent that runs the pattern file *pattern* with *tools* and *approver* (``run`` and ``run_stream``).
+
+    The seam of the graph conversion (plan 31d45e86): today ``PatternAgent`` and the handler library
+    run the file. Step 10 adds the branch that runs a handler-free graph through ``FsmBodyExecutable``
+    and keeps this signature, so a row built on it compares the two paths unchanged.
+    """
+    from fsm_llm.agents.pattern_agent import PatternAgent
+
+    return PatternAgent(
+        _document(pattern),
+        tools=tools,
+        config=config or _config(),
+        hitl=approver,
+        options=dict(options or {}),
+        callables=dict(callables or {}),
+        llm_interface=model,
+    )
+
+
+def _react(
+    pattern: str | Path,
+    *,
+    tools: Callable[[], ToolRegistry] = _tools,
+    approver: Callable[[], HumanInTheLoop | None] = lambda: None,
+    max_iterations: int = 5,
+    options: Mapping[str, Any] | None = None,
+) -> Callable[[ScriptedModel], BaseAgent]:
+    """A ``Case.build`` for a react-family file through ``graph_agent`` (fresh tools per build)."""
+    return lambda m: graph_agent(
+        pattern,
+        tools=tools(),
+        approver=approver(),
+        model=m,
+        config=_config(max_iterations=max_iterations),
+        options=options,
+    )
+
+
+def _negative_cases() -> dict[str, Case]:
+    """The refusal and recovery paths of ``react`` and ``reflexion`` (plan 31d45e86 step 1).
+
+    The first golden only ran the happy path and an approved call. Each row records, on the CURRENT
+    handler path, one path the graph conversion has to keep: a denied approval, a stall (three turns
+    with no tool), a forced stop (the model never concludes), an unknown tool name, an empty
+    ``tool_input`` recovered from the task, a tool that outlives its timeout.
+    """
+    rows: dict[str, Case] = {}
+    for pattern in ("react", "reflexion"):
+        never = {"terminate_at": None, "pass_at": None}
+        rows[f"{pattern}_denied"] = Case(
+            _react(pattern, tools=lambda: _tools(flagged=True), approver=_denying),
+        )
+        rows[f"{pattern}_stall"] = Case(_react(pattern), tool="none", script=never)
+        rows[f"{pattern}_forced_stop"] = Case(
+            _react(pattern, max_iterations=3), script=never
+        )
+        rows[f"{pattern}_unknown_tool"] = Case(_react(pattern), tool="ghost")
+        rows[f"{pattern}_empty_input"] = Case(
+            _react(pattern), script={"tool_input": {}}
+        )
+        rows[f"{pattern}_timed_out_tool"] = Case(_react(pattern, tools=_slow_tools))
+    return rows
 
 
 def _blind_spot_cases() -> dict[str, Case]:
@@ -420,9 +568,13 @@ def _outcome(result: Any) -> dict[str, Any]:
     }
 
 
-def run_case(name: str) -> dict[str, Any]:
-    """Run case *name* once and return its handlers, request hashes and outcome."""
-    case = {**_cases(), **_new_stream_cases()}[name]
+def make_model(case: Case) -> ScriptedModel:
+    """The scripted model of *case* (its tool name and its ``script`` options)."""
+    return ScriptedModel(case.tool, **case.script)
+
+
+def _run(case: Case) -> dict[str, Any]:
+    """Run *case* once: handlers, request hashes and outcome (the body of ``run_case``)."""
     seen: list[list[Any]] = []
     original = BaseAgent._prepare_run_api
 
@@ -431,7 +583,7 @@ def run_case(name: str) -> dict[str, Any]:
         seen.append([handler_tuple(h) for h in api.handler_system.handlers])
         return api
 
-    model = ScriptedModel(case.tool)
+    model = make_model(case)
     with _frozen_today(), mock.patch.object(BaseAgent, "_prepare_run_api", _spy):
         if case.native:
             result_or_error, requests = _run_native(case)
@@ -458,6 +610,44 @@ def run_case(name: str) -> dict[str, Any]:
         "requests": requests,
         "outcome": outcome,
     }
+
+
+def run_case(name: str) -> dict[str, Any]:
+    """Run case *name* once and return its handlers, request hashes and outcome."""
+    return _run({**_cases(), **_new_stream_cases()}[name])
+
+
+def run_graph_case(
+    pattern: str | Path,
+    *,
+    tools: Callable[[], ToolRegistry] = _tools,
+    approver: Callable[[], HumanInTheLoop | None] = lambda: None,
+    task: str = _TASK,
+    tool: str = "search",
+    script: Mapping[str, Any] | None = None,
+    max_iterations: int = 5,
+    options: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run the pattern file *pattern* once on a scripted model: ``{"requests", "outcome"}``.
+
+    ``tools`` and ``approver`` are factories (a fresh registry and approver per run, as ``Case``
+    builds are); ``tool`` and ``script`` configure the ``ScriptedModel``. The result has the shape of
+    ``run_case`` without the handlers (a graph has none), so the same golden row compares both paths.
+    """
+    case = Case(
+        _react(
+            pattern,
+            tools=tools,
+            approver=approver,
+            max_iterations=max_iterations,
+            options=options,
+        ),
+        task=task,
+        tool=tool,
+        script=script or {},
+    )
+    run = _run(case)
+    return {"requests": run["requests"], "outcome": run["outcome"]}
 
 
 def _run_native(case: Case) -> tuple[Any, list[Any]]:

@@ -57,7 +57,8 @@ class TestGoldenFixture:
         for name, golden in _GOLDEN.items():
             for handlers in _attempts(golden):
                 has = bool(_APPROVAL_NAMES & set(_names(handlers)))
-                assert has == name.endswith("_approval"), name
+                # a denied row runs under an approval policy too (a human who says no)
+                assert has == (name.endswith(("_approval", "_denied"))), name
 
     def test_the_gate_runs_before_everything_else_of_its_pattern(self):
         for name in ("react_approval", "reflexion_approval"):
