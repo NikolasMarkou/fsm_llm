@@ -50,6 +50,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from fsm_llm.constants import CONTEXT_KEY_VISITS
 from fsm_llm.logging import logger
 
 # --------------------------------------------------------------
@@ -65,6 +66,7 @@ from .definitions import (
     TransitionEvaluationResult,
     TransitionOption,
 )
+from .definitions.arrival import visit_overlay
 from .expressions import evaluate_logic, is_missing
 
 # --------------------------------------------------------------
@@ -168,6 +170,10 @@ class TransitionEvaluator:
         # context.get_merged_data(), NOT context.data.copy(): a WorkingMemory
         # value may gate a transition, but never override context.data.
         working_context = context.get_merged_data()
+        # The visit counter (schema 5.0): `visits.<state_id>` reads the count kept under the
+        # internal key `_visits`, 0 for a state never entered. The overlay always wins over a
+        # context key of that name (`visits` is a reserved name) and is never stored.
+        working_context[CONTEXT_KEY_VISITS] = visit_overlay(working_context)
 
         if extracted_data:
             # Log context updates

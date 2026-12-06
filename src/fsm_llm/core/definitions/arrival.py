@@ -14,13 +14,20 @@ Interface contract:
   (default ``ok``), ``reason`` a core ``Reason`` or ``None``. It labels a terminal state; it is
   never read as an authorization.
 - ``arrival_state_problem(state)``: the first rule one state breaks, as a message without the
-  ``State '<id>':`` prefix, else ``None``. Read by ``getattr``. It refuses a ``set`` or ``clear``
+  ``State '<id>':`` prefix, else ``None``. Read by ``getattr``. It refuses a ``say`` on a state
+  that also sets ``response_instructions`` (two reply sources), a ``set`` or ``clear``
   key that is not a public name (blank, internal-prefixed, reserved, ``visits``, secret-looking,
   too long: ``checked_public_names``, the one name rule of the host keys), a ``clear`` that lists a
   key twice, a ``set`` expression that is not well-formed JsonLogic over the operator allow-list
   (``check_logic_operators``, the one gate rule) and a ``result`` on a state that has
   transitions. The loader applies it for EVERY origin: a model-origin gate (G5, V7) adds the
   refusals that depend on who wrote the document, never fewer.
+- ``VisitCounts``, ``visit_overlay(data)``, ``definition_counts_visits(definition)`` and
+  ``checked_visits(value, state_ids)``: the visit counter (below). The engine keeps the counts under
+  the internal key ``_visits`` and a gate or a ``set`` expression reads them as ``visits.<state_id>``
+  through the overlay; an unvisited state reads 0. The engine counts only for a definition that
+  ``definition_counts_visits`` says reads them, so any other definition keeps its context bytes.
+  ``checked_visits`` is the one shape rule for counts that come from a file (a session or a log).
 - ``arrival_problem(definition, result_keys)``: the cross-state rule: a ``set`` or ``clear`` key
   may not be a result key of the definition (``result_key_names``, handed in because
   ``fsm`` imports this module). The message starts with ``State '<id>':``.
@@ -31,17 +38,30 @@ as ``ValueError``, so ``FSMValidator`` reports the same defects and is never str
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from fsm_llm.constants import CONTEXT_KEY_VISITS, CONTEXT_KEY_VISITS_INTERNAL
 from fsm_llm.core.codes import Reason, Status
 
 from .kinds import checked_public_names
-from .transition import check_logic_operators
+from .transition import (
+    check_logic_operators,
+    logic_has_unresolvable_reads,
+    logic_referenced_keys,
+)
 
-__all__ = ["StateResult", "arrival_problem", "arrival_state_problem"]
+__all__ = [
+    "StateResult",
+    "VisitCounts",
+    "arrival_problem",
+    "arrival_state_problem",
+    "checked_visits",
+    "definition_counts_visits",
+    "visit_overlay",
+]
 
 
 class StateResult(BaseModel):
@@ -66,6 +86,13 @@ class StateResult(BaseModel):
 
 def arrival_state_problem(state: Any) -> str | None:
     """The first arrival rule *state* breaks, else ``None`` (see the module contract)."""
+    if getattr(state, "say", None) is not None and (
+        getattr(state, "response_instructions", None) is not None
+    ):
+        return (
+            "say and response_instructions are two reply sources: a state sets one "
+            "(say is static text, no model call)"
+        )
     assignments = getattr(state, "set", None)
     if assignments:
         try:
@@ -110,3 +137,102 @@ def arrival_problem(definition: Any, result_keys: Collection[str]) -> str | None
                 "definition (only its kind writes it)"
             )
     return None
+
+
+class VisitCounts(dict[str, int]):
+    """The ``visits`` overlay: state id to the number of arrivals, 0 for a state not yet entered.
+
+    A plain ``dict`` whose ``__missing__`` is 0, so ``{"var": "visits.<state_id>"}`` reads 0 for a
+    state never visited (``get_var`` indexes the mapping). Built per evaluation by
+    ``visit_overlay``; never stored (the stored form is the plain dict under ``_visits``).
+    """
+
+    def __missing__(self, key: str) -> int:
+        return 0
+
+
+def visit_overlay(data: Mapping[str, Any]) -> VisitCounts:
+    """The ``visits`` value a gate or ``set`` expression reads, from the context *data*.
+
+    Contract: *data* is a context mapping (``context.data`` or its merge); the counts are the
+    mapping under ``_visits``. A missing or malformed entry gives an empty overlay (every state
+    reads 0), a count that is not a non-negative ``int`` is left out. Never raises, returns a new
+    object each call.
+    """
+    stored = data.get(CONTEXT_KEY_VISITS_INTERNAL)
+    if not isinstance(stored, Mapping):
+        return VisitCounts()
+    return VisitCounts(
+        {
+            key: count
+            for key, count in stored.items()
+            if isinstance(key, str) and type(count) is int and count >= 0
+        }
+    )
+
+
+def checked_visits(value: Any, state_ids: Collection[str]) -> dict[str, int]:
+    """The counts of *value* that name a state of *state_ids* with a non-negative ``int``.
+
+    Contract: for counts read from a file (a saved session, an event log), where nothing is
+    trusted: anything that is not a mapping gives ``{}``; a key that names no state, a ``bool``,
+    a float or a negative count is dropped. Returns a new dict. Never raises.
+    """
+    if not isinstance(value, Mapping):
+        return {}
+    return {
+        key: count
+        for key, count in value.items()
+        if isinstance(key, str)
+        and key in state_ids
+        and type(count) is int
+        and count >= 0
+    }
+
+
+# Identity-keyed memo of `definition_counts_visits` (a definition is loaded once and read on every
+# transition): `(definition, answer)`, the definition held so an id is never reused for another.
+# Bounded by clearing; plain dict operations only, so no lock is needed.
+_COUNTS_MEMO: dict[int, tuple[Any, bool]] = {}
+_COUNTS_MEMO_LIMIT = 256
+
+
+def definition_counts_visits(definition: Any) -> bool:
+    """Whether the engine keeps the visit counter for *definition*.
+
+    Contract: *definition* is a loaded ``FSMDefinition``. True when a gate or a ``set``
+    expression reads ``visits`` (a computed read name counts: it may name it), or a state has
+    ``set``, ``clear`` or ``say``; False otherwise, and then the engine writes no ``_visits`` key,
+    so the context, the snapshots and the log blobs of such a definition are as they were before
+    the counter existed. The answer is memoized per definition object. Never raises.
+    """
+    entry = _COUNTS_MEMO.get(id(definition))
+    if entry is not None and entry[0] is definition:
+        return entry[1]
+    answer = _scan_counts_visits(definition)
+    if len(_COUNTS_MEMO) >= _COUNTS_MEMO_LIMIT:
+        _COUNTS_MEMO.clear()
+    _COUNTS_MEMO[id(definition)] = (definition, answer)
+    return answer
+
+
+def _reads_visits(logic: Any) -> bool:
+    try:
+        return CONTEXT_KEY_VISITS in logic_referenced_keys(
+            logic
+        ) or logic_has_unresolvable_reads(logic)
+    except ValueError:  # malformed logic: the loader refuses it, fail closed here
+        return True
+
+
+def _scan_counts_visits(definition: Any) -> bool:
+    for state in getattr(definition, "states", {}).values():
+        if getattr(state, "set", None) or getattr(state, "clear", None):
+            return True
+        if getattr(state, "say", None) is not None:
+            return True
+        for transition in getattr(state, "transitions", None) or ():
+            for condition in getattr(transition, "conditions", None) or ():
+                if _reads_visits(getattr(condition, "logic", None)):
+                    return True
+    return False

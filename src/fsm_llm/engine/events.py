@@ -81,8 +81,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fsm_llm.aio import run_sync
+from fsm_llm.constants import CONTEXT_KEY_VISITS_INTERNAL
 from fsm_llm.core.codes import current_message_source
 from fsm_llm.core.definitions import FSMError
+from fsm_llm.core.definitions.arrival import definition_counts_visits
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.runtime import (
     EventLog,
@@ -157,6 +159,11 @@ def declared_internal_keys(definition: FSMDefinition) -> tuple[str, ...]:
             name = getattr(config, attribute, None)
             if isinstance(name, str) and name and name not in names:
                 names.append(name)
+    # The visit counter (plan 31d45e86, step 4) is the one framework key beside the transcript
+    # keys, and only for a definition that reads it: any other keeps the tuple, and so its log
+    # blobs, as they were. A restore re-checks its shape (`arrival.checked_visits`).
+    if definition_counts_visits(definition):
+        names.append(CONTEXT_KEY_VISITS_INTERNAL)
     return tuple(names)
 
 

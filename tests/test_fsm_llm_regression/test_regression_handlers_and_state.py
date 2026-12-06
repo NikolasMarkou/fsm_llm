@@ -20,7 +20,7 @@ class TestPostTransitionCurrentState:
 
     def test_post_transition_handler_sees_new_state(self):
         """After transition A->B, POST_TRANSITION should pass current_state=B."""
-        from fsm_llm.core.definitions import FSMContext, FSMInstance
+        from fsm_llm.core.definitions import FSMContext, FSMDefinition, FSMInstance
         from fsm_llm.engine.fsm.manager import FSMManager
 
         # Track what current_state POST_TRANSITION receives
@@ -45,7 +45,23 @@ class TestPostTransitionCurrentState:
 
         handler_system.execute_handlers = spy_execute
 
+        # The transition reads the entered state (its arrival effects), so the id resolves.
+        definition = FSMDefinition(
+            name="T",
+            description="d",
+            initial_state="state_A",
+            states={
+                "state_A": {
+                    "id": "state_A",
+                    "description": "a",
+                    "purpose": "p",
+                    "transitions": [{"target_state": "state_B", "description": "go"}],
+                },
+                "state_B": {"id": "state_B", "description": "b", "purpose": "p"},
+            },
+        )
         manager = FSMManager(
+            fsm_loader=lambda _: definition,
             llm_interface=MagicMock(),
             handler_system=handler_system,
         )

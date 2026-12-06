@@ -1157,6 +1157,7 @@
     "fsm_llm.engine.kinds.targets",
     "fsm_llm.engine.roles",
     "fsm_llm.engine.turn",
+    "fsm_llm.engine.turn.arrival",
     "fsm_llm.engine.turn.driver",
     "fsm_llm.engine.turn.events",
     "fsm_llm.engine.turn.pass1",

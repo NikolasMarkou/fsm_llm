@@ -50,6 +50,7 @@ from fsm_llm.handlers import HandlerSystem, HandlerTiming
 from fsm_llm.llm import LLMInterface
 from fsm_llm.logging import logger
 
+from .arrival import ArrivalMixin
 from .driver import DriverMixin
 from .pass1 import Pass1Mixin
 from .pass2 import Pass2Mixin
@@ -57,6 +58,7 @@ from .transitions import TransitionsMixin
 
 
 class MessagePipeline(
+    ArrivalMixin,
     DriverMixin,
     Pass1Mixin,
     TransitionsMixin,

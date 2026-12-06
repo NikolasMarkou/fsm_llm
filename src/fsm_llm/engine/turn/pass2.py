@@ -37,6 +37,20 @@ from .surface import _PipelineSurface
 class Pass2Mixin(_PipelineSurface):
     """Pass 2: the reply generation and its request builder."""
 
+    @staticmethod
+    def _say_reply(instance: FSMInstance, text: str) -> str:
+        """The reply of a state that has ``say``: the static text, with no model call.
+
+        Contract: *text* is ``state.say``, checked not ``None`` by the caller. Records it as the turn's
+        reply (``last_response_generation``) and appends it to the history exactly like a
+        generated reply; writes no ``llm/request`` and no ``llm/response`` (nothing was asked of a
+        model). ``say`` wins over the silent-state rule: a state sets one of ``say`` and
+        ``response_instructions``. Returns the text.
+        """
+        instance.last_response_generation = ResponseGenerationResponse(message=text)
+        instance.context.conversation.add_system_message(text)
+        return text
+
     async def _stream_response_generation_pass(
         self,
         instance: FSMInstance,
@@ -55,6 +69,25 @@ class Pass2Mixin(_PipelineSurface):
         log = logger.bind(conversation_id=conversation_id)
 
         current_state = self.get_state(instance, conversation_id)
+
+        if current_state.say is not None:
+            # A static reply (`say`): one chunk, no model call. Stored like a streamed reply:
+            # an abandoned stream keeps it, a stream that errors does not (the rule below).
+            persist_say = True
+            try:
+                yield current_state.say
+            except GeneratorExit:
+                raise
+            except BaseException:
+                persist_say = False
+                raise
+            finally:
+                if persist_say:
+                    instance.last_response_generation = ResponseGenerationResponse(
+                        message=current_state.say
+                    )
+                    instance.context.conversation.add_system_message(current_state.say)
+            return
 
         if _is_silent(current_state):
             # Stream mirror of the D-037 branch in
@@ -186,6 +219,10 @@ class Pass2Mixin(_PipelineSurface):
         instance.context.data.pop(CONTEXT_KEY_CUT_OFF, None)  # D-025
         current_state = self.get_state(instance, conversation_id)
 
+        if current_state.say is not None:
+            log.debug("Static initial reply (say): no model call")
+            return self._say_reply(instance, current_state.say)
+
         if _is_silent(current_state):
             # D-037 (see `_execute_response_generation_pass`): a silent initial
             # state makes no LLM call, appends nothing and returns no text. A
@@ -240,6 +277,10 @@ class Pass2Mixin(_PipelineSurface):
         log.debug("Executing response generation pass")
 
         current_state = self.get_state(instance, conversation_id)
+
+        if current_state.say is not None:
+            log.debug("Static reply (say): no model call")
+            return self._say_reply(instance, current_state.say)
 
         if _is_silent(current_state):
             # DECISION plan-2026-09-30T062855-07ad3f8c/D-037

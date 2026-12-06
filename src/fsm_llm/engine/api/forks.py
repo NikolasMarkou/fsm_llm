@@ -51,8 +51,12 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any
 
-from fsm_llm.constants import DEFAULT_COMPLETION_MESSAGES_KEY
+from fsm_llm.constants import (
+    CONTEXT_KEY_VISITS_INTERNAL,
+    DEFAULT_COMPLETION_MESSAGES_KEY,
+)
 from fsm_llm.core.definitions import FSMDefinition, FSMError
+from fsm_llm.core.definitions.arrival import checked_visits
 from fsm_llm.core.redaction import REDACTED
 from fsm_llm.engine.events import declared_internal_keys
 from fsm_llm.engine.session import SessionState, session_state_from_projection
@@ -101,10 +105,21 @@ def _frame_internal(
     # (the grant names belong to agents, and the list would go stale), and do NOT read the keys
     # from a delta or a blob of the root here (the root uses the CALLER's own definition).
     # See decisions.md D-009.
+    declared = declared_internal_keys(definition)
+    internal: dict[str, Any] = {}
     key = DEFAULT_COMPLETION_MESSAGES_KEY
-    if key not in declared_internal_keys(definition) or key not in carried:
-        return {}
-    return {key: carried[key]}
+    if key in declared and key in carried:
+        internal[key] = carried[key]
+    # The visit counter is a framework key, not a name the definition chooses, so it is no
+    # forgery path: it is restored through its shape rule (counts of this definition's states).
+    if (
+        CONTEXT_KEY_VISITS_INTERNAL in declared
+        and CONTEXT_KEY_VISITS_INTERNAL in carried
+    ):
+        counts = checked_visits(carried[CONTEXT_KEY_VISITS_INTERNAL], definition.states)
+        if counts:
+            internal[CONTEXT_KEY_VISITS_INTERNAL] = counts
+    return internal
 
 
 def _prepare(api: _ApiSurface, log: EventLog, frame: FrameProjection) -> _Prepared:

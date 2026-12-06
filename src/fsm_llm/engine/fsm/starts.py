@@ -193,6 +193,22 @@ class StartsMixin:
             )
             return conversation_id, ""
 
+        # The arrival effects of the initial state (`clear`, `set`, visit 1), before the first
+        # extraction and before the START handlers; never on the restore path above. A failure
+        # ends the start like a failing START handler.
+        try:
+            self._pipeline.apply_arrival(instance, conversation_id)
+        except FSMError:
+            self._cleanup_conversation_resources(conversation_id)
+            raise
+        except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
+            self._cleanup_conversation_resources(conversation_id)
+            raise
+        except Exception as e:
+            self._cleanup_conversation_resources(conversation_id)
+            log.error(f"Arrival effects of the initial state failed: {e!s}")
+            raise FSMError(f"Failed to start conversation: {e!s}") from e
+
         # Execute start conversation handlers
         try:
             self._execute_handlers(

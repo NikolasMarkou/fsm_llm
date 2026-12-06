@@ -570,6 +570,21 @@ class TransitionsMixin(_PipelineSurface):
             }
         )
 
+        # The arrival effects of the new state (`clear`, `set`, the visit counter, in that order:
+        # `ArrivalMixin.apply_arrival`) sit inside this snapshot: a failed arrival is a failed
+        # transition and restores the state, the data and the metadata like a failing
+        # POST_TRANSITION handler. They run BEFORE those handlers, which then see their writes.
+        try:
+            self.apply_arrival(instance, conversation_id)
+        except Exception as arrival_err:
+            log.warning(
+                f"Arrival effects of state '{target_state}' failed "
+                f"({type(arrival_err).__name__}: {arrival_err}), rolling back state "
+                f"from {target_state} to {old_state}"
+            )
+            snapshot.restore(instance)
+            raise
+
         try:
             self.execute_handlers(
                 instance,

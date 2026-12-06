@@ -12,7 +12,9 @@ import asyncio
 from collections.abc import Callable
 from typing import Any
 
+from fsm_llm.constants import CONTEXT_KEY_VISITS_INTERNAL
 from fsm_llm.core.definitions import FSMError
+from fsm_llm.core.definitions.arrival import checked_visits
 from fsm_llm.engine.events import declared_internal_keys
 from fsm_llm.engine.session import (
     METADATA_COMPLETION_CONTEXT,
@@ -105,6 +107,14 @@ class SessionsMixin(_ApiSurface):
             state.working_memory = {
                 "buffers": snapshot["working_memory"],
                 "hidden_buffers": snapshot["hidden_buffers"],
+            }
+
+        # The visit counter is internal, so the flat `context_data` has none: it rides the
+        # declared-internal entry of the metadata (`_restorable_internal` re-checks it), only for
+        # a conversation that has one. A snapshot without it restarts the counts at a restore.
+        if snapshot.get("visits"):
+            state.metadata[METADATA_COMPLETION_CONTEXT] = {
+                CONTEXT_KEY_VISITS_INTERNAL: snapshot["visits"]
             }
 
         self._session_store.save(conversation_id, state)
@@ -389,6 +399,11 @@ class SessionsMixin(_ApiSurface):
             logger.warning(
                 f"restore_session: refused {len(saved) - len(kept)} undeclared internal "
                 "context entr(ies) of the saved session"
+            )
+        if CONTEXT_KEY_VISITS_INTERNAL in kept:
+            # a file is not trusted: only counts of states of this definition, as plain ints
+            kept[CONTEXT_KEY_VISITS_INTERNAL] = checked_visits(
+                kept[CONTEXT_KEY_VISITS_INTERNAL], self.fsm_definition.states
             )
         return kept or None
 

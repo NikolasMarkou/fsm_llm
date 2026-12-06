@@ -70,6 +70,7 @@ fsm_llm.AdvanceResult class(BaseModel)
   field transition_outcome: TransitionEvaluationResult required
   field response: str | None = None
   field ended: bool required
+  field result: StateResult | None = None
 fsm_llm.BUFFER_CORE = 'core'
 fsm_llm.BUFFER_ENVIRONMENT = 'environment'
 fsm_llm.BUFFER_METADATA = 'metadata'

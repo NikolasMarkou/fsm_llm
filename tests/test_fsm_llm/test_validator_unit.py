@@ -1177,8 +1177,8 @@ def _maximal_fsm_data():
                 "description": "The terminal state.",
                 "purpose": "Close the conversation.",
                 "extraction_instructions": "Nothing to extract.",
-                "response_instructions": "Say goodbye.",
-                # schema 5.0 (plan 31d45e86 step 3): anchors StateResult
+                # schema 5.0 (plan 31d45e86 step 3): anchors StateResult. `say` is the reply of
+                # this state, so it has no `response_instructions` (two sources are refused).
                 "say": "Goodbye.",
                 "result": {"status": "ok"},
                 "transitions": [],

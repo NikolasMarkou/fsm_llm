@@ -139,3 +139,7 @@ class _PipelineSurface:
         def get_state(
             self, instance: FSMInstance, conversation_id: str | None = None
         ) -> State: ...
+
+        def apply_arrival(
+            self, instance: FSMInstance, conversation_id: str
+        ) -> None: ...

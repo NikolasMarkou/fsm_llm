@@ -1094,7 +1094,8 @@ class TestTheHooks:
 def _sequence(*, loop: bool = False) -> dict[str, Any]:
     """``start -> work -> second -> done``: two call states with the DEFAULT result key
     (``call_result``), each on its own target. With ``loop`` the ``second`` state goes back to
-    ``work`` until it has been entered twice (a handler counts ``visits``)."""
+    ``work`` until it has been entered twice (a handler counts ``rounds``: ``visits`` is the reserved name of
+    the engine's visit counter)."""
     first = _call(target=_TARGET, returns={"answer": "solution"})
     second = _call(target=_OTHER, returns={"answer2": "solution"})
     definition = _parent(
@@ -1112,10 +1113,10 @@ def _sequence(*, loop: bool = False) -> dict[str, Any]:
         _failure_edge(),
     ]
     if loop:
-        visits = {"var": "visits"}
+        rounds = {"var": "rounds"}
         states["second"]["transitions"] = [
-            _edge("work", 1, {"and": [ok, {"<": [visits, 2]}]}),
-            _edge("done", 1, {"and": [ok, {">=": [visits, 2]}]}),
+            _edge("work", 1, {"and": [ok, {"<": [rounds, 2]}]}),
+            _edge("done", 1, {"and": [ok, {">=": [rounds, 2]}]}),
             _failure_edge(),
         ]
     return definition
@@ -1137,7 +1138,7 @@ async def _run_sequence(
         .do(lambda ctx: {"solution": f"solved {ctx.get('topic')}"}),
         create_handler("count")
         .on_state_entry("second")
-        .do(lambda ctx: {"visits": (ctx.get("visits") or 0) + 1}),
+        .do(lambda ctx: {"rounds": (ctx.get("rounds") or 0) + 1}),
     ]
     api = API.from_definition(
         definition,

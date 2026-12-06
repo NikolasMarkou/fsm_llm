@@ -103,12 +103,15 @@ class DriverMixin(_PipelineSurface):
         turn = await self._run_turn(instance, None, conversation_id)
         if turn.transition_outcome is None:
             raise FSMError(f"Cannot advance from terminal state '{turn.state_before}'")
+        state_after = self.get_state(instance, conversation_id)
+        ended = not state_after.transitions
         return AdvanceResult(
             state_before=turn.state_before,
             state_after=turn.state_after,
             transition_outcome=turn.transition_outcome,
             response=turn.response,
-            ended=not self.get_state(instance, conversation_id).transitions,
+            ended=ended,
+            result=state_after.result if ended else None,
         )
 
     def _require_non_terminal(

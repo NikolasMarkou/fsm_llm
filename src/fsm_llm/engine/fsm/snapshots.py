@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from fsm_llm.constants import (
+    CONTEXT_KEY_VISITS_INTERNAL,
     END_CONVERSATION_LOCK_TIMEOUT_SECONDS,
     PROVENANCE_METADATA_KEY,
 )
@@ -62,7 +63,7 @@ def snapshot_from_instance(inst: FSMInstance) -> dict[str, Any]:
     if wm_obj is not None and hasattr(wm_obj, "to_dict"):
         working_memory = wm_obj.to_dict()
         hidden_buffers = sorted(getattr(wm_obj, "hidden_buffers", frozenset()))
-    return {
+    snapshot: dict[str, Any] = {
         "current_state": inst.current_state,
         "context_data": _strip_internal_mapping(inst.context.data),
         "conversation_history": inst.context.conversation.get_recent(),
@@ -75,6 +76,12 @@ def snapshot_from_instance(inst: FSMInstance) -> dict[str, Any]:
         # Do NOT read it through a separate call in save_session.
         "conversation_summary": inst.context.conversation.summary,
     }
+    # The visit counter (internal, so not in `context_data`): present only for a conversation
+    # that has one, so the snapshot of any other keeps its exact keys.
+    visits = inst.context.data.get(CONTEXT_KEY_VISITS_INTERNAL)
+    if visits:
+        snapshot["visits"] = dict(visits)
+    return snapshot
 
 
 class SnapshotsMixin:
@@ -316,7 +323,8 @@ class SnapshotsMixin:
             if none/none configured), ``provenance`` (a shallow copy of
             ``context.metadata[PROVENANCE_METADATA_KEY]``, ``{}`` if absent), and
             ``conversation_summary`` (``Conversation.summary``, str or
-            ``None``).
+            ``None``), and, only for a conversation that keeps the visit counter,
+            ``visits`` (a copy of its ``{state_id: count}``).
           - Failure: same as ``_read_under_lock`` (``FSMError`` for an
             unknown conversation or a missing per-conversation lock).
 

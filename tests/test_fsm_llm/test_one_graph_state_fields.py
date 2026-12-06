@@ -2,7 +2,7 @@
 
 ``State.set``, ``clear``, ``say``, ``result`` and ``origin`` are model-and-gates only here: the
 loader judges them for every origin, the kind hooks and G3 understand them, G5 and V7 refuse
-what a model may not write, and the engine ignores them at run time (step 4 gives them effect).
+what a model may not write; `test_one_graph_effects.py` pins what the engine does with them.
 """
 
 from __future__ import annotations
@@ -49,8 +49,10 @@ def _definition(
     end: dict[str, Any] | None = None,
     **top: Any,
 ) -> dict[str, Any]:
-    """A two-state definition; `start` and `end` add fields to the states."""
-    return {
+    """A two-state definition; `start` and `end` add fields to the states.
+
+    A state that gets `say` has no `response_instructions` (two reply sources are refused)."""
+    data = {
         "name": "Pin",
         "description": "d",
         "initial_state": "a",
@@ -75,6 +77,10 @@ def _definition(
             },
         },
     }
+    for state in data["states"].values():
+        if "say" in state:
+            state.pop("response_instructions", None)
+    return data
 
 
 def _refused(data: dict[str, Any]) -> str:

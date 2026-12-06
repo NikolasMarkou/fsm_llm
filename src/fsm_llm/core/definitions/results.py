@@ -6,6 +6,7 @@ from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .arrival import StateResult
 from .transition import TransitionOption
 
 
@@ -80,6 +81,9 @@ class AdvanceResult(BaseModel):
         joined by one newline (plan baa37f40, D-023): the reply of the step as a
         whole, so a silent parent and a greeting child give the greeting alone.
       - ``ended``: ``True`` when ``state_after`` is terminal.
+      - ``result``: the ``StateResult`` (``status``, ``reason``) the terminal ``state_after``
+        declares, else ``None`` (the step did not end, or the terminal state declares none). A
+        label the definition gives its outcome, never read as an authorization.
 
     Frozen: a result is a record of a finished step.
     """
@@ -95,3 +99,6 @@ class AdvanceResult(BaseModel):
         None, description="Pass-2 reply, or None for a silent state"
     )
     ended: bool = Field(..., description="True when state_after is terminal")
+    result: StateResult | None = Field(
+        None, description="The result a terminal state_after declares, if any"
+    )
