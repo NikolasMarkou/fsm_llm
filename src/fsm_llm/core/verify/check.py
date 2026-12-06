@@ -21,6 +21,7 @@ from fsm_llm.core.definitions import (
     Transition,
     logic_has_extra_negation_operands,
 )
+from fsm_llm.core.loaders import expand_if_template
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.text import safe_text
 
@@ -498,7 +499,11 @@ def _redundant_gates(definition: FSMDefinition) -> list[CheckFinding]:
 
 
 def check_fsm(
-    data: Any, *, inputs: Iterable[str] = (), catalog: Any = None
+    data: Any,
+    *,
+    inputs: Iterable[str] = (),
+    catalog: Any = None,
+    options: Mapping[str, Any] | None = None,
 ) -> CheckReport:
     """Check the FSM definition ``data`` (a dict as loaded from JSON) as a whole.
 
@@ -535,6 +540,12 @@ def check_fsm(
         ``role-taint`` (a note, never repaired). A definition with no roles is reported the
         same with or without a catalog.
 
+        ``options``: the template options (only for a template document, one with a top-level
+        ``template`` header: it is EXPANDED first, so the report judges the definition that
+        runs, ``core/definitions/expand.py``; a failed expansion is one ``structure`` error
+        finding that starts with "Template expansion failed"). A document with no header is
+        checked exactly as before.
+
         Never raises for a document; a MALFORMED ``catalog`` (a host bug) raises
         ``ValueError`` before anything is checked.
     """
@@ -548,6 +559,15 @@ def check_fsm(
             "error", "not-an-object", "", "the FSM must be a JSON object"
         )
         return CheckReport("Unnamed FSM", (error,))
+    try:
+        data = expand_if_template(data, options)
+    except (
+        ValueError
+    ) as expansion_error:  # ExpansionError: the template does not expand
+        failed = CheckFinding(
+            "error", "structure", "", f"Template expansion failed: {expansion_error}"
+        )
+        return CheckReport(str(data.get("name", "Unnamed FSM")), (failed,))
     findings: list[CheckFinding] = []
     try:
         verdict = FSMValidator(data).validate()

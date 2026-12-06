@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Mapping
 from typing import Any
 
 from fsm_llm.core.definitions import FSMDefinition, FSMDefinitionNotFoundError
@@ -37,12 +38,32 @@ def read_json_object(path: str) -> dict[str, Any]:
     return data
 
 
-def load_fsm_from_file(path: str) -> FSMDefinition:
+def expand_if_template(
+    data: dict[str, Any], options: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """The step between read and check: *data* itself when it holds no ``template`` key, else
+    its expansion (``core.definitions.expand``, loaded only for a template: a plain key check
+    decides). Raises ``ExpansionError`` (a ``ValueError``)."""
+    if "template" not in data:
+        return data
+    from fsm_llm.core.definitions.expand import expand_document
+
+    expanded: dict[str, Any] = expand_document(data, options)
+    return expanded
+
+
+def load_fsm_from_file(
+    path: str, *, options: Mapping[str, Any] | None = None
+) -> FSMDefinition:
     """
     Load FSM definition from JSON file with enhanced validation.
 
+    A file with a top-level ``template`` header is expanded first (read, expand, check, run);
+    ``options`` overrides the options the header declares.
+
     Args:
         path: Path to JSON file containing FSM definition
+        options: Template options (only for a template file)
 
     Returns:
         Validated FSM definition object
@@ -62,7 +83,7 @@ def load_fsm_from_file(path: str) -> FSMDefinition:
         fsm_data = read_json_object(path)
 
         # Create and validate FSM definition
-        fsm_definition = FSMDefinition(**fsm_data)
+        fsm_definition = FSMDefinition(**expand_if_template(fsm_data, options))
 
         logger.info(f"Successfully loaded FSM definition: {fsm_definition.name}")
         logger.debug(
@@ -84,12 +105,15 @@ def load_fsm_from_file(path: str) -> FSMDefinition:
         raise ValueError(error_msg) from e
 
 
-def load_fsm_definition(fsm_id_or_path: str) -> FSMDefinition:
+def load_fsm_definition(
+    fsm_id_or_path: str, *, options: Mapping[str, Any] | None = None
+) -> FSMDefinition:
     """
     Load FSM definition by ID or file path with fallback logic.
 
     Args:
         fsm_id_or_path: Either FSM ID or file path
+        options: Template options (only for a template file)
 
     Returns:
         Loaded FSM definition
@@ -106,7 +130,7 @@ def load_fsm_definition(fsm_id_or_path: str) -> FSMDefinition:
         or "\\" in fsm_id_or_path
         or fsm_id_or_path.endswith(".json")
     ):
-        return load_fsm_from_file(fsm_id_or_path)
+        return load_fsm_from_file(fsm_id_or_path, options=options)
 
     # Otherwise treat as FSM ID - there is no FSM registry
     error = FSMDefinitionNotFoundError(fsm_id_or_path)

@@ -463,6 +463,39 @@ The default definition version is 5.0 and the five fields are its tier: a file t
 
 A state that runs a form (today the `call` state) writes one record under its `result_key`. `fsm_llm.core.definitions.results.form_record(state_id, status, reason=None, value=None, **extra)` builds it and `FormRecord` is its type: `status` and `state` are always present; `reason` and `value` are present only when they are not `None`, so an absent key means null; the form's own keys (`target`, `mode` and the identities of a call) follow. A falsy value that is not `None` (`0`, `""`, `False`, `[]`) is kept. The record of a `call` state is built through it and is unchanged. `Reason.MALFORMED_OUTPUT` (`malformed_output`) names a model reply whose tool call the provider could not read.
 
+## Templates (`template`, `$`, `$each`)
+
+A definition whose top level has a `template` header is a template: it is expanded when it is loaded, before the definition is validated, so `fsm-llm-validate`, `check_fsm` and `API` judge and run the expanded graph and never the syntax. A document with no `template` key is read as it is: its `fsm_id` and every request it makes stay what they were. The expander is a pure function of the document and its options; it reads no context, no clock and no model, and runs no handler.
+
+```json
+{
+  "template": {"id": "tool-fan-out", "options": {"tools": ["search", "calc"]}},
+  "name": "FanOut",
+  "states": {
+    "pick": {
+      "transitions": [
+        {"$each": {"over": {"var": "options.tools"}, "as": "tool", "index": "i",
+                   "do": {"target_state": {"$": {"cat": ["use_", {"var": "tool"}]}},
+                          "description": "Use the tool", "priority": {"$": {"+": [{"var": "i"}, 1]}}}}}
+      ]
+    },
+    "$each": {"over": {"var": "options.tools"}, "as": "tool",
+              "do": {"$key": {"cat": ["use_", {"var": "tool"}]}, "$value": {"id": {"$": {"cat": ["use_", {"var": "tool"}]}}}}}
+  }
+}
+```
+
+(The sketch shows the shape only: the other fields every state needs are left out.)
+
+- **Header.** `template.id` names the template (letters, digits, `_`, `.`, `:`, `-`, at most 100 characters) and becomes the `origin` of every state the expansion emits; `template.options` declares the options and their defaults. A caller overrides a declared option (`load_fsm_from_file(path, options=...)`, `check_fsm(data, options=...)`, the expander directly) and may name no other (`unknown_option`). The header is dropped from the output.
+- **`{"$": <expression>}`** (the only key of its object) is replaced by the value of the JsonLogic expression, evaluated over `{"options": ...}` plus the names bound by the enclosing `$each`. The operators are those of a gate. `options.NAME` must name a declared option (`unbound_option`; only the first segment under `options` is checked). The value is copied, so an output never shares an object with the options.
+- **`{"$each": {"over": <expression>, "as": "name", "index": "name", "do": <node>}}`** (`index` optional) expands `do` once per element of the list `over` yields, with the element and its position bound to the names. As the only key of a list element it splices the results into that list. As the key `$each` of an object (its value one spec, or a list of specs) its `do` is `{"$key": <expression>, "$value": <node>}` and the pairs become entries of the object beside its static keys; a key produced twice is `duplicate_key`. A name is a plain identifier, is not `options` and may not rebind a name of an enclosing `$each`.
+- **Reserved keys.** Inside a template every other key starting with `$` is an error (`reserved_key`). To emit one, build it with an expression: `{"$": {"obj": ["$ref", "#/x"]}}`. A document with no header is never read for `$` keys.
+- **Bounds** (`MAX_EXPAND_*` in `constants.py`): 100000 nodes (every node visited, every `$each` iteration again), nesting depth 128, 256 elements per `$each`, 5000 expressions, 1000000 bytes of expanded JSON. Past one, the expansion raises `ExpansionError` with the code of the bound (`too_many_nodes`, `too_deep`, `too_many_items`, `too_many_evaluations`, `output_too_large`); a deep document never raises `RecursionError`. Arithmetic of JsonLogic yields floats (`{"+": [0, 1]}` is `1.0`), which the loader accepts where an integer field wants a whole number.
+- **Origin.** Every state of the output gets `origin` equal to the template id; a template state that sets `origin` itself is `origin_set`.
+- **Identity.** The `fsm_id` of an expanded definition is the digest of the EXPANDED definition, as for any definition (so two option sets give two ids). `fsm_llm.core.definitions.expand.template_identity(doc, options)` is the digest of the template document plus the effective options.
+- **A model never writes a template.** G5 (`template-set`) and V7 (a model-origin body) refuse a top-level `template` key and any key of the syntax (`$`, `$each`, `$key`, `$value`) at any depth. `$hole` of a pattern body is a different mechanism and is not judged. `fsm-llm-validate --upgrade` never rewrites a template file.
+
 ## Designing for Agents
 
 Agent patterns (`fsm_llm.agents`) are FSMs too, and most are JSON files (`fsm_llm/agents/patterns/`, kind `pattern`, see [Executables](executables.md)): a static template whose tool section is filled from the run's tool registry, and a list of handlers the agent binds to its states. The core ReAct loop is a 3-4 state FSM: **Think -> Act -> Observe -> Conclude**. Tool execution happens via handlers, not state instructions.

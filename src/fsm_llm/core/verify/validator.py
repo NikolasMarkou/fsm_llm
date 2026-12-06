@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.legacy import read_older_definition
-from fsm_llm.core.loaders import read_json_object
+from fsm_llm.core.loaders import expand_if_template, read_json_object
 
 from .graph import GraphMixin
 from .result import FSMValidationResult
@@ -46,6 +46,16 @@ class FSMValidator(StructureMixin, GraphMixin):
         # state field `completion` is read as `llm` (`legacy.read_older_definition`, the one
         # reader step), so the raw rules below see the same states. A both-spellings dict is
         # kept as given and refused by the schema stage.
+        # A template document (a top-level `template` header, `core/definitions/expand.py`) is
+        # expanded first, so every rule below judges the definition that will run; a failed
+        # expansion is the one error of `validate()` (`_expansion_error`).
+        self._expansion_error: ValueError | None = None
+        if isinstance(fsm_data, dict) and "template" in fsm_data:
+            try:
+                fsm_data = expand_if_template(fsm_data)
+            except ValueError as error:
+                self._expansion_error = error
+                fsm_data = {k: v for k, v in fsm_data.items() if k == "name"}
         if isinstance(fsm_data, dict):
             try:
                 fsm_data = read_older_definition(fsm_data)
@@ -74,6 +84,10 @@ class FSMValidator(StructureMixin, GraphMixin):
         Returns:
             FSMValidationResult object containing validation results
         """
+        if self._expansion_error is not None:
+            self.result.add_error(f"Template expansion failed: {self._expansion_error}")
+            return self.result
+
         # Stage 0: Pydantic schema validation (catches type errors, missing fields)
         self._validate_pydantic_schema()
 

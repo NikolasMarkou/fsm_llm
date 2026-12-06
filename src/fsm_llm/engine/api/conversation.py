@@ -108,7 +108,11 @@ from fsm_llm.constants import (
     DEFAULT_TEMPERATURE,
 )
 from fsm_llm.core.definitions import ConversationBusyError, FSMDefinition, fsm_id_of
-from fsm_llm.core.loaders import load_fsm_definition, load_fsm_from_file
+from fsm_llm.core.loaders import (
+    expand_if_template,
+    load_fsm_definition,
+    load_fsm_from_file,
+)
 from fsm_llm.core.transition_evaluator import (
     TransitionEvaluator,
     TransitionEvaluatorConfig,
@@ -464,7 +468,7 @@ class API(
 
         elif isinstance(fsm_definition, dict):
             try:
-                fsm_def = FSMDefinition(**fsm_definition)
+                fsm_def = FSMDefinition(**expand_if_template(fsm_definition))
             except Exception as e:
                 raise ValueError(f"Invalid FSM definition dictionary: {e!s}") from e
 

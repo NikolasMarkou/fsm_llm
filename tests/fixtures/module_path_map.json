@@ -1090,6 +1090,7 @@
     "fsm_llm.core.definitions.executable_pattern",
     "fsm_llm.core.definitions.executable_preset",
     "fsm_llm.core.definitions.executable_workflow",
+    "fsm_llm.core.definitions.expand",
     "fsm_llm.core.definitions.legacy",
     "fsm_llm.core.definitions.patch",
     "fsm_llm.core.definitions.role",

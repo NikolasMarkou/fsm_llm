@@ -588,8 +588,8 @@ fsm_llm.has_agents def()
 fsm_llm.has_reasoning def()
 fsm_llm.has_workflows def()
 fsm_llm.load_env def(path: str | os.PathLike[str] | None = None, *, override: bool = False) -> Path | None
-fsm_llm.load_fsm_definition def(fsm_id_or_path: str) -> FSMDefinition
-fsm_llm.load_fsm_from_file def(path: str) -> FSMDefinition
+fsm_llm.load_fsm_definition def(fsm_id_or_path: str, *, options: Mapping[str, Any] | None = None) -> FSMDefinition
+fsm_llm.load_fsm_from_file def(path: str, *, options: Mapping[str, Any] | None = None) -> FSMDefinition
 fsm_llm.setup_logging def(*, sink: str = 'stderr', format: str | None = None, level: str | None = None, log_dir: str = 'logs', rotation: str = '10 MB', retention: str = '1 month', compression: str = 'zip', context: bool = False) -> int
 fsm_llm.to_dot def(graph: FSMGraph) -> str
 fsm_llm.to_mermaid def(graph: FSMGraph) -> str

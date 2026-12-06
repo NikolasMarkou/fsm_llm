@@ -121,6 +121,12 @@ def upgrade_fsm_file(path: str) -> UpgradeResult:
             raise ValueError("FSM definition must be a JSON object")
     except Exception as e:  # OSError, ValueError, RecursionError, ...
         return _refuse(path, str(e) or type(e).__name__)
+    if (
+        "template" in data
+    ):  # a rewrite would keep the unexpanded text of a template wrong
+        return _refuse(
+            path, "it is a template (a `template` header): it is never rewritten"
+        )
     try:
         FSMDefinition(**data)
     except Exception as e:  # pydantic ValidationError, TypeError, RecursionError

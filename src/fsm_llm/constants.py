@@ -335,6 +335,18 @@ MAX_JSONLOGIC_RESULT_ITEMS = 1_000
 #: alone would let reach an unusable size.
 MAX_JSONLOGIC_RESULT_CHARS = 100_000
 
+#: The bounds of the template expander (`core/definitions/expand.py`, plan 984b4c50 D-007). Nodes
+#: counts every template node visited, every `$each` iteration again and every node a `$`
+#: value brings in; depth is the nesting of the template (and of a `$` value); items is the
+#: longest list one `$each` may walk; evaluations is the `$` and `$key` expressions run in one
+#: expansion (each one is further bounded by `MAX_JSONLOGIC_ITERATIONS`); output bytes is the
+#: compact UTF-8 JSON size of the expanded document.
+MAX_EXPAND_NODES = 100_000
+MAX_EXPAND_DEPTH = 128
+MAX_EXPAND_ITEMS = 256
+MAX_EXPAND_EVALUATIONS = 5_000
+MAX_EXPAND_OUTPUT_BYTES = 1_000_000
+
 #: JsonLogic operators whose arguments `evaluate_logic` reads as raw DATA (a
 #: var name and default, key names) and never evaluates as logic. The load-time
 #: walk in core/definitions/transition.py skips their arguments for the same reason.

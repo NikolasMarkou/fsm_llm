@@ -51,6 +51,7 @@ from fsm_llm.core.definitions import (
     checked_key_names,
     logic_referenced_keys,
 )
+from fsm_llm.core.definitions.expand import template_syntax_found
 from fsm_llm.core.state_kinds import raw_kinds
 from fsm_llm.okf import capped_line, has_lone_surrogate, strip_unsafe_text
 from fsm_llm.security import has_internal_prefix, is_forbidden_context_entry
@@ -451,7 +452,7 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
         ``internal-key``, ``secret-key``, ``control-text``,
         ``priority-reserved``, ``priority-type``, ``model-setting`` (a
         classification entry's ``model`` or ``prompt_config``), ``regex-pattern``,
-        ``completion-tool-not-allowed``, ``nested-synthesize``, ``origin-set`` (a state ``origin``), ``handler-only-key`` (a ``set`` or
+        ``completion-tool-not-allowed``, ``nested-synthesize``, ``origin-set`` (a state ``origin``), ``template-set`` (a top-level ``template`` key or any key of the expander's syntax: ``$``, ``$each``, ``$key``, ``$value``), ``handler-only-key`` (a ``set`` or
         ``clear`` key the document lists in ``handler_only_keys``), ``call-state`` (a state
         that names a ``call`` target: the policy has no executables allow-list) or ``bad-shape``
         (a part that is not the object or list it must be); ``[]`` means the
@@ -492,6 +493,13 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
         add("unknown-key", "", f"unknown top-level keys: {_q(', '.join(unknown))}")
     if data.get("persona") is not None:
         add("persona-set", "", "a compile may not set a persona")
+    # One Graph plan 984b4c50 step 5 (D-007): a model never writes a template. The expander
+    # (`core/definitions/expand.py`) runs on an operator-written document only, so a compile
+    # that carries the header or any key of its syntax is refused by presence, whatever its
+    # values. Do NOT let `unknown-key` stand in for this code (it names the header only, not a
+    # nested `$` key) and do NOT expand a compile to judge it: the refusal comes first.
+    if template_syntax_found(data):
+        add("template-set", "", "a compile may not write a template")
     # DECISION plan-2026-12-04T145454-32019baf/D-007
     # a compile never writes a role. G5 refuses the whole `roles` table and
     # every `State.role` by presence (`roles-set`, `role-set`); the builders are operator-origin

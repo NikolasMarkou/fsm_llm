@@ -103,6 +103,7 @@ from fsm_llm.core.definitions.executable_instance import (
 )
 from fsm_llm.core.definitions.executable_pattern import PatternBodyError
 from fsm_llm.core.definitions.executable_preset import BaseLookup, resolve_extends
+from fsm_llm.core.definitions.expand import template_syntax_found
 from fsm_llm.core.definitions.legacy import read_older_definition
 from fsm_llm.core.definitions.transition import logic_referenced_keys
 from fsm_llm.core.state_kinds import raw_kinds
@@ -192,7 +193,7 @@ def _items(value: object) -> list[Any]:
 
 # The settings a model-written body may not carry. A COPY of what synthesis gate G5 refuses
 # (``synthesis/policy.py``: ``persona-set``, ``roles-set``, ``role-set``, ``model-setting`` with
-# ``_MODEL_SETTING_KEYS``, ``regex-pattern``, ``nested-synthesize`` and ``origin-set``): ``core.verify`` may not
+# ``_MODEL_SETTING_KEYS``, ``regex-pattern``, ``nested-synthesize``, ``origin-set`` and ``template-set``): ``core.verify`` may not
 # import ``synthesis``. Key presence decides, as in G5; a message names the key and never its
 # value (D-053).
 _MODEL_SETTING_KEYS = ("model", "prompt_config")
@@ -258,6 +259,10 @@ def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
     problems: list[str] = []
     if fsm.get("persona") is not None:
         problems.append("body.fsm sets a persona: a model may not")
+    # as G5 `template-set` (plan 984b4c50 D-007): a model never writes a template; `$hole` of a
+    # pattern body is another mechanism and is not judged here
+    if template_syntax_found(fsm):
+        problems.append("body.fsm carries template syntax: a model may not write one")
     # DECISION plan-2026-12-04T145454-32019baf/D-007
     # V7 refuses a `roles` table and a state `role` at origin "model", as G5
     # `roles-set` and `role-set` do for a compile. Builder documents are operator-origin and never
