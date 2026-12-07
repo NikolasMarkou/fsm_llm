@@ -1,4 +1,4 @@
-"""The FSM dict of seven shipped pattern files, instantiated the way ``PatternAgent`` does.
+"""The FSM dict of seven shipped pattern files, instantiated the way ``PatternAgent`` does (``reflexion``: the graph).
 
 ``fsm_llm.agents.fsm_definitions`` held a ``build_<x>_fsm`` wrapper for each of these patterns
 that no source module read (plan 32019baf step 41); the tests still read the dict a pattern
@@ -58,12 +58,24 @@ def build_reflexion_fsm(
     include_approval_state: bool = False,
     context_keys: Sequence[str] = (),
 ) -> dict[str, Any]:
+    """The shipped GRAPH reflexion (plan b6b24aef step 5) instantiated for *registry*, as a run does.
+
+    The handler reflexion this name used to build is gone; the graph is ``pattern_fsm`` over the options
+    and the ``tool_names`` text the agent derives (``agents.pattern_graph.graph_fsm``).
+    """
+    from fsm_llm.agents.constants import Defaults
+
     return pattern_fsm(
         load_envelope("reflexion"),
         tools=registry,
         task_description=task_description,
         approval=bool(include_approval_state),
+        options={
+            "max_iterations": Defaults.MAX_ITERATIONS,
+            "max_reflections": Defaults.MAX_REFLECTIONS,
+        },
         context_keys=context_keys,
+        variables={"tool_names": ", ".join(t.name for t in registry.list_tools())},
     )
 
 

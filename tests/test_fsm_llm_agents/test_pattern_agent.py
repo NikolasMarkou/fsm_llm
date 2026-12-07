@@ -37,6 +37,7 @@ from fsm_llm.core.names import NameRegistry
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableError, ExecutableRegistry
 from tests import pattern_runs as runs
+from tests.handler_react import HandlerReactAgent
 from tests.test_fsm_llm_agents.support import _FakeApi
 
 _FIRST_FOUR = [
@@ -48,7 +49,9 @@ _FIRST_FOUR = [
 
 
 def _react(**kw: Any) -> ReactAgent:
-    return ReactAgent(
+    """The HANDLER react (the private base ``react_base``): this file is about what a ``PatternAgent`` does
+    with a file that binds handlers; ``react`` itself is a graph since plan b6b24aef step 5."""
+    return HandlerReactAgent(
         runs._tools(flagged=kw.pop("flagged", False)),
         config=runs._config(),
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
@@ -58,7 +61,7 @@ def _react(**kw: Any) -> ReactAgent:
 
 def _user_doc(*, gate: bool, doc_id: str = "user.loop") -> dict[str, Any]:
     """The react document with a new id; without the gate it keeps only the four loop handlers."""
-    doc = pf.load_document("react")
+    doc = pf.load_document("react_base")
     doc["id"] = doc_id
     if not gate:
         doc["capabilities"] = ["tools"]
@@ -149,7 +152,7 @@ class TestApprovalIsTheAgentsChoiceNeverAnOption:
     def test_an_option_named_approval_is_refused_and_never_selects_the_variant(
         self, given
     ):
-        envelope = pf.load_envelope("react")
+        envelope = pf.load_envelope("react_base")
 
         with pytest.raises(AgentError, match="approval"):
             PatternAgent(
@@ -194,7 +197,7 @@ class TestApprovalIsTheAgentsChoiceNeverAnOption:
     def test_an_input_the_agent_derives_cannot_be_given(self, given):
         with pytest.raises(AgentError, match="filled by the agent"):
             PatternAgent(
-                pf.load_envelope("react"),
+                pf.load_envelope("react_base"),
                 tools=runs._tools(),
                 config=runs._config(),
                 llm_interface=runs.ScriptedModel(),
@@ -204,7 +207,7 @@ class TestApprovalIsTheAgentsChoiceNeverAnOption:
     def test_an_unknown_option_is_refused_at_the_first_instantiation(self):
         with pytest.raises(Exception, match="unknown option"):
             pi.pattern_fsm(
-                pf.load_envelope("react"), tools=runs._tools(), options={"nope": 1}
+                pf.load_envelope("react_base"), tools=runs._tools(), options={"nope": 1}
             )
 
 
@@ -466,7 +469,7 @@ class TestNothingPerRunIsKept:
         assert _react()._handler_context().approval_predicate is None
 
     def test_the_shared_envelope_is_never_changed_by_a_run(self):
-        envelope = pf.load_envelope("react")
+        envelope = pf.load_envelope("react_base")
         before = copy.deepcopy(envelope.model_dump(mode="json"))
 
         _react(hitl=runs._hitl(), use_classification=True).run("find it")
@@ -478,16 +481,22 @@ class TestReactFsmIsTheEnvelopesFsm:
     """``ReactAgent._fsm_for_run`` builds through ``build_react_fsm`` and not through
     ``self.envelope`` (audit claim A17, plan d8354ea3 step 16). The two paths are byte-identical
     today; this row is a GUARD that passes on the parent (nothing is red by nature) and fails
-    the day the two drift, for the three classes that share the ``react`` loop."""
+    the day the two drift, for the classes that share the handler ``react`` loop (the private base
+    ``react_base``: plan b6b24aef step 5 made ``ReactAgent`` itself a graph, whose FSM is
+    ``graph_fsm``, not this builder)."""
 
     @pytest.mark.parametrize("hitl_on", [False, True], ids=["plain", "hitl"])
     @pytest.mark.parametrize(
-        "cls_name", ["ReactAgent", "VerifiedReactAgent", "AutoMemoryReactAgent"]
+        "cls_name", ["HandlerReactAgent", "VerifiedReactAgent", "AutoMemoryReactAgent"]
     )
     def test_the_run_fsm_equals_pattern_fsm_of_the_envelope(self, cls_name, hitl_on):
         from fsm_llm import agents as agents_pkg
 
-        cls = getattr(agents_pkg, cls_name)
+        cls = (
+            HandlerReactAgent
+            if cls_name == "HandlerReactAgent"
+            else getattr(agents_pkg, cls_name)
+        )
         kw: dict[str, Any] = {"hitl": runs._hitl()} if hitl_on else {}
         agent = cls(
             runs._tools(flagged=False),

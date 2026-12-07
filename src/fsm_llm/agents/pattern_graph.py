@@ -48,7 +48,8 @@ Interface contract:
   speaking one, its record (possibly empty) is copied under ``CARRIED_CUT_OFF``; step 1 resets it. The run
   loop reads it back with ``carried_cut_off`` when its last turn has no record, so a cut reply is judged
   exactly as the handler path judges it (any cut of the last speaking turn), never an earlier turn's.
-- ``refuse_unsupported(agent)``: ``AgentError`` for what a graph run has no form for: a host callable
+- ``refuse_unsupported(agent)``: ``AgentError`` for what a graph run has no form for: a run hook of the
+  document (``body.run.hooks``: a preset over a graph that binds one) and a host callable
   (``callables=``; ``ReflexionAgent(evaluation_fn=)`` is the one the handler path took, removed in graph
   mode by D-002 of plan b6b24aef: a graph holds no callable, the evaluate state is the model's own).
   Structured output is NOT refused: ``config.output_schema`` reaches the run as the response format of the
@@ -67,6 +68,7 @@ from typing import TYPE_CHECKING, Any
 from fsm_llm.agents.base import caller_prompt_keys
 from fsm_llm.agents.constants import Defaults
 from fsm_llm.agents.pattern_inputs import pattern_fsm
+from fsm_llm.agents.tools import refuse_execute_without_gated
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
     DEFAULT_CALL_RESULT_KEY,
@@ -134,6 +136,16 @@ def graph_api_kwargs(agent: PatternAgent) -> dict[str, Any]:
 
 def refuse_unsupported(agent: PatternAgent) -> None:
     """Raise ``AgentError`` for what a graph run has no form for (see the module text)."""
+    if hooks := agent.envelope.body.run.hooks:
+        # Plan b6b24aef step 5 (BREAKING): a run hook is a library callable bound by name to the
+        # HANDLER loop (`verify_retry` rewrites a result, `periodic_reflection` writes feedback into a
+        # context the handlers read); a graph holds no callable, so a preset that extends `react` or
+        # `reflexion` and binds one is refused when the agent is built, never run without it.
+        names = sorted({h.hook for h in hooks})
+        raise AgentError(
+            f"pattern {agent.envelope.id!r} runs as a graph and takes no run hooks (got {names}): "
+            "a hook belongs to a handler pattern; a graph holds no callable"
+        )
     if agent._callables:
         names = sorted(str(n) for n in agent._callables)
         removed = (
@@ -202,6 +214,10 @@ def graph_fsm(
 ) -> dict[str, Any]:
     """The instantiated FSM of one graph run: ``pattern_fsm`` over the options the agent derives."""
     refuse_unsupported(agent)
+    # The engine passes ``gated=True`` to the registry for a call the approver granted: a registry whose
+    # ``execute`` cannot take it is refused here, before any model call, as the handler executor did when
+    # it was built (an old override failed deep in the first approved call otherwise).
+    refuse_execute_without_gated(agent.tools)
     envelope = agent.envelope
     variables: dict[str, str] = {}
     if "tool_names" in envelope.variables and agent.tools is not None:

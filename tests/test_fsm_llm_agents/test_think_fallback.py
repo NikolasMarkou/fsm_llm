@@ -20,6 +20,7 @@ import pytest
 
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.parallel_react import ParallelReactAgent
+from fsm_llm.agents.pattern_graph import graph_step_ceiling
 from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.reflexion import ReflexionAgent
 from fsm_llm.core.definitions import (
@@ -122,19 +123,30 @@ def _build(agent_cls):
 _TWO_STATE_BOUND = 2 * MAX_ITERATIONS - 1
 _REFLEXION_BOUND = 4 * 4
 _HARD_CEILING = 3 * MAX_ITERATIONS
+# ``react`` and ``reflexion`` are graphs since plan b6b24aef step 5 (the handler loop above is the history
+# of the 2-state and reflexion bounds, still the bound of ``parallel_react`` and ``reasoning_react``). A
+# graph think turn is several engine steps (seed, think, select, no_tool, ...), so its bounds are measured
+# in engine steps: the run stalls after three tool-free turns (react 14 steps) or, for reflexion, after
+# the evaluate and reflect states of each (20), and the hard ceiling is the graph's own step budget.
+_GRAPH_REACT_BOUND = 14
+_GRAPH_REFLEXION_BOUND = 20
+_GRAPH_CEILING = graph_step_ceiling(MAX_ITERATIONS)[0]
 
 _CASES = [
-    pytest.param(_build(ReactAgent), _REACT_NULL, _TWO_STATE_BOUND, id="react-null"),
+    pytest.param(_build(ReactAgent), _REACT_NULL, _GRAPH_REACT_BOUND, id="react-null"),
     pytest.param(
-        _build(ReactAgent), _REACT_UNKNOWN, _TWO_STATE_BOUND, id="react-unknown"
+        _build(ReactAgent), _REACT_UNKNOWN, _GRAPH_REACT_BOUND, id="react-unknown"
     ),
     pytest.param(
-        _build(ReflexionAgent), _REACT_NULL, _REFLEXION_BOUND, id="reflexion-null"
+        _build(ReflexionAgent),
+        _REACT_NULL,
+        _GRAPH_REFLEXION_BOUND,
+        id="reflexion-null",
     ),
     pytest.param(
         _build(ReflexionAgent),
         _REACT_UNKNOWN,
-        _REFLEXION_BOUND,
+        _GRAPH_REFLEXION_BOUND,
         id="reflexion-unknown",
     ),
     pytest.param(
@@ -178,14 +190,15 @@ def _run_and_count(factory, field_map) -> tuple[Any, int]:
 class TestThinkNeverBlocks:
     @pytest.mark.parametrize(("factory", "field_map", "max_loops"), _CASES)
     def test_no_usable_selection_concludes_within_budget(
-        self, factory, field_map, max_loops
+        self, factory, field_map, max_loops, request
     ):
         # Pre-fix every case raised BudgetExhaustedError after 3 x max_iterations
         # BLOCKED think turns.
         result, loops = _run_and_count(factory, field_map)
 
         assert result.answer
-        assert max_loops < _HARD_CEILING
+        graph = request.node.callspec.id.startswith(("react-", "reflexion-"))
+        assert max_loops < (_GRAPH_CEILING if graph else _HARD_CEILING)
         assert loops <= max_loops, (
             f"took {loops} loop iterations, expected at most {max_loops}"
         )
@@ -210,8 +223,9 @@ _UNKNOWN_TERMINATE = {
 }
 
 _UNKNOWN_TERMINATE_CASES = [
-    pytest.param(_build(ReactAgent), _TWO_STATE_BOUND, id="react"),
-    pytest.param(_build(ReflexionAgent), _REFLEXION_BOUND, id="reflexion"),
+    # the premature-terminate rejection of the graph is one more think turn before the stall: 17 and 26
+    pytest.param(_build(ReactAgent), 17, id="react"),
+    pytest.param(_build(ReflexionAgent), 26, id="reflexion"),
     pytest.param(_build_reasoning_react, _TWO_STATE_BOUND, id="reasoning_react"),
 ]
 

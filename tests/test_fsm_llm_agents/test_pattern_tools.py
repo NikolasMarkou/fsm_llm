@@ -204,16 +204,17 @@ class TestRefusals:
         )
         assert len(tool_options(registry)) == MAX_EXPAND_ITEMS
 
-    @pytest.mark.parametrize("name", ["web-search", "9lives", "a-b-c"])
-    def test_a_tool_name_that_is_no_state_id_is_refused_and_named(self, name):
+    @pytest.mark.parametrize("name", ["web-search", "a-b-c", "_hidden"])
+    def test_a_tool_name_that_is_no_call_target_is_refused_and_named(self, name):
+        # a tool is a `call` target (starts with a letter or a digit) and its name is part of a state id
         with pytest.raises(AgentError, match="state id") as caught:
             tool_options(_registry(**{name: {"properties": {}}}))
-        assert name in str(caught.value)
+        assert name[:60] in str(caught.value)
 
-    def test_a_leading_underscore_is_a_valid_state_id_and_passes_this_check(self):
-        # the engine refuses to mount it as an executable id; that is its own error, not this one
+    def test_a_leading_digit_is_a_valid_call_target_and_state_id(self):
         assert (
-            tool_options(_registry(_hidden={"properties": {}}))[0]["name"] == "_hidden"
+            tool_options(_registry(**{"9lives": {"properties": {}}}))[0]["name"]
+            == "9lives"
         )
 
     @pytest.mark.parametrize("parameter", ["a-b", "x.y", "1st", "{{x}}", "$each", ""])

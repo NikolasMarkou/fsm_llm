@@ -829,10 +829,17 @@ class TestShippedDefinitionsUseNoNewerField:
         for label, body in _agent_definition_bodies():
             # `State.llm` is the 5.0 name of the 4.1 field `completion` (plan 31d45e86 D-021):
             # a builder that wears it is not using a newer FIELD, only its new name.
+            # The `reflexion` builder instantiates the graph template of plan b6b24aef, which is a
+            # 5.0 document by design (the `call` state and the arrival fields `set` and `clear` are what
+            # makes it a graph of pure states); it never declares 4.1, so those fields are expected.
             findings = [
                 f
                 for f in newer_fields(FSMDefinition(**{**body, "version": "4.1"}))
                 if (f.model, f.field) != ("State", "llm")
+                and not (
+                    label == "reflexion"
+                    and f.field in {"call", "set", "clear", "say", "origin", "result"}
+                )
             ]
             if findings:
                 flagged[label] = [f.message for f in findings]

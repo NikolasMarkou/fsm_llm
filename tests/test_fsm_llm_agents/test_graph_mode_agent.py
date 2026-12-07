@@ -2,9 +2,10 @@
 
 A pattern document whose ``body.handlers`` is empty and whose ``body.fsm`` is a template runs on
 ``BaseAgent._standard_run`` with ``API(tools=, approver=)``: no handler, no driver, the approval asked by
-the engine once per visit of a flagged call. The documents are the fixtures of ``tests/fixtures/graph_templates``
-(``pattern_runs.graph_pattern_agent``) until step 5 ships them; the handler path (the shipped
-``react.json`` and ``reflexion.json``) is still the reference.
+the engine once per visit of a flagged call. The documents are the shipped ``react.json`` and ``reflexion.json``
+(plan b6b24aef step 5 swapped them in). The handler react and reflexion they replaced no longer run: what they
+did is the recorded fixture ``tests/fixtures/executables/graph_mode_expected.json`` (``tests/handler_frozen.py``),
+frozen from commit 63e19c04, and every "parity" test below compares a live graph run to that record.
 
 Held here:
 
@@ -12,7 +13,7 @@ Held here:
   nobody can approve, caller ``tools=``/``approver=`` keywords; structured output and the refusals of host
   callables are in ``test_graph_mode_variants.py``).
 - Parity: on the 16 rows of ``GRAPH_ROWS`` the production path sends the requests of the graph golden
-  (byte equal) and its ``AgentResult`` equals the handler path's on answer, status, success, stop reason,
+  (byte equal) and its ``AgentResult`` equals the recorded handler result on answer, status, success, stop reason,
   iterations and tool names; the named differences of ``AgentResult`` are the whole list (``_NAMED``).
 - Approval: the approver is asked once per VISIT of a flagged call (a denial is asked again on the next
   visit, as on the handler path: 2 asks at ``max_iterations`` 3, 4 at 5) and the tool runs only after a yes;
@@ -50,6 +51,7 @@ from fsm_llm.engine.executables.namespaces import (
 )
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
+from tests import handler_frozen as hf
 from tests import pattern_runs as runs
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
 from tests.test_fsm_llm.kind_corpus import _frozen_today
@@ -62,10 +64,8 @@ _SECRET = "sk-live-0123456789abcdefSECRETVALUE"
 
 
 def _handler_result(name: str) -> Any:
-    """The ``AgentResult`` of the handler-path row *name* (the shipped file, the reference)."""
-    case = runs.CASES()[name]
-    with _frozen_today():
-        return case.build(runs.make_model(case)).run(case.task)
+    """The recorded ``AgentResult`` of the handler-path row *name* (frozen from 63e19c04)."""
+    return hf.Frozen(hf.cell("rows", name)["result"])
 
 
 def _graph_run(name: str, **kw: Any) -> dict[str, Any]:
@@ -111,19 +111,11 @@ def _counting_hitl(
 
 
 def _handler_denied_asks(document: str, max_iterations: int) -> int:
-    """How many times the HANDLER path of *document* asks the human about a denied call (it asks
-    again on every think turn that picks the tool, and a denial is never remembered)."""
-    registry, ran = _counting_tools(flagged=True)
-    hitl, asks = _counting_hitl(False)
-    with _frozen_today():
-        runs._react(
-            document,
-            tools=lambda: registry,
-            approver=lambda: hitl,
-            max_iterations=max_iterations,
-        )(runs.ScriptedModel("search")).run(runs._TASK)
-    assert ran == []
-    return len(asks)
+    """How many times the recorded HANDLER path of *document* asked the human about a denied call (it
+    asked again on every think turn that picked the tool, and a denial was never remembered)."""
+    asks = hf.cell("denied_asks", f"{document}/{max_iterations}")
+    assert isinstance(asks, int)
+    return asks
 
 
 def _counting_tools(*, flagged: bool = False) -> tuple[ToolRegistry, list[Any]]:
@@ -152,9 +144,17 @@ class TestDetection:
         assert envelope.body.handlers == []
 
     @pytest.mark.parametrize("name", PATTERN_ORDER)
-    def test_no_shipped_pattern_is_a_graph_pattern_yet(self, name):
-        # step 5 swaps react and reflexion; every other shipped file binds handlers or is no template
-        assert not pg.is_graph_pattern(load_envelope(name))
+    def test_exactly_react_and_reflexion_are_the_shipped_graph_patterns(self, name):
+        # plan b6b24aef step 5: every other shipped file binds handlers or is no template
+        assert pg.is_graph_pattern(load_envelope(name)) is (
+            name in ("react", "reflexion")
+        )
+
+    def test_the_private_handler_base_is_no_graph_pattern(self):
+        from fsm_llm.agents.pattern_files import PRIVATE_BASES
+
+        assert PRIVATE_BASES == ("react_base",)
+        assert not pg.is_graph_pattern(load_envelope("react_base"))
 
     def test_a_handler_free_document_that_is_no_template_is_not_graph_mode(self):
         from fsm_llm.core.definitions.executable import parse_executable
@@ -315,37 +315,25 @@ class TestParityWithTheHandlerPath:
     @pytest.mark.parametrize("max_iterations", [3, 10])
     @pytest.mark.parametrize("tool", ["search", "none"])
     @pytest.mark.parametrize("script", [_NEVER, {"terminate_at": None, "pass_at": 2}])
-    def test_every_ending_of_both_patterns_matches_the_handler_path(
+    def test_every_ending_of_both_patterns_matches_the_recorded_handler_path(
         self, document, max_iterations, tool, script
     ):
-        from fsm_llm import agents as A
-
-        cls = A.ReactAgent if document == "react" else A.ReflexionAgent
+        key = json.dumps([document, max_iterations, tool, script], sort_keys=True)
+        expected = hf.cell("endings", key)
         with _frozen_today():
-            handler = cls(
-                runs._tools(many=True),
-                config=runs._config(max_iterations=max_iterations),
-                llm_interface=runs.ScriptedModel(tool, **script),
-            ).run(runs._TASK)
             graph = _agent(
                 document,
                 tools=runs._tools(many=True),
                 model=runs.ScriptedModel(tool, **script),
                 max_iterations=max_iterations,
             ).run(runs._TASK)
-        assert (
+        assert [
             graph.answer,
-            graph.stop_reason,
+            str(graph.stop_reason.value),
             graph.success,
             graph.trace.total_iterations,
             len(graph.trace.tool_calls),
-        ) == (
-            handler.answer,
-            handler.stop_reason,
-            handler.success,
-            handler.trace.total_iterations,
-            len(handler.trace.tool_calls),
-        )
+        ] == expected
 
     def test_the_stop_reasons_the_patterns_can_end_with_are_all_reached(self):
         reasons = set()
@@ -565,7 +553,7 @@ class TestApprovalIsAskedOnce:
         from fsm_llm import agents as A
 
         hitl, _ = _counting_hitl()
-        agent = A.ReactAgent(
+        agent = A.VerifiedReactAgent(
             runs._tools(flagged=True), hitl=hitl, llm_interface=runs.ScriptedModel()
         )
         called: list[str] = []
@@ -940,11 +928,8 @@ class TestNoSecretGrowsOnTheGraphPath:
     def test_a_row_sends_the_secret_in_no_more_requests_than_the_handler_path(
         self, name
     ):
-        case = runs.CASES()[name]
+        case = runs.graph_script(name)
         script = {**case.script, "tool_input": {"x": "1", "api_key": _SECRET}}
-        handler_model = runs.ScriptedModel(case.tool, **script)
-        with _frozen_today():
-            case.build(handler_model).run(case.task)
         document, tools, approver, iterations = runs.GRAPH_ROWS[name]
         graph_model = runs.ScriptedModel(case.tool, **script)
         with _frozen_today():
@@ -955,7 +940,8 @@ class TestNoSecretGrowsOnTheGraphPath:
                 model=graph_model,
                 max_iterations=iterations,
             ).run(case.task)
-        assert self._count(graph_model) <= self._count(handler_model), name
+        recorded = hf.cell("rows", name)["secret_requests"]
+        assert self._count(graph_model) <= recorded, name
 
     @pytest.mark.parametrize("document", ["react", "reflexion"])
     def test_the_secret_is_in_no_trace_observation_refusal_or_answer(self, document):
@@ -991,23 +977,20 @@ class TestNoSecretGrowsOnTheGraphPath:
         self,
     ):
         script = {"tool_input": {"x": "1", "api_key": _SECRET}}
-        case = runs.CASES()["react"]
+        case = runs.graph_script("react")
         with _frozen_today():
-            handler = case.build(runs.ScriptedModel("search", **script)).run(case.task)
             graph = _agent(
                 model=runs.ScriptedModel("search", **script),
                 tools=runs._tools(many=True),
             ).run(case.task)
 
-        def holders(result: Any) -> set[str]:
-            return {
-                k
-                for k, v in result.final_context.items()
-                if _SECRET in json.dumps(v, default=str)
-            }
-
+        holders = {
+            k
+            for k, v in graph.final_context.items()
+            if _SECRET in json.dumps(v, default=str)
+        }
         # the model's own extraction stays in the context it was extracted into (D-001)
-        assert holders(graph) <= holders(handler) | {"tool_input"}
+        assert holders <= set(hf.data()["secret_holders"]) | {"tool_input"}
 
 
 class TestAGraphToolRunsOncePerCall:
@@ -1064,13 +1047,7 @@ class TestTheHitlRuleOfAGraphPattern:
 
     def test_the_handler_path_rule_is_unchanged(self):
         document = json.loads(
-            (
-                __import__("pathlib").Path(
-                    __import__("fsm_llm.agents").agents.__path__[0]
-                )
-                / "patterns"
-                / "react.json"
-            ).read_text(encoding="utf-8")
+            (runs.TEMPLATES / "react_base.json").read_text(encoding="utf-8")
         )
         document["capabilities"] = [c for c in document["capabilities"] if c != "hitl"]
         _envelope, report = load_executable(

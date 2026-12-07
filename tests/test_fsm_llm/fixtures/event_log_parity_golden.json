@@ -179,13 +179,34 @@
      "context_summary": {
       "agent_trace": [],
       "approval_required": true,
-      "iteration_count": 1,
+      "call_result": {
+       "instance_identity": null,
+       "mode": "primitive",
+       "request": {
+        "inputs": {
+         "x": "y"
+        },
+        "max_seconds": null,
+        "max_steps": null,
+        "target": "danger"
+       },
+       "state": "run_danger",
+       "status": "running",
+       "target": "danger",
+       "template_identity": "c08a21aab20ec60a000d42bb67756b1ac613697a7d06ff3ed8a458385d679b1c"
+      },
+      "iteration_count": 0,
       "max_iterations_reached": false,
+      "no_tool_streak": 0,
       "observation_count": 0,
+      "should_terminate": false,
       "task": "do it",
       "tool_input": {
        "x": "y"
       },
+      "tool_keys": [
+       "x"
+      ],
       "tool_name": "danger"
      },
      "parameters": {
@@ -198,24 +219,45 @@
      "context_summary": {
       "agent_trace": [
        {
-        "action": "danger({'x': 'y'})",
+        "action": "danger(['x'])",
         "iteration": 1,
         "observation": "danger done",
         "thought": "",
-        "tool_input": {
-         "x": "y"
-        },
+        "tool_input_keys": [
+         "x"
+        ],
         "tool_status": "success"
        }
       ],
       "approval_required": true,
-      "iteration_count": 2,
+      "call_result": {
+       "instance_identity": null,
+       "mode": "primitive",
+       "request": {
+        "inputs": {
+         "x": "y"
+        },
+        "max_seconds": null,
+        "max_steps": null,
+        "target": "danger"
+       },
+       "state": "run_danger",
+       "status": "running",
+       "target": "danger",
+       "template_identity": "c08a21aab20ec60a000d42bb67756b1ac613697a7d06ff3ed8a458385d679b1c"
+      },
+      "iteration_count": 1,
       "max_iterations_reached": false,
+      "no_tool_streak": 0,
       "observation_count": 1,
+      "should_terminate": false,
       "task": "do it",
       "tool_input": {
        "x": "y"
       },
+      "tool_keys": [
+       "x"
+      ],
       "tool_name": "danger"
      },
      "parameters": {
@@ -228,25 +270,36 @@
    "final_context": {
     "agent_trace": [
      {
-      "action": "danger({'x': 'y'})",
+      "action": "danger(['x'])",
       "iteration": 1,
       "observation": "danger done",
       "thought": "",
-      "tool_input": {
-       "x": "y"
-      },
+      "tool_input_keys": [
+       "x"
+      ],
       "tool_status": "success"
      }
     ],
     "approval_granted": false,
     "approval_required": true,
+    "call_result": {
+     "instance_identity": null,
+     "reason": "approval_denied",
+     "state": "run_danger",
+     "status": "failed",
+     "target": "danger",
+     "template_identity": "c08a21aab20ec60a000d42bb67756b1ac613697a7d06ff3ed8a458385d679b1c"
+    },
     "iteration_count": 3,
     "max_iterations_reached": true,
     "observation_count": 1,
     "observations": [
-     "[Step 1] Tool: danger | Input: {'x': 'y'} | Result: danger done"
+     "[Step 1] Tool: danger | Input keys: ['x'] | Result: danger done"
     ],
-    "should_terminate": true,
+    "refused_actions": [
+     "danger(['x']): was refused by the human approver and was not performed."
+    ],
+    "should_terminate": false,
     "task": "do it",
     "tool_input": {
      "x": "y"
@@ -273,37 +326,37 @@
     {
      "head": "Determine the value of the field 'tool_name' (str). There is",
      "messages": 2,
-     "sha256": "45abd67213879e99a06679c208cf74b7041245c6ac7f727214ea7d0271504307"
+     "sha256": "71467eafa66dd25e5c407a3418ac6615d8856d48401f00e7d6f7936919a85a69"
     },
     {
      "head": "Determine the value of the field 'tool_input' (dict). There ",
      "messages": 2,
-     "sha256": "fc40ec27c1e59913177b6b18c26a8c7c1b82b90a3ce9e0912ab46b8dacc26f12"
+     "sha256": "b6c409ff30e04d86e641242edeb46a24b7ae3852528e5f8110b5c8eceebf5a22"
     },
     {
      "head": "Determine the value of the field 'should_terminate' (bool). ",
      "messages": 2,
-     "sha256": "abc965455a3f0612d349779f93e44c11dc99f16f5c6bc422bff42b60204c524f"
+     "sha256": "de274a40234cfdbc8499e7c15a6b9824d3c983e9ece22b2d14dbb3635126db13"
     },
     {
      "head": "Determine the value of the field 'tool_name' (str). There is",
      "messages": 2,
-     "sha256": "f273a27e8507b803768aa21325f15431be9f5789e161f5f769138be7e88ca0e3"
+     "sha256": "c7bbf5a5fd56d952bd0ca67d7d888d5e894f3ab1445d8eb6004cc565897cf494"
     },
     {
      "head": "Determine the value of the field 'tool_input' (dict). There ",
      "messages": 2,
-     "sha256": "74a82796eb7d651d778eef39dc363287705bbc97dc3b114b7e24c6da50aae838"
+     "sha256": "5f7f2f859411e23fcfc41de92aa60aae588a0259cdb03b2c9b8346c45530948f"
     },
     {
      "head": "Determine the value of the field 'should_terminate' (bool). ",
      "messages": 2,
-     "sha256": "7ab0094f2e423c34cb3372e874b9edcf5ae80b52ae720441b4ef85888d5e1861"
+     "sha256": "e21f9b7b4288fd6c11c77616d5a84c7b8c08cbcbd957ce6312f4179151d79447"
     },
     {
      "head": "<task>\nYou are the Response Generation component of a state ",
      "messages": 2,
-     "sha256": "7d88e2e12a46cb96c089e218a4a182443d11e138b19a6902e4611d643f4f9cfe"
+     "sha256": "8ef7743c5b322bf2c72ac138df480f2e834ddb419e39073476865e68093e7add"
     }
    ],
    "runs": [
@@ -311,7 +364,7 @@
    ],
    "status": "aborted",
    "stop_reason": "max_iterations",
-   "trace": "AgentTrace(tool_calls=[ToolCall(tool_name='danger', parameters={'x': 'y'}, reasoning='')], total_iterations=3)",
+   "trace": "AgentTrace(tool_calls=[ToolCall(tool_name='danger', parameters={'x': '<omitted>'}, reasoning='')], total_iterations=3)",
    "usage": {
     "by_kind": {
      "extract": {
@@ -346,13 +399,34 @@
      "context_summary": {
       "agent_trace": [],
       "approval_required": true,
-      "iteration_count": 1,
+      "call_result": {
+       "instance_identity": null,
+       "mode": "primitive",
+       "request": {
+        "inputs": {
+         "x": "y"
+        },
+        "max_seconds": null,
+        "max_steps": null,
+        "target": "danger"
+       },
+       "state": "run_danger",
+       "status": "running",
+       "target": "danger",
+       "template_identity": "c08a21aab20ec60a000d42bb67756b1ac613697a7d06ff3ed8a458385d679b1c"
+      },
+      "iteration_count": 0,
       "max_iterations_reached": false,
+      "no_tool_streak": 0,
       "observation_count": 0,
+      "should_terminate": false,
       "task": "do it",
       "tool_input": {
        "x": "y"
       },
+      "tool_keys": [
+       "x"
+      ],
       "tool_name": "danger"
      },
      "parameters": {
@@ -365,24 +439,45 @@
      "context_summary": {
       "agent_trace": [
        {
-        "action": "danger({'x': 'y'})",
+        "action": "danger(['x'])",
         "iteration": 1,
         "observation": "danger done",
         "thought": "",
-        "tool_input": {
-         "x": "y"
-        },
+        "tool_input_keys": [
+         "x"
+        ],
         "tool_status": "success"
        }
       ],
       "approval_required": true,
-      "iteration_count": 2,
+      "call_result": {
+       "instance_identity": null,
+       "mode": "primitive",
+       "request": {
+        "inputs": {
+         "x": "y"
+        },
+        "max_seconds": null,
+        "max_steps": null,
+        "target": "danger"
+       },
+       "state": "run_danger",
+       "status": "running",
+       "target": "danger",
+       "template_identity": "c08a21aab20ec60a000d42bb67756b1ac613697a7d06ff3ed8a458385d679b1c"
+      },
+      "iteration_count": 1,
       "max_iterations_reached": false,
+      "no_tool_streak": 0,
       "observation_count": 1,
+      "should_terminate": false,
       "task": "do it",
       "tool_input": {
        "x": "y"
       },
+      "tool_keys": [
+       "x"
+      ],
       "tool_name": "danger"
      },
      "parameters": {
@@ -395,25 +490,36 @@
    "final_context": {
     "agent_trace": [
      {
-      "action": "danger({'x': 'y'})",
+      "action": "danger(['x'])",
       "iteration": 1,
       "observation": "danger done",
       "thought": "",
-      "tool_input": {
-       "x": "y"
-      },
+      "tool_input_keys": [
+       "x"
+      ],
       "tool_status": "success"
      }
     ],
     "approval_granted": false,
     "approval_required": true,
+    "call_result": {
+     "instance_identity": null,
+     "reason": "approval_denied",
+     "state": "run_danger",
+     "status": "failed",
+     "target": "danger",
+     "template_identity": "c08a21aab20ec60a000d42bb67756b1ac613697a7d06ff3ed8a458385d679b1c"
+    },
     "iteration_count": 3,
     "max_iterations_reached": true,
     "observation_count": 1,
     "observations": [
-     "[Step 1] Tool: danger | Input: {'x': 'y'} | Result: danger done"
+     "[Step 1] Tool: danger | Input keys: ['x'] | Result: danger done"
     ],
-    "should_terminate": true,
+    "refused_actions": [
+     "danger(['x']): was refused by the human approver and was not performed."
+    ],
+    "should_terminate": false,
     "task": "do it",
     "tool_input": {
      "x": "y"
@@ -440,37 +546,37 @@
     {
      "head": "Determine the value of the field 'tool_name' (str). There is",
      "messages": 2,
-     "sha256": "45abd67213879e99a06679c208cf74b7041245c6ac7f727214ea7d0271504307"
+     "sha256": "71467eafa66dd25e5c407a3418ac6615d8856d48401f00e7d6f7936919a85a69"
     },
     {
      "head": "Determine the value of the field 'tool_input' (dict). There ",
      "messages": 2,
-     "sha256": "fc40ec27c1e59913177b6b18c26a8c7c1b82b90a3ce9e0912ab46b8dacc26f12"
+     "sha256": "b6c409ff30e04d86e641242edeb46a24b7ae3852528e5f8110b5c8eceebf5a22"
     },
     {
      "head": "Determine the value of the field 'should_terminate' (bool). ",
      "messages": 2,
-     "sha256": "abc965455a3f0612d349779f93e44c11dc99f16f5c6bc422bff42b60204c524f"
+     "sha256": "de274a40234cfdbc8499e7c15a6b9824d3c983e9ece22b2d14dbb3635126db13"
     },
     {
      "head": "Determine the value of the field 'tool_name' (str). There is",
      "messages": 2,
-     "sha256": "f273a27e8507b803768aa21325f15431be9f5789e161f5f769138be7e88ca0e3"
+     "sha256": "c7bbf5a5fd56d952bd0ca67d7d888d5e894f3ab1445d8eb6004cc565897cf494"
     },
     {
      "head": "Determine the value of the field 'tool_input' (dict). There ",
      "messages": 2,
-     "sha256": "74a82796eb7d651d778eef39dc363287705bbc97dc3b114b7e24c6da50aae838"
+     "sha256": "5f7f2f859411e23fcfc41de92aa60aae588a0259cdb03b2c9b8346c45530948f"
     },
     {
      "head": "Determine the value of the field 'should_terminate' (bool). ",
      "messages": 2,
-     "sha256": "7ab0094f2e423c34cb3372e874b9edcf5ae80b52ae720441b4ef85888d5e1861"
+     "sha256": "e21f9b7b4288fd6c11c77616d5a84c7b8c08cbcbd957ce6312f4179151d79447"
     },
     {
      "head": "<task>\nYou are the Response Generation component of a state ",
      "messages": 2,
-     "sha256": "7d88e2e12a46cb96c089e218a4a182443d11e138b19a6902e4611d643f4f9cfe"
+     "sha256": "8ef7743c5b322bf2c72ac138df480f2e834ddb419e39073476865e68093e7add"
     }
    ],
    "runs": [
@@ -478,7 +584,7 @@
    ],
    "status": "aborted",
    "stop_reason": "max_iterations",
-   "trace": "AgentTrace(tool_calls=[ToolCall(tool_name='danger', parameters={'x': 'y'}, reasoning='')], total_iterations=3)",
+   "trace": "AgentTrace(tool_calls=[ToolCall(tool_name='danger', parameters={'x': '<omitted>'}, reasoning='')], total_iterations=3)",
    "usage": {
     "by_kind": {
      "extract": {
@@ -909,22 +1015,31 @@
    "final_context": {
     "agent_trace": [
      {
-      "action": "add({'a': 2, 'b': 3})",
+      "action": "add(['a', 'b'])",
       "iteration": 1,
-      "observation": "5",
+      "observation": 5,
       "thought": "",
-      "tool_input": {
-       "a": 2,
-       "b": 3
-      },
+      "tool_input_keys": [
+       "a",
+       "b"
+      ],
       "tool_status": "success"
      }
     ],
+    "call_result": {
+     "instance_identity": null,
+     "reason": null,
+     "state": "run_add",
+     "status": "ok",
+     "target": "add",
+     "template_identity": "2f0c63d660b11e3715bc2ec9c1a66df99a7f53a84dba8931cca2df13df30f356",
+     "value": 5
+    },
     "iteration_count": 2,
     "max_iterations_reached": false,
     "observation_count": 1,
     "observations": [
-     "[Step 1] Tool: add | Input: {'a': 2, 'b': 3} | Result: 5"
+     "[Step 1] Tool: add | Input keys: ['a', 'b'] | Result: 5"
     ],
     "should_terminate": true,
     "task": "add 2 and 3",
@@ -954,27 +1069,27 @@
     {
      "head": "Determine the value of the field 'tool_name' (str). There is",
      "messages": 2,
-     "sha256": "e81e8299798567e4ac5c2e93ea38a88746d1e329efb782f0c2d64f53224b5e9b"
+     "sha256": "fce53c016f65f0f0fe02bc166a8ed2eaed67c9abe96d85fb6c651127a129abcf"
     },
     {
      "head": "Determine the value of the field 'tool_input' (dict). There ",
      "messages": 2,
-     "sha256": "46935a4b105dbd90b9c2ae1ebc33c9ea4e46a6c127649c1ec015340336c31f0c"
+     "sha256": "32d3805ad2c4cb958ef042969ebac8130d47ea1d6bab6389b6335a05180d35b9"
     },
     {
      "head": "Determine the value of the field 'should_terminate' (bool). ",
      "messages": 2,
-     "sha256": "1882efc99357ce0b65f9fbab29896e3ba73b2fc6c98413fd1e79f07bf50187bc"
+     "sha256": "46d2156390254d02378d7ba537b99852c6cf01ed427418b3587d14e85baa18c4"
     },
     {
      "head": "<task>\nYou are the Response Generation component of a state ",
      "messages": 2,
-     "sha256": "72389d44846a6ca4aa76c8e6a9f343d2ff9ce9d428d58cfad9563b824a11f784"
+     "sha256": "1834030ad92ac2ec460fdd680ed344331232fa1eb8763a7e8284602af64920e2"
     }
    ],
    "status": "ok",
    "stop_reason": "answered",
-   "trace": "AgentTrace(tool_calls=[ToolCall(tool_name='add', parameters={'a': 2, 'b': 3}, reasoning='')], total_iterations=2)",
+   "trace": "AgentTrace(tool_calls=[ToolCall(tool_name='add', parameters={'a': '<omitted>', 'b': '<omitted>'}, reasoning='')], total_iterations=2)",
    "usage": {
     "by_kind": {
      "extract": {
@@ -1007,22 +1122,31 @@
    "final_context": {
     "agent_trace": [
      {
-      "action": "add({'a': 2, 'b': 3})",
+      "action": "add(['a', 'b'])",
       "iteration": 1,
-      "observation": "5",
+      "observation": 5,
       "thought": "",
-      "tool_input": {
-       "a": 2,
-       "b": 3
-      },
+      "tool_input_keys": [
+       "a",
+       "b"
+      ],
       "tool_status": "success"
      }
     ],
+    "call_result": {
+     "instance_identity": null,
+     "reason": null,
+     "state": "run_add",
+     "status": "ok",
+     "target": "add",
+     "template_identity": "2f0c63d660b11e3715bc2ec9c1a66df99a7f53a84dba8931cca2df13df30f356",
+     "value": 5
+    },
     "iteration_count": 2,
     "max_iterations_reached": false,
     "observation_count": 1,
     "observations": [
-     "[Step 1] Tool: add | Input: {'a': 2, 'b': 3} | Result: 5"
+     "[Step 1] Tool: add | Input keys: ['a', 'b'] | Result: 5"
     ],
     "should_terminate": true,
     "task": "add 2 and 3",
@@ -1052,27 +1176,27 @@
     {
      "head": "Determine the value of the field 'tool_name' (str). There is",
      "messages": 2,
-     "sha256": "e81e8299798567e4ac5c2e93ea38a88746d1e329efb782f0c2d64f53224b5e9b"
+     "sha256": "fce53c016f65f0f0fe02bc166a8ed2eaed67c9abe96d85fb6c651127a129abcf"
     },
     {
      "head": "Determine the value of the field 'tool_input' (dict). There ",
      "messages": 2,
-     "sha256": "46935a4b105dbd90b9c2ae1ebc33c9ea4e46a6c127649c1ec015340336c31f0c"
+     "sha256": "32d3805ad2c4cb958ef042969ebac8130d47ea1d6bab6389b6335a05180d35b9"
     },
     {
      "head": "Determine the value of the field 'should_terminate' (bool). ",
      "messages": 2,
-     "sha256": "1882efc99357ce0b65f9fbab29896e3ba73b2fc6c98413fd1e79f07bf50187bc"
+     "sha256": "46d2156390254d02378d7ba537b99852c6cf01ed427418b3587d14e85baa18c4"
     },
     {
      "head": "<task>\nYou are the Response Generation component of a state ",
      "messages": 2,
-     "sha256": "72389d44846a6ca4aa76c8e6a9f343d2ff9ce9d428d58cfad9563b824a11f784"
+     "sha256": "1834030ad92ac2ec460fdd680ed344331232fa1eb8763a7e8284602af64920e2"
     }
    ],
    "status": "ok",
    "stop_reason": "answered",
-   "trace": "AgentTrace(tool_calls=[ToolCall(tool_name='add', parameters={'a': 2, 'b': 3}, reasoning='')], total_iterations=2)",
+   "trace": "AgentTrace(tool_calls=[ToolCall(tool_name='add', parameters={'a': '<omitted>', 'b': '<omitted>'}, reasoning='')], total_iterations=2)",
    "usage": {
     "by_kind": {
      "extract": {

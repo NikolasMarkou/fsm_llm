@@ -1,25 +1,25 @@
-"""The graph templates of ``react`` and ``reflexion`` against the handler path and against their own golden (plans 31d45e86, 984b4c50 and b6b24aef).
+"""The shipped graph templates of ``react`` and ``reflexion`` against their own golden and against the RECORDED handler path (plans 31d45e86, 984b4c50 and b6b24aef).
 
-``tests/fixtures/graph_templates/<name>.json`` are patterns written as graph TEMPLATES: kind ``pattern``,
-``body.fsm`` carries a ``template`` header, no handler, no hook, no callable, only the forms of the one graph
-(``set``, ``visits``, ``call`` of a primitive, ``obj``, ``result``) and ``$each`` over the ``tools`` option,
-which generates one ``call`` state per tool of the run. ``react_approval`` and ``reflexion_approval`` are the
-same documents run with the ``approval`` variant. ``pattern_runs.run_graph_row`` expands a row (options from
-the tools, ``agents.pattern_tools.tool_options``) and returns the shape of ``run_case``, so a row compares
-the SAME scripted model, tools and approver on both paths: the sha256 of every request the model received,
-the full normalised requests, and the outcome.
+``agents/patterns/react.json`` and ``reflexion.json`` are patterns written as graph TEMPLATES: kind
+``pattern``, ``body.fsm`` carries a ``template`` header, no handler, no hook, no callable, only the forms of
+the one graph (``set``, ``visits``, ``call`` of a primitive, ``obj``, ``result``) and ``$each`` over the
+``tools`` option, which generates one ``call`` state per tool of the run. ``react_approval`` and
+``reflexion_approval`` are the same documents run with the ``approval`` variant. ``pattern_runs.run_graph_row``
+expands a row (options from the tools, ``agents.pattern_tools.tool_options``) and returns the shape of
+``run_case``: the sha256 of every request the model received, the full normalised requests, and the outcome.
 
-Three things are pinned here (D-002 of plan 984b4c50):
+Until plan b6b24aef step 5 these rows were also run on the handler react and reflexion, request for request.
+That path is deleted: what it did on each row is the recorded fixture
+``tests/fixtures/executables/graph_mode_expected.json`` (``tests/handler_frozen.py``, section ``rows``),
+frozen from commit 63e19c04. Three things are pinned here (D-002 of plan 984b4c50):
 
 1. The graph form's OWN golden, ``tests/fixtures/executables/pattern_graph_request_bytes.json``, written
    by ``python -m tests.executables_corpus --write``: every row of ``pattern_runs.GRAPH_ROWS`` sends
    exactly the recorded requests and ends with the recorded outcome.
-2. The rows that are still byte equal to the handler path, held by strict equality with the handler run
-   (not with the golden of the handler path, which is the parent's and is never regenerated).
-3. For every other row, the exact enumerated differences from the handler path: ``graph_differences.
-   explain_run`` names the kinds of difference of each request that differs, and the table below is the
-   whole list. A difference outside it (a kind not listed for that row and request, or any text
-   ``explain`` cannot attribute to a kind) fails the row.
+2. The rows that were byte equal to the handler path: the graph sends the recorded handler requests.
+3. For every other row, the exact enumerated differences from the recorded handler requests (the
+   ``explain`` column of the record, made with ``graph_differences.explain_run`` when the handler path
+   still existed): the table below is the whole list, and the record must say exactly that.
 
 The enumerated differences (what the model sees, never what the run does: the outcome of every row is
 equal to the handler path, with the tool inputs read as key names, D-001 of plan b6b24aef):
@@ -46,6 +46,7 @@ import pytest
 
 from fsm_llm.core.verify.check import check_fsm
 from tests import graph_differences as diff
+from tests import handler_frozen as hf
 from tests import pattern_runs as runs
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
 
@@ -115,9 +116,9 @@ def _keys_only(outcome: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@functools.cache
 def _handler(name: str) -> dict[str, Any]:
-    return runs.run_case(name)
+    """The RECORDED handler run of row *name*: ``{"requests", "outcome", "explain"}``."""
+    return hf.cell("rows", name)  # type: ignore[no-any-return]
 
 
 @functools.cache
@@ -170,8 +171,11 @@ class TestTheGraphDocuments:
             "variants",
         }
         assert document["body"]["handlers"] == []
-        assert set(document.get("requires", {})) <= {"tools"}
-        assert document["lifecycle"] == "draft"
+        # the tools are a host object (`callables: [tools]`, as the handler files claimed), nothing else is
+        requires = document.get("requires", {})
+        assert set(requires) <= {"tools", "callables"}
+        assert requires.get("callables", ["tools"]) == ["tools"]
+        assert document["lifecycle"] == "builtin"
         body = json.dumps(document["body"])
         for binding in ('"hooks"', '"callables"', '"registry"', '"run"'):
             assert binding not in body
@@ -180,7 +184,7 @@ class TestTheGraphDocuments:
     def test_a_document_is_a_template_with_a_header_of_its_id_alone(self, name):
         document = _template(name)
         fsm = document["body"]["fsm"]
-        assert fsm["template"] == {"id": document["id"]}
+        assert fsm["template"] == {"id": f"{document['id']}_graph"}
         assert fsm["version"] == "5.0"
         assert "run_tool" not in fsm["states"]
         assert set(document["body"]["options_schema"]["properties"]) == {
@@ -212,7 +216,10 @@ class TestTheGraphDocuments:
     ):
         definition = _instance(name)
         body = definition.model_dump(mode="json", exclude_none=True)
-        report = check_fsm(body, inputs=_template(name)["contract"]["inputs"])
+        # the agent seeds ``agent_trace`` itself, so for the analysis it is an input beside the contract's
+        report = check_fsm(
+            body, inputs=[*_template(name)["contract"]["inputs"], "agent_trace"]
+        )
         assert report.load_errors == []
         # the data-flow analysis is conservative about a handler-only key read with no default
         # (`forced_stop_reason`) or set on some paths only; nothing else is an error
@@ -306,14 +313,15 @@ class TestTheGraphGolden:
         )
         assert run["outcome"] == want["outcome"], f"{name}: the outcome moved"
 
-    def test_the_golden_is_a_file_of_its_own_and_the_handler_golden_is_not_it(self):
+    def test_the_golden_is_a_file_of_its_own_and_not_a_copy_of_the_recorded_handler_rows(
+        self,
+    ):
         from tests.executables_corpus import REQUEST_BYTES_PATH
 
         assert GRAPH_REQUEST_BYTES_PATH != REQUEST_BYTES_PATH
-        handler = json.loads(REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
-        # the rows that differ from the handler path are not the handler golden's bytes
-        assert _GOLDEN["react"]["requests"][-1] != handler["react"]["requests"][-1], (
-            "the graph golden of a differing row must not be a copy of the handler golden"
+        # the rows that differ from the handler path are not the handler's bytes
+        assert _GOLDEN["react"]["requests"][-1] != _handler("react")["requests"][-1], (
+            "the graph golden of a differing row must not be a copy of the handler record"
         )
 
 
@@ -342,8 +350,10 @@ class TestTheEnumeratedDifferences:
 
     @pytest.mark.parametrize("name", sorted(_DIFFERENCES))
     def test_the_row_differs_by_exactly_the_enumerated_kinds(self, name):
-        found = diff.explain_run(_handler(name), _graph(name))
-        assert found == {i: frozenset(k) for i, k in _DIFFERENCES[name].items()}, (
+        recorded = _handler(name)["explain"]
+        assert recorded == {
+            str(i): sorted(k) for i, k in sorted(_DIFFERENCES[name].items())
+        }, (
             f"{name}: the differences moved (a kind 'unexplained' is a difference outside the list)"
         )
 
@@ -355,6 +365,10 @@ class TestTheEnumeratedDifferences:
             r["label"] for r in handler["requests"]
         ]
         assert graph["outcome"] == _keys_only(handler["outcome"])
+        # the recorded explanation holds only for the graph requests it was made against
+        for index, differing in _DIFFERENCES[name].items():
+            assert differing  # a listed index is a request that really differed
+            assert graph["requests"][index] != handler["requests"][index], (name, index)
 
     def test_no_row_lists_a_kind_outside_the_vocabulary(self):
         listed = set().union(
@@ -363,28 +377,29 @@ class TestTheEnumeratedDifferences:
         assert listed <= diff.KINDS
         assert "unexplained" not in listed
 
-    def test_the_empty_input_call_is_the_same_call_on_both_paths(self):
+    def test_the_empty_input_call_is_the_same_call_as_the_handler_paths(self):
         """The recovered input is what the tool receives AND what the observation prints."""
         from fsm_llm.tools import ToolRegistry
 
-        seen: list[list[tuple[str, dict[str, Any]]]] = []
+        seen: list[tuple[str, dict[str, Any]]] = []
         original = ToolRegistry.execute
 
         def spy(self, tool_call, **kwargs):
-            seen[-1].append((tool_call.tool_name, dict(tool_call.parameters)))
+            seen.append((tool_call.tool_name, dict(tool_call.parameters)))
             return original(self, tool_call, **kwargs)
 
         ToolRegistry.execute = spy  # type: ignore[method-assign]
         try:
-            seen.append([])
-            runs.run_case("react_empty_input")
-            seen.append([])
             uncached = runs.run_graph_case(
                 runs.graph_doc("react"), script={"tool_input": {}}
             )
         finally:
             ToolRegistry.execute = original  # type: ignore[method-assign]
-        assert seen[0] == seen[1] == [("search", {"x": runs._TASK})]
+        # the handler path recovered the task text as the one string parameter, and so does the graph
+        assert seen == [("search", {"x": runs._TASK})]
+        assert _handler("react_empty_input")["outcome"]["tools"] == [
+            ["search", {"x": runs._TASK}]
+        ]
         # the observation names the key the call passed, never the task text it recovered (D-001)
         assert uncached["outcome"]["tools"] == [["search", ["x"]]]
 
@@ -412,15 +427,16 @@ _NEVER: dict[str, Any] = {"terminate_at": None, "pass_at": None}
 
 @functools.cache
 def _cap_runs() -> tuple[dict[str, Any], dict[str, Any]]:
-    """The handler run and the graph run of reflexion that never passes and never terminates (max 10)."""
-    case = runs.Case(runs._react("reflexion", max_iterations=10), script=_NEVER)
-    return runs._run(case), runs.run_graph_case(
+    """The RECORDED handler run and the live graph run of reflexion that never passes and never
+    terminates (max 10)."""
+    graph = runs.run_graph_case(
         runs.graph_doc("reflexion"), script=_NEVER, max_iterations=10
     )
+    return hf.section("cap"), graph
 
 
 class TestTheReflectionCap:
-    """The cap on reflections is not a corpus row: it is run here against the handler path."""
+    """The cap on reflections is not a corpus row: it is run here against the recorded handler path."""
 
     def test_the_third_reflection_forces_the_stop_on_the_same_requests(self):
         handler, graph = _cap_runs()
@@ -442,8 +458,8 @@ class TestTheReflectionCap:
         assert graph["outcome"]["tools"] == _keys_only(handler["outcome"])["tools"]
 
     def test_the_differences_are_the_listed_kinds_and_one_key_order(self):
-        handler, graph = _cap_runs()
-        found = diff.explain_run(handler, graph)
+        handler, _graph_run = _cap_runs()
+        found = {int(i): set(k) for i, k in handler["explain"].items()}
         assert set().union(*found.values()) <= diff.KINDS
         assert found[26] == {
             "call_result_visible",

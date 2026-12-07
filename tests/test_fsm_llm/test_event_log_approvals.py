@@ -37,6 +37,7 @@ from fsm_llm.policy import ApprovalDeniedError, ApprovalRequest, HumanInTheLoop
 from fsm_llm.runtime import EventLog, LogWriteError
 from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.tools import ToolCall
+from tests.handler_react import HandlerReactAgent
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm.event_log_support import tree_files
 from tests.test_fsm_llm_agents.test_hitl_security import (
@@ -563,7 +564,9 @@ def _no_clock(value: Any) -> Any:
     return value
 
 
-def _observed(log: EventLog | None, *, use_async: bool) -> dict[str, Any]:
+def _observed(
+    log: EventLog | None, *, use_async: bool, agent_class: type = ReactAgent
+) -> dict[str, Any]:
     """Run the approving-then-denying agent flow and return everything a verdict touches: the
     requests the approver saw (RAW), the tool runs, every driver write to the context (grants
     included), the answer and the approval keys of the final context."""
@@ -580,7 +583,7 @@ def _observed(log: EventLog | None, *, use_async: bool) -> dict[str, Any]:
         return n % 2 == 0
 
     llm = _ForgingLLM(lambda: "danger", forge=lambda: False)
-    agent = ReactAgent(
+    agent = agent_class(
         tools=_registry(executions, "danger"),
         config=_config(),
         llm_interface=llm,
@@ -611,15 +614,26 @@ def _observed(log: EventLog | None, *, use_async: bool) -> dict[str, Any]:
 
 class TestLogOnEqualsLogOff:
     @pytest.mark.parametrize("use_async", [False, True], ids=["sync", "async"])
+    @pytest.mark.parametrize(
+        "agent_class", [HandlerReactAgent, ReactAgent], ids=["handler", "graph"]
+    )
     def test_every_verdict_grant_request_and_driver_write_is_equal(
-        self, tmp_path: Path, use_async: bool
+        self, tmp_path: Path, use_async: bool, agent_class: type
     ):
-        off = _observed(None, use_async=use_async)
+        """The handler loop (the presets) writes driver grants into the context; the graph (``react``)
+        holds none in the context at all (the engine's in-memory grant), so its equality covers the asks,
+        the runs and the writes it does make."""
+        off = _observed(None, use_async=use_async, agent_class=agent_class)
         assert off["asks"] and off["executions"]
-        assert any(_GRANT_KEY in w for w in off["writes"])  # the grants are in play
+        if agent_class is HandlerReactAgent:
+            assert any(_GRANT_KEY in w for w in off["writes"])  # the grants are in play
+        else:
+            assert not any(
+                _GRANT_KEY in w for w in off["writes"]
+            )  # the grant is no context key
         for privacy in ("values", "shape"):
             with EventLog(tmp_path / privacy, privacy=privacy) as on_log:
-                on = _observed(on_log, use_async=use_async)
+                on = _observed(on_log, use_async=use_async, agent_class=agent_class)
                 assert _approval_events(on_log, _only_cid(on_log))
             assert on == off, privacy
 

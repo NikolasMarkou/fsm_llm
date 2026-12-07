@@ -102,13 +102,6 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
     "orchestrator_keys": (lambda: pf.build_orchestrator_fsm(_KEYS), True),
     "adapt": (lambda: fd.build_adapt_fsm(), True),
     "adapt_depth": (lambda: fd.build_adapt_fsm(max_depth=5), True),
-    # reflexion
-    "reflexion": (lambda: pf.build_reflexion_fsm(_registry(*_TOOLS)), True),
-    "reflexion_approval": (
-        lambda: pf.build_reflexion_fsm(_registry(*_TOOLS), _TASK, True, _KEYS),
-        True,
-    ),
-    "reflexion_empty": (lambda: pf.build_reflexion_fsm(ToolRegistry()), True),
     # plan-execute
     "plan_execute": (lambda: pf.build_plan_execute_fsm(), True),
     "plan_execute_empty": (lambda: pf.build_plan_execute_fsm(ToolRegistry()), True),
@@ -116,7 +109,10 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
         lambda: pf.build_plan_execute_fsm(_registry(*_TOOLS), _TASK),
         True,
     ),
-    # react
+    # react: ``build_react_fsm`` is the PRIVATE handler base (``patterns/react_base.json``, plan b6b24aef
+    # step 5), the loop the handler presets and the reasoning agent run on; public ``react`` and
+    # ``reflexion`` are graph templates, held by ``pattern_graph_request_bytes.json`` and
+    # ``agent_preview_golden.json``, not by a fixture of this table
     "react": (lambda: fd.build_react_fsm(_registry(*_TOOLS)), True),
     "react_task_keys": (
         lambda: fd.build_react_fsm(_registry(*_TOOLS), _TASK, context_keys=_KEYS),

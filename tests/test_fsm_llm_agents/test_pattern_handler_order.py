@@ -61,7 +61,8 @@ class TestGoldenFixture:
                 assert has == (name.endswith(("_approval", "_denied"))), name
 
     def test_the_gate_runs_before_everything_else_of_its_pattern(self):
-        for name in ("react_approval", "reflexion_approval"):
+        # the handler loop only: the shipped ``react`` and ``reflexion`` are graphs with no handler
+        for name in ("verified_react_approval",):
             first = _GOLDEN[name][0]
             assert first[0] == "AgentHITLGate", name
             assert first[5] == min(row[5] for row in _GOLDEN[name]), name
@@ -92,7 +93,7 @@ class TestGoldenHandlers:
             return api
 
         model = runs.ScriptedModel()
-        agent = runs._cases()["react"].build(model)
+        agent = runs._cases()["verified_react_approval"].build(model)
         monkeypatch.setattr(BaseAgent, "_prepare_run_api", spy)
         agent.run("first task")
         model.counts.clear()

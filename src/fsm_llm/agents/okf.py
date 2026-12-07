@@ -114,6 +114,10 @@ OKF_TOOL_PARAMETERS: dict[str, dict[str, Any]] = {
                 "description": "Number of concepts to skip (default 0).",
             },
         },
+        # every parameter is optional: an explicit empty list, because a graph pattern reads a schema
+        # with NO ``required`` key as all required (``agents.pattern_tools``) and would end a call with
+        # no input `failed/inputs_missing`
+        "required": [],
     },
     "okf_read": {
         "properties": {

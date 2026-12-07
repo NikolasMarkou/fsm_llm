@@ -966,8 +966,11 @@ class TestTimedOutApprovedCallRunsOnce:
     delta (grant and selection stay in context). The same grant must not run
     the tool again unasked; the callback is asked again instead."""
 
-    def test_timed_out_call_is_not_replayed(self, timing_factor):
+    @pytest.mark.parametrize("graph", [False, True], ids=["handler", "graph"])
+    def test_timed_out_call_is_not_replayed(self, timing_factor, graph):
         import threading
+
+        from tests.handler_react import HandlerReactAgent
 
         harness = _FlagHarness()
         release = threading.Event()
@@ -995,7 +998,10 @@ class TestTimedOutApprovedCallRunsOnce:
             harness.asks.append(request.tool_name)
             return next(answers, False)
 
-        agent = ReactAgent(
+        # The handler loop (the presets) times a handler out and keeps the grant in the context, so the
+        # second ask is the check. The graph react has no handler to time out (the engine asks once per
+        # visit and runs the tool once after the grant): its ask count is one and the tool still runs once.
+        agent = (ReactAgent if graph else HandlerReactAgent)(
             tools=harness.registry,
             config=AgentConfig(model="mock/model", max_iterations=6),
             hitl=HumanInTheLoop(approval_callback=decide),
@@ -1008,7 +1014,10 @@ class TestTimedOutApprovedCallRunsOnce:
             release.set()
         assert started.is_set(), "the approved call never reached the tool"
         assert body_runs == ["1"], f"approved call ran {len(body_runs)} times"
-        assert harness.asks == ["danger", "danger"], f"asks: {harness.asks}"
+        if graph:
+            assert harness.asks == ["danger"], f"asks: {harness.asks}"
+        else:
+            assert harness.asks == ["danger", "danger"], f"asks: {harness.asks}"
 
 
 _FORGED = "FORGED"

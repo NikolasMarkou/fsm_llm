@@ -41,8 +41,8 @@ _FIRST_FOUR = [
 
 
 def _loop_doc(doc_id: str = "user.loop", *, gate: bool = False) -> dict[str, Any]:
-    """The react file under a new id; without the gate it keeps the four loop handlers."""
-    doc = pf.load_document("react")
+    """The private handler react file (``react_base``) under a new id; without the gate it keeps the four loop handlers."""
+    doc = pf.load_document("react_base")
     doc["id"] = doc_id
     if not gate:
         doc["capabilities"] = ["tools"]

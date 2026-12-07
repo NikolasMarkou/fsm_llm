@@ -42,17 +42,19 @@ from tests.executables_corpus import fsm_cases
 _Definition = dict[str, Any]
 _Problems = list[str]
 
-#: Every tool loop, with and without approval and classification.
+#: Every HANDLER tool loop, with and without approval and classification. Plan b6b24aef step 5: the shipped
+#: ``react`` and ``reflexion`` are graph templates (no ``think`` -> ``act`` fallback edge: the call states are
+#: generated and the model's stop is the ``no_tool`` route; their shape is pinned by
+#: ``test_graph_pattern_bytes.py`` and the recorded rows); these rows read the private handler base, which
+#: the presets and ``parallel_react`` still run.
 _LOOPS = (
     "react",
     "react_approval",
     "react_classification",
     "react_classification_approval",
-    "reflexion",
-    "reflexion_approval",
     "parallel_react",
 )
-_APPROVAL = ("react_approval", "react_classification_approval", "reflexion_approval")
+_APPROVAL = ("react_approval", "react_classification_approval")
 
 
 def definitions() -> dict[str, _Definition]:
@@ -257,11 +259,6 @@ _ANY = {
 }
 _STR = {
     "maker_checker": (("check", "checker_feedback"),),
-    "reflexion": (
-        ("evaluate", "evaluation_feedback"),
-        ("reflect", "reflection"),
-        ("reflect", "lessons"),
-    ),
     "plan_execute_tools": (("execute_step", "step_result"),),
     "adapt": (("attempt", "attempt_result"),),
 }
@@ -312,7 +309,6 @@ def context_key_problems(definition: _Definition) -> _Problems:
 _SILENT_BULK = (
     ("react", "think"),
     ("react_approval", "think"),
-    ("reflexion", "think"),
     ("rewoo", "plan_all"),
     ("orchestrator", "orchestrate"),
     ("orchestrator", "collect"),
@@ -362,10 +358,6 @@ class TestRulesHoldToday:
     def test_think_and_act_conclude_on_evidence_or_a_forced_stop(self, defs, name):
         edges = (("think", "should_terminate"), ("act", "should_terminate"))
         assert conclude_problems(defs[name], edges) == []
-
-    def test_reflexion_evaluate_concludes_on_evidence_or_a_forced_stop(self, defs):
-        edges = (("evaluate", "evaluation_passed"),)
-        assert conclude_problems(defs["reflexion"], edges) == []
 
     @pytest.mark.parametrize("name", _APPROVAL)
     def test_await_approval_extracts_and_speaks_nothing(self, defs, name):

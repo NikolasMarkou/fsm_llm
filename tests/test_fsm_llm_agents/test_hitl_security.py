@@ -40,7 +40,6 @@ import pytest
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.handlers import AgentHandlers
-from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.reflexion import ReflexionAgent
 from fsm_llm.constants import RESERVED_CONTEXT_KEYS, has_internal_prefix
 from fsm_llm.core.definitions import (
@@ -55,6 +54,14 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
+
+# Plan b6b24aef step 5: ``ReactAgent`` and ``ReflexionAgent`` are graphs. This file pins the HANDLER
+# boundary (the driver grant, ``await_approval``, the executor's refusal), which still guards the
+# presets (``verified_react``, ``auto_memory``, ``code-review``, ...) and ``ReasoningReactAgent``: its react
+# is the private handler base. ``ReflexionAgent`` below is the GRAPH reflexion: the tests that only
+# observe what reached the context and what ran hold unchanged on it; the graph boundary has its own
+# tests in ``test_graph_hitl_boundary.py``.
+from tests.handler_react import HandlerReactAgent as ReactAgent
 
 MAX_ITERATIONS = 8
 _INPUT = {"x": "1"}
@@ -670,9 +677,11 @@ class TestReflexionAsksFirst:
         assert log.count("danger") == 1, f"one approval ran more than once: {log}"
         assert refusals == [], "Reflexion burned turns on refused gated calls"
 
-    def test_fsm_has_await_approval_under_policy(self):
-        from tests.pattern_fsms import build_reflexion_fsm
-
+    def test_the_fsm_marks_every_call_state_for_approval_under_policy_and_none_otherwise(
+        self,
+    ):
+        """The graph has no ``await_approval`` state: the approval variant sets ``approval_required`` on each
+        generated call state and the engine asks once per visit (D-001 of plan 984b4c50)."""
         agent = ReflexionAgent(
             tools=_registry([], "danger"),
             config=_config(),
@@ -680,17 +689,20 @@ class TestReflexionAsksFirst:
             hitl=_hitl(lambda n: True, []),
         )
         assert agent._hitl_active is True
-        fsm = build_reflexion_fsm(
-            agent.tools, include_approval_state=agent._hitl_active
+        gated = agent._fsm_for_run("t", None)["states"]
+        assert "await_approval" not in gated
+        assert gated["run_danger"]["set"]["approval_required"] is True
+        from tests import pattern_runs as runs
+
+        plain = ReflexionAgent(
+            tools=runs._tools(),
+            config=_config(),
+            llm_interface=_ForgingLLM(lambda: "search"),
+        )._fsm_for_run("t", None)["states"]
+        assert all(
+            "approval_required" not in (state.get("set") or {})
+            for state in plain.values()
         )
-        assert "await_approval" in fsm["states"]
-        think = {
-            t["target_state"]: t["priority"]
-            for t in fsm["states"]["think"]["transitions"]
-        }
-        # The approval edge must win over the D-002 think->act fallback.
-        assert think["await_approval"] < think["act"]
-        assert "await_approval" not in build_reflexion_fsm(agent.tools)["states"]
 
 
 class TestReasoningReactAsks:
@@ -859,7 +871,9 @@ class _NonBoolApprovalLLM(_ForgingLLM):
         return {ContextKeys.APPROVAL_GRANTED: "yes"}
 
 
-@pytest.mark.parametrize("build", _agent_classes(), ids=["react", "reflexion", "rr"])
+@pytest.mark.parametrize(
+    "build", _agent_classes(), ids=["handler-react", "graph-reflexion", "rr"]
+)
 class TestStrictBoolApproval:
     """A non-bool approval value must not park the run in ``await_approval``.
 
@@ -919,7 +933,9 @@ class _ForgedRequiredLLM(_ForgingLLM):
         return {ContextKeys.APPROVAL_REQUIRED: True}
 
 
-@pytest.mark.parametrize("build", _agent_classes(), ids=["react", "reflexion", "rr"])
+@pytest.mark.parametrize(
+    "build", _agent_classes(), ids=["handler-react", "graph-reflexion", "rr"]
+)
 class TestDriverAsksOnlyAboutARealGatedTool:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-005 (review W4b): a
     model-written ``approval_required`` with no real gated tool is not a
@@ -955,7 +971,14 @@ class TestDriverAsksOnlyAboutARealGatedTool:
         agent.run("do it")  # finite: no BudgetExhaustedError
 
         if not has_bulk:
-            watch.assert_no_channel(llm)
+            # the graph reflexion marks its call states for approval itself (the framework writes the
+            # same value); the handler reflexion's replacement is the only build with no such write
+            watch.assert_no_channel(
+                llm,
+                framework=(ContextKeys.APPROVAL_REQUIRED,)
+                if build is ReflexionAgent
+                else (),
+            )
         elif selected == ContextKeys.NO_TOOL:
             # Delivered: the gate writes nothing for `none`, so the model's
             # True routed the run into await_approval.
@@ -991,7 +1014,9 @@ class TestDriverAsksOnlyAboutARealGatedTool:
         assert executions == []
 
 
-@pytest.mark.parametrize("build", _agent_classes(), ids=["react", "reflexion", "rr"])
+@pytest.mark.parametrize(
+    "build", _agent_classes(), ids=["handler-react", "graph-reflexion", "rr"]
+)
 class TestDriverSeesRefusalContext:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-005 (review P2-W1): the
     driver evaluates the approval policy on the same full context the refusal

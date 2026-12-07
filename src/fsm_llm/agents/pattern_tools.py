@@ -43,6 +43,8 @@ from fsm_llm.tools import ToolRegistry
 __all__ = ["tool_options"]
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+# A tool is a `call` target, and a target id starts with a letter or a digit (`core.definitions` target pattern)
+_TOOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_]{0,63}")
 _SCALARS = (str, int, float, bool)
 
 
@@ -120,10 +122,10 @@ def tool_options(registry: ToolRegistry | None) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for definition in definitions:
         name = definition.name
-        if not isinstance(name, str) or not _NAME.fullmatch(name):
+        if not isinstance(name, str) or not _TOOL_NAME.fullmatch(name):
             raise AgentError(
-                f"tool {str(name)[:60]!r} is not [A-Za-z_][A-Za-z0-9_]* (its name becomes a "
-                "state id of the graph): rename the tool"
+                f"tool {str(name)[:60]!r} is not [A-Za-z0-9][A-Za-z0-9_]* (its name becomes a "
+                "state id and a call target of the graph): rename the tool"
             )
         parameters = _parameters(name, definition.parameter_schema)
         keys = [p["name"] for p in parameters if p["source"] != "skip"]

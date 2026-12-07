@@ -386,6 +386,20 @@ function _paintDetail(contentEl, html) {
     }
 }
 
+// A tool-applying state: the `act` state of a handler loop, or one `run_<tool>` call state of a graph
+// agent (`react` and `reflexion` since plan b6b24aef step 5: one generated state per tool). The name is
+// the only fact the timeline has, so the rule is by name and is the one place that knows it.
+function _isActState(name) {
+    return name === 'act' || String(name || '').startsWith('run_');
+}
+
+// The tool a tool-applying state names: the context's own `tool_name`, else the suffix of `run_<tool>`.
+function _actToolName(target, data) {
+    const named = data?.tool_name || '';
+    if (named) return named;
+    return String(target || '').startsWith('run_') ? String(target).slice(4) : '';
+}
+
 function _enrichAgentEvents(events) {
     // Convert raw FSM events to meaningful agent events
     const enriched = [];
@@ -402,8 +416,8 @@ function _enrichAgentEvents(events) {
                     message: `Iteration ${iterCount} started — thinking`,
                     level: 'INFO'
                 });
-            } else if (target === 'act') {
-                const tool = e.data?.tool_name || '';
+            } else if (_isActState(target)) {
+                const tool = _actToolName(target, e.data);
                 enriched.push({
                     ...e,
                     event_type: 'tool_call',
@@ -821,7 +835,7 @@ function _renderAgentConversation(log) {
 
         if (entry.type === 'context' && entry.data && Object.keys(entry.data).length > 0) {
             const st = entry.state || '';
-            const style = _STATE_STYLES[st] || { label: st || 'State', color: 'var(--text)', icon: '\u2022' };
+            const style = _STATE_STYLES[_isActState(st) ? 'act' : st] || { label: st || 'State', color: 'var(--text)', icon: '\u2022' };
 
             html += '<div class="chat-bubble assistant" style="background:var(--surface-alt,#1a1c24);border-left:3px solid ' + style.color + ';">';
             html += ts;
@@ -885,7 +899,7 @@ async function _buildAgentDetail(instanceId) {
             const rawPct = Math.min(Math.round((iterCount / maxIter) * 100), 95);
             const pct = Number.isFinite(rawPct) ? Math.max(0, rawPct) : 0;
             const stateLabel = String(data.current_state || 'initializing');
-            const stateClass = stateLabel === 'think' ? 'state-think' : stateLabel === 'act' ? 'state-act' : stateLabel === 'conclude' ? 'state-conclude' : 'state-default';
+            const stateClass = stateLabel === 'think' ? 'state-think' : _isActState(stateLabel) ? 'state-act' : stateLabel === 'conclude' ? 'state-conclude' : 'state-default';
             html += '<div class="agent-progress"><div class="agent-progress-header">';
             html += `<span>Iteration <b>${iterCount}</b></span>`;
             html += `<span class="${stateClass}">${esc(stateLabel.toUpperCase())}</span>`;

@@ -1149,34 +1149,35 @@ class TestAgentRunEventsOnTheCoreLoop:
 
         assert (managed.status, managed.error) == ("completed", None)
         assert managed.result.answer == _REACT_ANSWER
-        path = [
-            "conversation_start",
-            "pre_processing",
-            "context_update",
-            "state_transition:think>act",
-            "post_processing",
-            "pre_processing",
-            "state_transition:act>think",
-            "post_processing",
-            "pre_processing",
-            "context_update",
+        # Plan b6b24aef step 5: ``react`` is a graph template, so the run walks the generated call state
+        # (``select`` routes to ``run_lookup``, the engine applies the tool, ``tool_ran`` and
+        # ``recorded_ok`` write the trace) where the handler loop had ``think > act > think``.
+        path_full = _event_path(mgr._collectors[managed.instance_id])
+        assert _event_path(mgr.global_collector) == path_full
+        transitions = [e for e in path_full if e.startswith("state_transition:")]
+        assert transitions == [
+            "state_transition:start>think",
+            "state_transition:think>select",
+            "state_transition:select>run_lookup",
+            "state_transition:run_lookup>tool_ran",
+            "state_transition:tool_ran>recorded_ok",
+            "state_transition:recorded_ok>think",
             "state_transition:think>conclude",
-            "post_processing",
-            "conversation_end",
+            "state_transition:conclude>done_ok",
         ]
-        # Lifecycle events and handler events reach the global collector and,
-        # for this instance, its own collector (F-MI-10).
-        full = [
-            "instance_launched",
-            "agent_started",
-            *path,
+        # lifecycle events bracket the run, in order; every step has its pre and its post observer
+        assert path_full[:2] == ["instance_launched", "agent_started"]
+        assert path_full[-4:] == [
             "agent_iteration",
             "agent_iteration",
             "agent_tool_call",
             "agent_completed",
         ]
-        assert _event_path(mgr._collectors[managed.instance_id]) == full
-        assert _event_path(mgr.global_collector) == full
+        assert path_full.index("conversation_start") < path_full.index(transitions[0])
+        assert path_full[-5] == "conversation_end"
+        assert path_full.count("pre_processing") == path_full.count("post_processing")
+        # one extra step: the call state is applied by `settle` after its arrival step
+        assert path_full.count("pre_processing") == len(transitions) + 1
         # No step carried a user message.
         assert {request.user_message for _, request in llm.requests} == {None}
 
@@ -1190,21 +1191,13 @@ class TestAgentRunEventsOnTheCoreLoop:
         assert status["success"] is True
         assert [tool["tool_name"] for tool in status["tools_used"]] == ["lookup"]
         log = status["conversation_log"]
-        assert [entry["type"] for entry in log] == [
-            "start",
-            "context",
-            "transition",
-            "context",
-            "transition",
-            "context",
-            "context",
-            "transition",
-            "context",
-            "end",
-        ]
+        kinds = [entry["type"] for entry in log]
+        assert kinds[0] == "start" and kinds[-1] == "end"
+        assert kinds.count("transition") == 8  # the eight steps of the graph run
+        assert set(kinds) == {"start", "context", "transition", "end"}
         rendered = json.dumps(log, default=str)
         assert "Continue." not in rendered
-        assert not any(f"[{state}]" in rendered for state in ("think", "act"))
+        assert not any(f"[{state}]" in rendered for state in ("think", "select"))
         assert _REACT_ANSWER in rendered
 
     def test_fsm_chat_path_sends_the_user_message_through_converse(self, monkeypatch):

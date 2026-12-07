@@ -153,8 +153,12 @@ class TestWebServer:
         data = resp.json()
         assert "nodes" in data
         assert "edges" in data
-        assert len(data["nodes"]) == 3  # think, act, conclude
-        assert len(data["edges"]) == 4  # the real FSM (the hand drawing had 3)
+        # react is a graph template (plan b6b24aef step 5): the drawing is the template with its example
+        # tool, one call state per tool (the handler loop had think, act, conclude)
+        ids = {node["id"] for node in data["nodes"]}
+        assert {"think", "select", "conclude", "call_failed"} <= ids
+        assert any(i.startswith("run_") for i in ids) and "act" not in ids
+        assert len(data["edges"]) > len(data["nodes"])
 
     def test_api_agent_visualize_unknown(self):
         resp = self.client.get("/api/agent/visualize?agent_type=FakeAgent")

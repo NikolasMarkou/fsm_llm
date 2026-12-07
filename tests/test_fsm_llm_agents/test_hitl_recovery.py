@@ -115,8 +115,11 @@ class TestNoRecoveryIsUnchanged:
             "properties": {"x": {"type": "string"}, "y": {"type": "string"}},
             "required": ["x", "y"],
         }
-        _ran, asked = _run(schema, lambda n: False, lambda call, ctx: True)
-        assert asked[0] == {}
+        ran, asked = _run(schema, lambda n: False, lambda call, ctx: True)
+        # The handler loop showed the human the EMPTY call. The graph (plan b6b24aef step 5) ends a call
+        # with a missing required input `failed/inputs_missing` BEFORE any ask: nothing to approve, and
+        # nothing runs (the weaker outcome for a human, the same for the boundary).
+        assert asked == [] and ran == []
 
     def test_a_filled_input_is_asked_as_given(self):
         llm = _ForgingLLM(

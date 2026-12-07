@@ -1,4 +1,8 @@
-"""ReAct FSM (``build_react_fsm``): the shipped file ``patterns/react.json``, instantiated."""
+"""ReAct FSM (``build_react_fsm``): the PRIVATE handler base ``patterns/react_base.json``, instantiated.
+
+Public ``react`` is a graph template since plan b6b24aef (step 5); this builder is the handler loop that the
+handler presets (``verified_react``, ``auto_memory``) and the reasoning agent still run on (D-003).
+"""
 
 from __future__ import annotations
 
@@ -39,7 +43,7 @@ def build_react_fsm(
     description are static, so the task never enters definition text
     (D-002 and D-008 of plan a555dcfe).
 
-    The FSM is the pattern file ``fsm_llm/agents/patterns/react.json`` with the
+    The FSM is the private base file ``fsm_llm/agents/patterns/react_base.json`` with the
     ``approval`` and ``classification`` variants selected by the two flags and
     the tool text, the intents, the output schema's field names and the caller
     keys filled by ``pattern_inputs.pattern_fsm`` (plan a555dcfe step 9): the
@@ -51,7 +55,7 @@ def build_react_fsm(
     from fsm_llm.agents.pattern_inputs import pattern_fsm
 
     return pattern_fsm(
-        load_envelope("react"),
+        load_envelope("react_base"),
         tools=registry,
         task_description=task_description,
         approval=bool(include_approval_state),

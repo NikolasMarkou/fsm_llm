@@ -154,21 +154,6 @@
     "fsm_id": "fsm_react_agent_ab091835",
     "sha256": "47dd79a7ca1d0e7a26dc3f93128292a2599dc9221b64b7c4b0ba3fcb0035fc1f"
   },
-  "agents/reflexion": {
-    "digest64": "eb91dbc37545a0b82ff657cee5341719a653d5b64b3323d84992b71459d0348e",
-    "fsm_id": "fsm_reflexion_agent_eb91dbc3",
-    "sha256": "16994cd58eddae9299df3c247eac52c786f57853b11af1fccbf8d9d5f50a8da5"
-  },
-  "agents/reflexion_approval": {
-    "digest64": "7c57f8d0dad6d309fe1ed94b2710e510048138bd5930e85ea60e7775bd818026",
-    "fsm_id": "fsm_reflexion_agent_7c57f8d0",
-    "sha256": "50dae60dd10eec1aa9f63d685533f10bd379397b448c6b0eb40ede246cd6698a"
-  },
-  "agents/reflexion_empty": {
-    "digest64": "f96d7a2d666218842904881b08ed9cdac2479f030708efa9b6b502937f3c7be1",
-    "fsm_id": "fsm_reflexion_agent_f96d7a2d",
-    "sha256": "354a806cfba6b1a5d1659f771e8e9b85ab63e404c84bcdfdbdc73ae91ec4db33"
-  },
   "agents/rewoo": {
     "digest64": "8b17ae8f7fb724e0862cb864c5d1bc23988c6abdb3dd435fd661096ce521d641",
     "fsm_id": "fsm_rewoo_agent_8b17ae8f",

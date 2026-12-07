@@ -124,7 +124,7 @@ class TestAFileThatListsToolsByName:
 
     def test_a_gate_beside_an_ungated_runner_is_still_refused(self):
         """The gate is consulted by ``agents.tool_executor`` only: ``rewoo_executor`` never asks."""
-        doc = pf.load_document("react")
+        doc = pf.load_document("react_base")
         doc["id"] = "user.mixed"
         swap = {"agents.tool_executor": "agents.rewoo_executor"}
         for binding in doc["body"]["handlers"]:

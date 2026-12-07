@@ -11,6 +11,7 @@ from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.handlers import AgentHandlers
 from fsm_llm.agents.react import ReactAgent
+from fsm_llm.agents.verified_react import VerifiedReactAgent
 from fsm_llm.core.definitions import (
     AgentError,
     FieldExtractionRequest,
@@ -175,13 +176,15 @@ class TestReactAgentConcurrentRuns:
     """
 
     def test_concurrent_run_uses_isolated_handler_instances(self, monkeypatch):
+        """The handler path (plan b6b24aef step 5: the private base, reached through ``VerifiedReactAgent``,
+        which behaves as the old handler ``ReactAgent`` when it has no verifier)."""
         registry = ToolRegistry()
         registry.register_function(
             lambda params: "noop-result", name="noop", description="No-op tool"
         )
 
         config = AgentConfig(max_iterations=3, model="mock/model")
-        agent = ReactAgent(
+        agent = VerifiedReactAgent(
             tools=registry, config=config, llm_interface=_DeterministicMockLLM()
         )
 
@@ -256,6 +259,65 @@ class TestReactAgentConcurrentRuns:
             assert results[key].stop_reason == "max_iterations"
         assert len(results["a"].trace.tool_calls) == 2
         assert len(results["b"].trace.tool_calls) == 2
+
+
+class TestGraphReactAgentConcurrentRuns:
+    """The graph path of ``ReactAgent`` keeps no per-run state on the agent: two overlapping ``run()``
+    calls on ONE instance each get their own FSM, context, ``API`` and result (the F9 boundary, now
+    that a graph run registers no handler to isolate)."""
+
+    def test_two_concurrent_runs_on_one_instance_stay_apart(self, monkeypatch):
+        import fsm_llm.agents.pattern_agent as pattern_agent_module
+
+        calls: list[str] = []
+        lock = threading.Lock()
+        registry = ToolRegistry()
+
+        def noop(params):
+            with lock:
+                calls.append("noop")
+            return "noop-result"
+
+        registry.register_function(noop, name="noop", description="No-op tool")
+        agent = ReactAgent(
+            tools=registry,
+            config=AgentConfig(max_iterations=3, model="mock/model"),
+            llm_interface=_DeterministicMockLLM(),
+        )
+        agent.run(
+            "warm-up"
+        )  # the first pydantic validation is not thread safe (see above)
+        calls.clear()
+
+        barrier = threading.Barrier(2, timeout=10)
+        original = pattern_agent_module.graph_fsm
+
+        def meeting(*args, **kwargs):
+            barrier.wait()  # both runs hold their own FSM before either goes on
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(pattern_agent_module, "graph_fsm", meeting)
+        results: dict[str, object] = {}
+
+        def _run(key: str, task: str) -> None:
+            results[key] = agent.run(task)
+
+        threads = [
+            threading.Thread(target=_run, args=("a", "Task A")),
+            threading.Thread(target=_run, args=("b", "Task B")),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+        assert not any(thread.is_alive() for thread in threads)
+        for key, task in (("a", "Task A"), ("b", "Task B")):
+            result = results[key]
+            assert result.final_context["task"] == task
+            assert result.answer == "ok"
+            assert result.stop_reason == "max_iterations"
+        assert len(calls) == sum(len(r.trace.tool_calls) for r in results.values())
+        assert all(len(r.trace.tool_calls) >= 1 for r in results.values())
 
 
 class _GatedToolMockLLM(_DeterministicMockLLM):
@@ -360,8 +422,10 @@ class TestReactFamilySharedSkeleton:
         assert fsm_def == again[0]
         assert context == again[1]
         assert handlers is not again[2]  # call-local, never shared
-        assert context[ContextKeys.OBSERVATIONS] == []
-        assert context[ContextKeys.ITERATION_BUDGET] == agent.config.max_iterations
+        # a graph run keeps its observations in the graph (``set``), not in a seeded key
+        assert ContextKeys.OBSERVATIONS not in context
+        assert context[ContextKeys.AGENT_TRACE] == []
+        assert context["task"] == "a task" and context["hint"] == "x"
 
     @pytest.mark.parametrize(
         "module, cls",
@@ -380,24 +444,24 @@ class TestReactFamilySharedSkeleton:
         with pytest.raises(AgentError, match=f"{cls}._register_handlers called"):
             agent._register_handlers(MagicMock(), None)
 
-    @pytest.mark.parametrize("with_fn", [False, True])
-    def test_reflexion_registers_one_evaluator_handler(self, with_fn):
+    def test_reflexion_registers_no_evaluator_handler_and_takes_no_evaluation_fn(self):
+        """The evaluator handler and ``evaluation_fn`` are gone (D-002 of plan b6b24aef): the evaluation
+        is a state of the graph."""
         from fsm_llm.agents import ReflexionAgent
-        from fsm_llm.agents.constants import HandlerNames
-        from fsm_llm.agents.definitions import EvaluationResult
 
         agent = ReflexionAgent(
-            tools=self._registry(),
-            llm_interface=PromptGroundedLLM(),
-            evaluation_fn=(lambda ctx: EvaluationResult(passed=True))
-            if with_fn
-            else None,
+            tools=self._registry(), llm_interface=PromptGroundedLLM()
         )
         api = MagicMock()
-        # the registration reads the call-local HandlerContext (plan a555dcfe step 10)
         agent._register_handlers(api, agent._handler_context())
         names = [c.args[0].name for c in api.register_handler.call_args_list]
-        assert names.count(HandlerNames.REFLEXION_EVALUATOR) == 1
+        assert not any("evaluator" in name for name in names)
+        with pytest.raises(AgentError, match="evaluation_fn"):
+            ReflexionAgent(
+                tools=self._registry(),
+                llm_interface=PromptGroundedLLM(),
+                evaluation_fn=lambda ctx: None,
+            )
 
     def test_reflexion_shares_the_react_loop_states(self):
         from fsm_llm.agents.constants import AgentStates, ReflexionStates

@@ -210,7 +210,6 @@ def _full_objects() -> dict[str, dict[str, Any]]:
             "tools": _tools(),
             "hitl": HumanInTheLoop(),
             "config": AgentConfig(model="m"),
-            "evaluation_fn": lambda ctx: EvaluationResult(passed=True),
         },
         "meta_builder": {"config": AgentConfig(model="m")},
         "swarm": {

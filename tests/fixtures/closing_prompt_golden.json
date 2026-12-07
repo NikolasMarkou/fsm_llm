@@ -383,30 +383,6 @@
   "none/json": "2436c939e3fb1775e3f0c64de8976813a0d38445ac38938a72edf4ca5afcaed3",
   "none/plain": "9ab94b06fbd9da6a5bf5d148c5d4347d5280045a830721dadf27d2faafd39f20"
  },
- "tests/fixtures/executables/agents/reflexion.json": {
-  "''/json": "04048c48eb7509e28b344cf8c64bda39afe48354900e8b242f23dfe55b27c825",
-  "''/plain": "81432fbd8a48b4058f7cb94bc7dcb438086beef2a7d6714f4d207125a69559c4",
-  "'hello'/json": "e6b84c4345b681776721674ca2c62720746bcda8480490164e401b3f3c870ca9",
-  "'hello'/plain": "ce97e2801e7cb02797d1c2e708efa011238d0bc1e2289f76a35b64fef206ccbb",
-  "none/json": "0915df3f25a63092abe727fd5a04529f25ff7d76fafc35f040aebdc21dd01bc5",
-  "none/plain": "15d819c63788545f6589ad47bf52313d6fd796e1508dd88a14be0aca47b75604"
- },
- "tests/fixtures/executables/agents/reflexion_approval.json": {
-  "''/json": "f52182c103d3ed177052b7dca8a15ce517c8928cd618aa27037242ff9788013c",
-  "''/plain": "252871e8dc548b3b3f44e5f42623225a494844a13c065625b7264b32fa34e80d",
-  "'hello'/json": "45a9bc93435dac32233646f2b9f46f7bbb2bf3550156cbc02b06c2fe878a91eb",
-  "'hello'/plain": "6107417fff058d4377a3756259538947d9a571617fe71697f2a61162b5955b00",
-  "none/json": "5226b3ce6c5854786565302ff70d3054c9db3f510fa008976720bf2b84d92b21",
-  "none/plain": "20b37ae1231a7fb9e61beb3d6a0d74d0102541ac07ce17c4fa49070ee03f193f"
- },
- "tests/fixtures/executables/agents/reflexion_empty.json": {
-  "''/json": "04048c48eb7509e28b344cf8c64bda39afe48354900e8b242f23dfe55b27c825",
-  "''/plain": "81432fbd8a48b4058f7cb94bc7dcb438086beef2a7d6714f4d207125a69559c4",
-  "'hello'/json": "e6b84c4345b681776721674ca2c62720746bcda8480490164e401b3f3c870ca9",
-  "'hello'/plain": "ce97e2801e7cb02797d1c2e708efa011238d0bc1e2289f76a35b64fef206ccbb",
-  "none/json": "0915df3f25a63092abe727fd5a04529f25ff7d76fafc35f040aebdc21dd01bc5",
-  "none/plain": "15d819c63788545f6589ad47bf52313d6fd796e1508dd88a14be0aca47b75604"
- },
  "tests/fixtures/executables/agents/rewoo.json": {
   "''/json": "12e0184330c3114b8e25f57ea2cb03612461c1659decfb55e110a1635e22b210",
   "''/plain": "f35e99485b7b10c6d36632ee24430bd32c12d85fe007fa070fe1a840872f6584",

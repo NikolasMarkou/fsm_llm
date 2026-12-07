@@ -1036,10 +1036,10 @@ class TestReactLoop:
     ``max_iterations`` counts think turns, no tool runs after the forced stop,
     and executor/HITL feedback reaches the next think turn."""
 
-    def _agent(self, llm, runs, max_iterations=6, **kwargs):
+    def _agent(self, llm, runs, max_iterations=6, agent_class=None, **kwargs):
         from fsm_llm.agents import AgentConfig, ReactAgent
 
-        return ReactAgent(
+        return (agent_class or ReactAgent)(
             tools=_lookup_registry(runs),
             config=AgentConfig(max_iterations=max_iterations),
             llm_interface=llm,
@@ -1062,10 +1062,16 @@ class TestReactLoop:
         runs: list[str] = []
         flags: list[object] = []
         facts = {k: v for k, v in _REACT_FACTS.items() if k != "should_terminate"}
+        # the probe is a handler on the ``act`` state: it exists on the handler loop only (the
+        # private base the presets run); the graph react has no ``act`` state, and the same fact
+        # holds there by `test_max_iterations_counts_think_turns` (six think turns, five tool runs)
+        from tests.handler_react import HandlerReactAgent
+
         agent = self._agent(
             PromptGroundedLLM(facts=facts),
             runs,
             handlers=[_act_entry_probe(flags)],
+            agent_class=HandlerReactAgent,
         )
         agent.run("What is the capital of France?")
 
@@ -1240,20 +1246,35 @@ class TestReactLoop:
 
     def test_budget_error_cites_the_loop_ceiling(self):
         # LOOP-17: the message named max_iterations, not the ceiling hit.
+        from fsm_llm import RunBudgetExceededError
         from fsm_llm.agents import AgentConfig, ReactAgent
         from fsm_llm.agents.exceptions import BudgetExhaustedError
+        from tests.handler_react import HandlerReactAgent
 
-        agent = ReactAgent(
+        # the handler loop (the presets): three engine steps per think turn
+        handler = HandlerReactAgent(
             tools=_lookup_registry([]),
             config=AgentConfig(max_iterations=2),
             llm_interface=PromptGroundedLLM(),
         )
-        from fsm_llm import RunBudgetExceededError
-
-        error = agent._budget_error(RunBudgetExceededError("steps", 6, 6))
+        error = handler._budget_error(RunBudgetExceededError("steps", 6, 6))
         assert isinstance(error, BudgetExhaustedError)
         assert error.limit == 6
         assert "max_iterations 2 x FSM_BUDGET_MULTIPLIER 3" in str(error)
+
+        # the graph react: eight engine steps per iteration and a margin of sixteen
+        graph = ReactAgent(
+            tools=_lookup_registry([]),
+            config=AgentConfig(max_iterations=2),
+            llm_interface=PromptGroundedLLM(),
+        )
+        error = graph._budget_error(RunBudgetExceededError("steps", 32, 32))
+        assert isinstance(error, BudgetExhaustedError)
+        assert error.limit == 32
+        assert (
+            "max_iterations 2 x GRAPH_STEPS_PER_ITERATION 8 + GRAPH_STEP_MARGIN 16"
+            in str(error)
+        )
 
     def test_parallel_react_counts_think_turns_and_narrows_prompts(self):
         # Sibling: ParallelReact shares the limiter and the typed think fields.
@@ -1328,8 +1349,8 @@ _REFLEXION_FACTS: dict[str, tuple[object, str]] = {
 
 class TestReflexionLoop:
     """Step 17 (REACT-01/02): each episode records its own grounded
-    reflection, ``evaluation_fn`` runs even when extraction returns nothing,
-    and evaluate/reflect are silent intermediate states."""
+    reflection, the removed ``evaluation_fn`` is refused, and evaluate/reflect are
+    silent intermediate states."""
 
     def _agent(self, llm, runs, **kwargs):
         from fsm_llm.agents import AgentConfig, ReflexionAgent
@@ -1374,39 +1395,16 @@ class TestReflexionLoop:
         ]
         assert seen, "no think prompt carried episode 1's reflection"
 
-    def test_evaluation_fn_runs_when_extraction_returns_nothing(self):
-        # REACT-02: evaluation_fn was a CONTEXT_UPDATE handler, which core runs
-        # only when extraction returned data; a null self-evaluation skipped it.
-        from fsm_llm.agents.definitions import EvaluationResult
+    def test_the_evaluation_function_is_refused_and_the_model_evaluates(self):
+        # REACT-02 pinned an ``evaluation_fn`` that ran even when extraction returned nothing. The
+        # callable was removed (plan b6b24aef D-002: a graph holds no callable), so the keyword is
+        # refused by name and the self-evaluation is the model's own ``evaluate`` state.
+        from fsm_llm.core.definitions import AgentError
 
-        calls: list[int] = []
-
-        def evaluation_fn(context: dict) -> EvaluationResult:
-            calls.append(len(context.get(ContextKeys.OBSERVATIONS) or []))
-            passed = len(calls) >= 2
-            return EvaluationResult(
-                passed=passed,
-                score=0.9 if passed else 0.1,
-                feedback=f"check {len(calls)}",
-            )
-
-        runs: list[str] = []
-        facts = {
-            k: v for k, v in _REFLEXION_FACTS.items() if not k.startswith("evaluation")
-        }
-        llm = _TurnAwareLLM(_reflect_derived(), facts=facts)
-        result = self._agent(llm, runs, evaluation_fn=evaluation_fn).run(
-            "What is the capital of France?"
-        )
-
-        assert calls == [1, 2]
-        assert len(runs) == 2
-        memory = result.final_context[ContextKeys.EPISODIC_MEMORY]
-        assert [m["outcome"] for m in memory] == ["check 1"]
-        assert result.final_context[ContextKeys.EVALUATION_PASSED] is True
-        assert (result.success, result.stop_reason) == (True, "answered")
-        # The external verdict replaces the self-evaluation: no model call.
-        assert not _field_requests(llm, "evaluation_passed")
+        with pytest.raises(AgentError, match="evaluation_fn"):
+            self._agent(PromptGroundedLLM(), [], evaluation_fn=lambda ctx: None)
+        llm, _, _ = self._run()
+        assert _field_requests(llm, "evaluation_passed")
 
     def test_evaluate_and_reflect_are_silent_typed_states(self):
         llm, _, _ = self._run()

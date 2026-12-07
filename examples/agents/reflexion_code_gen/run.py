@@ -3,8 +3,9 @@ Reflexion Agent — Self-Improving Code Generator
 =================================================
 
 Demonstrates the Reflexion pattern for code generation: the agent writes
-a Python function, an external evaluator tests it, and if tests fail
-the agent reflects on the error and retries with lessons learned.
+a Python function, runs the tests with a tool, judges its own result in the
+graph's evaluate state, and if the tests fail reflects on the error and
+retries with lessons learned.
 
 This shows how Reflexion's episodic memory enables progressive improvement
 through self-critique and accumulated learning.
@@ -17,7 +18,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import AgentConfig, EvaluationResult, ReflexionAgent, ToolRegistry
+from fsm_llm.agents import AgentConfig, ReflexionAgent, ToolRegistry
 
 
 def run_tests(params: dict) -> str:
@@ -73,54 +74,6 @@ def run_tests(params: dict) -> str:
         return report
 
 
-def evaluate_code_quality(context: dict) -> EvaluationResult:
-    """Evaluate the generated code for correctness and quality."""
-    answer = context.get("final_answer", "")
-    observations = context.get("observations", [])
-
-    # Check if tests passed in the observations
-    all_passed = any("All" in str(obs) and "passed" in str(obs) for obs in observations)
-
-    # Check code is present
-    has_code = "def " in answer or "def " in str(observations)
-
-    # Check for common issues
-    has_recursion_limit = "RecursionError" in str(observations)
-
-    if all_passed and has_code:
-        return EvaluationResult(
-            passed=True,
-            score=1.0,
-            feedback="Code passes all test cases.",
-        )
-
-    feedback_parts = []
-    if not has_code:
-        feedback_parts.append("No function definition found in the answer.")
-    if has_recursion_limit:
-        feedback_parts.append(
-            "RecursionError detected — add memoization or use iteration."
-        )
-    if not all_passed:
-        # Extract failure details from observations
-        for obs in observations:
-            if "Failures" in str(obs) or "error" in str(obs).lower():
-                feedback_parts.append(f"Test results: {str(obs)[:200]}")
-                break
-
-    score = 0.3 if has_code else 0.0
-    if any("Passed" in str(obs) for obs in observations):
-        score = 0.5
-
-    return EvaluationResult(
-        passed=False,
-        score=score,
-        feedback=" ".join(feedback_parts)
-        if feedback_parts
-        else "Tests did not all pass.",
-    )
-
-
 def main() -> None:
     model = os.environ.get("LLM_MODEL")
     if not (model or "").strip():
@@ -163,7 +116,6 @@ def main() -> None:
     agent = ReflexionAgent(
         tools=registry,
         config=config,
-        evaluation_fn=evaluate_code_quality,
         max_reflections=3,
     )
 

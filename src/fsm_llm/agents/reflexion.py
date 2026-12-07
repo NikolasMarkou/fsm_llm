@@ -4,21 +4,21 @@ ReflexionAgent: ReAct with evaluation, verbal self-critique, and episodic memory
 Think -> Act -> Evaluate -> Reflect (if failed) -> Think (loop)
                           -> Conclude (if passed)
 
-The loop is the pattern file ``patterns/reflexion.json`` run by ``PatternAgent`` (plan a555dcfe
-step 10); the evaluate and reflect handlers are the library factories ``agents.reflexion_*``.
+The loop is the pattern file ``patterns/reflexion.json``, a GRAPH template (plan b6b24aef step 5: no
+handler, no callable; the evaluation is the model's own ``evaluate`` state), run by ``PatternAgent``.
 This class keeps the constructor and the run-output keys.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from fsm_llm.agents.constants import ContextKeys, Defaults
+from fsm_llm.core.definitions import AgentError
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry, require_int_limit
 
-from .definitions import AgentConfig, EvaluationResult
+from .definitions import AgentConfig
 from .pattern_agent import PatternAgent
 
 
@@ -42,9 +42,6 @@ class ReflexionAgent(PatternAgent):
         print(result.answer)
     """
 
-    # Host objects an executable of this pattern reads when the run supplies them (D-018).
-    optional_callables = ("evaluation_fn",)
-
     # Run outputs caller context may not seed (D-052 of plan 06a5ec0a).
     _run_output_keys = frozenset(
         {
@@ -62,7 +59,6 @@ class ReflexionAgent(PatternAgent):
         self,
         tools: ToolRegistry,
         config: AgentConfig | None = None,
-        evaluation_fn: Callable[[dict[str, Any]], EvaluationResult] | None = None,
         max_reflections: int = Defaults.MAX_REFLECTIONS,
         hitl: HumanInTheLoop | None = None,
         **api_kwargs: Any,
@@ -72,13 +68,22 @@ class ReflexionAgent(PatternAgent):
 
         :param tools: Tool registry with registered tools
         :param config: Agent configuration (defaults to AgentConfig())
-        :param evaluation_fn: Optional external evaluation function.
-            If None, the LLM self-evaluates via the FSM evaluate state.
         :param max_reflections: Maximum reflect->think cycles before forcing
             conclude (minimum 1; a smaller value raises ``AgentError``)
         :param hitl: Optional HITL manager for approval gates
-        :param api_kwargs: Additional kwargs passed to fsm_llm.API
+        :param api_kwargs: Additional kwargs passed to fsm_llm.API (``evaluation_fn`` is refused)
         """
+        # Plan b6b24aef D-002 (the `# DECISION` anchor token is placed at the plan close, as in its other steps):
+        # `evaluation_fn` was removed (a graph holds no callable; the evaluation is the model's own
+        # `evaluate` state). A removed keyword that **api_kwargs could swallow is REFUSED by name, never
+        # dropped: it used to be a parameter, so a caller who still passes it must be told. Do NOT take
+        # it back as an optional callable and do NOT ignore it. BREAKING in CHANGELOG.md.
+        if "evaluation_fn" in api_kwargs:
+            raise AgentError(
+                "ReflexionAgent(evaluation_fn=) was removed: the evaluation is the model's own "
+                "evaluate state of the graph (a graph holds no callable). Put the judgement into the "
+                "task text or a tool the agent can call"
+            )
         self._require_tools(tools)
         # DECISION plan-2026-11-06T093029-0068b055/D-008
         # Refuse, never clamp: the cap check runs when reflect exits, after one
@@ -96,8 +101,6 @@ class ReflexionAgent(PatternAgent):
             config=config,
             hitl=hitl,
             options={"max_reflections": max_reflections},
-            callables={} if evaluation_fn is None else {"evaluation_fn": evaluation_fn},
             **api_kwargs,
         )
-        self.evaluation_fn = evaluation_fn
         self.max_reflections = max_reflections

@@ -101,7 +101,7 @@ def _bound(monkeypatch, name: str, factory: Any) -> None:
 
 def _hooked(hooks: list[tuple[str, str]], **kw: Any) -> PatternAgent:
     """A PatternAgent over a copy of the react document that binds *hooks* ``(name, at)``."""
-    doc = pf.load_document("react")
+    doc = pf.load_document("react_base")
     doc["id"] = "user.hooked"
     doc["body"]["run"]["hooks"] = [{"hook": n, "at": at} for n, at in hooks]
     envelope = parse_executable(doc)
@@ -531,18 +531,21 @@ class TestTheSeamShapes:
 
 class TestPresetsAndClasses:
     @pytest.mark.parametrize("name", ["verified_react", "auto_memory"])
-    def test_a_preset_extends_react_and_holds_no_copy_of_its_template(self, name):
+    def test_a_preset_extends_the_handler_base_and_holds_no_copy_of_its_template(
+        self, name
+    ):
+        # plan b6b24aef step 5: ``react`` is a graph; the presets extend the private handler base
         body = pf.load_document(name)["body"]
-        react, flat = pf.load_envelope("react"), pf.load_envelope(name)
+        react, flat = pf.load_envelope("react_base"), pf.load_envelope(name)
 
-        assert body["extends"] == "react"
+        assert body["extends"] == "react_base"
         assert not {"fsm", "handlers", "variants"} & set(body)
         assert (
             flat.body.fsm == react.body.fsm
             and flat.body.handlers == react.body.handlers
         )
         assert flat.body.run.agent_type == "react" and flat.requires.executables == [
-            "react"
+            "react_base"
         ]
         added = set(flat.body.options) - set(react.body.options)
         assert added == set(body["options_schema"]["properties"])
@@ -566,7 +569,12 @@ class TestPresetsAndClasses:
             document,
             resolver=namespace_resolver(),
             origin="model",
-            allow={"tools": [], "handlers": [], "hooks": [], "executables": ["react"]},
+            allow={
+                "tools": [],
+                "handlers": [],
+                "hooks": [],
+                "executables": ["react_base"],
+            },
             bases=lambda n: parse_executable(pf.load_document(n)),
         )
 

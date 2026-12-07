@@ -102,7 +102,10 @@ class TestEveryIdDraws:
             real = golden[name]["real"]
             if real is None or name == "native_fc":
                 continue
-            assert _graph(exe.preview_definition()) == real["graph"], name
+            # a graph template draws its example tool where the real run has the stub it was given
+            drawn = json.dumps(_graph(exe.preview_definition()), sort_keys=True)
+            actual = json.dumps(real["graph"], sort_keys=True)
+            assert drawn == actual.replace("run_lookup", "run_example_tool"), name
             compared += 1
         assert compared == 15
 

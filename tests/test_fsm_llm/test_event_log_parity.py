@@ -523,11 +523,11 @@ class TestTheFinalProducedSet:
         self, runs: dict[tuple[str, str, str], Got]
     ) -> None:
         seen = {e["type"] for got in runs.values() for e in got.flat}
-        # what only another scenario reaches: a provider failure, a spent budget, a miss and an
-        # out-of-scope intent (test_event_log_producers.py holds each)
-        elsewhere = {
-            "provider/error", "decision", "extraction/miss", "intent/out_of_scope",
-        }  # fmt: skip
+        # what only another scenario reaches: a provider failure, a spent budget and an
+        # out-of-scope intent (test_event_log_producers.py holds each). A declared key still unset
+        # after Pass 1 is reached here since ``react`` is a graph (plan b6b24aef step 5): the
+        # ``think`` turn that selects no tool leaves ``tool_input`` unset.
+        elsewhere = {"provider/error", "decision", "intent/out_of_scope"}
         assert seen == PRODUCED_FINAL - elsewhere
 
 

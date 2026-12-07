@@ -4,9 +4,11 @@ ReactAgent — ReAct (Reasoning + Acting) agent implementation.
 Uses FSM-LLM's 2-pass architecture to implement the ReAct loop:
 Think -> Act -> Observe -> Think -> ... -> Conclude
 
-The loop is the pattern file ``patterns/react.json`` run by ``PatternAgent`` (plan a555dcfe step 9):
-this class keeps the constructor, the ``run`` and ``run_stream`` names the callers and the tests
-patch, and the call of ``build_react_fsm`` that builds the FSM of a run.
+The loop is the pattern file ``patterns/react.json``, a GRAPH template (plan b6b24aef step 5: no handler,
+the tools and the approval are the engine's, ``pattern_graph``), run by ``PatternAgent``. This class keeps the
+constructor, the ``run`` and ``run_stream`` names the callers and the tests patch. The handler presets
+(``VerifiedReactAgent``, ``AutoMemoryReactAgent``) are subclasses bound to a preset of the private handler
+base ``patterns/react_base.json`` (``_pattern``); for them ``_fsm_for_run`` still calls ``build_react_fsm``.
 """
 
 from __future__ import annotations
@@ -45,8 +47,8 @@ class ReactAgent(PatternAgent):
     """
 
     tools: ToolRegistry  # a ReAct agent always has tools (``PatternAgent.tools`` may be None)
-    #: The file of the loop (a preset of it for the two subclasses) and the options and host
-    #: objects of the preset, set by a subclass BEFORE ``super().__init__`` (D-032).
+    #: The file of the loop (a preset of the private handler base for the two subclasses) and the options
+    #: and host objects of the preset, set by a subclass BEFORE ``super().__init__`` (D-032).
     _pattern = "react"
     _preset_options: Mapping[str, Any] = {}
     _preset_callables: Mapping[str, Any] = {}
@@ -84,11 +86,14 @@ class ReactAgent(PatternAgent):
     def _fsm_for_run(
         self, task: str, initial_context: dict[str, Any] | None
     ) -> dict[str, Any]:
-        """The FSM of one run, through ``build_react_fsm`` (the builder every caller shares).
+        """The FSM of one run: the graph template instantiated (``pattern_graph``), or, for a handler
+        preset, ``build_react_fsm`` over the private base (the builder every handler caller shares).
 
-        The ``await_approval`` state is built under the SAME predicate that registers the runtime
-        approval gate (``BaseAgent._hitl_active``, D-001 of plan c1d5bfbc).
+        The ``await_approval`` state of the handler loop is built under the SAME predicate that registers
+        the runtime approval gate (``BaseAgent._hitl_active``, D-001 of plan c1d5bfbc).
         """
+        if self._graph:
+            return super()._fsm_for_run(task, initial_context)
         return build_react_fsm(
             self.tools,
             task_description=task[: Defaults.MAX_TASK_PREVIEW_LENGTH],

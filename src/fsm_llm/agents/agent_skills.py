@@ -69,6 +69,10 @@ SKILL_TOOL_PARAMETERS: dict[str, dict[str, Any]] = {
                 "description": "Number of skills to skip (default 0).",
             },
         },
+        # an explicit empty list: every parameter is optional. A graph pattern (``react``,
+        # ``reflexion``) reads a schema with NO ``required`` key as all required and ends a call that
+        # lacks one `failed/inputs_missing` (``agents.pattern_tools``); the call must work with no input.
+        "required": [],
     },
     "skill_load": {
         "properties": {"name": _NAME, "offset": _OFFSET},

@@ -49,8 +49,6 @@ from fsm_llm.agents import (
     ParallelReactAgent,
     PlanExecuteAgent,
     PromptChainAgent,
-    ReactAgent,
-    ReflexionAgent,
     REWOOAgent,
     ToolRegistry,
     VerifiedReactAgent,
@@ -88,6 +86,14 @@ from fsm_llm.engine.turn import transitions
 from fsm_llm.policy import ApprovalRequest
 from fsm_llm.testing import PromptGroundedLLM, state_in_prompt
 from tests.conftest import EveryReadLater, bind_api_clock
+
+# Plan b6b24aef step 5: ``ReactAgent`` and ``ReflexionAgent`` are graphs. This file pins the HANDLER loop
+# (the driver hook, ``await_approval``, the refusal record, the grant), which the presets
+# (``verified_react``, ``auto_memory``, ``code-review``, ...) and ``ReasoningReactAgent`` still run: its
+# ``ReactAgent`` is the private handler base. The handler ``reflexion`` no longer exists (its rows are
+# deleted) and the graph twins of these boundaries are pinned in ``test_graph_mode_agent.py``,
+# ``test_graph_pattern_bytes.py`` and ``test_hitl_security.py``.
+from tests.handler_react import HandlerReactAgent as ReactAgent
 from tests.pattern_fsms import (
     build_debate_fsm,
     build_evalopt_fsm,
@@ -558,22 +564,13 @@ def _reasoning_react(**kwargs: Any) -> Any:
     return ReasoningReactAgent(**kwargs)
 
 
-def _reflexion(**kwargs: Any) -> ReflexionAgent:
-    def passed(context: dict[str, Any]) -> EvaluationResult:
-        return EvaluationResult(passed=True, score=1.0, feedback="ok")
-
-    return ReflexionAgent(evaluation_fn=passed, **kwargs)
-
-
 # (builder, the two states stepped after the approved tool ran)
 _HITL_AGENTS = [
     pytest.param(ReactAgent, ("act", "think"), id="react"),
-    pytest.param(_reflexion, ("act", "evaluate"), id="reflexion"),
     pytest.param(_reasoning_react, ("act", "think"), id="reasoning_react"),
 ]
 _HITL_BUILDERS = [
     pytest.param(ReactAgent, id="react"),
-    pytest.param(_reflexion, id="reflexion"),
     pytest.param(_reasoning_react, id="reasoning_react"),
 ]
 _GATES = ["flag", "policy"]
@@ -1076,9 +1073,7 @@ class TestAwaitApprovalExtractsNothing:
         assert final.get(ContextKeys.APPROVALS_SPENT, 0) == len(ran)
         assert (result.success, result.stop_reason) == (True, "answered")
 
-    @pytest.mark.parametrize(
-        "build_fsm", [build_react_fsm, build_reflexion_fsm], ids=["react", "reflexion"]
-    )
+    @pytest.mark.parametrize("build_fsm", [build_react_fsm], ids=["react"])
     def test_state_declares_no_extraction_and_keeps_its_three_edges(
         self, build_fsm: Any
     ):
@@ -3054,7 +3049,6 @@ class TestStateClassesNameEveryState:
         [
             ("AgentStates", "react"),
             ("AgentStates", "parallel_react"),
-            ("ReflexionStates", "reflexion"),
             ("PlanExecuteStates", "plan_execute"),
             ("REWOOStates", "rewoo"),
             ("OrchestratorStates", "orchestrator"),
@@ -3267,21 +3261,8 @@ class TestGreetingOfASpeakingInitialState:
 _REFUSED_TEXT = "was refused by the human approver"
 
 
-def _reflexion_fails_once(**kwargs: Any) -> ReflexionAgent:
-    """A Reflexion agent whose first evaluation fails, so the loop returns
-    to ``think`` after the first tool ran (where the model re-asks)."""
-    verdicts = iter([False])
-
-    def evaluate(context: dict[str, Any]) -> EvaluationResult:
-        passed = next(verdicts, True)
-        return EvaluationResult(passed=passed, score=float(passed), feedback="ok")
-
-    return ReflexionAgent(evaluation_fn=evaluate, **kwargs)
-
-
 _BUILDERS = [
     pytest.param(ReactAgent, id="react"),
-    pytest.param(_reflexion_fails_once, id="reflexion"),
     pytest.param(_reasoning_react, id="reasoning_react"),
 ]
 

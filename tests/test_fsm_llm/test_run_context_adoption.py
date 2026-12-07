@@ -28,6 +28,8 @@ A second deliberate delta (D-080 of plan 276ef57a, step 20.1): `analytical` gain
 
 A third deliberate delta (plan 2026-12-01T194323-0bcc06f1 step 15, audit claim 10, D-007 of that plan): the retry of a still-missing field extraction is now seeded with the field values of the same turn, so a dependent field's retry prompt shows the value its first prompt showed. Two request hashes moved and only those: `PG-reasoning` `calculator_ok` `requests[7]` (`domain_indicators`, which now sees `problem_domain`) and `never_ending_7` `requests[3]` (`problem_components`, which now sees `problem_type`). They were rewritten in place from the tree after a script compared the prompts of the base and the tree (the only difference is that one context key); every other leaf is still the base's.
 
+A fourth deliberate delta (plan b6b24aef step 5): the shipped ``react`` and ``reflexion`` are graph templates run on the engine's own tool and approval path, so a run is a different set of steps, events and prompts. Eleven cases were rewritten in place from the tree, and only those: `PG-agent` `react_ok`, `react_arun`, `react_stream`, `react_max_iterations`, `react_timeout`, `react_tool_error`, `react_cut_reply` and `reflexion_ok`, and `PG-adapters` `pattern_react_ok`, `pattern_react_seconds` and `pattern_react_cancelled` (the last differs in one leaf, the template identity of the document). A script compared the whole matrix and found every other case, `PG-api`, `PG-reasoning`, `PG-workflow`, `parallel_react_ok`, `react_flagged_no_hitl` and `pattern_react_max_steps` included, equal to the base. The handler loop these cases used to run is still run by the presets and pinned by the handler-order and request-byte goldens of ``test_pattern_handler_order.py``.
+
 The file also holds one class per runner (the agent, the reasoning engine) and the cross-runner
 acceptance (step 8): ``TestOneLog``, ``TestOneCancel``, ``TestOneBudget``,
 ``TestOneBudgetOverARunLoop``, ``TestThreeThreadsOneLedger`` and ``TestNoGrant`` run an agent, a
@@ -432,7 +434,8 @@ class TestAgentUnderContext:
             agent.run(r.pr._TASK)
             agent.run(r.pr._TASK)
         counts = [len(run["steps"]) for run in spy.runs]
-        assert counts == [3, 3] and r.ctx.budget.steps_taken == 6
+        # the graph react of this rig takes nine steps per run (three on the handler loop it replaced)
+        assert counts == [9, 9] and r.ctx.budget.steps_taken == 18
 
     def test_a_seconds_ledger_is_the_shared_budget_too(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -462,7 +465,10 @@ class TestAgentUnderContext:
         engine_error = RunBudgetExceededError("steps", 3, 3)
         roomy = _Rig(tmp_path, budget=RunBudget(max_steps=99)).agent(config=one)
         text = str(roomy._budget_error(engine_error, None))
-        assert "loop turns = max_iterations 1 x FSM_BUDGET_MULTIPLIER 3" in text
+        assert (
+            "loop turns = max_iterations 1 x GRAPH_STEPS_PER_ITERATION 8 "
+            "+ GRAPH_STEP_MARGIN 16" in text
+        )
         assert "shared" not in text
         bare = _Rig(tmp_path / "b").agent(config=one)
         assert str(bare._budget_error(engine_error, None)) == text
@@ -1305,7 +1311,9 @@ import threading
 
 #: the steps of each runner under the rig below (agent: react; solve: deductive orchestrator and the
 #: classifier loop; workflow: prep and call, then the child FSM `a -> b -> c`)
-_AGENT_STEPS, _SOLVE_STEPS, _FLOW_STEPS = 3, 10, 4
+# the agent is the graph react (nine steps: start, think, select, the call state twice, tool_ran, recorded_ok,
+# think, conclude); the handler loop it replaced took three
+_AGENT_STEPS, _SOLVE_STEPS, _FLOW_STEPS = 9, 10, 4
 _TOTAL = _AGENT_STEPS + _SOLVE_STEPS + _FLOW_STEPS
 
 
@@ -1550,7 +1558,8 @@ class TestOneLog:
         assert flow.outputs == {"final": "text"}
         roots = _roots(t)
         # the agent root, the orchestrator and the classifier roots, the child tree of the workflow
-        assert sorted(roots) == ["a", "analyze_domain", "problem_analysis", "think"]
+        # (the graph react starts in ``start``, where the handler loop it replaced started in ``think``)
+        assert sorted(roots) == ["a", "analyze_domain", "problem_analysis", "start"]
         assert all("llm/request" in types for types in roots.values())
         assert t.paired() and len(t.log.conversation_ids()) == 4
         assert t.idle()
@@ -1600,18 +1609,20 @@ class TestOneCancel:
         result, error = await t.attempt(t.agent_run, how)
         assert _cancelled("agent_run", result, error)
         frozen = t.model.calls
-        assert frozen > 0 and t.taken == 1  # the check goes before the charge of step 2
+        # the check goes before the charge of the next step: the graph react has taken four steps (start,
+        # think, select and the arrival at the call state) when `settle` runs the tool that sets the token
+        assert frozen > 0 and t.taken == 4
         for who in ("solve", "flow"):
             result, error = await t.attempt(getattr(t, who), how)
             assert _cancelled(who, result, error), who
-        assert (t.model.calls, t.taken) == (frozen, 1)
+        assert (t.model.calls, t.taken) == (frozen, 4)
         assert t.paired() and t.idle()
 
     @HOW
     @pytest.mark.parametrize(
         ("who", "trigger", "taken", "calls"),
         [
-            ("agent_run", None, 1, None),
+            ("agent_run", None, 4, None),
             ("solve", "problem_domain", 2, 11),
             ("solve", "conclusion", 7, 35),
             ("flow", "result", 3, None),
@@ -1674,10 +1685,10 @@ class TestOneBudget:
         assert counts == [_AGENT_STEPS, _AGENT_STEPS + _SOLVE_STEPS, _TOTAL]
         loops = [run["steps"] for run in spy.runs]
         # agent, orchestrator (7), classifier (3), the child FSM (2): every loop hooked, once a step
-        assert [len(s) for s in loops] == [3, 7, 3, 2]
+        assert [len(s) for s in loops] == [9, 7, 3, 2]
         assert all(s == list(range(1, len(s) + 1)) for s in loops)
         assert flow.detail["steps"] == 2  # the workflow's own steps, no loop under them
-        assert t.taken == sum(len(s) for s in loops) + flow.detail["steps"] == 17
+        assert t.taken == sum(len(s) for s in loops) + flow.detail["steps"] == 23
 
     def test_a_derived_context_shares_the_same_ledger_by_identity(
         self, three: Any
@@ -1860,14 +1871,18 @@ class TestNoGrant:
     def test_the_spy_sees_a_grant_when_an_agent_with_its_own_approver_writes_one(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The negative control: the spy is able to FAIL (a HITL agent writes the driver grant)."""
-        from fsm_llm import agents as A
+        """The negative control: the spy is able to FAIL (a HITL agent writes the driver grant).
+
+        The handler loop (``react_base``, which the presets run) writes the driver grant into the
+        context; the graph ``react`` keeps its grant in the engine's memory and writes none, so the
+        control needs the handler loop to show the spy can see a grant."""
         from fsm_llm.agents.constants import ContextKeys
         from fsm_llm.policy import HumanInTheLoop
         from tests import pattern_runs as pr
+        from tests.handler_react import HandlerReactAgent
 
         writes = self._spy(monkeypatch)
-        agent = A.ReactAgent(
+        agent = HandlerReactAgent(
             _agent_tools(flagged=True),
             config=pr._config(),
             llm_interface=pr.ScriptedModel(),

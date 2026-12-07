@@ -25,7 +25,8 @@ Interface contract:
   approver, script, ...)`` (plan 31d45e86 steps 1 and 10): the seam of the graph conversion. ``pattern`` is
   the name of a shipped pattern file, the ``Path`` of a pattern document, or the ``Path`` of a graph
   template (kind ``pattern``, ``body.fsm`` carries a ``template`` header, no handler:
-  ``tests/fixtures/graph_templates/``, ``graph_doc(name)``, the ``approval`` variant for ``*_approval``,
+  the shipped ``agents/patterns/react.json`` and ``reflexion.json``, ``graph_doc(name)``, the ``approval``
+  variant for ``*_approval``,
   ``graph_variants(name)``); ``tools`` a ``ToolRegistry``; ``approver`` a ``HumanInTheLoop`` or ``None``.
   A pattern runs through ``PatternAgent`` and its handler library. A graph template runs through
   ``GraphAgent``: its options derived from the tools (``agents.pattern_tools.tool_options``) and the
@@ -325,7 +326,6 @@ def _cases() -> dict[str, Case]:
     return {
         **_base_cases(),
         **_blind_spot_cases(),
-        **_negative_cases(),
     }
 
 
@@ -352,11 +352,11 @@ def _document(pattern: str | Path) -> Any:
     return envelope
 
 
-TEMPLATES = Path(__file__).resolve().parent / "fixtures" / "graph_templates"
+TEMPLATES = Path(A.__file__).resolve().parent / "patterns"
 
 
 def graph_doc(name: str) -> Path:
-    """The path of the template document of *name* (``react``, ``react_approval``, ``reflexion``, ...).
+    """The path of the SHIPPED graph document of *name* (``react``, ``react_approval``, ``reflexion``, ...).
 
     ``react_approval`` is the document ``react.json`` run with the ``approval`` variant
     (``graph_variants``): the approval pair of the static twins is one document and a variant.
@@ -433,10 +433,16 @@ class GraphAgent:
         from fsm_llm.core.verify.executable import load_executable
         from fsm_llm.engine.executables.namespaces import namespace_resolver
 
-        envelope, report = load_executable(
-            json.loads(path.read_text(encoding="utf-8")),
-            resolver=namespace_resolver(),
-        )
+        document = json.loads(path.read_text(encoding="utf-8"))
+        # This harness runs the template as a plain FSM body (``FsmBodyExecutable``), where the graph's
+        # keys are CALLER inputs and its record is a declared output. The shipped file declares the
+        # caller's contract (``task`` alone: ``PatternAgent`` seeds ``agent_trace`` itself and the answer
+        # is the run result), so the harness widens the contract of its own copy.
+        document["contract"] = {
+            "inputs": ["task", "agent_trace"],
+            "outputs": ["observations"],
+        }
+        envelope, report = load_executable(document, resolver=namespace_resolver())
         assert report.is_valid, report.errors
         self.envelope = envelope
         self.tools = tools
@@ -619,7 +625,7 @@ def run_pattern_graph_case(
     ``ScriptedModel``.
     """
     document, tools, approver, max_iterations = GRAPH_ROWS[name]
-    case = CASES()[name]
+    case = graph_script(name)
     model = ScriptedModel(case.tool, **case.script)
     holder: dict[str, Any] = {}
     with _frozen_today():
@@ -674,32 +680,6 @@ def _react(
     )
 
 
-def _negative_cases() -> dict[str, Case]:
-    """The refusal and recovery paths of ``react`` and ``reflexion`` (plan 31d45e86 step 1).
-
-    The first golden only ran the happy path and an approved call. Each row records, on the CURRENT
-    handler path, one path the graph conversion has to keep: a denied approval, a stall (three turns
-    with no tool), a forced stop (the model never concludes), an unknown tool name, an empty
-    ``tool_input`` recovered from the task, a tool that outlives its timeout.
-    """
-    rows: dict[str, Case] = {}
-    for pattern in ("react", "reflexion"):
-        never = {"terminate_at": None, "pass_at": None}
-        rows[f"{pattern}_denied"] = Case(
-            _react(pattern, tools=lambda: _tools(flagged=True), approver=_denying),
-        )
-        rows[f"{pattern}_stall"] = Case(_react(pattern), tool="none", script=never)
-        rows[f"{pattern}_forced_stop"] = Case(
-            _react(pattern, max_iterations=3), script=never
-        )
-        rows[f"{pattern}_unknown_tool"] = Case(_react(pattern), tool="ghost")
-        rows[f"{pattern}_empty_input"] = Case(
-            _react(pattern), script={"tool_input": {}}
-        )
-        rows[f"{pattern}_timed_out_tool"] = Case(_react(pattern, tools=_slow_tools))
-    return rows
-
-
 def _blind_spot_cases() -> dict[str, Case]:
     """The paths the first golden did not cover (step 28.5 of plan a555dcfe, D-035): the retry note
     of ``verified_react``, the recall and remember texts of ``auto_memory``, the stream of every
@@ -709,11 +689,13 @@ def _blind_spot_cases() -> dict[str, Case]:
         "verified_react_retry": Case(lambda m: _verified(m, accept_from=2)),
         "verified_react_rejected": Case(lambda m: _verified(m, accept_from=99)),
         "auto_memory": Case(_memory_agent, extra=_stored),
-        "react_stream": Case(
-            lambda m: A.ReactAgent(_tools(many=True), **_kw(m)), stream=True
-        ),
         "verified_react_stream": Case(
             lambda m: _verified(m, accept_from=2), stream=True
+        ),
+        # the HANDLER approval gate (plan b6b24aef step 5): the shipped ``react`` is a graph with no
+        # handler, so the gate of the handler loop (the presets) keeps its order and bytes pinned here
+        "verified_react_approval": Case(
+            lambda m: A.VerifiedReactAgent(_tools(flagged=True), hitl=_hitl(), **_kw(m))
         ),
         # a floor between the two stored scores (0.834 and 0.816 for the task): one memory recalled
         "auto_memory_floor": Case(lambda m: _memory_agent(m, 0.82), extra=_stored),
@@ -741,9 +723,6 @@ def _new_stream_cases() -> dict[str, Case]:
     conversion, a stream now): there is no parent golden, so the rule is that a stream sends the very
     requests the same pattern's ``run`` sends (``test_pattern_request_bytes``)."""
     return {
-        "reflexion_stream": Case(
-            lambda m: A.ReflexionAgent(_tools(many=True), **_kw(m)), stream=True
-        ),
         "plan_execute_stream": Case(
             lambda m: A.PlanExecuteAgent(_tools(many=True), **_kw(m)), stream=True
         ),
@@ -768,20 +747,6 @@ def _new_stream_cases() -> dict[str, Case]:
 
 def _base_cases() -> dict[str, Case]:
     return {
-        "react": Case(lambda m: A.ReactAgent(_tools(many=True), **_kw(m))),
-        "react_approval": Case(
-            lambda m: A.ReactAgent(_tools(flagged=True), hitl=_hitl(), **_kw(m))
-        ),
-        "react_classification": Case(
-            lambda m: A.ReactAgent(_tools(), use_classification=True, **_kw(m))
-        ),
-        "react_semantic": Case(
-            lambda m: A.ReactAgent(_semantic(), **_kw(m)), tool="t0"
-        ),
-        "reflexion": Case(lambda m: A.ReflexionAgent(_tools(many=True), **_kw(m))),
-        "reflexion_approval": Case(
-            lambda m: A.ReflexionAgent(_tools(flagged=True), hitl=_hitl(), **_kw(m))
-        ),
         "rewoo": Case(lambda m: A.REWOOAgent(_tools(many=True), **_kw(m))),
         "debate": Case(lambda m: A.DebateAgent(**_kw(m))),
         "plan_execute": Case(lambda m: A.PlanExecuteAgent(_tools(many=True), **_kw(m))),
@@ -954,10 +919,10 @@ def run_graph_case(
     }
 
 
-#: The graph rows: ``row -> (graph document, tools factory, approver factory, max_iterations)``. A row
-#: has the name of the handler row it is compared with (``run_case(row)``): the same task, the same
-#: scripted model, the same tools and approver. The graph golden (``graph_request_bytes``) holds one
-#: entry per row.
+#: The graph rows: ``row -> (graph document, tools factory, approver factory, max_iterations)``. The model of a
+#: row is ``graph_script(row)``. A row has the name of the handler row it was compared with before step 5
+#: (frozen in ``graph_mode_expected.json``): the same task, scripted model, tools and approver. The graph
+#: golden (``graph_request_bytes``) holds one entry per row.
 GRAPH_ROWS: dict[
     str, tuple[str, Callable[[], ToolRegistry], Callable[[], Any], int]
 ] = {
@@ -990,14 +955,52 @@ GRAPH_ROWS: dict[
 }
 
 
+@dataclass(frozen=True)
+class RowScript:
+    """What a graph row asks of its scripted model: the task, the tool name it answers and its options."""
+
+    task: str = _TASK
+    tool: str = "search"
+    script: Mapping[str, Any] = field(default_factory=dict)
+
+
+_NEVER_ENDS = {"terminate_at": None, "pass_at": None}
+#: The scripted model of each row beyond the default (a tool named ``search``, the first answers): the
+#: stall (a model that names no tool and never ends), a forced stop (never ends), an unknown tool name, an
+#: empty tool input (recovered from the task), the rest default. The names are the rows of ``GRAPH_ROWS``;
+#: the handler-path rows they were written for are frozen in ``graph_mode_expected.json``.
+_ROW_SCRIPTS: dict[str, RowScript] = {
+    **{
+        f"{p}_stall": RowScript(tool="none", script=_NEVER_ENDS)
+        for p in ("react", "reflexion")
+    },
+    **{
+        f"{p}_forced_stop": RowScript(script=_NEVER_ENDS)
+        for p in ("react", "reflexion")
+    },
+    **{f"{p}_unknown_tool": RowScript(tool="ghost") for p in ("react", "reflexion")},
+    **{
+        f"{p}_empty_input": RowScript(script={"tool_input": {}})
+        for p in ("react", "reflexion")
+    },
+}
+
+
+def graph_script(name: str) -> RowScript:
+    """The task, tool name and scripted-model options of the row *name* of ``GRAPH_ROWS``."""
+    if name not in GRAPH_ROWS:
+        raise KeyError(name)
+    return _ROW_SCRIPTS.get(name, RowScript())
+
+
 def run_graph_row(name: str) -> dict[str, Any]:
     """Run the graph row *name* of ``GRAPH_ROWS``: ``{"requests", "outcome", "texts"}``.
 
-    The task, tool name and script are those of the handler case of the same name (``CASES()``), so a
-    row compares the two paths on the same scripted model. A name that is no row is a ``KeyError``.
+    The task, tool name and script are those of ``graph_script(name)`` (the ones the handler row of the
+    same name was recorded with). A name that is no row is a ``KeyError``.
     """
     document, tools, approver, max_iterations = GRAPH_ROWS[name]
-    case = CASES()[name]
+    case = graph_script(name)
     return run_graph_case(
         graph_doc(document),
         tools=tools,

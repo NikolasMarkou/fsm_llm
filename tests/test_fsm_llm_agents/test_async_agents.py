@@ -254,8 +254,8 @@ class TestHitlOrdering:
     async def test_the_approval_is_asked_before_the_step_it_gates(
         self, mode, monkeypatch
     ):
-        """Kills: a hook scheduled and not awaited (the ask lands after the step), a hook
-        passed as a sync ``partial`` (it runs on the loop thread in async mode)."""
+        """Kills: an ask scheduled and not awaited (it lands after the tool), an ask run inline on the
+        loop thread in async mode."""
         events: list[tuple[Any, ...]] = []
         tools = ToolRegistry()
 
@@ -291,14 +291,24 @@ class TestHitlOrdering:
 
         (asked,) = [e for e in events if e[0] == "ask"]
         events[events.index(asked)] = ("ask",)
+        # Graph mode (plan b6b24aef step 5): the engine asks in `settle` after the step that ARRIVED at the
+        # call state, (a worker thread in async mode) and runs the tool only after the grant;
+        # the only ordering that matters is ask, then tool, then the step that reads the result.
         assert events == [
+            ("step", "start"),
             ("step", "think"),
+            ("step", "select"),
+            ("step", "run_transfer"),
             ("ask",),
-            ("step", "await_approval"),
             ("tool", "A-17", 250),
-            ("step", "act"),
+            ("step", "run_transfer"),
+            ("step", "tool_ran"),
+            ("step", "recorded_ok"),
             ("step", "think"),
+            ("step", "conclude"),
         ]
+        # sync mode runs the whole pipeline on the caller's thread; async mode keeps a blocking approver
+        # off the loop thread
         assert (asked[1] == threading.get_ident()) is (mode == "sync")
         assert (result.success, result.answer) == (True, "Done.")
 

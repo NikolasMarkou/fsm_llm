@@ -319,15 +319,15 @@ class TestIdentity:
 # built-in pattern file, or to the instantiation of a body with no `template` header, moves one.
 _BUILTIN_DIGESTS = {
     "auto_memory": (
-        "01f682b669df1fa5138acc17f15f9ba8585766bbfdcfe93c358f586384be5e93",
+        "f755e8423409f905e13744931b23b167c50e569c0bdfa4f64361cffab06a3e85",
         None,
     ),
     "code-review": (
-        "a38e2c36e1131cfba85277092640a1d2841817820b1dd4245e75200050a95efb",
+        "511d458ffde8a9707f88c8d3d819c1671cb517b2cc8ede170b3b6b88b289424b",
         None,
     ),
     "data-extraction": (
-        "975f6ff6b3c471d38133807be280648d2278f0ee2b7d4f387d4f9c36b485277a",
+        "06f0f6f53a47a37dbdd843b4ae2927adc1635c8c64facd8d81bab936a5db07ba",
         None,
     ),
     "debate": (
@@ -358,24 +358,33 @@ _BUILTIN_DIGESTS = {
         "afe9e0cf9a765e1ab0945b47eaf26b6c70f0c1bc1acc7a021d472b8ff3c20d80",
         None,
     ),
+    # plan b6b24aef step 5: the shipped ``react`` and ``reflexion`` are graph templates (new identities);
+    # the old handler react is the private base ``react_base``, whose INSTANCE identity is the one the
+    # handler ``react`` had (the instantiated FSM is byte identical), and the presets (auto_memory,
+    # code-review, data-extraction, summarize, verified_react) keep their request bytes but extend the base
+    # by its new id, so only their TEMPLATE identity (the document text) moved
     "react": (
-        "e75541b5ee24df2a3c20cea8abbac5320319116fd78c64a216aa15228f1d7ee1",
+        "8014464af4128c21aea1353b568a74f8275c8d8039adc1d8df39a98b03acd180",
+        "b4b12da43c5d9058d987bee9d6052d8d33920adb1595d481cebe5cf18747edef",
+    ),
+    "react_base": (
+        "5be94b2d88a1480488d8e4b27b302cae36cdcdcebc5946f836f6f84109937b75",
         "5f0f9191d45567628fdd453bfd5c2231a1f9814bade8097ce503e88d60aa882c",
     ),
     "reflexion": (
-        "feb0fa600ed2f51c3978e385b08e319d44246bcd013a19954fcf49d30c0c6bbc",
-        "80facac65a823a3c2c5a61ffb0a167fb86465a1df5fd3bf6d51577ea85847c65",
+        "66cee1fddbe53a782cff372466c8c1949ac48acf23c4d9a697399a5a21f02b31",
+        "c33fed045f8e4a408d34df4a4e60fa6fec34e3b871a56d6796e66381fb582d1f",
     ),
     "rewoo": (
         "bac16d01f28a7f7d7aa40e14f6d19ce3a58d13563f996f8b88a0f59fb904bea9",
         "f84e4270a7c15cf5638f50b5f4f5a9e0fef74427ecf50f167f8b377e3109d8d9",
     ),
     "summarize": (
-        "b85bbe271e431fc5469cbff8b82f0394d9b64cb7e6b73b60df935f34c7d9bfb3",
+        "85d5a594e07dbdd0a7f447ac5aacd7da17a7d4429cb1fe59ab150ec0930d2e5c",
         None,
     ),
     "verified_react": (
-        "277fb85594684a537ea1ca01eecf0386d2df167a4545c9090234b3fb0de8c1f9",
+        "a96af2995ac926909cc09cce76518cf13ad7d7aa4a81fd1c5d400b37e8de34ba",
         None,
     ),
 }
@@ -402,11 +411,15 @@ class TestNoTemplateKeepsEveryDigest:
         }
         assert shipped == set(_BUILTIN_DIGESTS)
 
-    def test_no_built_in_pattern_is_a_template(self):
+    def test_only_react_and_reflexion_are_templates(self):
+        # the first built-in templates (plan b6b24aef step 5); every other file keeps a plain body
+        templates = set()
         for path in (REPO / "src/fsm_llm/agents/patterns").glob("*.json"):
             doc = json.loads(path.read_text(encoding="utf-8"))
             fsm = doc["body"].get("fsm") or {}
-            assert "template" not in fsm, path.name
+            if "template" in fsm:
+                templates.add(path.stem)
+        assert templates == {"react", "reflexion"}
 
     def test_an_option_with_a_marker_still_fills_a_plain_hole_as_before(self):
         # the refusals below are for a TEMPLATE only: a body with no header keeps D-011

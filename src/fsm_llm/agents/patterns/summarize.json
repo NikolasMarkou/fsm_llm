@@ -17,7 +17,7 @@
     "category": "analysis"
   },
   "body": {
-    "extends": "react",
+    "extends": "react_base",
     "options_schema": {
       "type": "object",
       "properties": {

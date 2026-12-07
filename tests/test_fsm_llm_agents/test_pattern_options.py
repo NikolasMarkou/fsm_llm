@@ -168,9 +168,8 @@ class TestTheDefaultsEqualTheOldPythonConstants:
 
 class TestOptionsAreCheckedAtConstruction:
     def _doc(self) -> dict[str, Any]:
-        doc = pf.load_document("auto_memory")
-        doc["id"] = "user.mem"
-        return doc
+        # a user file over the shipped preset (a user file cannot name the private base ``react_base``)
+        return _preset("user.mem", "auto_memory")
 
     def test_an_unknown_option_is_refused_before_any_hook_or_model_call(self):
         model = runs.ScriptedModel("_lookup")

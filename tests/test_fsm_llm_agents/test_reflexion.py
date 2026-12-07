@@ -2,10 +2,11 @@ from __future__ import annotations
 
 """Tests for fsm_llm.agents.reflexion module and Reflexion FSM definition."""
 
-from typing import Any, ClassVar
+from typing import Any
 
 import pytest
 
+from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
@@ -20,6 +21,7 @@ from fsm_llm.agents.definitions import (
 from fsm_llm.agents.handlers.limiters import ThinkTurnLimiter
 from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.reflexion import ReflexionAgent
+from fsm_llm.agents.verified_react import VerifiedReactAgent
 from fsm_llm.core.definitions import (
     AgentError,
     DataExtractionResponse,
@@ -34,8 +36,6 @@ from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_reflexion_fsm
 from tests.test_fsm_llm_agents.support import (
-    SequenceMockLLM,
-    _bug_fixes_make_registry,
     _make_registry,
 )
 
@@ -72,16 +72,19 @@ class TestReflexionAgentCreation:
         assert isinstance(agent.config, AgentConfig)
         assert agent.config.max_iterations == Defaults.MAX_ITERATIONS
 
-    def test_create_with_custom_evaluation_fn(self):
+    def test_evaluation_fn_is_refused_by_name(self):
+        """Plan b6b24aef D-002: the evaluation is the model's own ``evaluate`` state of the graph and a
+        graph holds no callable, so the keyword is refused (it was a callable the handler path ran)."""
         registry = _make_registry()
         eval_fn = lambda ctx: EvaluationResult(passed=True, score=1.0)  # noqa: E731
-        agent = ReflexionAgent(tools=registry, evaluation_fn=eval_fn)
-        assert agent.evaluation_fn is eval_fn
+        with pytest.raises(AgentError, match=r"evaluation_fn.*removed"):
+            ReflexionAgent(tools=registry, evaluation_fn=eval_fn)
+        with pytest.raises(AgentError, match=r"evaluation_fn.*removed"):
+            ReflexionAgent(tools=registry, evaluation_fn=None)
 
     def test_create_without_evaluation_fn(self):
-        registry = _make_registry()
-        agent = ReflexionAgent(tools=registry)
-        assert agent.evaluation_fn is None
+        agent = ReflexionAgent(tools=_make_registry())
+        assert not hasattr(agent, "evaluation_fn")
 
     def test_create_with_custom_max_reflections(self):
         registry = _make_registry()
@@ -142,149 +145,47 @@ class TestReflexionAgentCreation:
 
 
 class TestReflexionFSM:
-    """Tests for build_reflexion_fsm function."""
+    """The reflexion graph the agent runs (``build_reflexion_fsm`` of the tests helper instantiates the
+    shipped ``reflexion.json`` as a run does). The five-state handler FSM these tests used to pin is
+    gone (plan b6b24aef step 5); its edges are held for the graph by ``test_graph_templates.py`` and
+    ``test_graph_pattern_bytes.py``."""
 
     def test_basic_fsm_structure(self):
-        registry = _make_registry()
-        fsm = build_reflexion_fsm(registry)
+        fsm = build_reflexion_fsm(_make_registry())
 
-        assert fsm["name"] == "reflexion_agent"
-        assert fsm["initial_state"] == "think"
+        assert fsm["name"] == "reflexion_graph"
+        assert fsm["initial_state"] == "start"
         assert "persona" in fsm
         assert "states" in fsm
 
     def test_fsm_is_valid_definition(self):
         """The generated FSM should be parseable as an FSMDefinition."""
-        registry = _make_registry()
-        fsm = build_reflexion_fsm(registry)
-        fsm_def = FSMDefinition(**fsm)
-        assert fsm_def.name == "reflexion_agent"
+        fsm_def = FSMDefinition(**build_reflexion_fsm(_make_registry()))
+        assert fsm_def.name == "reflexion_graph"
 
-    def test_fsm_has_all_required_states(self):
-        registry = _make_registry()
-        fsm = build_reflexion_fsm(registry)
-        expected_states = {"think", "act", "evaluate", "reflect", "conclude"}
-        assert set(fsm["states"].keys()) == expected_states
+    def test_fsm_has_the_reflexion_states(self):
+        states = set(build_reflexion_fsm(_make_registry())["states"])
+        assert {"think", "evaluate", "reflect", "remember", "conclude"} <= states
+        # one call state per tool, nothing named act
+        assert {"run_search", "run_calculate"} <= states and "act" not in states
 
-    def test_fsm_has_exactly_five_states(self):
-        registry = _make_registry()
-        fsm = build_reflexion_fsm(registry)
-        assert len(fsm["states"]) == 5
+    def test_think_selects_a_tool_or_concludes_and_reflect_goes_on_to_remember(self):
+        fsm = build_reflexion_fsm(_make_registry())
+        think = {t["target_state"] for t in fsm["states"]["think"]["transitions"]}
+        assert think == {"select", "conclude"}
+        reflect = {t["target_state"] for t in fsm["states"]["reflect"]["transitions"]}
+        assert reflect == {"remember"}
 
-    def test_think_transitions_to_act_and_conclude(self):
-        registry = _make_registry()
-        fsm = build_reflexion_fsm(registry)
-        targets = {t["target_state"] for t in fsm["states"]["think"]["transitions"]}
-        assert targets == {"act", "conclude"}
-
-    def test_act_transitions(self):
-        registry = _make_registry()
-        fsm = build_reflexion_fsm(registry)
-        targets = {t["target_state"] for t in fsm["states"]["act"]["transitions"]}
-        assert targets == {"evaluate", "conclude"}
-
-    def test_evaluate_transitions_to_conclude_and_reflect(self):
-        registry = _make_registry()
-        fsm = build_reflexion_fsm(registry)
-        targets = {t["target_state"] for t in fsm["states"]["evaluate"]["transitions"]}
-        assert targets == {"conclude", "reflect"}
-
-    def test_reflect_transitions_to_think(self):
-        registry = _make_registry()
-        fsm = build_reflexion_fsm(registry)
-        targets = {t["target_state"] for t in fsm["states"]["reflect"]["transitions"]}
-        assert targets == {"think"}
-
-    def test_conclude_is_terminal(self):
-        registry = _make_registry()
-        fsm = build_reflexion_fsm(registry)
-        assert fsm["states"]["conclude"]["transitions"] == []
-
-    def test_states_have_extraction_instructions(self):
-        """States that extract data carry typed fields; conclude extracts nothing."""
-        registry = _make_registry()
-        fsm = build_reflexion_fsm(registry)
-        assert "extraction_instructions" not in fsm["states"]["conclude"]
-        # think, evaluate and reflect extract only typed per-field values
-        # (D-009 of plan 06a5ec0a) and write no Pass-2 prose.
-        expected = {
-            "think": {"tool_name", "tool_input", "should_terminate"},
-            "evaluate": {
-                "evaluation_passed",
-                "evaluation_score",
-                "evaluation_feedback",
-            },
-            "reflect": {"reflection", "lessons"},
-        }
-        for state_name, fields in expected.items():
-            state = fsm["states"][state_name]
-            assert state["extraction_instructions"] == ""
-            assert state["response_instructions"] == ""
-            assert {fc["field_name"] for fc in state["field_extractions"]} == fields
-            for fc in state["field_extractions"]:
-                assert "agent_trace" not in fc["context_keys"]
-        # Every key a state requires has an explicit typed config (no
-        # auto-minted "any" config reading all context).
-        for state_name in ("evaluate", "reflect"):
-            state = fsm["states"][state_name]
-            typed = {fc["field_name"] for fc in state["field_extractions"]}
-            assert set(state["required_context_keys"]) <= typed
-        reflect_cfgs = fsm["states"]["reflect"]["field_extractions"]
-        assert all("episodic_memory" in fc["context_keys"] for fc in reflect_cfgs)
-
-    def test_states_have_response_instructions(self):
-        """Terminal states should have non-empty response_instructions.
-        Intermediate states (think, act) may use empty string to skip Pass 2."""
-        registry = _make_registry()
-        fsm = build_reflexion_fsm(registry)
-        for state_name in fsm["states"]:
-            state = fsm["states"][state_name]
-            if state_name in ("conclude",):
-                assert "response_instructions" in state, (
-                    f"State '{state_name}' is missing response_instructions"
-                )
-                assert len(state["response_instructions"]) > 0
-
-    def test_think_state_has_tool_info(self):
-        registry = _make_registry()
-        fsm = build_reflexion_fsm(registry)
-        think = fsm["states"]["think"]
-        tool_name_cfg = think["field_extractions"][0]
-        assert tool_name_cfg["field_name"] == "tool_name"
-        assert "search" in tool_name_cfg["extraction_instructions"]
-        assert "calculate" in tool_name_cfg["extraction_instructions"]
-        # The episodic memory stays visible to every think field prompt.
-        assert all(
-            "episodic_memory" in fc["context_keys"] for fc in think["field_extractions"]
-        )
+    def test_conclude_leads_only_to_the_silent_ending_states(self):
+        fsm = build_reflexion_fsm(_make_registry())
+        targets = {t["target_state"] for t in fsm["states"]["conclude"]["transitions"]}
+        assert targets <= {"done_ok", "done_forced", "done_stalled"} and targets
 
     def test_task_never_changes_the_definition(self):
-        # The task is only a semantic registry's retrieval query: a plain
-        # registry gives one definition, one description (D-002 and D-008
-        # of plan a555dcfe).
         registry = _make_registry()
-        fsm = build_reflexion_fsm(registry, task_description="Some task")
-        assert fsm == build_reflexion_fsm(registry)
-
-    def test_default_task_description(self):
-        registry = _make_registry()
-        fsm = build_reflexion_fsm(registry)
-        assert (
-            "reflexion" in fsm["description"].lower()
-            or "evaluation" in fsm["description"].lower()
+        assert build_reflexion_fsm(registry, "task one") == build_reflexion_fsm(
+            registry, "task two"
         )
-
-    def test_persona_mentions_reflect(self):
-        registry = _make_registry()
-        fsm = build_reflexion_fsm(registry)
-        assert (
-            "reflect" in fsm["persona"].lower() or "critique" in fsm["persona"].lower()
-        )
-
-
-# ---------------------------------------------------------------------------
-# Reflexion models
-# ---------------------------------------------------------------------------
 
 
 class TestReflexionModels:
@@ -393,20 +294,16 @@ class TestReflexionConstants:
         assert HandlerNames.REFLEXION_EVALUATOR == "ReflexionEvaluator"
         assert HandlerNames.REFLEXION_REFLECTOR == "ReflexionReflector"
 
-    def test_reflexion_states_match_fsm_state_names(self):
-        """Constants should match the actual FSM state names."""
-        registry = _make_registry()
-        fsm = build_reflexion_fsm(registry)
-        state_names = set(fsm["states"].keys())
-
-        constant_values = {
+    def test_reflexion_state_constants_that_the_graph_shares_keep_their_names(self):
+        """``ReflexionStates`` is the handler vocabulary (deleted with the handler code at step 7 of plan
+        b6b24aef); the states the graph shares with it keep their names."""
+        graph = set(build_reflexion_fsm(_make_registry())["states"])
+        assert {
             ReflexionStates.THINK,
-            ReflexionStates.ACT,
             ReflexionStates.EVALUATE,
             ReflexionStates.REFLECT,
             ReflexionStates.CONCLUDE,
-        }
-        assert state_names == constant_values
+        } <= graph
 
 
 # ---------------------------------------------------------------------------
@@ -477,9 +374,10 @@ _ANSWER_FROM_MEMORY: dict[str, Any] = {
 
 
 class TestReflexionConcludeNeedsEvidence:
-    """Turn-1 ``should_terminate=True`` with no tool must not conclude (D-008)."""
+    """Turn-1 ``should_terminate=True`` with no tool must not conclude (D-008), on the graph: the
+    ``premature`` state sends the run back to think with the instruction to use a tool first."""
 
-    def test_turn_one_terminate_without_tool_goes_to_act(self):
+    def test_turn_one_terminate_without_tool_does_not_conclude(self):
         agent = ReflexionAgent(
             tools=_make_registry(),
             config=AgentConfig(max_iterations=6),
@@ -488,56 +386,27 @@ class TestReflexionConcludeNeedsEvidence:
         result, states = _run_recording_states(agent)
 
         assert len(states) >= 2, "Reflexion concluded on turn 1 with no tool"
-        assert states[1] == "act"
+        assert "premature" in states[:6]
         assert result.answer
-        assert len(states) <= 3 * 6
+        assert result.success is False
+        assert len(states) <= pg.graph_step_ceiling(6)[0]
 
-    @pytest.mark.parametrize("state", ["think", "act"])
-    def test_conclude_edge_needs_observation_or_forced_stop(self, state):
-        fsm = build_reflexion_fsm(_make_registry())
-        terminate = {ContextKeys.SHOULD_TERMINATE: True}
-
-        assert not _conclude_passes(fsm, state, terminate)
-        assert _conclude_passes(
-            fsm, state, {**terminate, ContextKeys.OBSERVATION_COUNT: 1}
+    def test_a_terminate_after_a_tool_ran_may_conclude(self):
+        agent = ReflexionAgent(
+            tools=_make_registry(),
+            config=AgentConfig(max_iterations=6),
+            llm_interface=_FieldMapLLM(
+                {
+                    **_ANSWER_FROM_MEMORY,
+                    ContextKeys.TOOL_NAME: "search",
+                    ContextKeys.TOOL_INPUT: {"q": "a"},
+                    ContextKeys.EVALUATION_PASSED: True,
+                }
+            ),
         )
-        assert _conclude_passes(
-            fsm, state, {**terminate, ContextKeys.MAX_ITERATIONS_REACHED: True}
-        )
-        assert not _conclude_passes(
-            fsm,
-            state,
-            {ContextKeys.SHOULD_TERMINATE: False, ContextKeys.OBSERVATION_COUNT: 3},
-        )
-
-    @pytest.mark.parametrize("approval", [False, True])
-    def test_think_keeps_unconditional_act_fallback(self, approval):
-        fsm = build_reflexion_fsm(_make_registry(), include_approval_state=approval)
-        fallback = [
-            t
-            for t in fsm["states"]["think"]["transitions"]
-            if t["target_state"] == "act"
-        ]
-        assert len(fallback) == 1
-        assert not fallback[0].get("conditions")
-
-    def test_evaluate_conclude_needs_observation_or_forced_stop(self):
-        """Review W3: a self-evaluated pass with no tool run must not conclude."""
-        fsm = build_reflexion_fsm(_make_registry())
-        passed = {ContextKeys.EVALUATION_PASSED: True}
-
-        assert not _conclude_passes(fsm, "evaluate", passed)
-        assert _conclude_passes(
-            fsm, "evaluate", {**passed, ContextKeys.OBSERVATION_COUNT: 1}
-        )
-        assert _conclude_passes(
-            fsm, "evaluate", {**passed, ContextKeys.MAX_ITERATIONS_REACHED: True}
-        )
-        assert not _conclude_passes(
-            fsm,
-            "evaluate",
-            {ContextKeys.EVALUATION_PASSED: False, ContextKeys.OBSERVATION_COUNT: 3},
-        )
+        result, states = _run_recording_states(agent)
+        assert "premature" not in states
+        assert result.success is True and result.trace.tools_used == ["search"]
 
     def test_self_passed_memory_answer_reflects_until_the_forced_stop(self):
         """Pre-fix: think, act, evaluate, conclude with zero tools (3 turns)."""
@@ -549,9 +418,10 @@ class TestReflexionConcludeNeedsEvidence:
         )
         result, states = _run_recording_states(agent)
 
-        assert "reflect" in states, states
-        assert result.final_context.get(ContextKeys.MAX_ITERATIONS_REACHED) is True
-        assert len(states) <= 3 * 8
+        assert result.success is False
+        assert result.stop_reason != "answered"
+        assert result.trace.tools_used == []
+        assert len(states) <= pg.graph_step_ceiling(8)[0]
 
 
 _BUDGET_MODES: dict[str, dict[str, Any]] = {
@@ -651,37 +521,23 @@ class TestForcedStopFromEvaluate:
 
 
 class TestThinkTurnsPerLimit:
-    """Plan bae35b90 step 13, D-012 (agents audit bug 10, a limit that needs a
-    budget decision): a run that never concludes gets N think turns and N - 1
-    tool turns in the ReAct family, and FEWER in Reflexion, whose cycle is four
-    transitions against the three per unit of N that the ``N * 3`` step ceiling
-    (and the stop margin taken from it) allows. N = 2 never reflects. The
-    sequences are the states LEFT, ``*`` marks the exit that raised the flag;
-    this pins what AGENTS.md records, it is no endorsement of the shortfall."""
+    """Plan bae35b90 step 13, D-012 (agents audit bug 10): a run that never concludes gets N think turns
+    and N - 1 tool turns in the ReAct family on the HANDLER path (the private base, reached through
+    ``VerifiedReactAgent``); the reflexion handler path got fewer (its cycle was four transitions against
+    the three per unit of N), and N = 2 never reflected. The graph counts think turns, as
+    ``AgentConfig.max_iterations`` says (D-017 of plan b6b24aef): pinned below, and no endorsement of
+    the handler's shortfall remains."""
 
     @pytest.mark.parametrize(
-        ("cls", "budget", "exits", "tools"),
+        ("budget", "exits", "tools"),
         [
-            (ReflexionAgent, 2, "think act* evaluate*", 1),
-            (
-                ReflexionAgent,
-                3,
-                "think act evaluate reflect think act* evaluate*",
-                2,
-            ),
-            (
-                ReflexionAgent,
-                4,
-                "think act evaluate reflect think act evaluate reflect think* act*",
-                2,
-            ),
-            (ReactAgent, 2, "think act* think", 1),
-            (ReactAgent, 3, "think act think act* think", 2),
+            (2, "think act* think", 1),
+            (3, "think act think act* think", 2),
         ],
-        ids=["reflexion-2", "reflexion-3", "reflexion-4", "react-2", "react-3"],
+        ids=["handler-react-2", "handler-react-3"],
     )
     def test_exits_and_tool_runs_of_a_run_that_never_concludes(
-        self, monkeypatch, cls, budget, exits, tools
+        self, monkeypatch, budget, exits, tools
     ):
         ran: list[str] = []
         registry = ToolRegistry()
@@ -702,7 +558,7 @@ class TestThinkTurnsPerLimit:
             return out
 
         monkeypatch.setattr(ThinkTurnLimiter, "check_iteration_limit", spy)
-        agent = cls(
+        agent = VerifiedReactAgent(
             tools=registry,
             config=AgentConfig(max_iterations=budget, model="mock/m"),
             llm_interface=_ScriptedBehaviourLLM(_BUDGET_MODES["tool_fail_eval"]),
@@ -713,6 +569,32 @@ class TestThinkTurnsPerLimit:
         assert " ".join(seen) == exits
         assert len(ran) == tools
         assert result.success is False
+
+    @pytest.mark.parametrize("cls", [ReactAgent, ReflexionAgent])
+    @pytest.mark.parametrize("budget", [1, 2, 3, 4])
+    def test_a_graph_run_that_never_concludes_runs_the_tool_on_all_but_the_last_think_turn(
+        self, cls, budget
+    ):
+        ran: list[str] = []
+        registry = ToolRegistry()
+        registry.register_function(
+            lambda q="": ran.append(q) or "res",
+            name="search",
+            description="d",
+            parameter_schema={"properties": {"q": {"type": "string"}}},
+        )
+        agent = cls(
+            tools=registry,
+            config=AgentConfig(max_iterations=budget, model="mock/m"),
+            llm_interface=_ScriptedBehaviourLLM(_BUDGET_MODES["tool_fail_eval"]),
+        )
+
+        result = agent.run("t")
+
+        assert result.success is False
+        # N think turns, the last one concludes: N - 1 tool runs (one when N is 1, the graph still
+        # runs the tool of the first turn before it counts the budget spent)
+        assert len(ran) == max(1, budget - 1)
 
 
 class _RecordingBehaviourLLM(_ScriptedBehaviourLLM):
@@ -725,201 +607,3 @@ class _RecordingBehaviourLLM(_ScriptedBehaviourLLM):
     def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
         self.asked.append(request.field_name)
         return super().extract_field(request)
-
-
-def _raise_boom(context: dict[str, Any]) -> EvaluationResult:
-    raise RuntimeError("verifier down")
-
-
-class TestEvaluationFnFailsClosed:
-    """F-AR-03 (plan 5ed71cf2): an ``evaluation_fn`` that raises, or returns
-    something that is not an ``EvaluationResult``, is a FAILED evaluation, as
-    for EvaluatorOptimizer. Pre-fix core swallowed the handler error and the
-    evaluate state extracted the model's own verdict (``evaluation_passed``
-    True shipped an unverified answer as a success)."""
-
-    _SCRIPT: ClassVar[dict[str, Any]] = {
-        "tool_name": "none",
-        "should_terminate": True,
-        "evaluation_passed": True,
-        "evaluation_score": 0.9,
-        "evaluation_feedback": "model says fine",
-    }
-
-    def _run(self, evaluation_fn: Any, max_iterations: int = 4):
-        llm = _RecordingBehaviourLLM(self._SCRIPT)
-        agent = ReflexionAgent(
-            tools=_make_registry(),
-            evaluation_fn=evaluation_fn,
-            config=AgentConfig(max_iterations=max_iterations, model="mock/m"),
-            llm_interface=llm,
-        )
-        return agent.run("t"), llm
-
-    @pytest.mark.parametrize(
-        "bad_fn",
-        [
-            _raise_boom,
-            lambda ctx: True,
-            lambda ctx: {"passed": True, "score": 1.0},
-            lambda ctx: None,
-        ],
-        ids=["raises", "bool", "dict", "none"],
-    )
-    def test_bad_evaluation_fn_is_a_failed_evaluation(self, bad_fn):
-        result, llm = self._run(bad_fn)
-
-        assert "evaluation_passed" not in llm.asked
-        assert result.final_context[ContextKeys.EVALUATION_PASSED] is False
-        assert result.final_context[ContextKeys.EVALUATION_SCORE] == 0.0
-        assert result.final_context[ContextKeys.EVALUATION_FEEDBACK].startswith(
-            "Evaluation error:"
-        )
-        assert result.success is False
-
-    def test_a_good_evaluation_fn_still_decides(self):
-        result, llm = self._run(
-            lambda ctx: EvaluationResult(passed=True, score=0.7, feedback="ok")
-        )
-
-        assert "evaluation_passed" not in llm.asked
-        assert result.final_context[ContextKeys.EVALUATION_PASSED] is True
-        assert result.final_context[ContextKeys.EVALUATION_FEEDBACK] == "ok"
-
-
-class TestReflexionEvaluationFnActuallyCalled:
-    """
-    Verify that a user-provided evaluation_fn is actually invoked during
-    the Reflexion evaluate state.
-
-    Previously the fn was dead code because the run-loop tried to detect
-    the EVALUATE state via ``get_data()["_current_state"]`` which always
-    returned None (internal keys are stripped). The fix registers the fn
-    as a CONTEXT_UPDATE handler on the EVALUATE state.
-    """
-
-    def test_evaluation_fn_is_called(self):
-        """evaluation_fn must be called at least once during agent execution."""
-        from fsm_llm.agents.reflexion import ReflexionAgent
-
-        registry = _bug_fixes_make_registry()
-
-        # Track whether evaluation_fn fires
-        eval_called = {"count": 0}
-
-        def mock_eval_fn(context: dict[str, Any]) -> EvaluationResult:
-            eval_called["count"] += 1
-            return EvaluationResult(passed=True, score=1.0, feedback="good")
-
-        # Build extraction sequence for the Reflexion FSM.
-        # Only states with required_context_keys trigger extract_field
-        # calls. States without required_context_keys (like act) are
-        # skipped in the sequence.
-        # Flow: think -> act -> evaluate -> conclude
-        #
-        # NOTE: The evaluate state extraction must NOT include
-        # evaluation_passed because the transition evaluator re-merges
-        # raw extraction data on top of handler context updates. The
-        # evaluation_fn handler sets evaluation_passed in context; if
-        # the extraction also has it, the extraction value wins.
-        extraction_sequence = [
-            # 1. think state: select tool (has required_context_keys)
-            {
-                "tool_name": "search",
-                "tool_input": {"query": "test"},
-                "reasoning": "searching",
-            },
-            # 2. evaluate state: LLM extraction (has required_context_keys)
-            {"evaluation_score": 0.5, "evaluation_feedback": "partial"},
-            # 3. conclude state: final answer (has required_context_keys)
-            {"final_answer": "The answer is 42."},
-        ]
-
-        mock_llm = SequenceMockLLM(extraction_sequence)
-        config = AgentConfig(max_iterations=10, timeout_seconds=30.0)
-
-        agent = ReflexionAgent(
-            tools=registry,
-            config=config,
-            evaluation_fn=mock_eval_fn,
-            llm_interface=mock_llm,
-        )
-
-        result = agent.run("What is 6 times 7?")
-
-        # The critical assertion: evaluation_fn must have been called
-        assert eval_called["count"] >= 1, (
-            "evaluation_fn was never called — the bug is back "
-            "(evaluation_fn was dead code)"
-        )
-        assert result.success is True
-
-    def test_evaluation_fn_result_drives_transition(self):
-        """When evaluation_fn returns passed=True, the agent should conclude
-        (not reflect). When it returns passed=False, the agent should reflect."""
-        from fsm_llm.agents.reflexion import ReflexionAgent
-
-        registry = _bug_fixes_make_registry()
-
-        eval_results: list[bool] = []
-
-        def failing_eval_fn(context: dict[str, Any]) -> EvaluationResult:
-            """First call fails, second call passes."""
-            call_num = len(eval_results)
-            if call_num == 0:
-                eval_results.append(False)
-                return EvaluationResult(
-                    passed=False, score=0.2, feedback="insufficient"
-                )
-            eval_results.append(True)
-            return EvaluationResult(passed=True, score=0.9, feedback="good")
-
-        # Only states with required_context_keys trigger extract_field.
-        # Flow: think -> act -> evaluate (fail) -> reflect -> think
-        #       -> act -> evaluate (pass) -> conclude
-        #
-        # NOTE: evaluate state extraction must NOT include evaluation_passed
-        # (see note in test_evaluation_fn_is_called for rationale).
-        extraction_sequence = [
-            # 1. think: select tool (has required_context_keys)
-            {
-                "tool_name": "search",
-                "tool_input": {"query": "test"},
-                "reasoning": "searching",
-            },
-            # 2. evaluate: LLM extraction (has required_context_keys)
-            {"evaluation_score": 0.3},
-            # 3. reflect: produce reflection (has required_context_keys)
-            {
-                "reflection": "I should try a different approach",
-                "lessons": ["be more specific"],
-            },
-            # 4. think again: select tool (has required_context_keys)
-            {
-                "tool_name": "search",
-                "tool_input": {"query": "refined test"},
-                "reasoning": "retrying",
-            },
-            # 5. evaluate again: LLM extraction (has required_context_keys)
-            {"evaluation_score": 0.9},
-            # 6. conclude: final answer (has required_context_keys)
-            {"final_answer": "The refined answer is 42."},
-        ]
-
-        mock_llm = SequenceMockLLM(extraction_sequence)
-        config = AgentConfig(max_iterations=15, timeout_seconds=30.0)
-
-        agent = ReflexionAgent(
-            tools=registry,
-            config=config,
-            evaluation_fn=failing_eval_fn,
-            llm_interface=mock_llm,
-        )
-
-        result = agent.run("What is the meaning of life?")
-
-        # evaluation_fn was called exactly twice (fail then pass)
-        assert len(eval_results) == 2
-        assert eval_results[0] is False
-        assert eval_results[1] is True
-        assert result.success is True

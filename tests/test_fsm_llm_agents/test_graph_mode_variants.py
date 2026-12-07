@@ -1,20 +1,22 @@
-"""Graph mode: structured output, the classification variant and what graph mode refuses (plan b6b24aef, step 4).
+"""Graph mode: structured output, the classification variant and what graph mode refuses (plan b6b24aef, steps 4 and 5).
 
-Step 3 made ``PatternAgent`` run a handler-free template on the standard run. This file holds what step 4
-added so that ``react`` and ``reflexion`` can ship as graphs (step 5) with the handler path as the
-reference until then:
+Step 3 made ``PatternAgent`` run a handler-free template on the standard run. Step 4 added what ``react`` and
+``reflexion`` needed to ship as graphs, and step 5 shipped them. The handler react and reflexion they
+replaced no longer run, so every comparison "against the handler path" below is against a RECORD of it
+(``tests/fixtures/executables/graph_mode_expected.json``, read through ``tests/handler_frozen.py``, frozen
+from commit 63e19c04 by running both paths on the same scripted model):
 
 - ``config.output_schema`` (structured output): the agent-derived variant ``structured`` makes ``conclude``
   terminal, so the engine puts the response format into the final reply request exactly as on the handler
-  path (D-013); ``structured_output`` equals the handler path's.
+  path (D-013); ``structured_output`` equals the recorded one.
 - ``use_classification`` (react): the option ``classification`` selects the variant of the same name (D-014).
-- ``ReflexionAgent(evaluation_fn=)`` and every other host callable: refused in graph mode (D-015).
-- A run with no tools: refused at construction in both modes (D-014).
-- Stop-reason fidelity and its one named deviation (D-016).
-- The parity matrix: ``ReactAgent`` and ``ReflexionAgent`` on the handler path against the graph through
-  ``PatternAgent`` over approval on or off, structured output on or off, classification on or off.
-
-The documents are the fixtures of ``tests/fixtures/graph_templates`` until step 5 ships them.
+- ``ReflexionAgent(evaluation_fn=)`` and every other host callable: refused (D-002, D-015).
+- A run with no tools: refused at construction (D-014).
+- Stop-reason fidelity and its two named deviations (D-016, D-017).
+- The parity matrix: the recorded handler result of every cell against the graph, over approval on or off,
+  structured output on or off, classification on or off. Each cell also records the request-level
+  explanation and the sha256 of the graph requests it was made for: a graph whose requests moved makes
+  the cell stale, and the test says so instead of passing on an outdated explanation.
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ from fsm_llm.core.definitions import AgentError, DataExtractionResponse
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
-from tests import graph_differences as diff
+from tests import handler_frozen as hf
 from tests import pattern_runs as runs
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
@@ -89,6 +91,14 @@ def _tools_of(approval: bool) -> ToolRegistry:
     return runs._tools(flagged=True) if approval else runs._tools(many=True)
 
 
+_STALE = (
+    "the graph requests of this cell are not the ones its recorded explanation was made for: "
+    "the graph template changed; the handler path no longer exists to re-record the cell "
+    "(tests/handler_frozen.py), so review the change against the golden and the named kinds of "
+    "tests/graph_differences.py and update the cell by hand-reviewed freeze"
+)
+
+
 def _pair(
     document: str,
     *,
@@ -98,37 +108,38 @@ def _pair(
     model: Callable[[], runs.ScriptedModel] = lambda: runs.ScriptedModel("search"),
     max_iterations: int = 5,
     hitl: Callable[[], HumanInTheLoop] = runs._hitl,
-) -> tuple[tuple[Any, runs.ScriptedModel], tuple[Any, runs.ScriptedModel]]:
-    """``((handler result, model), (graph result, model))`` of one scripted configuration."""
+) -> tuple[dict[str, Any], tuple[Any, runs.ScriptedModel]]:
+    """``(recorded handler cell, (graph result, graph model))`` of one scripted configuration.
+
+    The cell is ``{fields, gap, unexplained, response_format, graph_requests}``; the graph is run live.
+    """
+    cell = hf.cell(
+        "pairs",
+        hf.pair_key(
+            document,
+            approval=approval,
+            schema=schema.__name__ if schema else None,
+            classification=classification,
+            model=model(),
+            max_iterations=max_iterations,
+            hitl=hitl.__name__,
+        ),
+    )
     config = _config(schema, max_iterations)
-    cls = A.ReactAgent if document == "react" else A.ReflexionAgent
-    out = []
-    for graph in (False, True):
-        m = model()
-        approver = hitl() if approval else None
-        with _frozen_today(), _classifier() if classification else _nothing():
-            if graph:
-                agent: Any = runs.graph_pattern_agent(
-                    runs.graph_doc(document),
-                    tools=_tools_of(approval),
-                    approver=approver,
-                    model=m,
-                    config=config,
-                    options={"classification": True} if classification else None,
-                )
-            else:
-                kw: dict[str, Any] = (
-                    {"use_classification": True} if classification else {}
-                )
-                agent = cls(
-                    _tools_of(approval),
-                    config=config,
-                    hitl=approver,
-                    llm_interface=m,
-                    **kw,
-                )
-            out.append((agent.run(runs._TASK), m))
-    return out[0], out[1]
+    m = model()
+    approver = hitl() if approval else None
+    with _frozen_today(), _classifier() if classification else _nothing():
+        agent = runs.graph_pattern_agent(
+            runs.graph_doc(document),
+            tools=_tools_of(approval),
+            approver=approver,
+            model=m,
+            config=config,
+            options={"classification": True} if classification else None,
+        )
+        result = agent.run(runs._TASK)
+    assert hf.request_hashes(m) == cell["graph_requests"], _STALE
+    return cell, (result, m)
 
 
 @contextmanager
@@ -136,42 +147,8 @@ def _nothing():
     yield
 
 
-def _fields(result: Any) -> tuple[Any, ...]:
-    return (
-        result.answer,
-        result.status,
-        result.success,
-        result.stop_reason,
-        result.structured_output,
-        result.trace.tools_used,
-        result.trace.total_iterations,
-    )
-
-
-def _texts(model: runs.ScriptedModel) -> dict[str, Any]:
-    return {"texts": [runs._request_text(call, req) for call, req in model.log]}
-
-
-def _unexplained(handler: runs.ScriptedModel, graph: runs.ScriptedModel) -> set[str]:
-    """The kinds of difference between the requests of two runs that are no named kind."""
-    kinds: set[str] = set()
-    for found in diff.explain_run(_texts(handler), _texts(graph)).values():
-        kinds |= found
-    return kinds - diff.KINDS
-
-
-def _gap(handler: runs.ScriptedModel, graph: runs.ScriptedModel) -> frozenset[str]:
-    """The request-level gap of two runs that no named kind explains: ``unexplained`` for a request that
-    differs, ``requests`` when the two runs sent a different number of them (``frozenset()`` for none)."""
-    try:
-        found = diff.explain_run(_texts(handler), _texts(graph))
-    except AssertionError:
-        return frozenset({"requests"})
-    return (
-        frozenset({"unexplained"})
-        if any("unexplained" in kinds for kinds in found.values())
-        else frozenset()
-    )
+def _fields(result: Any) -> dict[str, Any]:
+    return hf.fields(result)
 
 
 #: The cells of ``(document, approval, ending, max_iterations)`` whose handler-path result differs from the
@@ -208,8 +185,9 @@ _REQUEST_GAPS = {
 
 
 class TestTheParityMatrix:
-    """Answer, status, stop reason, structured output, tools used and iterations of ``ReactAgent`` and
-    ``ReflexionAgent`` against the graph, over approval x structured output x classification x ending."""
+    """Answer, status, stop reason, structured output, tools used and iterations of the RECORDED
+    ``ReactAgent`` and ``ReflexionAgent`` against the graph, over approval x structured output x
+    classification x ending."""
 
     @pytest.mark.parametrize("ending", ["answered", "never_ends"])
     @pytest.mark.parametrize("answer", [runs.ScriptedModel, _JsonAnswer])
@@ -223,7 +201,7 @@ class TestTheParityMatrix:
         self, document, classification, approval, schema, answer, ending
     ):
         script = _SCRIPTS[ending]
-        (handler, hm), (graph, gm) = _pair(
+        cell, (graph, _gm) = _pair(
             document,
             approval=approval,
             schema=schema,
@@ -231,38 +209,36 @@ class TestTheParityMatrix:
             model=lambda: answer("search", **script),
         )
         if (document, approval, ending, 5) in _RESULT_DEVIATIONS:
-            assert _fields(graph) != _fields(
-                handler
-            )  # D-017, pinned in TestStopReasons
+            assert _fields(graph) != cell["fields"]  # D-017, pinned in TestStopReasons
         else:
-            assert _fields(graph) == _fields(handler)
+            assert _fields(graph) == cell["fields"]
         # what the model was sent: no kind of difference outside the named ones, and no gap beyond the
         # one the same cell has WITHOUT the variants of this step (`_REQUEST_GAPS`)
-        base = _pair(
+        base, _ = _pair(
             document,
             approval=approval,
             classification=False,
             model=lambda: runs.ScriptedModel("search", **script),
         )
-        baseline = _gap(base[0][1], base[1][1])
+        baseline = frozenset(base["gap"])
         want = _REQUEST_GAPS.get((document, approval, ending, 5))
         assert baseline == (frozenset({want}) if want else frozenset())
         if not baseline:
-            assert _unexplained(hm, gm) == set()
-            assert _gap(hm, gm) == frozenset()
+            assert cell["unexplained"] == []
+            assert cell["gap"] == []
 
     @pytest.mark.parametrize("cell", sorted(_REQUEST_GAPS))
     def test_the_request_gaps_found_by_the_matrix_are_exactly_the_pinned_cells(
         self, cell
     ):
         document, approval, ending, iterations = cell
-        (_, hm), (_, gm) = _pair(
+        recorded, _ = _pair(
             document,
             approval=approval,
             model=lambda: runs.ScriptedModel("search", **_SCRIPTS[ending]),
             max_iterations=iterations,
         )
-        assert _gap(hm, gm) == frozenset({_REQUEST_GAPS[cell]})
+        assert frozenset(recorded["gap"]) == frozenset({_REQUEST_GAPS[cell]})
 
     def test_no_other_cell_of_the_grid_has_a_gap(self):
         grid = itertools.product(
@@ -271,7 +247,7 @@ class TestTheParityMatrix:
         for document, approval, ending, iterations in grid:
             if (document, approval, ending, iterations) in _REQUEST_GAPS:
                 continue
-            (_, hm), (_, gm) = _pair(
+            recorded, _ = _pair(
                 document,
                 approval=approval,
                 model=functools.partial(
@@ -279,7 +255,7 @@ class TestTheParityMatrix:
                 ),
                 max_iterations=iterations,
             )
-            assert _gap(hm, gm) == frozenset(), (document, approval, ending, iterations)
+            assert recorded["gap"] == [], (document, approval, ending, iterations)
 
     @pytest.mark.parametrize("approval", [False, True], ids=["open", "approval"])
     @pytest.mark.parametrize("script", [{}, _NEVER], ids=["answered", "never_ends"])
@@ -288,89 +264,67 @@ class TestTheParityMatrix:
     def test_the_classification_variant_equals_the_handler_path_for_every_choice(
         self, approval, script, intent, max_iterations
     ):
+        recorded = hf.cell(
+            "classification",
+            json.dumps([approval, script, intent, max_iterations], sort_keys=True),
+        )
         config = runs._config(max_iterations=max_iterations)
-        results = []
-        for graph in (False, True):
-            m = runs.ScriptedModel("search", **script)
-            approver = runs._hitl() if approval else None
-            with _frozen_today(), _classifier(intent):
-                if graph:
-                    agent: Any = runs.graph_pattern_agent(
-                        runs.graph_doc("react"),
-                        tools=_tools_of(approval),
-                        approver=approver,
-                        model=m,
-                        config=config,
-                        options={"classification": True},
-                    )
-                else:
-                    agent = A.ReactAgent(
-                        _tools_of(approval),
-                        config=config,
-                        hitl=approver,
-                        use_classification=True,
-                        llm_interface=m,
-                    )
-                results.append((agent.run(runs._TASK), m))
-        assert _fields(results[1][0]) == _fields(results[0][0])
+        m = runs.ScriptedModel("search", **script)
+        with _frozen_today(), _classifier(intent):
+            result = runs.graph_pattern_agent(
+                runs.graph_doc("react"),
+                tools=_tools_of(approval),
+                approver=runs._hitl() if approval else None,
+                model=m,
+                config=config,
+                options={"classification": True},
+            ).run(runs._TASK)
+        assert hf.request_hashes(m) == recorded["graph_requests"], _STALE
+        assert _fields(result) == recorded["fields"]
         # the one gap of a react forced stop with approval is the baseline's (`_REQUEST_GAPS`)
-        gap = _unexplained(results[0][1], results[1][1])
         pinned = approval and script == _NEVER and intent == "search"
-        assert gap == ({"unexplained"} if pinned else set())
+        assert set(recorded["unexplained"]) == ({"unexplained"} if pinned else set())
 
     def test_the_classification_classifier_down_falls_back_like_the_handler_path(self):
         # no classifier reply is scripted: the extraction fails soft and the bulk pass fills tool_name
-        config = runs._config()
-        results = []
-        for graph_mode in (False, True):
-            m = runs.ScriptedModel("search")
-            with _frozen_today():
-                if graph_mode:
-                    agent: Any = runs.graph_pattern_agent(
-                        runs.graph_doc("react"),
-                        tools=runs._tools(),
-                        approver=None,
-                        model=m,
-                        config=config,
-                        options={"classification": True},
-                    )
-                else:
-                    agent = A.ReactAgent(
-                        runs._tools(),
-                        config=config,
-                        use_classification=True,
-                        llm_interface=m,
-                    )
-                results.append(agent.run(runs._TASK))
-        assert _fields(results[1]) == _fields(results[0])
+        with _frozen_today():
+            result = runs.graph_pattern_agent(
+                runs.graph_doc("react"),
+                tools=runs._tools(),
+                approver=None,
+                model=runs.ScriptedModel("search"),
+                config=runs._config(),
+                options={"classification": True},
+            ).run(runs._TASK)
+        assert _fields(result) == hf.cell("classification", "classifier_down")["fields"]
 
 
 class TestStructuredOutput:
     @pytest.mark.parametrize("document", ["react", "reflexion"])
     def test_a_json_answer_is_the_structured_output(self, document):
-        (handler, _), (graph, _) = _pair(
+        cell, (graph, _) = _pair(
             document, schema=Out, model=lambda: _JsonAnswer("search")
         )
-        assert (
-            graph.structured_output
-            == handler.structured_output
-            == Out(value="from-answer")
-        )
+        assert graph.structured_output == Out(value="from-answer")
+        assert cell["fields"]["structured_output"] == {"value": "from-answer"}
         assert graph.success is True
 
     @pytest.mark.parametrize("document", ["react", "reflexion"])
     def test_a_plain_answer_has_no_structured_output_on_either_path(self, document):
-        (handler, _), (graph, _) = _pair(document, schema=Out)
-        assert graph.structured_output is None and handler.structured_output is None
+        cell, (graph, _) = _pair(document, schema=Out)
+        assert graph.structured_output is None
+        assert cell["fields"]["structured_output"] is None
 
     @pytest.mark.parametrize("document", ["react", "reflexion"])
     def test_the_final_reply_request_carries_the_response_format_as_on_the_handler_path(
         self, document
     ):
-        (_, hm), (_, gm) = _pair(document, schema=Out)
-        h = [r for c, r in hm.log if c == "generate_response"][-1]
+        cell, (_, gm) = _pair(document, schema=Out)
         g = [r for c, r in gm.log if c == "generate_response"][-1]
-        assert g["response_format"] == h["response_format"]
+        assert (
+            json.loads(json.dumps(g["response_format"], default=str))
+            == (cell["response_format"])
+        )
         assert g["response_format"]["json_schema"]["name"] == "Out"
 
     def test_without_the_variant_the_format_would_be_lost(self):
@@ -415,23 +369,17 @@ class TestStructuredOutput:
 
     @pytest.mark.parametrize("document", ["react", "reflexion"])
     def test_a_stream_is_the_same_json_chunk(self, document):
-        chunks = []
-        for graph in (False, True):
-            m = _JsonAnswer("search")
-            with _frozen_today():
-                if graph:
-                    agent: Any = runs.graph_pattern_agent(
-                        runs.graph_doc(document),
-                        tools=runs._tools(),
-                        approver=None,
-                        model=m,
-                        config=_config(Out),
-                    )
-                else:
-                    cls = A.ReactAgent if document == "react" else A.ReflexionAgent
-                    agent = cls(runs._tools(), config=_config(Out), llm_interface=m)
-                chunks.append(list(agent.run_stream(runs._TASK)))
-        assert chunks[0] == chunks[1] == ['{"value": "from-answer"}']
+        m = _JsonAnswer("search")
+        with _frozen_today():
+            agent = runs.graph_pattern_agent(
+                runs.graph_doc(document),
+                tools=runs._tools(),
+                approver=None,
+                model=m,
+                config=_config(Out),
+            )
+            chunks = list(agent.run_stream(runs._TASK))
+        assert chunks == hf.cell("streams", document) == ['{"value": "from-answer"}']
 
     @pytest.mark.parametrize("name", ["react", "reflexion"])
     def test_the_variant_is_never_a_caller_option(self, name):
@@ -445,24 +393,25 @@ class TestStructuredOutput:
             )
 
     def test_a_forced_stop_with_a_schema_keeps_the_stop_reason_and_the_answer(self):
-        (handler, _), (graph, _) = _pair(
+        cell, (graph, _) = _pair(
             "react",
             schema=Out,
             model=lambda: _JsonAnswer("search", **_NEVER),
             max_iterations=3,
         )
-        assert graph.stop_reason == handler.stop_reason == StopReason.MAX_ITERATIONS
-        assert graph.structured_output == handler.structured_output
+        assert graph.stop_reason == StopReason.MAX_ITERATIONS
+        assert cell["fields"]["stop_reason"] == "max_iterations"
+        assert _fields(graph) == cell["fields"]
 
     def test_a_denied_run_with_a_schema_answers_like_the_handler_path(self):
-        (handler, _), (graph, _) = _pair(
+        cell, (graph, _) = _pair(
             "react",
             approval=True,
             schema=Out,
             model=lambda: _JsonAnswer("search"),
             hitl=runs._denying,
         )
-        assert _fields(graph) == _fields(handler)
+        assert _fields(graph) == cell["fields"]
 
 
 class TestTheClassificationVariant:
@@ -508,11 +457,11 @@ class TestTheClassificationVariant:
                 data = dict(response.extracted_data, reasoning="because it helps")
                 return DataExtractionResponse(extracted_data=data)
 
-        (handler, _), (graph, _) = _pair(
+        cell, (graph, _) = _pair(
             "react", classification=True, model=lambda: Thinking("search")
         )
-        assert [c.reasoning for c in graph.trace.tool_calls] == [
-            c.reasoning for c in handler.trace.tool_calls
+        assert [c.reasoning for c in graph.trace.tool_calls] == cell["fields"][
+            "reasoning"
         ]
         assert [c.reasoning for c in graph.trace.tool_calls] == ["because it helps"]
 
@@ -620,26 +569,21 @@ class TestWhatGraphModeRefuses:
         with pytest.raises(AgentError, match="evaluation_fn"):
             agent.run("go")
 
-    def test_the_handler_reflexion_still_takes_evaluation_fn_until_the_swap(self):
-        seen: list[Any] = []
-
-        def evaluation(context: dict[str, Any]) -> Any:
-            seen.append(context)
-            return A.EvaluationResult(passed=True, score=1.0)
-
-        with _frozen_today():
-            result = A.ReflexionAgent(
+    def test_reflexion_agent_refuses_evaluation_fn_by_name(self):
+        """D-002: ``ReflexionAgent(evaluation_fn=)`` is removed for good (a graph holds no callable)."""
+        with pytest.raises(AgentError, match=r"evaluation_fn.*removed"):
+            A.ReflexionAgent(
                 runs._tools(),
                 config=runs._config(),
-                evaluation_fn=evaluation,
+                evaluation_fn=lambda context: None,
                 llm_interface=runs.ScriptedModel("search"),
-            ).run(runs._TASK)
-        assert seen and result.success
+            )
 
     @pytest.mark.parametrize("name", ["react", "reflexion"])
-    def test_a_run_with_no_tools_is_refused_in_both_modes(self, name):
+    def test_a_run_with_no_tools_is_refused_with_the_handler_paths_message(self, name):
         cls = A.ReactAgent if name == "react" else A.ReflexionAgent
-        with pytest.raises(AgentError, match="empty tool registry") as handler:
+        recorded = hf.cell("messages", name)
+        with pytest.raises(AgentError, match="empty tool registry") as agent:
             cls(ToolRegistry(), llm_interface=runs.ScriptedModel())
         with pytest.raises(AgentError, match="empty tool registry") as graph:
             runs.graph_pattern_agent(
@@ -648,7 +592,7 @@ class TestWhatGraphModeRefuses:
                 approver=None,
                 model=runs.ScriptedModel(),
             )
-        assert str(handler.value) == str(graph.value)
+        assert str(agent.value) == str(graph.value) == recorded
 
     @pytest.mark.parametrize("name", ["react", "reflexion"])
     def test_no_shipped_react_or_reflexion_declares_a_without_tools_variant(self, name):
@@ -687,15 +631,13 @@ class TestStopReasons:
     @pytest.mark.parametrize("name", sorted(runs.GRAPH_ROWS))
     def test_every_row_ends_as_the_table_says_on_both_paths(self, name):
         graph = runs.run_pattern_graph_case(name)["result"]
-        case = runs.CASES()[name]
-        with _frozen_today():
-            handler = case.build(runs.make_model(case)).run(case.task)
+        handler = hf.cell("rows", name)["result"]
         want_reason, want_status = self._TABLE[name]
         assert (graph.stop_reason.value, graph.status.value) == (
             want_reason,
             want_status,
         )
-        assert (handler.stop_reason.value, handler.status.value) == (
+        assert (handler["stop_reason"], handler["status"]) == (
             want_reason,
             want_status,
         )
@@ -712,35 +654,25 @@ class TestStopReasons:
         policy that gates every call sets it for a name that is no tool, so the handler path spins to
         ``max_iterations`` and asks nobody. The graph never reaches a call state for such a name: it
         stalls. Neither asks the human."""
-        outcome = {}
-        for graph in (False, True):
-            asks: list[Any] = []
-            hitl = HumanInTheLoop(
-                approval_policy=lambda call, context: True,
-                approval_callback=functools.partial(_ask, asks),
-            )
-            m = runs.ScriptedModel(tool)
-            with _frozen_today():
-                if graph:
-                    agent: Any = runs.graph_pattern_agent(
-                        runs.graph_doc(document),
-                        tools=runs._tools(flagged=True),
-                        approver=hitl,
-                        model=m,
-                        config=runs._config(),
-                    )
-                else:
-                    cls = A.ReactAgent if document == "react" else A.ReflexionAgent
-                    agent = cls(
-                        runs._tools(flagged=True),
-                        config=runs._config(),
-                        hitl=hitl,
-                        llm_interface=m,
-                    )
-                result = agent.run(runs._TASK)
-            outcome[graph] = (result.stop_reason, result.status.value, len(asks))
-        assert outcome[False] == (StopReason.MAX_ITERATIONS, "aborted", 0)
-        assert outcome[True] == (StopReason.STALLED, "failed", 0)
+        asks: list[Any] = []
+        hitl = HumanInTheLoop(
+            approval_policy=lambda call, context: True,
+            approval_callback=functools.partial(_ask, asks),
+        )
+        with _frozen_today():
+            result = runs.graph_pattern_agent(
+                runs.graph_doc(document),
+                tools=runs._tools(flagged=True),
+                approver=hitl,
+                model=runs.ScriptedModel(tool),
+                config=runs._config(),
+            ).run(runs._TASK)
+        # the handler path (recorded when the test compared the two: max_iterations, aborted, 0 asks)
+        assert (result.stop_reason, result.status.value, len(asks)) == (
+            StopReason.STALLED,
+            "failed",
+            0,
+        )
 
     def test_the_named_deviation_the_reflexion_cap_of_the_handler_path_spends_the_approval_state(
         self,
@@ -749,59 +681,50 @@ class TestStopReasons:
         transitions), not a count of think turns; the approval variant adds ``await_approval`` to every
         cycle, so the handler path stops after fewer turns. The graph counts think turns, as
         ``AgentConfig.max_iterations`` says. Only the cells of ``_RESULT_DEVIATIONS`` differ."""
-        (never_h, _), (never_g, _) = _pair(
+        never_h, (never_g, _) = _pair(
             "reflexion",
             approval=True,
             model=lambda: runs.ScriptedModel("search", **_NEVER),
             max_iterations=5,
         )
+        handler = never_h["fields"]
         assert (
-            never_h.stop_reason,
-            never_h.status.value,
-            never_h.trace.total_iterations,
-        ) == (
-            StopReason.MAX_ITERATIONS,
-            "aborted",
-            3,
-        )
+            handler["stop_reason"],
+            handler["status"],
+            handler["total_iterations"],
+        ) == ("max_iterations", "aborted", 3)
         assert (
             never_g.stop_reason,
             never_g.status.value,
             never_g.trace.total_iterations,
-        ) == (
-            StopReason.FORCED_PASS,
-            "failed",
-            4,
-        )
-        (pass_h, _), (pass_g, _) = _pair(
+        ) == (StopReason.FORCED_PASS, "failed", 4)
+        pass_h, (pass_g, _) = _pair(
             "reflexion",
             approval=True,
             model=lambda: runs.ScriptedModel("search", **_SCRIPTS["pass_at_2"]),
             max_iterations=3,
         )
-        assert (pass_h.stop_reason, pass_h.success) == (
-            StopReason.MAX_ITERATIONS,
+        assert (pass_h["fields"]["stop_reason"], pass_h["fields"]["success"]) == (
+            "max_iterations",
             False,
         )
         assert (pass_g.stop_reason, pass_g.success) == (StopReason.ANSWERED, True)
-        assert pass_h.answer == pass_g.answer
+        assert pass_h["fields"]["answer"] == pass_g.answer
 
     def test_without_approval_the_reflexion_cap_is_the_same_on_both_paths(self):
         for ending, iterations in itertools.product(_SCRIPTS, (3, 5)):
-            (handler, _), (graph, _) = _pair(
+            cell, (graph, _) = _pair(
                 "reflexion",
                 model=functools.partial(
                     runs.ScriptedModel, "search", **_SCRIPTS[ending]
                 ),
                 max_iterations=iterations,
             )
-            assert _fields(graph) == _fields(handler), (ending, iterations)
+            assert _fields(graph) == cell["fields"], (ending, iterations)
 
     def test_the_same_unknown_tool_without_a_gating_policy_is_equal(self):
-        (handler, _), (graph, _) = _pair(
-            "react", model=lambda: runs.ScriptedModel("bogus")
-        )
-        assert _fields(graph) == _fields(handler)
+        cell, (graph, _) = _pair("react", model=lambda: runs.ScriptedModel("bogus"))
+        assert _fields(graph) == cell["fields"]
         assert graph.stop_reason == StopReason.STALLED
 
     def test_a_cut_reply_is_truncated_on_both_paths_with_a_schema(self):
@@ -813,8 +736,7 @@ class TestStopReasons:
             def generate_response_stream(self, request: Any) -> Any:
                 yield from super().generate_response_stream(request)
 
-        (handler, _), (graph, _) = _pair(
-            "react", schema=Out, model=lambda: Cutting("search")
-        )
-        assert graph.stop_reason == handler.stop_reason == StopReason.TRUNCATED
-        assert graph.success is handler.success is False
+        cell, (graph, _) = _pair("react", schema=Out, model=lambda: Cutting("search"))
+        assert graph.stop_reason == StopReason.TRUNCATED
+        assert cell["fields"]["stop_reason"] == "truncated"
+        assert graph.success is cell["fields"]["success"] is False

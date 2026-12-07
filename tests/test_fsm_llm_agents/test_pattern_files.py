@@ -32,7 +32,8 @@ REPO = Path(__file__).resolve().parents[2]
 PATTERNS = REPO / "src" / "fsm_llm" / "agents" / "patterns"
 
 
-def _doc(name: str = "react") -> dict:
+def _doc(name: str = "react_base") -> dict:
+    """The document of a shipped file; the default is the PRIVATE handler base (``react`` is a graph)."""
     return pf.load_document(name)
 
 
@@ -40,10 +41,12 @@ class TestTheLoader:
     def test_the_order_names_exactly_the_files_on_disk(self):
         on_disk = sorted(p.stem for p in PATTERNS.glob("*.json"))
 
-        assert sorted(pf.PATTERN_ORDER) == on_disk
+        # the served names plus the private bases (plan b6b24aef step 5: ``react_base``, never listed)
+        assert sorted((*pf.PATTERN_ORDER, *pf.PRIVATE_BASES)) == on_disk
         assert len(set(pf.PATTERN_ORDER)) == len(pf.PATTERN_ORDER)
+        assert not set(pf.PRIVATE_BASES) & set(pf.PATTERN_ORDER)
 
-    @pytest.mark.parametrize("name", pf.PATTERN_ORDER)
+    @pytest.mark.parametrize("name", [*pf.PATTERN_ORDER, *pf.PRIVATE_BASES])
     def test_every_file_is_canonical_text(self, name):
         raw = (PATTERNS / f"{name}.json").read_bytes()
         text = raw.decode("utf-8")
@@ -52,7 +55,7 @@ class TestTheLoader:
         assert text == json.dumps(parsed, indent=2, ensure_ascii=True) + "\n"
         assert b"\r" not in raw and raw.isascii()
 
-    @pytest.mark.parametrize("name", pf.PATTERN_ORDER)
+    @pytest.mark.parametrize("name", [*pf.PATTERN_ORDER, *pf.PRIVATE_BASES])
     def test_every_file_loads_and_is_a_pattern_envelope_with_its_own_id(self, name):
         envelope = pf.load_envelope(name)
 
@@ -76,6 +79,30 @@ class TestTheLoader:
             pf.load_document(name)
         with pytest.raises(KeyError):
             pf.load_envelope(name)
+
+
+class TestTheGraphFilesAndThePrivateBase:
+    @pytest.mark.parametrize("name", ["react", "reflexion"])
+    def test_a_graph_file_is_a_template_with_no_handler(self, name):
+        document = pf.load_document(name)
+
+        assert document["body"].get("handlers", []) == []
+        assert "handlers" not in document["requires"]
+        assert "template" in document["body"]["fsm"]
+        assert document["contract"]["inputs"] == ["task"]
+        assert "hitl" in document["capabilities"]
+
+    def test_the_private_base_is_loadable_and_never_served(self):
+        assert pf.load_envelope("react_base").id == "react_base"
+        assert "react_base" not in pf.PATTERN_ORDER
+        assert "react_base" in pf.PRIVATE_BASES
+        assert {"react", "reflexion"} <= set(pf.PATTERN_ORDER)
+
+    def test_no_shipped_preset_extends_the_graph_react(self):
+        for name in pf.PATTERN_ORDER:
+            extends = pf.load_document(name)["body"].get("extends")
+            assert extends != "react", name  # a preset never extends the graph
+            assert extends in (None, "react_base", "plan_execute"), (name, extends)
 
 
 class TestWhatTheReactFileSays:

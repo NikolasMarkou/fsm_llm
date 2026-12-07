@@ -25,7 +25,6 @@ import sys
 
 from fsm_llm.agents import (
     AgentConfig,
-    EvaluationResult,
     ReflexionAgent,
     ToolRegistry,
 )
@@ -95,33 +94,6 @@ def calculate(params: dict) -> str:
 
 
 # ──────────────────────────────────────────────
-# Evaluation Function (external validation)
-# ──────────────────────────────────────────────
-
-
-def evaluate_answer(context: dict) -> EvaluationResult:
-    """Check if the answer mentions a specific number (not just text)."""
-    answer = context.get("final_answer", "")
-    observations = context.get("observations", [])
-
-    # Check if we have numeric data in observations
-    has_numeric = any(char.isdigit() for obs in observations for char in str(obs))
-
-    if has_numeric and any(char.isdigit() for char in answer):
-        return EvaluationResult(
-            passed=True,
-            score=0.9,
-            feedback="Answer includes specific numeric data.",
-        )
-
-    return EvaluationResult(
-        passed=False,
-        score=0.3,
-        feedback="Answer lacks specific numbers. Search for quantitative data.",
-    )
-
-
-# ──────────────────────────────────────────────
 # Agent Setup and Execution
 # ──────────────────────────────────────────────
 
@@ -166,7 +138,7 @@ def main() -> None:
         },
     )
 
-    # Create Reflexion agent with external evaluation
+    # Create Reflexion agent: the model judges its own answer in the graph's evaluate state
     config = AgentConfig(
         model=model,
         max_iterations=8,
@@ -176,12 +148,14 @@ def main() -> None:
     agent = ReflexionAgent(
         tools=registry,
         config=config,
-        evaluation_fn=evaluate_answer,
         max_reflections=3,
     )
 
     # Run the agent
-    task = "What is the population density of France in people per square kilometer?"
+    task = (
+        "What is the population density of France in people per square kilometer? "
+        "Give a specific number computed from searched figures."
+    )
     print(f"Task: {task}")
     print(f"Model: {model}")
     print("-" * 60)

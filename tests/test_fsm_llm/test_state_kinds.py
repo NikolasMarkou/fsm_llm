@@ -548,6 +548,9 @@ class TestMintingHooks:
             }
         keys = minted | {c.field_name for c in state.classification_extractions or []}
         keys -= handler_only
+        # plan 31d45e86 step 3: a `set` key is written on arrival, so it is produced (the graph
+        # templates of react and reflexion, plan b6b24aef step 5, are the first corpus rows to hold one)
+        keys |= set(state.set or {})
         config = state.llm or state.synthesize or state.call
         return keys | {config.result_key} if config is not None else keys
 
@@ -1227,6 +1230,9 @@ class TestVerifierHooks:
         """Frozen oracle: the names `dryrun._mentions` collected before the hook."""
         return [
             *(state.required_context_keys or []),
+            *(
+                state.set or {}
+            ),  # a `set` key is mentioned (arrival fields, plan 31d45e86 step 3)
             *(f.field_name for f in state.field_extractions or []),
             *(c.field_name for c in state.classification_extractions or []),
             *(

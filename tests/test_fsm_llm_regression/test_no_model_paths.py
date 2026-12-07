@@ -117,7 +117,7 @@ def _double() -> ScriptedLLM:
     return ScriptedLLM(default_response="ok", extraction_data={})
 
 
-@tool
+@tool(name="echo")
 def _echo(text: str) -> str:
     """Echo the text."""
     return text
@@ -228,7 +228,7 @@ def _preset_builtin_registry(tmp_path: Path) -> None:
 
 def _preset_from_dict_and_file(tmp_path: Path) -> None:
     registry = _with_builtins()
-    registry.add_document(_preset_document("d", {"max_iterations": 3}))
+    registry.add_document(_preset_document("d", {"temperature": 0.2}))
     path = tmp_path / "f.json"
     path.write_text(
         json.dumps(_preset_document("f", {"temperature": 0.1})), encoding="utf-8"
