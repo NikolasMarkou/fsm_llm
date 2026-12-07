@@ -16,7 +16,7 @@ arbitrary injected context key is not surfaced unless the (auto-generated) FSM
 prompt references it. This makes auto-memory robust across every agent pattern.
 The two ends are the hooks ``agents.memory_recall`` (before) and
 ``agents.memory_remember`` (after, in a ``finally``) of ``patterns/auto_memory.json``
-(``handlers/hooks.py``).
+(``run_hooks/hooks.py``).
 
 Fully additive — :class:`AutoMemoryReactAgent` is a thin :class:`ReactAgent`
 subclass over that preset; the standalone helpers work with any store exposing
@@ -39,12 +39,12 @@ from typing import Any
 
 from fsm_llm.tools import tool
 
-from .handlers.memory import (
+from .react import ReactAgent
+from .run_hooks.memory import (
     MemoryBackend,
     augment_task_with_memories,
     remember_interaction,
 )
-from .react import ReactAgent
 from .semantic_memory import SemanticMemoryStore
 
 __all__ = [

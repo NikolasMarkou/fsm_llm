@@ -71,7 +71,7 @@ from fsm_llm.agents.fsm_definitions import (
     build_self_consistency_fsm,
 )
 from fsm_llm.agents.handlers import AgentHandlers, approval_grant
-from fsm_llm.agents.handlers.hooks import _REFLECTION_NOTE
+from fsm_llm.agents.run_hooks.hooks import _REFLECTION_NOTE
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
     AgentError,

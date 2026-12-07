@@ -1,7 +1,8 @@
-"""The run hooks of the handler library: verify-and-retry, periodic reflection, memory recall and
-remember (split from ``library.py`` by family, plan a555dcfe step 21, D-032).
+"""The run hooks of the react presets: verify-and-retry, periodic reflection, memory recall and
+remember (split from ``library.py`` by family, plan a555dcfe step 21, D-032; moved out of
+``agents/handlers/`` unchanged, plan 791517ca step 1).
 
-A hook is a library entry of the ``HANDLERS`` namespace bound under ``run.hooks`` of a pattern file;
+A hook is a library entry of the ``HANDLERS`` namespace (registered by ``agents.handlers.library``) bound under ``run.hooks`` of a pattern file;
 ``PatternAgent`` calls it at its position. Interface contract (the shape by ``at``):
 
 - ``before_run``: ``factory(ctx, binding) -> Callable[[str], str]``, built once per ``run`` from a
@@ -28,10 +29,11 @@ from fsm_llm.core.codes import status_of_stop_reason
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.logging import logger
 
-from .context import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, HandlerContext, Retry
 from .memory import augment_task_with_memories, remember_interaction
+from .seam import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, Retry
 
 if TYPE_CHECKING:
+    from fsm_llm.agents.handlers.context import HandlerContext
     from fsm_llm.core.definitions.executable_pattern import HookBinding
 
 #: Option defaults of the hooks: the defaults of the constructors the presets replaced.

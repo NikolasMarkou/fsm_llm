@@ -2,7 +2,7 @@
 
 ``MemoryBackend`` is the structural type of an auto-memory store, ``augment_task_with_memories`` the
 body of the hook ``agents.memory_recall`` and ``remember_interaction`` that of ``agents.memory_remember``
-(``hooks.py``). ``fsm_llm.agents.auto_memory`` re-exports the three names its callers import. Interface
+(``hooks.py``, beside this module). ``fsm_llm.agents.auto_memory`` re-exports the three names its callers import. Interface
 contract: both functions are best-effort (a failing backend logs a warning and the task or the run goes
 on); ``augment_task_with_memories`` returns the task unchanged when nothing relevant is found.
 """

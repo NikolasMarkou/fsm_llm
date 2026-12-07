@@ -18,7 +18,7 @@ fields (defaults reproduce stock ReactAgent behavior):
 
 Fully additive: a thin :class:`ReactAgent` subclass bound to the preset file
 ``patterns/verified_react.json``, whose hooks (``agents.verify_retry``,
-``agents.periodic_reflection``, ``handlers/hooks.py``) do the work. With neither
+``agents.periodic_reflection``, ``run_hooks/hooks.py``) do the work. With neither
 config field set it behaves exactly like :class:`ReactAgent`.
 
 Example::

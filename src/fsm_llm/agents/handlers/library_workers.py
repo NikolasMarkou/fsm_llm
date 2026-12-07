@@ -19,11 +19,12 @@ from fsm_llm.agents.constants import (
     OrchestratorStates,
     REWOOStates,
 )
+from fsm_llm.agents.run_hooks import RUN_RESULT
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.handlers import create_handler
 from fsm_llm.tools import require_int_limit
 
-from .context import RUN_RESULT, HandlerContext
+from .context import HandlerContext
 from .library_support import _priority, _refuse_flagged, _states
 from .orchestrator import delegate_to_workers
 from .rewoo import execute_plans

@@ -25,10 +25,10 @@ Interface contract:
   objects every call.
 - A HOOK is a library entry in the same namespace (D-004) bound under ``run.hooks``: ``factory(ctx,
   binding) -> Callable``, whose result the agent calls at the position ``at`` names (``before_run``,
-  ``after_run``, ``on_iteration``; the three shapes are in ``hooks.py``). An ``after_run`` hook is called
+  ``after_run``, ``on_iteration``; the three shapes are in ``agents/run_hooks/hooks.py``). An ``after_run`` hook is called
   when the loop ends, in the declared order, also when the run raised. It reads the same per-run
   ``ctx`` (the holder a handler fills lives in ``ctx.scope``); a hook that rewrites the answer replaces
-  ``ctx.scope[RUN_RESULT]``, one that rejects it returns a ``Retry``.
+  ``ctx.scope[RUN_RESULT]``, one that rejects it returns a ``Retry`` (``fsm_llm.agents.run_hooks``).
 - Failure: ``AgentError`` for a missing ``tools`` registry (the executor and the limiter that shares
   it), a key that is internal-prefixed or secret-looking (D2), or a bad ``limit``.
 """
@@ -38,9 +38,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from fsm_llm.agents.run_hooks.hooks import (
+    memory_recall,
+    memory_remember,
+    periodic_reflection,
+    verify_retry,
+)
 from fsm_llm.engine.executables.namespaces import GENERATORS, HANDLERS
 
-from .hooks import memory_recall, memory_remember, periodic_reflection, verify_retry
 from .library_react import (
     approval_fresh_keys,
     approval_gate,
@@ -146,7 +151,7 @@ HOOKS: tuple[tuple[str, Callable[..., Callable[..., Any]]], ...] = (
 
 #: The hooks that can return a ``Retry`` (D-035): a retry needs the finished result of a run, which a
 #: stream does not have, so a file that binds one of them streams through ``run`` (the answer once).
-#: A hook that builds a ``Retry`` joins this set (a test scans ``handlers/`` for the call).
+#: A hook that builds a ``Retry`` joins this set (a test scans ``run_hooks/`` for the call).
 RETRY_HOOKS: frozenset[str] = frozenset({"agents.verify_retry"})
 
 

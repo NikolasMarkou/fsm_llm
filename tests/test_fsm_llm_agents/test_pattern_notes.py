@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import SemanticMemoryStore, create_agent
+from fsm_llm.agents import SemanticMemoryStore, create_agent, run_hooks
 from fsm_llm.agents import __main__ as agents_main
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.definitions import AgentConfig
@@ -145,9 +145,9 @@ class TestAStreamThroughARetryHook:
         assert lib.RETRY_HOOKS == {"agents.verify_retry"}
         assert lib.RETRY_HOOKS <= {name for name, _ in lib.HOOKS}
 
-    def test_no_other_handler_module_builds_a_retry(self):
+    def test_no_other_hook_module_builds_a_retry(self):
         """A hook that can return a ``Retry`` must be named in ``RETRY_HOOKS``."""
-        root = Path(lib.__file__).parent
+        root = Path(run_hooks.__file__).parent
         makers = set()
         for path in sorted(root.glob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"))

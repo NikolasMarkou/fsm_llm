@@ -19,8 +19,8 @@ from fsm_llm.agents import SemanticMemoryStore, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import Defaults
 from fsm_llm.agents.definitions import AgentConfig, config_with
-from fsm_llm.agents.handlers import hooks
 from fsm_llm.agents.pattern_agent import PatternAgent
+from fsm_llm.agents.run_hooks import hooks
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
