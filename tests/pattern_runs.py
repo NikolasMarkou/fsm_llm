@@ -378,7 +378,9 @@ _STOP_REASON_OF = {
     ("failed", None): "stalled",
 }
 _OBSERVATION_LINE = re.compile(
-    r"\[Step \d+\] Tool: (.+?) \| Input keys: (.*) \| Result: ", re.S
+    r"\[Step \d+\] Tool: (.+?) \| Input: your earlier tool_input "
+    r"\(keys (.*?), values not repeated here\) \| Result: ",
+    re.S,
 )
 
 

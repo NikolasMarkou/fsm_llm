@@ -32,6 +32,8 @@ A fourth deliberate delta (plan b6b24aef step 5): the shipped ``react`` and ``re
 
 A fifth deliberate delta (plan b6b24aef step 8, the live smoke): the failed-call state of the graph `react` and `reflexion` wrote the unknown-outcome sentence for every failed tool, and now writes `[TOOL FAILED] Error: Tool '<name>' failed (<reason>)` unless the reason is `tool_timeout`. Four cases were rewritten in place from the tree: `PG-agent` `react_tool_error` (one request hash, the observation) and `PG-adapters` `pattern_react_ok`, `pattern_react_seconds` and `pattern_react_cancelled` (the template and instance identities of the document). A script compared the whole matrix and found every other case equal.
 
+A sixth deliberate delta (plan 791517ca step 9.2, D-017 of that plan): the observation of the graph `react` and `reflexion` now says the call used the model's earlier ``tool_input`` and the denied-call feedback has its own sentence. Eleven cases were rewritten in place, and only these leaves: the request ``sha256`` of `PG-agent` `react_ok`, `react_arun`, `react_stream`, `react_max_iterations`, `react_timeout`, `react_tool_error`, `react_cut_reply` and `reflexion_ok`, and the ``template_identity`` of `PG-adapters` `pattern_react_ok`, `pattern_react_seconds` and `pattern_react_cancelled`. A script compared the whole matrix of the parent and of the tree and showed that each moved request is the parent's with the changed lines rewritten.
+
 The file also holds one class per runner (the agent, the reasoning engine) and the cross-runner
 acceptance (step 8): ``TestOneLog``, ``TestOneCancel``, ``TestOneBudget``,
 ``TestOneBudgetOverARunLoop``, ``TestThreeThreadsOneLedger`` and ``TestNoGrant`` run an agent, a

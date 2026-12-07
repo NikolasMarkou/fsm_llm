@@ -409,7 +409,8 @@ class TestNoInputValueIsRecorded:
         for key in ("observations", "agent_trace", "agent_feedback", "refused_actions"):
             assert self._SECRET not in json.dumps(context.get(key)), key
         assert context["observations"][0].startswith(
-            "[Step 1] Tool: report | Input keys: ['title', 'body', 'level'] | Result: "
+            "[Step 1] Tool: report | Input: your earlier tool_input (keys "
+            "['title', 'body', 'level'], values not repeated here) | Result: "
         )
         entry = context["agent_trace"][0]
         assert entry["tool_input_keys"] == ["title", "body", "level"]

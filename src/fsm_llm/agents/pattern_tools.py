@@ -154,6 +154,11 @@ def tool_options(
                 "state id and a call target of the graph): rename the tool"
             )
         parameters = _parameters(name, definition.parameter_schema)
+        # DECISION plan-2026-12-07T050529-791517ca/D-017
+        # A graph records these NAMES only, so the recorded texts of react.json and reflexion.json must
+        # SAY the call was made with the model's earlier tool_input, and the denial that the same call is
+        # closed. Do NOT shorten them to the bare key list (the model then repeats the call until its
+        # reply is cut) and do NOT add the values back. Recheck any new wording on a live model.
         keys = [p["name"] for p in parameters if p["source"] != "skip"]
         out.append({"name": name, "keys": keys, "parameters": parameters})
     return out

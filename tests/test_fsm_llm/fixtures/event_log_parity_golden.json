@@ -294,7 +294,7 @@
     "max_iterations_reached": true,
     "observation_count": 1,
     "observations": [
-     "[Step 1] Tool: danger | Input keys: ['x'] | Result: danger done"
+     "[Step 1] Tool: danger | Input: your earlier tool_input (keys ['x'], values not repeated here) | Result: danger done"
     ],
     "refused_actions": [
      "danger(['x']): was refused by the human approver and was not performed."
@@ -326,37 +326,37 @@
     {
      "head": "Determine the value of the field 'tool_name' (str). There is",
      "messages": 2,
-     "sha256": "71467eafa66dd25e5c407a3418ac6615d8856d48401f00e7d6f7936919a85a69"
+     "sha256": "70e7f6654c19a3441b4845e210196e4f032108a7ad70c9ed7a4db2f8ffcdbacf"
     },
     {
      "head": "Determine the value of the field 'tool_input' (dict). There ",
      "messages": 2,
-     "sha256": "b6c409ff30e04d86e641242edeb46a24b7ae3852528e5f8110b5c8eceebf5a22"
+     "sha256": "2f23e091384335f64d1465369dba8538d187fe19e3dfd308e23e52bff6bc6bbb"
     },
     {
      "head": "Determine the value of the field 'should_terminate' (bool). ",
      "messages": 2,
-     "sha256": "de274a40234cfdbc8499e7c15a6b9824d3c983e9ece22b2d14dbb3635126db13"
+     "sha256": "8d5c035ab9e3f3b0a2f97f7d1d8b08461414c88b24e742e320e28b61ed623220"
     },
     {
      "head": "Determine the value of the field 'tool_name' (str). There is",
      "messages": 2,
-     "sha256": "c7bbf5a5fd56d952bd0ca67d7d888d5e894f3ab1445d8eb6004cc565897cf494"
+     "sha256": "1101c3dbd526cf1337c97593a772895180bedd7fc69774ce9befb4dbf0fc413c"
     },
     {
      "head": "Determine the value of the field 'tool_input' (dict). There ",
      "messages": 2,
-     "sha256": "5f7f2f859411e23fcfc41de92aa60aae588a0259cdb03b2c9b8346c45530948f"
+     "sha256": "65490ac4e94941ab330404175c725d04d08e083c5f21f74004384bc558fb374b"
     },
     {
      "head": "Determine the value of the field 'should_terminate' (bool). ",
      "messages": 2,
-     "sha256": "e21f9b7b4288fd6c11c77616d5a84c7b8c08cbcbd957ce6312f4179151d79447"
+     "sha256": "32f502af89c65003cccf973a08a3f9f1a61adca8eeae4347a2914a937e6f3912"
     },
     {
      "head": "<task>\nYou are the Response Generation component of a state ",
      "messages": 2,
-     "sha256": "8ef7743c5b322bf2c72ac138df480f2e834ddb419e39073476865e68093e7add"
+     "sha256": "c0e7935a109f9e32bb5906426dc03337c040c391a4ac8f1fee4ba06a5efeec60"
     }
    ],
    "runs": [
@@ -514,7 +514,7 @@
     "max_iterations_reached": true,
     "observation_count": 1,
     "observations": [
-     "[Step 1] Tool: danger | Input keys: ['x'] | Result: danger done"
+     "[Step 1] Tool: danger | Input: your earlier tool_input (keys ['x'], values not repeated here) | Result: danger done"
     ],
     "refused_actions": [
      "danger(['x']): was refused by the human approver and was not performed."
@@ -546,37 +546,37 @@
     {
      "head": "Determine the value of the field 'tool_name' (str). There is",
      "messages": 2,
-     "sha256": "71467eafa66dd25e5c407a3418ac6615d8856d48401f00e7d6f7936919a85a69"
+     "sha256": "70e7f6654c19a3441b4845e210196e4f032108a7ad70c9ed7a4db2f8ffcdbacf"
     },
     {
      "head": "Determine the value of the field 'tool_input' (dict). There ",
      "messages": 2,
-     "sha256": "b6c409ff30e04d86e641242edeb46a24b7ae3852528e5f8110b5c8eceebf5a22"
+     "sha256": "2f23e091384335f64d1465369dba8538d187fe19e3dfd308e23e52bff6bc6bbb"
     },
     {
      "head": "Determine the value of the field 'should_terminate' (bool). ",
      "messages": 2,
-     "sha256": "de274a40234cfdbc8499e7c15a6b9824d3c983e9ece22b2d14dbb3635126db13"
+     "sha256": "8d5c035ab9e3f3b0a2f97f7d1d8b08461414c88b24e742e320e28b61ed623220"
     },
     {
      "head": "Determine the value of the field 'tool_name' (str). There is",
      "messages": 2,
-     "sha256": "c7bbf5a5fd56d952bd0ca67d7d888d5e894f3ab1445d8eb6004cc565897cf494"
+     "sha256": "1101c3dbd526cf1337c97593a772895180bedd7fc69774ce9befb4dbf0fc413c"
     },
     {
      "head": "Determine the value of the field 'tool_input' (dict). There ",
      "messages": 2,
-     "sha256": "5f7f2f859411e23fcfc41de92aa60aae588a0259cdb03b2c9b8346c45530948f"
+     "sha256": "65490ac4e94941ab330404175c725d04d08e083c5f21f74004384bc558fb374b"
     },
     {
      "head": "Determine the value of the field 'should_terminate' (bool). ",
      "messages": 2,
-     "sha256": "e21f9b7b4288fd6c11c77616d5a84c7b8c08cbcbd957ce6312f4179151d79447"
+     "sha256": "32f502af89c65003cccf973a08a3f9f1a61adca8eeae4347a2914a937e6f3912"
     },
     {
      "head": "<task>\nYou are the Response Generation component of a state ",
      "messages": 2,
-     "sha256": "8ef7743c5b322bf2c72ac138df480f2e834ddb419e39073476865e68093e7add"
+     "sha256": "c0e7935a109f9e32bb5906426dc03337c040c391a4ac8f1fee4ba06a5efeec60"
     }
    ],
    "runs": [
@@ -1039,7 +1039,7 @@
     "max_iterations_reached": false,
     "observation_count": 1,
     "observations": [
-     "[Step 1] Tool: add | Input keys: ['a', 'b'] | Result: 5"
+     "[Step 1] Tool: add | Input: your earlier tool_input (keys ['a', 'b'], values not repeated here) | Result: 5"
     ],
     "should_terminate": true,
     "task": "add 2 and 3",
@@ -1069,22 +1069,22 @@
     {
      "head": "Determine the value of the field 'tool_name' (str). There is",
      "messages": 2,
-     "sha256": "fce53c016f65f0f0fe02bc166a8ed2eaed67c9abe96d85fb6c651127a129abcf"
+     "sha256": "96fcff2a6f3123f2736b61b950883f388a3f0e44f7885edb0eb2dc119d1dfa0f"
     },
     {
      "head": "Determine the value of the field 'tool_input' (dict). There ",
      "messages": 2,
-     "sha256": "32d3805ad2c4cb958ef042969ebac8130d47ea1d6bab6389b6335a05180d35b9"
+     "sha256": "9c343dfd09d98edffd13de8dcac890d9ec8606213149cb3419f90a1f016e90f2"
     },
     {
      "head": "Determine the value of the field 'should_terminate' (bool). ",
      "messages": 2,
-     "sha256": "46d2156390254d02378d7ba537b99852c6cf01ed427418b3587d14e85baa18c4"
+     "sha256": "b681c4fa6c431a0891425b1d4bb101a21d2b2cda0a80bad7c4edacd27d897821"
     },
     {
      "head": "<task>\nYou are the Response Generation component of a state ",
      "messages": 2,
-     "sha256": "1834030ad92ac2ec460fdd680ed344331232fa1eb8763a7e8284602af64920e2"
+     "sha256": "949e662dd7bdf32a5e7cb92989ae2e75a236ab53a2bb8f320259bfaae36c7d6f"
     }
    ],
    "status": "ok",
@@ -1146,7 +1146,7 @@
     "max_iterations_reached": false,
     "observation_count": 1,
     "observations": [
-     "[Step 1] Tool: add | Input keys: ['a', 'b'] | Result: 5"
+     "[Step 1] Tool: add | Input: your earlier tool_input (keys ['a', 'b'], values not repeated here) | Result: 5"
     ],
     "should_terminate": true,
     "task": "add 2 and 3",
@@ -1176,22 +1176,22 @@
     {
      "head": "Determine the value of the field 'tool_name' (str). There is",
      "messages": 2,
-     "sha256": "fce53c016f65f0f0fe02bc166a8ed2eaed67c9abe96d85fb6c651127a129abcf"
+     "sha256": "96fcff2a6f3123f2736b61b950883f388a3f0e44f7885edb0eb2dc119d1dfa0f"
     },
     {
      "head": "Determine the value of the field 'tool_input' (dict). There ",
      "messages": 2,
-     "sha256": "32d3805ad2c4cb958ef042969ebac8130d47ea1d6bab6389b6335a05180d35b9"
+     "sha256": "9c343dfd09d98edffd13de8dcac890d9ec8606213149cb3419f90a1f016e90f2"
     },
     {
      "head": "Determine the value of the field 'should_terminate' (bool). ",
      "messages": 2,
-     "sha256": "46d2156390254d02378d7ba537b99852c6cf01ed427418b3587d14e85baa18c4"
+     "sha256": "b681c4fa6c431a0891425b1d4bb101a21d2b2cda0a80bad7c4edacd27d897821"
     },
     {
      "head": "<task>\nYou are the Response Generation component of a state ",
      "messages": 2,
-     "sha256": "1834030ad92ac2ec460fdd680ed344331232fa1eb8763a7e8284602af64920e2"
+     "sha256": "949e662dd7bdf32a5e7cb92989ae2e75a236ab53a2bb8f320259bfaae36c7d6f"
     }
    ],
    "status": "ok",

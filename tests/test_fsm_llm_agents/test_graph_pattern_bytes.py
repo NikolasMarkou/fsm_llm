@@ -60,6 +60,16 @@ _ROWS = tuple(runs.GRAPH_ROWS)
 _EQUAL = ("react_stall", "react_unknown_tool")
 
 _DROP = {"input_values_dropped"}
+
+
+def _observed(keys: str, *, tool: str = "s", step: int = 1, result: str = "r") -> str:
+    """One observation line as a graph writes it."""
+    return (
+        f"[Step {step}] Tool: {tool} | Input: your earlier tool_input (keys {keys}, "
+        f"values not repeated here) | Result: {result}"
+    )
+
+
 _TRACE = {"trace_timestamp", "call_result_visible", *_DROP}
 _MEMORY = {"memory_timestamp"}
 _LAST_MEMORY = {"memory_timestamp", *_TRACE}
@@ -564,14 +574,15 @@ class TestTheDifferenceVocabularyCatchesWhatItDoesNotList:
                     "tool_status": "success",
                 }
             ],
-            "agent_feedback": "The human reviewer denied the call s({'x': '1'}). Do not repeat it.",
+            "agent_feedback": "The human reviewer denied the call s({'x': '1'}). "
+            "Do not repeat it; choose another tool or approach.",
             "refused_actions": [
                 "s({'x': '1'}): was refused by the human approver and was not performed."
             ],
         }
         graph = {
             "task": "t",
-            "observations": ["[Step 1] Tool: s | Input keys: ['x', 'n'] | Result: r"],
+            "observations": [_observed("['x', 'n']")],
             "agent_trace": [
                 {
                     "iteration": 1,
@@ -580,7 +591,9 @@ class TestTheDifferenceVocabularyCatchesWhatItDoesNotList:
                     "tool_status": "success",
                 }
             ],
-            "agent_feedback": "The human reviewer denied the call s(['x']). Do not repeat it.",
+            "agent_feedback": "The human reviewer denied the call s(['x']) made with your "
+            "earlier tool_input. Do not repeat that same call: it counts as your tool selection "
+            "and is closed. Choose none, unless another tool or different arguments are needed.",
             "refused_actions": [
                 "s(['x']): was refused by the human approver and was not performed."
             ],
@@ -611,13 +624,15 @@ class TestTheDifferenceVocabularyCatchesWhatItDoesNotList:
         "mutant",
         [
             # the graph still writes a value under the new label
-            {"observations": ["[Step 1] Tool: s | Input keys: {'x': '1'} | Result: r"]},
+            {"observations": [_observed("{'x': '1'}")]},
             # another key list, another tool, another step
-            {"observations": ["[Step 1] Tool: s | Input keys: ['y'] | Result: r"]},
-            {"observations": ["[Step 1] Tool: t | Input keys: ['x'] | Result: r"]},
-            {"observations": ["[Step 2] Tool: s | Input keys: ['x'] | Result: r"]},
+            {"observations": [_observed("['y']")]},
+            {"observations": [_observed("['x']", tool="t")]},
+            {"observations": [_observed("['x']", step=2)]},
             # the result is not part of the difference
-            {"observations": ["[Step 1] Tool: s | Input keys: ['x'] | Result: other"]},
+            {"observations": [_observed("['x']", result="other")]},
+            # the older graph line, which names the keys alone
+            {"observations": ["[Step 1] Tool: s | Input keys: ['x'] | Result: r"]},
         ],
     )
     def test_a_dropped_input_cannot_hide_another_difference(self, mutant):
@@ -649,7 +664,7 @@ class TestTheDifferenceVocabularyCatchesWhatItDoesNotList:
 
     def test_an_input_with_nested_braces_or_an_escape_is_not_read(self):
         nested = "[Step 1] Tool: s | Input: {'x': {'y': 1}} | Result: r"
-        dropped = "[Step 1] Tool: s | Input keys: ['x'] | Result: r"
+        dropped = _observed("['x']")
         assert "unexplained" in diff.explain(
             self._request({"observations": [nested]}),
             self._request({"observations": [dropped]}),

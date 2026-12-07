@@ -369,17 +369,18 @@ _BUILTIN_DIGESTS = {
     # handler ``react`` had (the instantiated FSM is byte identical), and the presets (auto_memory,
     # code-review, data-extraction, summarize, verified_react) keep their request bytes but extend the base
     # by its new id, so only their TEMPLATE identity (the document text) moved
+    # plan 791517ca step 9.2 (D-017): the observation and denial sentences of `react` and `reflexion` changed
     "react": (
-        "1dc53995610ca1beceaf9827302c43655adc428d6b07cf569d7046ab4b937a5f",
-        "71746e83c21e9959f6124c21ae4daecdc7917c058c5537c8a74c3e35d11ceaab",
+        "b78b59d192e46e8d53235c93436ac0d63cceaa059e730535cb539c3c043e074d",
+        "dee6262e6982eea7ad68d5aeecef50dca33ee786c3ba27e8fb71c2e41cf49ab5",
     ),
     "react_base": (
         "5be94b2d88a1480488d8e4b27b302cae36cdcdcebc5946f836f6f84109937b75",
         "5f0f9191d45567628fdd453bfd5c2231a1f9814bade8097ce503e88d60aa882c",
     ),
     "reflexion": (
-        "55a5e530dd734be5b290910cd3cdc6252df0bd99fe52d8cebb553e9d5d3a7c29",
-        "b41a1b4587501e0840661eb54b96f0b415cd8862b67a1e9344f1759cfbedeeb6",
+        "ad266dbfa4ef07481cbef5239150ba3143c962ca0af70e169a6dd6c489a8a0a5",
+        "1661e05060b507e65824637ea7bbd35b6c1330106dd033414edc90819987d36e",
     ),
     "rewoo": (
         "bac16d01f28a7f7d7aa40e14f6d19ce3a58d13563f996f8b88a0f59fb904bea9",

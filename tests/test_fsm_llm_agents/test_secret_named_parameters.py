@@ -169,6 +169,7 @@ def _run(
         "requests": sum(_SECRET in json.dumps(r) for _c, r in model.log),
         "lines": [(level, text) for level, text in lines if _SECRET in text],
         "context": seen,
+        "log": model.log,
         "events": events,
         "files": sum(
             _SECRET.encode() in p.read_bytes() for p in root.rglob("*") if p.is_file()
@@ -248,6 +249,25 @@ class TestNothingGrowsAgainstTheHandlerPath:
         assert all(a.parameters == {"password": _SECRET} for a in graph["asks"])
         for ask in graph["asks"]:
             assert _SECRET not in json.dumps(ask.context_summary, default=str)
+
+    def test_the_records_say_the_call_was_made_and_name_the_key_only(self, tmp_path):
+        """Plan 791517ca D-017: the exact observation and denial texts of a graph."""
+        ran = _run(ReactAgent, tmp_path / "ran", "password")["result"]
+        assert ran.final_context["observations"][0] == (
+            "[Step 1] Tool: login | Input: your earlier tool_input (keys ['password'], "
+            "values not repeated here) | Result: welcome"
+        )
+        denied = _run(
+            ReactAgent, tmp_path / "denied", "password", flagged=True, answer=False
+        )
+        # the feedback is cleared by the next turn: read it where the model does
+        assert any(
+            "The human reviewer denied the call login(['password']) made with your "
+            "earlier tool_input. Do not repeat that same call: it counts as your tool "
+            "selection and is closed. Choose none, unless another tool or different "
+            "arguments are needed." in json.dumps(request)
+            for _call, request in denied["log"]
+        )
 
     @pytest.mark.parametrize("cls", [ReactAgent, AutoMemoryReactAgent])
     def test_a_schema_default_of_a_secret_named_parameter_is_not_written(self, cls):

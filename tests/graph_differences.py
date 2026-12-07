@@ -21,10 +21,13 @@ The kinds (the only ones ``explain`` ever returns besides ``unexplained``):
   a denied call are written at another point of the turn).
 - ``input_values_dropped`` (plan b6b24aef, D-001): a graph never writes the VALUES of a tool input into an
   observation, a trace entry or a refusal text; it writes the key names the call passed. The handler
-  path's ``Input: {'x': '1'}`` is the graph's ``Input keys: ['x']``, ``search({'x': '1'})`` is
-  ``search(['x'])`` (an ``action``, a denied-call feedback, a ``refused_actions`` entry) and a trace
-  entry's ``tool_input`` dict is its ``tool_input_keys`` list. Only a dict repr or JSON object with no
-  nested braces and no escape is read; anything else is left as it is and so is ``unexplained``.
+  path's ``Input: {'x': '1'}`` is the graph's ``Input: your earlier tool_input (keys ['x'], values not
+  repeated here)``, ``search({'x': '1'})`` is ``search(['x'])`` (an ``action``, a denied-call feedback, a
+  ``refused_actions`` entry) and a trace entry's ``tool_input`` dict is its ``tool_input_keys`` list.
+  Because the model no longer reads what it asked, the graph's denied-call feedback also ends in its own
+  sentence (plan 791517ca, D-017); the handler's exact sentence is the only one read as that. Only a dict
+  repr or JSON object with no nested braces and no escape is read; anything else is left as it is and so
+  is ``unexplained``.
 - ``counter_visible`` (plan b6b24aef, step 4): the stall counter ``no_tool_streak`` a graph keeps in the
   context (the handler path keeps its own inside the handler object). A typed-field extraction shows only the
   context keys it names, so only a request that shows the whole context shows it: the bulk extraction of
@@ -89,7 +92,14 @@ _REPR = r"(\{[^{}\\]*\})"
 _OBSERVED_INPUT = re.compile(r"\| Input: " + _REPR + r" \| Result: ")
 _CALL_AFTER_ACTION = re.compile(r'(\\*"action\\*": \\*")(\w+)\(' + _REPR + r"\)")
 _CALL_DENIED = re.compile(
-    r"(denied the call )(\w+)\(" + _REPR + r"\)(?=\. Do not repeat)"
+    r"(denied the call )(\w+)\("
+    + _REPR
+    + r"\)\. Do not repeat it; choose another tool or approach\."
+)
+#: what follows ``name([keys])`` in the denied-call feedback of a graph (plan 791517ca, D-017)
+_GRAPH_DENIAL = (
+    " made with your earlier tool_input. Do not repeat that same call: it counts as your tool "
+    "selection and is closed. Choose none, unless another tool or different arguments are needed."
 )
 _CALL_REFUSED = re.compile(
     r"()(\w+)\(" + _REPR + r"\)(?=: was refused by the human approver)"
@@ -118,7 +128,10 @@ def _drop_values_text(text: str) -> tuple[str, bool]:
         if keys is None:
             return found.group(0)
         changed = True
-        return f"| Input keys: {keys} | Result: "
+        return (
+            f"| Input: your earlier tool_input (keys {keys}, values not repeated here) "
+            "| Result: "
+        )
 
     def call(found: re.Match[str]) -> str:
         nonlocal changed
@@ -139,9 +152,14 @@ def _drop_values_text(text: str) -> tuple[str, bool]:
         changed = True
         return f"{found.group(1)}_keys{found.group(2)}{json.dumps(list(value))}"
 
+    def denial(found: re.Match[str]) -> str:
+        written = call(found)
+        return written if written == found.group(0) else written + _GRAPH_DENIAL
+
     text = _OBSERVED_INPUT.sub(observed, text)
-    for pattern in (_CALL_AFTER_ACTION, _CALL_DENIED, _CALL_REFUSED):
+    for pattern in (_CALL_AFTER_ACTION, _CALL_REFUSED):
         text = pattern.sub(call, text)
+    text = _CALL_DENIED.sub(denial, text)
     return _TRACE_INPUT_TEXT.sub(entry, text), changed
 
 

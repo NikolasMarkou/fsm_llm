@@ -1016,11 +1016,11 @@
                     {
                       "var": "tool_name"
                     },
-                    " | Input keys: ",
+                    " | Input: your earlier tool_input (keys ",
                     {
                       "var": "tool_keys"
                     },
-                    " | Result: ",
+                    ", values not repeated here) | Result: ",
                     {
                       "var": "call_result.value"
                     }
@@ -1150,11 +1150,11 @@
                     {
                       "var": "tool_name"
                     },
-                    " | Input keys: ",
+                    " | Input: your earlier tool_input (keys ",
                     {
                       "var": "tool_keys"
                     },
-                    " | Result: ",
+                    ", values not repeated here) | Result: ",
                     {
                       "if": [
                         {
@@ -1355,7 +1355,7 @@
                 {
                   "var": "tool_keys"
                 },
-                "). Do not repeat it; choose another tool or approach."
+                ") made with your earlier tool_input. Do not repeat that same call: it counts as your tool selection and is closed. Choose none, unless another tool or different arguments are needed."
               ]
             },
             "refused_actions": {

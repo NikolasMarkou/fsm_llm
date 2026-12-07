@@ -1984,6 +1984,11 @@
       "delta": 1,
       "reason": "plan 791517ca step 9.1: D-016 anchor at the timeout of the evaluator tool (a timed out evaluation is a failing verdict)",
       "token": "plan-2026-12-07T050529-791517ca/D-016"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 791517ca step 9.2: D-017 anchor at the recorded key names of a graph tool call (the observation and denial wording)",
+      "token": "plan-2026-12-07T050529-791517ca/D-017"
     }
   ]
 }
