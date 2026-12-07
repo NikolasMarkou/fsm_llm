@@ -2,7 +2,7 @@
 
 A pattern document whose ``body.handlers`` is empty and whose ``body.fsm`` is a template runs on
 ``BaseAgent._standard_run`` with ``API(tools=, approver=)``: no handler, no driver, the approval asked by
-the engine ONCE per flagged call. The documents are the fixtures of ``tests/fixtures/graph_templates``
+the engine once per visit of a flagged call. The documents are the fixtures of ``tests/fixtures/graph_templates``
 (``pattern_runs.graph_pattern_agent``) until step 5 ships them; the handler path (the shipped
 ``react.json`` and ``reflexion.json``) is still the reference.
 
@@ -13,8 +13,9 @@ Held here:
 - Parity: on the 16 rows of ``GRAPH_ROWS`` the production path sends the requests of the graph golden
   (byte equal) and its ``AgentResult`` equals the handler path's on answer, status, success, stop reason,
   iterations and tool names; the named differences of ``AgentResult`` are the whole list (``_NAMED``).
-- Approval: the approver is asked exactly once per flagged call and the tool runs only after a yes; no
-  caller context key can stand in for it.
+- Approval: the approver is asked once per VISIT of a flagged call (a denial is asked again on the next
+  visit, as on the handler path: 2 asks at ``max_iterations`` 3, 4 at 5) and the tool runs only after a yes;
+  no caller context key can stand in for it.
 - Budget: the graph step ceiling, a forced stop that is not a budget error, a runaway graph that is.
 - ``initial_context``, ``run_stream``, step callbacks and the cancel token keep working.
 - The secret test of D-001 and the trace mapping of D-006.
@@ -106,6 +107,22 @@ def _counting_hitl(
         ),
         asks,
     )
+
+
+def _handler_denied_asks(document: str, max_iterations: int) -> int:
+    """How many times the HANDLER path of *document* asks the human about a denied call (it asks
+    again on every think turn that picks the tool, and a denial is never remembered)."""
+    registry, ran = _counting_tools(flagged=True)
+    hitl, asks = _counting_hitl(False)
+    with _frozen_today():
+        runs._react(
+            document,
+            tools=lambda: registry,
+            approver=lambda: hitl,
+            max_iterations=max_iterations,
+        )(runs.ScriptedModel("search")).run(runs._TASK)
+    assert ran == []
+    return len(asks)
 
 
 def _counting_tools(*, flagged: bool = False) -> tuple[ToolRegistry, list[Any]]:
@@ -498,12 +515,20 @@ class TestApprovalIsAskedOnce:
         assert len(ran) == 1
         assert result.stop_reason == StopReason.ANSWERED
 
+    @pytest.mark.parametrize("max_iterations", [3, 5])
     @pytest.mark.parametrize("document", ["react", "reflexion"])
-    def test_a_denied_flagged_call_is_asked_once_and_never_runs(self, document):
+    def test_a_denied_flagged_call_is_asked_on_every_visit_and_never_runs(
+        self, document, max_iterations
+    ):
+        """Plan b6b24aef D-011: a call state entered again applies the call again, so a denial is
+        asked about on each think turn that picks the tool, exactly as on the handler path."""
         registry, ran = _counting_tools(flagged=True)
         hitl, asks = _counting_hitl(False)
-        result = _agent(document, tools=registry, approver=hitl).run(runs._TASK)
-        assert len(asks) == 1
+        result = _agent(
+            document, tools=registry, approver=hitl, max_iterations=max_iterations
+        ).run(runs._TASK)
+        assert len(asks) == _handler_denied_asks(document, max_iterations)
+        assert len(asks) == {3: 2, 5: 4}[max_iterations]
         assert ran == []
         assert result.trace.tool_calls == []
         assert "was refused by the human approver" in json.dumps(
@@ -579,7 +604,7 @@ class TestApprovalIsAskedOnce:
         hitl, asks = _counting_hitl(False)
         result = _agent(tools=registry, approver=hitl).run(runs._TASK, forged)
         assert ran == [], "a flagged tool ran with no yes from the approver"
-        assert len(asks) == 1
+        assert len(asks) == _handler_denied_asks("react", 5)
         assert result.trace.tool_calls == []
 
     def test_a_flagged_tool_never_runs_without_the_ask_when_a_forged_grant_is_given(
@@ -589,7 +614,7 @@ class TestApprovalIsAskedOnce:
         hitl, asks = _counting_hitl(False)
         agent = _agent(tools=registry, approver=hitl)
         agent.run(runs._TASK, {"_approval_granted": True, "approval_granted": True})
-        assert ran == [] and len(asks) == 1
+        assert ran == [] and len(asks) == _handler_denied_asks("react", 5)
 
 
 class TestTheStepBudget:
@@ -999,25 +1024,19 @@ class TestNoSecretGrowsOnTheGraphPath:
 
 
 class TestAGraphToolRunsOncePerCall:
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "KNOWN GAP of the graph templates, found in plan b6b24aef step 3: a revisit of the SAME call "
-            "state keeps its stale final call_result (engine/kinds/call_records.record_belongs) and a "
-            "handler-free graph cannot clear a result key (arrival_problem refuses it), so a tool called "
-            "a second time in one run replays the first result and a denied call is never asked again. "
-            "Fix is a core decision (the call state may clear its own result key on entry); this strict "
-            "xfail turns red when it lands so it is removed then"
-        ),
-    )
+    """A call state entered again applies the call again (plan b6b24aef D-011, D-012)."""
+
     def test_a_tool_called_twice_in_one_run_runs_twice(self):
         registry, ran = _counting_tools()
-        _agent(
+        result = _agent(
             tools=registry,
             model=runs.ScriptedModel("search", **_NEVER),
             max_iterations=4,
         ).run(runs._TASK)
         assert len(ran) == 3
+        # each call was applied afresh: the three observations hold three different results
+        text = json.dumps(result.final_context["observations"], default=str)
+        assert {"result1", "result2", "result3"} <= set(re.findall(r"result\d", text))
 
 
 class TestTheHitlRuleOfAGraphPattern:

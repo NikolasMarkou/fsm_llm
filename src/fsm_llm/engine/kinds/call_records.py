@@ -13,6 +13,9 @@ Interface contract:
   one-line marker).
 - ``record_belongs(record, state_id)``: whether a value at a call state's result key is a record of
   ``state_id`` (the one ownership rule of the executor and of ``settle``).
+- ``is_own_record(record, state_id)``: whether a value at a call state's result key is a record
+  the state ITSELF stamped (an unstamped record is nobody's); the state transition blanks such a record (sets
+  it to ``None`` in place) when the state is entered again by a transition.
 - ``_identities(resolved)``: the ``template_identity`` and ``instance_identity`` keys of a record;
   private to the ``engine.kinds`` package (``call.py`` reads it for the request writers).
 - ``record_response(result_key, record)``, ``final_record(...)``, ``refuse(...)``,
@@ -52,6 +55,7 @@ __all__ = [
     "chosen_target",
     "commit_arrival",
     "final_record",
+    "is_own_record",
     "record_belongs",
     "record_response",
     "refuse",
@@ -83,10 +87,13 @@ def bounded_value(value: Any) -> Any:
 # non-None value of the result key (two call states share the default `call_result`: the second
 # would see the first's final `ok`, skip, and take its success edge with no child pushed), do NOT
 # read the stamp in one reader only (settle applying a record of another state pushes the wrong
-# target), and do NOT clear the key on arrival instead (an initial call state and an agent-managed
-# FSM have no arrival). A record with no stamp (a handler, a seed, an older snapshot) keeps the
-# skip-if-set of D-022; a revisit of the SAME state keeps its own stale final record (an author
-# clears it with `clear_keys_on_entry`).
+# target), and do NOT clear the key on arrival INSTEAD of the stamp (an initial call state has no
+# arrival, and a restore must not lose a record). A record with no stamp (a handler, a seed, an older
+# snapshot) keeps the skip-if-set of D-022. A STAMPED record of the same state left by an earlier visit does not
+# survive the next entry by a transition: the state transition blanks it in place (after its handlers) (`is_own_record`, plan
+# 2026-12-06T190023-b6b24aef D-012, a prose note: no new anchor token), so a loop through a call
+# state applies the call on every pass; a turn that BEGINS in the state still skips a record that
+# belongs.
 def record_belongs(record: Any, state_id: str) -> bool:
     """Whether a value at a call state's result key is a record of ``state_id``.
 
@@ -99,6 +106,14 @@ def record_belongs(record: Any, state_id: str) -> bool:
         return False
     stamp = record.get("state")
     return stamp is None or stamp == state_id
+
+
+def is_own_record(record: Any, state_id: str) -> bool:
+    """Whether *record* is a dict stamped ``state: state_id`` (the state's own earlier record).
+
+    Contract: stricter than ``record_belongs``: a record with no stamp (a handler write, a seed,
+    an older snapshot) is not the state's own and is never blanked. Never raises."""
+    return isinstance(record, dict) and record.get("state") == state_id
 
 
 def _identities(

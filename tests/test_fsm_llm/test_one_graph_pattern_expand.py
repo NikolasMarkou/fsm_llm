@@ -758,13 +758,22 @@ def _state_free_fsm() -> dict[str, Any]:
 # ------------------------------------------------------------------ the agent seam (no run)
 
 
+def _picks_doc() -> dict[str, Any]:
+    """``_doc()`` with its list option named ``picks``: ``tools`` is an option the AGENT fills (a graph
+    pattern generates one call state per tool of the run, plan b6b24aef step 3), never a caller's."""
+    text = json.dumps(_doc())
+    text = text.replace("options.tools", "options.picks").replace('"tools"', '"picks"')
+    out: dict[str, Any] = json.loads(text)
+    return out
+
+
 class TestAgentBuildsTheDefinitionOnly:
     def test_pattern_fsm_expands_the_template_for_a_run(self):
-        envelope = _envelope()
+        envelope = _envelope(_picks_doc())
         body = pattern_fsm(
             envelope,
             tools=None,
-            options={"tools": ["p", "q"]},
+            options={"picks": ["p", "q"]},
             variables={"tone": "calmly"},
         )
         definition = FSMDefinition(**body)
@@ -772,11 +781,14 @@ class TestAgentBuildsTheDefinitionOnly:
 
     def test_a_pattern_agent_instantiates_the_template_and_makes_no_call(self):
         double = ScriptedLLM()
-        doc = _doc()
+        doc = _picks_doc()
+        doc["requires"] = {
+            "tools": "none"
+        }  # no registry: the agent builds the FSM and nothing else
         doc["variables"] = []
         doc["body"]["fsm"]["states"]["start"]["response_instructions"] = "Pick one."
         agent = PatternAgent(
-            _envelope(doc), options={"tools": ["p"]}, llm_interface=double
+            _envelope(doc), options={"picks": ["p"]}, llm_interface=double
         )
         body = agent._fsm_for_run("a task", None)
         assert "use_p" in FSMDefinition(**body).states
