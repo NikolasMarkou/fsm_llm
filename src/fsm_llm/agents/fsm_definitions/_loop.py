@@ -89,8 +89,8 @@ def conclude_on_evidence_logic(
     Contract: returns a fresh ``(<flag> == True AND observation_count > 0)
     OR max_iterations_reached == True`` expression (``flag`` defaults to
     ``should_terminate``). Used on the ``think`` and ``act`` conclude edges of
-    the ReAct, Reflexion and ParallelReact FSMs, and with ``evaluation_passed``
-    on Reflexion's ``evaluate`` conclude edge. Never raises.
+    the ReAct and ParallelReact FSMs (a graph Reflexion has its own edges); a ``flag`` other
+    than the default is pinned by the executables corpus. Never raises.
 
     # DECISION plan-2026-09-29T103145-06a5ec0a/D-051
     A forced stop concludes on the flag ALONE. Do NOT require ``<flag>`` for
@@ -170,7 +170,7 @@ def _act_state(
     description: str, purpose: str, next_state: str, next_description: str
 ) -> dict[str, Any]:
     """The ``act`` state of every tool loop: conclude p1 on evidence, else
-    ``next_state`` p900 (``think``, or Reflexion's ``evaluate``). Never raises."""
+    ``next_state`` p900 (``think``). Never raises."""
     return _state(
         AgentStates.ACT,
         description,

@@ -18,10 +18,10 @@ Interface contract:
   ``task`` (a ``str``); every agent pattern but the meta-builder also accepts the optional input
   ``initial_context`` (a mapping; the agent strips caller grant and run-output keys itself), the
   meta-builder takes ``task`` only. ``requires.callables`` lists the host objects the constructor NEEDS (``tools``,
-  ``chain``, ``evaluation_fn``, ``maker_instructions`` and ``checker_instructions``, ``agents``
+  ``chain``, ``evaluation_fn`` (evaluator_optimizer), ``maker_instructions`` and ``checker_instructions``, ``agents``
   and ``entry_agent`` for swarm): a pattern that needs one is therefore not ``launchable`` (serve and
   the monitor refuse it). The optional objects of a row (``hitl``, ``config``, ``tools``
-  of plan_execute, adapt and orchestrator, ``worker_factory``, ``evaluation_fn`` of reflexion,
+  of plan_execute, adapt and orchestrator, ``worker_factory``,
   ``memory``) are read from ``RunContext.callables`` when present. A name is the keyword of the
   pattern's constructor; ``tools`` and ``config`` reach ``create_agent``'s own parameters.
 - Run: the cancel token is checked before the run starts and, for an agent class that takes a
@@ -129,9 +129,7 @@ _ROWS: dict[str, _Row] = {
     "adapt": _Row(optional=("tools", "config")),
     "evaluator_optimizer": _Row(("evaluation_fn",), ("config",)),
     "maker_checker": _Row(("maker_instructions", "checker_instructions"), ("config",)),
-    "reflexion": _Row(
-        ("tools",), ("hitl", "config", "evaluation_fn"), "some", (_TOOLS, _HITL)
-    ),
+    "reflexion": _Row(("tools",), ("hitl", "config"), "some", (_TOOLS, _HITL)),
     "meta_builder": _Row(
         optional=("config",),
         capabilities=(Capability.CONVERSATIONAL,),
@@ -204,7 +202,7 @@ class PatternExecutable(CodeBackedExecutable):
             and (name != "tools" or some_tools)
         )
         cls = agent_class or PatternAgent
-        # a class may name host objects it reads when present (reflexion: evaluation_fn); a
+        # a class may name host objects it reads when present (orchestrator: worker_factory); a
         # file's requires.callables are REQUIRED ones (D-018)
         optional += tuple(getattr(cls, "optional_callables", ()))
         self._row = _Row(required, optional)

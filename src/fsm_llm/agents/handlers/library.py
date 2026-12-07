@@ -3,7 +3,7 @@
 ``agents.<name>`` -> ``factory(ctx, binding=None) -> list[Handler]``, registered at import in the
 ``HANDLERS`` namespace of ``fsm_llm.engine.executables.namespaces``. This module holds the two tables
 (``LIBRARY``, ``HOOKS``) and ``register_library``; the factories live in four modules by family:
-``library_react`` (the react family, ``agents.approval_gate``, the Reflexion three, the prompt-chain gate and
+``library_react`` (the react family, ``agents.approval_gate``, the prompt-chain gate and
 the native function-calling group ``agents.native_fc``), ``library_workers`` (the orchestrator pair, the REWOO
 executor and the two HOOKS ``agents.raise_run_ending_error`` and ``agents.rewoo_cut_off_answer``),
 ``hooks`` (the four hooks of the react presets, D-032),
@@ -48,9 +48,6 @@ from .library_react import (
     feedback_consumed,
     iteration_limiter,
     native_fc,
-    reflexion_evaluator,
-    reflexion_fresh_keys,
-    reflexion_reflector,
     think_fresh_keys,
     think_turn_limiter,
     tool_executor,
@@ -101,9 +98,6 @@ LIBRARY: tuple[tuple[str, Callable[..., list[BaseHandler]]], ...] = (
     ("agents.think_fresh_keys", think_fresh_keys),
     ("agents.feedback_consumed", feedback_consumed),
     ("agents.approval_fresh_keys", approval_fresh_keys),
-    ("agents.reflexion_evaluator", reflexion_evaluator),
-    ("agents.reflexion_fresh_keys", reflexion_fresh_keys),
-    ("agents.reflexion_reflector", reflexion_reflector),
     ("agents.chain_gate_checker", chain_gate_checker),
     ("agents.native_fc", native_fc),
     ("agents.orchestrator_delegator", orchestrator_delegator),

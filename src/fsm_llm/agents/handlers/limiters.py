@@ -42,13 +42,9 @@ class ThinkTurnLimiter:
         ``FORCED_STOP_MARGIN`` transitions (at most ``max``) before the
         ``max * FSM_BUDGET_MULTIPLIER`` loop ceiling, so a run with long cycles
         concludes instead of raising ``BudgetExhaustedError``. A limit of 1
-        behaves like 2 (the first cycle's tool always runs). Reflexion, whose
-        cycle is four transitions (think, act, evaluate, reflect) against the
-        three per unit of N of that ceiling, gets fewer: N = 1..5 give 1, 1, 2,
-        3, 4 think turns (N = 2 never reflects), because the first non-think
-        exit is ``act`` and the margin of the ceiling lands the flag first
-        (D-012 of plan bae35b90: a closing-state parameter alone only moves
-        N = 2; the fix is a Reflexion step ceiling, an owner decision). A turn that
+        behaves like 2 (the first cycle's tool always runs). (The Reflexion loop of
+        D-012 of plan bae35b90, whose four-transition cycle gave fewer turns, is a
+        graph now and has its own step ceiling, D-008 of plan b6b24aef.) A turn that
         concludes on its own evidence (:func:`concluded_on_evidence`) with no
         recorded forced reason is never forced, and withdraws an earlier flag
         (``max_iterations_reached`` back to False), so the last think turn's
@@ -79,7 +75,7 @@ class ThinkTurnLimiter:
 
         # DECISION plan-2026-09-29T103145-06a5ec0a/D-051: a turn whose own
         # verdict concludes on evidence (think: should_terminate, which think
-        # entry refreshed; Reflexion evaluate: evaluation_passed) is the
+        # entry refreshed) is the
         # model's conclusion, not the budget's, even after the flag: the
         # flag is withdrawn so the run reports success. Do NOT drop the
         # recorded-reason check (a stall or reflection cap stays forced) and

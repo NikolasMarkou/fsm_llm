@@ -663,7 +663,7 @@ class TestHandlersPackageLayout:
             assert not hasattr(package, name), name
         from fsm_llm.agents.handlers import forced
 
-        assert set(forced._CONCLUDE_VERDICTS) == {"think", "evaluate"}
+        assert set(forced._CONCLUDE_VERDICTS) == {"think"}
 
     def test_agent_handlers_still_inherits_the_think_turn_limiter(self):
         from fsm_llm.agents.handlers import AgentHandlers, ThinkTurnLimiter
@@ -774,8 +774,10 @@ class TestHandlerHelperEdges:
             ContextKeys.SHOULD_TERMINATE: True,
             ContextKeys.OBSERVATION_COUNT: 1,
         }
-        assert concluded_on_evidence("evaluate", passed) is True
+        # `evaluate` is no verdict state of a handler loop (the handler Reflexion is gone, plan b6b24aef)
+        assert concluded_on_evidence("evaluate", passed) is False
         assert concluded_on_evidence("evaluate", terminate) is False
+        assert concluded_on_evidence("think", terminate) is True
         assert concluded_on_evidence("think", passed) is False
         assert concluded_on_evidence("act", {**passed, **terminate}) is False
 

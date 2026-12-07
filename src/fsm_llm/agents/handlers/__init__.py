@@ -17,8 +17,6 @@ became this package at the same dotted path; the import surface is unchanged):
 - ``freshness`` -- ``make_redraft_handlers`` and ``make_fresh_keys_handler``
 - ``run_guards`` -- ``run_evaluation_fn``, ``RUN_ENDING_ERRORS`` and
   ``RunEndingErrorHolder``
-- ``reflection`` -- the Reflexion bodies ``make_evaluation_handler`` and ``make_reflection_handler``
-  (wrapped by the library factories ``agents.reflexion_*``; not in ``__all__``)
 - ``chain`` -- the prompt-chain gate body ``make_gate_checker`` (wrapped by the library factory
   ``agents.chain_gate_checker``; not in ``__all__``)
 - ``native_fc`` -- ``NativeFCHandlers`` (the eight handlers of a native function-calling run, built by the library

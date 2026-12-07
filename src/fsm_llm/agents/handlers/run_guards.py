@@ -18,11 +18,10 @@ def run_evaluation_fn(
 ) -> EvaluationResult:
     """Run a caller's ``evaluation_fn`` so that it can only fail closed.
 
-    Interface contract (Reflexion ``handle_evaluation``, EvaluatorOptimizer
-    ``evaluate_output``):
+    Interface contract (EvaluatorOptimizer ``evaluate_output``; the handler Reflexion
+    that passed the context is gone, plan b6b24aef):
         - ``evaluation_fn``: the caller's gate, called as ``evaluation_fn(*args)``
-          (Reflexion passes the context, EvaluatorOptimizer the output text
-          and the context).
+          (EvaluatorOptimizer passes the output text and the context).
         - Returns the function's ``EvaluationResult`` unchanged; an exception,
           or any other return value (a bool, a dict, ``None``), becomes a
           FAILED evaluation (``passed=False``, ``score=0.0``, feedback

@@ -1,8 +1,7 @@
 """The file-backed ``reflexion`` (plan a555dcfe step 10, D-018; a graph since plan b6b24aef step 5).
 
 ``ReflexionAgent`` is thin on ``PatternAgent``: the loop is ``patterns/reflexion.json``, a GRAPH template
-with no handler (step 5). The library factories ``agents.reflexion_*`` of ``TestTheFactories`` are the
-handler form of the old loop; they stay until step 7 deletes them with their tests. Census rows: D1 (the
+with no handler (step 5; the handler factories ``agents.reflexion_*`` were deleted at step 7). Census rows: D1 (the
 approval variant is the agent's choice and a flagged tool with nobody to approve it is refused at
 construction and at run start: the HITL files hold the rest, unedited), D4 (the seed of a run is a
 copy, nothing per run is kept), D5 (the FSM, the registration order and the request bytes are the
@@ -11,17 +10,13 @@ builder's: the differential of step 10 is recorded in progress.md, the goldens h
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from fsm_llm.agents import ReflexionAgent, create_agent
 from fsm_llm.agents.base import BaseAgent, accepts_tools
-from fsm_llm.agents.constants import ContextKeys, StopReason
-from fsm_llm.agents.definitions import EvaluationResult
-from fsm_llm.agents.handlers import library_react as lib
-from fsm_llm.agents.handlers.context import HandlerContext
+from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -37,10 +32,6 @@ def _agent(**kw: Any) -> ReflexionAgent:
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
         **kw,
     )
-
-
-def _ctx(**kw: Any) -> HandlerContext:
-    return HandlerContext(tools=runs._tools(), **kw)
 
 
 class TestReflexionIsAPatternAgent:
@@ -92,47 +83,6 @@ class TestReflexionIsAPatternAgent:
         agent._register_handlers(api, agent._handler_context())
 
         assert api.handlers == []
-
-
-class TestTheFactories:
-    def test_the_evaluator_runs_the_callable_when_the_run_has_one(self):
-        fn = lambda ctx: EvaluationResult(passed=True, score=0.5, feedback="ok")  # noqa: E731
-        with_fn = lib.reflexion_evaluator(_ctx(callables={"evaluation_fn": fn}))[0]
-        without = lib.reflexion_evaluator(_ctx())[0]
-
-        assert with_fn.execute({}) == {
-            ContextKeys.EVALUATION_PASSED: True,
-            ContextKeys.EVALUATION_SCORE: 0.5,
-            ContextKeys.EVALUATION_FEEDBACK: "ok",
-        }
-        stale = {ContextKeys.EVALUATION_PASSED: True, ContextKeys.EVALUATION_SCORE: 1}
-        cleared = without.execute(dict(stale))
-        assert all(cleared.get(key) is None for key in stale)
-
-    def test_the_reflector_reads_its_cap_from_the_runs_options(self):
-        handler = lib.reflexion_reflector(_ctx(options={"max_reflections": 2}))[0]
-
-        first = handler.execute({ContextKeys.REFLECTION: "r"})
-        second = handler.execute(
-            {ContextKeys.REFLECTION: "r", ContextKeys.REFLECTION_COUNT: 1}
-        )
-
-        assert ContextKeys.SHOULD_TERMINATE not in first
-        assert second[ContextKeys.SHOULD_TERMINATE] is True
-        assert second[ContextKeys.FORCED_STOP_REASON] == StopReason.FORCED_PASS.value
-
-    @pytest.mark.parametrize("bad", [0, -1, True, "3", 1.5])
-    def test_a_cap_below_one_or_not_an_int_is_refused(self, bad):
-        with pytest.raises(AgentError, match="max_reflections"):
-            lib.reflexion_reflector(_ctx(options={"max_reflections": bad}))
-
-    def test_a_binding_cannot_name_a_driver_key(self):
-        named = SimpleNamespace(
-            states=(), keys=("_approval_granted",), priority=None, params={}
-        )
-
-        with pytest.raises(AgentError, match="never named by a pattern file"):
-            lib.reflexion_evaluator(_ctx(), named)
 
 
 class TestFailClosedAndPerRun:

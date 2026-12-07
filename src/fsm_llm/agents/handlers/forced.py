@@ -12,7 +12,6 @@ from fsm_llm.agents.constants import (
     FORCED_STOP_REASONS,
     AgentStates,
     ContextKeys,
-    ReflexionStates,
     StopReason,
     ToolRunStatus,
 )
@@ -59,7 +58,6 @@ def recorded_forced_reason(context: Mapping[str, Any]) -> StopReason | None:
 # The verdict a ReAct-family turn concludes on, per state it leaves.
 _CONCLUDE_VERDICTS: dict[str, str] = {
     AgentStates.THINK: ContextKeys.SHOULD_TERMINATE,
-    ReflexionStates.EVALUATE: ContextKeys.EVALUATION_PASSED,
 }
 
 
@@ -67,8 +65,7 @@ def concluded_on_evidence(leaving: str, context: Mapping[str, Any]) -> bool:
     """True when the turn leaving ``leaving`` concludes on its own verdict.
 
     Interface contract (caller: ``AgentHandlers.check_iteration_limit``):
-    ``leaving`` is ``think`` with ``should_terminate is True`` or Reflexion's
-    ``evaluate`` with ``evaluation_passed is True``, and ``observation_count``
+    ``leaving`` is ``think`` with ``should_terminate is True`` and ``observation_count``
     is above 0: the first disjunct of the conclude edge
     (``fsm_definitions.conclude_on_evidence_logic``), so this turn takes
     that edge. Every other state gives False. Never raises.

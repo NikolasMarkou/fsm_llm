@@ -25,20 +25,6 @@ class AgentStates:
     CONCLUDE = "conclude"
 
 
-class ReflexionStates:
-    """States in the Reflexion agent FSM."""
-
-    # The shared loop states: the think handlers `_register_think_loop_handlers`
-    # registers by `AgentStates` name must land on these, so they alias them.
-    THINK = AgentStates.THINK
-    ACT = AgentStates.ACT
-    EVALUATE = "evaluate"
-    REFLECT = "reflect"
-    CONCLUDE = AgentStates.CONCLUDE
-    # With HITL, the approval state of the pattern file.
-    AWAIT_APPROVAL = AgentStates.AWAIT_APPROVAL
-
-
 class PlanExecuteStates:
     """States in the Plan-and-Execute agent FSM."""
 

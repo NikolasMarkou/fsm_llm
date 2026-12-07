@@ -2,8 +2,8 @@
 
 ``agents.tool_executor``, ``agents.think_turn_limiter``, ``agents.iteration_limiter``,
 ``agents.think_fresh_keys``, ``agents.feedback_consumed``, ``agents.approval_fresh_keys`` and
-``agents.approval_gate``, the Reflexion three (bodies in ``reflection.py``), the prompt-chain gate
-(``chain.py``) and the native function-calling group (``native_fc.py``). The interface contract of a
+``agents.approval_gate``, the prompt-chain gate (``chain.py``) and the native function-calling group
+(``native_fc.py``). The interface contract of a
 factory is in ``library.py``.
 """
 
@@ -16,11 +16,9 @@ from fsm_llm.agents.constants import (
     REACT_THINK_FRESH_KEYS,
     AgentStates,
     ContextKeys,
-    Defaults,
     HandlerNames,
     HandlerPriorities,
     PromptChainStates,
-    ReflexionStates,
 )
 from fsm_llm.agents.tools import make_hitl_checker
 from fsm_llm.core.definitions import AgentError
@@ -34,11 +32,6 @@ from .freshness import make_fresh_keys_handler
 from .library_support import _keys, _params, _priority, _refuse_flagged, _states
 from .limiters import ThinkTurnLimiter, make_iteration_limiter
 from .native_fc import NativeFCHandlers
-from .reflection import (
-    EVALUATION_KEYS,
-    make_evaluation_handler,
-    make_reflection_handler,
-)
 
 if TYPE_CHECKING:
     from fsm_llm.core.definitions.executable_pattern import HandlerBinding
@@ -199,70 +192,6 @@ def approval_fresh_keys(
         .with_priority(_priority(binding, HandlerPriorities.TOOL_EXECUTOR))
         .on_state_entry(*_states(binding, (AgentStates.AWAIT_APPROVAL,)))
         .do(clear)
-    ]
-
-
-def reflexion_evaluator(
-    ctx: HandlerContext, binding: HandlerBinding | None = None
-) -> list[BaseHandler]:
-    """``agents.reflexion_evaluator``: the verdict on entry to ``evaluate``.
-
-    With the callable ``evaluation_fn`` (``ctx.callables``) the function writes the verdict;
-    without it the stale verdict is cleared so ``evaluate`` extracts a new one.
-    """
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-031
-    # The verdict is produced on evaluate ENTRY: evaluation_fn writes it
-    # there, otherwise the stale one is cleared so evaluate extracts a new
-    # one. Do NOT run evaluation_fn at CONTEXT_UPDATE (core skips it when
-    # extraction returns nothing, REACT-02) or at PRE_TRANSITION on
-    # evaluate (the edge is already chosen by then, so a null extraction
-    # takes the 900 fallback to reflect whatever the function said).
-    # See decisions.md D-031.
-    evaluation_fn = ctx.callables.get("evaluation_fn")
-    do = (
-        make_fresh_keys_handler(_keys(binding, EVALUATION_KEYS))
-        if evaluation_fn is None
-        else make_evaluation_handler(evaluation_fn)
-    )
-    return [
-        create_handler(HandlerNames.REFLEXION_EVALUATOR)
-        .with_priority(_priority(binding, HandlerPriorities.TOOL_EXECUTOR))
-        .on_state_entry(*_states(binding, (ReflexionStates.EVALUATE,)))
-        .do(do)
-    ]
-
-
-def reflexion_fresh_keys(
-    ctx: HandlerContext, binding: HandlerBinding | None = None
-) -> list[BaseHandler]:
-    """``agents.reflexion_fresh_keys``: clears ``reflection`` and ``lessons`` on entry to ``reflect``."""
-    # REACT-01: reflect produces reflection/lessons, so they are cleared on reflect entry and
-    # recorded on reflect EXIT (agents.reflexion_reflector), after the reflect extraction.
-    clear = make_fresh_keys_handler(
-        _keys(binding, (ContextKeys.REFLECTION, ContextKeys.LESSONS))
-    )
-    return [
-        create_handler(HandlerNames.REFLEXION_FRESH_KEYS)
-        .with_priority(_priority(binding, HandlerPriorities.TOOL_EXECUTOR))
-        .on_state_entry(*_states(binding, (ReflexionStates.REFLECT,)))
-        .do(clear)
-    ]
-
-
-def reflexion_reflector(
-    ctx: HandlerContext, binding: HandlerBinding | None = None
-) -> list[BaseHandler]:
-    """``agents.reflexion_reflector``: records the episode on exit from ``reflect``.
-
-    The cap is the option ``max_reflections`` of the run (``ctx.options``), at least 1.
-    """
-    limit = ctx.options.get("max_reflections", Defaults.MAX_REFLECTIONS)
-    limit = require_int_limit("max_reflections", limit, minimum=1)
-    return [
-        create_handler(HandlerNames.REFLEXION_REFLECTOR)
-        .with_priority(_priority(binding, HandlerPriorities.TOOL_EXECUTOR))
-        .on_state_exit(*_states(binding, (ReflexionStates.REFLECT,)))
-        .do(make_reflection_handler(limit))
     ]
 
 

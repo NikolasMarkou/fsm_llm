@@ -10,8 +10,6 @@ from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
-    HandlerNames,
-    ReflexionStates,
 )
 from fsm_llm.agents.definitions import (
     AgentConfig,
@@ -266,13 +264,6 @@ class TestReflexionModels:
 class TestReflexionConstants:
     """Tests for Reflexion-specific constants."""
 
-    def test_reflexion_states_exist(self):
-        assert ReflexionStates.THINK == "think"
-        assert ReflexionStates.ACT == "act"
-        assert ReflexionStates.EVALUATE == "evaluate"
-        assert ReflexionStates.REFLECT == "reflect"
-        assert ReflexionStates.CONCLUDE == "conclude"
-
     def test_reflexion_context_keys_exist(self):
         assert hasattr(ContextKeys, "EVALUATION_PASSED")
         assert hasattr(ContextKeys, "EVALUATION_SCORE")
@@ -290,20 +281,10 @@ class TestReflexionConstants:
     def test_reflexion_defaults(self):
         assert Defaults.MAX_REFLECTIONS == 3
 
-    def test_reflexion_handler_names(self):
-        assert HandlerNames.REFLEXION_EVALUATOR == "ReflexionEvaluator"
-        assert HandlerNames.REFLEXION_REFLECTOR == "ReflexionReflector"
-
-    def test_reflexion_state_constants_that_the_graph_shares_keep_their_names(self):
-        """``ReflexionStates`` is the handler vocabulary (deleted with the handler code at step 7 of plan
-        b6b24aef); the states the graph shares with it keep their names."""
+    def test_the_graph_has_the_reflexion_loop_states(self):
+        """``ReflexionStates`` (the handler vocabulary) is deleted; the graph owns the state names."""
         graph = set(build_reflexion_fsm(_make_registry())["states"])
-        assert {
-            ReflexionStates.THINK,
-            ReflexionStates.EVALUATE,
-            ReflexionStates.REFLECT,
-            ReflexionStates.CONCLUDE,
-        } <= graph
+        assert {"think", "evaluate", "reflect", "conclude"} <= graph
 
 
 # ---------------------------------------------------------------------------

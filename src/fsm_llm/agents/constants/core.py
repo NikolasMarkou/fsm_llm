@@ -217,8 +217,8 @@ class Defaults(metaclass=MirroredConstants):
     # check fires.
     FSM_BUDGET_MULTIPLIER = 3
     # Loop turns a ReAct-family run may still need after a forced stop to
-    # reach its conclude state (Reflexion: think -> act -> evaluate ->
-    # conclude). ``AgentHandlers.check_iteration_limit`` forces the stop this
+    # reach its conclude state (think -> act -> conclude).
+    # ``AgentHandlers.check_iteration_limit`` forces the stop this
     # many transitions before the hard ceiling (capped at ``max_iterations``).
     FORCED_STOP_MARGIN = 3
     # Native function calling (``build_native_fc_fsm``): core steps per model
@@ -320,7 +320,6 @@ class LogMessages(metaclass=MirroredConstants):
     APPROVAL_REQUESTED = _PolicyLogMessages.APPROVAL_REQUESTED
     APPROVAL_RESULT = _PolicyLogMessages.APPROVAL_RESULT
     ESCALATION = _PolicyLogMessages.ESCALATION
-    REFLECTION = "Reflection {current}/{max}: {summary}"
     PLAN_STEP = "Executing plan step {current}/{total}: {description}"
     EVALUATION = "Evaluation {result}: score={score}"
     DEBATE_ROUND = "Debate round {current}/{max}"

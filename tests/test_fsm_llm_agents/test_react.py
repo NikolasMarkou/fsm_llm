@@ -463,13 +463,6 @@ class TestReactFamilySharedSkeleton:
                 evaluation_fn=lambda ctx: None,
             )
 
-    def test_reflexion_shares_the_react_loop_states(self):
-        from fsm_llm.agents.constants import AgentStates, ReflexionStates
-
-        assert ReflexionStates.THINK is AgentStates.THINK
-        assert ReflexionStates.ACT is AgentStates.ACT
-        assert ReflexionStates.CONCLUDE is AgentStates.CONCLUDE
-
     def test_rewoo_trace_is_the_base_trace_and_keeps_a_name_with_a_paren(self):
         from fsm_llm.agents.rewoo import REWOOAgent
 
