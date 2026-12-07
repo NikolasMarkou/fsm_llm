@@ -12,14 +12,6 @@
   },
   "requires": {
     "tools": "none",
-    "handlers": [
-      "agents.revision_count",
-      "agents.maker_checker_checker",
-      "agents.revise_entry",
-      "agents.revise_exit",
-      "agents.iteration_limiter",
-      "agents.force_pass"
-    ],
     "callables": [
       "maker_instructions",
       "checker_instructions"
@@ -36,6 +28,9 @@
   ],
   "body": {
     "fsm": {
+      "template": {
+        "id": "maker_checker_graph"
+      },
       "name": "maker_checker_agent",
       "description": "Maker-Checker agent",
       "initial_state": "make",
@@ -136,6 +131,45 @@
                           },
                           true
                         ]
+                      },
+                      {
+                        "and": [
+                          {
+                            "or": [
+                              {
+                                "!==": [
+                                  {
+                                    "var": "quality_score"
+                                  },
+                                  null
+                                ]
+                              },
+                              {
+                                "!==": [
+                                  {
+                                    "var": "checker_passed"
+                                  },
+                                  null
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            ">=": [
+                              {
+                                "var": [
+                                  "quality_score",
+                                  0.0
+                                ]
+                              },
+                              {
+                                "$": {
+                                  "var": "options.quality_threshold"
+                                }
+                              }
+                            ]
+                          }
+                        ]
                       }
                     ]
                   }
@@ -145,28 +179,72 @@
             {
               "target_state": "revise",
               "description": "Draft needs revision based on feedback",
-              "priority": 300,
-              "conditions": [
+              "priority": 900
+            }
+          ],
+          "set": {
+            "checker_feedback": null,
+            "draft_output": {
+              "if": [
                 {
-                  "description": "Checker found issues with the draft",
-                  "logic": {
-                    "==": [
-                      {
-                        "var": "checker_passed"
-                      },
-                      false
-                    ]
-                  }
+                  "!==": [
+                    {
+                      "var": "draft_output"
+                    },
+                    null
+                  ]
+                },
+                {
+                  "var": "draft_output"
+                },
+                {
+                  "var": "previous_draft"
                 }
               ]
             },
-            {
-              "target_state": "revise",
-              "description": "Fallback: revise if checker result unclear",
-              "priority": 900,
-              "conditions": []
+            "check_turns": {
+              "if": [
+                {
+                  "var": "check_turns"
+                },
+                {
+                  "merge": [
+                    {
+                      "var": "check_turns"
+                    },
+                    1
+                  ]
+                },
+                {
+                  "merge": [
+                    1
+                  ]
+                }
+              ]
+            },
+            "max_iterations_reached": {
+              ">=": [
+                {
+                  "+": [
+                    {
+                      "*": [
+                        {
+                          "var": "visits.check"
+                        },
+                        2
+                      ]
+                    },
+                    1
+                  ]
+                },
+                {
+                  "$": {
+                    "var": "options.max_iterations"
+                  }
+                }
+              ]
             }
-          ]
+          }
         },
         "revise": {
           "id": "revise",
@@ -194,14 +272,380 @@
               "description": "Revised draft ready for re-evaluation",
               "priority": 100
             }
-          ]
+          ],
+          "set": {
+            "agent_trace": {
+              "if": [
+                {
+                  "or": [
+                    {
+                      "!==": [
+                        {
+                          "var": "quality_score"
+                        },
+                        null
+                      ]
+                    },
+                    {
+                      "!==": [
+                        {
+                          "var": "checker_passed"
+                        },
+                        null
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "merge": [
+                    {
+                      "var": "agent_trace"
+                    },
+                    {
+                      "obj": [
+                        "type",
+                        "check",
+                        "revision_count",
+                        {
+                          "var": "visits.check"
+                        },
+                        "quality_score",
+                        {
+                          "var": [
+                            "quality_score",
+                            0.0
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "var": "agent_trace"
+                }
+              ]
+            },
+            "revision_count": {
+              "var": "visits.check"
+            },
+            "forced_stop_reason": {
+              "if": [
+                {
+                  "or": [
+                    {
+                      ">=": [
+                        {
+                          "*": [
+                            {
+                              "var": "visits.check"
+                            },
+                            2
+                          ]
+                        },
+                        {
+                          "$": {
+                            "var": "options.max_iterations"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      ">=": [
+                        {
+                          "var": "visits.check"
+                        },
+                        {
+                          "$": {
+                            "var": "options.max_revisions"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "forced_pass",
+                {
+                  "var": "forced_stop_reason"
+                }
+              ]
+            },
+            "unscored_draft": {
+              "if": [
+                {
+                  "and": [
+                    {
+                      "var": "forced_stop_reason"
+                    },
+                    {
+                      "===": [
+                        {
+                          "var": "quality_score"
+                        },
+                        null
+                      ]
+                    }
+                  ]
+                },
+                true,
+                null
+              ]
+            },
+            "checker_passed": {
+              "if": [
+                {
+                  "var": "forced_stop_reason"
+                },
+                true,
+                null
+              ]
+            },
+            "previous_draft": {
+              "if": [
+                {
+                  "var": "forced_stop_reason"
+                },
+                {
+                  "var": "previous_draft"
+                },
+                {
+                  "if": [
+                    {
+                      "!==": [
+                        {
+                          "var": "draft_output"
+                        },
+                        null
+                      ]
+                    },
+                    {
+                      "var": "draft_output"
+                    },
+                    {
+                      "var": "previous_draft"
+                    }
+                  ]
+                }
+              ]
+            },
+            "draft_output": {
+              "if": [
+                {
+                  "var": "forced_stop_reason"
+                },
+                {
+                  "var": "draft_output"
+                },
+                null
+              ]
+            },
+            "quality_score": {
+              "if": [
+                {
+                  "var": "forced_stop_reason"
+                },
+                {
+                  "var": "quality_score"
+                },
+                null
+              ]
+            }
+          }
         },
         "output": {
           "id": "output",
           "description": "Present the final reviewed output",
           "purpose": "Extract and present the final answer",
           "response_instructions": "Present the final, reviewed output as your answer.",
-          "transitions": []
+          "transitions": [],
+          "set": {
+            "agent_trace": {
+              "if": [
+                {
+                  "or": [
+                    {
+                      "and": [
+                        {
+                          "!": [
+                            {
+                              "var": "forced_stop_reason"
+                            }
+                          ]
+                        },
+                        {
+                          "or": [
+                            {
+                              "!==": [
+                                {
+                                  "var": "quality_score"
+                                },
+                                null
+                              ]
+                            },
+                            {
+                              "!==": [
+                                {
+                                  "var": "checker_passed"
+                                },
+                                null
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "and": [
+                        {
+                          "var": "unscored_draft"
+                        },
+                        {
+                          "!==": [
+                            {
+                              "var": "quality_score"
+                            },
+                            null
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "merge": [
+                    {
+                      "var": "agent_trace"
+                    },
+                    {
+                      "obj": [
+                        "type",
+                        "check",
+                        "revision_count",
+                        {
+                          "var": "visits.check"
+                        },
+                        "quality_score",
+                        {
+                          "var": [
+                            "quality_score",
+                            0.0
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "var": "agent_trace"
+                }
+              ]
+            },
+            "unscored_draft": null,
+            "revision_count": {
+              "var": "visits.check"
+            },
+            "forced_stop_reason": {
+              "if": [
+                {
+                  "var": "forced_stop_reason"
+                },
+                {
+                  "var": "forced_stop_reason"
+                },
+                {
+                  "or": [
+                    {
+                      "==": [
+                        {
+                          "var": "checker_passed"
+                        },
+                        true
+                      ]
+                    },
+                    {
+                      "and": [
+                        {
+                          "or": [
+                            {
+                              "!==": [
+                                {
+                                  "var": "quality_score"
+                                },
+                                null
+                              ]
+                            },
+                            {
+                              "!==": [
+                                {
+                                  "var": "checker_passed"
+                                },
+                                null
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          ">=": [
+                            {
+                              "var": [
+                                "quality_score",
+                                0.0
+                              ]
+                            },
+                            {
+                              "$": {
+                                "var": "options.quality_threshold"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                null,
+                "forced_pass"
+              ]
+            },
+            "checker_passed": true,
+            "iteration_count": {
+              "context_length": [
+                {
+                  "obj": [
+                    "n",
+                    {
+                      "merge": [
+                        {
+                          "var": "check_turns"
+                        },
+                        {
+                          "var": "check_turns"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "n"
+              ]
+            },
+            "check_turns": null,
+            "max_iterations_reached": {
+              ">=": [
+                {
+                  "*": [
+                    {
+                      "var": "visits.check"
+                    },
+                    2
+                  ]
+                },
+                {
+                  "$": {
+                    "var": "options.max_iterations"
+                  }
+                }
+              ]
+            }
+          }
         }
       },
       "handler_only_keys": [
@@ -209,56 +653,14 @@
         "forced_stop_reason",
         "iteration_count",
         "observation_count",
-        "refused_actions"
-      ]
+        "refused_actions",
+        "check_turns",
+        "previous_draft",
+        "unscored_draft"
+      ],
+      "version": "5.0"
     },
-    "handlers": [
-      {
-        "handler": "agents.revision_count",
-        "on": "entry",
-        "states": [
-          "check"
-        ]
-      },
-      {
-        "handler": "agents.maker_checker_checker",
-        "on": "context_update",
-        "states": [
-          "check"
-        ]
-      },
-      {
-        "handler": "agents.revise_entry",
-        "on": "entry",
-        "states": [
-          "revise"
-        ]
-      },
-      {
-        "handler": "agents.revise_exit",
-        "on": "exit",
-        "states": [
-          "revise"
-        ]
-      },
-      {
-        "handler": "agents.iteration_limiter",
-        "on": "state",
-        "keys": [
-          "max_iterations_reached"
-        ],
-        "params": {
-          "early": false
-        }
-      },
-      {
-        "handler": "agents.force_pass",
-        "on": "state",
-        "states": [
-          "check"
-        ]
-      }
-    ],
+    "handlers": [],
     "options_schema": {
       "type": "object",
       "properties": {
@@ -269,18 +671,24 @@
         "max_revisions": {
           "type": "integer",
           "minimum": 0,
-          "description": "Bound on the number of checks, first check included (at most max_revisions - 1 revisions run; 0 and 1 behave the same): the check edge fires at it (cap variant) and the force-pass handler reads it"
+          "description": "Bound on the number of checks, first check included (at most max_revisions - 1 revisions run; 0 and 1 behave the same): the check edge fires at it (cap variant), else the revise state it reaches passes the draft by force"
         },
         "quality_threshold": {
           "type": "number",
           "description": "Quality score from which a check passes without the verdict"
+        },
+        "max_iterations": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Bound on the loop turns: the run keeps the judged draft once it is spent (filled by the agent from its config)"
         }
       }
     },
     "options": {
       "cap": false,
       "max_revisions": 3,
-      "quality_threshold": 0.7
+      "quality_threshold": 0.7,
+      "max_iterations": 10
     },
     "variants": {
       "cap": [
@@ -290,7 +698,7 @@
           "value": {
             ">=": [
               {
-                "var": "revision_count"
+                "var": "visits.check"
               },
               {
                 "$hole": "max_revisions"
@@ -308,7 +716,8 @@
       "judged": true,
       "context_seed": {
         "revision_count": 0
-      }
+      },
+      "step_budget": 1
     }
   }
 }

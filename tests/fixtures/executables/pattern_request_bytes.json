@@ -149,41 +149,6 @@
    }
   ]
  },
- "maker_checker": {
-  "outcome": {
-   "answer": "text",
-   "status": "ok",
-   "stop_reason": "answered",
-   "tools": []
-  },
-  "requests": [
-   {
-    "call": "extract_field",
-    "label": "field:draft_output",
-    "sha256": "42b26b2162b97065a75b80175adb5d53ebb94095a13107488505d63b31fbfb52"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:checker_feedback",
-    "sha256": "cb8e0539204da9ff834bc76e5506c2bfb3e2cfd726fffd59b8a31e946502a6d1"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:quality_score",
-    "sha256": "dcec61301b1134ae84cc275811845d6383183232cd2f556a4bce293264f1526b"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:checker_passed",
-    "sha256": "86a89f317b376c762fbd1b3d7dac1cfa5d169dea8b5ffc62012c23955dfb4d21"
-   },
-   {
-    "call": "generate_response",
-    "label": "reply",
-    "sha256": "9dc415625ed33f4f9717219225bce8fdbc640b8dad47ec7334bd0afe2fb55ec5"
-   }
-  ]
- },
  "orchestrator": {
   "outcome": {
    "answer": "Answer: ok",

@@ -4,10 +4,11 @@ MakerCheckerAgent: two-persona quality loop agent implementation.
 The maker creates content and the checker critiques it. The loop
 continues until the checker approves or maximum revisions are reached.
 
-The machine is the pattern file ``patterns/maker_checker.json`` run by ``PatternAgent`` (plan
-a555dcfe step 16); its handlers are the library factories ``agents.revision_count``,
-``agents.maker_checker_checker``, ``agents.revise_entry``, ``agents.revise_exit``,
-``agents.iteration_limiter`` and ``agents.force_pass``.
+The machine is the graph template ``patterns/maker_checker.json`` run by the graph mode of
+``PatternAgent`` (plan 791517ca step 4): no handler. The counters, the redraft stash and the trace are
+``set`` fields of its states, the cap and the budget are edges of ``check``, and a check that spent the
+budget makes the following ``revise`` arrival keep the judged draft and record the forced pass. The
+rules the removed handlers held are the notes above ``MakerCheckerAgent``; the document must keep them.
 """
 
 from __future__ import annotations
@@ -22,10 +23,31 @@ from .definitions import AgentConfig
 from .pattern_agent import PatternAgent
 
 
-# DECISION plan-2026-09-24T045559-3e4eb3e5/D-014: no `-1` in the limiter. The forced pass is read
-# by the check edge, so triggering one iteration early skips a real check round (at
-# max_iterations=2 the checker never judges at all). Do NOT drop `early: false` from the
-# `agents.iteration_limiter` binding of patterns/maker_checker.json without re-measuring.
+# The rules of `patterns/maker_checker.json` (a JSON file holds no comment, so they live here):
+#
+# DECISION plan-2026-09-24T045559-3e4eb3e5/D-014: no early budget. The flag the `check` edge reads
+# counts the turns BEFORE this check; forcing one turn early skips a real check round (at
+# max_iterations=2 the checker never judges at all).
+#
+# DECISION plan-2026-11-05T134105-5ed71cf2/D-009: the checks are counted on state ENTRY
+# (`visits.check`), never by an extraction: a checker that returns null for the score and the
+# verdict still counts, and the cap edge reads that count.
+#
+# DECISION plan-2026-09-24T045559-3e4eb3e5/D-013: re-judge every round. Entering `revise` moves the
+# draft to `previous_draft` and clears the verdict and the score; entering `check` clears the consumed
+# feedback and restores a draft the revision did not write. Do NOT clear the draft without the stash
+# (the revise prompt reads it) and do NOT clear anything the forced pass wrote on entry to `check`.
+#
+# DECISION plan-2026-09-24T045559-3e4eb3e5/D-017: the judged draft ships. A forced `revise` arrival
+# keeps `draft_output`, so no redraft is asked for and nothing unjudged replaces the reviewed draft.
+#
+# DECISION plan-2026-09-24T091842-c1d5bfbc/D-007: the budget's forced pass lands only after a check
+# turn: it is applied on the arrival of the `revise` that follows the check. Do NOT add a budget edge
+# that skips that arrival and do NOT force on entry to `check`.
+#
+# DECISION plan-2026-12-07T050529-791517ca/D-008: `iteration_count` is the length of the mark list
+# `check_turns` taken twice. Do NOT write it as `2 * visits.check`: JsonLogic arithmetic gives a float,
+# and the closing prompt shows the number (the request bytes and `trace.total_iterations` move).
 class MakerCheckerAgent(PatternAgent):
     """
     Agent that uses a maker-checker pattern for quality assurance.
@@ -112,11 +134,3 @@ class MakerCheckerAgent(PatternAgent):
     def _text_variables(self) -> dict[str, str]:
         """The field prompts built around the two instruction texts (read at run time)."""
         return maker_checker_texts(self.maker_instructions, self.checker_instructions)
-
-    def _context_seed(self) -> dict[str, Any]:
-        """The file's seed (``revision_count``) and the cap and threshold the handlers read."""
-        return {
-            **super()._context_seed(),
-            ContextKeys.MAX_REVISIONS: self.max_revisions,
-            ContextKeys.QUALITY_THRESHOLD: self.quality_threshold,
-        }

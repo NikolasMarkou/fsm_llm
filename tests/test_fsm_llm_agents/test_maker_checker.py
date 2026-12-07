@@ -9,11 +9,9 @@ import pytest
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
-    HandlerNames,
     MakerCheckerStates,
 )
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.handlers.maker_checker import force_pass_at_limit
 from fsm_llm.agents.maker_checker import MakerCheckerAgent
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
@@ -26,7 +24,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from tests.pattern_fsms import build_maker_checker_fsm
-from tests.pattern_seams import track_revisions
 from tests.test_fsm_llm_agents.support import _run_recording_states
 
 # -------------------------------------------------------------------------
@@ -318,102 +315,14 @@ class TestMakerCheckerConstants:
     def test_defaults_quality_threshold(self):
         assert Defaults.QUALITY_THRESHOLD == 0.7
 
-    def test_handler_name_maker_checker_checker(self):
-        assert HandlerNames.MAKER_CHECKER_CHECKER == "MakerCheckerChecker"
-
 
 # -------------------------------------------------------------------------
-# Internal handler logic (unit testable without LLM)
+# Answer extraction (unit testable without LLM)
 # -------------------------------------------------------------------------
 
 
-class TestMakerCheckerHandlers:
-    """Tests for internal handler methods without requiring LLM."""
-
-    def test_track_revisions_does_not_count(self):
-        # F-AM-01: the count is bumped on check entry (it must advance when
-        # the checker extracts null and this handler never runs).
-        agent = MakerCheckerAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
-        )
-        context = {
-            ContextKeys.REVISION_COUNT: 1,
-            ContextKeys.AGENT_TRACE: [],
-            "_max_revisions": 3,
-        }
-        result = track_revisions(agent, context)
-        assert ContextKeys.REVISION_COUNT not in result
-        assert result[ContextKeys.AGENT_TRACE][0]["revision_count"] == 1
-
-    def test_force_pass_at_the_revision_cap(self):
-        base = {ContextKeys.AGENT_TRACE: [], "_max_revisions": 2}
-        under = {**base, ContextKeys.REVISION_COUNT: 1}
-        at = {**base, ContextKeys.REVISION_COUNT: 2}
-        assert force_pass_at_limit(under) == {}
-        assert force_pass_at_limit(at) == {
-            ContextKeys.CHECKER_PASSED: True,
-            ContextKeys.FORCED_STOP_REASON: "forced_pass",
-        }
-        # A pass the checker gave itself is not a forced pass.
-        assert force_pass_at_limit({**at, ContextKeys.CHECKER_PASSED: True}) == {}
-
-    def test_track_revisions_no_force_under_max(self):
-        agent = MakerCheckerAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
-            max_revisions=5,
-        )
-        context = {
-            ContextKeys.REVISION_COUNT: 1,
-            ContextKeys.AGENT_TRACE: [],
-            "_max_revisions": 5,
-        }
-        result = track_revisions(agent, context)
-        assert ContextKeys.CHECKER_PASSED not in result
-
-    def test_track_revisions_records_trace(self):
-        agent = MakerCheckerAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
-        )
-        context = {
-            ContextKeys.REVISION_COUNT: 0,
-            ContextKeys.AGENT_TRACE: [],
-            "_max_revisions": 3,
-        }
-        result = track_revisions(agent, context)
-        trace = result[ContextKeys.AGENT_TRACE]
-        assert len(trace) == 1
-        assert trace[0]["type"] == "check"
-
-    def test_check_iteration_limit_under(self):
-        agent = MakerCheckerAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
-        )
-        context = {ContextKeys.ITERATION_COUNT: 2}
-        result = agent._make_iteration_limiter()(context)
-        assert result[ContextKeys.ITERATION_COUNT] == 3
-        assert ContextKeys.MAX_ITERATIONS_REACHED not in result
-
-    def test_check_iteration_limit_reached(self):
-        config = AgentConfig(max_iterations=5)
-        agent = MakerCheckerAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
-            config=config,
-        )
-        context = {ContextKeys.ITERATION_COUNT: 4}
-        result = agent._make_iteration_limiter()(context)
-        assert result[ContextKeys.MAX_ITERATIONS_REACHED] is True
-        # D-007: the pass is forced by a check-only handler, not the limiter.
-        assert ContextKeys.CHECKER_PASSED not in result
-        # The forced pass records why, so the run reports success=False (D-011).
-        assert force_pass_at_limit(result) == {
-            ContextKeys.CHECKER_PASSED: True,
-            ContextKeys.FORCED_STOP_REASON: "forced_pass",
-        }
+class TestMakerCheckerAnswer:
+    """The answer sources of a maker-checker run."""
 
     # D-046 (plan 07ad3f8c): ``final_answer`` is no answer source; only a
     # model bulk reply ever wrote it.
@@ -611,23 +520,26 @@ class TestEachRoundIsRejudged:
         agent.run("Write a haiku about rain")
         assert llm.verdicts[:1] == [False]
 
-    def test_limiter_triggers_at_max_not_max_minus_one(self):
+    def test_the_budget_forces_on_the_check_after_it_is_spent(self):
+        # D-014: five turns allow the draft, two reviews and their redrafts; the
+        # forced pass lands on the review that follows, never one turn early.
+        llm = _AlwaysRejectLLM()
         agent = MakerCheckerAgent(
             maker_instructions="w",
             checker_instructions="c",
             config=AgentConfig(max_iterations=5),
+            max_revisions=100,
+            llm_interface=llm,
         )
-        limiter = agent._make_iteration_limiter()
-        force = force_pass_at_limit
-        assert force(limiter({ContextKeys.ITERATION_COUNT: 3})) == {}
-        assert force(limiter({ContextKeys.ITERATION_COUNT: 4}))[
-            ContextKeys.CHECKER_PASSED
-        ]
+        result = agent.run("Write a haiku about rain")
+
+        assert llm.judged == ["DRAFT-1", "DRAFT-2", "DRAFT-3"]
+        assert result.answer == "DRAFT-3"
 
 
 class _HighScoreRejectLLM(_TwoRoundLLM):
     """Checker always says ``checker_passed=False`` but scores 0.9, at or
-    above the default threshold, so ``_track_revisions`` forces a pass."""
+    above the default threshold, so the score passes the draft."""
 
     def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
         name = request.field_name
@@ -710,7 +622,7 @@ class TestLimiterForcesPassOnlyInCheck:
             maker_instructions="Write a haiku",
             checker_instructions="Check the syllables",
             config=AgentConfig(max_iterations=max_iterations),
-            max_revisions=100,  # isolate the limiter from _track_revisions
+            max_revisions=100,  # isolate the budget from the revision cap
             llm_interface=llm,
         )
         result = agent.run("Write a haiku about rain")
@@ -719,16 +631,16 @@ class TestLimiterForcesPassOnlyInCheck:
         assert result.answer in llm.judged
         assert result.answer == llm.judged[-1]
 
-    def test_counter_advances_on_non_check_turns(self):
+    def test_the_turn_count_covers_the_non_check_turns(self):
         agent = MakerCheckerAgent(
             maker_instructions="w",
             checker_instructions="c",
-            config=AgentConfig(max_iterations=5),
+            config=AgentConfig(max_iterations=10),
+            llm_interface=_TwoRoundLLM(),
         )
-        limiter = agent._make_iteration_limiter()
-        assert limiter({ContextKeys.ITERATION_COUNT: 0}) == {
-            ContextKeys.ITERATION_COUNT: 1
-        }
+        result = agent.run("Write a haiku about rain")
+
+        assert result.final_context[ContextKeys.ITERATION_COUNT] == 4
 
 
 class _PromptRecordingTwoRoundLLM(_TwoRoundLLM):

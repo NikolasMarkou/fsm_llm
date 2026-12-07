@@ -1,9 +1,7 @@
 """The step-wise pattern factories of the handler library (split from ``library.py``, plan a555dcfe).
 
 The Plan-and-Execute four (``agents.plan_step_executor``, ``plan_step_fresh_keys``, ``plan_step_checker`` and
-``plan_replan_counter``; bodies in ``plan_execute.py``), the Maker-Checker five (``agents.revision_count``,
-``maker_checker_checker``, ``revise_entry``, ``revise_exit`` and ``force_pass``; bodies in
-``maker_checker.py``), the Debate three (``agents.debate_judge``, ``debate_consensus_reset`` and
+``plan_replan_counter``; bodies in ``plan_execute.py``), the Debate three (``agents.debate_judge``, ``debate_consensus_reset`` and
 ``debate_limiter``; bodies in ``debate.py``) and the Evaluator-Optimizer three (``agents.evalopt_evaluator``,
 ``refine_entry`` and ``refine_exit``; body in ``evaluator_optimizer.py``). The interface contract of a factory
 is in ``library.py``.
@@ -21,7 +19,6 @@ from fsm_llm.agents.constants import (
     EvalOptStates,
     HandlerNames,
     HandlerPriorities,
-    MakerCheckerStates,
     PlanExecuteStates,
 )
 from fsm_llm.agents.tools import has_tools
@@ -40,12 +37,6 @@ from .evaluator_optimizer import evaluate_output
 from .freshness import make_fresh_keys_handler, make_redraft_handlers
 from .library_react import iteration_check
 from .library_support import _keys, _on_entry, _priority, _states
-from .maker_checker import (
-    count_revision,
-    force_pass_at_limit,
-    make_revise_handlers,
-    track_revisions,
-)
 from .plan_execute import (
     make_replan_handler,
     make_result_checker,
@@ -125,77 +116,6 @@ def plan_replan_counter(
         HandlerPriorities.TOOL_EXECUTOR,
         make_replan_handler(),
     )
-
-
-def revision_count(
-    ctx: HandlerContext, binding: HandlerBinding | None = None
-) -> list[BaseHandler]:
-    """``agents.revision_count``: bumps ``revision_count`` on entry to ``check`` (D-009 of plan 5ed71cf2)."""
-    return _on_entry(
-        HandlerNames.MAKER_CHECKER_REVISION_COUNT,
-        binding,
-        MakerCheckerStates.CHECK,
-        HandlerPriorities.TOOL_EXECUTOR,
-        count_revision,
-    )
-
-
-def maker_checker_checker(
-    ctx: HandlerContext, binding: HandlerBinding | None = None
-) -> list[BaseHandler]:
-    """``agents.maker_checker_checker``: the trace and the quality auto-pass, CONTEXT_UPDATE on ``check``.
-
-    Fires only on a turn that extracted ``checker_passed`` or ``quality_score``. The options
-    ``max_revisions`` and ``quality_threshold`` are the defaults for a context that carries neither.
-    """
-    max_revisions = ctx.options.get("max_revisions", Defaults.MAX_REVISIONS)
-    threshold = ctx.options.get("quality_threshold", Defaults.QUALITY_THRESHOLD)
-    return [
-        create_handler(HandlerNames.MAKER_CHECKER_CHECKER)
-        .with_priority(_priority(binding, HandlerPriorities.TOOL_EXECUTOR))
-        .at(HandlerTiming.CONTEXT_UPDATE)
-        .on_state(*_states(binding, (MakerCheckerStates.CHECK,)))
-        .when_keys_updated(ContextKeys.CHECKER_PASSED, ContextKeys.QUALITY_SCORE)
-        .do(lambda context: track_revisions(context, max_revisions, threshold))
-    ]
-
-
-def revise_entry(
-    ctx: HandlerContext, binding: HandlerBinding | None = None
-) -> list[BaseHandler]:
-    """``agents.revise_entry``: on entry to ``revise`` the draft moves aside and a False verdict clears."""
-    return _on_entry(
-        HandlerNames.MAKER_CHECKER_REVISE_ENTRY,
-        binding,
-        MakerCheckerStates.REVISE,
-        HandlerPriorities.TOOL_EXECUTOR,
-        make_revise_handlers()[0],
-    )
-
-
-def revise_exit(
-    ctx: HandlerContext, binding: HandlerBinding | None = None
-) -> list[BaseHandler]:
-    """``agents.revise_exit``: on exit from ``revise`` the consumed feedback clears (a missing draft is restored)."""
-    return [
-        create_handler(HandlerNames.MAKER_CHECKER_REVISE_EXIT)
-        .with_priority(_priority(binding, HandlerPriorities.TOOL_EXECUTOR))
-        .on_state_exit(*_states(binding, (MakerCheckerStates.REVISE,)))
-        .do(make_revise_handlers()[1])
-    ]
-
-
-def force_pass(
-    ctx: HandlerContext, binding: HandlerBinding | None = None
-) -> list[BaseHandler]:
-    """``agents.force_pass``: forces ``checker_passed`` on a ``check`` turn once the budget or the cap is spent."""
-    return [
-        create_handler(HandlerNames.MAKER_CHECKER_FORCE_PASS)
-        .with_priority(_priority(binding, HandlerPriorities.TOOL_EXECUTOR))
-        .at(HandlerTiming.PRE_TRANSITION)
-        .on_state(*_states(binding, (MakerCheckerStates.CHECK,)))
-        .do(force_pass_at_limit)
-    ]
 
 
 def debate_judge(

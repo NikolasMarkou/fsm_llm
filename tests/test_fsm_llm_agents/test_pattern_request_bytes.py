@@ -28,10 +28,11 @@ from pathlib import Path
 import pytest
 
 from tests import pattern_runs as runs
-from tests.executables_corpus import REQUEST_BYTES_PATH
+from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH, REQUEST_BYTES_PATH
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 _GOLDEN = json.loads(REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
+_GRAPH = json.loads(GRAPH_REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
 _ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -147,7 +148,7 @@ _STREAMS_WITHOUT_A_PARENT = [
 
 def _texts(name: str) -> list[str]:
     """The text of every request the scripted model of case *name* received (not hashed)."""
-    case = {**runs.CASES(), **runs._new_stream_cases()}[name]
+    case = {**runs.CASES(), **runs._converted_cases(), **runs._new_stream_cases()}[name]
     model = runs.make_model(case)
     agent = case.build(model)
     if case.stream:
@@ -202,14 +203,16 @@ class TestStreamsThatNoOldClassHad:
     """The old ``reflexion``, ``plan_execute``, ``maker_checker``, ``debate``, ``evaluator_optimizer``,
     ``prompt_chain`` and ``orchestrator`` had no ``run_stream`` (``AttributeError``), so there is no
     parent golden of a stream: its rule is the one above against the same pattern's ``run``, whose golden
-    IS the parent's (and every request that is not a reply is hashed equal to it here)."""
+    IS the parent's (and every request that is not a reply is hashed equal to it here). The golden of a
+    converted pattern's ``run`` is its row of the graph golden."""
 
     @pytest.mark.parametrize("pattern", _STREAMS_WITHOUT_A_PARENT)
     def test_every_request_that_is_not_a_reply_equals_the_golden_of_run(self, pattern):
         streamed = runs.run_case(f"{pattern}_stream")
 
         assert "raised" not in streamed["outcome"], streamed["outcome"]
-        want = _GOLDEN[pattern]["requests"]
+        golden = _GRAPH if pattern in runs.CONVERTED_ROWS else _GOLDEN
+        want = golden[pattern]["requests"]
         assert len(streamed["requests"]) == len(want), pattern
         for got, golden in zip(streamed["requests"], want, strict=True):
             if (

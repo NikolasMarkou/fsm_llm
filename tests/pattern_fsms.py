@@ -99,14 +99,16 @@ def build_maker_checker_fsm(
     maker_instructions: str,
     checker_instructions: str,
     max_revisions: int | None = None,
+    max_iterations: int | None = None,
 ) -> dict[str, Any]:
+    options: dict[str, Any] = {}
+    if max_revisions is not None:
+        options.update(cap=True, max_revisions=max_revisions)
+    if max_iterations is not None:
+        options["max_iterations"] = max_iterations
     return pattern_fsm(
         load_envelope("maker_checker"),
         tools=None,
-        options=(
-            {}
-            if max_revisions is None
-            else {"cap": True, "max_revisions": max_revisions}
-        ),
+        options=options,
         variables=maker_checker_texts(maker_instructions, checker_instructions),
     )

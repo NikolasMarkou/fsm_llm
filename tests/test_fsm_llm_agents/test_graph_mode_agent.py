@@ -136,7 +136,8 @@ def _counting_tools(*, flagged: bool = False) -> tuple[ToolRegistry, list[Any]]:
     return registry, ran
 
 
-#: the shipped patterns that run in graph mode: ``react``, ``reflexion`` and the five presets over the graph react
+#: the shipped patterns that run in graph mode: ``react``, ``reflexion``, the five presets over the graph
+#: react and the converted patterns
 GRAPH_PATTERNS = (
     "react",
     "reflexion",
@@ -145,6 +146,7 @@ GRAPH_PATTERNS = (
     "summarize",
     "verified_react",
     "auto_memory",
+    "maker_checker",
 )
 
 
@@ -156,9 +158,9 @@ class TestDetection:
         assert envelope.body.handlers == []
 
     @pytest.mark.parametrize("name", PATTERN_ORDER)
-    def test_exactly_the_react_family_are_the_shipped_graph_patterns(self, name):
-        # plan b6b24aef step 5 and plan 791517ca step 3: react, reflexion and the five presets that
-        # extend the graph react are graphs; every other shipped file binds handlers or is no template
+    def test_exactly_the_converted_files_are_the_shipped_graph_patterns(self, name):
+        # plan b6b24aef step 5 and plan 791517ca steps 3 and 4: the files of GRAPH_PATTERNS are graphs;
+        # every other shipped file binds handlers or is no template
         assert pg.is_graph_pattern(load_envelope(name)) is (name in GRAPH_PATTERNS)
 
     def test_the_private_handler_base_is_no_graph_pattern(self):

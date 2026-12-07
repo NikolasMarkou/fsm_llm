@@ -133,7 +133,7 @@ def make_iteration_limiter(
         context_max_key: Optional context key whose value overrides
             ``max_iterations`` at call time.
         early: ``True`` (default) triggers at ``limit - 1``; ``False``
-            triggers at ``limit`` (maker_checker only, see D-014).
+            triggers at ``limit`` (a pattern whose forced verdict is read by the state it counts, D-014).
 
     Returns:
         A handler returning ``{ITERATION_COUNT: count}``, plus ``forced`` once

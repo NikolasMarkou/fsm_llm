@@ -7,7 +7,7 @@
 the native function-calling group ``agents.native_fc``), ``library_workers`` (the orchestrator pair, the REWOO
 executor and the two HOOKS ``agents.raise_run_ending_error`` and ``agents.rewoo_cut_off_answer``),
 ``hooks`` (the four hooks of the react presets, D-032),
-``library_stepwise`` (the Plan-and-Execute four, the Maker-Checker five, the Debate three and the Evaluator-Optimizer three) and ``library_support`` (the
+``library_stepwise`` (the Plan-and-Execute four, the Debate three and the Evaluator-Optimizer three) and ``library_support`` (the
 binding helpers they share). Each is its own function (a ``NameRegistry`` refuses one function under two
 names). The handler bodies are the existing ones (``executor``, ``limiters``, ``freshness``,
 ``tools.make_hitl_checker``, and one module per pattern); a factory only builds the handler around them,
@@ -62,17 +62,12 @@ from .library_stepwise import (
     debate_judge,
     debate_limiter,
     evalopt_evaluator,
-    force_pass,
-    maker_checker_checker,
     plan_replan_counter,
     plan_step_checker,
     plan_step_executor,
     plan_step_fresh_keys,
     refine_entry,
     refine_exit,
-    revise_entry,
-    revise_exit,
-    revision_count,
 )
 from .library_workers import (
     orchestrator_decision_reset,
@@ -112,11 +107,6 @@ LIBRARY: tuple[tuple[str, Callable[..., list[BaseHandler]]], ...] = (
     ("agents.plan_step_fresh_keys", plan_step_fresh_keys),
     ("agents.plan_step_checker", plan_step_checker),
     ("agents.plan_replan_counter", plan_replan_counter),
-    ("agents.revision_count", revision_count),
-    ("agents.maker_checker_checker", maker_checker_checker),
-    ("agents.revise_entry", revise_entry),
-    ("agents.revise_exit", revise_exit),
-    ("agents.force_pass", force_pass),
     ("agents.debate_judge", debate_judge),
     ("agents.debate_consensus_reset", debate_consensus_reset),
     ("agents.debate_limiter", debate_limiter),

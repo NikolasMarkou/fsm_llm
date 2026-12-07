@@ -291,9 +291,26 @@ class TestTheGraphDocuments:
 class TestTheGraphGolden:
     """Part 1: the graph form's own golden (``pattern_graph_request_bytes.json``)."""
 
-    def test_the_golden_has_a_row_for_every_graph_row_and_every_preset_row(self):
+    def test_the_golden_has_a_row_for_every_graph_row_preset_and_converted_pattern(
+        self,
+    ):
         # the seven preset rows (plan 791517ca step 3) are held by ``test_preset_graphs.py``
-        assert set(_GOLDEN) == set(runs.GRAPH_ROWS) | set(runs.PRESET_ROWS)
+        assert set(_GOLDEN) == set(runs.GRAPH_ROWS) | set(runs.PRESET_ROWS) | set(
+            runs.CONVERTED_ROWS
+        )
+
+    @pytest.mark.parametrize("name", runs.CONVERTED_ROWS)
+    def test_a_converted_pattern_run_equals_its_golden(self, name):
+        run, want = runs.run_case(name), _GOLDEN[name]
+        # the run's own two handlers only: no pattern handler
+        assert [h[0] for h in run["handlers"]] == [
+            "AgentError",
+            "AgentContextCompactor",
+        ]
+        assert run["requests"] == want["requests"], (
+            f"{name}: {_first_difference(run['requests'], want['requests'])}"
+        )
+        assert run["outcome"] == want["outcome"], f"{name}: the outcome moved"
 
     def test_every_recorded_request_is_a_hash_of_a_known_call(self):
         for name, row in _GOLDEN.items():

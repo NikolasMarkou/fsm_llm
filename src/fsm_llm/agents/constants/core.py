@@ -86,8 +86,6 @@ class ContextKeys(metaclass=MirroredConstants):
     ITERATION_BUDGET = "_max_iterations"
     REPLAN_COUNT = "_replan_count"
     MAX_REFINEMENTS = "_max_refinements"
-    MAX_REVISIONS = "_max_revisions"
-    QUALITY_THRESHOLD = "_quality_threshold"
     MAX_ROUNDS = "_max_rounds"
 
     # HITL

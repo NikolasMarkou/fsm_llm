@@ -1568,11 +1568,6 @@
           [
             "check",
             "revise",
-            300
-          ],
-          [
-            "check",
-            "revise",
             900
           ],
           [
@@ -1623,11 +1618,6 @@
               "check",
               "output",
               10
-            ],
-            [
-              "check",
-              "revise",
-              300
             ],
             [
               "check",

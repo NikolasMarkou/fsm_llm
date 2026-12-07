@@ -743,6 +743,25 @@ PRESET_ROWS: tuple[str, ...] = (
 )
 
 
+def _converted_cases() -> dict[str, Case]:
+    """The patterns that ship as handler-free graph templates since plan 791517ca step 4, run by their
+    own classes. Their rows left the handler goldens (``pattern_request_bytes.json``,
+    ``pattern_handler_order.json``) for ``pattern_graph_request_bytes.json``; the request hashes of
+    each row are the ones the handler golden held."""
+    return {
+        "maker_checker": Case(
+            lambda m: A.MakerCheckerAgent("make it", "check it", **_kw(m))
+        ),
+        "maker_checker_stream": Case(
+            lambda m: A.MakerCheckerAgent("make it", "check it", **_kw(m)), stream=True
+        ),
+    }
+
+
+#: The names of the converted rows: they sit in the graph golden next to ``GRAPH_ROWS``.
+CONVERTED_ROWS: tuple[str, ...] = ("maker_checker", "maker_checker_stream")
+
+
 def _new_stream_cases() -> dict[str, Case]:
     """Streams of the patterns whose OLD classes had no ``run_stream`` (``AttributeError`` before the
     conversion, a stream now): there is no parent golden, so the rule is that a stream sends the very
@@ -750,9 +769,6 @@ def _new_stream_cases() -> dict[str, Case]:
     return {
         "plan_execute_stream": Case(
             lambda m: A.PlanExecuteAgent(_tools(many=True), **_kw(m)), stream=True
-        ),
-        "maker_checker_stream": Case(
-            lambda m: A.MakerCheckerAgent("make it", "check it", **_kw(m)), stream=True
         ),
         "debate_stream": Case(lambda m: A.DebateAgent(**_kw(m)), stream=True),
         "evaluator_optimizer_stream": Case(
@@ -786,9 +802,6 @@ def _base_cases() -> dict[str, Case]:
         "prompt_chain": Case(lambda m: A.PromptChainAgent(_chain(), **_kw(m))),
         "evaluator_optimizer": Case(
             lambda m: A.EvaluatorOptimizerAgent(_passing, **_kw(m))
-        ),
-        "maker_checker": Case(
-            lambda m: A.MakerCheckerAgent("make it", "check it", **_kw(m))
         ),
         "orchestrator": Case(
             lambda m: A.OrchestratorAgent(
@@ -909,7 +922,11 @@ def _run(case: Case) -> dict[str, Any]:
 
 def run_case(name: str) -> dict[str, Any]:
     """Run case *name* once and return its handlers, request hashes and outcome."""
-    return _run({**_cases(), **_preset_cases(), **_new_stream_cases()}[name])
+    return _run(
+        {**_cases(), **_preset_cases(), **_converted_cases(), **_new_stream_cases()}[
+            name
+        ]
+    )
 
 
 def run_graph_case(
@@ -1056,9 +1073,8 @@ def graph_request_bytes() -> dict[str, Any]:
     for name in GRAPH_ROWS:
         run = run_graph_row(name)
         out[name] = {"requests": run["requests"], "outcome": run["outcome"]}
-    for name in (
-        PRESET_ROWS
-    ):  # the hook presets, run by their own agent classes (step 3 of plan 791517ca)
+    # the hook presets and the converted patterns, run by their own agent classes (plan 791517ca)
+    for name in (*PRESET_ROWS, *CONVERTED_ROWS):
         run = run_case(name)
         out[name] = {"requests": run["requests"], "outcome": run["outcome"]}
     return out

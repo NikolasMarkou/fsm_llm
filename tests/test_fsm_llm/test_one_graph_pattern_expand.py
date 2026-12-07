@@ -320,6 +320,7 @@ class TestIdentity:
 # Plan 791517ca step 3 re-took the five preset digests (`auto_memory`, `code-review`, `data-extraction`,
 # `summarize`, `verified_react`): `extends` moved from `react_base` to `react` (and the plain presets
 # dropped their `max_iterations` schema entry), a deliberate change of the file; no other row moved.
+# Step 4 re-took `maker_checker`, which became a graph template (both identities moved).
 _BUILTIN_DIGESTS = {
     "auto_memory": (
         "f546b58ccd6ce8439e6aa5c718ef6600b0b1a9e1e532dda3b740bd20a543fc8d",
@@ -342,8 +343,8 @@ _BUILTIN_DIGESTS = {
         "92555c30a2ab64f3bd33a7016c561c085c406382936a3d9dbe6374259eea2a83",
     ),
     "maker_checker": (
-        "3d2225e3ba66eef94b58877a886b61c900dc8c068f6fa24d2b366078f213e532",
-        "5bb28d195a5bcc43a35a9e8a7f1d4c991f346a81bbefe19d7aa21f385b65b4ec",
+        "1519963d8003fb84026eddeab22a7f414aafe91ed6488dbdbae92dd1ed7c4e45",
+        "76e24553f3d586034a24bf8ab00d43a3298b59a0884fa7238c3e0cacd7e04b97",
     ),
     "native_fc": (
         "eb0c0219e456913f5fe67e6cf2be2add9eb19fdc5bb0901909fd1ed0bc0d52f2",
@@ -414,15 +415,16 @@ class TestNoTemplateKeepsEveryDigest:
         }
         assert shipped == set(_BUILTIN_DIGESTS)
 
-    def test_only_react_and_reflexion_are_templates(self):
-        # the first built-in templates (plan b6b24aef step 5); every other file keeps a plain body
+    def test_only_the_converted_patterns_are_templates(self):
+        # the built-in templates (plan b6b24aef step 5, plan 791517ca step 4); every other file keeps
+        # a plain body
         templates = set()
         for path in (REPO / "src/fsm_llm/agents/patterns").glob("*.json"):
             doc = json.loads(path.read_text(encoding="utf-8"))
             fsm = doc["body"].get("fsm") or {}
             if "template" in fsm:
                 templates.add(path.stem)
-        assert templates == {"react", "reflexion"}
+        assert templates == {"react", "reflexion", "maker_checker"}
 
     def test_an_option_with_a_marker_still_fills_a_plain_hole_as_before(self):
         # the refusals below are for a TEMPLATE only: a body with no header keeps D-011

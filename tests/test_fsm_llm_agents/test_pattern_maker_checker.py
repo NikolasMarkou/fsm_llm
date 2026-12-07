@@ -1,14 +1,13 @@
 """The file-backed ``maker_checker`` (plan a555dcfe step 16, D-027).
 
-``MakerCheckerAgent`` is thin on ``PatternAgent``: the machine is ``patterns/maker_checker.json``
-(the revision cap is its ``cap`` variant, the five prompts around the caller's two texts are text
-variables the class supplies), and its handlers are the library factories ``agents.revision_count``,
-``agents.maker_checker_checker``, ``agents.revise_entry``, ``agents.revise_exit``,
-``agents.iteration_limiter`` and ``agents.force_pass``. Census rows: D1 (the pattern has no HITL
+``MakerCheckerAgent`` is thin on ``PatternAgent``: the machine is the graph template
+``patterns/maker_checker.json`` (the revision cap is its ``cap`` variant, the five prompts around the
+caller's two texts are text variables the class supplies). It binds no handler (plan 791517ca step 4):
+the counters, the redraft stash, the trace and the forced pass are ``set`` fields of its states, and
+``TestTheRulesOfTheGraph`` pins them on real runs. Census rows: D1 (the pattern has no HITL
 path: ``tools=`` and ``hitl=`` are refused at construction, and the approval variant is not an
-option), D4 (the seed and the handler context are per run), D5 (the FSM, the registration order and
-the request bytes are the builder's: the differential of step 16 is recorded in progress.md, the
-goldens hold the bytes).
+option), D4 (the seed and the handler context are per run), D5 (the FSM and the request bytes are
+the file's: the graph golden holds the bytes).
 """
 
 from __future__ import annotations
@@ -21,11 +20,10 @@ from fsm_llm.agents import MakerCheckerAgent, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, Defaults, MakerCheckerStates
+from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
-from fsm_llm.agents.handlers import library_stepwise as lib
-from fsm_llm.agents.handlers.context import HandlerContext
-from fsm_llm.agents.handlers.maker_checker import force_pass_at_limit
 from fsm_llm.agents.pattern_agent import PatternAgent
+from fsm_llm.agents.pattern_graph import graph_step_ceiling
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.prompts import build_maker_checker_field_instructions
 from fsm_llm.core.definitions import AgentError
@@ -33,8 +31,7 @@ from fsm_llm.core.definitions.executable_instance import InstantiationError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_maker_checker_fsm
-from tests.pattern_seams import track_revisions
-from tests.test_fsm_llm_agents.support import _FakeApi
+from tests.wave2_frozen import WaveModel
 
 
 def _agent(**kw: Any) -> MakerCheckerAgent:
@@ -47,13 +44,9 @@ def _agent(**kw: Any) -> MakerCheckerAgent:
     )
 
 
-def _ctx(**kw: Any) -> HandlerContext:
-    return HandlerContext(**kw)
-
-
 def _cap_disjuncts(fsm: dict[str, Any]) -> list[Any]:
     edge = fsm["states"]["check"]["transitions"][0]
-    return edge["conditions"][0]["logic"]["or"][2:]
+    return edge["conditions"][0]["logic"]["or"][3:]
 
 
 class TestMakerCheckerIsAPatternAgent:
@@ -83,7 +76,7 @@ class TestMakerCheckerIsAPatternAgent:
     def test_a_cap_of_zero_is_a_cap(self):
         fsm = _agent(max_revisions=0)._fsm_for_run("t", None)
 
-        assert _cap_disjuncts(fsm) == [{">=": [{"var": "revision_count"}, 0]}]
+        assert _cap_disjuncts(fsm) == [{">=": [{"var": "visits.check"}, 0]}]
 
     @pytest.mark.parametrize("name", ["tools", "hitl"])
     def test_tools_and_hitl_are_refused_the_pattern_has_no_hitl_path(self, name):
@@ -102,17 +95,22 @@ class TestMakerCheckerIsAPatternAgent:
 
         fsm = agent._fsm_for_run("t", {"hint": "x", "draft_output": "forged"})
 
-        assert fsm == build_maker_checker_fsm("make it", "check it", 2)
-        assert _cap_disjuncts(fsm) == [{">=": [{"var": "revision_count"}, 2]}]
+        assert fsm == build_maker_checker_fsm(
+            "make it", "check it", 2, max_iterations=agent.config.max_iterations
+        )
+        assert _cap_disjuncts(fsm) == [{">=": [{"var": "visits.check"}, 2]}]
 
     def test_the_two_texts_are_read_at_run_time_and_stay_data(self):
         agent = _agent(maker="a {{x}} {{make_instructions}}", checker="b")
-        agent.maker_instructions = "changed {{maker_instructions}}"
+        agent.maker_instructions = 'changed {{maker_instructions}} {"$": "options"}'
 
         fsm = agent._fsm_for_run("t", None)
 
         make = fsm["states"]["make"]["field_extractions"][0]["extraction_instructions"]
-        assert "Maker instructions: changed {{maker_instructions}}" in make
+        assert (
+            'Maker instructions: changed {{maker_instructions}} {"$": "options"}'
+            in make
+        )
         assert "{{x}}" not in make and "{{make_instructions}}" not in make
 
     def test_a_builder_with_no_cap_has_no_cap_disjunct(self):
@@ -121,7 +119,7 @@ class TestMakerCheckerIsAPatternAgent:
         assert _cap_disjuncts(no_cap) == []
         assert no_cap != build_maker_checker_fsm("m", "c", 3)
         assert _cap_disjuncts(build_maker_checker_fsm("m", "c", 3)) == [
-            {">=": [{"var": "revision_count"}, 3]}
+            {">=": [{"var": "visits.check"}, 3]}
         ]
 
     def test_each_prompt_is_the_one_of_its_state_and_field(self):
@@ -173,7 +171,7 @@ class TestMakerCheckerIsAPatternAgent:
         )
 
         assert _cap_disjuncts(fsm) == [
-            {">=": [{"var": "revision_count"}, Defaults.MAX_REVISIONS]}
+            {">=": [{"var": "visits.check"}, Defaults.MAX_REVISIONS]}
         ]
 
     def test_a_bad_cap_option_is_refused_at_instantiation(self):
@@ -194,70 +192,56 @@ class TestMakerCheckerIsAPatternAgent:
         with pytest.raises(AgentError, match="approval"):
             PatternAgent(envelope, options={"approval": True})
 
-    def test_the_registration_is_what_the_file_binds_in_order(self):
-        agent = _agent()
-        api = _FakeApi()
+    def test_the_run_is_a_graph_run_with_no_handler(self):
+        envelope = pf.load_envelope("maker_checker")
 
-        agent._register_handlers(api, agent._handler_context())
-
-        assert [(h.name, h.priority) for h in api.handlers] == [
-            ("MakerCheckerRevisionCount", 100),
-            ("MakerCheckerChecker", 100),
-            ("MakerCheckerReviseEntry", 100),
-            ("MakerCheckerReviseExit", 100),
-            ("AgentIterationLimiter", 50),
-            ("MakerCheckerForcePass", 100),
+        assert _agent()._graph is True
+        assert envelope.body.handlers == [] and envelope.requires.handlers == []
+        assert list(envelope.body.fsm["states"]) == [
+            "make",
+            "check",
+            "revise",
+            "output",
         ]
-
-    def test_the_handler_bodies_answer(self):
-        agent = _agent(max_revisions=3, quality_threshold=0.5)
-
-        tracked = track_revisions(
-            agent, {ContextKeys.QUALITY_SCORE: 0.6, ContextKeys.AGENT_TRACE: []}
-        )
-        forced = force_pass_at_limit({ContextKeys.MAX_ITERATIONS_REACHED: True})
-        limiter = agent._make_iteration_limiter()
-
-        assert tracked[ContextKeys.CHECKER_PASSED] is True
-        assert forced[ContextKeys.CHECKER_PASSED] is True
-        assert limiter({ContextKeys.ITERATION_COUNT: 0}) == {
-            ContextKeys.ITERATION_COUNT: 1
-        }
 
 
 class TestTheSeedIsCallLocal:
-    def test_the_context_leads_with_the_count_then_the_cap_and_the_threshold(self):
+    def test_the_context_seeds_the_count_and_no_limit_key(self):
         agent = _agent(max_revisions=2, quality_threshold=0.4)
 
         _, context, _ = agent._run_inputs("a", None)
 
-        keys = list(context)
         assert context[ContextKeys.REVISION_COUNT] == 0
-        assert context[ContextKeys.MAX_REVISIONS] == 2
-        assert context[ContextKeys.QUALITY_THRESHOLD] == 0.4
-        assert (
-            keys.index(ContextKeys.REVISION_COUNT)
-            < keys.index(ContextKeys.MAX_REVISIONS)
-            < keys.index(ContextKeys.QUALITY_THRESHOLD)
-        )
+        assert "_max_revisions" not in context and "_quality_threshold" not in context
 
-    def test_a_caller_cannot_forge_the_count_the_cap_or_the_draft(self):
+    def test_a_caller_cannot_forge_the_count_the_verdict_or_the_draft(self):
         agent = _agent(max_revisions=2)
 
         _, context, _ = agent._run_inputs(
             "a",
             {
                 ContextKeys.REVISION_COUNT: 99,
-                ContextKeys.MAX_REVISIONS: 99,
                 ContextKeys.CHECKER_PASSED: True,
                 ContextKeys.DRAFT_OUTPUT: "forged",
+                ContextKeys.PREVIOUS_DRAFT: "forged",
+                ContextKeys.FORCED_STOP_REASON: "forged",
+                ContextKeys.MAX_ITERATIONS_REACHED: True,
+                "unscored_draft": True,
+                "hint": "kept",
             },
         )
 
         assert context[ContextKeys.REVISION_COUNT] == 0
-        assert context[ContextKeys.MAX_REVISIONS] == 2
-        assert ContextKeys.CHECKER_PASSED not in context
-        assert ContextKeys.DRAFT_OUTPUT not in context
+        assert context["hint"] == "kept"
+        for key in (
+            ContextKeys.CHECKER_PASSED,
+            ContextKeys.DRAFT_OUTPUT,
+            ContextKeys.PREVIOUS_DRAFT,
+            ContextKeys.FORCED_STOP_REASON,
+            "unscored_draft",
+        ):
+            assert key not in context, key
+        assert context[ContextKeys.MAX_ITERATIONS_REACHED] is False
 
     def test_two_runs_share_neither_the_context_nor_the_handler_context(self):
         agent = _agent()
@@ -272,145 +256,140 @@ class TestTheSeedIsCallLocal:
         }
 
 
-class TestTheFactories:
-    def test_the_count_is_bumped_on_entry_to_check_and_survives_a_null_checker(self):
-        handler = lib.revision_count(_ctx())[0]
+def _run(answers: dict[str, Any], max_iterations: int = 10, **kw: Any):
+    """One real run over a scripted model: ``(result, the field names asked, in order)``."""
+    model = WaveModel("search", answers=answers, reply=lambda n: f"reply-{n}")
+    agent = MakerCheckerAgent(
+        "make it",
+        "check it",
+        config=AgentConfig(model="mock-model", max_iterations=max_iterations),
+        llm_interface=model,
+        **kw,
+    )
+    result = agent.run("Find the thing")
+    return result, [q["field_name"] for kind, q in model.log if "field_name" in q]
 
-        assert handler.target_states == {MakerCheckerStates.CHECK}
-        assert handler.execute({ContextKeys.REVISION_COUNT: 2}) == {
-            ContextKeys.REVISION_COUNT: 3
-        }
-        assert handler.execute({}) == {ContextKeys.REVISION_COUNT: 1}
 
-    def test_the_checker_never_counts_and_records_the_check(self):
-        handler = lib.maker_checker_checker(_ctx())[0]
+def _rejecting(**override: Any) -> dict[str, Any]:
+    values = {
+        "draft_output": lambda n: f"d-{n}",
+        "checker_feedback": lambda n: f"fix-{n}",
+        "quality_score": 0.1,
+        "checker_passed": False,
+        **override,
+    }
+    # a WaveModel answer is a function of the ask number
+    return {
+        name: value if callable(value) else (lambda n, v=value: v)
+        for name, value in values.items()
+    }
 
-        done = handler.execute(
-            {ContextKeys.REVISION_COUNT: 1, ContextKeys.AGENT_TRACE: []}
+
+class TestTheRulesOfTheGraph:
+    """The rules the removed handlers held (plan 791517ca step 4), on real runs."""
+
+    def test_the_checks_are_counted_on_entry_so_a_silent_checker_still_counts(self):
+        result, _ = _run(
+            _rejecting(quality_score=None, checker_passed=None, checker_feedback=None),
+            max_revisions=2,
         )
 
-        assert ContextKeys.REVISION_COUNT not in done
-        assert done[ContextKeys.AGENT_TRACE][0]["revision_count"] == 1
-        assert handler.states == {MakerCheckerStates.CHECK}
-        assert handler.updated_keys == {
-            ContextKeys.CHECKER_PASSED,
-            ContextKeys.QUALITY_SCORE,
-        }
+        assert result.final_context[ContextKeys.REVISION_COUNT] == 2
+        assert result.final_context[ContextKeys.AGENT_TRACE] == []
+        assert result.stop_reason.value == "forced_pass"
 
-    def test_the_threshold_is_the_option_when_the_context_has_none(self):
-        score = {ContextKeys.QUALITY_SCORE: 0.5, ContextKeys.AGENT_TRACE: []}
-        low = lib.maker_checker_checker(_ctx(options={"quality_threshold": 0.3}))[0]
-        default = lib.maker_checker_checker(_ctx())[0]
+    def test_each_judged_check_is_one_trace_entry(self):
+        result, _ = _run(_rejecting(), max_revisions=3)
 
-        assert low.execute(score)[ContextKeys.CHECKER_PASSED] is True
-        assert ContextKeys.CHECKER_PASSED not in default.execute(score)
+        assert result.final_context[ContextKeys.AGENT_TRACE] == [
+            {"type": "check", "revision_count": n, "quality_score": 0.1}
+            for n in (1, 2, 3)
+        ]
+        assert result.final_context[ContextKeys.ITERATION_COUNT] == 6
+        assert type(result.final_context[ContextKeys.ITERATION_COUNT]) is int
+        assert type(result.trace.total_iterations) is int
 
-    def test_a_threshold_in_the_context_wins_over_the_option(self):
-        handler = lib.maker_checker_checker(_ctx(options={"quality_threshold": 0.3}))[0]
-
-        done = handler.execute(
-            {
-                ContextKeys.QUALITY_SCORE: 0.5,
-                ContextKeys.QUALITY_THRESHOLD: 0.9,
-                ContextKeys.AGENT_TRACE: [],
-            }
+    @pytest.mark.parametrize("threshold,passes", [(0.5, True), (0.7, False)])
+    def test_a_score_at_the_threshold_passes_without_the_verdict(
+        self, threshold, passes
+    ):
+        result, asked = _run(
+            _rejecting(quality_score=0.5), max_revisions=2, quality_threshold=threshold
         )
 
-        assert ContextKeys.CHECKER_PASSED not in done
+        assert result.success is passes
+        assert asked.count("checker_passed") == (1 if passes else 2)
 
-    def test_entering_revise_moves_the_draft_aside_and_clears_a_false_verdict(self):
-        handler = lib.revise_entry(_ctx())[0]
-
-        done = handler.execute(
-            {ContextKeys.DRAFT_OUTPUT: "d", ContextKeys.CHECKER_PASSED: False}
+    def test_a_missing_score_never_passes_a_zero_threshold_alone(self):
+        result, _ = _run(
+            _rejecting(quality_score=None, checker_passed=None),
+            max_revisions=2,
+            quality_threshold=0.0,
         )
 
-        assert done[ContextKeys.PREVIOUS_DRAFT] == "d"
-        assert done[ContextKeys.DRAFT_OUTPUT] is None
-        assert done[ContextKeys.CHECKER_PASSED] is None
-        assert done[ContextKeys.QUALITY_SCORE] is None
-        assert handler.target_states == {MakerCheckerStates.REVISE}
+        assert result.stop_reason.value == "forced_pass"
 
-    def test_a_forced_pass_keeps_the_judged_draft_on_entry_to_revise(self):
-        handler = lib.revise_entry(_ctx())[0]
+    def test_a_budget_spent_on_a_check_ships_the_judged_draft(self):
+        result, asked = _run(_rejecting(), max_iterations=2, max_revisions=99)
 
-        assert (
-            handler.execute(
-                {ContextKeys.DRAFT_OUTPUT: "d", ContextKeys.CHECKER_PASSED: True}
-            )
-            == {}
+        assert result.answer == "d-1"
+        assert asked.count("draft_output") == 1
+        assert result.stop_reason.value == "forced_pass"
+        assert result.final_context[ContextKeys.MAX_ITERATIONS_REACHED] is True
+
+    def test_a_budget_spent_with_no_draft_asks_for_one_once_more(self):
+        result, asked = _run(
+            _rejecting(draft_output=lambda n: None if n < 3 else f"d-{n}"),
+            max_iterations=2,
+            max_revisions=99,
         )
 
-    def test_leaving_revise_clears_the_feedback_and_restores_a_missing_draft(self):
-        handler = lib.revise_exit(_ctx())[0]
+        assert asked.count("draft_output") == 3 and result.answer == "d-3"
+        assert result.stop_reason.value == "forced_pass"
 
-        done = handler.execute(
-            {ContextKeys.PREVIOUS_DRAFT: "old", ContextKeys.CHECKER_FEEDBACK: "f"}
+    def test_the_second_review_of_a_forced_draft_records_a_late_score_once(self):
+        result, _ = _run(
+            # the first review asks twice (the retry of the turn) and gets no score
+            _rejecting(quality_score=lambda n: None if n <= 2 else 0.2),
+            max_iterations=2,
+            max_revisions=99,
         )
 
-        assert done == {
-            ContextKeys.CHECKER_FEEDBACK: None,
-            ContextKeys.DRAFT_OUTPUT: "old",
-        }
-        assert handler.states == {MakerCheckerStates.REVISE}
+        assert result.final_context[ContextKeys.AGENT_TRACE] == [
+            {"type": "check", "revision_count": 1, "quality_score": 0.0},
+            {"type": "check", "revision_count": 2, "quality_score": 0.2},
+        ]
+        assert "unscored_draft" not in result.final_context
 
-    def test_the_force_pass_acts_on_the_cap_and_on_the_budget_only_on_check(self):
-        handler = lib.force_pass(_ctx())[0]
-        forced = {
-            ContextKeys.CHECKER_PASSED: True,
-            ContextKeys.FORCED_STOP_REASON: "forced_pass",
-        }
+    def test_the_budget_does_not_end_the_loop_one_check_early(self):
+        _, asked = _run(_rejecting(), max_iterations=5, max_revisions=99)
 
-        assert handler.states == {MakerCheckerStates.CHECK}
-        assert handler.execute({ContextKeys.REVISION_COUNT: 1}) == {}
-        assert (
-            handler.execute(
-                {ContextKeys.REVISION_COUNT: 2, ContextKeys.MAX_REVISIONS: 2}
-            )
-            == forced
+        # checks at turns 2 and 4 revise; the third check (turn 6) is past the budget
+        assert asked.count("draft_output") == 3
+
+    def test_the_step_ceiling_holds_the_longest_run(self):
+        result, _ = _run(_rejecting(), max_iterations=40, max_revisions=999)
+
+        assert pf.load_envelope("maker_checker").body.run.step_budget == 1
+        assert result.final_context[ContextKeys.ITERATION_COUNT] == 42
+        assert graph_step_ceiling(40, 1)[0] == 56
+
+    def test_the_by_id_run_without_the_cap_edge_still_stops_at_the_cap(self):
+        model = WaveModel("search", answers=_rejecting(), reply=lambda n: "r")
+        agent = MakerCheckerAgent(
+            "make it",
+            "check it",
+            config=AgentConfig(model="mock-model"),
+            llm_interface=model,
+            max_revisions=2,
         )
-        assert handler.execute({ContextKeys.MAX_ITERATIONS_REACHED: True}) == forced
-        assert (
-            handler.execute(
-                {
-                    ContextKeys.REVISION_COUNT: 2,
-                    ContextKeys.MAX_REVISIONS: 2,
-                    ContextKeys.CHECKER_PASSED: True,
-                }
-            )
-            == {}
-        )
+        agent._options = {**agent._options, "cap": False}
 
-    def test_the_limiter_does_not_trigger_one_turn_early(self):
-        agent = _agent(config=runs._config())
-        limiter = agent._make_iteration_limiter()
-        budget = agent.config.max_iterations
+        result = agent.run("Find the thing")
 
-        under = limiter({ContextKeys.ITERATION_COUNT: budget - 2})
-        at = limiter({ContextKeys.ITERATION_COUNT: budget - 1})
-
-        assert ContextKeys.MAX_ITERATIONS_REACHED not in under
-        assert at[ContextKeys.MAX_ITERATIONS_REACHED] is True
-
-    def test_the_limiter_forces_only_the_flag_never_the_verdict(self):
-        agent = _agent()
-
-        done = agent._make_iteration_limiter()(
-            {ContextKeys.ITERATION_COUNT: agent.config.max_iterations - 1}
-        )
-
-        assert ContextKeys.CHECKER_PASSED not in done
-
-    def test_a_binding_may_move_the_states_never_the_timing(self):
-        binding = (
-            pf.load_envelope("maker_checker")
-            .body.handlers[0]
-            .model_copy(update={"states": ["revise"]})
-        )
-
-        moved = lib.force_pass(_ctx(), binding)[0]
-
-        assert moved.states == {"revise"}
+        assert result.final_context[ContextKeys.REVISION_COUNT] == 3
+        assert result.stop_reason.value == "forced_pass"
+        assert result.answer == "d-2"
 
 
 class TestTheMakerCheckerExecutableIsTheFile:

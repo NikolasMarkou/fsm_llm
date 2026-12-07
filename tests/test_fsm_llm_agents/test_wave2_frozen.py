@@ -11,6 +11,7 @@ its graph assertion and keeps the cells untouched. Step 3 of plan 791517ca conve
 held equal by the graph run below, in ``outcome``, ``marks`` and ``extra`` with no listed difference (the
 parameters of a tool call are not in a cell), and the writer refuses to run since then
 (``_refuse_after_conversion``): the cells of the four pattern families are still handler paths.
+Step 4 converted ``maker_checker``: its four cells are held equal by the graph run too.
 """
 
 from __future__ import annotations
@@ -84,8 +85,9 @@ class TestTheFixtureHoldsTheTable:
         )
 
 
-#: the families step 3 converted (the presets run as graphs) and the ones still on the handler path
-CONVERTED = {f for f, step in FAMILIES.items() if step == 3}
+#: the families converted to graphs so far (step 3: the presets; step 4: maker_checker) and the ones
+#: still on the handler path
+CONVERTED = {f for f, step in FAMILIES.items() if step in (3, 4)}
 HANDLER_FAMILIES = {f for f in FAMILIES if f not in CONVERTED}
 
 
@@ -109,8 +111,8 @@ class TestTheHandlerPathStillDoesWhatTheFixtureSays:
             w._refuse_after_conversion()
 
 
-class TestThePresetsOnTheGraphEqualTheirCells:
-    """Step 3 of plan 791517ca: the five presets run as graphs and every scenario ends as the handler path did."""
+class TestTheConvertedFamiliesOnTheGraphEqualTheirCells:
+    """Plan 791517ca: the converted families run as graphs and every scenario ends as the handler path did."""
 
     @pytest.mark.parametrize("name", _names(CONVERTED))
     def test_a_scenario_runs_in_graph_mode(self, name):
@@ -140,10 +142,10 @@ class TestThePresetsOnTheGraphEqualTheirCells:
         if "retry_then_accepted" in name or "recall_all" in name or "periodic" in name:
             assert any(got.values()), name
 
-    def test_every_cell_of_the_five_families_was_compared(self):
+    def test_every_cell_of_the_converted_families_was_compared(self):
         names = _names(CONVERTED)
 
-        assert len(names) == 25
+        assert len(names) == 29
         assert {n.split("/")[0] for n in names} == CONVERTED
 
 

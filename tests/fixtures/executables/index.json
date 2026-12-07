@@ -30,14 +30,14 @@
     "sha256": "2df5b1e0f1f267f86064c7cedaf8eb27c2fc87e5e02e48c976dabd11a8086ebd"
   },
   "agents/maker_checker": {
-    "digest64": "1f77ae6c42686d61cd54fc14eb08c781f20929c2dd43610db8b5cd62b46f84c3",
-    "fsm_id": "fsm_maker_checker_agent_1f77ae6c",
-    "sha256": "428c6017c12b922d9e866077399a91e9e78eaf12f2696f03ad1237c7b4846656"
+    "digest64": "4bc9ce68c9a6390d9c5e10faf2c717687bdb17393e42d5ad48f473e805d86de9",
+    "fsm_id": "fsm_maker_checker_agent_4bc9ce68",
+    "sha256": "1ebeff5dc35b4fad0c3eb511a5b3f3815a72eb09a671d191cf99d6dcfea70521"
   },
   "agents/maker_checker_cap": {
-    "digest64": "3ce4e8b33bf8e9c06fd9d8023c8569fa837d41b107909a85f1821a1dafdb9cd6",
-    "fsm_id": "fsm_maker_checker_agent_3ce4e8b3",
-    "sha256": "e314f7c279951b18b18b207be06af22cd3dc980c8318dd65a58259fd10656595"
+    "digest64": "5b77bff28ab8144d7380d19e1e5bb020c4483b15427c0dcaea50020285d3e7f3",
+    "fsm_id": "fsm_maker_checker_agent_5b77bff2",
+    "sha256": "7238b1bba9dc2a3d4c85bf7596b463e3e4f181fa927f730c7deb997ed9525326"
   },
   "agents/meta_builder": {
     "digest64": "ed2f827f965d0e373ed2303cb4226a6f5ff67ccc13b59893168edaccab6704a5",

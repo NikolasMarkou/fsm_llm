@@ -1954,6 +1954,11 @@
       "delta": -1,
       "reason": "plan b6b24aef step 7: the handler Reflexion factories and bodies are deleted (reflexion_evaluator carried D-031 of plan 06a5ec0a; handlers/reflection.py carried one D-051 token); D-031 documents evaluation_fn run at evaluate entry, a graph holds no callable (D-002 of plan b6b24aef), and D-051 stays in limiters.py and _loop.py",
       "token": "plan-2026-09-29T103145-06a5ec0a/D-051"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 791517ca step 4: maker_checker handlers deleted, their anchored rules moved to notes above MakerCheckerAgent; D-008 added (integer counts in graph templates)",
+      "token": "plan-2026-12-07T050529-791517ca/D-008"
     }
   ]
 }
