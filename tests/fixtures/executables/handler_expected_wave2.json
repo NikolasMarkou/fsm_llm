@@ -1,0 +1,1536 @@
+{
+ "_meta": {
+  "frozen_at": "bdeb87da",
+  "scenarios": 48,
+  "source": "the handler path of the wave-two patterns and presets, before plan 791517ca converts them"
+ },
+ "scenarios": {
+  "auto_memory/no_remember": {
+   "extra": {
+    "memory": [
+     "Beta is unrelated to the report.",
+     "The alpha thing is kept on the second shelf."
+    ]
+   },
+   "informational": {},
+   "marks": {
+    "Beta is unrelated": true,
+    "second shelf": true
+   },
+   "note": "auto_remember False: the store is unchanged after the run",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     ""
+    ],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 2,
+    "trace_tools": [
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "auto_memory/only_on_success_failed": {
+   "extra": {
+    "memory": [
+     "Beta is unrelated to the report.",
+     "The alpha thing is kept on the second shelf."
+    ]
+   },
+   "informational": {},
+   "marks": {
+    "Beta is unrelated": true,
+    "second shelf": true
+   },
+   "note": "remember_only_on_success on a run that fails (forced stop): nothing is stored",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     "",
+     "",
+     "",
+     ""
+    ],
+    "status": "aborted",
+    "stop_reason": "max_iterations",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 5,
+    "trace_tools": [
+     "search",
+     "search",
+     "search",
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "auto_memory/recall_all": {
+   "extra": {
+    "memory": [
+     "Beta is unrelated to the report.",
+     "Q: Find the alpha thing, then report it\nA: Answer: ok",
+     "The alpha thing is kept on the second shelf."
+    ]
+   },
+   "informational": {},
+   "marks": {
+    "Beta is unrelated": true,
+    "second shelf": true
+   },
+   "note": "both stored memories are recalled into the task, the interaction is stored after",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     ""
+    ],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 2,
+    "trace_tools": [
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "auto_memory/recall_floor": {
+   "extra": {
+    "memory": [
+     "Beta is unrelated to the report.",
+     "Q: Find the alpha thing, then report it\nA: Answer: ok",
+     "The alpha thing is kept on the second shelf."
+    ]
+   },
+   "informational": {},
+   "marks": {
+    "Beta is unrelated": false,
+    "second shelf": true
+   },
+   "note": "a floor between the two scores: one memory recalled",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     ""
+    ],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 2,
+    "trace_tools": [
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "auto_memory/recall_none": {
+   "extra": {
+    "memory": [
+     "Beta is unrelated to the report.",
+     "Q: Find the alpha thing, then report it\nA: Answer: ok",
+     "The alpha thing is kept on the second shelf."
+    ]
+   },
+   "informational": {},
+   "marks": {
+    "Beta is unrelated": false,
+    "second shelf": false
+   },
+   "note": "recall_k 0: nothing is recalled, the interaction is still stored",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     ""
+    ],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 2,
+    "trace_tools": [
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "auto_memory/respond_tool": {
+   "extra": {
+    "memory": [
+     "Beta is unrelated to the report.",
+     "Q: Find the alpha thing, then report it\nA: Answer: ok",
+     "The alpha thing is kept on the second shelf."
+    ]
+   },
+   "informational": {},
+   "marks": {
+    "Beta is unrelated": true,
+    "second shelf": true
+   },
+   "note": "the conversational respond tool is the one tool used",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     ""
+    ],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [
+     "respond"
+    ],
+    "total_iterations": 2,
+    "trace_tools": [
+     "respond"
+    ]
+   },
+   "step": 3
+  },
+  "code-review/answered": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "one tool call, then the answer",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     ""
+    ],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 2,
+    "trace_tools": [
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "code-review/approval_denied": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "a flagged tool and an approver that says no: the tool never runs, the cap stops the run",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [],
+    "status": "aborted",
+    "stop_reason": "max_iterations",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 5,
+    "trace_tools": []
+   },
+   "step": 3
+  },
+  "code-review/approval_granted": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "a flagged tool and an approver that says yes: the tool runs",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     ""
+    ],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 2,
+    "trace_tools": [
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "code-review/forced_stop": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "the model never ends: the iteration cap stops it (max_iterations, aborted)",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     "",
+     "",
+     "",
+     ""
+    ],
+    "status": "aborted",
+    "stop_reason": "max_iterations",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 5,
+    "trace_tools": [
+     "search",
+     "search",
+     "search",
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "code-review/stall": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "the model names no tool and never ends: the stall guard stops it (stalled)",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [],
+    "status": "failed",
+    "stop_reason": "stalled",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 3,
+    "trace_tools": []
+   },
+   "step": 3
+  },
+  "data-extraction/answered": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "one tool call, then the answer",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     ""
+    ],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 2,
+    "trace_tools": [
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "data-extraction/forced_stop": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "the model never ends: the iteration cap stops it (max_iterations, aborted)",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     "",
+     "",
+     "",
+     ""
+    ],
+    "status": "aborted",
+    "stop_reason": "max_iterations",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 5,
+    "trace_tools": [
+     "search",
+     "search",
+     "search",
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "data-extraction/stall": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "the model names no tool and never ends: the stall guard stops it (stalled)",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [],
+    "status": "failed",
+    "stop_reason": "stalled",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 3,
+    "trace_tools": []
+   },
+   "step": 3
+  },
+  "data-extraction/structured": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "an output schema and a JSON reply: structured_output is the parsed model",
+   "outcome": {
+    "answer": "{\"answer\": \"extracted\", \"score\": 3}",
+    "reasoning": [
+     ""
+    ],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": {
+     "answer": "extracted",
+     "score": 3
+    },
+    "success": true,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 2,
+    "trace_tools": [
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "debate/consensus_round_one": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "the judge reaches consensus at once: one round, then conclude",
+   "outcome": {
+    "answer": "conclusion-1",
+    "reasoning": [],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [],
+    "total_iterations": 4,
+    "trace_tools": []
+   },
+   "step": 5
+  },
+  "debate/custom_personas": {
+   "extra": {},
+   "informational": {},
+   "marks": {
+    "A bold product designer": true,
+    "A cautious systems engineer": true,
+    "A neutral technical editor": true
+   },
+   "note": "the three personas reach the requests",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [],
+    "total_iterations": 4,
+    "trace_tools": []
+   },
+   "step": 5
+  },
+  "debate/five_rounds_cap": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "no consensus in 5 rounds: the round cap forces it",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [],
+    "status": "failed",
+    "stop_reason": "forced_pass",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 20,
+    "trace_tools": []
+   },
+   "step": 5
+  },
+  "debate/five_rounds_consensus_at_three": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "consensus at the third judgement of a 5 round debate",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [],
+    "total_iterations": 12,
+    "trace_tools": []
+   },
+   "step": 5
+  },
+  "debate/no_proposition": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "consensus with an empty proposition: no_result (a reply argued from nothing is no result)",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [],
+    "status": "failed",
+    "stop_reason": "no_result",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 4,
+    "trace_tools": []
+   },
+   "step": 5
+  },
+  "debate/two_rounds_cap": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "no consensus in 2 rounds: the round cap forces it (forced_pass, success False)",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [],
+    "status": "failed",
+    "stop_reason": "forced_pass",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 8,
+    "trace_tools": []
+   },
+   "step": 5
+  },
+  "evaluator_optimizer/cap_forced": {
+   "extra": {
+    "evaluator_outputs": [
+     "gen-1",
+     "gen-2",
+     "gen-3"
+    ]
+   },
+   "informational": {
+    "evaluator_context_keys": [
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_max_refinements",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "generated_output",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "refinement_count",
+      "task"
+     ],
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_max_refinements",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "evaluation_passed",
+      "evaluation_result",
+      "generated_output",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "previous_output",
+      "refinement_count",
+      "refinement_feedback",
+      "task"
+     ],
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_max_refinements",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "evaluation_passed",
+      "evaluation_result",
+      "generated_output",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "previous_output",
+      "refinement_count",
+      "refinement_feedback",
+      "task"
+     ]
+    ]
+   },
+   "marks": {},
+   "note": "the evaluator never passes: the refinement cap forces the pass (forced_pass, success False)",
+   "outcome": {
+    "answer": "gen-3",
+    "reasoning": [],
+    "status": "failed",
+    "stop_reason": "forced_pass",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 6,
+    "trace_tools": []
+   },
+   "step": 6
+  },
+  "evaluator_optimizer/cap_zero": {
+   "extra": {
+    "evaluator_outputs": [
+     "gen-1"
+    ]
+   },
+   "informational": {
+    "evaluator_context_keys": [
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_max_refinements",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "generated_output",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "refinement_count",
+      "task"
+     ]
+    ]
+   },
+   "marks": {},
+   "note": "no refinement allowed: the first failing verdict is forced",
+   "outcome": {
+    "answer": "gen-1",
+    "reasoning": [],
+    "status": "failed",
+    "stop_reason": "forced_pass",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 2,
+    "trace_tools": []
+   },
+   "step": 6
+  },
+  "evaluator_optimizer/evaluator_bad_value": {
+   "extra": {
+    "evaluator_outputs": [
+     "gen-1",
+     "gen-2",
+     "gen-3"
+    ]
+   },
+   "informational": {
+    "evaluator_context_keys": [
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_max_refinements",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "generated_output",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "refinement_count",
+      "task"
+     ],
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_max_refinements",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "evaluation_passed",
+      "evaluation_result",
+      "generated_output",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "previous_output",
+      "refinement_count",
+      "refinement_feedback",
+      "task"
+     ],
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_max_refinements",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "evaluation_passed",
+      "evaluation_result",
+      "generated_output",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "previous_output",
+      "refinement_count",
+      "refinement_feedback",
+      "task"
+     ]
+    ]
+   },
+   "marks": {},
+   "note": "the evaluation function returns a value that is no EvaluationResult",
+   "outcome": {
+    "answer": "gen-3",
+    "reasoning": [],
+    "status": "failed",
+    "stop_reason": "forced_pass",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 6,
+    "trace_tools": []
+   },
+   "step": 6
+  },
+  "evaluator_optimizer/evaluator_raises": {
+   "extra": {
+    "evaluator_outputs": [
+     "gen-1",
+     "gen-2",
+     "gen-3"
+    ]
+   },
+   "informational": {
+    "evaluator_context_keys": [
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_max_refinements",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "generated_output",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "refinement_count",
+      "task"
+     ],
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_max_refinements",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "evaluation_passed",
+      "evaluation_result",
+      "generated_output",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "previous_output",
+      "refinement_count",
+      "refinement_feedback",
+      "task"
+     ],
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_max_refinements",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "evaluation_passed",
+      "evaluation_result",
+      "generated_output",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "previous_output",
+      "refinement_count",
+      "refinement_feedback",
+      "task"
+     ]
+    ]
+   },
+   "marks": {},
+   "note": "the evaluation function raises: treated as a failing verdict, the cap forces the pass",
+   "outcome": {
+    "answer": "gen-3",
+    "reasoning": [],
+    "status": "failed",
+    "stop_reason": "forced_pass",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 6,
+    "trace_tools": []
+   },
+   "step": 6
+  },
+  "evaluator_optimizer/pass_first": {
+   "extra": {
+    "evaluator_outputs": [
+     "gen-1"
+    ]
+   },
+   "informational": {
+    "evaluator_context_keys": [
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_max_refinements",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "generated_output",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "refinement_count",
+      "task"
+     ]
+    ]
+   },
+   "marks": {},
+   "note": "the first output passes",
+   "outcome": {
+    "answer": "gen-1",
+    "reasoning": [],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [],
+    "total_iterations": 2,
+    "trace_tools": []
+   },
+   "step": 6
+  },
+  "evaluator_optimizer/refine_then_pass": {
+   "extra": {
+    "evaluator_outputs": [
+     "gen-1",
+     "gen-2",
+     "gen-3"
+    ]
+   },
+   "informational": {
+    "evaluator_context_keys": [
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_max_refinements",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "generated_output",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "refinement_count",
+      "task"
+     ],
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_max_refinements",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "evaluation_passed",
+      "evaluation_result",
+      "generated_output",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "previous_output",
+      "refinement_count",
+      "refinement_feedback",
+      "task"
+     ],
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_max_refinements",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "evaluation_passed",
+      "evaluation_result",
+      "generated_output",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "previous_output",
+      "refinement_count",
+      "refinement_feedback",
+      "task"
+     ]
+    ]
+   },
+   "marks": {
+    "feedback-1": true,
+    "feedback-2": true
+   },
+   "note": "two failed evaluations, two refinements, then a pass; the feedback reaches the refinement",
+   "outcome": {
+    "answer": "gen-3",
+    "reasoning": [],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [],
+    "total_iterations": 6,
+    "trace_tools": []
+   },
+   "step": 6
+  },
+  "maker_checker/answered_first": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "the checker passes the first draft",
+   "outcome": {
+    "answer": "draft-1",
+    "reasoning": [],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [],
+    "total_iterations": 2,
+    "trace_tools": []
+   },
+   "step": 4
+  },
+  "maker_checker/cap_forced": {
+   "extra": {},
+   "informational": {},
+   "marks": {
+    "fix-1": true,
+    "fix-2": true
+   },
+   "note": "the checker never passes: the cap on checks forces the pass (forced_pass, success False)",
+   "outcome": {
+    "answer": "draft-3",
+    "reasoning": [],
+    "status": "failed",
+    "stop_reason": "forced_pass",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 6,
+    "trace_tools": []
+   },
+   "step": 4
+  },
+  "maker_checker/iteration_ceiling": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "the cap is far away: the iteration limiter of the config forces the pass",
+   "outcome": {
+    "answer": "draft-2",
+    "reasoning": [],
+    "status": "failed",
+    "stop_reason": "forced_pass",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 6,
+    "trace_tools": []
+   },
+   "step": 4
+  },
+  "maker_checker/revise_then_pass": {
+   "extra": {},
+   "informational": {},
+   "marks": {
+    "fix-1": true
+   },
+   "note": "one failed check, a revision, then a pass; the checker feedback reaches the revision",
+   "outcome": {
+    "answer": "draft-2",
+    "reasoning": [],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [],
+    "total_iterations": 4,
+    "trace_tools": []
+   },
+   "step": 4
+  },
+  "prompt_chain/gate_fails_first": {
+   "extra": {},
+   "informational": {
+    "gate_context_keys": [
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "chain_results",
+      "chain_step_index",
+      "chain_step_result",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "task"
+     ]
+    ]
+   },
+   "marks": {},
+   "note": "the gate of the first step fails",
+   "outcome": {
+    "answer": "result-1",
+    "reasoning": [],
+    "status": "failed",
+    "stop_reason": "gate_failed",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 2,
+    "trace_tools": []
+   },
+   "step": 7
+  },
+  "prompt_chain/gate_fails_middle": {
+   "extra": {},
+   "informational": {
+    "gate_context_keys": [
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "chain_results",
+      "chain_step_index",
+      "chain_step_result",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "task"
+     ]
+    ]
+   },
+   "marks": {},
+   "note": "the gate of the second step fails: the chain stops there (gate_failed, success False)",
+   "outcome": {
+    "answer": "result-2",
+    "reasoning": [],
+    "status": "failed",
+    "stop_reason": "gate_failed",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 3,
+    "trace_tools": []
+   },
+   "step": 7
+  },
+  "prompt_chain/gate_raises": {
+   "extra": {},
+   "informational": {
+    "gate_context_keys": [
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "chain_results",
+      "chain_step_index",
+      "chain_step_result",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "task"
+     ],
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "chain_results",
+      "chain_step_index",
+      "chain_step_result",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "task"
+     ]
+    ]
+   },
+   "marks": {},
+   "note": "QUIRK of the handler path: a raising gate ends the chain after the gated step and ships ok",
+   "outcome": {
+    "answer": "result-2",
+    "reasoning": [],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [],
+    "total_iterations": 3,
+    "trace_tools": []
+   },
+   "step": 7
+  },
+  "prompt_chain/gated_pass": {
+   "extra": {},
+   "informational": {
+    "gate_context_keys": [
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "chain_results",
+      "chain_step_index",
+      "chain_step_result",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "task"
+     ],
+     [
+      "_conversation_id",
+      "_conversation_start",
+      "_current_state",
+      "_fsm_id",
+      "_previous_state",
+      "_timestamp",
+      "_transition_timestamp",
+      "agent_trace",
+      "chain_results",
+      "chain_step_index",
+      "chain_step_result",
+      "gate_passed",
+      "iteration_count",
+      "max_iterations_reached",
+      "observation_count",
+      "task"
+     ]
+    ]
+   },
+   "marks": {},
+   "note": "two gated steps that pass",
+   "outcome": {
+    "answer": "result-3",
+    "reasoning": [],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [],
+    "total_iterations": 3,
+    "trace_tools": []
+   },
+   "step": 7
+  },
+  "prompt_chain/ungated_1": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "one step, no gate",
+   "outcome": {
+    "answer": "result-1",
+    "reasoning": [],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [],
+    "total_iterations": 1,
+    "trace_tools": []
+   },
+   "step": 7
+  },
+  "prompt_chain/ungated_10": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "ten steps, no gate",
+   "outcome": {
+    "answer": "result-10",
+    "reasoning": [],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [],
+    "total_iterations": 10,
+    "trace_tools": []
+   },
+   "step": 7
+  },
+  "prompt_chain/ungated_3": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "three steps, no gate",
+   "outcome": {
+    "answer": "result-3",
+    "reasoning": [],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [],
+    "total_iterations": 3,
+    "trace_tools": []
+   },
+   "step": 7
+  },
+  "summarize/answered": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "one tool call, then the answer",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     ""
+    ],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 2,
+    "trace_tools": [
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "summarize/file_default_cap": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "no max_iterations in the host config: the file's own default (3) is the cap",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     "",
+     ""
+    ],
+    "status": "aborted",
+    "stop_reason": "max_iterations",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 3,
+    "trace_tools": [
+     "search",
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "summarize/forced_stop": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "the model never ends: the iteration cap stops it (max_iterations, aborted)",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     "",
+     "",
+     "",
+     ""
+    ],
+    "status": "aborted",
+    "stop_reason": "max_iterations",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 5,
+    "trace_tools": [
+     "search",
+     "search",
+     "search",
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "summarize/stall": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "the model names no tool and never ends: the stall guard stops it (stalled)",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [],
+    "status": "failed",
+    "stop_reason": "stalled",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 3,
+    "trace_tools": []
+   },
+   "step": 3
+  },
+  "verified_react/accepted_first": {
+   "extra": {},
+   "informational": {},
+   "marks": {
+    "retry-note-1": false
+   },
+   "note": "the verifier accepts the first answer: one attempt",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     ""
+    ],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 2,
+    "trace_tools": [
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "verified_react/approval_denied": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "a flagged tool and an approver that says no: the tool never runs, the cap stops the run",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [],
+    "status": "aborted",
+    "stop_reason": "max_iterations",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [],
+    "total_iterations": 5,
+    "trace_tools": []
+   },
+   "step": 3
+  },
+  "verified_react/no_verifier": {
+   "extra": {},
+   "informational": {},
+   "marks": {},
+   "note": "no verification_fn: behaves as the plain react",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     ""
+    ],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 2,
+    "trace_tools": [
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "verified_react/periodic_reflection": {
+   "extra": {},
+   "informational": {},
+   "marks": {
+    "[Reflection]": true
+   },
+   "note": "reflect_every_n=1 on a run that never ends: the reflection note reaches the requests",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     "",
+     "",
+     "",
+     ""
+    ],
+    "status": "aborted",
+    "stop_reason": "max_iterations",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 5,
+    "trace_tools": [
+     "search",
+     "search",
+     "search",
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "verified_react/rejected_exhausted": {
+   "extra": {},
+   "informational": {},
+   "marks": {
+    "retry-note-1": true,
+    "retry-note-2": true
+   },
+   "note": "the verifier rejects every attempt: three attempts, then verification_failed",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     ""
+    ],
+    "status": "failed",
+    "stop_reason": "verification_failed",
+    "structured_output": null,
+    "success": false,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 2,
+    "trace_tools": [
+     "search"
+    ]
+   },
+   "step": 3
+  },
+  "verified_react/retry_then_accepted": {
+   "extra": {},
+   "informational": {},
+   "marks": {
+    "retry-note-1": true
+   },
+   "note": "the verifier rejects once: a second attempt runs with the feedback folded into the task",
+   "outcome": {
+    "answer": "Answer: ok",
+    "reasoning": [
+     ""
+    ],
+    "status": "ok",
+    "stop_reason": "answered",
+    "structured_output": null,
+    "success": true,
+    "tools_used": [
+     "search"
+    ],
+    "total_iterations": 2,
+    "trace_tools": [
+     "search"
+    ]
+   },
+   "step": 3
+  }
+ }
+}
