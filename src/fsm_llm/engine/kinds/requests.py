@@ -11,8 +11,10 @@ stack crosses here as a plain value, never as an object of the API.
 Interface contract: every class is a frozen dataclass of copies (no field aliases a live
 conversation). ``PushContext``: the root id, the parent frame's conversation id, its state, its
 definition and a copy of its raw context, and the ``running`` record the state wrote.
-``PushPlan``: the definition to push, ONLY the inputs the child may see, and the frame budget
-(``None`` for none). ``ChildView``: a child frame as it is now: its conversation id, ``fsm_id``,
+``PushPlan``: the definition to push, ONLY the inputs the child may see, the frame budget
+(``None`` for none), ``outputs`` (the child keys that carry its declared outputs) and
+``declared_inputs`` (the names it declares to take): settle hands the child no output that is not
+also a declared input (``call_inputs.filter_frame_inputs``). ``ChildView``: a child frame as it is now: its conversation id, ``fsm_id``,
 current state, a copy of its raw context, whether it ended (its state has no transition), the
 name of its spent lifetime budget (``"steps"`` or ``"seconds"``) or ``None``, the engine's
 count of its turns (``None`` when unknown), the provider errors made since the push (``0``
@@ -52,6 +54,8 @@ class PushPlan:
     inputs: Mapping[str, Any]
     max_steps: int | None = None
     max_seconds: float | None = None
+    outputs: tuple[str, ...] = ()
+    declared_inputs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

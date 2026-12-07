@@ -1,4 +1,4 @@
-"""The inputs of a ``call`` state: read the declared values, or evaluate their expressions.
+"""The inputs of a child: read what a ``call`` state declares, filter what a child graph takes.
 
 Layer ``engine`` (plan 31d45e86, step 7, roadmap Phase 1.3). A call state declares ``inputs`` as
 a list of parent context key names (each handed over under its own name) or, since definition
@@ -22,21 +22,34 @@ Interface contract:
   ``copy_values`` deep-copies each value (the push of a frame and the run of a primitive hand the
   target a private copy; the decision records its own JSON-safe copy).
 - Never raises for a bad expression; ``copy_values`` raises what ``copy.deepcopy`` raises.
+- ``filter_frame_inputs(inputs, definition, *, outputs=(), declared_inputs=()) -> dict[str, Any]``:
+  the entries of ``inputs`` that a child GRAPH is handed, as a new dict (values not copied). Always
+  dropped: an internal-prefixed name, a secret-looking entry and a result key of ``definition`` (the
+  callee). Also dropped: a name in ``outputs`` (the child keys that carry what the callee declares to
+  return) that is not in ``declared_inputs`` (what the callee declares to take); a name declared as
+  both passes through. One WARNING names the dropped keys, never a value. Never raises. Used by the
+  push of a ``call`` and of a ``synthesize`` state and by ``FsmInstance.arun``; not by ``push_fsm``
+  or by a tool.
 """
 
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
-from fsm_llm.constants import CONTEXT_KEY_VISITS, is_forbidden_context_entry
-from fsm_llm.core.definitions import CallStateConfig
+from fsm_llm.constants import (
+    CONTEXT_KEY_VISITS,
+    has_internal_prefix,
+    is_forbidden_context_entry,
+)
+from fsm_llm.core.definitions import CallStateConfig, FSMDefinition, result_key_names
 from fsm_llm.core.definitions.arrival import visit_overlay
 from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.core.redaction import REDACTED
+from fsm_llm.logging import logger
 
-__all__ = ["call_inputs"]
+__all__ = ["call_inputs", "filter_frame_inputs"]
 
 
 def call_inputs(
@@ -74,3 +87,44 @@ def call_inputs(
     if not copy_values:
         return values
     return {name: copy.deepcopy(value) for name, value in values.items()}
+
+
+# DECISION plan-2026-12-07T214800-102f5b4a/D-003
+# A child graph skips its own model call or tool when its result key is already set, and a value it
+# was handed satisfies its declared output: so a caller's entry under such a name is dropped. Do NOT
+# apply this to `push_fsm(context_to_pass=)` (host authority) or to the inputs of a tool (a tool
+# takes a secret-named parameter), and do NOT add `handler_only_keys` to what is dropped (the parent
+# author's inputs are host authority for them). See decisions.md D-003.
+# DECISION plan-2026-12-07T214800-102f5b4a/D-004
+# Do NOT drop every declared output: a name the callee declares as input AND output is a
+# pass-through that the loader and the synthesis gates accept, and dropping it fails the run. Do NOT
+# extend that exemption to a result key, an internal-prefixed or a secret-looking name. See
+# decisions.md D-004.
+def filter_frame_inputs(
+    inputs: Mapping[str, Any],
+    definition: FSMDefinition,
+    *,
+    outputs: Iterable[str] = (),
+    declared_inputs: Iterable[str] = (),
+) -> dict[str, Any]:
+    """What a child graph is handed of *inputs* (see the module docstring)."""
+    owned = result_key_names(definition) | (
+        frozenset(outputs) - frozenset(declared_inputs)
+    )
+    kept: dict[str, Any] = {}
+    dropped: list[str] = []
+    for name, value in inputs.items():
+        if (
+            name in owned
+            or has_internal_prefix(name)
+            or is_forbidden_context_entry(name, value)
+        ):
+            dropped.append(name)
+        else:
+            kept[name] = value
+    if dropped:
+        logger.warning(
+            f"FSM '{definition.name}' is not handed these inputs (internal, secret-looking, "
+            f"its own result keys or output-only keys): {', '.join(sorted(dropped))}"
+        )
+    return kept

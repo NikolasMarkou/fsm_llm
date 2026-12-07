@@ -18,7 +18,7 @@ Interface contract:
   baa37f40 D-030): a run returns every non-None key of ``results``, so a refused calculator
   expression returns ``calculation_error_details`` instead of failing the run, and a caller with
   no ``constraints`` runs. The orchestrator hands a pushed strategy its own ``call`` inputs (the
-  four problem keys); frame mode reads no contract. ``simple_calculator`` and ``hybrid``
+  four problem keys); the contract's inputs do not limit them. ``simple_calculator`` and ``hybrid``
   run with ``setup=register_strategy_handlers`` (their handlers are named in ``requires.handlers``);
   the other seven run standalone. The result carries both identities.
 - ``reasoning.solve`` (kind ``pattern``): inputs ``problem`` (a ``str``, required), ``context`` (a

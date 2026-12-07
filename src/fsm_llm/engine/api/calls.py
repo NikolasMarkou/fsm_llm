@@ -66,7 +66,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.engine.kinds import StateExecutor, executor_for
-from fsm_llm.engine.kinds.call_inputs import call_inputs
+from fsm_llm.engine.kinds.call_inputs import call_inputs, filter_frame_inputs
 from fsm_llm.engine.kinds.call_records import (
     chosen_target,
     final_record,
@@ -437,7 +437,14 @@ async def _try_push(
     async def refuse(reason: Reason) -> None:
         await _refuse(api, root_id, state_id, config, reason, target, resolved)
 
-    plan = PushPlan(resolved.definition, inputs, config.max_steps, config.max_seconds)
+    plan = PushPlan(
+        resolved.definition,
+        inputs,
+        config.max_steps,
+        config.max_seconds,
+        outputs=(*resolved.outputs, *(resolved.returns or {}).values()),
+        declared_inputs=resolved.inputs,
+    )
     return await _push_plan(
         api, root_id, frames, state, record, plan, resolved, refuse, greetings
     )
@@ -496,8 +503,9 @@ async def _push_plan(
     refuse: Callable[[Reason], Awaitable[None]],
     greetings: list[str],
 ) -> bool:
-    """The push both kinds share: the stack bound, ``apush_fsm`` with ONLY ``plan.inputs`` and
-    ``inherit_context=False``, the marks, ``on_pushed``. Always ``True`` (the stack or the
+    """The push both kinds share: the stack bound, ``apush_fsm`` with ONLY the data of
+    ``plan.inputs`` (``filter_frame_inputs``) and ``inherit_context=False``, the marks,
+    ``on_pushed``. Always ``True`` (the stack or the
     record changed); a refusal is written by ``refuse``."""
     top = frames[-1]
     if len(frames) >= DEFAULT_MAX_STACK_DEPTH:
@@ -507,7 +515,12 @@ async def _push_plan(
         greeting = await api.apush_fsm(
             root_id,
             plan.definition,
-            context_to_pass=dict(plan.inputs),
+            context_to_pass=filter_frame_inputs(
+                plan.inputs,
+                plan.definition,
+                outputs=plan.outputs,
+                declared_inputs=plan.declared_inputs,
+            ),
             inherit_context=False,
             max_steps=plan.max_steps,
             max_seconds=plan.max_seconds,

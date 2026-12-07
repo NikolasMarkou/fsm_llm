@@ -477,6 +477,8 @@ class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
                         {key: copy.deepcopy(ctx.data[key]) for key in config.inputs},
                         self.synthesizer.policy.max_turns,
                         None,
+                        outputs=config.return_keys,
+                        declared_inputs=config.inputs,
                     )
         except Exception as e:  # fail closed
             logger.warning(f"synthesis ended on an unexpected {type(e).__name__}")

@@ -26,7 +26,9 @@ Interface contract:
 - ``FsmInstance.arun(inputs, *, context=None)`` is the one body; ``FsmInstance.run`` is
   ``run_sync`` over it. ``context`` defaults to a bare ``RunContext()``. Before any model call:
   an input key the contract does not declare, or one with an internal prefix, is a
-  ``ValueError`` (after ``contract.input_templates`` are rendered from the arguments, D-033); a missing declared input returns ``failed/inputs_missing``. Then the run takes
+  ``ValueError`` (after ``contract.input_templates`` are rendered from the arguments, D-033); a missing declared input returns ``failed/inputs_missing``. The body is not handed a
+  secret-looking input, nor one under a result key of the body (``filter_frame_inputs``, one
+  WARNING); a declared input that is also a declared output passes through. Then the run takes
   the interface of the context (or the API's own model resolution), its event log, the budget
   (``max_steps`` defaults to ``DEFAULT_EXECUTABLE_MAX_STEPS``) and passes ``context.step_hook()``
   as ``before_step`` (a ledger already spent refuses the run before the greeting, ``aborted/budget_spent``, plan 7efd5cb4 D-007):
@@ -77,6 +79,7 @@ from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.api import API
 from fsm_llm.engine.context import RunCancelledError, RunContext
+from fsm_llm.engine.kinds.call_inputs import filter_frame_inputs
 from fsm_llm.engine.kinds.primitives import check_approver
 from fsm_llm.llm.failures import reason_of_llm_error
 from fsm_llm.logging import logger
@@ -246,7 +249,10 @@ class FsmInstance:
                 return self._stopped(
                     Status.ABORTED, Reason.BUDGET_SPENT, None, identity, **spent
                 )
-            conversation_id, greeting = await api.astart_conversation(dict(inputs))
+            # every input here is a declared one (``check_input_keys``): no output-only name
+            conversation_id, greeting = await api.astart_conversation(
+                filter_frame_inputs(inputs, self.definition)
+            )
             results = await api.arun_until_terminal(
                 conversation_id,
                 max_steps=context.max_steps or DEFAULT_EXECUTABLE_MAX_STEPS,

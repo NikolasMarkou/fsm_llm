@@ -1989,6 +1989,16 @@
       "delta": 1,
       "reason": "plan 791517ca step 9.2: D-017 anchor at the recorded key names of a graph tool call (the observation and denial wording)",
       "token": "plan-2026-12-07T050529-791517ca/D-017"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 102f5b4a D-003: the new anchor of filter_frame_inputs, the child input filter",
+      "token": "plan-2026-12-07T214800-102f5b4a/D-003"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 102f5b4a D-004: a name declared as input and output passes the child input filter",
+      "token": "plan-2026-12-07T214800-102f5b4a/D-004"
     }
   ]
 }

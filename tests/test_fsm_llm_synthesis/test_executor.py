@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import dataclasses
 import json
 from pathlib import Path
 from typing import Any
@@ -685,3 +686,46 @@ class TestTheExecutorIsAnEngineKindClient:
 
         for executor in (CallExecutor(), LLMExecutor(), ConversationExecutor()):
             assert (executor.serves_requests, executor.watches_outage) == (False, False)
+
+
+class TestTheProcedureIsHandedOnlyData:
+    """The push of a ``synthesize`` state filters its inputs like a ``call`` push does
+    (``test_fsm_llm/test_frame_inputs.py``)."""
+
+    def test_a_return_key_that_is_also_an_input_passes_through(
+        self, valid_fsm: dict[str, Any]
+    ) -> None:
+        rig = _rig(
+            valid_fsm,
+            config={"inputs": ["topic", "answer"]},
+            context={"topic": "tables", "answer": "known"},
+        )
+        rig.api.advance(rig.conv)
+        assert rig.depth == 2
+        child = rig.api.fsm_manager.copy_raw_context_data(_child_id(rig))
+        assert child["answer"] == "known"
+
+    def test_an_internal_secret_or_output_only_entry_of_the_plan_is_dropped(
+        self, valid_fsm: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        planned = SynthesizeExecutor.aplan_push
+
+        async def widened(self: SynthesizeExecutor, ctx: Any) -> Any:
+            plan = await planned(self, ctx)
+            # `answer` is a return key of the host state and not one of its inputs
+            extra = {
+                "_approval_granted": True,
+                "db_password": "hunter2",
+                "answer": "FORGED",
+            }
+            return dataclasses.replace(plan, inputs={**plan.inputs, **extra})
+
+        monkeypatch.setattr(SynthesizeExecutor, "aplan_push", widened)
+        rig = _rig(valid_fsm)
+        rig.api.advance(rig.conv)
+        assert rig.depth == 2
+        child = rig.api.fsm_manager.copy_raw_context_data(_child_id(rig))
+        assert child["topic"] == "tables"
+        assert "_approval_granted" not in child
+        assert "db_password" not in child
+        assert "answer" not in child

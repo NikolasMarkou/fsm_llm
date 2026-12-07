@@ -16,8 +16,8 @@ Interface contract:
   miss, never loads a module by the id, and keeps no instance. ``conversation_id`` is the
   root conversation that asks, for a resolver that routes per conversation (the registry
   does not yet).
-- ``ResolvedTarget(definition, template_identity, instance_identity, mode="frame", returns=None)``:
-  frozen. ``definition`` is the ``FSMDefinition`` the stack pushes, unchanged (so its ``fsm_id``
+- ``ResolvedTarget(definition, template_identity, instance_identity, mode="frame", returns=None,
+  inputs=(), outputs=())``: frozen. ``definition`` is the ``FSMDefinition`` the stack pushes, unchanged (so its ``fsm_id``
   is the recomputed digest a restore checks). ``template_identity`` is the digest of the
   executable (``None`` when the resolver has none) and ``instance_identity`` the digest of this
   instantiation. ``mode`` has ONE value, ``TARGET_MODE_FRAME``; any other raises ``ValueError``.
@@ -25,7 +25,9 @@ Interface contract:
   shape of ``CallStateConfig.returns``; a strategy's ``results``. ``None`` when the target
   declares none. A call that declares no ``returns`` merges every non-None child value of this
   map; a declared ``returns`` is the whole rule. Stored as a read-only copy; a map that is not
-  ``str`` to ``str`` raises ``TypeError``.
+  ``str`` to ``str`` raises ``TypeError``. ``inputs`` and ``outputs`` are the
+  names the target's contract declares; one of ``outputs`` or of the child keys of ``returns`` that
+  is not in ``inputs`` is not handed to the child.
 - ``check_targets(value)``: ``None`` or an object with a callable ``resolve_target``, returned
   as is; anything else raises ``TypeError``. The one check of ``API(targets=)``,
   ``FSMManager(targets=)``, ``MessagePipeline(targets=)`` and ``RunContext(registry=)``.
@@ -104,6 +106,8 @@ class ResolvedTarget:
     instance_identity: str | None
     mode: str = TARGET_MODE_FRAME
     returns: Mapping[str, str] | None = None
+    inputs: tuple[str, ...] = ()
+    outputs: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.mode != TARGET_MODE_FRAME:

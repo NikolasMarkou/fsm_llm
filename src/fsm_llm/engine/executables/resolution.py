@@ -110,11 +110,14 @@ class ResolutionMixin:
             return None
         envelope = getattr(executable, "envelope", None)
         decl = getattr(getattr(envelope, "body", None), "strategy", None)
+        contract = getattr(executable, "contract", None)
         return ResolvedTarget(
             definition,
             executable.template_identity,
             instance.instance_identity,
             returns=None if decl is None else dict(decl.results),
+            inputs=tuple(getattr(contract, "inputs", ())),
+            outputs=tuple(getattr(contract, "outputs", ())),
         )
 
     def non_frame_kind(self, target_id: str) -> str | None:
