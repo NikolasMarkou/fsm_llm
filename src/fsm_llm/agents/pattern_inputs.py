@@ -10,7 +10,7 @@ Interface contract: ``pattern_fsm(envelope, *, tools, task_description="", appro
 options=None, output_schema=None, context_keys=(), variables=None) -> dict``: the instantiated FSM as a fresh
 dict (key order is the template's). The variant ``without_tools`` is derived too: selected, when the file declares
 it, for a run whose registry is ``None`` or empty (step 15), and so is ``structured`` (``STRUCTURED_VARIANT``):
-selected, when the file declares it, for a run whose ``output_schema`` is set (a graph pattern, plan b6b24aef). ``tools`` is the run's ``ToolRegistry`` (``None`` for a
+selected, when the file declares it, for a run whose ``output_schema`` is set (a graph pattern, plan b6b24aef). A graph template that declares ``without_tools`` is built with a ``None`` or empty registry (its ``tools`` option is ``[]``); one that does not still raises ``AgentError`` for it. ``tools`` is the run's ``ToolRegistry`` (``None`` for a
 pattern with no tools), ``task_description`` is only the retrieval query of a semantic registry,
 ``approval`` selects the ``approval`` variant, ``options`` are the caller's options,
 ``output_schema`` the config's output model, ``context_keys`` the caller's prompt keys (names
@@ -201,7 +201,10 @@ def pattern_fsm(
     if "tools" in declared:
         # a graph pattern generates one call state per tool (plan b6b24aef): the option is the
         # run's registry read by `pattern_tools.tool_options`, never a caller's value
-        values["tools"] = tool_options(tools)
+        # ... except for a template that declares `without_tools`: it is built with none (its variant is selected above)
+        values["tools"] = tool_options(
+            tools, allow_empty=TOOLLESS_VARIANT in body.variants
+        )
     if "tool_intents" in declared and "classification" in variants:
         if tools is None:
             raise AgentError("the classification variant needs the run's tools")

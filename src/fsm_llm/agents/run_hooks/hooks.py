@@ -21,7 +21,7 @@ A hook is a library entry of the ``HANDLERS`` namespace (registered by ``agents.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import ContextKeys, StopReason
@@ -30,16 +30,31 @@ from fsm_llm.core.definitions import AgentError
 from fsm_llm.logging import logger
 
 from .memory import augment_task_with_memories, remember_interaction
-from .seam import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, Retry
+from .seam import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, HookContext, Retry
 
 if TYPE_CHECKING:
-    from fsm_llm.agents.handlers.context import HandlerContext
     from fsm_llm.core.definitions.executable_pattern import HookBinding
 
 #: Option defaults of the hooks: the defaults of the constructors the presets replaced.
 DEFAULT_MAX_VERIFY_RETRIES = 1
 DEFAULT_RECALL_K = 3
 DEFAULT_RECALL_MIN_SCORE = 0.25
+
+#: The host objects (``callables=`` of the agent) a hook reads, by hook name. A graph pattern takes no host
+#: callable except the ones a hook it binds names here (``pattern_graph.refuse_unsupported``); a hook that is
+#: not listed declares none. Interface contract: ``hook_callables(hooks)`` is the union over the bindings
+#: (``HookBinding.hook`` names), never raises.
+MEMORY_CALLABLE = "memory"
+HOOK_CALLABLES: Mapping[str, frozenset[str]] = {
+    "agents.memory_recall": frozenset({MEMORY_CALLABLE}),
+    "agents.memory_remember": frozenset({MEMORY_CALLABLE}),
+}
+
+
+def hook_callables(hooks: Iterable[HookBinding]) -> frozenset[str]:
+    """The host object names the bound *hooks* read (see ``HOOK_CALLABLES``)."""
+    return frozenset().union(*(HOOK_CALLABLES.get(h.hook, ()) for h in hooks))
+
 
 _REFLECTION_NOTE = (
     "[Reflection] Pause and assess: are recent actions making progress toward "
@@ -66,7 +81,7 @@ def _verdict(fn: Callable[..., Any], result: Any) -> tuple[bool, str]:
 
 
 def verify_retry(
-    ctx: HandlerContext, binding: HookBinding | None = None
+    ctx: HookContext, binding: HookBinding | None = None
 ) -> Callable[[], Retry | None]:
     """``agents.verify_retry`` (``at: after_run``): check the answer with ``config.verification_fn``.
 
@@ -109,7 +124,7 @@ def verify_retry(
 
 
 def periodic_reflection(
-    ctx: HandlerContext, binding: HookBinding | None = None
+    ctx: HookContext, binding: HookBinding | None = None
 ) -> Callable[
     [int, Callable[[], dict[str, Any]], Callable[[dict[str, Any]], None]], None
 ]:
@@ -141,15 +156,17 @@ def periodic_reflection(
     return reflect
 
 
-def _memory(ctx: HandlerContext, name: str) -> Any:
-    memory = ctx.callables.get("memory")
+def _memory(ctx: HookContext, name: str) -> Any:
+    memory = ctx.callables.get(MEMORY_CALLABLE)
     if memory is None:
-        raise AgentError(f"{name} needs the host object 'memory' and the run has none")
+        raise AgentError(
+            f"{name} needs the host object {MEMORY_CALLABLE!r} and the run has none"
+        )
     return memory
 
 
 def memory_recall(
-    ctx: HandlerContext, binding: HookBinding | None = None
+    ctx: HookContext, binding: HookBinding | None = None
 ) -> Callable[[str], str]:
     """``agents.memory_recall`` (``at: before_run``): prepend the memories relevant to the task
     (options ``recall_k``, ``recall_min_score``; the task is unchanged when nothing is found)."""
@@ -160,7 +177,7 @@ def memory_recall(
 
 
 def memory_remember(
-    ctx: HandlerContext, binding: HookBinding | None = None
+    ctx: HookContext, binding: HookBinding | None = None
 ) -> Callable[[], None]:
     """``agents.memory_remember`` (``at: after_run``): persist the interaction (options
     ``auto_remember``, ``remember_only_on_success``); a run that raised (no result) persists the

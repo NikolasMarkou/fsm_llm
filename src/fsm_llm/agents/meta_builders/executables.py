@@ -30,7 +30,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from fsm_llm.agents.pattern_inputs import DERIVED_VARIABLES
+from fsm_llm.agents.pattern_inputs import DERIVED_OPTIONS, DERIVED_VARIABLES
 from fsm_llm.core.definitions.executable_workflow import executable_result_prefixes
 from fsm_llm.core.verify.check import CheckReport, check_executable
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -132,7 +132,12 @@ def agent_bases(
             found.append(
                 Target(
                     e.id,
-                    ", ".join(f"{k}={v}" for k, v in sorted(options.items())),
+                    # the options the AGENT fills (`tools`, `context_keys`, ...) are no caller's to set (D7 of plan 791517ca)
+                    ", ".join(
+                        f"{k}={v}"
+                        for k, v in sorted(options.items())
+                        if k not in DERIVED_OPTIONS
+                    ),
                     _describe(e),
                 )
             )

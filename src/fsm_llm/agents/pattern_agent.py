@@ -21,8 +21,10 @@ Interface contract:
   ``after_run`` hooks run in declared order when each attempt's loop ends, also when it raised, and may
   replace the result in ``handlers.scope[RUN_RESULT]`` or return a ``Retry`` (the loop runs again on the
   task plus its note), ``on_iteration`` hooks run at every step AFTER the HITL driver and write only
-  through a writer that refuses an internal-prefixed key; ``step_budget``, ``run_output_keys`` and
-  ``seconds_exempt`` have no seam yet and are REFUSED at construction (``AgentError``), never ignored.
+  through a writer that refuses an internal-prefixed key; the hooks are the same seam in graph mode
+  (``pattern_graph``: plan 791517ca step 2). ``run_output_keys`` and ``seconds_exempt`` have no seam yet
+  and are REFUSED at construction (``AgentError``), never ignored; so is ``step_budget`` on a handler pattern,
+  while a graph pattern reads it as its steps per iteration (``_step_ceiling``).
 - HITL, fail closed (census D1): a file that binds ``agents.approval_gate`` runs
   ``_refuse_unapprovable_flagged_tools`` at construction and at the start of every run and selects the
   ``approval`` variant exactly under ``_hitl_active``; a file that runs tools (its ``requires.tools`` is not ``none``, or it
@@ -63,6 +65,7 @@ from fsm_llm.agents.pattern_graph import (
     refuse_unsupported,
 )
 from fsm_llm.agents.pattern_inputs import (
+    TOOLLESS_VARIANT,
     pattern_fsm,
     refuse_reserved_options,
     resolved_options,
@@ -94,6 +97,8 @@ __all__ = ["PatternAgent"]
 _TOOL_EXECUTOR = "agents.tool_executor"
 _THINK_LIMITER = "agents.think_turn_limiter"
 _NO_SEAM = ("step_budget", "run_output_keys", "seconds_exempt")
+#: The run fields of `_NO_SEAM` a graph pattern serves: `step_budget` is its steps per iteration (`_step_ceiling`).
+_GRAPH_SERVED = frozenset({"step_budget"})
 _BEFORE_RUN, _AFTER_RUN, _ON_ITERATION = "before_run", "after_run", "on_iteration"
 
 
@@ -161,16 +166,20 @@ class PatternAgent(BaseAgent):
         **api_kwargs: Any,
     ) -> None:
         body = envelope.body
-        if unsupported := [f for f in _NO_SEAM if getattr(body.run, f)]:
+        # graph mode (plan b6b24aef step 3, ``pattern_graph``): no handler binding and a template body.
+        # The in-form approval (`API(approver=)`) replaces the gate handler, so `_gate` stays False.
+        self._graph = is_graph_pattern(envelope)
+        if unsupported := [
+            f
+            for f in _NO_SEAM
+            if getattr(body.run, f) and not (self._graph and f in _GRAPH_SERVED)
+        ]:
             raise AgentError(
                 f"pattern {envelope.id!r} sets run fields {unsupported} that have no "
                 "seam in this version; they are refused, not ignored"
             )
         bound = {binding.handler for binding in body.handlers}
         self._gate = APPROVAL_GATE_HANDLER in bound
-        # graph mode (plan b6b24aef step 3, ``pattern_graph``): no handler binding and a template body.
-        # The in-form approval (`API(approver=)`) replaces the gate handler, so `_gate` stays False.
-        self._graph = is_graph_pattern(envelope)
         # DECISION plan-2026-11-24T043150-a555dcfe/D-035
         # "This file runs tools" is decided by what it BINDS (the library's `TOOL_RUNNING`) or by a
         # `requires.tools` that is not "none" (a list of names or "some"), never by the claim "some"
@@ -185,8 +194,12 @@ class PatternAgent(BaseAgent):
         # a hook that can ask for a retry needs the finished result: a stream goes through `run` (D-035)
         self._retrying = any(hook.hook in RETRY_HOOKS for hook in body.run.hooks)
         self._react_loop = _TOOL_EXECUTOR in bound and _THINK_LIMITER in bound
-        if "tools" in envelope.requires.callables or (
-            self._graph and envelope.requires.tools != "none"
+        # a graph template that declares `without_tools` runs with no tool at all (D-001 of plan 791517ca): the
+        # variant is selected for a `None` or empty registry (`pattern_fsm`); react and reflexion declare none
+        toolless_ok = self._graph and TOOLLESS_VARIANT in body.variants
+        if not toolless_ok and (
+            "tools" in envelope.requires.callables
+            or (self._graph and envelope.requires.tools != "none")
         ):
             if tools is None:
                 raise AgentError(
@@ -312,7 +325,9 @@ class PatternAgent(BaseAgent):
     def _step_ceiling(self, max_iterations: int) -> tuple[int, str]:
         """The core step ceiling: the graph rule in graph mode, else the base ``max_iterations * 3``."""
         if self._graph:
-            return graph_step_ceiling(max_iterations)
+            return graph_step_ceiling(
+                max_iterations, self.envelope.body.run.step_budget
+            )
         return super()._step_ceiling(max_iterations)
 
     # Graph mode asks the human exactly once, in the engine, after the turn committed

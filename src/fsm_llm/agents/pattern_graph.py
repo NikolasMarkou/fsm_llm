@@ -24,8 +24,11 @@ the ``AgentResult`` assembly all stay) and this module holds what differs from t
 Interface contract:
 
 - ``is_graph_pattern(envelope) -> bool``: pure, never raises.
-- ``graph_step_ceiling(max_iterations) -> (ceiling, formula)``: ``ceiling = GRAPH_STEPS_PER_ITERATION *
-  max_iterations + GRAPH_STEP_MARGIN``. ``GRAPH_STEPS_PER_ITERATION`` (8) is the engine steps of the dearest
+- ``graph_step_ceiling(max_iterations, steps_per_iteration=None) -> (ceiling, formula)``: ``ceiling =
+  steps_per_iteration * max_iterations + GRAPH_STEP_MARGIN``, where ``steps_per_iteration`` is the document's
+  ``run.step_budget`` (plan 791517ca, D-001 D6: for a graph pattern the field is the STEPS PER ITERATION, the
+  loop turn of that document at its dearest, never a total) and defaults to ``GRAPH_STEPS_PER_ITERATION`` (8),
+  the value of the shipped react and reflexion. ``GRAPH_STEPS_PER_ITERATION`` (8) is the engine steps of the dearest
   think turn of the two shipped graphs (a reflexion turn that runs a tool, evaluates, reflects and
   remembers; a react turn costs 5), ``GRAPH_STEP_MARGIN`` (16) covers the start, the conclusion, the
   stall branch and a denied call. The tool count is NOT an input: the call state of each tool is an
@@ -48,16 +51,23 @@ Interface contract:
   speaking one, its record (possibly empty) is copied under ``CARRIED_CUT_OFF``; step 1 resets it. The run
   loop reads it back with ``carried_cut_off`` when its last turn has no record, so a cut reply is judged
   exactly as the handler path judges it (any cut of the last speaking turn), never an earlier turn's.
-- ``refuse_unsupported(agent)``: ``AgentError`` for what a graph run has no form for: a run hook of the
-  document (``body.run.hooks``: a preset over a graph that binds one) and a host callable
-  (``callables=``; ``ReflexionAgent(evaluation_fn=)`` is the one the handler path took, removed in graph
+- ``refuse_unsupported(agent)``: ``AgentError`` for what a graph run has no form for: a host callable
+  (``callables=``) that no bound run hook declares (``run_hooks.hooks.HOOK_CALLABLES``: ``memory`` for the two
+  memory hooks; ``ReflexionAgent(evaluation_fn=)`` is the one the handler path took, removed in graph
   mode by D-002 of plan b6b24aef: a graph holds no callable, the evaluate state is the model's own).
+  The run hooks of the document (``body.run.hooks``) are NOT refused any more (plan 791517ca step 2, D1):
+  ``PatternAgent.run`` is the one seam of both modes, so ``before_run``, ``after_run`` and ``on_iteration`` run
+  around the standard run of a graph exactly as they do around a handler run, with the write guard of
+  ``PatternAgent._hook_write`` and V7 (a model-origin document binds none) unchanged. The agent's own text
+  variables (``PatternAgent._text_variables``) fill the instantiation, merged after ``tool_names``.
+  A template that declares the ``without_tools`` variant is built with no tool (``pattern_tools.tool_options``);
+  one that does not keeps refusing an empty registry.
   Structured output is NOT refused: ``config.output_schema`` reaches the run as the response format of the
   context (``BaseAgent._init_context``, as on the handler path) and its field names as the derived option
   ``schema_field_names`` that a template reads into ``conclude`` (``graph_fsm`` passes the schema).
   A react-style template twins ``use_classification`` as the ``classification`` option (a variant);
-  a run with no tools is refused at construction in both modes (``_require_tools``), so no
-  ``without_tools`` variant exists (D-013 of plan b6b24aef).
+  a run with no tools is refused at construction (``_require_tools``) unless the template declares the
+  ``without_tools`` variant (D-001 of plan 791517ca); react and reflexion declare none (D-013 of plan b6b24aef).
 """
 
 from __future__ import annotations
@@ -68,6 +78,7 @@ from typing import TYPE_CHECKING, Any
 from fsm_llm.agents.base import caller_prompt_keys
 from fsm_llm.agents.constants import Defaults
 from fsm_llm.agents.pattern_inputs import pattern_fsm
+from fsm_llm.agents.run_hooks.hooks import hook_callables
 from fsm_llm.agents.tools import refuse_execute_without_gated
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
@@ -109,13 +120,20 @@ def is_graph_pattern(envelope: PatternEnvelope) -> bool:
     return not body.handlers and isinstance(body.fsm, Mapping) and is_template(body.fsm)
 
 
-def graph_step_ceiling(max_iterations: int) -> tuple[int, str]:
-    """The core step ceiling of a graph run with *max_iterations*, and its formula (see the module text)."""
-    ceiling = GRAPH_STEPS_PER_ITERATION * max_iterations + GRAPH_STEP_MARGIN
+def graph_step_ceiling(
+    max_iterations: int, steps_per_iteration: int | None = None
+) -> tuple[int, str]:
+    """The core step ceiling of a graph run with *max_iterations*, and its formula (see the module text).
+
+    *steps_per_iteration* is the document's ``run.step_budget`` (``None``: ``GRAPH_STEPS_PER_ITERATION``).
+    """
+    if steps_per_iteration is None:
+        per, name = GRAPH_STEPS_PER_ITERATION, "GRAPH_STEPS_PER_ITERATION"
+    else:
+        per, name = steps_per_iteration, "step_budget"
     return (
-        ceiling,
-        f"max_iterations {max_iterations} x GRAPH_STEPS_PER_ITERATION "
-        f"{GRAPH_STEPS_PER_ITERATION} + GRAPH_STEP_MARGIN {GRAPH_STEP_MARGIN}",
+        per * max_iterations + GRAPH_STEP_MARGIN,
+        f"max_iterations {max_iterations} x {name} {per} + GRAPH_STEP_MARGIN {GRAPH_STEP_MARGIN}",
     )
 
 
@@ -136,28 +154,21 @@ def graph_api_kwargs(agent: PatternAgent) -> dict[str, Any]:
 
 def refuse_unsupported(agent: PatternAgent) -> None:
     """Raise ``AgentError`` for what a graph run has no form for (see the module text)."""
-    if hooks := agent.envelope.body.run.hooks:
-        # Plan b6b24aef step 5 (BREAKING): a run hook is a library callable bound by name to the
-        # HANDLER loop (`verify_retry` rewrites a result, `periodic_reflection` writes feedback into a
-        # context the handlers read); a graph holds no callable, so a preset that extends `react` or
-        # `reflexion` and binds one is refused when the agent is built, never run without it.
-        names = sorted({h.hook for h in hooks})
-        raise AgentError(
-            f"pattern {agent.envelope.id!r} runs as a graph and takes no run hooks (got {names}): "
-            "a hook belongs to a handler pattern; a graph holds no callable"
-        )
-    if agent._callables:
-        names = sorted(str(n) for n in agent._callables)
+    # The run hooks are not refused (plan 791517ca step 2, D1): they run in `PatternAgent.run` around the
+    # standard run, in graph mode as on the handler path. What a graph still holds no form for is a host
+    # object nobody declared: the one a bound hook reads (`memory`) is the exception.
+    allowed = hook_callables(agent.envelope.body.run.hooks)
+    if extra := sorted(str(n) for n in agent._callables if n not in allowed):
         removed = (
             "evaluation_fn was removed from the graph reflexion (the evaluate state is "
             "the model's own); "
-            if "evaluation_fn" in names
+            if "evaluation_fn" in extra
             else ""
         )
         raise AgentError(
             f"pattern {agent.envelope.id!r} runs as a graph and takes no host callables "
-            f"(got {names}): a graph holds no callable. {removed}"
-            "unset callables= (and evaluation_fn=)"
+            f"(got {extra}) beyond the objects its run hooks read: a graph holds no callable. "
+            f"{removed}unset callables= (and evaluation_fn=)"
         )
 
 
@@ -222,6 +233,8 @@ def graph_fsm(
     variables: dict[str, str] = {}
     if "tool_names" in envelope.variables and agent.tools is not None:
         variables["tool_names"] = ", ".join(t.name for t in agent.tools.list_tools())
+    # the agent's own texts (a pattern's system message, D-027 of plan a555dcfe), merged after, as on the handler path
+    variables.update(agent._text_variables() or {})
     return pattern_fsm(
         envelope,
         tools=agent.tools,

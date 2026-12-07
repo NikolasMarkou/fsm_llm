@@ -109,9 +109,18 @@ def _parameters(tool: str, schema: Any) -> list[dict[str, Any]]:
     return out
 
 
-def tool_options(registry: ToolRegistry | None) -> list[dict[str, Any]]:
-    """The ``tools`` option of *registry* (see the module docstring)."""
+def tool_options(
+    registry: ToolRegistry | None, *, allow_empty: bool = False
+) -> list[dict[str, Any]]:
+    """The ``tools`` option of *registry* (see the module docstring).
+
+    *allow_empty* is for a template that declares the ``without_tools`` variant (``pattern_inputs``): a
+    ``None`` or empty registry then gives ``[]`` (no ``$each`` entry), where any other document raises
+    ``AgentError("a graph pattern needs at least one tool")``.
+    """
     if registry is None or len(registry) == 0:
+        if allow_empty:
+            return []
         raise AgentError("a graph pattern needs at least one tool")
     definitions = registry.list_tools()
     if len(definitions) > MAX_EXPAND_ITEMS:
