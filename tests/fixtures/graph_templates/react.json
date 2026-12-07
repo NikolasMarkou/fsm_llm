@@ -164,9 +164,13 @@
           "clear": [
             "tool_name",
             "tool_input",
-            "should_terminate"
+            "should_terminate",
+            "reasoning"
           ],
           "set": {
+            "iteration_count": {
+              "var": "visits.think"
+            },
             "max_iterations_reached": {
               "if": [
                 {
@@ -1421,7 +1425,11 @@
           "id": "conclude",
           "description": "Formulate and present the final answer",
           "purpose": "Synthesize all observations into a complete answer",
-          "required_context_keys": [],
+          "required_context_keys": {
+            "$": {
+              "var": "options.schema_field_names"
+            }
+          },
           "response_instructions": "Write the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports.",
           "transitions": [
             {
@@ -1988,6 +1996,32 @@
             "type": "string"
           },
           "description": "Context keys every think field prompt lists (filled by the agent: the lead keys of the file, then the caller's)"
+        },
+        "classification": {
+          "type": "boolean",
+          "description": "Select the tool through a classification extraction instead of a typed field"
+        },
+        "schema_field_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Field names of the output schema that conclude must fill (filled by the agent)"
+        },
+        "tool_intents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "One intent per tool for the classification variant (filled by the agent)"
         }
       }
     },
@@ -2013,6 +2047,18 @@
         "task",
         "observations",
         "agent_feedback"
+      ],
+      "classification": false,
+      "schema_field_names": [],
+      "tool_intents": [
+        {
+          "name": "example_tool",
+          "description": "An example tool"
+        },
+        {
+          "name": "none",
+          "description": "No tool is needed; answer directly or terminate"
+        }
       ]
     },
     "variants": {
@@ -2031,6 +2077,72 @@
           "op": "replace",
           "path": "/states/conclude/response_instructions",
           "value": "Write the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports. If the context has a 'refused_actions' list, every action in it was refused by a human approver and was NOT performed: state in the answer that it was not performed because approval was refused, and never say or imply that a refused action was done or will be done."
+        }
+      ],
+      "classification": [
+        {
+          "op": "remove",
+          "path": "/states/think/field_extractions/0"
+        },
+        {
+          "op": "replace",
+          "path": "/states/think/extraction_instructions",
+          "value": "{{think_instructions}}"
+        },
+        {
+          "op": "add",
+          "path": "/states/think/classification_extractions",
+          "value": [
+            {
+              "field_name": "tool_name",
+              "intents": {
+                "$": {
+                  "var": "options.tool_intents"
+                }
+              },
+              "fallback_intent": "none",
+              "confidence_threshold": 0.4
+            }
+          ]
+        },
+        {
+          "op": "replace",
+          "path": "/states/recorded_ok/set/agent_trace/merge/1/obj/3",
+          "value": {
+            "var": [
+              "reasoning",
+              ""
+            ]
+          }
+        },
+        {
+          "op": "replace",
+          "path": "/states/recorded_failed/set/agent_trace/merge/1/obj/3",
+          "value": {
+            "var": [
+              "reasoning",
+              ""
+            ]
+          }
+        }
+      ],
+      "structured": [
+        {
+          "op": "replace",
+          "path": "/states/conclude/transitions",
+          "value": []
+        },
+        {
+          "op": "remove",
+          "path": "/states/done_ok"
+        },
+        {
+          "op": "remove",
+          "path": "/states/done_forced"
+        },
+        {
+          "op": "remove",
+          "path": "/states/done_stalled"
         }
       ]
     }

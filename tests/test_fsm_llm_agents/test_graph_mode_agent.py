@@ -9,7 +9,8 @@ the engine once per visit of a flagged call. The documents are the fixtures of `
 Held here:
 
 - Detection and construction: what is graph mode, what is not, the refusals that stay (a flagged tool
-  nobody can approve, caller ``tools=``/``approver=`` keywords, ``output_schema``).
+  nobody can approve, caller ``tools=``/``approver=`` keywords; structured output and the refusals of host
+  callables are in ``test_graph_mode_variants.py``).
 - Parity: on the 16 rows of ``GRAPH_ROWS`` the production path sends the requests of the graph golden
   (byte equal) and its ``AgentResult`` equals the handler path's on answer, status, success, stop reason,
   iterations and tool names; the named differences of ``AgentResult`` are the whole list (``_NAMED``).
@@ -281,20 +282,6 @@ class TestConstructionRefusals:
                 model=runs.ScriptedModel(),
                 options={"tools": []},
             )
-
-    def test_output_schema_is_refused_until_step_4_wires_it(self):
-        from pydantic import BaseModel
-
-        class Out(BaseModel):
-            value: str
-
-        config = runs._config().model_copy(update={"output_schema": Out})
-        agent = _agent()
-        agent.config = (
-            config  # a plain attribute a caller may replace: refused at run start
-        )
-        with pytest.raises(AgentError, match="output_schema"):
-            agent.run("go")
 
 
 class TestParityWithTheHandlerPath:

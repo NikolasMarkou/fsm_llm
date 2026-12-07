@@ -25,6 +25,14 @@ The kinds (the only ones ``explain`` ever returns besides ``unexplained``):
   ``search(['x'])`` (an ``action``, a denied-call feedback, a ``refused_actions`` entry) and a trace
   entry's ``tool_input`` dict is its ``tool_input_keys`` list. Only a dict repr or JSON object with no
   nested braces and no escape is read; anything else is left as it is and so is ``unexplained``.
+- ``counter_visible`` (plan b6b24aef, step 4): the stall counter ``no_tool_streak`` a graph keeps in the
+  context (the handler path keeps its own inside the handler object). A typed-field extraction shows only the
+  context keys it names, so only a request that shows the whole context shows it: the bulk extraction of
+  the ``classification`` variant of react (``conclude`` clears the counter before the reply).
+- ``approval_flag``: the value of the context key ``approval_required`` at one point of the run. The
+  handler path's approval driver rewrites it at every ask; the graph's flagged call states set it to true
+  when they are entered and nothing else touches it. Only a request that shows the whole context shows
+  it (a bulk extraction, a reply); a run with no approver has no such key on either path.
 
 Interface contract:
 
@@ -56,6 +64,8 @@ KINDS = frozenset(
         "timeout_sentence",
         "context_key_order",
         "input_values_dropped",
+        "counter_visible",
+        "approval_flag",
     }
 )
 
@@ -218,6 +228,14 @@ def explain(handler: dict[str, Any], graph: dict[str, Any]) -> frozenset[str]:
         if "call_result" in g_data and "call_result" not in h_data:
             del g_data["call_result"]
             kinds.add("call_result_visible")
+        if "no_tool_streak" in g_data and "no_tool_streak" not in h_data:
+            del g_data["no_tool_streak"]
+            kinds.add("counter_visible")
+        if "approval_required" in g_data and g_data["approval_required"] != h_data.get(
+            "approval_required", g_data["approval_required"]
+        ):
+            g_data["approval_required"] = h_data["approval_required"]
+            kinds.add("approval_flag")
         for key, kind in (
             ("agent_trace", "trace_timestamp"),
             ("episodic_memory", "memory_timestamp"),

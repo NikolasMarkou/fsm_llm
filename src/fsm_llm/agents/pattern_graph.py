@@ -48,9 +48,15 @@ Interface contract:
   speaking one, its record (possibly empty) is copied under ``CARRIED_CUT_OFF``; step 1 resets it. The run
   loop reads it back with ``carried_cut_off`` when its last turn has no record, so a cut reply is judged
   exactly as the handler path judges it (any cut of the last speaking turn), never an earlier turn's.
-- ``refuse_unsupported(agent)``: ``AgentError`` for what a graph run has no seam for yet
-  (``config.output_schema``: step 4 of plan b6b24aef puts the schema field names into ``conclude``; until
-  then it is refused rather than ignored).
+- ``refuse_unsupported(agent)``: ``AgentError`` for what a graph run has no form for: a host callable
+  (``callables=``; ``ReflexionAgent(evaluation_fn=)`` is the one the handler path took, removed in graph
+  mode by D-002 of plan b6b24aef: a graph holds no callable, the evaluate state is the model's own).
+  Structured output is NOT refused: ``config.output_schema`` reaches the run as the response format of the
+  context (``BaseAgent._init_context``, as on the handler path) and its field names as the derived option
+  ``schema_field_names`` that a template reads into ``conclude`` (``graph_fsm`` passes the schema).
+  A react-style template twins ``use_classification`` as the ``classification`` option (a variant);
+  a run with no tools is refused at construction in both modes (``_require_tools``), so no
+  ``without_tools`` variant exists (D-013 of plan b6b24aef).
 """
 
 from __future__ import annotations
@@ -127,11 +133,19 @@ def graph_api_kwargs(agent: PatternAgent) -> dict[str, Any]:
 
 
 def refuse_unsupported(agent: PatternAgent) -> None:
-    """Raise ``AgentError`` for a config a graph run cannot honour yet (see the module text)."""
-    if agent.config.output_schema is not None:
+    """Raise ``AgentError`` for what a graph run has no form for (see the module text)."""
+    if agent._callables:
+        names = sorted(str(n) for n in agent._callables)
+        removed = (
+            "evaluation_fn was removed from the graph reflexion (the evaluate state is "
+            "the model's own); "
+            if "evaluation_fn" in names
+            else ""
+        )
         raise AgentError(
-            f"pattern {agent.envelope.id!r} runs as a graph and takes no output_schema yet: "
-            "structured output is not wired into a graph pattern (unset config.output_schema)"
+            f"pattern {agent.envelope.id!r} runs as a graph and takes no host callables "
+            f"(got {names}): a graph holds no callable. {removed}"
+            "unset callables= (and evaluation_fn=)"
         )
 
 
@@ -198,6 +212,7 @@ def graph_fsm(
         task_description=task[: Defaults.MAX_TASK_PREVIEW_LENGTH],
         approval=agent._hitl_active,
         options=_graph_options(agent),
+        output_schema=agent.config.output_schema,
         context_keys=caller_prompt_keys(
             initial_context, graph_run_output_keys(envelope)
         ),

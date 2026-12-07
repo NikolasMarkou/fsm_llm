@@ -9,7 +9,8 @@ inputs, which are the agent's own and which a caller may not give.
 Interface contract: ``pattern_fsm(envelope, *, tools, task_description="", approval=False,
 options=None, output_schema=None, context_keys=(), variables=None) -> dict``: the instantiated FSM as a fresh
 dict (key order is the template's). The variant ``without_tools`` is derived too: selected, when the file declares
-it, for a run whose registry is ``None`` or empty (step 15). ``tools`` is the run's ``ToolRegistry`` (``None`` for a
+it, for a run whose registry is ``None`` or empty (step 15), and so is ``structured`` (``STRUCTURED_VARIANT``):
+selected, when the file declares it, for a run whose ``output_schema`` is set (a graph pattern, plan b6b24aef). ``tools`` is the run's ``ToolRegistry`` (``None`` for a
 pattern with no tools), ``task_description`` is only the retrieval query of a semantic registry,
 ``approval`` selects the ``approval`` variant, ``options`` are the caller's options,
 ``output_schema`` the config's output model, ``context_keys`` the caller's prompt keys (names
@@ -53,6 +54,7 @@ from fsm_llm.tools import ToolRegistry
 __all__ = [
     "APPROVAL_VARIANT",
     "DERIVED_OPTIONS",
+    "STRUCTURED_VARIANT",
     "TOOLLESS_VARIANT",
     "pattern_fsm",
     "refuse_reserved_options",
@@ -66,6 +68,11 @@ APPROVAL_VARIANT = "approval"
 DERIVED_OPTIONS = frozenset(
     {"context_keys", "schema_field_names", "tool_intents", "tools"}
 )
+
+#: The variant a run with an ``output_schema`` selects when the file declares it (a graph pattern: the
+#: engine enforces the structured response format only on a TERMINAL state, so the variant makes
+#: ``conclude`` terminal; plan b6b24aef step 4, D-013). Never a caller's option.
+STRUCTURED_VARIANT = "structured"
 
 #: The variant a run with no tools (``None`` or an empty registry) selects when the file declares it.
 TOOLLESS_VARIANT = "without_tools"
@@ -168,6 +175,8 @@ def pattern_fsm(
     ]
     if TOOLLESS_VARIANT in body.variants and not has_tools(tools):
         variants.append(TOOLLESS_VARIANT)
+    if STRUCTURED_VARIANT in body.variants and output_schema is not None:
+        variants.append(STRUCTURED_VARIANT)
     texts: dict[str, str] = {}
     for name, build in _TOOL_TEXTS.items():
         if name in envelope.variables:

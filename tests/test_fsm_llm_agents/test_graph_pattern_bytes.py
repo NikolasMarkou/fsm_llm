@@ -31,6 +31,9 @@ equal to the handler path, with the tool inputs read as key names, D-001 of plan
 - ``context_key_order``: the refusal keys of a denied call are in another place of the context.
 - ``input_values_dropped``: an observation, a trace entry and a refusal text name the key names of a tool
   input, never its values.
+- ``counter_visible`` and ``approval_flag`` (step 4): the graph's ``no_tool_streak`` and the value of
+  ``approval_required`` in a prompt that lists the whole context (``test_graph_mode_variants.py`` reaches
+  them; no row of the 16 shows either).
 """
 
 from __future__ import annotations
@@ -185,6 +188,12 @@ class TestTheGraphDocuments:
             "max_iterations",
             "context_keys",
             *(("max_reflections",) if name == "reflexion" else ()),
+            # step 4 of plan b6b24aef: the react twin of use_classification and of output_schema
+            *(
+                ("classification", "schema_field_names", "tool_intents")
+                if name == "react"
+                else ()
+            ),
         }
 
     @pytest.mark.parametrize("name", _DOCUMENTS)

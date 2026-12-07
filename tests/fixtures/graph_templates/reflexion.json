@@ -168,9 +168,13 @@
           "clear": [
             "tool_name",
             "tool_input",
-            "should_terminate"
+            "should_terminate",
+            "reasoning"
           ],
           "set": {
+            "iteration_count": {
+              "var": "visits.think"
+            },
             "max_iterations_reached": {
               "if": [
                 {
@@ -2484,6 +2488,25 @@
           "op": "replace",
           "path": "/states/conclude/response_instructions",
           "value": "Write the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports. If the context has a 'refused_actions' list, every action in it was refused by a human approver and was NOT performed: state in the answer that it was not performed because approval was refused, and never say or imply that a refused action was done or will be done."
+        }
+      ],
+      "structured": [
+        {
+          "op": "replace",
+          "path": "/states/conclude/transitions",
+          "value": []
+        },
+        {
+          "op": "remove",
+          "path": "/states/done_ok"
+        },
+        {
+          "op": "remove",
+          "path": "/states/done_forced"
+        },
+        {
+          "op": "remove",
+          "path": "/states/done_stalled"
         }
       ]
     }
