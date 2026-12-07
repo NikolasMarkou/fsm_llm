@@ -3,14 +3,13 @@
 ``tests/fixtures/executables/handler_expected_wave2.json`` records what the HANDLER path does for the
 presets ``code-review``, ``data-extraction``, ``summarize``, ``verified_react`` and ``auto_memory`` and the
 patterns ``maker_checker``, ``debate``, ``evaluator_optimizer`` and ``prompt_chain`` on a scripted model
-(``tests/wave2_frozen.py``). This module proves the fixture faithful TODAY: every scenario is run again on
-the live handler path and must equal its cell. The graph twins of the later steps (3 to 7) are pinned
+(``tests/wave2_frozen.py``). A family still on the handler path (``debate``) is run again on it and must
+equal its cell. The graph twins of the later steps (3 to 7) are pinned
 against the same cells; the step that converts a family flips the ``handler path`` test of that family to
 its graph assertion and keeps the cells untouched. Step 3 of plan 791517ca converted the five presets
 (``code-review``, ``data-extraction``, ``summarize``, ``verified_react``, ``auto_memory``): their cells are
 held equal by the graph run below, in ``outcome``, ``marks`` and ``extra`` with no listed difference (the
-parameters of a tool call are not in a cell), and the writer refuses to run since then
-(``_refuse_after_conversion``): the cells of the four pattern families are still handler paths.
+parameters of a tool call are not in a cell).
 Step 4 converted ``maker_checker``: its four cells are held equal by the graph run too. Step 6
 converted ``evaluator_optimizer``: its six cells likewise (the evaluator is a tool there). Step 7
 converted ``prompt_chain``: its seven cells likewise (a gate is a tool there; ``gate_raises`` included).
@@ -107,11 +106,6 @@ class TestTheHandlerPathStillDoesWhatTheFixtureSays:
         """Flipped by the step that converts the family (see the module text): then it asserts graph mode."""
         assert w._on_handler_path(name)
 
-    def test_the_writer_refuses_once_a_family_is_converted(self):
-        """The fixture is the handler path: the writer would record a graph twin as if it were the handler."""
-        with pytest.raises(SystemExit, match="no longer build a handler-path agent"):
-            w._refuse_after_conversion()
-
 
 class TestTheConvertedFamiliesOnTheGraphEqualTheirCells:
     """Plan 791517ca: the converted families run as graphs and every scenario ends as the handler path did."""
@@ -206,12 +200,3 @@ class TestWhatTheCellsPin:
         outcome = w.cell("data-extraction/structured")["outcome"]
 
         assert outcome["structured_output"] == {"answer": "extracted", "score": 3}
-
-    def test_the_evaluator_is_handed_the_whole_context_today(self):
-        """The break of D2 (plan 791517ca): the callable gets internal keys now and a named copy later."""
-        keys = w.cell("evaluator_optimizer/refine_then_pass")["informational"][
-            "evaluator_context_keys"
-        ][0]
-
-        assert "_conversation_id" in keys
-        assert "task" in keys

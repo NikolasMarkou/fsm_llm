@@ -472,14 +472,6 @@ def build_chain_step_field_instructions(
     )
 
 
-def build_chain_output_response_instructions() -> str:
-    """Build response instructions for the chain output (terminal) state."""
-    return (
-        "Present the final output of the pipeline. Integrate and summarize "
-        "the results from all preceding steps."
-    )
-
-
 # ---------------------------------------------------------------------------
 # Self-Consistency prompts
 # ---------------------------------------------------------------------------

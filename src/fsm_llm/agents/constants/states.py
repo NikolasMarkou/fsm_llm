@@ -43,16 +43,6 @@ class REWOOStates:
     SOLVE = "solve"
 
 
-class EvalOptStates:
-    """States in the Evaluator-Optimizer agent FSM."""
-
-    GENERATE = "generate"
-    EVALUATE = "evaluate"
-    JUDGE = "judge"
-    REFINE = "refine"
-    OUTPUT = "output"
-
-
 class MakerCheckerStates:
     """States in the Maker-Checker agent FSM."""
 

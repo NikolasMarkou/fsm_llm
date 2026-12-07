@@ -14,7 +14,7 @@ became this package at the same dotted path; the import surface is unchanged):
 - ``forced`` -- the forced-stop vocabulary: ``forced_stop_skip``,
   ``recorded_forced_reason``, ``concluded_on_evidence``, ``is_forced_verdict``
 - ``recording`` -- ``record_tool_step``, ``next_step_number``, ``with_feedback``
-- ``freshness`` -- ``make_redraft_handlers`` and ``make_fresh_keys_handler``
+- ``freshness`` -- ``make_fresh_keys_handler``
 - ``run_guards`` -- ``run_evaluation_fn``, ``RUN_ENDING_ERRORS`` and
   ``RunEndingErrorHolder``
 - ``native_fc`` -- ``NativeFCHandlers`` (the eight handlers of a native function-calling run, built by the library
@@ -51,7 +51,7 @@ from .forced import (
     is_forced_verdict,
     recorded_forced_reason,
 )
-from .freshness import make_fresh_keys_handler, make_redraft_handlers
+from .freshness import make_fresh_keys_handler
 from .limiters import ThinkTurnLimiter, make_iteration_limiter
 from .recording import next_step_number, record_tool_step, with_feedback
 from .run_guards import RUN_ENDING_ERRORS, RunEndingErrorHolder, run_evaluation_fn
@@ -69,7 +69,6 @@ __all__ = [
     "is_forced_verdict",
     "make_fresh_keys_handler",
     "make_iteration_limiter",
-    "make_redraft_handlers",
     "next_step_number",
     "recorded_forced_reason",
     "record_tool_step",

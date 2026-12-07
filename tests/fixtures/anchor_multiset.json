@@ -1974,6 +1974,11 @@
       "delta": 1,
       "reason": "plan 791517ca step 7: D-012 anchored in agents/prompt_chain.py (the raising gate keeps its handler behaviour) and D-013 added (gate tool wrapper of the graph prompt_chain); the D-038 token of plan 06a5ec0a moved from the deleted handlers/chain.py to the same file",
       "token": "plan-2026-12-07T050529-791517ca/D-013"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 791517ca step 8: make_redraft_handlers deleted (no shipped pattern binds it), so its plan-2026-09-24T045559-3e4eb3e5/D-013 anchor left freshness.py with the code it guarded",
+      "token": "plan-2026-09-24T045559-3e4eb3e5/D-013"
     }
   ]
 }

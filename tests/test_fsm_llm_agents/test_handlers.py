@@ -626,7 +626,6 @@ _HANDLER_MODULE_OF = {
     "next_step_number": "recording",
     "with_feedback": "recording",
     "record_tool_step": "recording",
-    "make_redraft_handlers": "freshness",
     "make_fresh_keys_handler": "freshness",
     "run_evaluation_fn": "run_guards",
     "RunEndingErrorHolder": "run_guards",
@@ -640,7 +639,7 @@ class TestHandlersPackageLayout:
         import fsm_llm.agents.handlers as package
 
         assert set(package.__all__) == {*_HANDLER_MODULE_OF, "RUN_ENDING_ERRORS"}
-        assert len(package.__all__) == len(set(package.__all__)) == 19
+        assert len(package.__all__) == len(set(package.__all__)) == 18
         for name in package.__all__:
             assert hasattr(package, name), name
 

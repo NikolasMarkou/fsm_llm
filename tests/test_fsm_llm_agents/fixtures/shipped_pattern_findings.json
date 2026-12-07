@@ -1,0 +1,368 @@
+{
+ "auto_memory": {
+  "approval": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "classification": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded_failed:reasoning recorded_ok:reasoning",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "document": {
+   "warning body": "think",
+   "warning contract/undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded_failed:agent_trace recorded_ok:agent_trace",
+   "warning contract/undeclared-read": "conclude:forced_stop_reason"
+  },
+  "plain": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "structured": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "warning silent-state": "call_failed denied no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "conclude run_calc"
+  }
+ },
+ "code-review": {
+  "approval": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "classification": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded_failed:reasoning recorded_ok:reasoning",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "document": {
+   "warning body": "think",
+   "warning contract/undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded_failed:agent_trace recorded_ok:agent_trace",
+   "warning contract/undeclared-read": "conclude:forced_stop_reason"
+  },
+  "plain": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "structured": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "warning silent-state": "call_failed denied no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "conclude run_calc"
+  }
+ },
+ "data-extraction": {
+  "approval": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "classification": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded_failed:reasoning recorded_ok:reasoning",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "document": {
+   "warning body": "think",
+   "warning contract/undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded_failed:agent_trace recorded_ok:agent_trace",
+   "warning contract/undeclared-read": "conclude:forced_stop_reason"
+  },
+  "plain": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "structured": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "warning silent-state": "call_failed denied no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "conclude run_calc"
+  }
+ },
+ "debate": {
+  "default": {
+   "warning silent-state": "counter critique judge propose"
+  },
+  "document": {
+   "warning contract/cycle-no-exit": "propose",
+   "warning contract/undeclared-read": "judge:current_round"
+  }
+ },
+ "evaluator_optimizer": {
+  "context_keys": {
+   "error undeclared-input": "evaluate:previous_output judge:forced_stop_reason judge:refinement_feedback refine:previous_output",
+   "warning redundant-gate": "generate",
+   "warning silent-state": "generate refine"
+  },
+  "default": {
+   "error undeclared-input": "evaluate:previous_output judge:forced_stop_reason judge:refinement_feedback refine:previous_output",
+   "warning redundant-gate": "generate",
+   "warning silent-state": "generate refine"
+  },
+  "document": {
+   "warning contract/undeclared-input": "evaluate:previous_output judge:agent_trace judge:forced_stop_reason judge:refinement_count judge:refinement_feedback refine:previous_output"
+  }
+ },
+ "maker_checker": {
+  "cap": {
+   "error undeclared-input": "check:check_turns check:previous_draft output:forced_stop_reason output:unscored_draft revise:forced_stop_reason revise:previous_draft",
+   "warning silent-state": "check make revise"
+  },
+  "document": {
+   "warning contract/undeclared-input": "check:check_turns check:previous_draft output:agent_trace output:forced_stop_reason output:unscored_draft revise:agent_trace revise:forced_stop_reason revise:previous_draft"
+  },
+  "no_cap": {
+   "error undeclared-input": "check:check_turns check:previous_draft output:forced_stop_reason output:unscored_draft revise:forced_stop_reason revise:previous_draft",
+   "warning silent-state": "check make revise"
+  }
+ },
+ "native_fc": {
+  "default": {
+   "error undeclared-read": "call_model:force_final_pending call_model:repair_pending force_final:repair_pending run_tools:force_final_pending run_tools:loop_end run_tools:repair_pending",
+   "warning silent-state": "conclude run_tools"
+  },
+  "document": {
+   "warning contract/undeclared-read": "call_model:force_final_pending call_model:repair_pending force_final:repair_pending run_tools:force_final_pending run_tools:loop_end run_tools:repair_pending"
+  }
+ },
+ "orchestrator": {
+  "default": {
+   "warning silent-state": "collect delegate orchestrate"
+  },
+  "document": {}
+ },
+ "plan_execute": {
+  "default": {
+   "warning silent-state": "check_result execute_step plan replan"
+  },
+  "document": {
+   "warning contract/cycle-no-exit": "execute_step",
+   "warning contract/undeclared-read": "check_result:all_steps_complete check_result:step_failed"
+  },
+  "without_tools": {
+   "warning silent-state": "check_result execute_step plan replan"
+  }
+ },
+ "prompt_chain": {
+  "default": {
+   "error undeclared-input": "output:forced_stop_reason"
+  },
+  "document": {
+   "warning contract/undeclared-input": "output:forced_stop_reason step_1:chain_results"
+  },
+  "one": {
+   "error undeclared-input": "output:forced_stop_reason"
+  },
+  "one_gated": {
+   "error undeclared-input": "output:forced_stop_reason output:gate_passed"
+  },
+  "three": {
+   "error undeclared-input": "output:forced_stop_reason"
+  },
+  "three_all_gated": {
+   "error undeclared-input": "step_1:forced_stop_reason step_1:gate_passed",
+   "warning validator-warning": "gate_1 gate_2"
+  },
+  "three_middle_gated": {
+   "error undeclared-input": "step_2:forced_stop_reason step_2:gate_passed",
+   "warning redundant-gate": "step_2"
+  }
+ },
+ "react": {
+  "approval": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "classification": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded_failed:reasoning recorded_ok:reasoning",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "document": {
+   "warning body": "think",
+   "warning contract/undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded_failed:agent_trace recorded_ok:agent_trace",
+   "warning contract/undeclared-read": "conclude:forced_stop_reason"
+  },
+  "plain": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "structured": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "warning silent-state": "call_failed denied no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "conclude run_calc"
+  }
+ },
+ "react_base": {
+  "default": {
+   "warning silent-state": "act think",
+   "warning ungated-key": "think"
+  },
+  "document": {
+   "warning body": "think",
+   "warning contract/cycle-no-exit": "think",
+   "warning contract/undeclared-read": "act:max_iterations_reached act:observation_count think:max_iterations_reached think:observation_count"
+  }
+ },
+ "reflexion": {
+  "approval": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak remember:forced_stop_reason think:forced_stop_reason",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning hollow-state": "reflect",
+   "warning narration-state": "conclude",
+   "warning redundant-gate": "evaluate",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled evaluate no_tool note premature recorded_failed recorded_ok reflect refused remember stalled start think tool_ran warn",
+   "warning ungated-key": "evaluate think",
+   "warning validator-warning": "run_calc"
+  },
+  "document": {
+   "warning body": "evaluate reflect think",
+   "warning contract/undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded_failed:agent_trace recorded_ok:agent_trace remember:forced_stop_reason think:forced_stop_reason",
+   "warning contract/undeclared-read": "conclude:forced_stop_reason"
+  },
+  "plain": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak remember:forced_stop_reason think:forced_stop_reason",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning hollow-state": "reflect",
+   "warning narration-state": "conclude",
+   "warning redundant-gate": "evaluate",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled evaluate no_tool note premature recorded_failed recorded_ok reflect refused remember stalled start think tool_ran warn",
+   "warning ungated-key": "evaluate think",
+   "warning validator-warning": "run_calc"
+  },
+  "structured": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak remember:forced_stop_reason think:forced_stop_reason",
+   "warning hollow-state": "reflect",
+   "warning redundant-gate": "evaluate",
+   "warning silent-state": "call_failed denied evaluate no_tool note premature recorded_failed recorded_ok reflect refused remember stalled start think tool_ran warn",
+   "warning ungated-key": "evaluate think",
+   "warning validator-warning": "run_calc"
+  }
+ },
+ "rewoo": {
+  "default": {
+   "warning hollow-state": "plan_all",
+   "warning silent-state": "execute_plans plan_all"
+  },
+  "document": {
+   "warning body": "plan_all"
+  }
+ },
+ "summarize": {
+  "approval": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "classification": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded_failed:reasoning recorded_ok:reasoning",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "document": {
+   "warning body": "think",
+   "warning contract/undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded_failed:agent_trace recorded_ok:agent_trace",
+   "warning contract/undeclared-read": "conclude:forced_stop_reason"
+  },
+  "plain": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "structured": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "warning silent-state": "call_failed denied no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "conclude run_calc"
+  }
+ },
+ "verified_react": {
+  "approval": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "classification": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded_failed:reasoning recorded_ok:reasoning",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "document": {
+   "warning body": "think",
+   "warning contract/undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak recorded_failed:agent_trace recorded_ok:agent_trace",
+   "warning contract/undeclared-read": "conclude:forced_stop_reason"
+  },
+  "plain": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "error undeclared-read": "conclude:forced_stop_reason",
+   "warning narration-state": "conclude",
+   "warning silent-state": "call_failed denied done_forced done_ok done_stalled no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "run_calc"
+  },
+  "structured": {
+   "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",
+   "warning silent-state": "call_failed denied no_tool note premature recorded_failed recorded_ok refused stalled start think tool_ran warn",
+   "warning ungated-key": "think",
+   "warning validator-warning": "conclude run_calc"
+  }
+ }
+}

@@ -1,7 +1,6 @@
-"""Loop freshness of the agent patterns (plan d454fd62 step 88): ``make_redraft_handlers`` (a state that
-redoes a draft) and ``make_fresh_keys_handler`` (a producing state that must re-extract its keys). Core
-extracts a key only while it is unset, so both clear on entry. The function bodies are the old
-``agents/handlers.py`` ones; the plain clear is core ``clear_keys_delta``."""
+"""Loop freshness of the agent patterns (plan d454fd62 step 88): ``make_fresh_keys_handler``, for a
+producing state that must re-extract its keys. Core extracts a key only while it is unset, so it clears on
+entry. The function body is the old ``agents/handlers.py`` one; the plain clear is core ``clear_keys_delta``."""
 
 from __future__ import annotations
 
@@ -12,53 +11,6 @@ from fsm_llm.agents.constants import RESULT_DROPPED_CONTEXT_KEYS
 from fsm_llm.context.commit import clear_keys_delta
 
 from .forced import is_forced_verdict, recorded_forced_reason
-
-
-# DECISION plan-2026-09-24T045559-3e4eb3e5/D-013: core extracts a key only
-# while it is unset (pipeline skip-if-set), so a draft or verdict left in
-# context is never re-judged and
-# a redo loop replays round 1. Do NOT clear these keys on entry to the JUDGING
-# state instead: that erases the limiter's forced pass (PRE_TRANSITION runs
-# before entry) and the loop runs to the 3x ceiling. Do NOT delete the draft
-# without stashing it: the redo state's prompt must still see it.
-def make_redraft_handlers(
-    draft_key: str,
-    previous_key: str,
-    *,
-    clear_on_exit: tuple[str, ...] = (),
-) -> tuple[
-    Callable[[dict[str, Any]], dict[str, Any]],
-    Callable[[dict[str, Any]], dict[str, Any]],
-]:
-    """
-    Build the (entry, exit) handler pair for a state that redoes a draft.
-
-    Args:
-        draft_key: The key the redo state must re-extract.
-        previous_key: Visible key the old draft is moved to on entry.
-        clear_on_exit: Keys deleted on exit, once the redo state has
-            consumed them (e.g. feedback the next judge must rewrite).
-
-    Returns:
-        ``(on_entry, on_exit)``, for ``on_state_entry`` and ``on_state_exit``
-        of the redo state. Each returns a context delta in which ``None``
-        deletes a key; neither raises. ``on_exit`` restores ``draft_key``
-        from ``previous_key`` when the redo state produced no new draft.
-    """
-
-    def on_entry(context: dict[str, Any]) -> dict[str, Any]:
-        delta: dict[str, Any] = {draft_key: None}
-        if context.get(draft_key) is not None:
-            delta[previous_key] = context[draft_key]
-        return delta
-
-    def on_exit(context: dict[str, Any]) -> dict[str, Any]:
-        delta: dict[str, Any] = dict.fromkeys(clear_on_exit)
-        if context.get(draft_key) is None:
-            delta[draft_key] = context.get(previous_key)
-        return delta
-
-    return on_entry, on_exit
 
 
 # DECISION plan-2026-09-29T103145-06a5ec0a/D-008: loop freshness is ONE rule,

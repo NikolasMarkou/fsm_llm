@@ -7,11 +7,10 @@ the handler code only they used. A graph twin is pinned against what the handler
 the handler path are frozen here, before any of them is converted, as data:
 ``tests/fixtures/executables/handler_expected_wave2.json``.
 
-The fixture is written ONCE from the handler path at commit bdeb87da (the parent of this plan) by
-``python -m tests.wave2_frozen --write``. That command refuses to run once any scenario of the table builds
-a graph-mode agent (``_refuse_after_conversion``): after a conversion the live agent is the graph twin, and a
-rewrite would record the twin as if it were the handler path. A difference between a graph twin and a cell is
-a graph that now behaves otherwise; nothing may edit the file by hand to make a graph run pass.
+The fixture was written ONCE from the handler path at commit bdeb87da (the parent of this plan). No command
+of this tree rewrites it: the live agent of a converted family is the graph twin, and a rewrite would record
+the twin as if it were the handler path. A difference between a graph twin and a cell is a graph that now
+behaves otherwise; nothing may edit the file by hand to make a graph run pass.
 
 Interface contract:
 
@@ -34,8 +33,6 @@ Interface contract:
   raises is recorded as ``{"raised": <type name>}`` in ``outcome``, never propagated.
 - ``data() -> dict`` and ``cell(name) -> dict``: the parsed fixture (cached) and one scenario of it; a name
   the freeze never ran is a ``KeyError`` that says how to extend the freeze.
-- ``freeze() -> dict``: every scenario run once (the content of the fixture); ``python -m tests.wave2_frozen
-  --write`` writes it.
 
 Scenarios a later step must match (``outcome`` and ``marks`` equal, ``extra`` equal; ``informational`` only
 where the step names the break):
@@ -62,7 +59,6 @@ from __future__ import annotations
 
 import functools
 import json
-import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -712,19 +708,6 @@ def _on_handler_path(name: str) -> bool:
     return envelope is not None and not is_graph_pattern(envelope)
 
 
-def freeze() -> dict[str, Any]:
-    """Every scenario run once: the content of the fixture."""
-    cells = {name: run_scenario(name) for name in SCENARIOS}
-    return {
-        "_meta": {
-            "frozen_at": FROZEN_AT,
-            "source": "the handler path of the wave-two patterns and presets, before plan 791517ca converts them",
-            "scenarios": len(cells),
-        },
-        "scenarios": cells,
-    }
-
-
 @functools.cache
 def data() -> dict[str, Any]:
     loaded: dict[str, Any] = json.loads(PATH.read_text(encoding="utf-8"))
@@ -740,29 +723,3 @@ def cell(name: str) -> dict[str, Any]:
             f"handler_expected_wave2.json has no cell {name!r}: {REGENERATE}"
         ) from None
     return found
-
-
-def _refuse_after_conversion() -> None:
-    converted = [name for name in SCENARIOS if not _on_handler_path(name)]
-    if converted:
-        raise SystemExit(
-            f"refusing to write: {len(converted)} scenario(s) no longer build a handler-path agent "
-            f"(first: {converted[0]}). {REGENERATE}"
-        )
-
-
-def main(argv: list[str]) -> int:
-    if argv != ["--write"]:
-        print("usage: python -m tests.wave2_frozen --write", file=sys.stderr)
-        return 2
-    _refuse_after_conversion()
-    PATH.write_text(
-        json.dumps(freeze(), indent=1, sort_keys=True, ensure_ascii=True) + "\n",
-        encoding="utf-8",
-    )
-    print(f"wrote {PATH}")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))

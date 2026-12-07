@@ -3068,7 +3068,6 @@ class TestStateClassesNameEveryState:
             ("OrchestratorStates", "orchestrator"),
             ("ADaPTStates", "adapt"),
             ("DebateStates", "debate"),
-            ("EvalOptStates", "evalopt"),
             ("MakerCheckerStates", "maker_checker"),
             ("SelfConsistencyStates", "self_consistency"),
         ],

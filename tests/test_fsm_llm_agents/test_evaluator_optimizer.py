@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm.agents.constants import ContextKeys, Defaults, EvalOptStates
+from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import AgentConfig, EvaluationResult
 from fsm_llm.agents.evaluator_optimizer import EvaluatorOptimizerAgent
 from fsm_llm.core.definitions import (
@@ -234,10 +234,6 @@ class TestEvaluationResultModel:
 class TestEvalOptConstants:
     """Tests for EvalOpt-specific constants."""
 
-    def test_evalopt_states(self):
-        assert EvalOptStates.EVALUATE == "evaluate"
-        assert EvalOptStates.REFINE == "refine"
-
     def test_context_keys_generated_output(self):
         assert hasattr(ContextKeys, "GENERATED_OUTPUT")
         assert isinstance(ContextKeys.GENERATED_OUTPUT, str)
@@ -366,7 +362,7 @@ class TestGenerateStateNeverBlocks:
         transitions = build_evalopt_fsm()["states"]["generate"]["transitions"]
         fallbacks = [t for t in transitions if not t.get("conditions")]
         assert len(fallbacks) == 1
-        assert fallbacks[0]["target_state"] == EvalOptStates.EVALUATE
+        assert fallbacks[0]["target_state"] == "evaluate"
         assert fallbacks[0]["priority"] > max(
             t["priority"] for t in transitions if t.get("conditions")
         )
