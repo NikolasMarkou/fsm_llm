@@ -22,7 +22,8 @@ Interface contract:
 - ``HookSpy``: ``with HookSpy() as spy`` records one entry per run loop call (``max_steps``,
   whether a time budget was set, whether a ``before_step`` hook was given) and the step numbers that
   hook received; the hook is wrapped, never replaced, so the run is unchanged. ``spy.runs``.
-- ``StandInClock``: a ``time`` stand-in whose ``monotonic()`` is one second later on every read.
+- ``StandInClock``: a ``time`` stand-in whose ``monotonic()`` is one second later on every read
+  (``step=0.0``: it never moves).
 - ``SettableClock``: a stand-in for ``fsm_llm.engine.fsm.budget._monotonic`` that moves only when a
   row sets ``now`` (patch it in with ``monkeypatch.setattr``).
 - ``event_types(log)`` and ``requests_paired(log)``: the event types of a log in ``events_of`` order,
@@ -185,10 +186,13 @@ def _first_ts(log: Any, cid: str) -> tuple[str, str]:
 
 
 class StandInClock:
-    """A ``time`` stand-in: ``monotonic`` is one second later on every read, the rest is real."""
+    """A ``time`` stand-in: ``monotonic`` is ``step`` seconds later on every read, the rest is real.
 
-    def __init__(self, start: float = 1000.0) -> None:
-        self._ticks = itertools.count(start, 1.0)
+    ``step=0.0`` is a clock that does not move: a seconds budget measured on it is never spent.
+    """
+
+    def __init__(self, start: float = 1000.0, step: float = 1.0) -> None:
+        self._ticks = itertools.count(start, step)
 
     def monotonic(self) -> float:
         return next(self._ticks)
@@ -363,6 +367,23 @@ def _failing_tools() -> Any:
     return registry
 
 
+@contextmanager
+def _stand_in_clocks() -> Iterator[None]:
+    """The clocks of a timed agent row: no budget of it is measured on the wall clock.
+
+    The agent's clock moves one second per read, so the run loop is handed what is left of
+    ``timeout_seconds`` after two reads; the engine's loop measures that remainder on a clock that
+    does not move. With the real clock there the row raced its 1.5 second remainder and failed on a
+    loaded machine. The row records that a seconds budget was set, never that it was spent (a spent
+    one is pinned on fake clocks by the run loop and agent driver tests).
+    """
+    with (
+        mock.patch("fsm_llm.agents.base.runs.time", StandInClock()),
+        mock.patch("fsm_llm.engine.api.run.time", StandInClock(step=0.0)),
+    ):
+        yield
+
+
 def _agent_case(
     work_dir: Path,
     name: str,
@@ -380,11 +401,7 @@ def _agent_case(
 
         double = models[model]()
         out: dict[str, Any] = {}
-        stand_in = (
-            mock.patch("fsm_llm.agents.base.runs.time", StandInClock())
-            if clock
-            else nullcontext()
-        )
+        stand_in = _stand_in_clocks() if clock else nullcontext()
         try:
             with stand_in:
                 agent = build(double, log)
