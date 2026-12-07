@@ -1009,6 +1009,46 @@ class TestAGraphToolRunsOncePerCall:
         assert {"result1", "result2", "result3"} <= set(re.findall(r"result\d", text))
 
 
+class TestAFailedToolIsNotAnUnknownOutcome:
+    """Step 8 smoke (plan b6b24aef): a tool that raised ran and FAILED; only a timeout is an unknown outcome.
+
+    The first live run found the failed-call state writing ``[TOOL OUTCOME UNKNOWN] ... stopped waiting``
+    for every failed call, so the model was told a tool that raised might still be running.
+    """
+
+    @staticmethod
+    def _raising() -> ToolRegistry:
+        registry = ToolRegistry()
+
+        def boom(params: dict) -> str:
+            raise RuntimeError("no such file")
+
+        registry.register_function(
+            boom,
+            name="search",
+            description="Tool search {x}",
+            parameter_schema={"properties": {"x": {"type": "string"}}},
+        )
+        return registry
+
+    @pytest.mark.parametrize("document", ["react", "reflexion"])
+    def test_a_tool_that_raised_reads_as_failed_with_its_reason(self, document):
+        result = _agent(document, tools=self._raising()).run(runs._TASK)
+        text = json.dumps(result.final_context["observations"])
+        assert "[TOOL FAILED] Error: Tool 'search' failed (" in text
+        assert "OUTCOME UNKNOWN" not in text
+        entry = result.final_context["agent_trace"][0]
+        assert entry["tool_status"] == "failed"
+        assert entry["observation"].startswith("[TOOL FAILED]")
+
+    @pytest.mark.parametrize("document", ["react", "reflexion"])
+    def test_a_tool_that_timed_out_still_reads_as_unknown(self, document):
+        result = _agent(document, tools=runs._slow_tools()).run(runs._TASK)
+        text = json.dumps(result.final_context["observations"])
+        assert "[TOOL OUTCOME UNKNOWN]" in text and "[TOOL FAILED]" not in text
+        assert result.final_context["agent_trace"][0]["tool_status"] == "unknown"
+
+
 class TestTheHitlRuleOfAGraphPattern:
     def _document(self, *, claim: bool, gated: bool) -> dict[str, Any]:
         document = json.loads(runs.graph_doc("react").read_text(encoding="utf-8"))

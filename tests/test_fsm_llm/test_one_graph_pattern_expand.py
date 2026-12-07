@@ -364,16 +364,16 @@ _BUILTIN_DIGESTS = {
     # code-review, data-extraction, summarize, verified_react) keep their request bytes but extend the base
     # by its new id, so only their TEMPLATE identity (the document text) moved
     "react": (
-        "8014464af4128c21aea1353b568a74f8275c8d8039adc1d8df39a98b03acd180",
-        "b4b12da43c5d9058d987bee9d6052d8d33920adb1595d481cebe5cf18747edef",
+        "1dc53995610ca1beceaf9827302c43655adc428d6b07cf569d7046ab4b937a5f",
+        "71746e83c21e9959f6124c21ae4daecdc7917c058c5537c8a74c3e35d11ceaab",
     ),
     "react_base": (
         "5be94b2d88a1480488d8e4b27b302cae36cdcdcebc5946f836f6f84109937b75",
         "5f0f9191d45567628fdd453bfd5c2231a1f9814bade8097ce503e88d60aa882c",
     ),
     "reflexion": (
-        "66cee1fddbe53a782cff372466c8c1949ac48acf23c4d9a697399a5a21f02b31",
-        "c33fed045f8e4a408d34df4a4e60fa6fec34e3b871a56d6796e66381fb582d1f",
+        "55a5e530dd734be5b290910cd3cdc6252df0bd99fe52d8cebb553e9d5d3a7c29",
+        "b41a1b4587501e0840661eb54b96f0b415cd8862b67a1e9344f1759cfbedeeb6",
     ),
     "rewoo": (
         "bac16d01f28a7f7d7aa40e14f6d19ce3a58d13563f996f8b88a0f59fb904bea9",

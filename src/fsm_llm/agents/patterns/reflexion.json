@@ -1156,12 +1156,37 @@
                     },
                     " | Result: ",
                     {
-                      "cat": [
-                        "[TOOL OUTCOME UNKNOWN] Error: Tool '",
+                      "if": [
                         {
-                          "var": "tool_name"
+                          "==": [
+                            {
+                              "var": "call_result.reason"
+                            },
+                            "tool_timeout"
+                          ]
                         },
-                        "' stopped waiting; its outcome is unknown"
+                        {
+                          "cat": [
+                            "[TOOL OUTCOME UNKNOWN] Error: Tool '",
+                            {
+                              "var": "tool_name"
+                            },
+                            "' stopped waiting; its outcome is unknown"
+                          ]
+                        },
+                        {
+                          "cat": [
+                            "[TOOL FAILED] Error: Tool '",
+                            {
+                              "var": "tool_name"
+                            },
+                            "' failed (",
+                            {
+                              "var": "call_result.reason"
+                            },
+                            ")"
+                          ]
+                        }
                       ]
                     }
                   ]
@@ -1196,12 +1221,37 @@
                     },
                     "observation",
                     {
-                      "cat": [
-                        "[TOOL OUTCOME UNKNOWN] Error: Tool '",
+                      "if": [
                         {
-                          "var": "tool_name"
+                          "==": [
+                            {
+                              "var": "call_result.reason"
+                            },
+                            "tool_timeout"
+                          ]
                         },
-                        "' stopped waiting; its outcome is unknown"
+                        {
+                          "cat": [
+                            "[TOOL OUTCOME UNKNOWN] Error: Tool '",
+                            {
+                              "var": "tool_name"
+                            },
+                            "' stopped waiting; its outcome is unknown"
+                          ]
+                        },
+                        {
+                          "cat": [
+                            "[TOOL FAILED] Error: Tool '",
+                            {
+                              "var": "tool_name"
+                            },
+                            "' failed (",
+                            {
+                              "var": "call_result.reason"
+                            },
+                            ")"
+                          ]
+                        }
                       ]
                     },
                     "tool_input_keys",
