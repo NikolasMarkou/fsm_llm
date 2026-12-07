@@ -19,6 +19,7 @@ strict: true
 exclude_docs: |
   AGENTS.md
   /README.md
+  /2026_one_graph.md
 
 # mkdocs 1.6 `validation`: each of these is `info` by default, which strict mode does not fail on.
 validation:
