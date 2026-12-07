@@ -86,7 +86,7 @@ from fsm_llm.agents.pattern_callables import (
 )
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.run_hooks.hooks import hook_callables
-from fsm_llm.agents.tools import refuse_execute_without_gated
+from fsm_llm.agents.tools import has_tools, refuse_execute_without_gated
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
     DEFAULT_CALL_RESULT_KEY,
@@ -153,10 +153,15 @@ def graph_api_kwargs(agent: PatternAgent) -> dict[str, Any]:
         )
     out: dict[str, Any] = {}
     if wrapped_callables(agent.envelope):
-        # the wrapper's own registry, never the agent's: nothing else can name the tool
-        out["tools"] = callable_registry(
-            agent.envelope, agent._options, agent._callables
+        # the wrappers' own registry, never the agent's: nothing else can name the tools
+        wrappers = callable_registry(
+            agent.envelope,
+            agent._options,
+            agent._callables,
+            timeout_seconds=agent._api_kwargs.get("handler_timeout"),
         )
+        if has_tools(wrappers):  # a chain with no gate wraps nothing
+            out["tools"] = wrappers
     elif agent.tools is not None:
         out["tools"] = agent.tools
     if agent.hitl is not None:

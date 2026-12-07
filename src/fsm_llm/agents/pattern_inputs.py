@@ -22,7 +22,9 @@ ReAct, REWOO and Plan-and-Execute prompts) and ``context_names`` (the key names,
 message, D-021), merged after those. Raises ``AgentError`` for an option named
 ``approval`` or like a derived input; ``ValueError`` for a context key that is ``agent_trace`` or
 internal-prefixed (as the builder always did); ``InstantiationError`` for what the envelope
-refuses. A generator body (``prompt_chain``, D-019) is written by ``GENERATORS`` from the options.
+refuses. A generator body (D-019) is written by ``GENERATORS`` from the options. A chain template (it
+declares ``chain_states``) gets the options ``chain_states``, ``chain_gates`` and ``chain_output`` derived
+from ``steps`` and the step texts put in after the expansion (``pattern_chain``).
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from fsm_llm.agents.fsm_definitions._loop import (
     _schema_field_names,
     loop_field_context_keys,
 )
+from fsm_llm.agents.pattern_chain import CHAIN_DERIVED_OPTIONS, chain_instance
 from fsm_llm.agents.pattern_tools import tool_options
 from fsm_llm.agents.prompts import (
     build_execute_step_instructions,
@@ -66,7 +69,13 @@ APPROVAL_VARIANT = "approval"
 
 #: The options the agent fills itself (a caller cannot give them).
 DERIVED_OPTIONS = frozenset(
-    {"context_keys", "schema_field_names", "tool_intents", "tools"}
+    {
+        "context_keys",
+        "schema_field_names",
+        "tool_intents",
+        "tools",
+        *CHAIN_DERIVED_OPTIONS,
+    }
 )
 
 #: The variant a run with an ``output_schema`` selects when the file declares it (a graph pattern: the
@@ -209,10 +218,20 @@ def pattern_fsm(
         if tools is None:
             raise AgentError("the classification variant needs the run's tools")
         values["tool_intents"] = tools.to_classification_schema()["intents"]
-    return instantiate_body(
+    restore: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    if CHAIN_DERIVED_OPTIONS[0] in declared:
+        # the records of the chain, with placeholders for the operator text: it never meets the
+        # expander (`pattern_chain`), so the option that holds it is emptied here
+        records, restore = chain_instance(
+            values.get("steps", body.options.get("steps"))
+        )
+        values.update(records)
+        values["steps"] = []
+    fsm = instantiate_body(
         envelope,
         values,
         variants=variants,
         variables={**texts, **(variables or {})},
         generators=GENERATORS.get,
     )
+    return fsm if restore is None else restore(fsm)

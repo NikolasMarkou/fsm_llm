@@ -6,20 +6,10 @@ import pytest
 
 from fsm_llm.agents.constants import (
     ContextKeys,
-    Defaults,
     ErrorMessages,
-    HandlerNames,
     PromptChainStates,
 )
 from fsm_llm.agents.definitions import AgentConfig, ChainStep
-from fsm_llm.agents.fsm_definitions import build_prompt_chain_fsm
-from fsm_llm.agents.fsm_definitions.prompt_chain import chain_options
-from fsm_llm.agents.handlers.context import HandlerContext
-from fsm_llm.agents.handlers.library_react import (
-    chain_gate_checker,
-    iteration_limiter,
-)
-from fsm_llm.agents.pattern_files import load_envelope
 from fsm_llm.agents.prompt_chain import PromptChainAgent
 from fsm_llm.core.definitions import (
     AgentError,
@@ -30,6 +20,7 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
 from fsm_llm.llm import LLMInterface
+from tests.pattern_fsms import build_prompt_chain_fsm
 
 
 def _make_step(step_id: str, name: str, validation_fn=None) -> ChainStep:
@@ -189,7 +180,7 @@ class TestPromptChainCreation:
 
 
 class TestBuildPromptChainFsm:
-    """Tests for build_prompt_chain_fsm function."""
+    """The FSM of a chain: the graph template instantiated for it (``tests/pattern_fsms.py``)."""
 
     def test_single_step_state_count(self):
         chain = _make_chain(1)
@@ -347,99 +338,18 @@ class TestPromptChainConstants:
         assert hasattr(ContextKeys, "SHOULD_TERMINATE")
         assert isinstance(ContextKeys.SHOULD_TERMINATE, str)
 
-    def test_handler_name_chain_gate_checker(self):
-        assert HandlerNames.CHAIN_GATE_CHECKER == "ChainGateChecker"
-
     def test_error_message_empty_chain(self):
         assert "empty" in ErrorMessages.EMPTY_CHAIN.lower()
 
 
 # -------------------------------------------------------------------------
-# Internal handler logic (unit testable without LLM)
+# The answer (unit testable without LLM)
 # -------------------------------------------------------------------------
 
 
-def _gates(chain):
-    """The gate handlers the file binds, built from the library for *chain* (plan a555dcfe step 11)."""
-    context = HandlerContext(
-        options=chain_options(chain),
-        callables={"validation_fns": [step.validation_fn for step in chain]},
-    )
-    return chain_gate_checker(context)
-
-
-def _limiter(chain):
-    """The iteration limiter body the file binds for *chain*."""
-    binding = load_envelope("prompt_chain").body.handlers[1]
-    context = HandlerContext(options=chain_options(chain))
-    return iteration_limiter(context, binding)[0].execution_lambda
-
-
-class TestPromptChainHandlers:
-    """Tests for the library handlers of a chain without requiring LLM.
-
-    The rows below reached the closures through ``agent._make_gate_checker(i)`` and
-    ``agent._make_iteration_limiter()`` before the chain became a pattern file; those two methods
-    are gone, the rows read the same closures from the factories the file binds.
-    """
-
-    def test_gate_checker_sets_step_index(self):
-        chain = _make_chain(3)
-        gate_fn = _gates(chain)[0].execution_lambda
-        context = {}
-        result = gate_fn(context)
-        assert result[ContextKeys.CHAIN_STEP_INDEX] == 1
-
-    def test_gate_checker_accumulates_step_result(self):
-        chain = _make_chain(3)
-        gate_fn = _gates(chain)[0].execution_lambda
-        context = {
-            ContextKeys.CHAIN_STEP_RESULT: "Step 0 output",
-            ContextKeys.CHAIN_RESULTS: [],
-        }
-        result = gate_fn(context)
-        assert "Step 0 output" in result[ContextKeys.CHAIN_RESULTS]
-
-    def test_gate_checker_validation_passes(self):
-        chain = [
-            _make_step("s0", "Step 0", validation_fn=lambda ctx: True),
-            _make_step("s1", "Step 1"),
-        ]
-        gate_fn = _gates(chain)[0].execution_lambda
-        context = {}
-        result = gate_fn(context)
-        assert result.get(ContextKeys.GATE_PASSED) is True
-
-    def test_gate_checker_validation_fails_terminates(self):
-        chain = [
-            _make_step("s0", "Step 0", validation_fn=lambda ctx: False),
-            _make_step("s1", "Step 1"),
-        ]
-        gate_fn = _gates(chain)[0].execution_lambda
-        context = {}
-        result = gate_fn(context)
-        assert result.get(ContextKeys.GATE_PASSED) is False
-        # Routed on by the gate edge; caller context cannot seed it.
-        assert result.get(ContextKeys.FORCED_STOP_REASON) == "gate_failed"
-
-    def test_iteration_limiter_increments(self):
-        chain = _make_chain(2)
-        limiter = _limiter(chain)
-        context = {ContextKeys.ITERATION_COUNT: 3}
-        result = limiter(context)
-        assert result[ContextKeys.ITERATION_COUNT] == 4
-
-    def test_limiter_triggers_at_max_minus_one_not_max_minus_two(self):
-        # D-013 (item 15): the early limiter fires at count max - 1, not before.
-        limiter = _limiter(_make_chain(2))
-        limit = 2 * Defaults.FSM_BUDGET_MULTIPLIER
-
-        before = limiter({ContextKeys.ITERATION_COUNT: limit - 3})
-        assert before == {ContextKeys.ITERATION_COUNT: limit - 2}
-
-        at = limiter({ContextKeys.ITERATION_COUNT: limit - 2})
-        assert at[ContextKeys.ITERATION_COUNT] == limit - 1
-        assert at[ContextKeys.SHOULD_TERMINATE] is True
+class TestPromptChainAnswer:
+    """Where a chain's answer comes from. The gate rules are the graph's own
+    (``test_pattern_prompt_chain.py``, ``test_wave2_frozen.py``)."""
 
     # D-046 (plan 07ad3f8c): ``final_answer`` is no answer source; only a
     # model bulk reply ever wrote it.

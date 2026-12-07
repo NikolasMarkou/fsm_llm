@@ -81,8 +81,7 @@ def make_fresh_keys_handler(
     after round 1. Clearing it on entry to the state that produces it lets
     that state's extraction run again.
 
-    Interface contract (ReAct think, Reflexion, PlanExecute, Debate,
-    PromptChain; register with ``on_state_entry(<producing state>)``; a key
+    Interface contract (ReAct think, PlanExecute, Debate; register with ``on_state_entry(<producing state>)``; a key
     another state writes for this one to read, such as ``agent_feedback``, is
     cleared with ``on_state_exit(<consuming state>)`` instead, D-029):
         - ``keys``: non-empty; the context keys the producing state writes.

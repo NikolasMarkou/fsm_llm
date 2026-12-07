@@ -12,31 +12,1064 @@
   },
   "requires": {
     "tools": "none",
-    "handlers": [
-      "agents.chain_gate_checker",
-      "agents.iteration_limiter"
-    ],
     "callables": [
       "chain"
     ]
   },
   "capabilities": [],
   "lifecycle": "builtin",
+  "variables": [],
   "body": {
-    "generator": "agents.prompt_chain",
-    "handlers": [
-      {
-        "handler": "agents.chain_gate_checker",
-        "on": "entry"
+    "fsm": {
+      "template": {
+        "id": "prompt_chain_graph"
       },
-      {
-        "handler": "agents.iteration_limiter",
-        "on": "state",
-        "keys": [
-          "should_terminate"
+      "name": "prompt_chain_agent",
+      "description": "Prompt chain agent",
+      "initial_state": "step_0",
+      "persona": "You are a methodical AI assistant that processes tasks through a structured pipeline of steps. Execute each step carefully, building on the results of previous steps.",
+      "states": {
+        "$each": [
+          {
+            "over": {
+              "var": "options.chain_states"
+            },
+            "as": "rec",
+            "do": {
+              "$key": {
+                "var": "rec.id"
+              },
+              "$value": {
+                "id": {
+                  "$": {
+                    "var": "rec.id"
+                  }
+                },
+                "description": {
+                  "$": {
+                    "var": "rec.label"
+                  }
+                },
+                "purpose": {
+                  "$": {
+                    "var": "rec.name"
+                  }
+                },
+                "extraction_instructions": "",
+                "field_extractions": [
+                  {
+                    "$": {
+                      "var": "rec.field"
+                    }
+                  }
+                ],
+                "response_instructions": {
+                  "$": {
+                    "var": "rec.response"
+                  }
+                },
+                "transitions": [
+                  {
+                    "$each": {
+                      "over": {
+                        "if": [
+                          {
+                            "==": [
+                              {
+                                "var": "rec.kind"
+                              },
+                              "checked"
+                            ]
+                          },
+                          [
+                            1
+                          ],
+                          []
+                        ]
+                      },
+                      "as": "s",
+                      "do": {
+                        "target_state": "output",
+                        "description": {
+                          "$": {
+                            "var": "rec.stop"
+                          }
+                        },
+                        "priority": 50,
+                        "conditions": [
+                          {
+                            "description": "The previous step's gate failed",
+                            "logic": {
+                              "==": [
+                                {
+                                  "var": "forced_stop_reason"
+                                },
+                                "gate_failed"
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "target_state": {
+                      "$": {
+                        "var": "rec.next"
+                      }
+                    },
+                    "description": {
+                      "$": {
+                        "var": "rec.proceed"
+                      }
+                    },
+                    "priority": 100
+                  }
+                ],
+                "$each": [
+                  {
+                    "over": {
+                      "if": [
+                        {
+                          "in": [
+                            {
+                              "var": "rec.kind"
+                            },
+                            [
+                              "plain"
+                            ]
+                          ]
+                        },
+                        [
+                          1
+                        ],
+                        []
+                      ]
+                    },
+                    "as": "a",
+                    "do": {
+                      "$key": "set",
+                      "$value": {
+                        "iteration_count": {
+                          "$": {
+                            "var": "rec.number"
+                          }
+                        },
+                        "chain_step_index": {
+                          "$": {
+                            "var": "rec.number"
+                          }
+                        },
+                        "chain_results": {
+                          "if": [
+                            {
+                              "!==": [
+                                {
+                                  "var": "chain_step_result"
+                                },
+                                null
+                              ]
+                            },
+                            {
+                              "merge": [
+                                {
+                                  "var": "chain_results"
+                                },
+                                {
+                                  "map": [
+                                    {
+                                      "merge": [
+                                        {
+                                          "obj": [
+                                            "v",
+                                            {
+                                              "var": "chain_step_result"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "var": "v"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "var": "chain_results"
+                            }
+                          ]
+                        },
+                        "chain_step_result": null
+                      }
+                    }
+                  },
+                  {
+                    "over": {
+                      "if": [
+                        {
+                          "in": [
+                            {
+                              "var": "rec.kind"
+                            },
+                            [
+                              "checked"
+                            ]
+                          ]
+                        },
+                        [
+                          1
+                        ],
+                        []
+                      ]
+                    },
+                    "as": "b",
+                    "do": {
+                      "$key": "set",
+                      "$value": {
+                        "iteration_count": {
+                          "$": {
+                            "var": "rec.number"
+                          }
+                        },
+                        "chain_step_index": {
+                          "if": [
+                            {
+                              "and": [
+                                {
+                                  "===": [
+                                    {
+                                      "var": "call_result.status"
+                                    },
+                                    "ok"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "$": {
+                                "var": "rec.number"
+                              }
+                            },
+                            {
+                              "var": "chain_step_index"
+                            }
+                          ]
+                        },
+                        "chain_results": {
+                          "if": [
+                            {
+                              "and": [
+                                {
+                                  "===": [
+                                    {
+                                      "var": "call_result.status"
+                                    },
+                                    "ok"
+                                  ]
+                                },
+                                {
+                                  "!==": [
+                                    {
+                                      "var": "chain_step_result"
+                                    },
+                                    null
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "merge": [
+                                {
+                                  "var": "chain_results"
+                                },
+                                {
+                                  "map": [
+                                    {
+                                      "merge": [
+                                        {
+                                          "obj": [
+                                            "v",
+                                            {
+                                              "var": "chain_step_result"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "var": "v"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "var": "chain_results"
+                            }
+                          ]
+                        },
+                        "gate_passed": {
+                          "if": [
+                            {
+                              "and": [
+                                {
+                                  "===": [
+                                    {
+                                      "var": "call_result.status"
+                                    },
+                                    "ok"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "var": "call_result.value.passed"
+                            },
+                            {
+                              "var": "gate_passed"
+                            }
+                          ]
+                        },
+                        "forced_stop_reason": {
+                          "if": [
+                            {
+                              "and": [
+                                {
+                                  "===": [
+                                    {
+                                      "var": "call_result.status"
+                                    },
+                                    "ok"
+                                  ]
+                                },
+                                {
+                                  "===": [
+                                    {
+                                      "var": "call_result.value.ok"
+                                    },
+                                    false
+                                  ]
+                                }
+                              ]
+                            },
+                            "gate_failed",
+                            {
+                              "var": "forced_stop_reason"
+                            }
+                          ]
+                        },
+                        "chain_step_result": {
+                          "if": [
+                            {
+                              "and": [
+                                {
+                                  "===": [
+                                    {
+                                      "var": "call_result.status"
+                                    },
+                                    "ok"
+                                  ]
+                                },
+                                {
+                                  "===": [
+                                    {
+                                      "var": "call_result.value.ok"
+                                    },
+                                    true
+                                  ]
+                                }
+                              ]
+                            },
+                            null,
+                            {
+                              "var": "chain_step_result"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "over": {
+                      "if": [
+                        {
+                          "var": "rec.scoped"
+                        },
+                        [
+                          1
+                        ],
+                        []
+                      ]
+                    },
+                    "as": "c",
+                    "do": {
+                      "$key": "context_scope",
+                      "$value": {
+                        "read_keys": {
+                          "$": {
+                            "merge": [
+                              [
+                                "task",
+                                "observations",
+                                "agent_trace",
+                                "max_iterations_reached",
+                                "observation_count",
+                                "should_terminate",
+                                "iteration_count",
+                                "chain_results",
+                                "chain_step_index",
+                                "chain_step_result",
+                                "gate_passed",
+                                "forced_stop_reason"
+                              ],
+                              {
+                                "var": "options.context_keys"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "over": {
+              "var": "options.chain_gates"
+            },
+            "as": "rec",
+            "do": {
+              "$key": {
+                "var": "rec.id"
+              },
+              "$value": {
+                "id": {
+                  "$": {
+                    "var": "rec.id"
+                  }
+                },
+                "description": {
+                  "$": {
+                    "var": "rec.label"
+                  }
+                },
+                "purpose": "Judge the step result with the host's validation function",
+                "response_instructions": "",
+                "call": {
+                  "target": {
+                    "$": {
+                      "var": "rec.target"
+                    }
+                  },
+                  "inputs": {
+                    "chain_step_result": {
+                      "obj": [
+                        "v",
+                        {
+                          "var": "chain_step_result"
+                        }
+                      ]
+                    },
+                    "task": {
+                      "var": [
+                        "task",
+                        ""
+                      ]
+                    },
+                    "$each": {
+                      "over": {
+                        "var": "options.validation_context_keys"
+                      },
+                      "as": "key",
+                      "do": {
+                        "$key": {
+                          "var": "key"
+                        },
+                        "$value": {
+                          "obj": [
+                            "v",
+                            {
+                              "var": {
+                                "$": {
+                                  "var": "key"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "on_failure": {
+                    "$": {
+                      "var": "rec.next"
+                    }
+                  }
+                },
+                "transitions": [
+                  {
+                    "target_state": {
+                      "$": {
+                        "var": "rec.next"
+                      }
+                    },
+                    "description": "The gate ended",
+                    "priority": 100,
+                    "conditions": [
+                      {
+                        "description": "A verdict or a failure was recorded",
+                        "logic": {
+                          "in": [
+                            {
+                              "var": "call_result.status"
+                            },
+                            [
+                              "ok",
+                              "failed",
+                              "aborted"
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "over": {
+              "filter": [
+                {
+                  "var": "options.chain_output"
+                },
+                {
+                  "==": [
+                    {
+                      "var": "gated"
+                    },
+                    false
+                  ]
+                }
+              ]
+            },
+            "as": "rec",
+            "do": {
+              "$key": "output",
+              "$value": {
+                "id": "output",
+                "description": "Produce the final output from the chain",
+                "purpose": "Synthesize all step results into a final answer",
+                "response_instructions": "Present the final output of the pipeline. Integrate and summarize the results from all preceding steps.",
+                "transitions": [],
+                "$each": [
+                  {
+                    "over": {
+                      "if": [
+                        {
+                          "var": "rec.scoped"
+                        },
+                        [
+                          1
+                        ],
+                        []
+                      ]
+                    },
+                    "as": "c",
+                    "do": {
+                      "$key": "context_scope",
+                      "$value": {
+                        "read_keys": {
+                          "$": {
+                            "merge": [
+                              [
+                                "task",
+                                "observations",
+                                "agent_trace",
+                                "max_iterations_reached",
+                                "observation_count",
+                                "should_terminate",
+                                "iteration_count",
+                                "chain_results",
+                                "chain_step_index",
+                                "chain_step_result",
+                                "gate_passed",
+                                "forced_stop_reason"
+                              ],
+                              {
+                                "var": "options.context_keys"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                ],
+                "set": {
+                  "iteration_count": {
+                    "if": [
+                      {
+                        "===": [
+                          {
+                            "var": "forced_stop_reason"
+                          },
+                          "gate_failed"
+                        ]
+                      },
+                      {
+                        "or": [
+                          {
+                            "$each": {
+                              "over": {
+                                "var": "rec.fails"
+                              },
+                              "as": "fail",
+                              "do": {
+                                "and": [
+                                  {
+                                    "==": [
+                                      {
+                                        "var": "chain_step_index"
+                                      },
+                                      {
+                                        "$": {
+                                          "var": "fail.index"
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "$": {
+                                      "var": "fail.count"
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "$": {
+                              "var": "rec.count"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "$": {
+                          "var": "rec.count"
+                        }
+                      }
+                    ]
+                  },
+                  "chain_step_index": {
+                    "if": [
+                      {
+                        "!": [
+                          {
+                            "===": [
+                              {
+                                "var": "forced_stop_reason"
+                              },
+                              "gate_failed"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "$": {
+                          "var": "rec.count"
+                        }
+                      },
+                      {
+                        "var": "chain_step_index"
+                      }
+                    ]
+                  },
+                  "chain_results": {
+                    "if": [
+                      {
+                        "and": [
+                          {
+                            "!": [
+                              {
+                                "===": [
+                                  {
+                                    "var": "forced_stop_reason"
+                                  },
+                                  "gate_failed"
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "!==": [
+                              {
+                                "var": "chain_step_result"
+                              },
+                              null
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "merge": [
+                          {
+                            "var": "chain_results"
+                          },
+                          {
+                            "map": [
+                              {
+                                "merge": [
+                                  {
+                                    "obj": [
+                                      "v",
+                                      {
+                                        "var": "chain_step_result"
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "var": "v"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "var": "chain_results"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "over": {
+              "filter": [
+                {
+                  "var": "options.chain_output"
+                },
+                {
+                  "==": [
+                    {
+                      "var": "gated"
+                    },
+                    true
+                  ]
+                }
+              ]
+            },
+            "as": "rec",
+            "do": {
+              "$key": "output",
+              "$value": {
+                "id": "output",
+                "description": "Produce the final output from the chain",
+                "purpose": "Synthesize all step results into a final answer",
+                "response_instructions": "Present the final output of the pipeline. Integrate and summarize the results from all preceding steps.",
+                "transitions": [],
+                "$each": [
+                  {
+                    "over": {
+                      "if": [
+                        {
+                          "var": "rec.scoped"
+                        },
+                        [
+                          1
+                        ],
+                        []
+                      ]
+                    },
+                    "as": "c",
+                    "do": {
+                      "$key": "context_scope",
+                      "$value": {
+                        "read_keys": {
+                          "$": {
+                            "merge": [
+                              [
+                                "task",
+                                "observations",
+                                "agent_trace",
+                                "max_iterations_reached",
+                                "observation_count",
+                                "should_terminate",
+                                "iteration_count",
+                                "chain_results",
+                                "chain_step_index",
+                                "chain_step_result",
+                                "gate_passed",
+                                "forced_stop_reason"
+                              ],
+                              {
+                                "var": "options.context_keys"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                ],
+                "set": {
+                  "iteration_count": {
+                    "if": [
+                      {
+                        "===": [
+                          {
+                            "var": "forced_stop_reason"
+                          },
+                          "gate_failed"
+                        ]
+                      },
+                      {
+                        "or": [
+                          {
+                            "$each": {
+                              "over": {
+                                "var": "rec.fails"
+                              },
+                              "as": "fail",
+                              "do": {
+                                "and": [
+                                  {
+                                    "==": [
+                                      {
+                                        "var": "chain_step_index"
+                                      },
+                                      {
+                                        "$": {
+                                          "var": "fail.index"
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "$": {
+                                      "var": "fail.count"
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "$": {
+                              "var": "rec.count"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "$": {
+                          "var": "rec.count"
+                        }
+                      }
+                    ]
+                  },
+                  "chain_step_index": {
+                    "if": [
+                      {
+                        "and": [
+                          {
+                            "!": [
+                              {
+                                "===": [
+                                  {
+                                    "var": "forced_stop_reason"
+                                  },
+                                  "gate_failed"
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "===": [
+                              {
+                                "var": "call_result.status"
+                              },
+                              "ok"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "$": {
+                          "var": "rec.count"
+                        }
+                      },
+                      {
+                        "var": "chain_step_index"
+                      }
+                    ]
+                  },
+                  "chain_results": {
+                    "if": [
+                      {
+                        "and": [
+                          {
+                            "!": [
+                              {
+                                "===": [
+                                  {
+                                    "var": "forced_stop_reason"
+                                  },
+                                  "gate_failed"
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "===": [
+                              {
+                                "var": "call_result.status"
+                              },
+                              "ok"
+                            ]
+                          },
+                          {
+                            "!==": [
+                              {
+                                "var": "chain_step_result"
+                              },
+                              null
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "merge": [
+                          {
+                            "var": "chain_results"
+                          },
+                          {
+                            "map": [
+                              {
+                                "merge": [
+                                  {
+                                    "obj": [
+                                      "v",
+                                      {
+                                        "var": "chain_step_result"
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "var": "v"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "var": "chain_results"
+                      }
+                    ]
+                  },
+                  "gate_passed": {
+                    "if": [
+                      {
+                        "and": [
+                          {
+                            "!": [
+                              {
+                                "===": [
+                                  {
+                                    "var": "forced_stop_reason"
+                                  },
+                                  "gate_failed"
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "===": [
+                              {
+                                "var": "call_result.status"
+                              },
+                              "ok"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "var": "call_result.value.passed"
+                      },
+                      {
+                        "var": "gate_passed"
+                      }
+                    ]
+                  },
+                  "forced_stop_reason": {
+                    "if": [
+                      {
+                        "and": [
+                          {
+                            "!": [
+                              {
+                                "===": [
+                                  {
+                                    "var": "forced_stop_reason"
+                                  },
+                                  "gate_failed"
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "===": [
+                              {
+                                "var": "call_result.status"
+                              },
+                              "ok"
+                            ]
+                          },
+                          {
+                            "===": [
+                              {
+                                "var": "call_result.value.ok"
+                              },
+                              false
+                            ]
+                          }
+                        ]
+                      },
+                      "gate_failed",
+                      {
+                        "var": "forced_stop_reason"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
         ]
-      }
-    ],
+      },
+      "handler_only_keys": [
+        "max_iterations_reached",
+        "forced_stop_reason",
+        "iteration_count",
+        "observation_count",
+        "refused_actions",
+        "chain_results",
+        "chain_step_index",
+        "gate_passed"
+      ],
+      "version": "5.0"
+    },
+    "handlers": [],
     "options_schema": {
       "type": "object",
       "properties": {
@@ -64,7 +1097,42 @@
         "max_iterations": {
           "type": "integer",
           "minimum": 1,
-          "description": "Iteration ceiling of the limiter (three per step)"
+          "description": "Iteration budget of the run (three per step)"
+        },
+        "validation_context_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Context keys handed to each validation function beside the step result and the task (public, not secret-looking names)"
+        },
+        "context_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Keys the prompts after a gate read beside the chain's own (filled by the agent)"
+        },
+        "chain_states": {
+          "type": "array",
+          "items": {
+            "type": "json"
+          },
+          "description": "The chain_states records (filled by the agent from steps: agents.pattern_chain.chain_records)"
+        },
+        "chain_gates": {
+          "type": "array",
+          "items": {
+            "type": "json"
+          },
+          "description": "The chain_gates records (filled by the agent from steps: agents.pattern_chain.chain_records)"
+        },
+        "chain_output": {
+          "type": "array",
+          "items": {
+            "type": "json"
+          },
+          "description": "The chain_output records (filled by the agent from steps: agents.pattern_chain.chain_records)"
         }
       }
     },
@@ -83,7 +1151,66 @@
           "gated": false
         }
       ],
-      "max_iterations": 6
+      "max_iterations": 6,
+      "validation_context_keys": [],
+      "context_keys": [],
+      "chain_states": [
+        {
+          "kind": "first",
+          "id": "step_0",
+          "number": 0,
+          "label": "Step 1: First step",
+          "name": "First step",
+          "response": "Report the first result.",
+          "field": {
+            "field_name": "chain_step_result",
+            "field_type": "any",
+            "extraction_instructions": "Extract the 'chain_step_result' field (any) from the task and the 'task', 'observations', 'chain_results' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. The complete output of pipeline step 1 ('First step') as plain text (not a JSON object), building on the earlier steps' outputs in chain_results. Step: Report the first result. The output must cover: Extract the result of the first step.",
+            "context_keys": [
+              "task",
+              "observations",
+              "chain_results"
+            ],
+            "required": true
+          },
+          "next": "step_1",
+          "proceed": "Proceed to First step",
+          "stop": "",
+          "scoped": false
+        },
+        {
+          "kind": "plain",
+          "id": "step_1",
+          "number": 1,
+          "label": "Step 2: Second step",
+          "name": "Second step",
+          "response": "Report the second result.",
+          "field": {
+            "field_name": "chain_step_result",
+            "field_type": "any",
+            "extraction_instructions": "Extract the 'chain_step_result' field (any) from the task and the 'task', 'observations', 'chain_results' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. The complete output of pipeline step 2 ('Second step') as plain text (not a JSON object), building on the earlier steps' outputs in chain_results. Step: Report the second result. The output must cover: Extract the result of the second step.",
+            "context_keys": [
+              "task",
+              "observations",
+              "chain_results"
+            ],
+            "required": true
+          },
+          "next": "output",
+          "proceed": "Proceed to output",
+          "stop": "",
+          "scoped": false
+        }
+      ],
+      "chain_gates": [],
+      "chain_output": [
+        {
+          "gated": false,
+          "count": 2,
+          "fails": [],
+          "scoped": false
+        }
+      ]
     },
     "run": {
       "agent_type": "prompt_chain",
@@ -93,7 +1220,8 @@
       "context_seed": {
         "chain_results": [],
         "chain_step_index": 0
-      }
+      },
+      "step_budget": 2
     }
   }
 }

@@ -168,7 +168,6 @@ class TestTheNamespaces:
             "agents.think_fresh_keys",
             "agents.feedback_consumed",
             "agents.approval_fresh_keys",
-            "agents.chain_gate_checker",
             "agents.native_fc",
             "agents.orchestrator_delegator",
             "agents.orchestrator_decision_reset",
@@ -222,8 +221,8 @@ class TestTheNamespaces:
         resolve = namespace_resolver()
         assert resolve("handlers", "agents.tool_executor")
         assert not resolve("handlers", "agents.nothing")
-        assert resolve("generators", "agents.prompt_chain")  # step 11 (D-019)
-        assert not resolve("generators", "agents.nothing")
+        # no shipped pattern is a generator since plan 791517ca step 7
+        assert not resolve("generators", "agents.prompt_chain")
         # not judged here: tools, callables and executables answer True
         assert resolve("tools", "anything") and resolve("executables", "anything")
 

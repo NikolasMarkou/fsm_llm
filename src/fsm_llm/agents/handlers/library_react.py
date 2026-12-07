@@ -2,15 +2,14 @@
 
 ``agents.tool_executor``, ``agents.think_turn_limiter``, ``agents.iteration_limiter``,
 ``agents.think_fresh_keys``, ``agents.feedback_consumed``, ``agents.approval_fresh_keys`` and
-``agents.approval_gate``, the prompt-chain gate (``chain.py``) and the native function-calling group
-(``native_fc.py``). The interface contract of a
+``agents.approval_gate`` and the native function-calling group (``native_fc.py``). The interface contract of a
 factory is in ``library.py``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, cast
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import (
     REACT_THINK_FRESH_KEYS,
@@ -18,14 +17,12 @@ from fsm_llm.agents.constants import (
     ContextKeys,
     HandlerNames,
     HandlerPriorities,
-    PromptChainStates,
 )
 from fsm_llm.agents.tools import make_hitl_checker
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.tools import require_int_limit
 
-from .chain import make_gate_checker
 from .context import HandlerContext
 from .executor import AgentHandlers
 from .freshness import make_fresh_keys_handler
@@ -193,47 +190,6 @@ def approval_fresh_keys(
         .on_state_entry(*_states(binding, (AgentStates.AWAIT_APPROVAL,)))
         .do(clear)
     ]
-
-
-def chain_gate_checker(
-    ctx: HandlerContext, binding: HandlerBinding | None = None
-) -> list[BaseHandler]:
-    """``agents.chain_gate_checker``: one entry handler per state after a chain step (D-019).
-
-    Reads the options ``steps`` (the generator's own list) and the callables ``validation_fns``
-    (one function or ``None`` per step, aligned with ``steps``): the state after step ``i`` records
-    its result and runs its gate. A gated step with no function is refused: its gate edge would
-    never be taken. A function for a step that is not gated is ignored (the topology decides).
-    A binding may move the priority, never the states: they follow the chain.
-    """
-    steps: Sequence[Mapping[str, Any]] = ctx.options.get("steps") or ()
-    functions: Sequence[Callable[[dict[str, Any]], bool] | None] = cast(
-        "Sequence[Callable[[dict[str, Any]], bool] | None]",
-        ctx.callables.get("validation_fns") or (),
-    )
-    built: list[BaseHandler] = []
-    for index, previous in enumerate(steps, start=1):
-        last = index == len(steps)
-        validate = None
-        if previous["gated"]:
-            validate = functions[index - 1] if index <= len(functions) else None
-            if validate is None:
-                raise AgentError(
-                    f"chain step {previous['name']!r} is gated and has no validation function"
-                )
-        state = (
-            PromptChainStates.OUTPUT
-            if last
-            else f"{PromptChainStates.STEP_PREFIX}{index}"
-        )
-        suffix = "final" if last else index
-        built.append(
-            create_handler(f"{HandlerNames.CHAIN_GATE_CHECKER}_{suffix}")
-            .with_priority(_priority(binding, HandlerPriorities.TOOL_EXECUTOR))
-            .on_state_entry(state)
-            .do(make_gate_checker(index, previous["name"], validate, last))
-        )
-    return built
 
 
 def native_fc(

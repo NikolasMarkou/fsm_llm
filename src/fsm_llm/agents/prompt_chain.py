@@ -3,30 +3,57 @@ PromptChainAgent -- Fixed sequential pipeline with validation gates.
 
 Chains a user-defined list of LLM steps, each with optional validation
 gates that can short-circuit the pipeline on failure.
+
+The machine is the graph template ``patterns/prompt_chain.json`` run by the graph mode of
+``PatternAgent`` (plan 791517ca step 7): no handler. A step is a speaking state; a gated step is
+followed by a silent ``call`` state that applies its ``validation_fn`` as a tool
+(``pattern_callables``), and the state after it records the verdict. The rules the removed gate
+handler held are the notes above ``PromptChainAgent``; the document must keep them.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, ClassVar
 
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages
-from fsm_llm.agents.fsm_definitions.prompt_chain import chain_options
 from fsm_llm.core.definitions import AgentError
 
 from .base import artifact_text
 from .definitions import AgentConfig, ChainStep
 from .pattern_agent import PatternAgent
+from .pattern_callables import GATE_KEYS_OPTION, checked_extra_keys
+from .pattern_chain import chain_options
 
 
+# The rules of `patterns/prompt_chain.json` (a JSON file holds no comment, so they live here):
+#
+# DECISION plan-2026-09-29T103145-06a5ec0a/D-038: the verdict of step i is applied on ENTRY to the
+# state after it, after the step's `chain_step_result` was recorded: a false verdict writes
+# `forced_stop_reason` gate_failed and KEEPS `chain_step_result`, so that state's turn skips its
+# extraction (skip-if-set) and its stop edge routes to `output`. Do NOT clear the result on a failed
+# gate, do NOT route on `gate_passed` (the verdict value is the host's) and do NOT apply the record on
+# an edge of the step itself.
+#
+# DECISION plan-2026-12-07T050529-791517ca/D-012: a gate that raises records NOTHING (no result, no
+# index, no `gate_passed`, no clear) and the chain goes on: the next state reuses the result. This is
+# the behaviour of the handler path, kept as it was; do NOT change it inside this document without a
+# decision of its own. See decisions.md D-012.
+#
+# DECISION plan-2026-12-07T050529-791517ca/D-013: a gate tool is reached by the literal target of its
+# own `call` state only, with named inputs, and every state entered after a gate has a
+# `context_scope` so the call record (which names the tool) stays out of its prompts. Do NOT give a
+# gate a whole-context input and do NOT let a model's value pick a target. See decisions.md D-013.
 class PromptChainAgent(PatternAgent):
     """
     Sequential prompt chaining agent.
 
     Executes a fixed pipeline of LLM steps in order, with optional
     validation gates between steps that can terminate early on failure.
-    The FSM is written by the generator ``agents.prompt_chain`` from the chain (the file
-    ``patterns/prompt_chain.json``, plan a555dcfe step 11); the gates are the library handler
-    ``agents.chain_gate_checker``.
+
+    A ``validation_fn`` receives a copy of ``chain_step_result`` (when the step
+    produced one), ``task`` and the keys named in ``validation_context_keys``
+    that have a value, and nothing else of the run's context.
 
     Usage::
 
@@ -70,6 +97,7 @@ class PromptChainAgent(PatternAgent):
         self,
         chain: list[ChainStep],
         config: AgentConfig | None = None,
+        validation_context_keys: Sequence[str] = (),
         **api_kwargs: Any,
     ) -> None:
         """
@@ -77,17 +105,25 @@ class PromptChainAgent(PatternAgent):
 
         :param chain: Ordered list of ChainStep definitions (read once, here)
         :param config: Agent configuration (defaults to AgentConfig())
+        :param validation_context_keys: Context keys handed to every ``validation_fn``
+            beside the step result and the task; public, not secret-looking names only
         :param api_kwargs: Additional kwargs passed to fsm_llm.API
         """
         if not chain:
             raise AgentError(ErrorMessages.EMPTY_CHAIN)
+        # checked here too: the template could not even expand some bad names
+        extra_keys = checked_extra_keys(
+            validation_context_keys,
+            option=GATE_KEYS_OPTION,
+            fixed=(ContextKeys.CHAIN_STEP_RESULT, ContextKeys.TASK),
+        )
         from .pattern_files import load_envelope  # lazy: reads the file
 
         chain = list(chain)
         super().__init__(
             load_envelope("prompt_chain"),
             config=config,
-            options=chain_options(chain),
+            options={**chain_options(chain), GATE_KEYS_OPTION: extra_keys},
             callables={"validation_fns": [step.validation_fn for step in chain]},
             **api_kwargs,
         )

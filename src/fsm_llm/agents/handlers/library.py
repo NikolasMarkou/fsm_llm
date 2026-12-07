@@ -3,7 +3,7 @@
 ``agents.<name>`` -> ``factory(ctx, binding=None) -> list[Handler]``, registered at import in the
 ``HANDLERS`` namespace of ``fsm_llm.engine.executables.namespaces``. This module holds the two tables
 (``LIBRARY``, ``HOOKS``) and ``register_library``; the factories live in four modules by family:
-``library_react`` (the react family, ``agents.approval_gate``, the prompt-chain gate and
+``library_react`` (the react family, ``agents.approval_gate`` and
 the native function-calling group ``agents.native_fc``), ``library_workers`` (the orchestrator pair, the REWOO
 executor and the two HOOKS ``agents.raise_run_ending_error`` and ``agents.rewoo_cut_off_answer``),
 ``hooks`` (the four hooks of the react presets, D-032),
@@ -44,12 +44,11 @@ from fsm_llm.agents.run_hooks.hooks import (
     periodic_reflection,
     verify_retry,
 )
-from fsm_llm.engine.executables.namespaces import GENERATORS, HANDLERS
+from fsm_llm.engine.executables.namespaces import HANDLERS
 
 from .library_react import (
     approval_fresh_keys,
     approval_gate,
-    chain_gate_checker,
     feedback_consumed,
     iteration_limiter,
     native_fc,
@@ -95,7 +94,6 @@ LIBRARY: tuple[tuple[str, Callable[..., list[BaseHandler]]], ...] = (
     ("agents.think_fresh_keys", think_fresh_keys),
     ("agents.feedback_consumed", feedback_consumed),
     ("agents.approval_fresh_keys", approval_fresh_keys),
-    ("agents.chain_gate_checker", chain_gate_checker),
     ("agents.native_fc", native_fc),
     ("agents.orchestrator_delegator", orchestrator_delegator),
     ("agents.orchestrator_decision_reset", orchestrator_decision_reset),
@@ -140,14 +138,9 @@ RETRY_HOOKS: frozenset[str] = frozenset({"agents.verify_retry"})
 
 
 def register_library() -> None:
-    """Register the library in ``HANDLERS`` and the generator in ``GENERATORS`` (idempotent: a name
-    is replaced by its own function)."""
-    # imported here: the generator module imports `agents.prompts` and the sibling builders
-    from fsm_llm.agents.fsm_definitions.prompt_chain import prompt_chain_fsm
-
+    """Register the library in ``HANDLERS`` (idempotent: a name is replaced by its own function)."""
     for name, factory in (*LIBRARY, *HOOKS):
         HANDLERS.register(name, factory, override=True)
-    GENERATORS.register("agents.prompt_chain", prompt_chain_fsm, override=True)
 
 
 register_library()

@@ -66,7 +66,6 @@ from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
 from fsm_llm.agents.fsm_definitions import (
     build_adapt_fsm,
     build_parallel_react_fsm,
-    build_prompt_chain_fsm,
     build_react_fsm,
     build_self_consistency_fsm,
 )
@@ -100,6 +99,7 @@ from tests.pattern_fsms import (
     build_maker_checker_fsm,
     build_orchestrator_fsm,
     build_plan_execute_fsm,
+    build_prompt_chain_fsm,
     build_reflexion_fsm,
     build_rewoo_fsm,
 )
@@ -2318,9 +2318,10 @@ class TestPromptChainOnTheCoreLoop:
     def test_failed_gate_keeps_the_gated_steps_result_as_the_answer(self):
         result, run = _chain_run(gates={0: lambda ctx: False})
 
-        # The gate of step 0 runs on entry to step_1, whose step then takes
-        # the gate edge to output without extracting.
-        assert run.steps() == ["step_0", "step_1"]
+        # The gate of step 0 is a call state (one step decides, one leaves); its
+        # verdict is applied on entry to step_1, whose step then takes the gate
+        # edge to output without extracting.
+        assert run.steps() == ["step_0", "gate_0", "gate_0", "step_1"]
         assert run.fields() == [ContextKeys.CHAIN_STEP_RESULT]
         assert run.final[ContextKeys.CHAIN_RESULTS] == ["Stage 0 output text"]
         assert (result.success, result.stop_reason) == (False, "gate_failed")

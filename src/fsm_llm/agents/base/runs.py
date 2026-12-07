@@ -129,9 +129,7 @@ class RunsMixin(_AgentSurface):
                 # context key is whole when only an unused reply was cut), do
                 # NOT repeat this per pattern, and do NOT read an earlier turn's
                 # cut (the record is cleared every turn). See decisions.md D-027.
-                cut = self._last_turn_cut_off(api, conv_id) or self._carried_cut_off(
-                    api, conv_id
-                )
+                cut = self._run_cut_off(api, conv_id)
                 if cut:
                     final_context[CONTEXT_KEY_CUT_OFF] = cut
             log.info(LogMessages.AGENT_COMPLETE.format(iterations=len(steps)))
@@ -139,6 +137,16 @@ class RunsMixin(_AgentSurface):
 
         finally:
             self._end_run_conversation(api, conv_id)
+
+    def _run_cut_off(self, api: API, conversation_id: str) -> dict[str, Any]:
+        """The cut-off record the run is judged on: the last turn's, else the carried one.
+
+        Interface contract (caller: ``_run_conversation_loop``): a pattern whose answering turn is
+        split over two core steps overrides it (``PromptChainAgent``). Never raises.
+        """
+        return self._last_turn_cut_off(api, conversation_id) or self._carried_cut_off(
+            api, conversation_id
+        )
 
     def _carried_cut_off(self, api: API, conversation_id: str) -> dict[str, Any]:
         """The cut-off record of the last SPEAKING turn when the last turn has none (default ``{}``).

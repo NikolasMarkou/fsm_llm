@@ -591,62 +591,6 @@
    200
   ]
  ],
- "prompt_chain": [
-  [
-   "AgentIterationLimiter",
-   [
-    "pre_transition"
-   ],
-   [],
-   [],
-   [],
-   50
-  ],
-  [
-   "ChainGateChecker_1",
-   [
-    "post_transition"
-   ],
-   [],
-   [
-    "step_1"
-   ],
-   [],
-   100
-  ],
-  [
-   "ChainGateChecker_final",
-   [
-    "post_transition"
-   ],
-   [],
-   [
-    "output"
-   ],
-   [],
-   100
-  ],
-  [
-   "AgentError",
-   [
-    "error"
-   ],
-   [],
-   [],
-   [],
-   200
-  ],
-  [
-   "AgentContextCompactor",
-   [
-    "pre_processing"
-   ],
-   [],
-   [],
-   [],
-   200
-  ]
- ],
  "react_base_approval": [
   [
    "AgentHITLGate",

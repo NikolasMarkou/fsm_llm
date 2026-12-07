@@ -3337,7 +3337,7 @@ class TestSuccessReflectsWhoConcluded:
             pf.build_debate_fsm(),
             pf.build_rewoo_fsm(registry, "t"),
             pf.build_evalopt_fsm(),
-            fd.build_prompt_chain_fsm(
+            pf.build_prompt_chain_fsm(
                 [
                     ChainStep(
                         step_id="s",

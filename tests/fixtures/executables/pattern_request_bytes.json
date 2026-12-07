@@ -366,41 +366,6 @@
    }
   ]
  },
- "prompt_chain": {
-  "outcome": {
-   "answer": "text",
-   "status": "ok",
-   "stop_reason": "answered",
-   "tools": []
-  },
-  "requests": [
-   {
-    "call": "generate_response",
-    "label": "reply",
-    "sha256": "7f8c72e3715cbad739c1d1e76538d420e830811dc036f0bc7ed72839de1cdc99"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:chain_step_result",
-    "sha256": "a69324cefabe85b2b05b3720540ea9fbc5062856561d65db62e3bdb4b7e1d941"
-   },
-   {
-    "call": "generate_response",
-    "label": "reply",
-    "sha256": "456b0bf840de31ccb53f553ad2c07192680ac6e063411904d9202c5528e19ca3"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:chain_step_result",
-    "sha256": "e20b61f9441d6c91bf0ab7ff1c745a59e0cf865283c9a10d13b4aa1f5e43f464"
-   },
-   {
-    "call": "generate_response",
-    "label": "reply",
-    "sha256": "8f96a3ec625a0085feae585313cd89bae7773990e02788d85b4cedbdf9f36f94"
-   }
-  ]
- },
  "react_base_approval": {
   "outcome": {
    "answer": "Answer: ok",

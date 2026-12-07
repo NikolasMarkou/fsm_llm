@@ -54,6 +54,8 @@ from fsm_llm.agents.handlers.library import (
     UNGATED_TOOL_RUNNING,
 )
 from fsm_llm.agents.handlers.library_react import iteration_check
+from fsm_llm.agents.pattern_callables import GATE_CALLABLES, wrapped_callables
+from fsm_llm.agents.pattern_chain import chain_cut_off, keep_gate_turn
 from fsm_llm.agents.pattern_graph import (
     carried_cut_off,
     carry_cut_off,
@@ -79,6 +81,7 @@ from fsm_llm.core.definitions.executable_pattern import (
     PatternBody,
 )
 from fsm_llm.engine.executables.namespaces import HANDLERS
+from fsm_llm.handlers import HandlerErrorMode
 from fsm_llm.logging import logger
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
@@ -307,16 +310,36 @@ class PatternAgent(BaseAgent):
     def _before_step_hook(
         self, api: API, conversation_id: str
     ) -> Callable[[int], Awaitable[None]]:
-        """Core's ``before_step`` of a run; in graph mode it first keeps the cut-off record of a speaking step."""
+        """Core's ``before_step`` of a run; in graph mode it first keeps the cut-off record of a speaking step
+        (a gated chain: of the turn that entered a gate, ``pattern_chain.keep_gate_turn``, which also fails the
+        run for a gate that did not complete under ``handler_error_mode="raise"``)."""
         hook = super()._before_step_hook(api, conversation_id)
         if not self._graph:
             return hook
+        gates = self._wraps_gates()
+        raising = self._api_kwargs.get("handler_error_mode") == HandlerErrorMode.RAISE
 
         async def graph_hook(step: int) -> None:
-            carry_cut_off(api, conversation_id, step)
+            if gates:
+                keep_gate_turn(api, conversation_id, raise_errors=raising)
+            else:
+                carry_cut_off(api, conversation_id, step)
             await hook(step)
 
         return graph_hook
+
+    def _wraps_gates(self) -> bool:
+        """Whether this graph applies the host's gate functions (a chain)."""
+        return self._graph and GATE_CALLABLES in wrapped_callables(self.envelope)
+
+    def _run_cut_off(self, api: API, conversation_id: str) -> dict[str, Any]:
+        """A chain is judged on its last turn plus the gate-entering turn before it, never on the
+        reply of an earlier step (``pattern_chain.chain_cut_off``); else the base rule."""
+        if not self._wraps_gates():
+            return super()._run_cut_off(api, conversation_id)
+        return chain_cut_off(
+            api, conversation_id, self._last_turn_cut_off(api, conversation_id)
+        )
 
     def _carried_cut_off(self, api: API, conversation_id: str) -> dict[str, Any]:
         """The cut-off record of the last speaking step of a graph run (``pattern_graph``); else ``{}``."""

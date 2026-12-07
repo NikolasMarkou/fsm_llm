@@ -1964,6 +1964,16 @@
       "delta": 2,
       "reason": "plan 791517ca step 6: the evaluator_optimizer handler module and its library factories are removed; their rules moved to the notes of evaluator_optimizer.py, and D-011 of this plan is added for the evaluator tool",
       "token": "plan-2026-12-07T050529-791517ca/D-011"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 791517ca step 7: D-012 anchored in agents/prompt_chain.py (the raising gate keeps its handler behaviour) and D-013 added (gate tool wrapper of the graph prompt_chain); the D-038 token of plan 06a5ec0a moved from the deleted handlers/chain.py to the same file",
+      "token": "plan-2026-12-07T050529-791517ca/D-012"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 791517ca step 7: D-012 anchored in agents/prompt_chain.py (the raising gate keeps its handler behaviour) and D-013 added (gate tool wrapper of the graph prompt_chain); the D-038 token of plan 06a5ec0a moved from the deleted handlers/chain.py to the same file",
+      "token": "plan-2026-12-07T050529-791517ca/D-013"
     }
   ]
 }

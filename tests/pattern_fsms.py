@@ -14,8 +14,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.agents.fsm_definitions.debate import debate_texts
 from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
+from fsm_llm.agents.pattern_chain import chain_options
 from fsm_llm.agents.pattern_files import load_envelope
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.tools import ToolRegistry
@@ -23,6 +25,13 @@ from fsm_llm.tools import ToolRegistry
 
 def build_evalopt_fsm() -> dict[str, Any]:
     return pattern_fsm(load_envelope("evaluator_optimizer"), tools=None)
+
+
+def build_prompt_chain_fsm(chain: Sequence[ChainStep]) -> dict[str, Any]:
+    """The FSM of a chain: the graph template ``patterns/prompt_chain.json`` instantiated for it."""
+    return pattern_fsm(
+        load_envelope("prompt_chain"), tools=None, options=chain_options(chain)
+    )
 
 
 def build_orchestrator_fsm(context_keys: Sequence[str] = ()) -> dict[str, Any]:

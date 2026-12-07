@@ -254,14 +254,14 @@ def _config(model: str = "mock-model", max_iterations: int = 5) -> AgentConfig:
     return AgentConfig(max_iterations=max_iterations, model=model)
 
 
-def _chain() -> list[ChainStep]:
+def _chain(gated: bool = True) -> list[ChainStep]:
     return [
         ChainStep(
             step_id="a",
             name="a",
             extraction_instructions="extract a",
             response_instructions="respond a",
-            validation_fn=lambda ctx: True,
+            validation_fn=(lambda ctx: True) if gated else None,
         ),
         ChainStep(
             step_id="b",
@@ -744,10 +744,13 @@ PRESET_ROWS: tuple[str, ...] = (
 
 
 def _converted_cases() -> dict[str, Case]:
-    """The patterns that ship as handler-free graph templates since plan 791517ca steps 4 and 6, run by
-    their own classes. Their rows left the handler goldens (``pattern_request_bytes.json``,
+    """The patterns that ship as handler-free graph templates since plan 791517ca steps 4, 6 and 7, run
+    by their own classes. Their rows left the handler goldens (``pattern_request_bytes.json``,
     ``pattern_handler_order.json``) for ``pattern_graph_request_bytes.json``; the request hashes of
-    each row are the ones the handler golden held."""
+    each row are the ones the handler golden held, with one named exception: in a chain, the reply of
+    the state entered after a gate no longer carries an ``<extracted_data>`` block (the extraction was
+    an earlier turn; the value is in ``<current_context>``), pinned by
+    ``test_pattern_prompt_chain.py``. ``prompt_chain_ungated`` has no gate and no difference."""
     return {
         "maker_checker": Case(
             lambda m: A.MakerCheckerAgent("make it", "check it", **_kw(m))
@@ -761,6 +764,13 @@ def _converted_cases() -> dict[str, Case]:
         "evaluator_optimizer_stream": Case(
             lambda m: A.EvaluatorOptimizerAgent(_passing, **_kw(m)), stream=True
         ),
+        "prompt_chain": Case(lambda m: A.PromptChainAgent(_chain(), **_kw(m))),
+        "prompt_chain_stream": Case(
+            lambda m: A.PromptChainAgent(_chain(), **_kw(m)), stream=True
+        ),
+        "prompt_chain_ungated": Case(
+            lambda m: A.PromptChainAgent(_chain(gated=False), **_kw(m))
+        ),
     }
 
 
@@ -770,6 +780,9 @@ CONVERTED_ROWS: tuple[str, ...] = (
     "maker_checker_stream",
     "evaluator_optimizer",
     "evaluator_optimizer_stream",
+    "prompt_chain",
+    "prompt_chain_stream",
+    "prompt_chain_ungated",
 )
 
 
@@ -782,9 +795,6 @@ def _new_stream_cases() -> dict[str, Case]:
             lambda m: A.PlanExecuteAgent(_tools(many=True), **_kw(m)), stream=True
         ),
         "debate_stream": Case(lambda m: A.DebateAgent(**_kw(m)), stream=True),
-        "prompt_chain_stream": Case(
-            lambda m: A.PromptChainAgent(_chain(), **_kw(m)), stream=True
-        ),
         "orchestrator_stream": Case(
             lambda m: A.OrchestratorAgent(
                 worker_factory=lambda sub: A.AgentResult(answer="done"), **_kw(m)
@@ -807,7 +817,6 @@ def _base_cases() -> dict[str, Case]:
         "debate": Case(lambda m: A.DebateAgent(**_kw(m))),
         "plan_execute": Case(lambda m: A.PlanExecuteAgent(_tools(many=True), **_kw(m))),
         "plan_execute_empty": Case(lambda m: A.PlanExecuteAgent(None, **_kw(m))),
-        "prompt_chain": Case(lambda m: A.PromptChainAgent(_chain(), **_kw(m))),
         "orchestrator": Case(
             lambda m: A.OrchestratorAgent(
                 worker_factory=lambda sub: A.AgentResult(answer="done"),

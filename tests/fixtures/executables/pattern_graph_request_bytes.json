@@ -270,6 +270,112 @@
    }
   ]
  },
+ "prompt_chain": {
+  "outcome": {
+   "answer": "text",
+   "status": "ok",
+   "stop_reason": "answered",
+   "tools": []
+  },
+  "requests": [
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "7f8c72e3715cbad739c1d1e76538d420e830811dc036f0bc7ed72839de1cdc99"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:chain_step_result",
+    "sha256": "a69324cefabe85b2b05b3720540ea9fbc5062856561d65db62e3bdb4b7e1d941"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "2a0b813bccd323879a4436af4c4a9cfff0eac78c12522bbc155a35b34ea06115"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:chain_step_result",
+    "sha256": "e20b61f9441d6c91bf0ab7ff1c745a59e0cf865283c9a10d13b4aa1f5e43f464"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "8f96a3ec625a0085feae585313cd89bae7773990e02788d85b4cedbdf9f36f94"
+   }
+  ]
+ },
+ "prompt_chain_stream": {
+  "outcome": {
+   "chunks": [
+    "Answer: ok",
+    "Answer: ok",
+    "Answer: ok"
+   ]
+  },
+  "requests": [
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "7f8c72e3715cbad739c1d1e76538d420e830811dc036f0bc7ed72839de1cdc99"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:chain_step_result",
+    "sha256": "a69324cefabe85b2b05b3720540ea9fbc5062856561d65db62e3bdb4b7e1d941"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "292368216f8902df31ed002cd24687c92db39e879666e15cdfd6ab24309a5c3f"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:chain_step_result",
+    "sha256": "e20b61f9441d6c91bf0ab7ff1c745a59e0cf865283c9a10d13b4aa1f5e43f464"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "d366ceeabac026159d9ae0011448a9864cb4a2d06253aab755f926b6e1e69a04"
+   }
+  ]
+ },
+ "prompt_chain_ungated": {
+  "outcome": {
+   "answer": "text",
+   "status": "ok",
+   "stop_reason": "answered",
+   "tools": []
+  },
+  "requests": [
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "7f8c72e3715cbad739c1d1e76538d420e830811dc036f0bc7ed72839de1cdc99"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:chain_step_result",
+    "sha256": "a69324cefabe85b2b05b3720540ea9fbc5062856561d65db62e3bdb4b7e1d941"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "736b644e865f7675d7d28235b5e45037b23e11d1d3962e099741a0786144f365"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:chain_step_result",
+    "sha256": "e20b61f9441d6c91bf0ab7ff1c745a59e0cf865283c9a10d13b4aa1f5e43f464"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "5b7d84ca87b7f4eb8f0abef25e7ced03fa815595740a818a9582394a9279ddc9"
+   }
+  ]
+ },
  "react": {
   "outcome": {
    "answer": "Answer: ok",

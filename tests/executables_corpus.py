@@ -139,9 +139,9 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
         True,
     ),
     # prompt chain
-    "prompt_chain_one": (lambda: fd.build_prompt_chain_fsm(_chain(False)), True),
+    "prompt_chain_one": (lambda: pf.build_prompt_chain_fsm(_chain(False)), True),
     "prompt_chain_gates": (
-        lambda: fd.build_prompt_chain_fsm(_chain(True, False, True, False)),
+        lambda: pf.build_prompt_chain_fsm(_chain(True, False, True, False)),
         True,
     ),
     # self-consistency

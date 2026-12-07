@@ -25,11 +25,12 @@
       "response_instructions": "respond 0",
       "transitions": [
         {
-          "target_state": "step_1",
+          "target_state": "gate_0",
           "description": "Proceed to step0",
           "priority": 100
         }
-      ]
+      ],
+      "origin": "prompt_chain_graph"
     },
     "step_1": {
       "id": "step_1",
@@ -74,7 +75,180 @@
           "description": "Proceed to step1",
           "priority": 100
         }
-      ]
+      ],
+      "set": {
+        "iteration_count": 1,
+        "chain_step_index": {
+          "if": [
+            {
+              "and": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.status"
+                    },
+                    "ok"
+                  ]
+                }
+              ]
+            },
+            1,
+            {
+              "var": "chain_step_index"
+            }
+          ]
+        },
+        "chain_results": {
+          "if": [
+            {
+              "and": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.status"
+                    },
+                    "ok"
+                  ]
+                },
+                {
+                  "!==": [
+                    {
+                      "var": "chain_step_result"
+                    },
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "merge": [
+                {
+                  "var": "chain_results"
+                },
+                {
+                  "map": [
+                    {
+                      "merge": [
+                        {
+                          "obj": [
+                            "v",
+                            {
+                              "var": "chain_step_result"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "var": "v"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "var": "chain_results"
+            }
+          ]
+        },
+        "gate_passed": {
+          "if": [
+            {
+              "and": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.status"
+                    },
+                    "ok"
+                  ]
+                }
+              ]
+            },
+            {
+              "var": "call_result.value.passed"
+            },
+            {
+              "var": "gate_passed"
+            }
+          ]
+        },
+        "forced_stop_reason": {
+          "if": [
+            {
+              "and": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.status"
+                    },
+                    "ok"
+                  ]
+                },
+                {
+                  "===": [
+                    {
+                      "var": "call_result.value.ok"
+                    },
+                    false
+                  ]
+                }
+              ]
+            },
+            "gate_failed",
+            {
+              "var": "forced_stop_reason"
+            }
+          ]
+        },
+        "chain_step_result": {
+          "if": [
+            {
+              "and": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.status"
+                    },
+                    "ok"
+                  ]
+                },
+                {
+                  "===": [
+                    {
+                      "var": "call_result.value.ok"
+                    },
+                    true
+                  ]
+                }
+              ]
+            },
+            null,
+            {
+              "var": "chain_step_result"
+            }
+          ]
+        }
+      },
+      "context_scope": {
+        "read_keys": [
+          "task",
+          "observations",
+          "agent_trace",
+          "max_iterations_reached",
+          "observation_count",
+          "should_terminate",
+          "iteration_count",
+          "chain_results",
+          "chain_step_index",
+          "chain_step_result",
+          "gate_passed",
+          "forced_stop_reason",
+          "task",
+          "observations"
+        ]
+      },
+      "origin": "prompt_chain_graph"
     },
     "step_2": {
       "id": "step_2",
@@ -97,11 +271,76 @@
       "response_instructions": "respond 2",
       "transitions": [
         {
-          "target_state": "step_3",
+          "target_state": "gate_2",
           "description": "Proceed to step2",
           "priority": 100
         }
-      ]
+      ],
+      "set": {
+        "iteration_count": 2,
+        "chain_step_index": 2,
+        "chain_results": {
+          "if": [
+            {
+              "!==": [
+                {
+                  "var": "chain_step_result"
+                },
+                null
+              ]
+            },
+            {
+              "merge": [
+                {
+                  "var": "chain_results"
+                },
+                {
+                  "map": [
+                    {
+                      "merge": [
+                        {
+                          "obj": [
+                            "v",
+                            {
+                              "var": "chain_step_result"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "var": "v"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "var": "chain_results"
+            }
+          ]
+        },
+        "chain_step_result": null
+      },
+      "context_scope": {
+        "read_keys": [
+          "task",
+          "observations",
+          "agent_trace",
+          "max_iterations_reached",
+          "observation_count",
+          "should_terminate",
+          "iteration_count",
+          "chain_results",
+          "chain_step_index",
+          "chain_step_result",
+          "gate_passed",
+          "forced_stop_reason",
+          "task",
+          "observations"
+        ]
+      },
+      "origin": "prompt_chain_graph"
     },
     "step_3": {
       "id": "step_3",
@@ -146,14 +385,431 @@
           "description": "Proceed to output",
           "priority": 100
         }
-      ]
+      ],
+      "set": {
+        "iteration_count": 3,
+        "chain_step_index": {
+          "if": [
+            {
+              "and": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.status"
+                    },
+                    "ok"
+                  ]
+                }
+              ]
+            },
+            3,
+            {
+              "var": "chain_step_index"
+            }
+          ]
+        },
+        "chain_results": {
+          "if": [
+            {
+              "and": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.status"
+                    },
+                    "ok"
+                  ]
+                },
+                {
+                  "!==": [
+                    {
+                      "var": "chain_step_result"
+                    },
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "merge": [
+                {
+                  "var": "chain_results"
+                },
+                {
+                  "map": [
+                    {
+                      "merge": [
+                        {
+                          "obj": [
+                            "v",
+                            {
+                              "var": "chain_step_result"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "var": "v"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "var": "chain_results"
+            }
+          ]
+        },
+        "gate_passed": {
+          "if": [
+            {
+              "and": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.status"
+                    },
+                    "ok"
+                  ]
+                }
+              ]
+            },
+            {
+              "var": "call_result.value.passed"
+            },
+            {
+              "var": "gate_passed"
+            }
+          ]
+        },
+        "forced_stop_reason": {
+          "if": [
+            {
+              "and": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.status"
+                    },
+                    "ok"
+                  ]
+                },
+                {
+                  "===": [
+                    {
+                      "var": "call_result.value.ok"
+                    },
+                    false
+                  ]
+                }
+              ]
+            },
+            "gate_failed",
+            {
+              "var": "forced_stop_reason"
+            }
+          ]
+        },
+        "chain_step_result": {
+          "if": [
+            {
+              "and": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.status"
+                    },
+                    "ok"
+                  ]
+                },
+                {
+                  "===": [
+                    {
+                      "var": "call_result.value.ok"
+                    },
+                    true
+                  ]
+                }
+              ]
+            },
+            null,
+            {
+              "var": "chain_step_result"
+            }
+          ]
+        }
+      },
+      "context_scope": {
+        "read_keys": [
+          "task",
+          "observations",
+          "agent_trace",
+          "max_iterations_reached",
+          "observation_count",
+          "should_terminate",
+          "iteration_count",
+          "chain_results",
+          "chain_step_index",
+          "chain_step_result",
+          "gate_passed",
+          "forced_stop_reason",
+          "task",
+          "observations"
+        ]
+      },
+      "origin": "prompt_chain_graph"
+    },
+    "gate_0": {
+      "id": "gate_0",
+      "description": "Gate of step 1",
+      "purpose": "Judge the step result with the host's validation function",
+      "response_instructions": "",
+      "call": {
+        "target": "chain_gate_0",
+        "inputs": {
+          "chain_step_result": {
+            "obj": [
+              "v",
+              {
+                "var": "chain_step_result"
+              }
+            ]
+          },
+          "task": {
+            "var": [
+              "task",
+              ""
+            ]
+          }
+        },
+        "on_failure": "step_1"
+      },
+      "transitions": [
+        {
+          "target_state": "step_1",
+          "description": "The gate ended",
+          "priority": 100,
+          "conditions": [
+            {
+              "description": "A verdict or a failure was recorded",
+              "logic": {
+                "in": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  [
+                    "ok",
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "origin": "prompt_chain_graph"
+    },
+    "gate_2": {
+      "id": "gate_2",
+      "description": "Gate of step 3",
+      "purpose": "Judge the step result with the host's validation function",
+      "response_instructions": "",
+      "call": {
+        "target": "chain_gate_2",
+        "inputs": {
+          "chain_step_result": {
+            "obj": [
+              "v",
+              {
+                "var": "chain_step_result"
+              }
+            ]
+          },
+          "task": {
+            "var": [
+              "task",
+              ""
+            ]
+          }
+        },
+        "on_failure": "step_3"
+      },
+      "transitions": [
+        {
+          "target_state": "step_3",
+          "description": "The gate ended",
+          "priority": 100,
+          "conditions": [
+            {
+              "description": "A verdict or a failure was recorded",
+              "logic": {
+                "in": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  [
+                    "ok",
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "origin": "prompt_chain_graph"
     },
     "output": {
       "id": "output",
       "description": "Produce the final output from the chain",
       "purpose": "Synthesize all step results into a final answer",
       "response_instructions": "Present the final output of the pipeline. Integrate and summarize the results from all preceding steps.",
-      "transitions": []
+      "transitions": [],
+      "context_scope": {
+        "read_keys": [
+          "task",
+          "observations",
+          "agent_trace",
+          "max_iterations_reached",
+          "observation_count",
+          "should_terminate",
+          "iteration_count",
+          "chain_results",
+          "chain_step_index",
+          "chain_step_result",
+          "gate_passed",
+          "forced_stop_reason",
+          "task",
+          "observations"
+        ]
+      },
+      "set": {
+        "iteration_count": {
+          "if": [
+            {
+              "===": [
+                {
+                  "var": "forced_stop_reason"
+                },
+                "gate_failed"
+              ]
+            },
+            {
+              "or": [
+                {
+                  "and": [
+                    {
+                      "==": [
+                        {
+                          "var": "chain_step_index"
+                        },
+                        1
+                      ]
+                    },
+                    2
+                  ]
+                },
+                {
+                  "and": [
+                    {
+                      "==": [
+                        {
+                          "var": "chain_step_index"
+                        },
+                        3
+                      ]
+                    },
+                    4
+                  ]
+                },
+                4
+              ]
+            },
+            4
+          ]
+        },
+        "chain_step_index": {
+          "if": [
+            {
+              "!": [
+                {
+                  "===": [
+                    {
+                      "var": "forced_stop_reason"
+                    },
+                    "gate_failed"
+                  ]
+                }
+              ]
+            },
+            4,
+            {
+              "var": "chain_step_index"
+            }
+          ]
+        },
+        "chain_results": {
+          "if": [
+            {
+              "and": [
+                {
+                  "!": [
+                    {
+                      "===": [
+                        {
+                          "var": "forced_stop_reason"
+                        },
+                        "gate_failed"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "!==": [
+                    {
+                      "var": "chain_step_result"
+                    },
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "merge": [
+                {
+                  "var": "chain_results"
+                },
+                {
+                  "map": [
+                    {
+                      "merge": [
+                        {
+                          "obj": [
+                            "v",
+                            {
+                              "var": "chain_step_result"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "var": "v"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "var": "chain_results"
+            }
+          ]
+        }
+      },
+      "origin": "prompt_chain_graph"
     }
   },
   "handler_only_keys": [
@@ -161,6 +817,10 @@
     "forced_stop_reason",
     "iteration_count",
     "observation_count",
-    "refused_actions"
-  ]
+    "refused_actions",
+    "chain_results",
+    "chain_step_index",
+    "gate_passed"
+  ],
+  "version": "5.0"
 }

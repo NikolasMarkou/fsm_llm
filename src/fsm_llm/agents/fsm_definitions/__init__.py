@@ -13,7 +13,6 @@ from .adapt import build_adapt_fsm
 from .meta_builder import build_meta_builder_fsm
 from .native_fc import build_native_fc_fsm
 from .parallel_react import build_parallel_react_fsm
-from .prompt_chain import build_prompt_chain_fsm
 from .react import build_react_fsm
 from .self_consistency import build_self_consistency_fsm
 
@@ -22,7 +21,6 @@ __all__ = [
     "build_meta_builder_fsm",
     "build_native_fc_fsm",
     "build_parallel_react_fsm",
-    "build_prompt_chain_fsm",
     "build_react_fsm",
     "build_self_consistency_fsm",
     "conclude_on_evidence_logic",

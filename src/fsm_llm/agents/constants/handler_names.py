@@ -34,7 +34,6 @@ class HandlerNames:
     PLAN_STEP_FRESH_KEYS = "PlanStepFreshKeys"
     PLAN_REPLANNER = "PlanReplanCounter"
     REWOO_EXECUTOR = "REWOOExecutor"
-    CHAIN_GATE_CHECKER = "ChainGateChecker"
     ORCHESTRATOR_DELEGATOR = "OrchestratorDelegator"
     ORCHESTRATOR_DECISION_RESET = "OrchestratorDecisionReset"
     DEBATE_JUDGE = "DebateJudge"

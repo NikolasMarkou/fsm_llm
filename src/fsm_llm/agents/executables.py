@@ -79,7 +79,9 @@ from fsm_llm.agents.definitions import (
 )
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
 from fsm_llm.agents.pattern_agent import PatternAgent
+from fsm_llm.agents.pattern_chain import CHAIN_DERIVED_OPTIONS
 from fsm_llm.agents.pattern_files import PATTERN_ORDER, load_envelope
+from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.aio import aoffload
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.executable import (
@@ -228,12 +230,12 @@ class PatternExecutable(CodeBackedExecutable):
     def preview_definition(self) -> dict[str, Any] | None:
         """The FSM an agent of this pattern runs, as a fresh dict; ``None`` for swarm (no FSM)."""
         if self.envelope is not None:
-            names = self.envelope.variables
+            variables = {name: f"<{name}>" for name in self.envelope.variables}
+            # a chain's states follow its `steps` through what the agent derives, also in a preset
+            if CHAIN_DERIVED_OPTIONS[0] in self.envelope.body.options:
+                return pattern_fsm(self.envelope, tools=None, variables=variables)
             return instantiate_body(
-                self.envelope,
-                None,
-                variables={name: f"<{name}>" for name in names},
-                generators=GENERATORS.get,
+                self.envelope, None, variables=variables, generators=GENERATORS.get
             )
         stub = ToolRegistry().register_function(
             lambda: "", name="lookup", description="A stub tool."

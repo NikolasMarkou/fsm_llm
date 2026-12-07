@@ -148,6 +148,7 @@ GRAPH_PATTERNS = (
     "auto_memory",
     "maker_checker",
     "evaluator_optimizer",
+    "prompt_chain",
 )
 
 

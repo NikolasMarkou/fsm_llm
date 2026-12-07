@@ -359,9 +359,10 @@ _BUILTIN_DIGESTS = {
         "02e5d47e43ade6291ee9884f85a44edab3380d221f331e2c07c2457e79eae75d",
         "3451bf714e374e28e64353536ff1f7d178a4fbe17acef1cf3f7812f4d68b572b",
     ),
+    # plan 791517ca step 7: a graph template (new identities)
     "prompt_chain": (
-        "afe9e0cf9a765e1ab0945b47eaf26b6c70f0c1bc1acc7a021d472b8ff3c20d80",
-        None,
+        "b89e7835b6cf5b1577d9dbadf7dff64446abd6339d4188a2b9817baba643d4c5",
+        "5408c550d20092e5d6339f1f2973baa4df9d33efc41443f59f6514ccb4405c0b",
     ),
     # plan b6b24aef step 5: the shipped ``react`` and ``reflexion`` are graph templates (new identities);
     # the old handler react is the private base ``react_base``, whose INSTANCE identity is the one the
@@ -417,7 +418,7 @@ class TestNoTemplateKeepsEveryDigest:
         assert shipped == set(_BUILTIN_DIGESTS)
 
     def test_only_the_converted_patterns_are_templates(self):
-        # the built-in templates (plan b6b24aef step 5, plan 791517ca steps 4 and 6); every other file keeps
+        # the built-in templates (plan b6b24aef step 5, plan 791517ca steps 4, 6 and 7); every other file keeps
         # a plain body
         templates = set()
         for path in (REPO / "src/fsm_llm/agents/patterns").glob("*.json"):
@@ -430,6 +431,7 @@ class TestNoTemplateKeepsEveryDigest:
             "reflexion",
             "maker_checker",
             "evaluator_optimizer",
+            "prompt_chain",
         }
 
     def test_an_option_with_a_marker_still_fills_a_plain_hole_as_before(self):

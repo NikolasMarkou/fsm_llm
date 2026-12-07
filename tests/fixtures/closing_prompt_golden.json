@@ -312,12 +312,12 @@
   "none/plain": "e4735d0eaa6770a109d436e5eb281eec76cd9cf790df018b6fb5498b24f58ad6"
  },
  "tests/fixtures/executables/agents/prompt_chain_gates.json": {
-  "''/json": "23c5ebbd88298d18345f928a9d79da8944496fef2b42b762084cd93ce3473a17",
-  "''/plain": "e37a0e969e89533273fde7ad941bf6a510329de40b7225bd70d2ddbec3b61aed",
-  "'hello'/json": "842e3bd70bd414ea3d5e4ca30909b3323238609ab64878e71bc9934b81df39b1",
-  "'hello'/plain": "2731989bb3e3b84a81cef961fb4427fe4d1e65a859e001f3867d389522f61228",
-  "none/json": "22771f920c4afbf5a00f0372b53b870561cb6986d2cd37050c2462b5d451975f",
-  "none/plain": "67c8c2d2e063860852e7d40ad4daf46e81cd0d8783ee895570c29adfd9e6d1e6"
+  "''/json": "42bf18566c747b6236eef88f6cc2ed894e26e8fdaee6053120bf902a508814cb",
+  "''/plain": "3e0e4e1319fc57342b2027da6c914e24cdfe07fe864b0aca2dbedf30544c288a",
+  "'hello'/json": "a5c9f5a710f31392b89c176e629d7870af87cd0a53520a9ff44e957827014a0a",
+  "'hello'/plain": "90c6d8f30614203803722cee0bda6ca553c1e0aed705bdfdcea174b57cee6657",
+  "none/json": "5ed1ec7a20cd2fca344afced4f55f9e3e2d0381c5dfc4b7f5a411bae3c21bdc8",
+  "none/plain": "dad09fe97a313766164a814dff5cf4854eaf60d172cc6603f403ff6cf5f4bd89"
  },
  "tests/fixtures/executables/agents/prompt_chain_one.json": {
   "''/json": "ba41f1a956bc0243c56c28b8214216afcbc0e9b8903a53fd71d1045d95b32242",

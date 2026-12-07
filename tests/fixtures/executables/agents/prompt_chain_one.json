@@ -29,14 +29,113 @@
           "description": "Proceed to output",
           "priority": 100
         }
-      ]
+      ],
+      "origin": "prompt_chain_graph"
     },
     "output": {
       "id": "output",
       "description": "Produce the final output from the chain",
       "purpose": "Synthesize all step results into a final answer",
       "response_instructions": "Present the final output of the pipeline. Integrate and summarize the results from all preceding steps.",
-      "transitions": []
+      "transitions": [],
+      "set": {
+        "iteration_count": {
+          "if": [
+            {
+              "===": [
+                {
+                  "var": "forced_stop_reason"
+                },
+                "gate_failed"
+              ]
+            },
+            {
+              "or": [
+                1
+              ]
+            },
+            1
+          ]
+        },
+        "chain_step_index": {
+          "if": [
+            {
+              "!": [
+                {
+                  "===": [
+                    {
+                      "var": "forced_stop_reason"
+                    },
+                    "gate_failed"
+                  ]
+                }
+              ]
+            },
+            1,
+            {
+              "var": "chain_step_index"
+            }
+          ]
+        },
+        "chain_results": {
+          "if": [
+            {
+              "and": [
+                {
+                  "!": [
+                    {
+                      "===": [
+                        {
+                          "var": "forced_stop_reason"
+                        },
+                        "gate_failed"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "!==": [
+                    {
+                      "var": "chain_step_result"
+                    },
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "merge": [
+                {
+                  "var": "chain_results"
+                },
+                {
+                  "map": [
+                    {
+                      "merge": [
+                        {
+                          "obj": [
+                            "v",
+                            {
+                              "var": "chain_step_result"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "var": "v"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "var": "chain_results"
+            }
+          ]
+        }
+      },
+      "origin": "prompt_chain_graph"
     }
   },
   "handler_only_keys": [
@@ -44,6 +143,10 @@
     "forced_stop_reason",
     "iteration_count",
     "observation_count",
-    "refused_actions"
-  ]
+    "refused_actions",
+    "chain_results",
+    "chain_step_index",
+    "gate_passed"
+  ],
+  "version": "5.0"
 }

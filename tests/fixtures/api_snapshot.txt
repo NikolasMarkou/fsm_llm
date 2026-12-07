@@ -1494,7 +1494,7 @@ fsm_llm.agents.PlanStep class(BaseModel)
   field status: str = 'pending'
   field result: str = ''
 fsm_llm.agents.PromptChainAgent class(PatternAgent)
-  def __init__(self, chain: list[ChainStep], config: AgentConfig | None = None, **api_kwargs: Any) -> None
+  def __init__(self, chain: list[ChainStep], config: AgentConfig | None = None, validation_context_keys: Sequence[str] = (), **api_kwargs: Any) -> None
 fsm_llm.agents.PythonToolDefinition class
   def __init__(self, name: str, description: str, execute: Callable[..., Any], parameter_schema: dict[str, Any] = <factory>, category: str = 'general', requires_approval: bool = False, metadata: dict[str, Any] = <factory>, annotations: ToolAnnotations = <factory>, timeout_seconds: float | None = None, args_model: type[BaseModel] | None = None) -> None
   def to_tool_definition(self) -> ToolDefinition
