@@ -136,7 +136,10 @@ class TestAUserFileThroughCreateAgent:
         )
 
         assert type(agent) is PatternAgent
-        assert agent._options == {"max_refinements": 1}
+        assert agent._options == {
+            "max_refinements": 1,
+            "evaluation_context_keys": [],
+        }
 
 
 class TestFailClosedThroughTheEntry:

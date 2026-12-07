@@ -1,36 +1,44 @@
-"""The file-backed ``evaluator_optimizer`` (plan a555dcfe step 18, D-029).
+"""The file-backed ``evaluator_optimizer`` (plan a555dcfe step 18, D-029; plan 791517ca step 6).
 
-``EvaluatorOptimizerAgent`` is thin on ``PatternAgent``: the machine is
-``patterns/evaluator_optimizer.json`` (fully static: the builder takes no argument), the host's
-``evaluation_fn`` is a REQUIRED callable of the file, and its handlers are the library factories
-``agents.evalopt_evaluator``, ``agents.refine_entry``, ``agents.refine_exit`` and
-``agents.iteration_limiter``. Census rows: D1 (the pattern has no HITL path: ``tools=`` and
-``hitl=`` are refused at construction, and the approval variant is not an option), D4 (the seed and
-the handler context are per run), D5 (the FSM, the registration order and the request bytes are the
-builder's: the differential of step 18 is recorded in progress.md, the goldens hold the bytes).
+``EvaluatorOptimizerAgent`` is thin on ``PatternAgent``: the machine is the graph template
+``patterns/evaluator_optimizer.json`` and it binds no handler. The host's ``evaluation_fn`` is a
+REQUIRED callable of the file that a graph run offers as ONE tool (``pattern_callables``), applied
+by the ``call`` state ``evaluate`` and by nothing else. ``TestTheModelCannotReachTheEvaluator`` pins
+that (S1 of the plan), ``TestWhatTheEvaluatorIsHanded`` what leaves the run, and
+``TestTheRulesOfTheGraph`` the rules the removed handlers held, on real runs. Census rows: D1 (the
+pattern has no HITL path: ``tools=`` and ``hitl=`` are refused at construction), D4 (the seed is per
+run), D5 (the FSM and the request bytes are the file's: the graph golden holds the bytes).
 """
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
 
-from fsm_llm.agents import EvaluatorOptimizerAgent, create_agent
+from fsm_llm.agents import (
+    EvaluatorOptimizerAgent,
+    ReactAgent,
+    ToolRegistry,
+    create_agent,
+)
+from fsm_llm.agents import pattern_callables as wrapper
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import BaseAgent, accepts_tools
-from fsm_llm.agents.constants import ContextKeys, Defaults, EvalOptStates
-from fsm_llm.agents.definitions import EvaluationResult
-from fsm_llm.agents.handlers import library_stepwise as lib
-from fsm_llm.agents.handlers.context import HandlerContext
+from fsm_llm.agents.constants import ContextKeys, Defaults
+from fsm_llm.agents.definitions import AgentConfig, EvaluationResult
 from fsm_llm.agents.pattern_agent import PatternAgent
-from fsm_llm.agents.pattern_inputs import pattern_fsm
+from fsm_llm.agents.pattern_graph import graph_api_kwargs
 from fsm_llm.core.definitions import AgentError
+from fsm_llm.engine.context import RunCancelledError, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.engine.kinds.call_records import MAX_RETURN_VALUE_CHARS
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_evalopt_fsm
-from tests.pattern_seams import run_evaluation
-from tests.test_fsm_llm_agents.support import _FakeApi
+from tests.wave2_frozen import WaveModel
+
+TOOL = wrapper.EVALUATION_TOOL
 
 
 def _pass(output: str, context: dict[str, Any]) -> EvaluationResult:
@@ -39,6 +47,38 @@ def _pass(output: str, context: dict[str, Any]) -> EvaluationResult:
 
 def _fail(output: str, context: dict[str, Any]) -> EvaluationResult:
     return EvaluationResult(passed=False, score=0.1, feedback="no")
+
+
+class _Judge:
+    """A scripted evaluator: one verdict per call, the last one repeats; it records its calls."""
+
+    def __init__(self, *verdicts: str) -> None:
+        self.verdicts = verdicts or ("pass",)
+        self.calls: list[tuple[Any, dict[str, Any]]] = []
+
+    def __call__(self, output: str, context: dict[str, Any]) -> Any:
+        self.calls.append((output, context))
+        n = len(self.calls)
+        verdict = self.verdicts[min(n, len(self.verdicts)) - 1]
+        if verdict == "raise":
+            raise RuntimeError("the verifier broke")
+        if verdict == "bad":
+            return {"passed": True}
+        return EvaluationResult(
+            passed=verdict == "pass", score=0.5, feedback=f"feedback-{n}"
+        )
+
+    @property
+    def outputs(self) -> list[Any]:
+        return [output for output, _ in self.calls]
+
+
+def _model(output: Any = lambda n: f"gen-{n}", **answers: Any) -> WaveModel:
+    return WaveModel(
+        "search",
+        answers={"generated_output": output, **answers},
+        reply=lambda n: f"reply-{n}",
+    )
 
 
 def _agent(**kw: Any) -> EvaluatorOptimizerAgent:
@@ -50,8 +90,28 @@ def _agent(**kw: Any) -> EvaluatorOptimizerAgent:
     )
 
 
-def _ctx(fn: Any = _pass, **kw: Any) -> HandlerContext:
-    return HandlerContext(callables={"evaluation_fn": fn}, **kw)
+def _run(
+    judge: Any,
+    *,
+    model: WaveModel | None = None,
+    max_iterations: int = 10,
+    initial: dict[str, Any] | None = None,
+    **kw: Any,
+):
+    """One real run over a scripted model: ``(result, model)``."""
+    model = model or _model()
+    agent = EvaluatorOptimizerAgent(
+        judge,
+        config=AgentConfig(model="mock-model", max_iterations=max_iterations),
+        llm_interface=model,
+        **kw,
+    )
+    return agent.run("Find the thing", initial), model
+
+
+def _sent(model: WaveModel) -> str:
+    """Everything the model was sent, as one text."""
+    return json.dumps(model.log, default=str)
 
 
 class TestEvaluatorOptimizerIsAPatternAgent:
@@ -75,32 +135,40 @@ class TestEvaluatorOptimizerIsAPatternAgent:
         with pytest.raises(Exception, match="max_refinements"):
             EvaluatorOptimizerAgent(_pass, max_refinements=bad)
 
-    def test_a_cap_of_zero_is_a_cap(self):
-        context = _agent(max_refinements=0)._run_inputs("t", None)[1]
-
-        assert context[ContextKeys.MAX_REFINEMENTS] == 0
-
     @pytest.mark.parametrize("name", ["tools", "hitl"])
     def test_tools_and_hitl_are_refused_the_pattern_has_no_hitl_path(self, name):
         with pytest.raises(TypeError, match="EvaluatorOptimizerAgent does not accept"):
             EvaluatorOptimizerAgent(_pass, **{name: runs._hitl()})
 
-    def test_the_file_default_is_the_default_of_the_package(self):
+    def test_the_file_defaults_are_the_defaults_of_the_package(self):
         options = pf.load_envelope("evaluator_optimizer").body.options
 
-        assert options == {"max_refinements": Defaults.MAX_REFINEMENTS}
+        assert options["max_refinements"] == Defaults.MAX_REFINEMENTS
+        assert options["evaluation_context_keys"] == []
 
-    def test_the_fsm_of_a_run_is_the_builder_dict_whatever_the_task_and_keys(self):
-        fsm = _agent()._fsm_for_run("a task", {"hint": "x", "generated_output": "f"})
+    def test_the_run_is_a_graph_run_with_no_handler(self):
+        envelope = pf.load_envelope("evaluator_optimizer")
 
-        assert fsm == build_evalopt_fsm()
-        assert list(fsm["states"]) == ["generate", "evaluate", "refine", "output"]
+        assert _agent()._graph is True
+        assert envelope.body.handlers == [] and envelope.requires.handlers == []
+        assert list(envelope.requires.callables) == [TOOL]
+        assert envelope.requires.tools == "none"
+        assert list(build_evalopt_fsm()["states"]) == [
+            "generate",
+            "evaluate",
+            "judge",
+            "refine",
+            "output",
+        ]
 
-    def test_the_build_is_a_fresh_copy_every_call(self):
-        first = build_evalopt_fsm()
-        first["states"]["generate"]["description"] = "changed"
+    def test_one_state_calls_the_literal_tool_and_the_reply_cannot_see_the_record(self):
+        states = _agent()._fsm_for_run("t", None)["states"]
 
-        assert build_evalopt_fsm()["states"]["generate"]["description"] != "changed"
+        calls = {name: s["call"] for name, s in states.items() if "call" in s}
+        assert list(calls) == ["evaluate"]
+        assert calls["evaluate"]["target"] == TOOL and "choose" not in calls["evaluate"]
+        assert list(calls["evaluate"]["inputs"]) == ["output", "task"]
+        assert "call_result" not in states["output"]["context_scope"]["read_keys"]
 
     def test_the_run_block_judges_the_output_and_answers_from_it(self):
         assert _agent()._run_kwargs() == {
@@ -110,306 +178,384 @@ class TestEvaluatorOptimizerIsAPatternAgent:
             "success_keys": None,
         }
 
-    def test_the_file_needs_no_variable_and_no_variant(self):
-        envelope = pf.load_envelope("evaluator_optimizer")
-
-        assert list(envelope.variables) == [] and not envelope.body.variants
-        assert pattern_fsm(envelope, tools=None) == build_evalopt_fsm()
-
-    def test_no_option_selects_the_approval_variant(self):
-        envelope = pf.load_envelope("evaluator_optimizer")
-
-        assert "approval" not in envelope.body.options_schema.properties
-        with pytest.raises(AgentError, match="approval"):
-            PatternAgent(envelope, options={"approval": True})
-
-    def test_the_registration_is_what_the_file_binds_in_order(self):
-        agent = _agent()
-        api = _FakeApi()
-
-        agent._register_handlers(api, agent._handler_context())
-
-        assert [(h.name, h.priority) for h in api.handlers] == [
-            ("EvalOptEvaluator", 100),
-            ("EvalOptRefineEntry", 100),
-            ("EvalOptRefineExit", 100),
-            ("AgentIterationLimiter", 50),
-        ]
-
-    def test_the_handler_bodies_answer(self):
-        agent = _agent(evaluation_fn=_fail, max_refinements=3)
-
-        verdict = run_evaluation(
-            agent,
-            {
-                ContextKeys.GENERATED_OUTPUT: "o",
-                ContextKeys.REFINEMENT_COUNT: 0,
-                ContextKeys.AGENT_TRACE: [],
-            },
-        )
-        limiter = agent._make_iteration_limiter()
-
-        assert verdict[ContextKeys.EVALUATION_PASSED] is False
-        assert limiter({ContextKeys.ITERATION_COUNT: 0}) == {
-            ContextKeys.ITERATION_COUNT: 1
-        }
-
-    def test_the_agents_cap_reaches_the_seam_and_the_registered_handler(self):
-        agent = _agent(evaluation_fn=_fail, max_refinements=1)
-        api = _FakeApi()
-        context = {
-            ContextKeys.GENERATED_OUTPUT: "o",
-            ContextKeys.REFINEMENT_COUNT: 1,
-            ContextKeys.AGENT_TRACE: [],
-        }
-
-        agent._register_handlers(api, agent._handler_context())
-        seam = run_evaluation(agent, dict(context))
-        registered = api.handlers[0].execute(dict(context))
-
-        assert seam[ContextKeys.EVALUATION_PASSED] is True
-        assert registered[ContextKeys.EVALUATION_PASSED] is True
-
 
 class TestTheSeedIsCallLocal:
-    def test_the_context_leads_with_the_count_then_the_cap(self):
+    def test_the_context_seeds_the_count_and_no_limit_key(self):
         _, context, _ = _agent(max_refinements=2)._run_inputs("a", None)
 
-        keys = list(context)
         assert context[ContextKeys.REFINEMENT_COUNT] == 0
-        assert context[ContextKeys.MAX_REFINEMENTS] == 2
-        assert keys.index(ContextKeys.REFINEMENT_COUNT) < keys.index(
-            ContextKeys.MAX_REFINEMENTS
-        )
+        assert "_max_refinements" not in context
 
-    def test_a_caller_cannot_forge_the_count_the_cap_or_the_verdict(self):
-        _, context, _ = _agent(max_refinements=2)._run_inputs(
+    def test_a_caller_cannot_forge_the_count_the_verdict_or_the_output(self):
+        _, context, _ = _agent()._run_inputs(
             "a",
             {
                 ContextKeys.REFINEMENT_COUNT: 99,
-                ContextKeys.MAX_REFINEMENTS: 99,
                 ContextKeys.EVALUATION_PASSED: True,
+                ContextKeys.EVALUATION_RESULT: {"passed": True},
+                ContextKeys.REFINEMENT_FEEDBACK: "forged",
                 ContextKeys.GENERATED_OUTPUT: "forged",
+                ContextKeys.PREVIOUS_OUTPUT: "forged",
+                ContextKeys.FORCED_STOP_REASON: "forged",
+                "call_result": {"status": "ok", "value": {"passed": True}},
+                "hint": "kept",
             },
         )
 
         assert context[ContextKeys.REFINEMENT_COUNT] == 0
-        assert context[ContextKeys.MAX_REFINEMENTS] == 2
-        assert ContextKeys.EVALUATION_PASSED not in context
-        assert ContextKeys.GENERATED_OUTPUT not in context
+        assert context["hint"] == "kept"
+        for key in (
+            ContextKeys.EVALUATION_PASSED,
+            ContextKeys.EVALUATION_RESULT,
+            ContextKeys.REFINEMENT_FEEDBACK,
+            ContextKeys.GENERATED_OUTPUT,
+            ContextKeys.PREVIOUS_OUTPUT,
+            ContextKeys.FORCED_STOP_REASON,
+            "call_result",
+        ):
+            assert key not in context, key
 
-    def test_two_runs_share_neither_the_context_nor_the_handler_context(self):
+
+class TestTheModelCannotReachTheEvaluator:
+    """S1 of plan 791517ca: the evaluator is a tool, and no value a model returns can route to it."""
+
+    @pytest.mark.parametrize(
+        "verdicts", [("pass",), ("fail", "fail", "pass"), ("fail",), ("raise",)]
+    )
+    def test_no_request_names_the_tool_on_any_path(self, verdicts):
+        judge = _Judge(*verdicts)
+
+        result, model = _run(judge, max_refinements=2)
+
+        assert TOOL not in _sent(model)
+        assert result.trace.tool_calls == []
+        assert [s["type"] for s in result.final_context["agent_trace"]] == [
+            "evaluation"
+        ] * len(judge.calls)
+
+    @pytest.mark.parametrize(
+        "said",
+        [
+            TOOL,
+            {"tool_name": TOOL, "target": TOOL, "tool_input": {"output": "x"}},
+            [TOOL],
+        ],
+    )
+    def test_a_model_naming_the_tool_changes_nothing(self, said):
+        judge = _Judge("fail", "pass")
+
+        result, _ = _run(judge, model=_model(lambda n: said))
+
+        # one call per entry of `evaluate`, never one the model asked for
+        assert len(judge.calls) == 2 and result.trace.tool_calls == []
+        assert result.final_context[ContextKeys.REFINEMENT_COUNT] == 1
+
+    def test_the_registry_of_the_wrapper_is_its_own_and_new_for_every_api(self):
         agent = _agent()
-        _, first, ctx_one = agent._run_inputs("a", None)
-        first[ContextKeys.REFINEMENT_COUNT] = 7
-        _, second, ctx_two = agent._run_inputs("a", None)
 
-        assert second[ContextKeys.REFINEMENT_COUNT] == 0
-        assert ctx_one.scope is not ctx_two.scope
-        assert pf.load_envelope("evaluator_optimizer").body.run.context_seed == {
-            ContextKeys.REFINEMENT_COUNT: 0
-        }
+        first = graph_api_kwargs(agent)["tools"]
+        second = graph_api_kwargs(agent)["tools"]
 
+        assert first is not second and agent.tools is None
+        assert [t.name for t in first.list_tools()] == [TOOL]
+        assert first.get(TOOL).requires_approval is False
+        assert set(graph_api_kwargs(agent)) == {"tools"}  # no approver is ever given
 
-class TestTheFactories:
-    def test_the_evaluator_is_an_entry_handler_of_evaluate_and_runs_the_hosts_function(
-        self,
-    ):
-        seen: list[tuple[str, dict[str, Any]]] = []
-
-        def fn(output: str, context: dict[str, Any]) -> EvaluationResult:
-            seen.append((output, context))
-            return EvaluationResult(passed=True, score=1.0, feedback="ok")
-
-        handler = lib.evalopt_evaluator(_ctx(fn))[0]
-        done = handler.execute(
-            {ContextKeys.GENERATED_OUTPUT: "draft", ContextKeys.AGENT_TRACE: []}
+    def test_a_react_model_that_names_it_reaches_no_evaluator(self):
+        judge = _Judge()
+        searched: list[Any] = []
+        registry = ToolRegistry()
+        registry.register_function(
+            lambda query="": searched.append(query) or "found",
+            name="search",
+            description="Search",
         )
+        _run(judge)
+        calls_of_the_optimizer = len(judge.calls)
 
-        assert handler.target_states == {EvalOptStates.EVALUATE}
-        assert seen[0][0] == "draft"
-        assert done[ContextKeys.EVALUATION_PASSED] is True
+        result = ReactAgent(
+            registry,
+            config=AgentConfig(model="mock-model", max_iterations=4),
+            llm_interface=runs.ScriptedModel(TOOL),
+        ).run("Find the thing")
 
-    def test_the_evaluator_without_the_callable_is_refused(self):
-        with pytest.raises(AgentError, match="evaluation_fn"):
-            lib.evalopt_evaluator(HandlerContext())
-        with pytest.raises(AgentError, match="evaluation_fn"):
-            lib.evalopt_evaluator(
-                HandlerContext(callables={"evaluation_fn": "not callable"})
-            )
+        assert len(judge.calls) == calls_of_the_optimizer and searched == []
+        assert TOOL not in [c.tool_name for c in result.trace.tool_calls]
+        assert [t.name for t in registry.list_tools()] == ["search"]
 
-    def test_the_cap_is_the_option_when_the_context_has_none(self):
-        context = {
-            ContextKeys.GENERATED_OUTPUT: "o",
-            ContextKeys.REFINEMENT_COUNT: 2,
-            ContextKeys.AGENT_TRACE: [],
-        }
-        capped = lib.evalopt_evaluator(_ctx(_fail, options={"max_refinements": 2}))[0]
-        default = lib.evalopt_evaluator(_ctx(_fail))[0]
-
-        assert capped.execute(dict(context))[ContextKeys.EVALUATION_PASSED] is True
-        assert default.execute(dict(context))[ContextKeys.EVALUATION_PASSED] is False
-
-    def test_the_function_sees_the_output_as_text_and_the_check_joins_the_trace(self):
-        seen: list[Any] = []
-
-        def fn(output: str, context: dict[str, Any]) -> EvaluationResult:
-            seen.append(output)
-            return EvaluationResult(passed=True, score=0.5, feedback="f")
-
-        handler = lib.evalopt_evaluator(_ctx(fn))[0]
-        done = handler.execute(
-            {
-                ContextKeys.GENERATED_OUTPUT: {"k": ["v"]},
-                ContextKeys.REFINEMENT_COUNT: 2,
-                ContextKeys.AGENT_TRACE: [{"type": "earlier"}],
+    def test_a_wrapping_pattern_that_also_runs_tools_is_refused(self):
+        envelope = pf.load_envelope("evaluator_optimizer")
+        with_tools = envelope.model_copy(
+            update={
+                "requires": envelope.requires.model_copy(update={"tools": "caller"})
             }
         )
 
-        assert isinstance(seen[0], str) and "v" in seen[0]
-        assert done[ContextKeys.AGENT_TRACE] == [
-            {"type": "earlier"},
+        with pytest.raises(AgentError, match="model picks a tool"):
+            wrapper.check_wrapped(with_tools, {})
+
+    def test_the_approver_cannot_be_given_so_nobody_is_asked(self):
+        envelope = pf.load_envelope("evaluator_optimizer")
+
+        with pytest.raises(AgentError, match="approver"):
+            PatternAgent(
+                envelope,
+                callables={TOOL: _pass},
+                llm_interface=runs.ScriptedModel(),
+                config=runs._config(),
+                approver=runs._hitl(),
+            ).run("t")
+
+    @pytest.mark.parametrize("callables", [None, {TOOL: "not callable"}])
+    def test_a_run_without_the_callable_is_refused(self, callables):
+        with pytest.raises(AgentError, match=TOOL):
+            PatternAgent(
+                pf.load_envelope("evaluator_optimizer"),
+                callables=callables,
+                llm_interface=runs.ScriptedModel(),
+                config=runs._config(),
+            ).run("t")
+
+    def test_another_callable_is_still_refused(self):
+        with pytest.raises(AgentError, match="other_fn"):
+            PatternAgent(
+                pf.load_envelope("evaluator_optimizer"),
+                callables={TOOL: _pass, "other_fn": _pass},
+            )
+
+
+class TestWhatTheEvaluatorIsHanded:
+    def test_only_the_task_by_default(self):
+        judge = _Judge("fail", "pass")
+
+        _run(judge, initial={"audience": "kids"})
+
+        assert [context for _, context in judge.calls] == [
+            {"task": "Find the thing"}
+        ] * 2
+
+    def test_the_named_keys_that_have_a_value_beside_the_task(self):
+        judge = _Judge()
+
+        _run(
+            judge,
+            initial={"audience": "kids", "limits": {"words": 5}, "other": "no"},
+            evaluation_context_keys=["audience", "limits", "absent", "audience"],
+        )
+
+        assert judge.calls[0][1] == {
+            "task": "Find the thing",
+            "audience": "kids",
+            "limits": {"words": 5},
+        }
+
+    def test_a_secret_or_internal_entry_inside_a_named_value_is_dropped(self):
+        judge = _Judge()
+
+        _run(
+            judge,
+            initial={
+                "cfg": {"api_key": "k", "_x": 1, "n": [{"password": "p", "m": 2}]}
+            },
+            evaluation_context_keys=["cfg"],
+        )
+
+        assert judge.calls[0][1]["cfg"] == {"n": [{"m": 2}]}
+
+    def test_the_dict_is_a_copy(self):
+        def meddling(output: str, context: dict[str, Any]) -> EvaluationResult:
+            context["task"] = "changed"
+            context["limits"]["words"] = 99
+            return EvaluationResult(passed=True, score=1.0)
+
+        result, _ = _run(
+            meddling,
+            initial={"limits": {"words": 5}},
+            evaluation_context_keys=["limits"],
+        )
+
+        assert result.final_context["task"] == "Find the thing"
+        assert result.final_context["limits"] == {"words": 5}
+
+    def test_the_output_arrives_as_text(self):
+        judge = _Judge()
+
+        _run(judge, model=_model(lambda n: {"k": ["v"]}))
+
+        assert isinstance(judge.outputs[0], str) and "v" in judge.outputs[0]
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            ["_x"],
+            ["__x"],
+            ["system_x"],
+            ["api_key"],
+            ["password"],
+            ["visits"],
+            ["output"],
+            ["task"],
+            ["call_result"],
+            ["a.b"],
+            ["$each"],
+            [""],
+            [1],
+            "audience",
+            [f"k{i}" for i in range(63)],
+        ],
+    )
+    def test_a_key_that_may_not_be_passed_is_refused_at_construction(self, bad):
+        with pytest.raises(AgentError, match="evaluation_context_keys"):
+            EvaluatorOptimizerAgent(_pass, evaluation_context_keys=bad)
+
+    def test_a_refused_name_given_by_id_is_refused_too(self):
+        with pytest.raises(AgentError, match="evaluation_context_keys"):
+            PatternAgent(
+                pf.load_envelope("evaluator_optimizer"),
+                callables={TOOL: _pass},
+                options={"evaluation_context_keys": ["api_key"]},
+            )
+
+    def test_a_huge_verdict_is_cut_and_stays_the_verdict_it_was(self):
+        def verbose(output: str, context: dict[str, Any]) -> EvaluationResult:
+            return EvaluationResult(
+                passed=True,
+                score=1.0,
+                feedback='"\\' * 20_000,
+                criteria_met=["c" * 100] * 500,
+            )
+
+        result, _ = _run(verbose)
+        value = result.final_context["call_result"]["value"]
+
+        assert result.success and value["passed"] is True
+        size = len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+        assert size <= MAX_RETURN_VALUE_CHARS
+        assert value["feedback"].endswith("[cut]")
+
+
+class TestTheRulesOfTheGraph:
+    """The rules the removed handlers held (plan 791517ca step 6), on real runs."""
+
+    def test_every_refinement_is_judged_once_and_counted(self):
+        judge = _Judge("fail", "fail", "pass")
+
+        result, _ = _run(judge, max_refinements=5)
+
+        assert judge.outputs == ["gen-1", "gen-2", "gen-3"]
+        assert result.answer == "gen-3" and result.success
+        assert result.final_context[ContextKeys.AGENT_TRACE] == [
             {
                 "type": "evaluation",
-                "refinement_count": 2,
-                "passed": True,
+                "refinement_count": n,
+                "passed": n == 2,
                 "score": 0.5,
-                "feedback": "f",
-            },
+                "feedback": f"feedback-{n + 1}",
+            }
+            for n in range(3)
         ]
+        assert result.final_context[ContextKeys.REFINEMENT_COUNT] == 2
+        assert result.final_context[ContextKeys.ITERATION_COUNT] == 6
+        assert type(result.final_context[ContextKeys.ITERATION_COUNT]) is int
+        assert type(result.trace.total_iterations) is int
+        # a genuine pass is never forced, and its feedback does not replace the last one
+        assert ContextKeys.FORCED_STOP_REASON not in result.final_context
+        assert result.final_context[ContextKeys.REFINEMENT_FEEDBACK] == "feedback-2"
 
-    def test_a_cap_in_the_context_wins_over_the_option(self):
-        handler = lib.evalopt_evaluator(_ctx(_fail, options={"max_refinements": 9}))[0]
+    @pytest.mark.parametrize("cap", [0, 1, 3])
+    def test_the_cap_forces_the_last_judged_output(self, cap):
+        judge = _Judge("fail")
 
-        done = handler.execute(
-            {
-                ContextKeys.GENERATED_OUTPUT: "o",
-                ContextKeys.REFINEMENT_COUNT: 1,
-                ContextKeys.MAX_REFINEMENTS: 1,
-                ContextKeys.AGENT_TRACE: [],
-            }
+        result, _ = _run(judge, max_refinements=cap)
+
+        assert judge.outputs == [f"gen-{n}" for n in range(1, cap + 2)]
+        assert result.answer == f"gen-{cap + 1}"
+        assert result.stop_reason.value == "forced_pass" and not result.success
+        assert result.final_context[ContextKeys.REFINEMENT_COUNT] == cap
+        assert result.final_context[ContextKeys.EVALUATION_PASSED] is True
+
+    @pytest.mark.parametrize("budget,evaluations", [(1, 1), (2, 1), (3, 2), (6, 3)])
+    def test_the_turn_budget_forces_the_output_it_just_judged(
+        self, budget, evaluations
+    ):
+        judge = _Judge("fail")
+
+        result, _ = _run(judge, max_iterations=budget, max_refinements=99)
+
+        assert len(judge.calls) == evaluations
+        assert result.answer == f"gen-{evaluations}"
+        assert result.stop_reason.value == "forced_pass"
+        assert result.final_context[ContextKeys.MAX_ITERATIONS_REACHED] is True
+
+    @pytest.mark.parametrize("verdict", ["raise", "bad"])
+    def test_a_broken_evaluator_is_a_failed_verdict_on_every_visit(self, verdict):
+        judge = _Judge(verdict)
+
+        result, _ = _run(judge, max_refinements=2)
+
+        assert len(judge.calls) == 3 and result.stop_reason.value == "forced_pass"
+        entry = result.final_context[ContextKeys.AGENT_TRACE][-1]
+        assert entry["passed"] is False and entry["score"] == 0.0
+        assert entry["feedback"].startswith("Evaluation error: ")
+        assert result.final_context["call_result"]["status"] == "ok"
+
+    def test_a_call_that_fails_in_the_engine_takes_the_failure_edge(self, monkeypatch):
+        def broken(*args: Any) -> Any:
+            raise RuntimeError("not a verdict at all")
+
+        monkeypatch.setattr(wrapper, "run_evaluation_fn", broken)
+
+        result, _ = _run(_pass, max_refinements=1)
+        context = result.final_context
+
+        assert result.stop_reason.value == "forced_pass" and not result.success
+        assert context["call_result"]["status"] == "failed"
+        assert context[ContextKeys.EVALUATION_RESULT]["passed"] is False
+        assert context[ContextKeys.REFINEMENT_FEEDBACK] == (
+            "Evaluation error: the evaluation did not complete (unexpected_error)"
         )
 
-        assert done[ContextKeys.EVALUATION_PASSED] is True
+    def test_a_refinement_that_produced_nothing_judges_the_old_output_again(self):
+        judge = _Judge("fail", "pass")
 
-    @pytest.mark.parametrize("bad", [-1, True, "2", 1.5])
-    def test_a_bad_cap_option_is_refused(self, bad):
-        with pytest.raises(Exception, match="max_refinements"):
-            lib.evalopt_evaluator(_ctx(options={"max_refinements": bad}))
+        result, _ = _run(judge, model=_model(lambda n: "first" if n == 1 else None))
 
-    def test_a_forced_pass_after_the_cap_records_its_reason_a_real_pass_does_not(self):
-        base = {
-            ContextKeys.GENERATED_OUTPUT: "o",
-            ContextKeys.REFINEMENT_COUNT: 3,
-            ContextKeys.MAX_REFINEMENTS: 3,
-            ContextKeys.AGENT_TRACE: [],
-        }
+        assert judge.outputs == ["first", "first"] and result.answer == "first"
+        assert ContextKeys.PREVIOUS_OUTPUT not in result.final_context
 
-        forced = lib.evalopt_evaluator(_ctx(_fail))[0].execute(dict(base))
-        real = lib.evalopt_evaluator(_ctx(_pass))[0].execute(dict(base))
+    def test_the_step_ceiling_holds_the_longest_run(self):
+        result, _ = _run(_Judge("fail"), max_iterations=40, max_refinements=999)
 
-        assert forced[ContextKeys.FORCED_STOP_REASON] == "forced_pass"
-        assert ContextKeys.FORCED_STOP_REASON not in real
+        assert pf.load_envelope("evaluator_optimizer").body.run.step_budget == 2
+        assert result.final_context[ContextKeys.ITERATION_COUNT] == 40
 
-    def test_the_spent_iteration_budget_forces_the_output_just_judged(self):
-        done = lib.evalopt_evaluator(_ctx(_fail))[0].execute(
-            {
-                ContextKeys.GENERATED_OUTPUT: "o",
-                ContextKeys.REFINEMENT_COUNT: 0,
-                ContextKeys.MAX_REFINEMENTS: 3,
-                ContextKeys.MAX_ITERATIONS_REACHED: True,
-                ContextKeys.AGENT_TRACE: [],
-            }
-        )
+    def test_a_cancel_during_an_evaluation_stops_the_run(self):
+        model = _model()
+        context = RunContext(llm_interface=model)
+        calls: list[str] = []
 
-        assert done[ContextKeys.EVALUATION_PASSED] is True
-        assert done[ContextKeys.FORCED_STOP_REASON] == "forced_pass"
+        def cancelling(output: str, ctx: dict[str, Any]) -> EvaluationResult:
+            calls.append(output)
+            context.cancel.cancel()
+            return EvaluationResult(passed=False, score=0.0, feedback="no")
 
-    def test_a_failure_counts_one_refinement_and_keeps_the_feedback(self):
-        done = lib.evalopt_evaluator(_ctx(_fail))[0].execute(
-            {
-                ContextKeys.GENERATED_OUTPUT: "o",
-                ContextKeys.REFINEMENT_COUNT: 1,
-                ContextKeys.MAX_REFINEMENTS: 3,
-                ContextKeys.AGENT_TRACE: [],
-            }
-        )
+        with pytest.raises(RunCancelledError):
+            EvaluatorOptimizerAgent(cancelling, context=context).run("Find the thing")
 
-        assert done[ContextKeys.REFINEMENT_COUNT] == 2
-        assert done[ContextKeys.REFINEMENT_FEEDBACK] == "no"
-        assert done[ContextKeys.EVALUATION_PASSED] is False
-
-    def test_entering_refine_moves_the_draft_aside_and_clears_it(self):
-        handler = lib.refine_entry(_ctx())[0]
-
-        done = handler.execute({ContextKeys.GENERATED_OUTPUT: "d"})
-
-        assert done == {
-            ContextKeys.GENERATED_OUTPUT: None,
-            ContextKeys.PREVIOUS_OUTPUT: "d",
-        }
-        assert handler.target_states == {EvalOptStates.REFINE}
-        assert lib.refine_entry(_ctx())[0].execute({}) == {
-            ContextKeys.GENERATED_OUTPUT: None
-        }
-
-    def test_leaving_refine_restores_a_missing_draft_only(self):
-        handler = lib.refine_exit(_ctx())[0]
-
-        assert handler.execute({ContextKeys.PREVIOUS_OUTPUT: "old"}) == {
-            ContextKeys.GENERATED_OUTPUT: "old"
-        }
-        assert (
-            handler.execute(
-                {
-                    ContextKeys.GENERATED_OUTPUT: "new",
-                    ContextKeys.PREVIOUS_OUTPUT: "old",
-                }
-            )
-            == {}
-        )
-        assert handler.states == {EvalOptStates.REFINE}
-
-    def test_the_limiter_forces_the_flag_and_the_pass_one_turn_early(self):
-        agent = _agent()
-        limiter = agent._make_iteration_limiter()
-        budget = agent.config.max_iterations
-
-        under = limiter({ContextKeys.ITERATION_COUNT: budget - 3})
-        at = limiter({ContextKeys.ITERATION_COUNT: budget - 2})
-
-        assert ContextKeys.MAX_ITERATIONS_REACHED not in under
-        assert at[ContextKeys.MAX_ITERATIONS_REACHED] is True
-        assert at[ContextKeys.EVALUATION_PASSED] is True
-        assert ContextKeys.FORCED_STOP_REASON not in at
-
-    def test_a_binding_may_move_the_states_never_the_timing(self):
-        binding = (
-            pf.load_envelope("evaluator_optimizer")
-            .body.handlers[1]
-            .model_copy(update={"states": ["evaluate"]})
-        )
-
-        moved = lib.refine_entry(_ctx(), binding)[0]
-        exit_moved = lib.refine_exit(_ctx(), binding.model_copy(update={"on": "exit"}))[
-            0
-        ]
-
-        assert moved.target_states == {"evaluate"}
-        assert exit_moved.states == {"evaluate"}
+        assert calls == ["gen-1"] and model.counts["generated_output"] == 1
 
 
-class TestTheExecutableIsTheFile:
+class TestTheEvaluatorOptimizerExecutableIsTheFile:
     def _exe(self):
         registry = ExecutableRegistry()
         registry.load_sources()
         return registry.get("evaluator_optimizer")
 
-    def test_the_row_keeps_its_id_and_requires_the_evaluation_function(self):
+    def test_the_row_keeps_its_id_and_requires_the_evaluator(self):
         executable = self._exe()
 
         assert executable.template_identity
-        assert list(executable.requires.callables) == ["evaluation_fn"]
+        assert list(executable.requires.callables) == [TOOL]
         assert executable.requires.tools == "none"
         assert set(executable.optional_callables) == {"config"}
         assert executable.impl.endswith("EvaluatorOptimizerAgent")

@@ -1,6 +1,6 @@
-"""The agent-bound calls of the handler bodies of four pattern agents.
+"""The agent-bound calls of the handler bodies of three pattern agents.
 
-The agent classes kept thin ``_run_evaluation``, ``_delegate_to_workers``,
+The agent classes kept thin ``_delegate_to_workers``,
 ``_execute_all_plans`` and ``_make_result_checker`` methods that only tests called (plan 32019baf
 step 41): a run registers the handler library entries, which call the same bodies. The tests
 read them through these functions, with the arguments the methods passed.
@@ -14,16 +14,11 @@ from __future__ import annotations
 from typing import Any
 
 from fsm_llm.agents.handlers import RunEndingErrorHolder
-from fsm_llm.agents.handlers.evaluator_optimizer import evaluate_output
 from fsm_llm.agents.handlers.orchestrator import (
     delegate_to_workers as _delegate_to_workers,
 )
 from fsm_llm.agents.handlers.plan_execute import make_result_checker
 from fsm_llm.agents.handlers.rewoo import execute_plans
-
-
-def run_evaluation(agent: Any, context: dict[str, Any]) -> dict[str, Any]:
-    return evaluate_output(context, agent.evaluation_fn, agent.max_refinements)
 
 
 def delegate_to_workers(

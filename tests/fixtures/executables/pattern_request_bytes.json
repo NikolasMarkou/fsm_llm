@@ -129,26 +129,6 @@
    }
   ]
  },
- "evaluator_optimizer": {
-  "outcome": {
-   "answer": "text",
-   "status": "ok",
-   "stop_reason": "answered",
-   "tools": []
-  },
-  "requests": [
-   {
-    "call": "extract_field",
-    "label": "field:generated_output",
-    "sha256": "bbdf0f5a99c66973bd4163d86cae3b00a5a50f664f8779ab70ed6b632e39f8a5"
-   },
-   {
-    "call": "generate_response",
-    "label": "reply",
-    "sha256": "e9baf3c2d6b54bb00aafc0054e43629553579fe64f075a421455eb1649b46aa3"
-   }
-  ]
- },
  "orchestrator": {
   "outcome": {
    "answer": "Answer: ok",

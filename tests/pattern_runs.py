@@ -744,8 +744,8 @@ PRESET_ROWS: tuple[str, ...] = (
 
 
 def _converted_cases() -> dict[str, Case]:
-    """The patterns that ship as handler-free graph templates since plan 791517ca step 4, run by their
-    own classes. Their rows left the handler goldens (``pattern_request_bytes.json``,
+    """The patterns that ship as handler-free graph templates since plan 791517ca steps 4 and 6, run by
+    their own classes. Their rows left the handler goldens (``pattern_request_bytes.json``,
     ``pattern_handler_order.json``) for ``pattern_graph_request_bytes.json``; the request hashes of
     each row are the ones the handler golden held."""
     return {
@@ -755,11 +755,22 @@ def _converted_cases() -> dict[str, Case]:
         "maker_checker_stream": Case(
             lambda m: A.MakerCheckerAgent("make it", "check it", **_kw(m)), stream=True
         ),
+        "evaluator_optimizer": Case(
+            lambda m: A.EvaluatorOptimizerAgent(_passing, **_kw(m))
+        ),
+        "evaluator_optimizer_stream": Case(
+            lambda m: A.EvaluatorOptimizerAgent(_passing, **_kw(m)), stream=True
+        ),
     }
 
 
 #: The names of the converted rows: they sit in the graph golden next to ``GRAPH_ROWS``.
-CONVERTED_ROWS: tuple[str, ...] = ("maker_checker", "maker_checker_stream")
+CONVERTED_ROWS: tuple[str, ...] = (
+    "maker_checker",
+    "maker_checker_stream",
+    "evaluator_optimizer",
+    "evaluator_optimizer_stream",
+)
 
 
 def _new_stream_cases() -> dict[str, Case]:
@@ -771,9 +782,6 @@ def _new_stream_cases() -> dict[str, Case]:
             lambda m: A.PlanExecuteAgent(_tools(many=True), **_kw(m)), stream=True
         ),
         "debate_stream": Case(lambda m: A.DebateAgent(**_kw(m)), stream=True),
-        "evaluator_optimizer_stream": Case(
-            lambda m: A.EvaluatorOptimizerAgent(_passing, **_kw(m)), stream=True
-        ),
         "prompt_chain_stream": Case(
             lambda m: A.PromptChainAgent(_chain(), **_kw(m)), stream=True
         ),
@@ -800,9 +808,6 @@ def _base_cases() -> dict[str, Case]:
         "plan_execute": Case(lambda m: A.PlanExecuteAgent(_tools(many=True), **_kw(m))),
         "plan_execute_empty": Case(lambda m: A.PlanExecuteAgent(None, **_kw(m))),
         "prompt_chain": Case(lambda m: A.PromptChainAgent(_chain(), **_kw(m))),
-        "evaluator_optimizer": Case(
-            lambda m: A.EvaluatorOptimizerAgent(_passing, **_kw(m))
-        ),
         "orchestrator": Case(
             lambda m: A.OrchestratorAgent(
                 worker_factory=lambda sub: A.AgentResult(answer="done"),

@@ -36,7 +36,8 @@ Interface contract:
   stop, never the stop of a healthy one (a forced stop is the graph's own ``max_iterations`` rule, long
   before it); ``test_graph_mode_agent.py`` measures the worst row of both documents against it. ``ceiling >= 1``.
 - ``graph_api_kwargs(agent) -> dict``: ``{"tools": registry, "approver": hitl}`` for the entries the agent
-  has. ``AgentError`` when the caller put ``tools`` or ``approver`` into the API keywords (the agent's own
+  has; for a pattern that wraps a host callable (``pattern_callables``) ``tools`` is a NEW registry of that
+  wrapper alone, built per ``API``. ``AgentError`` when the caller put ``tools`` or ``approver`` into the API keywords (the agent's own
   value would silently beat, or be beaten by, the caller's: a swapped approver is a security hole).
 - ``graph_fsm(agent, task, initial_context) -> dict``: the FSM of one run.
 - ``graph_run_output_keys(envelope) -> frozenset[str]``: the keys the graph writes for itself: the
@@ -52,7 +53,8 @@ Interface contract:
   loop reads it back with ``carried_cut_off`` when its last turn has no record, so a cut reply is judged
   exactly as the handler path judges it (any cut of the last speaking turn), never an earlier turn's.
 - ``refuse_unsupported(agent)``: ``AgentError`` for what a graph run has no form for: a host callable
-  (``callables=``) that no bound run hook declares (``run_hooks.hooks.HOOK_CALLABLES``: ``memory`` for the two
+  (``callables=``) that is neither wrapped as a tool (``pattern_callables``: ``evaluation_fn`` of a pattern
+  that names it in ``requires.callables``) nor declared by a bound run hook (``run_hooks.hooks.HOOK_CALLABLES``: ``memory`` for the two
   memory hooks; ``ReflexionAgent(evaluation_fn=)`` is the one the handler path took, removed in graph
   mode by D-002 of plan b6b24aef: a graph holds no callable, the evaluate state is the model's own).
   The run hooks of the document (``body.run.hooks``) are NOT refused any more (plan 791517ca step 2, D1):
@@ -77,6 +79,11 @@ from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.base import caller_prompt_keys
 from fsm_llm.agents.constants import Defaults
+from fsm_llm.agents.pattern_callables import (
+    callable_registry,
+    check_wrapped,
+    wrapped_callables,
+)
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.run_hooks.hooks import hook_callables
 from fsm_llm.agents.tools import refuse_execute_without_gated
@@ -145,7 +152,12 @@ def graph_api_kwargs(agent: PatternAgent) -> dict[str, Any]:
             "given as keywords (pass tools= and hitl= to the agent)"
         )
     out: dict[str, Any] = {}
-    if agent.tools is not None:
+    if wrapped_callables(agent.envelope):
+        # the wrapper's own registry, never the agent's: nothing else can name the tool
+        out["tools"] = callable_registry(
+            agent.envelope, agent._options, agent._callables
+        )
+    elif agent.tools is not None:
         out["tools"] = agent.tools
     if agent.hitl is not None:
         out["approver"] = agent.hitl
@@ -157,7 +169,10 @@ def refuse_unsupported(agent: PatternAgent) -> None:
     # The run hooks are not refused (plan 791517ca step 2, D1): they run in `PatternAgent.run` around the
     # standard run, in graph mode as on the handler path. What a graph still holds no form for is a host
     # object nobody declared: the one a bound hook reads (`memory`) is the exception.
-    allowed = hook_callables(agent.envelope.body.run.hooks)
+    check_wrapped(agent.envelope, agent._options)
+    allowed = hook_callables(agent.envelope.body.run.hooks) | wrapped_callables(
+        agent.envelope
+    )
     if extra := sorted(str(n) for n in agent._callables if n not in allowed):
         removed = (
             "evaluation_fn was removed from the graph reflexion (the evaluate state is "
@@ -167,7 +182,8 @@ def refuse_unsupported(agent: PatternAgent) -> None:
         )
         raise AgentError(
             f"pattern {agent.envelope.id!r} runs as a graph and takes no host callables "
-            f"(got {extra}) beyond the objects its run hooks read: a graph holds no callable. "
+            f"(got {extra}) beyond the objects its run hooks read and the callable it wraps as "
+            "a tool: a graph holds no callable. "
             f"{removed}unset callables= (and evaluation_fn=)"
         )
 

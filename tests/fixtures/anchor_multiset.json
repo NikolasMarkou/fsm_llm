@@ -1959,6 +1959,11 @@
       "delta": 1,
       "reason": "plan 791517ca step 4: maker_checker handlers deleted, their anchored rules moved to notes above MakerCheckerAgent; D-008 added (integer counts in graph templates)",
       "token": "plan-2026-12-07T050529-791517ca/D-008"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 791517ca step 6: the evaluator_optimizer handler module and its library factories are removed; their rules moved to the notes of evaluator_optimizer.py, and D-011 of this plan is added for the evaluator tool",
+      "token": "plan-2026-12-07T050529-791517ca/D-011"
     }
   ]
 }

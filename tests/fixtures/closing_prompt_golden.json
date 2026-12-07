@@ -168,20 +168,20 @@
   "none/plain": "230159444baa9556a831701807df388a52d7bf0b70bef76d0aaedd66df05b200"
  },
  "tests/fixtures/executables/agents/evalopt.json": {
-  "''/json": "dce9aaacf512671dfc7afa8003d4c937f4031df081b4e794226e05510410ca18",
-  "''/plain": "1de45e4e5fe0401210b78b2c433feeb1e640ca9be58c3cdcc797915662d545b8",
-  "'hello'/json": "1c1b54f8a70f79f1a0b58ea039ea3543d9c64ce5de66572631d3818dfa6fe133",
-  "'hello'/plain": "164226b9b0ff574fd61396789f9a9f13bbc34ab047f3a7329c8b02ff9772fe03",
-  "none/json": "9e619008bd50afc6800c05293edfd774bc4b6c57cd6ea8d621ba48bc9db0d309",
-  "none/plain": "510493cd6573a2f44978fb8c95b2bb31b7edd88be9fba985a128a0ff30d32d2a"
+  "''/json": "2b1d75f0e8bb1fa6ab6edc2234902d7663c86f0c217e5d2425287b3d5d274f35",
+  "''/plain": "4eca2574bdad0fc193b6a20c79aed42c94c4a0e95073646b385068875975cd92",
+  "'hello'/json": "590343ce3a65e8af17139a7b0646bbec037d9bbbaae6d55642362b8b178d8d66",
+  "'hello'/plain": "19f9be0a47631933b0bd893d2175e58131b7a76478368cce428c70cf072530d5",
+  "none/json": "3a5140e1949e6799fff648aff29aa87d336d3ab7863258100dcc51b90adedf50",
+  "none/plain": "544eeec5db2f8ece6175df4c5fcad4f6d488503febbaddec5b3846a6d9e00b26"
  },
  "tests/fixtures/executables/agents/evalopt_task.json": {
-  "''/json": "dce9aaacf512671dfc7afa8003d4c937f4031df081b4e794226e05510410ca18",
-  "''/plain": "1de45e4e5fe0401210b78b2c433feeb1e640ca9be58c3cdcc797915662d545b8",
-  "'hello'/json": "1c1b54f8a70f79f1a0b58ea039ea3543d9c64ce5de66572631d3818dfa6fe133",
-  "'hello'/plain": "164226b9b0ff574fd61396789f9a9f13bbc34ab047f3a7329c8b02ff9772fe03",
-  "none/json": "9e619008bd50afc6800c05293edfd774bc4b6c57cd6ea8d621ba48bc9db0d309",
-  "none/plain": "510493cd6573a2f44978fb8c95b2bb31b7edd88be9fba985a128a0ff30d32d2a"
+  "''/json": "2b1d75f0e8bb1fa6ab6edc2234902d7663c86f0c217e5d2425287b3d5d274f35",
+  "''/plain": "4eca2574bdad0fc193b6a20c79aed42c94c4a0e95073646b385068875975cd92",
+  "'hello'/json": "590343ce3a65e8af17139a7b0646bbec037d9bbbaae6d55642362b8b178d8d66",
+  "'hello'/plain": "19f9be0a47631933b0bd893d2175e58131b7a76478368cce428c70cf072530d5",
+  "none/json": "3a5140e1949e6799fff648aff29aa87d336d3ab7863258100dcc51b90adedf50",
+  "none/plain": "544eeec5db2f8ece6175df4c5fcad4f6d488503febbaddec5b3846a6d9e00b26"
  },
  "tests/fixtures/executables/agents/maker_checker.json": {
   "''/json": "aa86a2f28709656bfc13375e8408adbbaa41c45042d2d8d275a67b6bd9fc66d9",

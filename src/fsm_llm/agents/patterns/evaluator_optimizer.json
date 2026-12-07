@@ -12,12 +12,6 @@
   },
   "requires": {
     "tools": "none",
-    "handlers": [
-      "agents.evalopt_evaluator",
-      "agents.refine_entry",
-      "agents.refine_exit",
-      "agents.iteration_limiter"
-    ],
     "callables": [
       "evaluation_fn"
     ]
@@ -27,6 +21,9 @@
   "variables": [],
   "body": {
     "fsm": {
+      "template": {
+        "id": "evaluator_optimizer_graph"
+      },
       "name": "evalopt_agent",
       "description": "Evaluator-Optimizer agent",
       "initial_state": "generate",
@@ -78,6 +75,97 @@
           "response_instructions": "",
           "transitions": [
             {
+              "target_state": "judge",
+              "description": "The evaluation ended",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "A verdict or a failure was recorded",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      [
+                        "ok",
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "set": {
+            "generated_output": {
+              "if": [
+                {
+                  "!==": [
+                    {
+                      "var": "generated_output"
+                    },
+                    null
+                  ]
+                },
+                {
+                  "var": "generated_output"
+                },
+                {
+                  "var": "previous_output"
+                }
+              ]
+            }
+          },
+          "call": {
+            "target": "evaluation_fn",
+            "inputs": {
+              "output": {
+                "var": [
+                  "generated_output",
+                  ""
+                ]
+              },
+              "task": {
+                "var": [
+                  "task",
+                  ""
+                ]
+              },
+              "$each": {
+                "over": {
+                  "var": "options.evaluation_context_keys"
+                },
+                "as": "key",
+                "do": {
+                  "$key": {
+                    "var": "key"
+                  },
+                  "$value": {
+                    "obj": [
+                      "v",
+                      {
+                        "var": {
+                          "$": {
+                            "var": "key"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "on_failure": "judge"
+          }
+        },
+        "judge": {
+          "id": "judge",
+          "description": "Record the verdict of the evaluation",
+          "purpose": "Count the refinement and decide whether the output is refined again",
+          "response_instructions": "",
+          "transitions": [
+            {
               "target_state": "output",
               "description": "Evaluation passed, produce final output",
               "priority": 10,
@@ -112,14 +200,324 @@
                   }
                 }
               ]
-            },
-            {
-              "target_state": "output",
-              "description": "Fallback: produce output if evaluation stalls",
-              "priority": 900,
-              "conditions": []
             }
-          ]
+          ],
+          "set": {
+            "agent_trace": {
+              "merge": [
+                {
+                  "var": "agent_trace"
+                },
+                {
+                  "obj": [
+                    "type",
+                    "evaluation",
+                    "refinement_count",
+                    {
+                      "var": [
+                        "refinement_count",
+                        0
+                      ]
+                    },
+                    "passed",
+                    {
+                      "===": [
+                        {
+                          "var": "call_result.value.passed"
+                        },
+                        true
+                      ]
+                    },
+                    "score",
+                    {
+                      "if": [
+                        {
+                          "===": [
+                            {
+                              "var": "call_result.status"
+                            },
+                            "ok"
+                          ]
+                        },
+                        {
+                          "var": "call_result.value.score"
+                        },
+                        0.0
+                      ]
+                    },
+                    "feedback",
+                    {
+                      "if": [
+                        {
+                          "===": [
+                            {
+                              "var": "call_result.status"
+                            },
+                            "ok"
+                          ]
+                        },
+                        {
+                          "var": "call_result.value.feedback"
+                        },
+                        {
+                          "cat": [
+                            "Evaluation error: the evaluation did not complete (",
+                            {
+                              "var": "call_result.reason"
+                            },
+                            ")"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "evaluation_passed": {
+              "or": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.value.passed"
+                    },
+                    true
+                  ]
+                },
+                {
+                  "or": [
+                    {
+                      ">=": [
+                        {
+                          "var": [
+                            "refinement_count",
+                            0
+                          ]
+                        },
+                        {
+                          "$": {
+                            "var": "options.max_refinements"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      ">=": [
+                        {
+                          "*": [
+                            {
+                              "var": "visits.evaluate"
+                            },
+                            2
+                          ]
+                        },
+                        {
+                          "$": {
+                            "var": "options.max_iterations"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "evaluation_result": {
+              "if": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.status"
+                    },
+                    "ok"
+                  ]
+                },
+                {
+                  "var": "call_result.value"
+                },
+                {
+                  "obj": [
+                    "passed",
+                    false,
+                    "score",
+                    0.0,
+                    "feedback",
+                    {
+                      "cat": [
+                        "Evaluation error: the evaluation did not complete (",
+                        {
+                          "var": "call_result.reason"
+                        },
+                        ")"
+                      ]
+                    },
+                    "criteria_met",
+                    []
+                  ]
+                }
+              ]
+            },
+            "refinement_feedback": {
+              "if": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.value.passed"
+                    },
+                    true
+                  ]
+                },
+                {
+                  "var": "refinement_feedback"
+                },
+                {
+                  "if": [
+                    {
+                      "===": [
+                        {
+                          "var": "call_result.status"
+                        },
+                        "ok"
+                      ]
+                    },
+                    {
+                      "var": "call_result.value.feedback"
+                    },
+                    {
+                      "cat": [
+                        "Evaluation error: the evaluation did not complete (",
+                        {
+                          "var": "call_result.reason"
+                        },
+                        ")"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "forced_stop_reason": {
+              "if": [
+                {
+                  "and": [
+                    {
+                      "!": [
+                        {
+                          "===": [
+                            {
+                              "var": "call_result.value.passed"
+                            },
+                            true
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "or": [
+                        {
+                          ">=": [
+                            {
+                              "var": [
+                                "refinement_count",
+                                0
+                              ]
+                            },
+                            {
+                              "$": {
+                                "var": "options.max_refinements"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          ">=": [
+                            {
+                              "*": [
+                                {
+                                  "var": "visits.evaluate"
+                                },
+                                2
+                              ]
+                            },
+                            {
+                              "$": {
+                                "var": "options.max_iterations"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "forced_pass",
+                {
+                  "var": "forced_stop_reason"
+                }
+              ]
+            },
+            "refinement_count": {
+              "if": [
+                {
+                  "or": [
+                    {
+                      "===": [
+                        {
+                          "var": "call_result.value.passed"
+                        },
+                        true
+                      ]
+                    },
+                    {
+                      "or": [
+                        {
+                          ">=": [
+                            {
+                              "var": [
+                                "refinement_count",
+                                0
+                              ]
+                            },
+                            {
+                              "$": {
+                                "var": "options.max_refinements"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          ">=": [
+                            {
+                              "*": [
+                                {
+                                  "var": "visits.evaluate"
+                                },
+                                2
+                              ]
+                            },
+                            {
+                              "$": {
+                                "var": "options.max_iterations"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "var": [
+                    "refinement_count",
+                    0
+                  ]
+                },
+                {
+                  "var": "visits.evaluate"
+                }
+              ]
+            }
+          }
         },
         "refine": {
           "id": "refine",
@@ -147,14 +545,103 @@
               "description": "Refined output ready for re-evaluation",
               "priority": 100
             }
-          ]
+          ],
+          "set": {
+            "previous_output": {
+              "if": [
+                {
+                  "!==": [
+                    {
+                      "var": "generated_output"
+                    },
+                    null
+                  ]
+                },
+                {
+                  "var": "generated_output"
+                },
+                {
+                  "var": "previous_output"
+                }
+              ]
+            },
+            "generated_output": null
+          }
         },
         "output": {
           "id": "output",
           "description": "Present the final evaluated output",
           "purpose": "Extract and present the final answer",
           "response_instructions": "Present the final, evaluated output as your answer.",
-          "transitions": []
+          "transitions": [],
+          "set": {
+            "iteration_count": {
+              "context_length": [
+                {
+                  "obj": [
+                    "n",
+                    {
+                      "merge": [
+                        {
+                          "var": "agent_trace"
+                        },
+                        {
+                          "var": "agent_trace"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "n"
+              ]
+            },
+            "max_iterations_reached": {
+              ">=": [
+                {
+                  "+": [
+                    {
+                      "*": [
+                        {
+                          "var": "visits.evaluate"
+                        },
+                        2
+                      ]
+                    },
+                    1
+                  ]
+                },
+                {
+                  "$": {
+                    "var": "options.max_iterations"
+                  }
+                }
+              ]
+            }
+          },
+          "context_scope": {
+            "read_keys": {
+              "$": {
+                "merge": [
+                  [
+                    "agent_trace",
+                    "iteration_count",
+                    "max_iterations_reached",
+                    "observation_count",
+                    "refinement_count",
+                    "evaluation_passed",
+                    "evaluation_result",
+                    "refinement_feedback",
+                    "previous_output",
+                    "generated_output",
+                    "forced_stop_reason"
+                  ],
+                  {
+                    "var": "options.context_keys"
+                  }
+                ]
+              }
+            }
+          }
         }
       },
       "handler_only_keys": [
@@ -162,52 +649,50 @@
         "forced_stop_reason",
         "iteration_count",
         "observation_count",
-        "refused_actions"
-      ]
+        "refused_actions",
+        "evaluation_passed",
+        "evaluation_result",
+        "refinement_feedback",
+        "refinement_count",
+        "previous_output"
+      ],
+      "version": "5.0"
     },
-    "handlers": [
-      {
-        "handler": "agents.evalopt_evaluator",
-        "on": "entry",
-        "states": [
-          "evaluate"
-        ]
-      },
-      {
-        "handler": "agents.refine_entry",
-        "on": "entry",
-        "states": [
-          "refine"
-        ]
-      },
-      {
-        "handler": "agents.refine_exit",
-        "on": "exit",
-        "states": [
-          "refine"
-        ]
-      },
-      {
-        "handler": "agents.iteration_limiter",
-        "on": "state",
-        "keys": [
-          "max_iterations_reached",
-          "evaluation_passed"
-        ]
-      }
-    ],
+    "handlers": [],
     "options_schema": {
       "type": "object",
       "properties": {
         "max_refinements": {
           "type": "integer",
           "minimum": 0,
-          "description": "Refinement cap: the evaluation handler forces a pass once this many refinements were made"
+          "description": "Refinement cap: a failing verdict is passed by force once this many refinements were made"
+        },
+        "evaluation_context_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Context keys handed to evaluation_fn beside the task (public, not secret-looking names)"
+        },
+        "max_iterations": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Bound on the loop turns: a failing verdict is passed by force once it is spent (filled by the agent from its config)"
+        },
+        "context_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Keys the closing reply reads beside the loop's own (filled by the agent)"
         }
       }
     },
     "options": {
-      "max_refinements": 3
+      "max_refinements": 3,
+      "evaluation_context_keys": [],
+      "max_iterations": 10,
+      "context_keys": []
     },
     "run": {
       "agent_type": "evaluator_optimizer",
@@ -217,7 +702,8 @@
       "judged": true,
       "context_seed": {
         "refinement_count": 0
-      }
+      },
+      "step_budget": 2
     }
   }
 }

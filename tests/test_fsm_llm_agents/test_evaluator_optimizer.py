@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm.agents.constants import ContextKeys, Defaults, EvalOptStates, HandlerNames
+from fsm_llm.agents.constants import ContextKeys, Defaults, EvalOptStates
 from fsm_llm.agents.definitions import AgentConfig, EvaluationResult
 from fsm_llm.agents.evaluator_optimizer import EvaluatorOptimizerAgent
 from fsm_llm.core.definitions import (
@@ -16,7 +16,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from tests.pattern_fsms import build_evalopt_fsm
-from tests.pattern_seams import run_evaluation
 
 
 def _always_pass(output: str, context: dict) -> EvaluationResult:
@@ -112,7 +111,7 @@ class TestBuildEvalOptFsm:
 
     def test_has_required_states(self):
         fsm = build_evalopt_fsm()
-        expected = {"generate", "evaluate", "refine", "output"}
+        expected = {"generate", "evaluate", "judge", "refine", "output"}
         assert set(fsm["states"].keys()) == expected
 
     def test_generate_transitions_to_evaluate(self):
@@ -122,17 +121,23 @@ class TestBuildEvalOptFsm:
         assert len(transitions) == 2
         assert {t["target_state"] for t in transitions} == {"evaluate"}
 
-    def test_evaluate_transitions_to_output_and_refine(self):
-        fsm = build_evalopt_fsm()
-        transitions = fsm["states"]["evaluate"]["transitions"]
+    def test_evaluate_calls_the_evaluator_and_goes_to_the_judge(self):
+        evaluate = build_evalopt_fsm()["states"]["evaluate"]
+        assert [t["target_state"] for t in evaluate["transitions"]] == ["judge"]
+        assert evaluate["call"]["on_failure"] == "judge"
+
+    def test_judge_transitions_to_output_and_refine(self):
+        transitions = build_evalopt_fsm()["states"]["judge"]["transitions"]
         targets = {t["target_state"] for t in transitions}
         assert targets == {"output", "refine"}
 
-    def test_evaluate_output_transition_has_higher_priority(self):
+    def test_judge_output_transition_has_higher_priority(self):
         """Lower priority number = higher confidence in TransitionEvaluator."""
-        fsm = build_evalopt_fsm()
-        transitions = fsm["states"]["evaluate"]["transitions"]
-        output_t = next(t for t in transitions if t["target_state"] == "output")
+        transitions = build_evalopt_fsm()["states"]["judge"]["transitions"]
+        output_t = min(
+            (t for t in transitions if t["target_state"] == "output"),
+            key=lambda t: t["priority"],
+        )
         refine_t = next(t for t in transitions if t["target_state"] == "refine")
         assert output_t["priority"] < refine_t["priority"]
 
@@ -177,7 +182,7 @@ class TestBuildEvalOptFsm:
 
     def test_states_have_response_instructions(self):
         fsm = build_evalopt_fsm()
-        for state_id in ("generate", "evaluate", "refine", "output"):
+        for state_id in ("generate", "evaluate", "judge", "refine", "output"):
             assert "response_instructions" in fsm["states"][state_id], (
                 f"State '{state_id}' missing response_instructions"
             )
@@ -256,80 +261,15 @@ class TestEvalOptConstants:
     def test_defaults_max_refinements(self):
         assert Defaults.MAX_REFINEMENTS == 3
 
-    def test_handler_name_eval_opt_evaluator(self):
-        assert HandlerNames.EVAL_OPT_EVALUATOR == "EvalOptEvaluator"
-
 
 # -------------------------------------------------------------------------
-# Internal handler logic (unit testable without LLM)
+# Answer extraction (unit testable without LLM)
 # -------------------------------------------------------------------------
 
 
-class TestEvalOptHandlers:
-    """Tests for internal handler methods without requiring LLM."""
-
-    def test_run_evaluation_passes(self):
-        agent = EvaluatorOptimizerAgent(evaluation_fn=_always_pass)
-        context = {
-            ContextKeys.GENERATED_OUTPUT: "some output",
-            ContextKeys.REFINEMENT_COUNT: 0,
-            ContextKeys.AGENT_TRACE: [],
-        }
-        result = run_evaluation(agent, context)
-        assert result[ContextKeys.EVALUATION_PASSED] is True
-
-    def test_run_evaluation_fails(self):
-        agent = EvaluatorOptimizerAgent(evaluation_fn=_always_fail)
-        context = {
-            ContextKeys.GENERATED_OUTPUT: "some output",
-            ContextKeys.REFINEMENT_COUNT: 0,
-            ContextKeys.AGENT_TRACE: [],
-            "_max_refinements": 3,
-        }
-        result = run_evaluation(agent, context)
-        assert result[ContextKeys.EVALUATION_PASSED] is False
-        assert result[ContextKeys.REFINEMENT_COUNT] == 1
-
-    def test_run_evaluation_forces_pass_at_max_refinements(self):
-        agent = EvaluatorOptimizerAgent(evaluation_fn=_always_fail, max_refinements=2)
-        context = {
-            ContextKeys.GENERATED_OUTPUT: "some output",
-            ContextKeys.REFINEMENT_COUNT: 2,
-            ContextKeys.AGENT_TRACE: [],
-            "_max_refinements": 2,
-        }
-        result = run_evaluation(agent, context)
-        assert result[ContextKeys.EVALUATION_PASSED] is True
-
-    def test_run_evaluation_handles_exception(self):
-        def exploding_eval(output, ctx):
-            raise RuntimeError("boom")
-
-        agent = EvaluatorOptimizerAgent(evaluation_fn=exploding_eval)
-        context = {
-            ContextKeys.GENERATED_OUTPUT: "some output",
-            ContextKeys.REFINEMENT_COUNT: 0,
-            ContextKeys.AGENT_TRACE: [],
-            "_max_refinements": 3,
-        }
-        result = run_evaluation(agent, context)
-        assert result[ContextKeys.EVALUATION_PASSED] is False
-        assert "boom" in result[ContextKeys.REFINEMENT_FEEDBACK]
-
-    def test_check_iteration_limit_under(self):
-        agent = EvaluatorOptimizerAgent(evaluation_fn=_always_pass)
-        context = {ContextKeys.ITERATION_COUNT: 2}
-        result = agent._make_iteration_limiter()(context)
-        assert result[ContextKeys.ITERATION_COUNT] == 3
-        assert ContextKeys.MAX_ITERATIONS_REACHED not in result
-
-    def test_check_iteration_limit_reached(self):
-        config = AgentConfig(max_iterations=5)
-        agent = EvaluatorOptimizerAgent(evaluation_fn=_always_pass, config=config)
-        context = {ContextKeys.ITERATION_COUNT: 4}
-        result = agent._make_iteration_limiter()(context)
-        assert result[ContextKeys.MAX_ITERATIONS_REACHED] is True
-        assert result[ContextKeys.EVALUATION_PASSED] is True
+class TestEvalOptAnswer:
+    """The answer chain of the pattern; the loop rules are in
+    ``test_pattern_evaluator_optimizer``."""
 
     # D-046 (plan 07ad3f8c): ``final_answer`` is no answer source; only a
     # model bulk reply ever wrote it.
@@ -454,8 +394,8 @@ class TestGenerateStateNeverBlocks:
         agent._run_conversation_loop = _recording_loop  # type: ignore[method-assign]
         result = agent.run("Write a haiku about autumn")
         assert loop_counts, "conversation loop never completed"
-        # Measured 8 turns: generate, then evaluate/refine until the refinement
-        # cap forces a pass, then output. The hard ceiling is 3 x 4 = 12.
+        # generate, then evaluate/judge/refine until the turn budget forces a
+        # pass, then output.
         assert loop_counts[0] <= 2 * max_refinements + 2
         assert loop_counts[0] < 3 * max_iterations
         # No output was ever produced, so this is not a real completion.
@@ -514,11 +454,10 @@ class TestRefineProducesANewDraft:
         assert result.final_context[ContextKeys.GENERATED_OUTPUT] == "v4"
 
 
-class TestLimiterForcedStopShipsAnEvaluatedOutput:
-    """Plan plan-2026-09-24T091842-c1d5bfbc step 6 (D-007 scan): unlike
-    maker_checker, evaluation runs on entry to ``evaluate`` and rewrites
-    ``evaluation_passed``, so a limiter-forced pass that lands on a refine
-    turn cannot skip judging the refined output. Pinned across budgets."""
+class TestBudgetForcedStopShipsAnEvaluatedOutput:
+    """Plan plan-2026-09-24T091842-c1d5bfbc step 6 (D-007 scan): every entry of
+    ``evaluate`` runs the evaluation and ``judge`` decides the forced pass, so a
+    spent budget cannot ship an output no evaluation saw. Pinned across budgets."""
 
     @pytest.mark.parametrize("max_iterations", [2, 3, 4, 5, 6, 7])
     def test_shipped_output_was_evaluated(self, max_iterations):
@@ -591,17 +530,15 @@ class TestEvaluationFnWrongType:
         [lambda o, c: False, lambda o, c: True, lambda o, c: {"passed": True}],
         ids=["false", "true", "dict"],
     )
-    def test_run_evaluation_returns_a_failed_verdict(self, bad_fn):
-        agent = EvaluatorOptimizerAgent(evaluation_fn=bad_fn)
-        context = {
-            ContextKeys.GENERATED_OUTPUT: "draft",
-            ContextKeys.REFINEMENT_COUNT: 0,
-            ContextKeys.AGENT_TRACE: [],
-            "_max_refinements": 3,
-        }
-        result = run_evaluation(agent, context)
-        assert result[ContextKeys.EVALUATION_PASSED] is False
-        assert "Evaluation error" in result[ContextKeys.REFINEMENT_FEEDBACK]
+    def test_the_run_records_a_failed_verdict(self, bad_fn):
+        agent = EvaluatorOptimizerAgent(
+            evaluation_fn=bad_fn,
+            max_refinements=0,
+            llm_interface=_VersionedLLM(),
+        )
+        context = agent.run("Write a poem").final_context
+        assert context[ContextKeys.EVALUATION_RESULT]["passed"] is False
+        assert "Evaluation error" in context[ContextKeys.REFINEMENT_FEEDBACK]
 
     def test_bool_returning_function_refines_instead_of_shipping_draft_one(self):
         seen: list[str] = []

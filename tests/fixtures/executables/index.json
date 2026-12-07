@@ -20,14 +20,14 @@
     "sha256": "eebfabd0124ae04dfa971e1e2f5d84e718a1fce9699a5f1024583b5b7ef95f70"
   },
   "agents/evalopt": {
-    "digest64": "92555c30a2ab64f3bd33a7016c561c085c406382936a3d9dbe6374259eea2a83",
-    "fsm_id": "fsm_evalopt_agent_92555c30",
-    "sha256": "2df5b1e0f1f267f86064c7cedaf8eb27c2fc87e5e02e48c976dabd11a8086ebd"
+    "digest64": "68dd7f416141ca1ec8f1c2cc105405d37d8aed34553e0e9b7546dc311cd6d79b",
+    "fsm_id": "fsm_evalopt_agent_68dd7f41",
+    "sha256": "da81246412ac8e112566356b0009bdccc945a3b4b1c5b68eedb7fbe05392b6b4"
   },
   "agents/evalopt_task": {
-    "digest64": "92555c30a2ab64f3bd33a7016c561c085c406382936a3d9dbe6374259eea2a83",
-    "fsm_id": "fsm_evalopt_agent_92555c30",
-    "sha256": "2df5b1e0f1f267f86064c7cedaf8eb27c2fc87e5e02e48c976dabd11a8086ebd"
+    "digest64": "68dd7f416141ca1ec8f1c2cc105405d37d8aed34553e0e9b7546dc311cd6d79b",
+    "fsm_id": "fsm_evalopt_agent_68dd7f41",
+    "sha256": "da81246412ac8e112566356b0009bdccc945a3b4b1c5b68eedb7fbe05392b6b4"
   },
   "agents/maker_checker": {
     "digest64": "4bc9ce68c9a6390d9c5e10faf2c717687bdb17393e42d5ad48f473e805d86de9",

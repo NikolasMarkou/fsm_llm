@@ -1443,18 +1443,8 @@
         "edges": [
           [
             "evaluate",
-            "output",
-            10
-          ],
-          [
-            "evaluate",
-            "output",
-            900
-          ],
-          [
-            "evaluate",
-            "refine",
-            300
+            "judge",
+            100
           ],
           [
             "generate",
@@ -1465,6 +1455,16 @@
             "generate",
             "evaluate",
             900
+          ],
+          [
+            "judge",
+            "output",
+            10
+          ],
+          [
+            "judge",
+            "refine",
+            300
           ],
           [
             "refine",
@@ -1481,6 +1481,11 @@
           [
             "generate",
             true,
+            false
+          ],
+          [
+            "judge",
+            false,
             false
           ],
           [
@@ -1501,18 +1506,8 @@
           "edges": [
             [
               "evaluate",
-              "output",
-              10
-            ],
-            [
-              "evaluate",
-              "output",
-              900
-            ],
-            [
-              "evaluate",
-              "refine",
-              300
+              "judge",
+              100
             ],
             [
               "generate",
@@ -1523,6 +1518,16 @@
               "generate",
               "evaluate",
               900
+            ],
+            [
+              "judge",
+              "output",
+              10
+            ],
+            [
+              "judge",
+              "refine",
+              300
             ],
             [
               "refine",
@@ -1542,6 +1547,11 @@
               false
             ],
             [
+              "judge",
+              false,
+              false
+            ],
+            [
               "output",
               false,
               true
@@ -1553,7 +1563,7 @@
             ]
           ]
         },
-        "states": 4
+        "states": 5
       },
       "route": "file"
     },

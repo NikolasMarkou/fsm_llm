@@ -41,12 +41,82 @@
           "description": "Fallback: evaluate even if no output was extracted",
           "priority": 900
         }
-      ]
+      ],
+      "origin": "evaluator_optimizer_graph"
     },
     "evaluate": {
       "id": "evaluate",
       "description": "Evaluate the generated output",
       "purpose": "Run the external evaluation function on the current output",
+      "response_instructions": "",
+      "transitions": [
+        {
+          "target_state": "judge",
+          "description": "The evaluation ended",
+          "priority": 100,
+          "conditions": [
+            {
+              "description": "A verdict or a failure was recorded",
+              "logic": {
+                "in": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  [
+                    "ok",
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "set": {
+        "generated_output": {
+          "if": [
+            {
+              "!==": [
+                {
+                  "var": "generated_output"
+                },
+                null
+              ]
+            },
+            {
+              "var": "generated_output"
+            },
+            {
+              "var": "previous_output"
+            }
+          ]
+        }
+      },
+      "call": {
+        "target": "evaluation_fn",
+        "inputs": {
+          "output": {
+            "var": [
+              "generated_output",
+              ""
+            ]
+          },
+          "task": {
+            "var": [
+              "task",
+              ""
+            ]
+          }
+        },
+        "on_failure": "judge"
+      },
+      "origin": "evaluator_optimizer_graph"
+    },
+    "judge": {
+      "id": "judge",
+      "description": "Record the verdict of the evaluation",
+      "purpose": "Count the refinement and decide whether the output is refined again",
       "response_instructions": "",
       "transitions": [
         {
@@ -84,14 +154,301 @@
               }
             }
           ]
-        },
-        {
-          "target_state": "output",
-          "description": "Fallback: produce output if evaluation stalls",
-          "priority": 900,
-          "conditions": []
         }
-      ]
+      ],
+      "set": {
+        "agent_trace": {
+          "merge": [
+            {
+              "var": "agent_trace"
+            },
+            {
+              "obj": [
+                "type",
+                "evaluation",
+                "refinement_count",
+                {
+                  "var": [
+                    "refinement_count",
+                    0
+                  ]
+                },
+                "passed",
+                {
+                  "===": [
+                    {
+                      "var": "call_result.value.passed"
+                    },
+                    true
+                  ]
+                },
+                "score",
+                {
+                  "if": [
+                    {
+                      "===": [
+                        {
+                          "var": "call_result.status"
+                        },
+                        "ok"
+                      ]
+                    },
+                    {
+                      "var": "call_result.value.score"
+                    },
+                    0.0
+                  ]
+                },
+                "feedback",
+                {
+                  "if": [
+                    {
+                      "===": [
+                        {
+                          "var": "call_result.status"
+                        },
+                        "ok"
+                      ]
+                    },
+                    {
+                      "var": "call_result.value.feedback"
+                    },
+                    {
+                      "cat": [
+                        "Evaluation error: the evaluation did not complete (",
+                        {
+                          "var": "call_result.reason"
+                        },
+                        ")"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "evaluation_passed": {
+          "or": [
+            {
+              "===": [
+                {
+                  "var": "call_result.value.passed"
+                },
+                true
+              ]
+            },
+            {
+              "or": [
+                {
+                  ">=": [
+                    {
+                      "var": [
+                        "refinement_count",
+                        0
+                      ]
+                    },
+                    3
+                  ]
+                },
+                {
+                  ">=": [
+                    {
+                      "*": [
+                        {
+                          "var": "visits.evaluate"
+                        },
+                        2
+                      ]
+                    },
+                    10
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "evaluation_result": {
+          "if": [
+            {
+              "===": [
+                {
+                  "var": "call_result.status"
+                },
+                "ok"
+              ]
+            },
+            {
+              "var": "call_result.value"
+            },
+            {
+              "obj": [
+                "passed",
+                false,
+                "score",
+                0.0,
+                "feedback",
+                {
+                  "cat": [
+                    "Evaluation error: the evaluation did not complete (",
+                    {
+                      "var": "call_result.reason"
+                    },
+                    ")"
+                  ]
+                },
+                "criteria_met",
+                []
+              ]
+            }
+          ]
+        },
+        "refinement_feedback": {
+          "if": [
+            {
+              "===": [
+                {
+                  "var": "call_result.value.passed"
+                },
+                true
+              ]
+            },
+            {
+              "var": "refinement_feedback"
+            },
+            {
+              "if": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.status"
+                    },
+                    "ok"
+                  ]
+                },
+                {
+                  "var": "call_result.value.feedback"
+                },
+                {
+                  "cat": [
+                    "Evaluation error: the evaluation did not complete (",
+                    {
+                      "var": "call_result.reason"
+                    },
+                    ")"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "forced_stop_reason": {
+          "if": [
+            {
+              "and": [
+                {
+                  "!": [
+                    {
+                      "===": [
+                        {
+                          "var": "call_result.value.passed"
+                        },
+                        true
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "or": [
+                    {
+                      ">=": [
+                        {
+                          "var": [
+                            "refinement_count",
+                            0
+                          ]
+                        },
+                        3
+                      ]
+                    },
+                    {
+                      ">=": [
+                        {
+                          "*": [
+                            {
+                              "var": "visits.evaluate"
+                            },
+                            2
+                          ]
+                        },
+                        10
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "forced_pass",
+            {
+              "var": "forced_stop_reason"
+            }
+          ]
+        },
+        "refinement_count": {
+          "if": [
+            {
+              "or": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.value.passed"
+                    },
+                    true
+                  ]
+                },
+                {
+                  "or": [
+                    {
+                      ">=": [
+                        {
+                          "var": [
+                            "refinement_count",
+                            0
+                          ]
+                        },
+                        3
+                      ]
+                    },
+                    {
+                      ">=": [
+                        {
+                          "*": [
+                            {
+                              "var": "visits.evaluate"
+                            },
+                            2
+                          ]
+                        },
+                        10
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "var": [
+                "refinement_count",
+                0
+              ]
+            },
+            {
+              "var": "visits.evaluate"
+            }
+          ]
+        }
+      },
+      "origin": "evaluator_optimizer_graph"
     },
     "refine": {
       "id": "refine",
@@ -119,14 +476,94 @@
           "description": "Refined output ready for re-evaluation",
           "priority": 100
         }
-      ]
+      ],
+      "set": {
+        "previous_output": {
+          "if": [
+            {
+              "!==": [
+                {
+                  "var": "generated_output"
+                },
+                null
+              ]
+            },
+            {
+              "var": "generated_output"
+            },
+            {
+              "var": "previous_output"
+            }
+          ]
+        },
+        "generated_output": null
+      },
+      "origin": "evaluator_optimizer_graph"
     },
     "output": {
       "id": "output",
       "description": "Present the final evaluated output",
       "purpose": "Extract and present the final answer",
       "response_instructions": "Present the final, evaluated output as your answer.",
-      "transitions": []
+      "transitions": [],
+      "set": {
+        "iteration_count": {
+          "context_length": [
+            {
+              "obj": [
+                "n",
+                {
+                  "merge": [
+                    {
+                      "var": "agent_trace"
+                    },
+                    {
+                      "var": "agent_trace"
+                    }
+                  ]
+                }
+              ]
+            },
+            "n"
+          ]
+        },
+        "max_iterations_reached": {
+          ">=": [
+            {
+              "+": [
+                {
+                  "*": [
+                    {
+                      "var": "visits.evaluate"
+                    },
+                    2
+                  ]
+                },
+                1
+              ]
+            },
+            10
+          ]
+        }
+      },
+      "context_scope": {
+        "read_keys": [
+          "agent_trace",
+          "iteration_count",
+          "max_iterations_reached",
+          "observation_count",
+          "refinement_count",
+          "evaluation_passed",
+          "evaluation_result",
+          "refinement_feedback",
+          "previous_output",
+          "generated_output",
+          "forced_stop_reason",
+          "task",
+          "observations"
+        ]
+      },
+      "origin": "evaluator_optimizer_graph"
     }
   },
   "handler_only_keys": [
@@ -134,6 +571,12 @@
     "forced_stop_reason",
     "iteration_count",
     "observation_count",
-    "refused_actions"
-  ]
+    "refused_actions",
+    "evaluation_passed",
+    "evaluation_result",
+    "refinement_feedback",
+    "refinement_count",
+    "previous_output"
+  ],
+  "version": "5.0"
 }

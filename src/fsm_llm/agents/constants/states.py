@@ -48,6 +48,7 @@ class EvalOptStates:
 
     GENERATE = "generate"
     EVALUATE = "evaluate"
+    JUDGE = "judge"
     REFINE = "refine"
     OUTPUT = "output"
 

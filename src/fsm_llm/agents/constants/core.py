@@ -85,7 +85,6 @@ class ContextKeys(metaclass=MirroredConstants):
     # `final_context`). One spelling here, not a literal per pattern.
     ITERATION_BUDGET = "_max_iterations"
     REPLAN_COUNT = "_replan_count"
-    MAX_REFINEMENTS = "_max_refinements"
     MAX_ROUNDS = "_max_rounds"
 
     # HITL

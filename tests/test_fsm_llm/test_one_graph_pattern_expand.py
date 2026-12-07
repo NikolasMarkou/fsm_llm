@@ -320,7 +320,8 @@ class TestIdentity:
 # Plan 791517ca step 3 re-took the five preset digests (`auto_memory`, `code-review`, `data-extraction`,
 # `summarize`, `verified_react`): `extends` moved from `react_base` to `react` (and the plain presets
 # dropped their `max_iterations` schema entry), a deliberate change of the file; no other row moved.
-# Step 4 re-took `maker_checker`, which became a graph template (both identities moved).
+# Step 4 re-took `maker_checker` and step 6 `evaluator_optimizer`, which became graph templates (both
+# identities moved).
 _BUILTIN_DIGESTS = {
     "auto_memory": (
         "f546b58ccd6ce8439e6aa5c718ef6600b0b1a9e1e532dda3b740bd20a543fc8d",
@@ -339,8 +340,8 @@ _BUILTIN_DIGESTS = {
         "fecd867f338f8e15fd3e390e37af99cb0d4a6f547d873e9159d155263884caef",
     ),
     "evaluator_optimizer": (
-        "8a808739c9bfff0ee4af24d71a113f661faf593ae83f3c260a32f55671be2689",
-        "92555c30a2ab64f3bd33a7016c561c085c406382936a3d9dbe6374259eea2a83",
+        "20f017f67bec6835986cd0240a3079542020d10a43ab96dead710f3f2ae0a174",
+        "fd3df205a8bdaae4d9289ec9400dc50cd6b4bde0d43657b63207ff62c34ea9a9",
     ),
     "maker_checker": (
         "1519963d8003fb84026eddeab22a7f414aafe91ed6488dbdbae92dd1ed7c4e45",
@@ -416,7 +417,7 @@ class TestNoTemplateKeepsEveryDigest:
         assert shipped == set(_BUILTIN_DIGESTS)
 
     def test_only_the_converted_patterns_are_templates(self):
-        # the built-in templates (plan b6b24aef step 5, plan 791517ca step 4); every other file keeps
+        # the built-in templates (plan b6b24aef step 5, plan 791517ca steps 4 and 6); every other file keeps
         # a plain body
         templates = set()
         for path in (REPO / "src/fsm_llm/agents/patterns").glob("*.json"):
@@ -424,7 +425,12 @@ class TestNoTemplateKeepsEveryDigest:
             fsm = doc["body"].get("fsm") or {}
             if "template" in fsm:
                 templates.add(path.stem)
-        assert templates == {"react", "reflexion", "maker_checker"}
+        assert templates == {
+            "react",
+            "reflexion",
+            "maker_checker",
+            "evaluator_optimizer",
+        }
 
     def test_an_option_with_a_marker_still_fills_a_plain_hole_as_before(self):
         # the refusals below are for a TEMPLATE only: a body with no header keeps D-011

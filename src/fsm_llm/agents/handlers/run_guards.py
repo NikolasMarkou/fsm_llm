@@ -18,10 +18,9 @@ def run_evaluation_fn(
 ) -> EvaluationResult:
     """Run a caller's ``evaluation_fn`` so that it can only fail closed.
 
-    Interface contract (EvaluatorOptimizer ``evaluate_output``; the handler Reflexion
-    that passed the context is gone, plan b6b24aef):
+    Interface contract (caller: the evaluator tool of ``pattern_callables``):
         - ``evaluation_fn``: the caller's gate, called as ``evaluation_fn(*args)``
-          (EvaluatorOptimizer passes the output text and the context).
+          (the tool passes the output text and the named context keys).
         - Returns the function's ``EvaluationResult`` unchanged; an exception,
           or any other return value (a bool, a dict, ``None``), becomes a
           FAILED evaluation (``passed=False``, ``score=0.0``, feedback
@@ -29,13 +28,12 @@ def run_evaluation_fn(
         - Never raises (``Exception`` only; ``BaseException`` still passes).
     """
     # DECISION plan-2026-11-05T134105-5ed71cf2/D-012
-    # Do NOT let the exception or a wrong-typed return leave the handler: core
-    # runs it in handler_error_mode="continue", the verdict keys stay unset and
-    # the evaluating state falls back to the model's own verdict (Reflexion)
-    # or to the first draft (EvaluatorOptimizer), so an outage of the caller's
-    # verifier shipped an unverified answer as a success. Do NOT register the
-    # handler `.critical()` instead: that aborts the run rather than letting
-    # the loop refine or reflect. See decisions.md D-012.
+    # Do NOT let the exception or a wrong-typed return leave this function: an
+    # evaluation that fails any other way once left no verdict, and the loop took
+    # the model's own (Reflexion) or shipped the first draft (EvaluatorOptimizer),
+    # so an outage of the caller's verifier shipped an unverified answer as a
+    # success. Do NOT abort the run instead: the loop refines on a failed
+    # verdict. See decisions.md D-012.
     try:
         result = evaluation_fn(*args)
     except Exception as e:

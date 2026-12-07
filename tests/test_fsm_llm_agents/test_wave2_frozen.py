@@ -11,7 +11,8 @@ its graph assertion and keeps the cells untouched. Step 3 of plan 791517ca conve
 held equal by the graph run below, in ``outcome``, ``marks`` and ``extra`` with no listed difference (the
 parameters of a tool call are not in a cell), and the writer refuses to run since then
 (``_refuse_after_conversion``): the cells of the four pattern families are still handler paths.
-Step 4 converted ``maker_checker``: its four cells are held equal by the graph run too.
+Step 4 converted ``maker_checker``: its four cells are held equal by the graph run too. Step 6
+converted ``evaluator_optimizer``: its six cells likewise (the evaluator is a tool there).
 """
 
 from __future__ import annotations
@@ -85,9 +86,9 @@ class TestTheFixtureHoldsTheTable:
         )
 
 
-#: the families converted to graphs so far (step 3: the presets; step 4: maker_checker) and the ones
-#: still on the handler path
-CONVERTED = {f for f, step in FAMILIES.items() if step in (3, 4)}
+#: the families converted to graphs so far (step 3: the presets; step 4: maker_checker; step 6:
+#: evaluator_optimizer) and the ones still on the handler path
+CONVERTED = {f for f, step in FAMILIES.items() if step in (3, 4, 6)}
 HANDLER_FAMILIES = {f for f in FAMILIES if f not in CONVERTED}
 
 
@@ -145,7 +146,7 @@ class TestTheConvertedFamiliesOnTheGraphEqualTheirCells:
     def test_every_cell_of_the_converted_families_was_compared(self):
         names = _names(CONVERTED)
 
-        assert len(names) == 29
+        assert len(names) == 35
         assert {n.split("/")[0] for n in names} == CONVERTED
 
 

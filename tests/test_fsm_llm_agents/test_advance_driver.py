@@ -2138,16 +2138,21 @@ class TestEvaluatorOptimizerOnTheCoreLoop:
     def test_every_refined_output_is_evaluated_again(self):
         result, run = _evalopt_run(pass_at=3, max_refinements=3)
 
+        # a round is four steps: refine, evaluate (the call is decided and run), evaluate
+        # (the edge on its result) and judge
+        round_of = lambda version: [  # noqa: E731
+            ("step", "evaluate"),
+            ("evaluate", f"REPORT v{version}"),
+            ("step", "evaluate"),
+            ("step", "judge"),
+        ]
         assert run.events == [
             ("step", "generate"),
-            ("evaluate", "REPORT v1"),
-            ("step", "evaluate"),
+            *round_of(1),
             ("step", "refine"),
-            ("evaluate", "REPORT v2"),
-            ("step", "evaluate"),
+            *round_of(2),
             ("step", "refine"),
-            ("evaluate", "REPORT v3"),
-            ("step", "evaluate"),
+            *round_of(3),
         ]
         assert run.fields() == [ContextKeys.GENERATED_OUTPUT] * 3
         assert run.final[ContextKeys.REFINEMENT_COUNT] == 2
