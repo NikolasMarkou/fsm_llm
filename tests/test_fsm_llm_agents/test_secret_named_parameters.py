@@ -15,7 +15,9 @@ is asked again; model origin (G5, V7) and the list form of ``call.inputs`` still
 The ``<redacted>`` of the request record is never what runs: a cancel inside the tool leaves a marked
 record that is not run again, a restored session reads the value from the context, and a state
 rebuilt from the event log (``fork``, ``resume``), whose context holds the placeholder, ends the call
-``inputs_missing`` instead of handing it to the tool or the approver.
+``inputs_missing`` when the WHOLE value of a secret-named parameter is the placeholder. Not covered,
+and a known limit (``docs/executables.md``): a placeholder nested inside an object or a list, or one
+under a parameter whose name does not look like a secret, reaches the tool and the approver as text.
 """
 
 from __future__ import annotations

@@ -421,8 +421,6 @@ class TestPerRunState:
         for name, factory in LIBRARY:
             if name == "agents.iteration_limiter":
                 continue  # needs a limit; its twin row is in TestTheContextCountingLimiter
-            if name == "agents.chain_gate_checker":
-                continue  # builds nothing without the chain options; test_pattern_prompt_chain has its row
             first = factory(_context_of(agent))
             second = factory(_context_of(agent))
             assert first and second, name

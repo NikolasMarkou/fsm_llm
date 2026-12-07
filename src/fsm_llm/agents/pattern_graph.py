@@ -30,14 +30,15 @@ Interface contract:
   loop turn of that document at its dearest, never a total) and defaults to ``GRAPH_STEPS_PER_ITERATION`` (8),
   the value of the shipped react and reflexion. ``GRAPH_STEPS_PER_ITERATION`` (8) is the engine steps of the dearest
   think turn of the two shipped graphs (a reflexion turn that runs a tool, evaluates, reflects and
-  remembers; a react turn costs 5), ``GRAPH_STEP_MARGIN`` (16) covers the start, the conclusion, the
+  remembers; a react tool turn costs 6), ``GRAPH_STEP_MARGIN`` (16) covers the start, the conclusion, the
   stall branch and a denied call. The tool count is NOT an input: the call state of each tool is an
   alternative of the same turn, never an addition to it. The ceiling is a net under a graph that does not
   stop, never the stop of a healthy one (a forced stop is the graph's own ``max_iterations`` rule, long
   before it); ``test_graph_mode_agent.py`` measures the worst row of both documents against it. ``ceiling >= 1``.
 - ``graph_api_kwargs(agent) -> dict``: ``{"tools": registry, "approver": hitl}`` for the entries the agent
   has; for a pattern that wraps a host callable (``pattern_callables``) ``tools`` is a NEW registry of that
-  wrapper alone, built per ``API``. ``AgentError`` when the caller put ``tools`` or ``approver`` into the API keywords (the agent's own
+  wrapper alone, built per ``API``, bounded by the host's ``handler_timeout``
+  (``pattern_callables.tool_timeout``). ``AgentError`` when the caller put ``tools`` or ``approver`` into the API keywords (the agent's own
   value would silently beat, or be beaten by, the caller's: a swapped approver is a security hole).
 - ``graph_fsm(agent, task, initial_context) -> dict``: the FSM of one run.
 - ``graph_run_output_keys(envelope) -> frozenset[str]``: the keys the graph writes for itself: the
@@ -82,6 +83,7 @@ from fsm_llm.agents.constants import Defaults
 from fsm_llm.agents.pattern_callables import (
     callable_registry,
     check_wrapped,
+    tool_timeout,
     wrapped_callables,
 )
 from fsm_llm.agents.pattern_inputs import pattern_fsm
@@ -115,7 +117,7 @@ __all__ = [
 #: The internal context key a graph run keeps the cut-off record of its last SPEAKING step under (below).
 CARRIED_CUT_OFF = "_answer_cut_off"
 
-#: Engine steps one iteration of the dearest shipped graph costs (a reflexion turn; react costs 5).
+#: Engine steps one iteration of the dearest shipped graph costs (a reflexion turn; react costs 6).
 GRAPH_STEPS_PER_ITERATION = 8
 #: Steps the run costs beyond its iterations: the seed, the conclusion, a stall, a denied call.
 GRAPH_STEP_MARGIN = 16
@@ -175,6 +177,8 @@ def refuse_unsupported(agent: PatternAgent) -> None:
     # standard run, in graph mode as on the handler path. What a graph still holds no form for is a host
     # object nobody declared: the one a bound hook reads (`memory`) is the exception.
     check_wrapped(agent.envelope, agent._options)
+    if wrapped_callables(agent.envelope):
+        tool_timeout(agent._api_kwargs.get("handler_timeout"))
     allowed = hook_callables(agent.envelope.body.run.hooks) | wrapped_callables(
         agent.envelope
     )
@@ -234,6 +238,9 @@ def _graph_options(agent: PatternAgent) -> dict[str, Any]:
     """The caller's resolved options plus the agent's own ``max_iterations`` and ``max_reflections``."""
     declared = agent.envelope.body.options_schema.properties
     options = dict(agent._options)
+    # duplicate extra keys given by id are dropped here, as the classes drop them: the template
+    # would refuse to expand them
+    options.update(check_wrapped(agent.envelope, options))
     if "max_iterations" in declared:
         options["max_iterations"] = agent.config.max_iterations
     if "max_reflections" in declared:

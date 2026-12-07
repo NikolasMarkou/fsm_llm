@@ -1979,6 +1979,11 @@
       "delta": -1,
       "reason": "plan 791517ca step 8: make_redraft_handlers deleted (no shipped pattern binds it), so its plan-2026-09-24T045559-3e4eb3e5/D-013 anchor left freshness.py with the code it guarded",
       "token": "plan-2026-09-24T045559-3e4eb3e5/D-013"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 791517ca step 9.1: D-016 anchor at the timeout of the evaluator tool (a timed out evaluation is a failing verdict)",
+      "token": "plan-2026-12-07T050529-791517ca/D-016"
     }
   ]
 }

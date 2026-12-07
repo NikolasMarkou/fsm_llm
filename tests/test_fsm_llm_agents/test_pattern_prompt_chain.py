@@ -475,6 +475,39 @@ class TestWhatAGateIsHanded:
         assert model.log == []
 
 
+class TestHandlerTimeoutOfAGate:
+    @pytest.mark.parametrize("limit", [None, float("inf"), 1e20, 10**400, 30])
+    def test_no_limit_and_a_limit_past_what_a_wait_takes_apply_the_verdict(self, limit):
+        result, _ = _run([_step(0, _Gate(False))], handler_timeout=limit)
+
+        assert result.stop_reason == StopReason.GATE_FAILED
+
+    @pytest.mark.parametrize("limit", [0, -1, float("nan"), True, "5"])
+    def test_a_limit_that_is_no_positive_number_is_refused_at_construction(self, limit):
+        with pytest.raises(AgentError, match="handler_timeout"):
+            _agent([_step(0, _Gate())], handler_timeout=limit)
+
+
+class TestDuplicateExtraKeysGivenById:
+    def test_they_are_passed_once_as_the_class_passes_them(self):
+        gate = _Gate()
+        options = chain_options([_step(0, gate)])
+        options["validation_context_keys"] = ["topic", "topic"]
+
+        result = PatternAgent(
+            load_envelope("prompt_chain"),
+            options=options,
+            callables={"validation_fns": [gate]},
+            config=AgentConfig(model="mock-model"),
+            llm_interface=_Model(),
+        ).run("the task", {"topic": "t"})
+
+        assert result.success
+        assert gate.seen == [
+            {"task": "the task", "topic": "t", "chain_step_result": "result-1"}
+        ]
+
+
 class TestTheModelCannotReachAGate:
     @pytest.mark.parametrize("verdict", [True, False, RuntimeError("broke")])
     def test_no_request_names_the_tool_on_any_path(self, verdict):

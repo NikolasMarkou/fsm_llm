@@ -16,21 +16,27 @@ Interface contract (callers: ``pattern_graph``):
   public names (no internal prefix, no reserved or secret-looking name), for the *fixed* parameters
   (always passed) and ``call_result``, for a dotted or ``$`` name and for more names than a call state
   has parameters for.
-- ``check_wrapped(envelope, options)``: ``AgentError`` for a wrapping pattern that also runs tools
-  (the wrapper would sit beside a model-chosen routing) and for a bad extra-keys option.
+- ``check_wrapped(envelope, options) -> dict``: ``AgentError`` for a wrapping pattern that also runs
+  tools (the wrapper would sit beside a model-chosen routing) and for a bad extra-keys option. Returns
+  the extra-keys options present in *options*, duplicates dropped, for the template to expand.
+- ``tool_timeout(handler_timeout) -> float | None``: the ``timeout_seconds`` of a wrapper tool for the
+  host's ``handler_timeout``. ``None``, ``inf`` and any value past ``MAX_TOOL_TIMEOUT_S`` are no limit;
+  ``AgentError`` for anything else that is not a number above 0 (a bool is not one).
 - ``callable_registry(envelope, options, callables, *, timeout_seconds=None) -> ToolRegistry``: a NEW
   registry of the wrapped callables of one run, never flagged for approval: the evaluator, or one gate
   tool per gated step of ``options["steps"]`` (``validation_fns`` is a list aligned with the steps; a
-  function of an ungated step is ignored). *timeout_seconds* bounds a gate (the host's
-  ``handler_timeout``). ``AgentError`` for an evaluator or a gated step with no function. Empty for a
-  chain with no gate.
+  function of an ungated step is ignored). *timeout_seconds* is the host's ``handler_timeout``
+  (``tool_timeout``) and bounds the evaluator and each gate. ``AgentError`` for an evaluator or a gated
+  step with no function. Empty for a chain with no gate.
 
 The ``evaluation_fn`` tool takes ``output``, ``task`` and one parameter per extra key (``{"v": value}``,
 so that an absent key is a value like any other and never ``inputs_missing``). The callable receives
 the output as text and a dict of ``task`` plus the extra keys that have a value, and nothing else of
 the context; an internal or secret-looking entry inside such a value is dropped at every depth
 (``clean_context_keys``). A callable that raises or returns no ``EvaluationResult`` is a failed verdict
-(``run_evaluation_fn``). The tool returns the verdict cut to ``MAX_RETURN_VALUE_CHARS`` of JSON (the
+(``run_evaluation_fn``), and so is one that outlives the timeout (the call ends
+``failed/tool_timeout``). The tool returns the DECLARED fields of ``EvaluationResult`` alone (a
+subclass's own fields are dropped) as JSON data of at most ``MAX_RETURN_VALUE_CHARS`` characters (the
 feedback is shortened, never the verdict): a larger value would be replaced by a marker by the
 engine, and a pass would read as a failure.
 
@@ -47,10 +53,11 @@ from __future__ import annotations
 
 import json
 import math
+import numbers
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from fsm_llm.agents.constants import LogMessages
+from fsm_llm.agents.constants import Defaults, LogMessages
 from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.agents.handlers.recording import artifact_text
 from fsm_llm.agents.handlers.run_guards import run_evaluation_fn
@@ -73,6 +80,7 @@ __all__ = [
     "callable_registry",
     "check_wrapped",
     "checked_extra_keys",
+    "tool_timeout",
     "wrapped_callables",
 ]
 
@@ -141,11 +149,14 @@ def _gate_keys(options: Mapping[str, Any]) -> list[str]:
     )
 
 
-def check_wrapped(envelope: PatternEnvelope, options: Mapping[str, Any]) -> None:
-    """Refuse a wrapping pattern that also runs tools, and a bad extra-keys option."""
+def check_wrapped(
+    envelope: PatternEnvelope, options: Mapping[str, Any]
+) -> dict[str, list[str]]:
+    """Refuse a wrapping pattern that also runs tools, and a bad extra-keys option; return the
+    extra-keys options present in *options* with duplicates dropped."""
     wrapped = wrapped_callables(envelope)
     if not wrapped:
-        return
+        return {}
     # DECISION plan-2026-12-07T050529-791517ca/D-011
     # The wrapper lives in a registry of its own. Do NOT register it on the agent's `tools` or on
     # a registry a caller gave, and do NOT allow it in a pattern that also runs tools: a model
@@ -155,16 +166,70 @@ def check_wrapped(envelope: PatternEnvelope, options: Mapping[str, Any]) -> None
             f"pattern {envelope.id!r} wraps {sorted(wrapped)} as a tool "
             "and also runs tools: the wrapper must never sit where a model picks a tool"
         )
+    checked: dict[str, list[str]] = {}
     if EVALUATION_TOOL in wrapped:
-        _extra_keys(options)
+        checked[EXTRA_KEYS_OPTION] = _extra_keys(options)
     if GATE_CALLABLES in wrapped:
-        _gate_keys(options)
+        checked[GATE_KEYS_OPTION] = _gate_keys(options)
+    return {name: keys for name, keys in checked.items() if name in options}
+
+
+def tool_timeout(handler_timeout: object) -> float | None:
+    """The ``timeout_seconds`` of a wrapper tool for the host's ``handler_timeout`` (module text)."""
+    if handler_timeout is None:
+        return None
+    if isinstance(handler_timeout, numbers.Real) and not isinstance(
+        handler_timeout, bool
+    ):
+        value: Any = handler_timeout
+        # compared before `float()`: a huge int has no float
+        if value >= Defaults.MAX_TOOL_TIMEOUT_S:
+            return None
+        if value > 0 and (seconds := float(value)) > 0:
+            return seconds
+    raise AgentError(
+        "handler_timeout bounds the evaluation or gate function of this pattern: it must "
+        "be None or a number of seconds above 0"
+    )
+
+
+def _text(value: object) -> str:
+    """*value* as a plain string; ``""`` for ``None`` and for what has no text."""
+    if value is None:
+        return ""
+    try:
+        return str.__str__(value) if isinstance(value, str) else str(value)
+    except Exception:  # an int past the digit limit, too deep a value, a broken __str__
+        return ""
+
+
+def _score(value: object) -> float:
+    """*value* as a finite float, else ``0.0``."""
+    if not isinstance(value, numbers.Real):
+        return 0.0
+    try:
+        score = float(value)
+    except (ArithmeticError, ValueError):
+        return 0.0
+    return score if math.isfinite(score) else 0.0
 
 
 def _bounded_verdict(verdict: EvaluationResult) -> dict[str, Any]:
-    """*verdict* as JSON data of at most ``MAX_RETURN_VALUE_CHARS`` characters."""
-    data = verdict.model_dump(mode="json")
-    feedback, kept = verdict.feedback, len(verdict.feedback)
+    """The declared fields of *verdict* as JSON data of at most ``MAX_RETURN_VALUE_CHARS``
+    characters; ``passed`` and ``score`` alone when nothing else can be cut. Always returns."""
+    criteria = verdict.criteria_met
+    feedback = _text(verdict.feedback)
+    # Field by field, never `model_dump()`: a subclass's own field is not cut by the loop below,
+    # which then never ended. Every pass of the loop makes the data smaller or leaves it.
+    data: dict[str, Any] = {
+        "passed": verdict.passed is True,
+        "score": _score(verdict.score),
+        "feedback": feedback,
+        "criteria_met": [_text(entry) for entry in criteria]
+        if isinstance(criteria, (list, tuple))
+        else [],
+    }
+    kept = len(feedback)
     while (
         len(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
         > MAX_RETURN_VALUE_CHARS
@@ -172,27 +237,32 @@ def _bounded_verdict(verdict: EvaluationResult) -> dict[str, Any]:
         if kept > len(data["criteria_met"]):
             kept //= 2
             data["feedback"] = feedback[:kept] + _CUT
-        else:
+        elif data["criteria_met"]:
             data["criteria_met"] = data["criteria_met"][
                 : len(data["criteria_met"]) // 2
             ]
+        else:
+            return {"passed": data["passed"], "score": data["score"]}
     return data
 
 
 def _evaluation_tool(
-    evaluation_fn: Callable[..., Any], extra: list[str]
+    evaluation_fn: Callable[..., Any],
+    extra: list[str],
+    timeout_seconds: float | None,
 ) -> ToolDefinition:
     def evaluate(**inputs: Any) -> dict[str, Any]:
         context = _named_context(inputs, extra, EVALUATION_TOOL)
-        verdict = run_evaluation_fn(
-            evaluation_fn, artifact_text(inputs["output"]), context
+        verdict = _bounded_verdict(
+            run_evaluation_fn(evaluation_fn, artifact_text(inputs["output"]), context)
         )
         logger.info(
             LogMessages.EVALUATION.format(
-                result="PASSED" if verdict.passed else "FAILED", score=verdict.score
+                result="PASSED" if verdict["passed"] else "FAILED",
+                score=verdict["score"],
             )
         )
-        return _bounded_verdict(verdict)
+        return verdict
 
     return ToolDefinition(
         name=EVALUATION_TOOL,
@@ -206,6 +276,7 @@ def _evaluation_tool(
             "required": [*_FIXED, *extra],
         },
         execute_fn=evaluate,
+        timeout_seconds=timeout_seconds,
     )
 
 
@@ -311,13 +382,18 @@ def callable_registry(
 ) -> ToolRegistry:
     """A new registry holding the wrapped callables of one run (see the module text)."""
     check_wrapped(envelope, options)
+    # DECISION plan-2026-12-07T050529-791517ca/D-016
+    # The host's `handler_timeout` bounds the evaluator as well as a gate, and a timed out
+    # evaluation is a FAILING verdict. Do NOT run the evaluator with no limit, and do NOT let a
+    # timeout leave no verdict (the old handler shipped such a run as ok). See decisions.md D-016.
+    limit = tool_timeout(timeout_seconds)
     if GATE_CALLABLES in wrapped_callables(envelope):
-        return _gate_registry(options, callables, timeout_seconds)
+        return _gate_registry(options, callables, limit)
     evaluation_fn = callables.get(EVALUATION_TOOL)
     if not callable(evaluation_fn):
         raise AgentError(
             f"pattern {envelope.id!r} needs the callable {EVALUATION_TOOL!r}"
         )
     return ToolRegistry().register(
-        _evaluation_tool(evaluation_fn, _extra_keys(options))
+        _evaluation_tool(evaluation_fn, _extra_keys(options), limit)
     )

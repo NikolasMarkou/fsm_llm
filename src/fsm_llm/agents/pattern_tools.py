@@ -26,8 +26,10 @@ Interface contract:
 - Raises ``AgentError`` (never a raw ``KeyError``/``TypeError``) for no registry or an empty one,
   for more tools than the expander takes (``MAX_EXPAND_ITEMS``), for a tool or a parameter name
   that is not ``[A-Za-z_][A-Za-z0-9_]*`` (a name becomes a state id and a ``var`` path), and for
-  more than one parameter named alike, and for a parameter the graph would pass whose name is not a
-  public key name (internal-prefixed, reserved or secret-looking, e.g. ``key``). Messages name the tool, never a value.
+  more than one parameter named alike, and for a parameter the graph would pass whose name is
+  internal-prefixed or reserved. A secret-looking name (``key``, ``password``) is passed: it names a
+  tool parameter, not a context key, and a non-empty schema default of it is never taken (``"skip"``).
+  Messages name the tool, never a value.
 - Pure: reads the registry, writes nothing, returns fresh dicts.
 """
 

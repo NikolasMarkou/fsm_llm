@@ -13,9 +13,12 @@ run), D5 (the FSM and the request bytes are the file's: the graph golden holds t
 from __future__ import annotations
 
 import json
+import threading
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
+from pydantic import Field
 
 from fsm_llm.agents import (
     EvaluatorOptimizerAgent,
@@ -432,6 +435,181 @@ class TestWhatTheEvaluatorIsHanded:
         size = len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
         assert size <= MAX_RETURN_VALUE_CHARS
         assert value["feedback"].endswith("[cut]")
+
+
+def _returns(call: Callable[[], Any], seconds: float = 20.0) -> Any:
+    """``call()`` on a daemon thread: a loop that does not end fails the row, never the suite."""
+    done: list[tuple[bool, Any]] = []
+
+    def work() -> None:
+        try:
+            done.append((True, call()))
+        except BaseException as error:  # handed back to the test thread
+            done.append((False, error))
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    assert done, f"still running after {seconds}s"
+    ok, value = done[0]
+    if not ok:
+        raise value
+    return value
+
+
+class _Detailed(EvaluationResult):
+    """A host's subclass with fields the verdict of the run does not declare."""
+
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+class _Loose(EvaluationResult):
+    """A host's subclass that widens the declared fields."""
+
+    score: Any = 0.0
+    feedback: Any = ""
+    criteria_met: Any = Field(default_factory=list)
+
+
+_DECLARED = set(EvaluationResult.model_fields)
+
+
+def _size(value: Any) -> int:
+    return len(
+        json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    )
+
+
+class TestTheVerdictIsBounded:
+    """``_bounded_verdict`` ends for every verdict a host can return (review of step 9.1)."""
+
+    def test_a_subclass_with_a_huge_extra_field_ends_the_run(self):
+        def detailed(output: str, context: dict[str, Any]) -> EvaluationResult:
+            return _Detailed(
+                passed=True, score=1.0, feedback="fine", details={"log": "x" * 20_000}
+            )
+
+        result, _ = _returns(lambda: _run(detailed))
+
+        assert result.success
+        assert result.final_context["evaluation_result"] == {
+            "passed": True,
+            "score": 1.0,
+            "feedback": "fine",
+            "criteria_met": [],
+        }
+
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            {"feedback": {"log": "x" * 20_000}},
+            {"feedback": ["x" * 100] * 1_000},
+            {"feedback": 10**6_000},
+            {"criteria_met": {str(n): "x" * 100 for n in range(1_000)}},
+            {"criteria_met": "x" * 20_000},
+            {"criteria_met": ["c" * 20_000]},
+            {"criteria_met": [""] * 200_000},
+            {"criteria_met": [10**6_000, {"a": "x" * 20_000}]},
+        ],
+        ids=[
+            "dict",
+            "list",
+            "huge-int",
+            "criteria-dict",
+            "criteria-str",
+            "one-huge-criterion",
+            "many-criteria",
+            "criteria-not-text",
+        ],
+    )
+    def test_a_huge_or_non_text_value_is_cut(self, fields):
+        value = _returns(
+            lambda: wrapper._bounded_verdict(_Loose(passed=True, **fields))
+        )
+
+        assert set(value) == _DECLARED and value["passed"] is True
+        assert _size(value) <= MAX_RETURN_VALUE_CHARS
+        assert isinstance(value["feedback"], str)
+        assert all(isinstance(entry, str) for entry in value["criteria_met"])
+
+    @pytest.mark.parametrize(
+        "score", [float("nan"), float("inf"), float("-inf"), 10**400, "high", None]
+    )
+    def test_a_score_that_is_no_finite_number_is_zero(self, score):
+        value = wrapper._bounded_verdict(_Loose(passed=False, score=score))
+
+        assert value["score"] == 0.0 and _size(value) <= MAX_RETURN_VALUE_CHARS
+
+    def test_only_true_is_a_pass(self):
+        verdict = EvaluationResult(passed=False)
+        verdict.passed = "no"  # type: ignore[assignment]
+
+        assert wrapper._bounded_verdict(verdict)["passed"] is False
+
+    def test_what_cannot_be_cut_to_size_is_the_pass_and_the_score(self, monkeypatch):
+        monkeypatch.setattr(wrapper, "MAX_RETURN_VALUE_CHARS", 10)
+        verdict = EvaluationResult(
+            passed=True, score=0.5, feedback="f" * 100, criteria_met=["c"] * 100
+        )
+
+        value = _returns(lambda: wrapper._bounded_verdict(verdict))
+
+        assert value == {"passed": True, "score": 0.5}
+
+
+@pytest.fixture
+def stuck() -> Iterator[Callable[..., EvaluationResult]]:
+    """An evaluator that passes, but only once the test is over."""
+    release = threading.Event()
+
+    def evaluate(output: str, context: dict[str, Any]) -> EvaluationResult:
+        release.wait(5.0)
+        return EvaluationResult(passed=True, score=1.0, feedback="too late")
+
+    yield evaluate
+    release.set()
+
+
+class TestHandlerTimeoutLimitsTheEvaluator:
+    """D-016 of plan 791517ca: a timed out evaluation is a failing verdict, like a raise."""
+
+    @pytest.mark.parametrize("mode", ["continue", "raise"])
+    def test_a_slow_evaluator_is_a_failing_verdict(self, stuck, mode):
+        result, _ = _run(
+            stuck, max_refinements=1, handler_timeout=0.1, handler_error_mode=mode
+        )
+
+        assert not result.success and result.stop_reason == "forced_pass"
+        entries = result.final_context[ContextKeys.AGENT_TRACE]
+        assert [(e["passed"], e["score"]) for e in entries] == [(False, 0.0)] * 2
+        assert all("tool_timeout" in e["feedback"] for e in entries)
+
+    @pytest.mark.parametrize("limit", [None, float("inf"), 1e20, 10**400, 30])
+    def test_no_limit_and_a_limit_past_what_a_wait_takes_apply_the_verdict(self, limit):
+        result, _ = _run(_pass, handler_timeout=limit)
+
+        assert result.success and result.stop_reason == "answered"
+
+    @pytest.mark.parametrize("limit", [0, -1, float("nan"), True, "5"])
+    def test_a_limit_that_is_no_positive_number_is_refused_at_construction(self, limit):
+        with pytest.raises(AgentError, match="handler_timeout"):
+            _agent(handler_timeout=limit)
+
+
+class TestDuplicateExtraKeysGivenById:
+    def test_they_are_passed_once_as_the_class_passes_them(self):
+        judge = _Judge("pass")
+
+        result = PatternAgent(
+            pf.load_envelope("evaluator_optimizer"),
+            callables={TOOL: judge},
+            options={"evaluation_context_keys": ["audience", "audience"]},
+            config=runs._config(),
+            llm_interface=runs.ScriptedModel(),
+        ).run("the task", {"audience": "kids"})
+
+        assert result.success
+        assert judge.calls[0][1] == {"task": "the task", "audience": "kids"}
 
 
 class TestTheRulesOfTheGraph:
