@@ -18,7 +18,7 @@
 # (Python 3.10 is no longer supported, so the 3.10 import failure above is history;
 # the one-pin-no-marker-split rule stands.) 1.109.1 declares requires-python
 # >=3.10,<3.16, so it installs on 3.11 to 3.15, which is the tested range.
-litellm==1.109.1
+litellm==1.111.1
 
 # ---------------------------------------------------------------------------
 # Runtime dependencies and the build backend: one exact pin per direct dependency
@@ -111,7 +111,7 @@ cyclonedx-bom==8.0.1
 # `mcp>=1.0.0` floats: mcp 2.x already renamed Tool.inputSchema and moved FastMCP,
 # so an unpinned CI would silently test a new major. Same rule as the dev tools
 # above: bump deliberately, with the stdio MCP tests on every matrix leg.
-mcp==2.2.0
+mcp==2.3.0
 
 # ---------------------------------------------------------------------------
 # Docs site tools (`[dependency-groups] docs` in pyproject.toml, `make docs`, row 0.7 of the
