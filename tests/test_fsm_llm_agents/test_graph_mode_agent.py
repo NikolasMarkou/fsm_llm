@@ -147,6 +147,7 @@ GRAPH_PATTERNS = (
     "verified_react",
     "auto_memory",
     "maker_checker",
+    "debate",
 )
 
 
@@ -159,7 +160,7 @@ class TestDetection:
 
     @pytest.mark.parametrize("name", PATTERN_ORDER)
     def test_exactly_the_converted_files_are_the_shipped_graph_patterns(self, name):
-        # plan b6b24aef step 5 and plan 791517ca steps 3 and 4: the files of GRAPH_PATTERNS are graphs;
+        # plan b6b24aef step 5 and plan 791517ca steps 3 to 5: the files of GRAPH_PATTERNS are graphs;
         # every other shipped file binds handlers or is no template
         assert pg.is_graph_pattern(load_envelope(name)) is (name in GRAPH_PATTERNS)
 

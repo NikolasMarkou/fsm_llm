@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm.agents.constants import ContextKeys, DebateStates, Defaults, HandlerNames
+from fsm_llm.agents.constants import ContextKeys, DebateStates, Defaults
 from fsm_llm.agents.debate import DebateAgent
 from fsm_llm.agents.definitions import AgentConfig, DebateRound
 from fsm_llm.core.definitions import (
@@ -82,9 +82,7 @@ class TestDebateAgentCreation:
         assert agent.run("topic") == "done"
         assert "_max_fsm_iterations" not in vars(agent)
         assert set(vars(agent)) - before == set()
-        assert seen["max_iterations"] == (
-            2 * Defaults.FSM_BUDGET_MULTIPLIER * Defaults.DEBATE_STATES_PER_ROUND
-        )
+        assert seen["max_iterations"] == 2
 
 
 class TestDebateFSM:
@@ -94,11 +92,11 @@ class TestDebateFSM:
         fsm = build_debate_fsm()
         assert fsm["name"] == "debate_agent"
         assert fsm["initial_state"] == "propose"
-        assert len(fsm["states"]) == 5
+        assert len(fsm["states"]) == 6
 
-    def test_fsm_has_all_five_states(self):
+    def test_fsm_has_all_six_states(self):
         fsm = build_debate_fsm()
-        expected = {"propose", "critique", "counter", "judge", "conclude"}
+        expected = {"propose", "critique", "counter", "judge", "record", "conclude"}
         assert set(fsm["states"].keys()) == expected
 
     def test_fsm_is_valid_definition(self):
@@ -122,11 +120,12 @@ class TestDebateFSM:
         targets = {t["target_state"] for t in fsm["states"]["counter"]["transitions"]}
         assert "judge" in targets
 
-    def test_judge_transitions_to_conclude_and_propose(self):
+    def test_judge_transitions_to_conclude_and_record(self):
         fsm = build_debate_fsm()
         targets = {t["target_state"] for t in fsm["states"]["judge"]["transitions"]}
-        assert "conclude" in targets
-        assert "propose" in targets
+        assert targets == {"conclude", "record"}
+        (back,) = fsm["states"]["record"]["transitions"]
+        assert back["target_state"] == "propose"
 
     def test_conclude_is_terminal(self):
         fsm = build_debate_fsm()
@@ -142,20 +141,20 @@ class TestDebateFSM:
         fsm = build_debate_fsm()
         assert fsm["description"] == "Debate agent"
 
-    def test_conclude_priority_higher_than_propose(self):
+    def test_conclude_priority_higher_than_record(self):
         """Lower priority number = higher confidence in TransitionEvaluator."""
         fsm = build_debate_fsm()
         judge_transitions = fsm["states"]["judge"]["transitions"]
         conclude_priority = None
-        propose_priority = None
+        record_priority = None
         for t in judge_transitions:
             if t["target_state"] == "conclude":
                 conclude_priority = t["priority"]
-            elif t["target_state"] == "propose":
-                propose_priority = t["priority"]
+            elif t["target_state"] == "record":
+                record_priority = t["priority"]
         assert conclude_priority is not None
-        assert propose_priority is not None
-        assert conclude_priority < propose_priority
+        assert record_priority is not None
+        assert conclude_priority < record_priority
 
 
 class TestDebateRoundModel:
@@ -225,9 +224,6 @@ class TestDebateConstants:
     def test_defaults_max_debate_rounds(self):
         assert Defaults.MAX_DEBATE_ROUNDS == 3
 
-    def test_handler_name_debate_judge(self):
-        assert HandlerNames.DEBATE_JUDGE == "DebateJudge"
-
 
 class TestConsensusTypedExtraction:
     """D-009: ``judge`` declares ``consensus_reached`` as a typed bool extraction."""
@@ -269,23 +265,6 @@ class TestConsensusTypedExtraction:
 
         assert states.count(DebateStates.JUDGE) == rounds
         assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == rounds
-
-
-class TestIterationLimiterBoundary:
-    """D-013 (item 15): the early limiter fires at count ``max - 1``, not before."""
-
-    def test_limiter_triggers_at_max_minus_one_not_max_minus_two(self):
-        agent = DebateAgent(num_rounds=2)
-        limiter = agent._make_iteration_limiter()
-        limit = agent._fsm_budget()
-
-        before = limiter({ContextKeys.ITERATION_COUNT: limit - 3})
-        assert before == {ContextKeys.ITERATION_COUNT: limit - 2}
-
-        at = limiter({ContextKeys.ITERATION_COUNT: limit - 2})
-        assert at[ContextKeys.ITERATION_COUNT] == limit - 1
-        assert at[ContextKeys.CONSENSUS_REACHED] is True
-        assert at[ContextKeys.SHOULD_TERMINATE] is True
 
 
 class _NullJudgeLLM(_DecisionLLM):
@@ -352,46 +331,6 @@ class TestDebateNullExtraction:
         assert states.count(DebateStates.JUDGE) == 2
         assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == 2
         assert (result.success, result.stop_reason) == (True, "answered")
-
-
-class TestJudgeHandlerCoercesTheRoundFields:
-    """The propose entry clears the round keys to None and the model may extract a non-text value:
-    the judge handler records the round anyway (``artifact_text``), it never raises into core."""
-
-    def test_none_and_non_text_fields_still_record_the_round(self):
-        from fsm_llm.agents.handlers.debate import make_judge_handler
-
-        out = make_judge_handler(3)(
-            {
-                ContextKeys.CURRENT_ROUND: 2,
-                ContextKeys.PROPOSITION: "a claim",
-                ContextKeys.CRITIQUE: None,
-                ContextKeys.COUNTER_ARGUMENT: {"point": "x"},
-                ContextKeys.JUDGE_VERDICT: 7,
-            }
-        )
-
-        (entry,) = out[ContextKeys.DEBATE_ROUNDS]
-        assert entry["round_num"] == 2
-        assert entry["proposition"] == "a claim"
-        assert entry["critique"] == ""
-        assert '"point": "x"' in entry["counter_argument"]
-        assert entry["judge_verdict"] == "7"
-
-    def test_a_forced_stop_survives_a_none_proposition_at_the_cap(self):
-        from fsm_llm.agents.handlers.debate import make_judge_handler
-
-        out = make_judge_handler(1)(
-            {
-                ContextKeys.CURRENT_ROUND: 1,
-                ContextKeys.PROPOSITION: None,
-                ContextKeys.CRITIQUE: None,
-            }
-        )
-
-        assert out[ContextKeys.FORCED_STOP_REASON] == "forced_pass"
-        assert out[ContextKeys.CONSENSUS_REACHED] is True
-        assert len(out[ContextKeys.DEBATE_ROUNDS]) == 1
 
 
 class TestDebateUsesTheBaseAnswerLookup:

@@ -1959,6 +1959,11 @@
       "delta": 1,
       "reason": "plan 791517ca step 4: maker_checker handlers deleted, their anchored rules moved to notes above MakerCheckerAgent; D-008 added (integer counts in graph templates)",
       "token": "plan-2026-12-07T050529-791517ca/D-008"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 791517ca step 5: debate handlers deleted, their anchored rules moved to notes above DebateAgent; D-009 added (the record state)",
+      "token": "plan-2026-12-07T050529-791517ca/D-009"
     }
   ]
 }

@@ -298,18 +298,18 @@ class TestTheResolvedMappingIsTheAgentsOwn:
     def test_a_thin_class_keeps_the_default_of_an_option_named_like_a_config_field(
         self,
     ):
-        """``max_iterations`` of debate is a step budget, not the config's: its default stays."""
+        """``max_iterations`` of prompt_chain is a step budget, not the config's: its default stays."""
 
         class Thin(PatternAgent):
             takes_tools = False
 
         agent = Thin(
-            pf.load_envelope("debate"),
+            pf.load_envelope("prompt_chain"),
             config=runs._config(),
             llm_interface=runs.ScriptedModel(),
         )
 
-        assert agent._options["max_iterations"] == 18
+        assert agent._options["max_iterations"] == 6
 
 
 class TestSystemPromptKeepsThePresetDefaults:

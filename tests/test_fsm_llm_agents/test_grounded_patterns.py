@@ -3287,17 +3287,6 @@ class TestSuccessReflectsWhoConcluded:
         assert result.final_context[ContextKeys.PROPOSITION] == _P1
         assert (result.success, result.stop_reason) == (True, "answered")
 
-    def test_debate_limiter_forced_consensus_records_max_iterations(self):
-        agent = DebateAgent(num_rounds=1, llm_interface=PromptGroundedLLM())
-        limiter = agent._make_iteration_limiter()
-        spent = {ContextKeys.ITERATION_COUNT: agent._fsm_budget()}
-
-        forced = limiter(dict(spent))
-        judged = limiter({**spent, ContextKeys.CONSENSUS_REACHED: True})
-
-        assert forced[ContextKeys.FORCED_STOP_REASON] == "max_iterations"
-        assert ContextKeys.FORCED_STOP_REASON not in judged
-
     # -- AgentGraph / Swarm --
 
     def test_graph_failed_node_takes_no_outgoing_edge(self):

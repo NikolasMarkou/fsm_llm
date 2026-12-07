@@ -1,13 +1,13 @@
 """The file-backed ``debate`` (plan a555dcfe step 17, D-028).
 
-``DebateAgent`` is thin on ``PatternAgent``: the machine is ``patterns/debate.json`` (the round cap
-is the integer hole ``max_rounds`` of the judge edge, the persona and the five field prompts around
-the three personas are text variables the class supplies), and its handlers are the library factories
-``agents.debate_judge``, ``agents.debate_consensus_reset`` and ``agents.debate_limiter``. Census rows:
-D1 (the pattern has no HITL path: ``tools=`` and ``hitl=`` are refused at construction and the
-approval variant is not an option), D4 (the seed and the handler context are per run), D5 (the FSM,
-the registration order and the request bytes are the builder's: the differential of step 17 is
-recorded in progress.md, the goldens hold the bytes).
+``DebateAgent`` is thin on ``PatternAgent``: the machine is the graph template ``patterns/debate.json``
+(the round cap is the integer hole ``max_rounds`` of the judge edge, the persona and the five field
+prompts around the three personas are text variables the class supplies). It binds no handler (plan
+791517ca step 5): the round record, the cleared round keys, the restored position, the round number and
+the forced pass are ``set`` fields of its states, and ``TestTheRulesOfTheGraph`` pins them on real runs.
+Census rows: D1 (the pattern has no HITL path: ``tools=`` and ``hitl=`` are refused at construction and
+the approval variant is not an option), D4 (the seed and the handler context are per run), D5 (the FSM
+and the request bytes are the file's: the graph golden holds the bytes).
 """
 
 from __future__ import annotations
@@ -19,26 +19,19 @@ import pytest
 from fsm_llm.agents import DebateAgent, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import BaseAgent, accepts_tools
-from fsm_llm.agents.constants import (
-    ContextKeys,
-    DebateStates,
-    Defaults,
-    HandlerPriorities,
-    StopReason,
-)
+from fsm_llm.agents.constants import ContextKeys, DebateStates, Defaults
+from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.fsm_definitions.debate import debate_texts
-from fsm_llm.agents.handlers import library_stepwise as lib
-from fsm_llm.agents.handlers.context import HandlerContext
 from fsm_llm.agents.pattern_agent import PatternAgent
+from fsm_llm.agents.pattern_graph import graph_step_ceiling
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.prompts import build_debate_field_instructions
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable_instance import InstantiationError
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.handlers import HandlerTiming
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_debate_fsm
-from tests.test_fsm_llm_agents.support import _FakeApi
+from tests.wave2_frozen import WaveModel
 
 
 def _agent(**kw: Any) -> DebateAgent:
@@ -47,10 +40,6 @@ def _agent(**kw: Any) -> DebateAgent:
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
         **kw,
     )
-
-
-def _ctx(**kw: Any) -> HandlerContext:
-    return HandlerContext(**kw)
 
 
 def _cap(fsm: dict[str, Any]) -> Any:
@@ -92,12 +81,7 @@ class TestDebateIsAPatternAgent:
     def test_the_default_options_of_the_file_are_the_defaults_of_the_package(self):
         options = pf.load_envelope("debate").body.options
 
-        assert options["max_rounds"] == Defaults.MAX_DEBATE_ROUNDS
-        assert options["max_iterations"] == (
-            Defaults.MAX_DEBATE_ROUNDS
-            * Defaults.FSM_BUDGET_MULTIPLIER
-            * Defaults.DEBATE_STATES_PER_ROUND
-        )
+        assert options == {"max_rounds": Defaults.MAX_DEBATE_ROUNDS}
 
     def test_the_default_personas_are_the_agents_and_fill_the_fsm(self):
         agent = _agent()
@@ -137,7 +121,7 @@ class TestDebateIsAPatternAgent:
 
         assert [(e["target_state"], e["priority"]) for e in edges] == [
             (DebateStates.CONCLUDE, 10),
-            (DebateStates.PROPOSE, 300),
+            (DebateStates.RECORD, 300),
         ]
         assert edges[0]["conditions"][0]["logic"]["or"][0] == {
             "==": [{"var": "consensus_reached"}, True]
@@ -236,74 +220,64 @@ class TestDebateIsAPatternAgent:
             PatternAgent(envelope, options={"approval": True})
 
 
-class TestTheRegistrationAndTheBudget:
-    def test_the_registration_is_what_the_file_binds_in_order(self):
-        agent = _agent()
-        api = _FakeApi()
+class TestTheFileBindsNoHandler:
+    def test_the_template_has_no_handler_and_requires_none(self):
+        envelope = pf.load_envelope("debate")
 
-        agent._register_handlers(api, agent._handler_context())
+        assert envelope.body.handlers == []
+        assert not envelope.requires.handlers
+        assert envelope.body.fsm["template"] == {"id": "debate_graph"}
 
-        assert [(h.name, h.priority) for h in api.handlers] == [
-            ("DebateJudge", HandlerPriorities.ITERATION_LIMITER - 1),
-            ("DebateConsensusReset", HandlerPriorities.TOOL_EXECUTOR),
-            ("AgentIterationLimiter", HandlerPriorities.ITERATION_LIMITER),
-        ]
+    @pytest.mark.parametrize("rounds", [1, 4])
+    def test_the_run_budget_is_the_rounds_whatever_the_config_says(self, rounds):
+        agent = _agent(num_rounds=rounds, config=AgentConfig(max_iterations=99))
 
-    def test_the_budget_is_a_pure_function_of_the_round_cap(self):
-        agent = _agent(num_rounds=4)
+        assert agent._budget_kwargs() == {"max_iterations": rounds}
+        assert agent._step_ceiling(rounds) == graph_step_ceiling(rounds, 5)
 
-        assert agent._fsm_budget() == 4 * 3 * 2
-        assert agent._budget_kwargs() == {"max_iterations": 24}
-        assert agent._options["max_iterations"] == 24
+    def test_a_run_spends_four_turns_a_round_and_one_to_record_it(self):
+        steps: list[int] = []
+        agent = _agent(num_rounds=3, llm=_model(_rejecting()))
+        agent._on_loop_iteration = lambda *a, **k: steps.append(1)  # type: ignore[method-assign]
 
-    def test_the_limiter_seam_triggers_at_the_budget_minus_one(self):
-        agent = _agent(num_rounds=2)
-        limiter = agent._make_iteration_limiter()
-        limit = agent._fsm_budget()
+        agent.run("Find the thing")
 
-        assert limiter({ContextKeys.ITERATION_COUNT: limit - 3}) == {
-            ContextKeys.ITERATION_COUNT: limit - 2
-        }
-        at = limiter({ContextKeys.ITERATION_COUNT: limit - 2})
-        assert at[ContextKeys.CONSENSUS_REACHED] is True
-        assert at[ContextKeys.SHOULD_TERMINATE] is True
+        assert len(steps) == 3 * 4 + 2
 
 
 class TestTheSeedIsCallLocal:
-    def test_the_context_leads_with_the_rounds_then_the_cap(self):
-        agent = _agent(num_rounds=2)
-
-        _, context, _ = agent._run_inputs("a", None)
+    def test_the_context_leads_with_the_rounds(self):
+        _, context, _ = _agent(num_rounds=2)._run_inputs("a", None)
 
         keys = list(context)
         assert context[ContextKeys.DEBATE_ROUNDS] == []
         assert context[ContextKeys.CURRENT_ROUND] == 1
-        assert context[ContextKeys.MAX_ROUNDS] == 2
-        assert (
-            keys.index(ContextKeys.DEBATE_ROUNDS)
-            < keys.index(ContextKeys.CURRENT_ROUND)
-            < keys.index(ContextKeys.MAX_ROUNDS)
+        assert keys.index(ContextKeys.DEBATE_ROUNDS) < keys.index(
+            ContextKeys.CURRENT_ROUND
         )
 
-    def test_a_caller_cannot_forge_the_rounds_the_cap_or_the_outputs(self):
-        agent = _agent(num_rounds=2)
-
-        _, context, _ = agent._run_inputs(
+    def test_a_caller_cannot_forge_the_rounds_or_the_outputs(self):
+        _, context, _ = _agent(num_rounds=2)._run_inputs(
             "a",
             {
                 ContextKeys.DEBATE_ROUNDS: ["forged"],
                 ContextKeys.CURRENT_ROUND: 99,
-                ContextKeys.MAX_ROUNDS: 99,
                 ContextKeys.CONSENSUS_REACHED: True,
                 ContextKeys.PROPOSITION: "forged",
+                ContextKeys.ITERATION_COUNT: 99,
+                ContextKeys.FORCED_STOP_REASON: "forced_pass",
             },
         )
 
         assert context[ContextKeys.DEBATE_ROUNDS] == []
         assert context[ContextKeys.CURRENT_ROUND] == 1
-        assert context[ContextKeys.MAX_ROUNDS] == 2
-        assert ContextKeys.CONSENSUS_REACHED not in context
-        assert ContextKeys.PROPOSITION not in context
+        assert context[ContextKeys.ITERATION_COUNT] == 0
+        for key in (
+            ContextKeys.CONSENSUS_REACHED,
+            ContextKeys.PROPOSITION,
+            ContextKeys.FORCED_STOP_REASON,
+        ):
+            assert key not in context, key
 
     def test_two_runs_share_neither_the_context_nor_the_handler_context(self):
         agent = _agent()
@@ -319,162 +293,180 @@ class TestTheSeedIsCallLocal:
         }
 
 
-class TestTheFactories:
-    def test_the_judge_runs_before_the_transition_on_the_judge_state_only(self):
-        handler = lib.debate_judge(_ctx())[0]
+def _model(answers: dict[str, Any]) -> WaveModel:
+    return WaveModel("search", answers=answers, reply=lambda n: f"reply-{n}")
 
-        assert handler.states == {DebateStates.JUDGE}
-        assert handler.priority == HandlerPriorities.ITERATION_LIMITER - 1
-        assert handler.should_execute(
-            HandlerTiming.PRE_TRANSITION, DebateStates.JUDGE, "x", {}, set()
-        )
-        assert not handler.should_execute(
-            HandlerTiming.CONTEXT_UPDATE, DebateStates.JUDGE, "x", {}, {"a"}
-        )
-        assert not handler.should_execute(
-            HandlerTiming.PRE_TRANSITION, DebateStates.PROPOSE, "x", {}, set()
-        )
 
-    def test_the_judge_records_the_round_without_advancing_it(self):
-        handler = lib.debate_judge(_ctx(options={"max_rounds": 3}))[0]
+def _rejecting(**override: Any) -> dict[str, Any]:
+    values = {
+        "proposition": lambda n: f"p-{n}",
+        "critique": lambda n: f"c-{n}",
+        "counter_argument": lambda n: f"a-{n}",
+        "judge_verdict": lambda n: f"v-{n}",
+        "consensus_reached": False,
+        **override,
+    }
+    # a WaveModel answer is a function of the ask number
+    return {
+        name: value if callable(value) else (lambda n, v=value: v)
+        for name, value in values.items()
+    }
 
-        done = handler.execute(
-            {
-                ContextKeys.CURRENT_ROUND: 1,
-                ContextKeys.PROPOSITION: "p",
-                ContextKeys.CRITIQUE: "c",
-                ContextKeys.COUNTER_ARGUMENT: "a",
-                ContextKeys.JUDGE_VERDICT: "v",
-            }
-        )
 
-        assert done == {
-            ContextKeys.DEBATE_ROUNDS: [
-                {
-                    "round_num": 1,
-                    "proposition": "p",
-                    "critique": "c",
-                    "counter_argument": "a",
-                    "judge_verdict": "v",
-                }
+def _run(answers: dict[str, Any], num_rounds: int = 3, max_iterations: int = 10):
+    """One real run over a scripted model: ``(result, the field names asked, in order)``."""
+    model = _model(answers)
+    agent = DebateAgent(
+        num_rounds=num_rounds,
+        config=AgentConfig(model="mock-model", max_iterations=max_iterations),
+        llm_interface=model,
+    )
+    result = agent.run("Find the thing")
+    return result, [q["field_name"] for kind, q in model.log if "field_name" in q]
+
+
+def _round(n: int, **override: str) -> dict[str, Any]:
+    return {
+        "round_num": n,
+        "proposition": f"p-{n}",
+        "critique": f"c-{n}",
+        "counter_argument": f"a-{n}",
+        "judge_verdict": f"v-{n}",
+        **override,
+    }
+
+
+class TestTheRulesOfTheGraph:
+    """The rules the removed handlers held (plan 791517ca step 5), on real runs."""
+
+    def test_each_round_is_recorded_once_and_asked_afresh(self):
+        result, asked = _run(_rejecting(), num_rounds=3)
+
+        context = result.final_context
+        assert context[ContextKeys.DEBATE_ROUNDS] == [_round(n) for n in (1, 2, 3)]
+        assert (
+            asked
+            == [
+                "proposition",
+                "critique",
+                "counter_argument",
+                "judge_verdict",
+                "consensus_reached",
             ]
-        }
+            * 3
+        )
+        assert context[ContextKeys.CURRENT_ROUND] == 3
+        assert context[ContextKeys.ITERATION_COUNT] == 12
+        assert type(context[ContextKeys.ITERATION_COUNT]) is int
+        assert type(context[ContextKeys.CURRENT_ROUND]) is int
+        assert type(result.trace.total_iterations) is int
 
-    def test_an_empty_proposition_is_restored_from_the_last_recorded_one(self):
+    def test_the_cap_is_a_forced_pass_and_no_success(self):
+        result, _ = _run(_rejecting(), num_rounds=2)
+
+        assert result.stop_reason.value == "forced_pass" and not result.success
+        assert result.final_context[ContextKeys.CONSENSUS_REACHED] is True
+
+    @pytest.mark.parametrize("rounds,at", [(3, 1), (3, 2), (2, 2)])
+    def test_a_consensus_of_the_judge_is_a_success(self, rounds, at):
+        result, _ = _run(
+            _rejecting(consensus_reached=lambda n: n >= at), num_rounds=rounds
+        )
+
+        assert result.success and result.stop_reason.value == "answered"
+        assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == at
+        assert ContextKeys.FORCED_STOP_REASON not in result.final_context
+
+    def test_a_judge_that_extracts_nothing_still_counts_the_round(self):
+        result, _ = _run(
+            _rejecting(judge_verdict=None, consensus_reached=None), num_rounds=2
+        )
+
+        assert [
+            r["round_num"] for r in result.final_context[ContextKeys.DEBATE_ROUNDS]
+        ] == [1, 2]
+        assert result.stop_reason.value == "forced_pass"
+
+    @pytest.mark.parametrize("empty", [None, ""])
+    def test_a_round_without_a_proposition_does_not_erase_the_position(self, empty):
         # D-051 of plan 06a5ec0a: the success key must survive a round the proposer left empty
-        handler = lib.debate_judge(_ctx())[0]
-        rounds = [
-            {"round_num": 1, "proposition": "first"},
-            {"round_num": 2, "proposition": "second"},
-            {"round_num": 3, "proposition": "  "},
-        ]
-
-        done = handler.execute(
-            {
-                ContextKeys.CURRENT_ROUND: 4,
-                ContextKeys.DEBATE_ROUNDS: rounds,
-                ContextKeys.CONSENSUS_REACHED: True,
-            }
-        )
-
-        assert done[ContextKeys.PROPOSITION] == "second"
-        assert done[ContextKeys.DEBATE_ROUNDS][-1]["proposition"] == ""
-        assert (
-            lib.debate_judge(_ctx())[0]
-            .execute(
-                {ContextKeys.PROPOSITION: "now", ContextKeys.DEBATE_ROUNDS: rounds}
+        result, _ = _run(
+            _rejecting(
+                proposition=lambda n: "first" if n == 1 else empty,
+                consensus_reached=lambda n: n >= 3,
             )
-            .get(ContextKeys.PROPOSITION)
-            is None
         )
 
-    def test_the_cap_forces_consensus_as_a_forced_pass_unless_the_judge_reached_it(
-        self,
-    ):
-        handler = lib.debate_judge(_ctx(options={"max_rounds": 2}))[0]
-        forced = handler.execute({ContextKeys.CURRENT_ROUND: 2})
-        own = handler.execute(
-            {ContextKeys.CURRENT_ROUND: 2, ContextKeys.CONSENSUS_REACHED: True}
-        )
-        early = handler.execute({ContextKeys.CURRENT_ROUND: 1})
+        context = result.final_context
+        assert context[ContextKeys.PROPOSITION] == "first" and result.success
+        assert context[ContextKeys.DEBATE_ROUNDS][0]["proposition"] == ("first")
+        assert context[ContextKeys.DEBATE_ROUNDS][-1]["proposition"] == ""
 
-        assert forced[ContextKeys.CONSENSUS_REACHED] is True
-        assert forced[ContextKeys.FORCED_STOP_REASON] == StopReason.FORCED_PASS.value
-        assert own[ContextKeys.CONSENSUS_REACHED] is True
-        assert ContextKeys.FORCED_STOP_REASON not in own
-        assert ContextKeys.CONSENSUS_REACHED not in early
+    def test_the_last_non_empty_position_is_the_one_restored(self):
+        # a required field is asked a second time in the turn, so both asks of round 3 are empty
+        result, _ = _run(_rejecting(proposition=lambda n: None if n >= 3 else f"p-{n}"))
 
-    @pytest.mark.parametrize("bad", [0, -1, True, "2", 1.5])
-    def test_a_bad_round_option_is_refused_by_the_judge(self, bad):
-        with pytest.raises(AgentError, match="max_rounds"):
-            lib.debate_judge(_ctx(options={"max_rounds": bad}))
+        assert result.final_context[ContextKeys.PROPOSITION] == "p-2"
 
-    def test_entering_propose_clears_the_round_and_advances_the_number(self):
-        handler = lib.debate_consensus_reset(_ctx())[0]
-
-        done = handler.execute(
-            {
-                ContextKeys.CURRENT_ROUND: 2,
-                ContextKeys.CONSENSUS_REACHED: False,
-                ContextKeys.PROPOSITION: "p",
-                ContextKeys.DEBATE_ROUNDS: ["kept"],
-            }
+    def test_a_debate_with_no_proposition_at_all_is_no_result(self):
+        result, _ = _run(
+            _rejecting(proposition=None, consensus_reached=True), num_rounds=2
         )
 
-        assert handler.target_states == {DebateStates.PROPOSE}
-        assert done == {
-            ContextKeys.CONSENSUS_REACHED: None,
-            ContextKeys.PROPOSITION: None,
-            ContextKeys.CURRENT_ROUND: 3,
-        }
-        assert ContextKeys.DEBATE_ROUNDS not in done
-        assert (
-            lib.debate_consensus_reset(_ctx())[0].execute({})[ContextKeys.CURRENT_ROUND]
-            == 2
+        assert not result.success and result.stop_reason.value == "no_result"
+        assert ContextKeys.PROPOSITION not in result.final_context
+
+    def test_a_blank_proposition_is_not_replaced_by_the_earlier_one(self):
+        # DEVIATION from the handler path, which stripped before it tested: the document has no
+        # trim operator, so a proposition of only whitespace stays and the run is no result
+        # (it fails closed: never a success from nothing). docs/executables.md names it.
+        result, _ = _run(
+            _rejecting(
+                proposition=lambda n: "first" if n == 1 else "   ",
+                consensus_reached=lambda n: n >= 2,
+            )
         )
 
-    def test_the_limiter_records_a_forced_consensus_and_leaves_the_judges_own(self):
-        agent = _agent(num_rounds=2)
-        check = agent._make_iteration_limiter()
-        count = {ContextKeys.ITERATION_COUNT: agent._fsm_budget() - 2}
+        assert result.final_context[ContextKeys.PROPOSITION] == "   "
+        assert not result.success and result.stop_reason.value == "no_result"
 
-        forced = check(dict(count))
-        own = check({**count, ContextKeys.CONSENSUS_REACHED: True})
-        kept = check({**count, ContextKeys.FORCED_STOP_REASON: "forced_pass"})
+    def test_a_null_critique_records_empty_text(self):
+        result, _ = _run(_rejecting(critique=None, counter_argument=None), num_rounds=1)
 
-        assert forced[ContextKeys.FORCED_STOP_REASON] == StopReason.MAX_ITERATIONS.value
-        assert ContextKeys.FORCED_STOP_REASON not in own
-        assert ContextKeys.FORCED_STOP_REASON not in kept
-
-    def test_the_limiter_limit_is_the_option_then_the_config(self):
-        binding = pf.load_envelope("debate").body.handlers[2]
-        by_option = lib.debate_limiter(_ctx(options={"max_iterations": 4}), binding)[0]
-        by_config = lib.debate_limiter(_ctx(config=runs._config()), binding)[0]
-
-        assert by_option.execute({ContextKeys.ITERATION_COUNT: 2})[
-            ContextKeys.CONSENSUS_REACHED
+        assert result.final_context[ContextKeys.DEBATE_ROUNDS] == [
+            _round(1, critique="", counter_argument="")
         ]
-        assert ContextKeys.CONSENSUS_REACHED not in by_config.execute(
-            {ContextKeys.ITERATION_COUNT: 2}
-        )
-        assert by_option.name == "AgentIterationLimiter"
-        assert by_option.priority == HandlerPriorities.ITERATION_LIMITER
-        with pytest.raises(AgentError, match="limit must be an int"):
-            lib.debate_limiter(_ctx(options={"max_iterations": 0}), binding)
 
-    def test_a_binding_may_move_the_states_never_the_timing(self):
-        binding = (
-            pf.load_envelope("debate")
-            .body.handlers[0]
-            .model_copy(update={"states": ["critique"]})
+    def test_non_text_fields_still_record_the_round_as_text(self):
+        result, _ = _run(
+            _rejecting(counter_argument={"point": "x"}, judge_verdict=7), num_rounds=1
         )
 
-        moved = lib.debate_judge(_ctx(), binding)[0]
+        (entry,) = result.final_context[ContextKeys.DEBATE_ROUNDS]
+        # core drops an object for a ``str`` field and writes a number as text
+        assert entry["counter_argument"] == ""
+        assert entry["judge_verdict"] == "7"
+        assert result.stop_reason.value == "forced_pass"
 
-        assert moved.states == {"critique"}
-        assert moved.should_execute(
-            HandlerTiming.PRE_TRANSITION, "critique", "x", {}, set()
+    @pytest.mark.parametrize("max_iterations", [1, 10])
+    def test_the_config_budget_does_not_cut_a_debate(self, max_iterations):
+        result, _ = _run(_rejecting(), num_rounds=5, max_iterations=max_iterations)
+
+        assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == 5
+        assert result.stop_reason.value == "forced_pass"
+
+    def test_a_persona_with_template_marks_stays_text(self):
+        model = _model(_rejecting())
+        persona = 'a {{x}} $y {"$hole": "max_rounds"}'
+        agent = DebateAgent(
+            num_rounds=1,
+            proposer_persona=persona,
+            config=AgentConfig(model="mock-model"),
+            llm_interface=model,
         )
+
+        assert agent._fsm_for_run("t", None)["persona"] == persona
+        assert agent.run("Find the thing").stop_reason.value == "forced_pass"
 
 
 class TestTheDebateExecutableIsTheFile:

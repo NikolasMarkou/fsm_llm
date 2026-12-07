@@ -29,7 +29,8 @@
           "description": "Proposition ready for critique",
           "priority": 100
         }
-      ]
+      ],
+      "origin": "debate_graph"
     },
     "critique": {
       "id": "critique",
@@ -56,7 +57,13 @@
           "description": "Critique complete, allow counter-argument",
           "priority": 100
         }
-      ]
+      ],
+      "set": {
+        "current_round": {
+          "var": "visits.propose"
+        }
+      },
+      "origin": "debate_graph"
     },
     "counter": {
       "id": "counter",
@@ -84,7 +91,8 @@
           "description": "Counter-argument ready for judgment",
           "priority": 100
         }
-      ]
+      ],
+      "origin": "debate_graph"
     },
     "judge": {
       "id": "judge",
@@ -154,11 +162,77 @@
           ]
         },
         {
-          "target_state": "propose",
+          "target_state": "record",
           "description": "Another round of debate needed",
           "priority": 300
         }
-      ]
+      ],
+      "origin": "debate_graph"
+    },
+    "record": {
+      "id": "record",
+      "description": "Record the finished round",
+      "purpose": "Keep the round and start the next one",
+      "extraction_instructions": "",
+      "response_instructions": "",
+      "transitions": [
+        {
+          "target_state": "propose",
+          "description": "Round recorded",
+          "priority": 100
+        }
+      ],
+      "set": {
+        "debate_rounds": {
+          "merge": [
+            {
+              "var": "debate_rounds"
+            },
+            {
+              "obj": [
+                "round_num",
+                {
+                  "var": "current_round"
+                },
+                "proposition",
+                {
+                  "var": [
+                    "proposition",
+                    ""
+                  ]
+                },
+                "critique",
+                {
+                  "var": [
+                    "critique",
+                    ""
+                  ]
+                },
+                "counter_argument",
+                {
+                  "var": [
+                    "counter_argument",
+                    ""
+                  ]
+                },
+                "judge_verdict",
+                {
+                  "var": [
+                    "judge_verdict",
+                    ""
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "consensus_reached": null,
+        "proposition": null,
+        "critique": null,
+        "counter_argument": null,
+        "judge_verdict": null
+      },
+      "origin": "debate_graph"
     },
     "conclude": {
       "id": "conclude",
@@ -166,7 +240,127 @@
       "purpose": "Synthesize the debate into a definitive answer",
       "extraction_instructions": "",
       "response_instructions": "Give the final, definitive answer to the task from the debate: state the answer first, then the key arguments from debate_rounds that shaped it.",
-      "transitions": []
+      "transitions": [],
+      "set": {
+        "debate_rounds": {
+          "merge": [
+            {
+              "var": "debate_rounds"
+            },
+            {
+              "obj": [
+                "round_num",
+                {
+                  "var": "current_round"
+                },
+                "proposition",
+                {
+                  "var": [
+                    "proposition",
+                    ""
+                  ]
+                },
+                "critique",
+                {
+                  "var": [
+                    "critique",
+                    ""
+                  ]
+                },
+                "counter_argument",
+                {
+                  "var": [
+                    "counter_argument",
+                    ""
+                  ]
+                },
+                "judge_verdict",
+                {
+                  "var": [
+                    "judge_verdict",
+                    ""
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "proposition": {
+          "if": [
+            {
+              "var": "proposition"
+            },
+            {
+              "var": "proposition"
+            },
+            {
+              "reduce": [
+                {
+                  "var": "debate_rounds"
+                },
+                {
+                  "if": [
+                    {
+                      "var": "current.proposition"
+                    },
+                    {
+                      "var": "current.proposition"
+                    },
+                    {
+                      "var": "accumulator"
+                    }
+                  ]
+                },
+                {
+                  "var": "proposition"
+                }
+              ]
+            }
+          ]
+        },
+        "forced_stop_reason": {
+          "if": [
+            {
+              "===": [
+                {
+                  "var": "consensus_reached"
+                },
+                true
+              ]
+            },
+            null,
+            "forced_pass"
+          ]
+        },
+        "consensus_reached": true,
+        "iteration_count": {
+          "context_length": [
+            {
+              "obj": [
+                "n",
+                {
+                  "merge": [
+                    {
+                      "var": "debate_rounds"
+                    },
+                    {
+                      "var": "debate_rounds"
+                    },
+                    {
+                      "var": "debate_rounds"
+                    },
+                    {
+                      "var": "debate_rounds"
+                    }
+                  ]
+                }
+              ]
+            },
+            "n"
+          ]
+        }
+      },
+      "origin": "debate_graph"
     }
   },
   "handler_only_keys": [
@@ -174,6 +368,9 @@
     "forced_stop_reason",
     "iteration_count",
     "observation_count",
-    "refused_actions"
-  ]
+    "refused_actions",
+    "debate_rounds",
+    "current_round"
+  ],
+  "version": "5.0"
 }

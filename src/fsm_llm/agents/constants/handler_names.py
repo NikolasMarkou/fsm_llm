@@ -40,8 +40,6 @@ class HandlerNames:
     CHAIN_GATE_CHECKER = "ChainGateChecker"
     ORCHESTRATOR_DELEGATOR = "OrchestratorDelegator"
     ORCHESTRATOR_DECISION_RESET = "OrchestratorDecisionReset"
-    DEBATE_JUDGE = "DebateJudge"
-    DEBATE_CONSENSUS_RESET = "DebateConsensusReset"
     ADAPT_DECOMPOSE_TRACKER = "ADaPTAssessor"
     ADAPT_SUBTASK_EXECUTOR = "subtask_executor"
     CONTEXT_COMPACTOR = "AgentContextCompactor"

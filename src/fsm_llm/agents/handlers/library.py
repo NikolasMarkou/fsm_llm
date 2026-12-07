@@ -7,7 +7,7 @@
 the native function-calling group ``agents.native_fc``), ``library_workers`` (the orchestrator pair, the REWOO
 executor and the two HOOKS ``agents.raise_run_ending_error`` and ``agents.rewoo_cut_off_answer``),
 ``hooks`` (the four hooks of the react presets, D-032),
-``library_stepwise`` (the Plan-and-Execute four, the Debate three and the Evaluator-Optimizer three) and ``library_support`` (the
+``library_stepwise`` (the Plan-and-Execute four and the Evaluator-Optimizer three) and ``library_support`` (the
 binding helpers they share). Each is its own function (a ``NameRegistry`` refuses one function under two
 names). The handler bodies are the existing ones (``executor``, ``limiters``, ``freshness``,
 ``tools.make_hitl_checker``, and one module per pattern); a factory only builds the handler around them,
@@ -58,9 +58,6 @@ from .library_react import (
     tool_executor,
 )
 from .library_stepwise import (
-    debate_consensus_reset,
-    debate_judge,
-    debate_limiter,
     evalopt_evaluator,
     plan_replan_counter,
     plan_step_checker,
@@ -107,9 +104,6 @@ LIBRARY: tuple[tuple[str, Callable[..., list[BaseHandler]]], ...] = (
     ("agents.plan_step_fresh_keys", plan_step_fresh_keys),
     ("agents.plan_step_checker", plan_step_checker),
     ("agents.plan_replan_counter", plan_replan_counter),
-    ("agents.debate_judge", debate_judge),
-    ("agents.debate_consensus_reset", debate_consensus_reset),
-    ("agents.debate_limiter", debate_limiter),
     ("agents.evalopt_evaluator", evalopt_evaluator),
     ("agents.refine_entry", refine_entry),
     ("agents.refine_exit", refine_exit),

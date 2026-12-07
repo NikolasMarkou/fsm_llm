@@ -134,7 +134,7 @@ def _config_from_options(
     """*config* with the options of the file that are ``AgentConfig`` field names applied (D-033).
 
     Only a ``PatternAgent`` itself applies them (a preset or a user file): a thin class such as
-    ``DebateAgent`` owns its options (its ``max_iterations`` is a step budget, not the config's).
+    ``PromptChainAgent`` owns its options (its ``max_iterations`` is a step budget, not the config's).
     Precedence: an option the caller gave, then a field the host's *config* set itself, then the
     file's default. A preset never names a model (``model`` is no option), so the interface or
     ``LLM_MODEL`` still decides it. No such option: *config* as it is (possibly ``None``).

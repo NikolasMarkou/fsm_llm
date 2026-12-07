@@ -85,9 +85,9 @@ class TestTheFixtureHoldsTheTable:
         )
 
 
-#: the families converted to graphs so far (step 3: the presets; step 4: maker_checker) and the ones
-#: still on the handler path
-CONVERTED = {f for f, step in FAMILIES.items() if step in (3, 4)}
+#: the families converted to graphs so far (step 3: the presets; step 4: maker_checker; step 5:
+#: debate) and the ones still on the handler path
+CONVERTED = {f for f, step in FAMILIES.items() if step in (3, 4, 5)}
 HANDLER_FAMILIES = {f for f in FAMILIES if f not in CONVERTED}
 
 
@@ -145,7 +145,7 @@ class TestTheConvertedFamiliesOnTheGraphEqualTheirCells:
     def test_every_cell_of_the_converted_families_was_compared(self):
         names = _names(CONVERTED)
 
-        assert len(names) == 29
+        assert len(names) == 35
         assert {n.split("/")[0] for n in names} == CONVERTED
 
 
