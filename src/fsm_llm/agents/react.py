@@ -6,9 +6,11 @@ Think -> Act -> Observe -> Think -> ... -> Conclude
 
 The loop is the pattern file ``patterns/react.json``, a GRAPH template (plan b6b24aef step 5: no handler,
 the tools and the approval are the engine's, ``pattern_graph``), run by ``PatternAgent``. This class keeps the
-constructor, the ``run`` and ``run_stream`` names the callers and the tests patch. The handler presets
-(``VerifiedReactAgent``, ``AutoMemoryReactAgent``) are subclasses bound to a preset of the private handler
-base ``patterns/react_base.json`` (``_pattern``); for them ``_fsm_for_run`` still calls ``build_react_fsm``.
+constructor, the ``run`` and ``run_stream`` names the callers and the tests patch. ``VerifiedReactAgent`` and
+``AutoMemoryReactAgent`` are subclasses bound to a preset of the graph ``react`` (``_pattern``, plan 791517ca
+step 3), so they run in graph mode too and keep their run hooks. A subclass bound to a handler file (the test
+class ``tests/handler_react.HandlerReactAgent``, over the private base ``patterns/react_base.json``) still gets
+``build_react_fsm`` from ``_fsm_for_run``.
 """
 
 from __future__ import annotations
@@ -47,7 +49,7 @@ class ReactAgent(PatternAgent):
     """
 
     tools: ToolRegistry  # a ReAct agent always has tools (``PatternAgent.tools`` may be None)
-    #: The file of the loop (a preset of the private handler base for the two subclasses) and the options
+    #: The file of the loop (a preset of the graph ``react`` for the two subclasses) and the options
     #: and host objects of the preset, set by a subclass BEFORE ``super().__init__`` (D-032).
     _pattern = "react"
     _preset_options: Mapping[str, Any] = {}

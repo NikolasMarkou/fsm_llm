@@ -11,10 +11,11 @@ Interface contract:
   them (a PRESET, a file whose body ``extends`` another, sits in the same directory and tuple, D-033;
   the ones with no agent class are served by the ``agent_presets`` source). The directory is read by name from this tuple, never listed, so a stray file is not served;
   a test holds the tuple equal to the files on disk.
-- ``PRIVATE_BASES``: the shipped files that are NOT served: a preset ``extends`` one and the
-  agents built on a handler loop read it (``react_base``, the handler ReAct loop under ``verified_react``,
-  ``auto_memory``, ``code-review``, ``summarize``, ``data-extraction`` and the reasoning agent, while
-  ``react`` and ``reflexion`` are graph templates, plan b6b24aef D-003). The one hiding rule: a name that is
+- ``PRIVATE_BASES``: the shipped files that are NOT served: the agents built on a handler loop read one
+  (``react_base``, the handler ReAct loop that ``reasoning_react`` and ``parallel_react`` build from;
+  ``react`` and ``reflexion`` are graph templates, plan b6b24aef D-003, and the five presets
+  ``code-review``, ``summarize``, ``data-extraction``, ``verified_react`` and ``auto_memory`` extend the
+  graph ``react`` since plan 791517ca step 3, so no file extends a private base). The one hiding rule: a name that is
   not in ``PATTERN_ORDER`` is never offered by ``builtin_executables``, ``preset_executables``, the
   registry, ``agent_bases``, the monitor or ``fsm-llm-run --list``, because each of them iterates
   ``PATTERN_ORDER``; ``load_document``, ``load_envelope`` and the base lookup of a preset read both tuples.

@@ -486,17 +486,9 @@ class TestReactFsmIsTheEnvelopesFsm:
     ``graph_fsm``, not this builder)."""
 
     @pytest.mark.parametrize("hitl_on", [False, True], ids=["plain", "hitl"])
-    @pytest.mark.parametrize(
-        "cls_name", ["HandlerReactAgent", "VerifiedReactAgent", "AutoMemoryReactAgent"]
-    )
+    @pytest.mark.parametrize("cls_name", ["HandlerReactAgent"])
     def test_the_run_fsm_equals_pattern_fsm_of_the_envelope(self, cls_name, hitl_on):
-        from fsm_llm import agents as agents_pkg
-
-        cls = (
-            HandlerReactAgent
-            if cls_name == "HandlerReactAgent"
-            else getattr(agents_pkg, cls_name)
-        )
+        cls = HandlerReactAgent
         kw: dict[str, Any] = {"hitl": runs._hitl()} if hitl_on else {}
         agent = cls(
             runs._tools(flagged=False),
@@ -520,3 +512,28 @@ class TestReactFsmIsTheEnvelopesFsm:
             context_keys=caller_prompt_keys(ctx),
             variables=agent._text_variables(),
         )
+
+    @pytest.mark.parametrize("hitl_on", [False, True], ids=["plain", "hitl"])
+    @pytest.mark.parametrize("cls_name", ["VerifiedReactAgent", "AutoMemoryReactAgent"])
+    def test_a_hook_preset_builds_the_graph_fsm_of_its_envelope(
+        self, cls_name, hitl_on
+    ):
+        """The presets run as graphs since plan 791517ca step 3: their FSM is ``graph_fsm`` of the file,
+        and the approval variant is the engine's (no ``await_approval`` state of the handler loop)."""
+        from fsm_llm import agents as agents_pkg
+        from fsm_llm.agents import pattern_graph as pg
+
+        kw: dict[str, Any] = {"hitl": runs._hitl()} if hitl_on else {}
+        agent = getattr(agents_pkg, cls_name)(
+            runs._tools(flagged=False),
+            config=runs._config(),
+            llm_interface=runs.ScriptedModel(),
+            **kw,
+        )
+        task, ctx = "find it", {"caller_key": "x"}
+
+        got = agent._fsm_for_run(task, ctx)
+
+        assert agent._graph and got == pg.graph_fsm(agent, task, ctx)
+        assert got == PatternAgent._fsm_for_run(agent, task, ctx)
+        assert "await_approval" not in got["states"]

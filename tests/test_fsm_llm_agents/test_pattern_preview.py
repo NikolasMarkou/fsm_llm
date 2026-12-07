@@ -104,7 +104,14 @@ class TestEveryIdDraws:
                 continue
             # a graph template draws its example tool where the real run has the stub it was given
             drawn = json.dumps(_graph(exe.preview_definition()), sort_keys=True)
-            actual = json.dumps(real["graph"], sort_keys=True)
+            graph = real["graph"]
+            if name == "auto_memory":
+                # the agent adds its `respond` tool: one more call state than the document draws
+                graph = {
+                    "nodes": [n for n in graph["nodes"] if n[0] != "run_respond"],
+                    "edges": [e for e in graph["edges"] if "run_respond" not in e[:2]],
+                }
+            actual = json.dumps(graph, sort_keys=True)
             assert drawn == actual.replace("run_lookup", "run_example_tool"), name
             compared += 1
         assert compared == 15

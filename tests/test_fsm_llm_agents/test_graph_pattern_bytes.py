@@ -291,8 +291,9 @@ class TestTheGraphDocuments:
 class TestTheGraphGolden:
     """Part 1: the graph form's own golden (``pattern_graph_request_bytes.json``)."""
 
-    def test_the_golden_has_a_row_for_every_graph_row(self):
-        assert set(_GOLDEN) == set(runs.GRAPH_ROWS)
+    def test_the_golden_has_a_row_for_every_graph_row_and_every_preset_row(self):
+        # the seven preset rows (plan 791517ca step 3) are held by ``test_preset_graphs.py``
+        assert set(_GOLDEN) == set(runs.GRAPH_ROWS) | set(runs.PRESET_ROWS)
 
     def test_every_recorded_request_is_a_hash_of_a_known_call(self):
         for name, row in _GOLDEN.items():

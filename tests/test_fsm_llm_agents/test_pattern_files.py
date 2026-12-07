@@ -98,11 +98,25 @@ class TestTheGraphFilesAndThePrivateBase:
         assert "react_base" in pf.PRIVATE_BASES
         assert {"react", "reflexion"} <= set(pf.PATTERN_ORDER)
 
-    def test_no_shipped_preset_extends_the_graph_react(self):
-        for name in pf.PATTERN_ORDER:
-            extends = pf.load_document(name)["body"].get("extends")
-            assert extends != "react", name  # a preset never extends the graph
-            assert extends in (None, "react_base", "plan_execute"), (name, extends)
+    def test_the_five_presets_extend_the_graph_react_and_no_file_extends_the_private_base(
+        self,
+    ):
+        """Plan 791517ca step 3: ``code-review``, ``data-extraction``, ``summarize``, ``verified_react`` and
+        ``auto_memory`` extend the graph ``react``; the private handler base is read by Python only
+        (``build_react_fsm``, which ``reasoning_react`` and ``parallel_react`` use), never by a file."""
+        extended = {
+            name: pf.load_document(name)["body"].get("extends")
+            for name in pf.PATTERN_ORDER
+        }
+        assert {n for n, e in extended.items() if e == "react"} == {
+            "code-review",
+            "data-extraction",
+            "summarize",
+            "verified_react",
+            "auto_memory",
+        }
+        assert "react_base" not in extended.values()
+        assert set(extended.values()) <= {None, "react", "plan_execute"}
 
 
 class TestWhatTheReactFileSays:

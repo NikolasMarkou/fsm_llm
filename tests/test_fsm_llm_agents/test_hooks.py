@@ -452,6 +452,28 @@ class TestOnIterationRunsAfterTheHitlDriver:
 
         assert [list(w) for w in written] == [[ContextKeys.AGENT_FEEDBACK]] * 2
 
+    def test_a_note_that_is_still_pending_is_not_written_again(self):
+        """Plan 791517ca step 3: a graph think turn takes several core steps and consumes the feedback only
+        at its ``select`` step, so the hook fires twice before a read; the second firing must not repeat
+        the note (pending executor feedback of another text is still kept ahead of it)."""
+        ctx = HandlerContext(config=AgentConfig(model="m", reflect_every_n=1))
+        reflect = hook_lib.periodic_reflection(ctx, None)
+        data: dict[str, Any] = {}
+
+        def write(update: dict[str, Any]) -> None:
+            data.update(update)
+
+        reflect(1, lambda: data, write)
+        first = data[ContextKeys.AGENT_FEEDBACK]
+        reflect(2, lambda: data, write)
+
+        assert data[ContextKeys.AGENT_FEEDBACK] == first
+
+        data[ContextKeys.AGENT_FEEDBACK] = "the tool failed"
+        reflect(3, lambda: data, write)
+
+        assert data[ContextKeys.AGENT_FEEDBACK] == f"the tool failed\n{first}"
+
     def test_no_hooks_means_no_context_is_built_per_step(self, monkeypatch):
         agent = ReactAgent(
             runs._tools(), config=runs._config(), llm_interface=runs.ScriptedModel()
@@ -526,25 +548,25 @@ class TestTheSeamShapes:
 
 class TestPresetsAndClasses:
     @pytest.mark.parametrize("name", ["verified_react", "auto_memory"])
-    def test_a_preset_extends_the_handler_base_and_holds_no_copy_of_its_template(
+    def test_a_preset_extends_the_graph_react_and_holds_no_copy_of_its_template(
         self, name
     ):
-        # plan b6b24aef step 5: ``react`` is a graph; the presets extend the private handler base
+        # plan 791517ca step 3: the hook presets extend the graph ``react`` and keep their hooks
         body = pf.load_document(name)["body"]
-        react, flat = pf.load_envelope("react_base"), pf.load_envelope(name)
+        react, flat = pf.load_envelope("react"), pf.load_envelope(name)
 
-        assert body["extends"] == "react_base"
+        assert body["extends"] == "react"
         assert not {"fsm", "handlers", "variants"} & set(body)
-        assert (
-            flat.body.fsm == react.body.fsm
-            and flat.body.handlers == react.body.handlers
-        )
-        assert flat.body.run.agent_type == "react" and flat.requires.executables == [
-            "react_base"
-        ]
+        assert flat.body.fsm == react.body.fsm and flat.body.handlers == []
+        assert flat.body.variants == react.body.variants
+        assert flat.requires.executables == ["react"]
+        assert flat.body.run.agent_type is None  # the id of the preset names its runs
         added = set(flat.body.options) - set(react.body.options)
         assert added == set(body["options_schema"]["properties"])
         assert all(h["hook"] in HANDLERS for h in body["run"]["hooks"])
+        assert {h.hook for h in flat.body.run.hooks} == {
+            h["hook"] for h in body["run"]["hooks"]
+        }
 
     def test_the_option_defaults_of_the_files_are_those_of_the_hooks_and_classes(self):
         verified = pf.load_envelope("verified_react").body.options
@@ -568,7 +590,7 @@ class TestPresetsAndClasses:
                 "tools": [],
                 "handlers": [],
                 "hooks": [],
-                "executables": ["react_base"],
+                "executables": ["react"],
             },
             bases=lambda n: parse_executable(pf.load_document(n)),
         )

@@ -136,6 +136,18 @@ def _counting_tools(*, flagged: bool = False) -> tuple[ToolRegistry, list[Any]]:
     return registry, ran
 
 
+#: the shipped patterns that run in graph mode: ``react``, ``reflexion`` and the five presets over the graph react
+GRAPH_PATTERNS = (
+    "react",
+    "reflexion",
+    "code-review",
+    "data-extraction",
+    "summarize",
+    "verified_react",
+    "auto_memory",
+)
+
+
 class TestDetection:
     @pytest.mark.parametrize("name", ["react", "reflexion"])
     def test_a_handler_free_template_is_a_graph_pattern(self, name):
@@ -144,11 +156,10 @@ class TestDetection:
         assert envelope.body.handlers == []
 
     @pytest.mark.parametrize("name", PATTERN_ORDER)
-    def test_exactly_react_and_reflexion_are_the_shipped_graph_patterns(self, name):
-        # plan b6b24aef step 5: every other shipped file binds handlers or is no template
-        assert pg.is_graph_pattern(load_envelope(name)) is (
-            name in ("react", "reflexion")
-        )
+    def test_exactly_the_react_family_are_the_shipped_graph_patterns(self, name):
+        # plan b6b24aef step 5 and plan 791517ca step 3: react, reflexion and the five presets that
+        # extend the graph react are graphs; every other shipped file binds handlers or is no template
+        assert pg.is_graph_pattern(load_envelope(name)) is (name in GRAPH_PATTERNS)
 
     def test_the_private_handler_base_is_no_graph_pattern(self):
         from fsm_llm.agents.pattern_files import PRIVATE_BASES
@@ -550,10 +561,10 @@ class TestApprovalIsAskedOnce:
 
     def test_the_driver_is_still_the_handler_paths(self):
         # graph mode did not turn the shared driver off for the handler patterns
-        from fsm_llm import agents as A
+        from tests.handler_react import HandlerReactAgent
 
         hitl, _ = _counting_hitl()
-        agent = A.VerifiedReactAgent(
+        agent = HandlerReactAgent(
             runs._tools(flagged=True), hitl=hitl, llm_interface=runs.ScriptedModel()
         )
         called: list[str] = []

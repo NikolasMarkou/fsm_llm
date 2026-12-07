@@ -143,11 +143,15 @@ def periodic_reflection(
         # `agent_feedback`. Do NOT append it to `observations`: the executor
         # sets `observation_count` from that list, and the conclude edge's
         # evidence guard (c1d5bfbc D-008) must count real tool results only.
-        # Any pending executor feedback is kept ahead of the note.
+        # Any pending executor feedback is kept ahead of the note. A note that is still pending is NOT
+        # written again (plan 791517ca, step 3): a graph think turn takes several core steps and the
+        # feedback is consumed only when the turn selects, so a second firing in between would repeat it.
         try:
             pending = read().get(ContextKeys.AGENT_FEEDBACK)
             note = _REFLECTION_NOTE
             if isinstance(pending, str) and pending.strip():
+                if _REFLECTION_NOTE in pending:
+                    return
                 note = f"{pending}\n{_REFLECTION_NOTE}"
             write({ContextKeys.AGENT_FEEDBACK: note})
         except Exception as e:  # pragma: no cover - defensive

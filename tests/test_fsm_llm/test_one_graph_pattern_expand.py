@@ -317,17 +317,20 @@ class TestIdentity:
 # written, instance identity of the default instance with every variable left as `{{name}}`);
 # `None` where the file is a preset or a generator (no instance to build here). A change to any
 # built-in pattern file, or to the instantiation of a body with no `template` header, moves one.
+# Plan 791517ca step 3 re-took the five preset digests (`auto_memory`, `code-review`, `data-extraction`,
+# `summarize`, `verified_react`): `extends` moved from `react_base` to `react` (and the plain presets
+# dropped their `max_iterations` schema entry), a deliberate change of the file; no other row moved.
 _BUILTIN_DIGESTS = {
     "auto_memory": (
-        "f755e8423409f905e13744931b23b167c50e569c0bdfa4f64361cffab06a3e85",
+        "f546b58ccd6ce8439e6aa5c718ef6600b0b1a9e1e532dda3b740bd20a543fc8d",
         None,
     ),
     "code-review": (
-        "511d458ffde8a9707f88c8d3d819c1671cb517b2cc8ede170b3b6b88b289424b",
+        "518d7bfa2cb29f2851cb186f9546891dec5045db66158a303ecde9779b1efbb0",
         None,
     ),
     "data-extraction": (
-        "06f0f6f53a47a37dbdd843b4ae2927adc1635c8c64facd8d81bab936a5db07ba",
+        "5fe19224f7a308fc9a8ad4560e00b4d57ec7f519c53c12957378eba8f9694364",
         None,
     ),
     "debate": (
@@ -380,11 +383,11 @@ _BUILTIN_DIGESTS = {
         "f84e4270a7c15cf5638f50b5f4f5a9e0fef74427ecf50f167f8b377e3109d8d9",
     ),
     "summarize": (
-        "85d5a594e07dbdd0a7f447ac5aacd7da17a7d4429cb1fe59ab150ec0930d2e5c",
+        "023780e81ffd2612a480ce74e992d56c036967ceff9e6f8280f6bc1d75be583a",
         None,
     ),
     "verified_react": (
-        "a96af2995ac926909cc09cce76518cf13ad7d7aa4a81fd1c5d400b37e8de34ba",
+        "1813e0ce1318efdb67c8404f9cba0aa41011d069fdd43f9365fbed5bd6c51edd",
         None,
     ),
 }

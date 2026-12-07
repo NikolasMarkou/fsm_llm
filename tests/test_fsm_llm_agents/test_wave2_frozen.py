@@ -6,7 +6,11 @@ patterns ``maker_checker``, ``debate``, ``evaluator_optimizer`` and ``prompt_cha
 (``tests/wave2_frozen.py``). This module proves the fixture faithful TODAY: every scenario is run again on
 the live handler path and must equal its cell. The graph twins of the later steps (3 to 7) are pinned
 against the same cells; the step that converts a family flips the ``handler path`` test of that family to
-its graph assertion and keeps the cells untouched.
+its graph assertion and keeps the cells untouched. Step 3 of plan 791517ca converted the five presets
+(``code-review``, ``data-extraction``, ``summarize``, ``verified_react``, ``auto_memory``): their cells are
+held equal by the graph run below, in ``outcome``, ``marks`` and ``extra`` with no listed difference (the
+parameters of a tool call are not in a cell), and the writer refuses to run since then
+(``_refuse_after_conversion``): the cells of the four pattern families are still handler paths.
 """
 
 from __future__ import annotations
@@ -80,18 +84,67 @@ class TestTheFixtureHoldsTheTable:
         )
 
 
+#: the families step 3 converted (the presets run as graphs) and the ones still on the handler path
+CONVERTED = {f for f, step in FAMILIES.items() if step == 3}
+HANDLER_FAMILIES = {f for f in FAMILIES if f not in CONVERTED}
+
+
+def _names(families: set[str]) -> list[str]:
+    return sorted(n for n in w.SCENARIOS if n.split("/")[0] in families)
+
+
 class TestTheHandlerPathStillDoesWhatTheFixtureSays:
-    @pytest.mark.parametrize("name", sorted(w.SCENARIOS))
+    @pytest.mark.parametrize("name", _names(HANDLER_FAMILIES))
     def test_a_scenario_run_again_equals_its_cell(self, name):
         assert w.run_scenario(name) == w.cell(name)
 
-    @pytest.mark.parametrize("name", sorted(w.SCENARIOS))
+    @pytest.mark.parametrize("name", _names(HANDLER_FAMILIES))
     def test_a_scenario_runs_the_handler_library_today(self, name):
         """Flipped by the step that converts the family (see the module text): then it asserts graph mode."""
         assert w._on_handler_path(name)
 
-    def test_the_writer_runs_only_while_every_family_is_on_the_handler_path(self):
-        w._refuse_after_conversion()
+    def test_the_writer_refuses_once_a_family_is_converted(self):
+        """The fixture is the handler path: the writer would record a graph twin as if it were the handler."""
+        with pytest.raises(SystemExit, match="no longer build a handler-path agent"):
+            w._refuse_after_conversion()
+
+
+class TestThePresetsOnTheGraphEqualTheirCells:
+    """Step 3 of plan 791517ca: the five presets run as graphs and every scenario ends as the handler path did."""
+
+    @pytest.mark.parametrize("name", _names(CONVERTED))
+    def test_a_scenario_runs_in_graph_mode(self, name):
+        _model, agent, _rec = w._build(name)
+
+        assert agent._graph and not w._on_handler_path(name)
+
+    @pytest.mark.parametrize("name", _names(CONVERTED))
+    def test_the_outcome_is_the_cell(self, name):
+        got, want = w.run_scenario(name), w.cell(name)
+
+        assert got["outcome"] == want["outcome"]
+
+    @pytest.mark.parametrize("name", _names(CONVERTED))
+    def test_the_marks_and_what_the_hosts_objects_hold_are_the_cell(self, name):
+        got, want = w.run_scenario(name), w.cell(name)
+
+        assert got["marks"] == want["marks"]
+        assert got["extra"] == want["extra"]
+
+    @pytest.mark.parametrize("name", _names(CONVERTED))
+    def test_a_marker_the_cell_saw_reaches_the_graphs_requests_too(self, name):
+        """A cell whose mark is True only counts when the graph run shows the same text to the model."""
+        got = w.run_scenario(name)["marks"]
+
+        assert got == w.cell(name)["marks"]
+        if "retry_then_accepted" in name or "recall_all" in name or "periodic" in name:
+            assert any(got.values()), name
+
+    def test_every_cell_of_the_five_families_was_compared(self):
+        names = _names(CONVERTED)
+
+        assert len(names) == 25
+        assert {n.split("/")[0] for n in names} == CONVERTED
 
 
 class TestWhatTheCellsPin:

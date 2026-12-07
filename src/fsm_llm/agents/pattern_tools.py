@@ -26,7 +26,8 @@ Interface contract:
 - Raises ``AgentError`` (never a raw ``KeyError``/``TypeError``) for no registry or an empty one,
   for more tools than the expander takes (``MAX_EXPAND_ITEMS``), for a tool or a parameter name
   that is not ``[A-Za-z_][A-Za-z0-9_]*`` (a name becomes a state id and a ``var`` path), and for
-  more than one parameter named alike. Messages name the tool, never a value.
+  more than one parameter named alike, and for a parameter the graph would pass whose name is not a
+  public key name (internal-prefixed, reserved or secret-looking, e.g. ``key``). Messages name the tool, never a value.
 - Pure: reads the registry, writes nothing, returns fresh dicts.
 """
 
@@ -38,6 +39,7 @@ from typing import Any
 
 from fsm_llm.constants import MAX_EXPAND_ITEMS
 from fsm_llm.core.definitions import AgentError
+from fsm_llm.core.definitions.kinds import checked_public_names
 from fsm_llm.tools import ToolRegistry
 
 __all__ = ["tool_options"]
@@ -105,6 +107,15 @@ def _parameters(tool: str, schema: Any) -> list[dict[str, Any]]:
             entry["default"] = spec["default"]
         else:
             entry["source"] = "skip"
+        if entry["source"] != "skip":
+            try:
+                checked_public_names([name], argument="a parameter")
+            except ValueError:
+                raise AgentError(
+                    f"tool {tool!r} has a parameter {name!r} that a graph cannot pass "
+                    "(a call input is a public key name: not internal-prefixed, reserved "
+                    "or secret-looking, such as `key`, `token` or `password`): rename the parameter"
+                ) from None
         out.append(entry)
     return out
 

@@ -80,6 +80,7 @@ from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import hash_embed
 from fsm_llm.tools import ToolRegistry
+from tests.handler_react import HandlerReactAgent
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 _TS = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?")
@@ -681,25 +682,12 @@ def _react(
 
 
 def _blind_spot_cases() -> dict[str, Case]:
-    """The paths the first golden did not cover (step 28.5 of plan a555dcfe, D-035): the retry note
-    of ``verified_react``, the recall and remember texts of ``auto_memory``, the stream of every
+    """The paths the first golden did not cover (step 28.5 of plan a555dcfe, D-035): the stream of every
     pattern that streams, a semantic registry under ``rewoo`` and ``plan_execute``, custom debate
-    personas. Their goldens come from the tree BEFORE the conversion (see the test module)."""
+    personas. Their goldens come from the tree BEFORE the conversion (see the test module). The retry
+    note of ``verified_react`` and the recall and remember texts of ``auto_memory`` are ``_preset_cases``
+    since plan 791517ca step 3 (the presets run as graphs)."""
     return {
-        "verified_react_retry": Case(lambda m: _verified(m, accept_from=2)),
-        "verified_react_rejected": Case(lambda m: _verified(m, accept_from=99)),
-        "auto_memory": Case(_memory_agent, extra=_stored),
-        "verified_react_stream": Case(
-            lambda m: _verified(m, accept_from=2), stream=True
-        ),
-        # the HANDLER approval gate (plan b6b24aef step 5): the shipped ``react`` is a graph with no
-        # handler, so the gate of the handler loop (the presets) keeps its order and bytes pinned here
-        "verified_react_approval": Case(
-            lambda m: A.VerifiedReactAgent(_tools(flagged=True), hitl=_hitl(), **_kw(m))
-        ),
-        # a floor between the two stored scores (0.834 and 0.816 for the task): one memory recalled
-        "auto_memory_floor": Case(lambda m: _memory_agent(m, 0.82), extra=_stored),
-        "auto_memory_stream": Case(_memory_agent, stream=True, extra=_stored),
         "rewoo_semantic": Case(
             lambda m: A.REWOOAgent(_semantic(), **_kw(m)), tool="t0"
         ),
@@ -716,6 +704,43 @@ def _blind_spot_cases() -> dict[str, Case]:
             )
         ),
     }
+
+
+def _preset_cases() -> dict[str, Case]:
+    """The hook presets as GRAPH runs (plan 791517ca, step 3): ``VerifiedReactAgent`` and
+    ``AutoMemoryReactAgent`` extend the graph ``react`` and keep their run hooks as driver seams.
+
+    These seven rows were handler rows of ``pattern_request_bytes.json`` and ``pattern_handler_order.json``
+    until step 3; the handler run of each is frozen in ``tests/fixtures/executables/preset_handler_rows.json``
+    (a ``git archive`` of the parent, ``tests/preset_handler_rows.py``) and the graph run is their own golden,
+    ``pattern_graph_request_bytes.json`` (``graph_request_bytes``)."""
+    return {
+        "verified_react_retry": Case(lambda m: _verified(m, accept_from=2)),
+        "verified_react_rejected": Case(lambda m: _verified(m, accept_from=99)),
+        "auto_memory": Case(_memory_agent, extra=_stored),
+        "verified_react_stream": Case(
+            lambda m: _verified(m, accept_from=2), stream=True
+        ),
+        # a flagged tool and an approver that says yes: the engine asks once, the tool runs
+        "verified_react_approval": Case(
+            lambda m: A.VerifiedReactAgent(_tools(flagged=True), hitl=_hitl(), **_kw(m))
+        ),
+        # a floor between the two stored scores (0.834 and 0.816 for the task): one memory recalled
+        "auto_memory_floor": Case(lambda m: _memory_agent(m, 0.82), extra=_stored),
+        "auto_memory_stream": Case(_memory_agent, stream=True, extra=_stored),
+    }
+
+
+#: The names of the preset rows: they sit in the graph golden next to ``GRAPH_ROWS``.
+PRESET_ROWS: tuple[str, ...] = (
+    "auto_memory",
+    "auto_memory_floor",
+    "auto_memory_stream",
+    "verified_react_approval",
+    "verified_react_rejected",
+    "verified_react_retry",
+    "verified_react_stream",
+)
 
 
 def _new_stream_cases() -> dict[str, Case]:
@@ -747,6 +772,13 @@ def _new_stream_cases() -> dict[str, Case]:
 
 def _base_cases() -> dict[str, Case]:
     return {
+        # the HANDLER approval gate of the private base (plan 791517ca step 3): the presets that pinned it
+        # (``verified_react_approval``) run as graphs now, and ``ReasoningReactAgent`` still runs the handler
+        # loop, so the gate keeps its order and bytes pinned here on ``HandlerReactAgent``; both goldens hold
+        # the very rows the preset had (recorded before the conversion)
+        "react_base_approval": Case(
+            lambda m: HandlerReactAgent(_tools(flagged=True), hitl=_hitl(), **_kw(m))
+        ),
         "rewoo": Case(lambda m: A.REWOOAgent(_tools(many=True), **_kw(m))),
         "debate": Case(lambda m: A.DebateAgent(**_kw(m))),
         "plan_execute": Case(lambda m: A.PlanExecuteAgent(_tools(many=True), **_kw(m))),
@@ -877,7 +909,7 @@ def _run(case: Case) -> dict[str, Any]:
 
 def run_case(name: str) -> dict[str, Any]:
     """Run case *name* once and return its handlers, request hashes and outcome."""
-    return _run({**_cases(), **_new_stream_cases()}[name])
+    return _run({**_cases(), **_preset_cases(), **_new_stream_cases()}[name])
 
 
 def run_graph_case(
@@ -1023,6 +1055,11 @@ def graph_request_bytes() -> dict[str, Any]:
     out = {}
     for name in GRAPH_ROWS:
         run = run_graph_row(name)
+        out[name] = {"requests": run["requests"], "outcome": run["outcome"]}
+    for name in (
+        PRESET_ROWS
+    ):  # the hook presets, run by their own agent classes (step 3 of plan 791517ca)
+        run = run_case(name)
         out[name] = {"requests": run["requests"], "outcome": run["outcome"]}
     return out
 

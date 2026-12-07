@@ -1,0 +1,1306 @@
+{
+ "_meta": {
+  "frozen_at": "c691ce4c",
+  "rows": 7,
+  "source": "the handler path of the five presets (the private handler base react_base) before plan 791517ca step 3 put them on the graph react"
+ },
+ "rows": {
+  "auto_memory": {
+   "outcome": {
+    "answer": "Answer: ok",
+    "memory": [
+     "Beta is unrelated to the report.",
+     "Q: Find the alpha thing, then report it\nA: Answer: ok",
+     "The alpha thing is kept on the second shelf."
+    ],
+    "status": "ok",
+    "stop_reason": "answered",
+    "tools": [
+     [
+      "search",
+      {
+       "x": "1"
+      }
+     ]
+    ]
+   },
+   "requests": [
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "dac319ef328621432a64bba83841c778a6134d7f3e404df3127b384d1acd63d4"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "fd2d79860c5b15094e951b2718ed22760dd3f9c4f9333425a233c7fd0a0dea9b"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "9402782404e144bdfad066dcab1818d30fc94672168d1a5c45374c8231a57128"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "7522f38b4655a70d1d1edc0527735e7e9cc420dbe8d2b571bd55c377a9c95d32"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "cf978f2329f6fb9c8164a584c3b1def41e7b8d35c89dcf79c6fe484e070aff3c"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "088f94bebda07c07b4fdaaf4fb54b18542986d48400bffca60cff06fa512990e"
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "sha256": "679a2f81faee4879bbc4678e42d371399ac35377a2860b499c8be441b95da5ce"
+    }
+   ],
+   "texts": [
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "[Relevant things you remember]\n- The alpha thing is kept on the second shelf.\n- Beta is unrelated to the report.\n\nFind the alpha thing, then report it"
+      },
+      "field_name": "tool_name",
+      "field_type": "str",
+      "system_prompt": "Determine the value of the field 'tool_name' (str). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):  - respond: Answer the user directly when no external tool or lookup is needed \u2014 for example, replying conversationally or from facts you were given or recalled from memory. Put your complete answer in `answer`. Do NOT use this to avoid a tool that is actually required (calculations, searches, lookups): use the real tool for those.   Parameters: answer [REQUIRED] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}} {\"tool_name\": \"respond\", \"tool_input\": {\"answer\": \"&lt;answer&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [], \"task\": \"[Relevant things you remember]\\n- The alpha thing is kept on the second shelf.\\n- Beta is unrelated to the report.\\n\\nFind the alpha thing, then report it\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_name\", \"value\": <str or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "[Relevant things you remember]\n- The alpha thing is kept on the second shelf.\n- Beta is unrelated to the report.\n\nFind the alpha thing, then report it",
+       "tool_name": "search"
+      },
+      "field_name": "tool_input",
+      "field_type": "dict",
+      "system_prompt": "Determine the value of the field 'tool_input' (dict). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):  - respond: Answer the user directly when no external tool or lookup is needed \u2014 for example, replying conversationally or from facts you were given or recalled from memory. Put your complete answer in `answer`. Do NOT use this to avoid a tool that is actually required (calculations, searches, lookups): use the real tool for those.   Parameters: answer [REQUIRED] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}} {\"tool_name\": \"respond\", \"tool_input\": {\"answer\": \"&lt;answer&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [], \"task\": \"[Relevant things you remember]\\n- The alpha thing is kept on the second shelf.\\n- Beta is unrelated to the report.\\n\\nFind the alpha thing, then report it\", \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_input\", \"value\": <dict or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "[Relevant things you remember]\n- The alpha thing is kept on the second shelf.\n- Beta is unrelated to the report.\n\nFind the alpha thing, then report it",
+       "tool_input": {
+        "x": "1"
+       },
+       "tool_name": "search"
+      },
+      "field_name": "should_terminate",
+      "field_type": "bool",
+      "system_prompt": "Determine the value of the field 'should_terminate' (bool). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.\nAlready extracted: {\"observations\": [], \"task\": \"[Relevant things you remember]\\n- The alpha thing is kept on the second shelf.\\n- Beta is unrelated to the report.\\n\\nFind the alpha thing, then report it\", \"tool_input\": {\"x\": \"1\"}, \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"should_terminate\", \"value\": <bool or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "[Relevant things you remember]\n- The alpha thing is kept on the second shelf.\n- Beta is unrelated to the report.\n\nFind the alpha thing, then report it"
+      },
+      "field_name": "tool_name",
+      "field_type": "str",
+      "system_prompt": "Determine the value of the field 'tool_name' (str). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):  - respond: Answer the user directly when no external tool or lookup is needed \u2014 for example, replying conversationally or from facts you were given or recalled from memory. Put your complete answer in `answer`. Do NOT use this to avoid a tool that is actually required (calculations, searches, lookups): use the real tool for those.   Parameters: answer [REQUIRED] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}} {\"tool_name\": \"respond\", \"tool_input\": {\"answer\": \"&lt;answer&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"[Relevant things you remember]\\n- The alpha thing is kept on the second shelf.\\n- Beta is unrelated to the report.\\n\\nFind the alpha thing, then report it\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_name\", \"value\": <str or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "[Relevant things you remember]\n- The alpha thing is kept on the second shelf.\n- Beta is unrelated to the report.\n\nFind the alpha thing, then report it",
+       "tool_name": "search"
+      },
+      "field_name": "tool_input",
+      "field_type": "dict",
+      "system_prompt": "Determine the value of the field 'tool_input' (dict). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):  - respond: Answer the user directly when no external tool or lookup is needed \u2014 for example, replying conversationally or from facts you were given or recalled from memory. Put your complete answer in `answer`. Do NOT use this to avoid a tool that is actually required (calculations, searches, lookups): use the real tool for those.   Parameters: answer [REQUIRED] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}} {\"tool_name\": \"respond\", \"tool_input\": {\"answer\": \"&lt;answer&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"[Relevant things you remember]\\n- The alpha thing is kept on the second shelf.\\n- Beta is unrelated to the report.\\n\\nFind the alpha thing, then report it\", \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_input\", \"value\": <dict or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "[Relevant things you remember]\n- The alpha thing is kept on the second shelf.\n- Beta is unrelated to the report.\n\nFind the alpha thing, then report it",
+       "tool_input": {
+        "x": "1"
+       },
+       "tool_name": "search"
+      },
+      "field_name": "should_terminate",
+      "field_type": "bool",
+      "system_prompt": "Determine the value of the field 'should_terminate' (bool). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"[Relevant things you remember]\\n- The alpha thing is kept on the second shelf.\\n- Beta is unrelated to the report.\\n\\nFind the alpha thing, then report it\", \"tool_input\": {\"x\": \"1\"}, \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"should_terminate\", \"value\": <bool or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "request": {
+      "response_format": null,
+      "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by using tools step by step. Think carefully before each action. Review previous observations before deciding. Terminate when you have gathered enough information to answer the task.\n</persona>\n\n<final_state_context>\n<current_state>conclude</current_state>\n<purpose>Synthesize all observations into a complete answer</purpose>\n<response_instructions>\nWrite the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports.\n</response_instructions>\n</final_state_context>\n\n<extracted_data><![CDATA[\n{\n \"tool_name\": \"search\",\n \"tool_input\": {\n  \"x\": \"1\"\n },\n \"should_terminate\": true\n}\n]]></extracted_data>\n\n<current_context><![CDATA[\n{\n \"task\": \"[Relevant things you remember]\\n- The alpha thing is kept on the second shelf.\\n- Beta is unrelated to the report.\\n\\nFind the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"iteration\": 1,\n   \"thought\": \"\",\n   \"action\": \"search({'x': '1'})\",\n   \"observation\": \"result\",\n   \"timestamp\": \"<ts>\",\n   \"tool_input\": {\n    \"x\": \"1\"\n   },\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 1,\n \"observations\": [\n  \"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"\n ],\n \"tool_name\": \"search\",\n \"tool_input\": {\n  \"x\": \"1\"\n },\n \"should_terminate\": true\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+      "temperature": null,
+      "transition_occurred": true,
+      "user_message": null
+     }
+    }
+   ]
+  },
+  "auto_memory_floor": {
+   "outcome": {
+    "answer": "Answer: ok",
+    "memory": [
+     "Beta is unrelated to the report.",
+     "Q: Find the alpha thing, then report it\nA: Answer: ok",
+     "The alpha thing is kept on the second shelf."
+    ],
+    "status": "ok",
+    "stop_reason": "answered",
+    "tools": [
+     [
+      "search",
+      {
+       "x": "1"
+      }
+     ]
+    ]
+   },
+   "requests": [
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "eb93f6b791435385a16242335b31339fdf0dba788c490d689cf933a68f3e5330"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "97f99baa9becdd4874492064610fdf49598bc97a597694a34a256882a2fc89cb"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "2182637ed19f89d2d6979122655f860c4c60f00508dd6940673d6cd4aa263d9b"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "a7aff96f4a2ea920f801352d22648be3237bcdc786b1858ee10f416b3e19e5b1"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "63f2d97ba9ed1ee0e2724f16c38d142fcd47184988b0b6d674a767cd6107081d"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "d9c01d11fcbbfeefd60cdf9affa1a6aea319fd4c436b2437a217207ab82f0a45"
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "sha256": "b767e6add2602f965be8d29b533dd29a129b71d9d8a68352d4244309a0956c22"
+    }
+   ],
+   "texts": [
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "[Relevant things you remember]\n- The alpha thing is kept on the second shelf.\n\nFind the alpha thing, then report it"
+      },
+      "field_name": "tool_name",
+      "field_type": "str",
+      "system_prompt": "Determine the value of the field 'tool_name' (str). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):  - respond: Answer the user directly when no external tool or lookup is needed \u2014 for example, replying conversationally or from facts you were given or recalled from memory. Put your complete answer in `answer`. Do NOT use this to avoid a tool that is actually required (calculations, searches, lookups): use the real tool for those.   Parameters: answer [REQUIRED] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}} {\"tool_name\": \"respond\", \"tool_input\": {\"answer\": \"&lt;answer&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [], \"task\": \"[Relevant things you remember]\\n- The alpha thing is kept on the second shelf.\\n\\nFind the alpha thing, then report it\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_name\", \"value\": <str or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "[Relevant things you remember]\n- The alpha thing is kept on the second shelf.\n\nFind the alpha thing, then report it",
+       "tool_name": "search"
+      },
+      "field_name": "tool_input",
+      "field_type": "dict",
+      "system_prompt": "Determine the value of the field 'tool_input' (dict). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):  - respond: Answer the user directly when no external tool or lookup is needed \u2014 for example, replying conversationally or from facts you were given or recalled from memory. Put your complete answer in `answer`. Do NOT use this to avoid a tool that is actually required (calculations, searches, lookups): use the real tool for those.   Parameters: answer [REQUIRED] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}} {\"tool_name\": \"respond\", \"tool_input\": {\"answer\": \"&lt;answer&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [], \"task\": \"[Relevant things you remember]\\n- The alpha thing is kept on the second shelf.\\n\\nFind the alpha thing, then report it\", \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_input\", \"value\": <dict or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "[Relevant things you remember]\n- The alpha thing is kept on the second shelf.\n\nFind the alpha thing, then report it",
+       "tool_input": {
+        "x": "1"
+       },
+       "tool_name": "search"
+      },
+      "field_name": "should_terminate",
+      "field_type": "bool",
+      "system_prompt": "Determine the value of the field 'should_terminate' (bool). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.\nAlready extracted: {\"observations\": [], \"task\": \"[Relevant things you remember]\\n- The alpha thing is kept on the second shelf.\\n\\nFind the alpha thing, then report it\", \"tool_input\": {\"x\": \"1\"}, \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"should_terminate\", \"value\": <bool or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "[Relevant things you remember]\n- The alpha thing is kept on the second shelf.\n\nFind the alpha thing, then report it"
+      },
+      "field_name": "tool_name",
+      "field_type": "str",
+      "system_prompt": "Determine the value of the field 'tool_name' (str). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):  - respond: Answer the user directly when no external tool or lookup is needed \u2014 for example, replying conversationally or from facts you were given or recalled from memory. Put your complete answer in `answer`. Do NOT use this to avoid a tool that is actually required (calculations, searches, lookups): use the real tool for those.   Parameters: answer [REQUIRED] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}} {\"tool_name\": \"respond\", \"tool_input\": {\"answer\": \"&lt;answer&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"[Relevant things you remember]\\n- The alpha thing is kept on the second shelf.\\n\\nFind the alpha thing, then report it\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_name\", \"value\": <str or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "[Relevant things you remember]\n- The alpha thing is kept on the second shelf.\n\nFind the alpha thing, then report it",
+       "tool_name": "search"
+      },
+      "field_name": "tool_input",
+      "field_type": "dict",
+      "system_prompt": "Determine the value of the field 'tool_input' (dict). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):  - respond: Answer the user directly when no external tool or lookup is needed \u2014 for example, replying conversationally or from facts you were given or recalled from memory. Put your complete answer in `answer`. Do NOT use this to avoid a tool that is actually required (calculations, searches, lookups): use the real tool for those.   Parameters: answer [REQUIRED] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}} {\"tool_name\": \"respond\", \"tool_input\": {\"answer\": \"&lt;answer&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"[Relevant things you remember]\\n- The alpha thing is kept on the second shelf.\\n\\nFind the alpha thing, then report it\", \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_input\", \"value\": <dict or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "[Relevant things you remember]\n- The alpha thing is kept on the second shelf.\n\nFind the alpha thing, then report it",
+       "tool_input": {
+        "x": "1"
+       },
+       "tool_name": "search"
+      },
+      "field_name": "should_terminate",
+      "field_type": "bool",
+      "system_prompt": "Determine the value of the field 'should_terminate' (bool). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"[Relevant things you remember]\\n- The alpha thing is kept on the second shelf.\\n\\nFind the alpha thing, then report it\", \"tool_input\": {\"x\": \"1\"}, \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"should_terminate\", \"value\": <bool or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "request": {
+      "response_format": null,
+      "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by using tools step by step. Think carefully before each action. Review previous observations before deciding. Terminate when you have gathered enough information to answer the task.\n</persona>\n\n<final_state_context>\n<current_state>conclude</current_state>\n<purpose>Synthesize all observations into a complete answer</purpose>\n<response_instructions>\nWrite the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports.\n</response_instructions>\n</final_state_context>\n\n<extracted_data><![CDATA[\n{\n \"tool_name\": \"search\",\n \"tool_input\": {\n  \"x\": \"1\"\n },\n \"should_terminate\": true\n}\n]]></extracted_data>\n\n<current_context><![CDATA[\n{\n \"task\": \"[Relevant things you remember]\\n- The alpha thing is kept on the second shelf.\\n\\nFind the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"iteration\": 1,\n   \"thought\": \"\",\n   \"action\": \"search({'x': '1'})\",\n   \"observation\": \"result\",\n   \"timestamp\": \"<ts>\",\n   \"tool_input\": {\n    \"x\": \"1\"\n   },\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 1,\n \"observations\": [\n  \"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"\n ],\n \"tool_name\": \"search\",\n \"tool_input\": {\n  \"x\": \"1\"\n },\n \"should_terminate\": true\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+      "temperature": null,
+      "transition_occurred": true,
+      "user_message": null
+     }
+    }
+   ]
+  },
+  "auto_memory_stream": {
+   "outcome": {
+    "chunks": [
+     "Answer: ok"
+    ],
+    "memory": [
+     "Beta is unrelated to the report.",
+     "Q: Find the alpha thing, then report it\nA: Answer: ok",
+     "The alpha thing is kept on the second shelf."
+    ]
+   },
+   "requests": [
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "dac319ef328621432a64bba83841c778a6134d7f3e404df3127b384d1acd63d4"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "fd2d79860c5b15094e951b2718ed22760dd3f9c4f9333425a233c7fd0a0dea9b"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "9402782404e144bdfad066dcab1818d30fc94672168d1a5c45374c8231a57128"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "7522f38b4655a70d1d1edc0527735e7e9cc420dbe8d2b571bd55c377a9c95d32"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "cf978f2329f6fb9c8164a584c3b1def41e7b8d35c89dcf79c6fe484e070aff3c"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "088f94bebda07c07b4fdaaf4fb54b18542986d48400bffca60cff06fa512990e"
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "sha256": "679a2f81faee4879bbc4678e42d371399ac35377a2860b499c8be441b95da5ce"
+    }
+   ]
+  },
+  "verified_react_approval": {
+   "outcome": {
+    "answer": "Answer: ok",
+    "status": "ok",
+    "stop_reason": "answered",
+    "tools": [
+     [
+      "search",
+      {
+       "x": "1"
+      }
+     ]
+    ]
+   },
+   "requests": [
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "b0738abcb7b277f1699e7f96b5a67f98e71139b13ef9480b78031f253ea9c05e"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "36409ff5eb74fe70d06ae9492b00e9ad5de420046b1bc952e10e6bf2bf8515b7"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "f8f3f4039b95c495c9276d0bfd925a750b49ee5c718790247392b2988de1a3e4"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "9025c3af81e7163dab138074adf0b42b8e11497481eacc5f445077c0b6c8a7d3"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "90e57dbf2fb8192fa5733250da42554b180172d3e873f296ba5c14fe57aacc50"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "b1c1f5d9852c1186b06b2eadd5949da40641b72366c6ae19cbe9e473a1c0c730"
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "sha256": "81d8aa0f59dd8c9c460c358a13fc314ef64941068d9444dcef205498d66295d0"
+    }
+   ],
+   "texts": [
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "Find the alpha thing, then report it"
+      },
+      "field_name": "tool_name",
+      "field_type": "str",
+      "system_prompt": "Determine the value of the field 'tool_name' (str). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [], \"task\": \"Find the alpha thing, then report it\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_name\", \"value\": <str or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "Find the alpha thing, then report it",
+       "tool_name": "search"
+      },
+      "field_name": "tool_input",
+      "field_type": "dict",
+      "system_prompt": "Determine the value of the field 'tool_input' (dict). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [], \"task\": \"Find the alpha thing, then report it\", \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_input\", \"value\": <dict or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "Find the alpha thing, then report it",
+       "tool_input": {
+        "x": "1"
+       },
+       "tool_name": "search"
+      },
+      "field_name": "should_terminate",
+      "field_type": "bool",
+      "system_prompt": "Determine the value of the field 'should_terminate' (bool). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.\nAlready extracted: {\"observations\": [], \"task\": \"Find the alpha thing, then report it\", \"tool_input\": {\"x\": \"1\"}, \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"should_terminate\", \"value\": <bool or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "Find the alpha thing, then report it"
+      },
+      "field_name": "tool_name",
+      "field_type": "str",
+      "system_prompt": "Determine the value of the field 'tool_name' (str). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"Find the alpha thing, then report it\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_name\", \"value\": <str or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "Find the alpha thing, then report it",
+       "tool_name": "search"
+      },
+      "field_name": "tool_input",
+      "field_type": "dict",
+      "system_prompt": "Determine the value of the field 'tool_input' (dict). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"Find the alpha thing, then report it\", \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_input\", \"value\": <dict or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "Find the alpha thing, then report it",
+       "tool_input": {
+        "x": "1"
+       },
+       "tool_name": "search"
+      },
+      "field_name": "should_terminate",
+      "field_type": "bool",
+      "system_prompt": "Determine the value of the field 'should_terminate' (bool). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"Find the alpha thing, then report it\", \"tool_input\": {\"x\": \"1\"}, \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"should_terminate\", \"value\": <bool or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "request": {
+      "response_format": null,
+      "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by using tools step by step. Think carefully before each action. Review previous observations before deciding. Terminate when you have gathered enough information to answer the task.\n</persona>\n\n<final_state_context>\n<current_state>conclude</current_state>\n<purpose>Synthesize all observations into a complete answer</purpose>\n<response_instructions>\nWrite the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports. If the context has a 'refused_actions' list, every action in it was refused by a human approver and was NOT performed: state in the answer that it was not performed because approval was refused, and never say or imply that a refused action was done or will be done.\n</response_instructions>\n</final_state_context>\n\n<extracted_data><![CDATA[\n{\n \"tool_name\": \"search\",\n \"tool_input\": {\n  \"x\": \"1\"\n },\n \"should_terminate\": true\n}\n]]></extracted_data>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"iteration\": 1,\n   \"thought\": \"\",\n   \"action\": \"search({'x': '1'})\",\n   \"observation\": \"result\",\n   \"timestamp\": \"<ts>\",\n   \"tool_input\": {\n    \"x\": \"1\"\n   },\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 1,\n \"observations\": [\n  \"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"\n ],\n \"approval_required\": true,\n \"tool_name\": \"search\",\n \"tool_input\": {\n  \"x\": \"1\"\n },\n \"should_terminate\": true\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+      "temperature": null,
+      "transition_occurred": true,
+      "user_message": null
+     }
+    }
+   ]
+  },
+  "verified_react_rejected": {
+   "outcome": {
+    "answer": "Answer: ok",
+    "status": "failed",
+    "stop_reason": "verification_failed",
+    "tools": [
+     [
+      "search",
+      {
+       "x": "1"
+      }
+     ]
+    ]
+   },
+   "requests": [
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "b0738abcb7b277f1699e7f96b5a67f98e71139b13ef9480b78031f253ea9c05e"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "36409ff5eb74fe70d06ae9492b00e9ad5de420046b1bc952e10e6bf2bf8515b7"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "f8f3f4039b95c495c9276d0bfd925a750b49ee5c718790247392b2988de1a3e4"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "9025c3af81e7163dab138074adf0b42b8e11497481eacc5f445077c0b6c8a7d3"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "90e57dbf2fb8192fa5733250da42554b180172d3e873f296ba5c14fe57aacc50"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "b1c1f5d9852c1186b06b2eadd5949da40641b72366c6ae19cbe9e473a1c0c730"
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "sha256": "bcb747b123238c47e1d77e9bf640a9676809132b8ac1150757da9cf4cfbc17eb"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "bedd8ce5dbddc667dd6ed6206540e852ef4bf8132d8aee9246c2032844ae5027"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "1988f0cdc87e1bba8a24d8e0a1fa594618cc1e1eae276e2b8173f7d5742e300f"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "53a815815a36938e754ec4992d879af17fd2f4bcd74036e506a809ffdf5bf79e"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "6c47502d4e92f5e0f54304afaf07b9e0687e23c2fd99578c234f11c3f3a90038"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "bbe82c420ec4d5fe54166b254c89151bbaafac3190ac8aa12231dd12d1a5a56a"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "18184bf2f12d792c299ceca52bd80ba533db1b9e0130b35fee792f43127b597a"
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "sha256": "a0a02f58761512caa799b98d3596bd96d4e4e6c19d94df7e220244de1af45266"
+    }
+   ],
+   "texts": [
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "Find the alpha thing, then report it"
+      },
+      "field_name": "tool_name",
+      "field_type": "str",
+      "system_prompt": "Determine the value of the field 'tool_name' (str). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [], \"task\": \"Find the alpha thing, then report it\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_name\", \"value\": <str or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "Find the alpha thing, then report it",
+       "tool_name": "search"
+      },
+      "field_name": "tool_input",
+      "field_type": "dict",
+      "system_prompt": "Determine the value of the field 'tool_input' (dict). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [], \"task\": \"Find the alpha thing, then report it\", \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_input\", \"value\": <dict or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "Find the alpha thing, then report it",
+       "tool_input": {
+        "x": "1"
+       },
+       "tool_name": "search"
+      },
+      "field_name": "should_terminate",
+      "field_type": "bool",
+      "system_prompt": "Determine the value of the field 'should_terminate' (bool). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.\nAlready extracted: {\"observations\": [], \"task\": \"Find the alpha thing, then report it\", \"tool_input\": {\"x\": \"1\"}, \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"should_terminate\", \"value\": <bool or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "Find the alpha thing, then report it"
+      },
+      "field_name": "tool_name",
+      "field_type": "str",
+      "system_prompt": "Determine the value of the field 'tool_name' (str). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"Find the alpha thing, then report it\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_name\", \"value\": <str or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "Find the alpha thing, then report it",
+       "tool_name": "search"
+      },
+      "field_name": "tool_input",
+      "field_type": "dict",
+      "system_prompt": "Determine the value of the field 'tool_input' (dict). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"Find the alpha thing, then report it\", \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_input\", \"value\": <dict or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "Find the alpha thing, then report it",
+       "tool_input": {
+        "x": "1"
+       },
+       "tool_name": "search"
+      },
+      "field_name": "should_terminate",
+      "field_type": "bool",
+      "system_prompt": "Determine the value of the field 'should_terminate' (bool). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"Find the alpha thing, then report it\", \"tool_input\": {\"x\": \"1\"}, \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"should_terminate\", \"value\": <bool or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "request": {
+      "response_format": null,
+      "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by using tools step by step. Think carefully before each action. Review previous observations before deciding. Terminate when you have gathered enough information to answer the task.\n</persona>\n\n<final_state_context>\n<current_state>conclude</current_state>\n<purpose>Synthesize all observations into a complete answer</purpose>\n<response_instructions>\nWrite the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports.\n</response_instructions>\n</final_state_context>\n\n<extracted_data><![CDATA[\n{\n \"tool_name\": \"search\",\n \"tool_input\": {\n  \"x\": \"1\"\n },\n \"should_terminate\": true\n}\n]]></extracted_data>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"iteration\": 1,\n   \"thought\": \"\",\n   \"action\": \"search({'x': '1'})\",\n   \"observation\": \"result\",\n   \"timestamp\": \"<ts>\",\n   \"tool_input\": {\n    \"x\": \"1\"\n   },\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 1,\n \"observations\": [\n  \"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"\n ],\n \"tool_name\": \"search\",\n \"tool_input\": {\n  \"x\": \"1\"\n },\n \"should_terminate\": true\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+      "temperature": null,
+      "transition_occurred": true,
+      "user_message": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "Find the alpha thing, then report it\n\n[A previous answer was rejected by verification: \nProduce a corrected answer that addresses this.]"
+      },
+      "field_name": "tool_name",
+      "field_type": "str",
+      "system_prompt": "Determine the value of the field 'tool_name' (str). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [], \"task\": \"Find the alpha thing, then report it\\n\\n[A previous answer was rejected by verification: \\nProduce a corrected answer that addresses this.]\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_name\", \"value\": <str or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "Find the alpha thing, then report it\n\n[A previous answer was rejected by verification: \nProduce a corrected answer that addresses this.]",
+       "tool_name": "search"
+      },
+      "field_name": "tool_input",
+      "field_type": "dict",
+      "system_prompt": "Determine the value of the field 'tool_input' (dict). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [], \"task\": \"Find the alpha thing, then report it\\n\\n[A previous answer was rejected by verification: \\nProduce a corrected answer that addresses this.]\", \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_input\", \"value\": <dict or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "Find the alpha thing, then report it\n\n[A previous answer was rejected by verification: \nProduce a corrected answer that addresses this.]",
+       "tool_input": {
+        "x": "1"
+       },
+       "tool_name": "search"
+      },
+      "field_name": "should_terminate",
+      "field_type": "bool",
+      "system_prompt": "Determine the value of the field 'should_terminate' (bool). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.\nAlready extracted: {\"observations\": [], \"task\": \"Find the alpha thing, then report it\\n\\n[A previous answer was rejected by verification: \\nProduce a corrected answer that addresses this.]\", \"tool_input\": {\"x\": \"1\"}, \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"should_terminate\", \"value\": <bool or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "Find the alpha thing, then report it\n\n[A previous answer was rejected by verification: \nProduce a corrected answer that addresses this.]"
+      },
+      "field_name": "tool_name",
+      "field_type": "str",
+      "system_prompt": "Determine the value of the field 'tool_name' (str). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"Find the alpha thing, then report it\\n\\n[A previous answer was rejected by verification: \\nProduce a corrected answer that addresses this.]\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_name\", \"value\": <str or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "Find the alpha thing, then report it\n\n[A previous answer was rejected by verification: \nProduce a corrected answer that addresses this.]",
+       "tool_name": "search"
+      },
+      "field_name": "tool_input",
+      "field_type": "dict",
+      "system_prompt": "Determine the value of the field 'tool_input' (dict). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"Find the alpha thing, then report it\\n\\n[A previous answer was rejected by verification: \\nProduce a corrected answer that addresses this.]\", \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_input\", \"value\": <dict or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "Find the alpha thing, then report it\n\n[A previous answer was rejected by verification: \nProduce a corrected answer that addresses this.]",
+       "tool_input": {
+        "x": "1"
+       },
+       "tool_name": "search"
+      },
+      "field_name": "should_terminate",
+      "field_type": "bool",
+      "system_prompt": "Determine the value of the field 'should_terminate' (bool). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"Find the alpha thing, then report it\\n\\n[A previous answer was rejected by verification: \\nProduce a corrected answer that addresses this.]\", \"tool_input\": {\"x\": \"1\"}, \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"should_terminate\", \"value\": <bool or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "request": {
+      "response_format": null,
+      "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by using tools step by step. Think carefully before each action. Review previous observations before deciding. Terminate when you have gathered enough information to answer the task.\n</persona>\n\n<final_state_context>\n<current_state>conclude</current_state>\n<purpose>Synthesize all observations into a complete answer</purpose>\n<response_instructions>\nWrite the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports.\n</response_instructions>\n</final_state_context>\n\n<extracted_data><![CDATA[\n{\n \"tool_name\": \"search\",\n \"tool_input\": {\n  \"x\": \"1\"\n },\n \"should_terminate\": true\n}\n]]></extracted_data>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\\n\\n[A previous answer was rejected by verification: \\nProduce a corrected answer that addresses this.]\",\n \"agent_trace\": [\n  {\n   \"iteration\": 1,\n   \"thought\": \"\",\n   \"action\": \"search({'x': '1'})\",\n   \"observation\": \"result\",\n   \"timestamp\": \"<ts>\",\n   \"tool_input\": {\n    \"x\": \"1\"\n   },\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 1,\n \"observations\": [\n  \"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"\n ],\n \"tool_name\": \"search\",\n \"tool_input\": {\n  \"x\": \"1\"\n },\n \"should_terminate\": true\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+      "temperature": null,
+      "transition_occurred": true,
+      "user_message": null
+     }
+    }
+   ]
+  },
+  "verified_react_retry": {
+   "outcome": {
+    "answer": "Answer: ok",
+    "status": "ok",
+    "stop_reason": "answered",
+    "tools": [
+     [
+      "search",
+      {
+       "x": "1"
+      }
+     ]
+    ]
+   },
+   "requests": [
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "b0738abcb7b277f1699e7f96b5a67f98e71139b13ef9480b78031f253ea9c05e"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "36409ff5eb74fe70d06ae9492b00e9ad5de420046b1bc952e10e6bf2bf8515b7"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "f8f3f4039b95c495c9276d0bfd925a750b49ee5c718790247392b2988de1a3e4"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "9025c3af81e7163dab138074adf0b42b8e11497481eacc5f445077c0b6c8a7d3"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "90e57dbf2fb8192fa5733250da42554b180172d3e873f296ba5c14fe57aacc50"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "b1c1f5d9852c1186b06b2eadd5949da40641b72366c6ae19cbe9e473a1c0c730"
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "sha256": "bcb747b123238c47e1d77e9bf640a9676809132b8ac1150757da9cf4cfbc17eb"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "bedd8ce5dbddc667dd6ed6206540e852ef4bf8132d8aee9246c2032844ae5027"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "1988f0cdc87e1bba8a24d8e0a1fa594618cc1e1eae276e2b8173f7d5742e300f"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "53a815815a36938e754ec4992d879af17fd2f4bcd74036e506a809ffdf5bf79e"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "6c47502d4e92f5e0f54304afaf07b9e0687e23c2fd99578c234f11c3f3a90038"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "bbe82c420ec4d5fe54166b254c89151bbaafac3190ac8aa12231dd12d1a5a56a"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "18184bf2f12d792c299ceca52bd80ba533db1b9e0130b35fee792f43127b597a"
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "sha256": "a0a02f58761512caa799b98d3596bd96d4e4e6c19d94df7e220244de1af45266"
+    }
+   ],
+   "texts": [
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "Find the alpha thing, then report it"
+      },
+      "field_name": "tool_name",
+      "field_type": "str",
+      "system_prompt": "Determine the value of the field 'tool_name' (str). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [], \"task\": \"Find the alpha thing, then report it\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_name\", \"value\": <str or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "Find the alpha thing, then report it",
+       "tool_name": "search"
+      },
+      "field_name": "tool_input",
+      "field_type": "dict",
+      "system_prompt": "Determine the value of the field 'tool_input' (dict). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [], \"task\": \"Find the alpha thing, then report it\", \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_input\", \"value\": <dict or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "Find the alpha thing, then report it",
+       "tool_input": {
+        "x": "1"
+       },
+       "tool_name": "search"
+      },
+      "field_name": "should_terminate",
+      "field_type": "bool",
+      "system_prompt": "Determine the value of the field 'should_terminate' (bool). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.\nAlready extracted: {\"observations\": [], \"task\": \"Find the alpha thing, then report it\", \"tool_input\": {\"x\": \"1\"}, \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"should_terminate\", \"value\": <bool or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "Find the alpha thing, then report it"
+      },
+      "field_name": "tool_name",
+      "field_type": "str",
+      "system_prompt": "Determine the value of the field 'tool_name' (str). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"Find the alpha thing, then report it\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_name\", \"value\": <str or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "Find the alpha thing, then report it",
+       "tool_name": "search"
+      },
+      "field_name": "tool_input",
+      "field_type": "dict",
+      "system_prompt": "Determine the value of the field 'tool_input' (dict). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"Find the alpha thing, then report it\", \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_input\", \"value\": <dict or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "Find the alpha thing, then report it",
+       "tool_input": {
+        "x": "1"
+       },
+       "tool_name": "search"
+      },
+      "field_name": "should_terminate",
+      "field_type": "bool",
+      "system_prompt": "Determine the value of the field 'should_terminate' (bool). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"Find the alpha thing, then report it\", \"tool_input\": {\"x\": \"1\"}, \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"should_terminate\", \"value\": <bool or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "request": {
+      "response_format": null,
+      "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by using tools step by step. Think carefully before each action. Review previous observations before deciding. Terminate when you have gathered enough information to answer the task.\n</persona>\n\n<final_state_context>\n<current_state>conclude</current_state>\n<purpose>Synthesize all observations into a complete answer</purpose>\n<response_instructions>\nWrite the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports.\n</response_instructions>\n</final_state_context>\n\n<extracted_data><![CDATA[\n{\n \"tool_name\": \"search\",\n \"tool_input\": {\n  \"x\": \"1\"\n },\n \"should_terminate\": true\n}\n]]></extracted_data>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"iteration\": 1,\n   \"thought\": \"\",\n   \"action\": \"search({'x': '1'})\",\n   \"observation\": \"result\",\n   \"timestamp\": \"<ts>\",\n   \"tool_input\": {\n    \"x\": \"1\"\n   },\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 1,\n \"observations\": [\n  \"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"\n ],\n \"tool_name\": \"search\",\n \"tool_input\": {\n  \"x\": \"1\"\n },\n \"should_terminate\": true\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+      "temperature": null,
+      "transition_occurred": true,
+      "user_message": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "Find the alpha thing, then report it\n\n[A previous answer was rejected by verification: \nProduce a corrected answer that addresses this.]"
+      },
+      "field_name": "tool_name",
+      "field_type": "str",
+      "system_prompt": "Determine the value of the field 'tool_name' (str). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [], \"task\": \"Find the alpha thing, then report it\\n\\n[A previous answer was rejected by verification: \\nProduce a corrected answer that addresses this.]\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_name\", \"value\": <str or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "Find the alpha thing, then report it\n\n[A previous answer was rejected by verification: \nProduce a corrected answer that addresses this.]",
+       "tool_name": "search"
+      },
+      "field_name": "tool_input",
+      "field_type": "dict",
+      "system_prompt": "Determine the value of the field 'tool_input' (dict). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [], \"task\": \"Find the alpha thing, then report it\\n\\n[A previous answer was rejected by verification: \\nProduce a corrected answer that addresses this.]\", \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_input\", \"value\": <dict or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "request": {
+      "context": {
+       "observations": [],
+       "task": "Find the alpha thing, then report it\n\n[A previous answer was rejected by verification: \nProduce a corrected answer that addresses this.]",
+       "tool_input": {
+        "x": "1"
+       },
+       "tool_name": "search"
+      },
+      "field_name": "should_terminate",
+      "field_type": "bool",
+      "system_prompt": "Determine the value of the field 'should_terminate' (bool). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.\nAlready extracted: {\"observations\": [], \"task\": \"Find the alpha thing, then report it\\n\\n[A previous answer was rejected by verification: \\nProduce a corrected answer that addresses this.]\", \"tool_input\": {\"x\": \"1\"}, \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"should_terminate\", \"value\": <bool or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "Find the alpha thing, then report it\n\n[A previous answer was rejected by verification: \nProduce a corrected answer that addresses this.]"
+      },
+      "field_name": "tool_name",
+      "field_type": "str",
+      "system_prompt": "Determine the value of the field 'tool_name' (str). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_name' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"Find the alpha thing, then report it\\n\\n[A previous answer was rejected by verification: \\nProduce a corrected answer that addresses this.]\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_name\", \"value\": <str or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "Find the alpha thing, then report it\n\n[A previous answer was rejected by verification: \nProduce a corrected answer that addresses this.]",
+       "tool_name": "search"
+      },
+      "field_name": "tool_input",
+      "field_type": "dict",
+      "system_prompt": "Determine the value of the field 'tool_input' (dict). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'tool_input' field. Analyze the task and all previous observations to decide your next action.  Available tools: - search: Tool search {x} \u00e9   Parameters: x [optional] (string):   Extract the following as JSON: - \"tool_name\": name of the tool to use (must be one of the available tools), or \"none\" if no tool is needed - \"tool_input\": a JSON object with the parameters for the tool (MUST include all required parameters) - \"reasoning\": your step-by-step reasoning for choosing this action - \"should_terminate\": true if you have enough information to answer the task, false otherwise  Examples for each tool (you MUST provide tool_input parameters): {\"tool_name\": \"search\", \"tool_input\": {\"x\": \"&lt;x&gt;\"}}  Example \u2014 terminating with enough information: {\"tool_name\": \"none\", \"tool_input\": {}, \"reasoning\": \"I have all the information needed\", \"should_terminate\": true}  RULES: 1. You MUST select a tool on the first iteration. Do not set should_terminate=true without calling at least one tool first. 2. Only set should_terminate=true AFTER you have tool results that fully answer the task. 3. Always provide the required parameters for the selected tool.  IMPORTANT: Review all previous observations carefully before deciding. If previous tool calls have provided sufficient information, set should_terminate to true. Do NOT repeat the same tool call with the same parameters.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"Find the alpha thing, then report it\\n\\n[A previous answer was rejected by verification: \\nProduce a corrected answer that addresses this.]\", \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"tool_input\", \"value\": <dict or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "request": {
+      "context": {
+       "observations": [
+        "[Step 1] Tool: search | Input: {'x': '1'} | Result: result"
+       ],
+       "task": "Find the alpha thing, then report it\n\n[A previous answer was rejected by verification: \nProduce a corrected answer that addresses this.]",
+       "tool_input": {
+        "x": "1"
+       },
+       "tool_name": "search"
+      },
+      "field_name": "should_terminate",
+      "field_type": "bool",
+      "system_prompt": "Determine the value of the field 'should_terminate' (bool). There is no user message: follow the instructions below, using the context and recent conversation given.\nToday's date: 2026-11-13\n\nInstructions: Extract the 'should_terminate' field (bool) from the task and the 'task', 'observations', 'agent_feedback' values in the 'Already extracted:' context. true if you have enough information to answer the task: set it to true when the observations already answer the task or when no further tool call is needed; false only when another tool call is still required to answer it.\nAlready extracted: {\"observations\": [\"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"], \"task\": \"Find the alpha thing, then report it\\n\\n[A previous answer was rejected by verification: \\nProduce a corrected answer that addresses this.]\", \"tool_input\": {\"x\": \"1\"}, \"tool_name\": \"search\"}\n\nRespond with JSON:\n{\"field_name\": \"should_terminate\", \"value\": <bool or null>, \"confidence\": <0.0-1.0>, \"reasoning\": \"...\"}\n\nIMPORTANT: If the instructions ask you to write, decide or choose something, compose the value yourself from what is given above. A partial or relative value is fine (e.g., 'next Saturday' for a date, 'around 7pm' for a time, 'a few' for a number). Only set null if the instructions cannot be followed from what is given.",
+      "user_message": null,
+      "validation_rules": null
+     }
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "request": {
+      "response_format": null,
+      "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by using tools step by step. Think carefully before each action. Review previous observations before deciding. Terminate when you have gathered enough information to answer the task.\n</persona>\n\n<final_state_context>\n<current_state>conclude</current_state>\n<purpose>Synthesize all observations into a complete answer</purpose>\n<response_instructions>\nWrite the final answer to the ORIGINAL task (the 'task' value in the context) clearly and completely. Base it on the tool observations and on facts given in the task, and cite the observations that support it. This reply is the last output of the run: no further tool will run, so do not describe work in progress or planned next steps. If the observations do not hold enough evidence, say plainly what could not be determined and give the best answer the evidence supports.\n</response_instructions>\n</final_state_context>\n\n<extracted_data><![CDATA[\n{\n \"tool_name\": \"search\",\n \"tool_input\": {\n  \"x\": \"1\"\n },\n \"should_terminate\": true\n}\n]]></extracted_data>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\\n\\n[A previous answer was rejected by verification: \\nProduce a corrected answer that addresses this.]\",\n \"agent_trace\": [\n  {\n   \"iteration\": 1,\n   \"thought\": \"\",\n   \"action\": \"search({'x': '1'})\",\n   \"observation\": \"result\",\n   \"timestamp\": \"<ts>\",\n   \"tool_input\": {\n    \"x\": \"1\"\n   },\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 1,\n \"observations\": [\n  \"[Step 1] Tool: search | Input: {'x': '1'} | Result: result\"\n ],\n \"tool_name\": \"search\",\n \"tool_input\": {\n  \"x\": \"1\"\n },\n \"should_terminate\": true\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+      "temperature": null,
+      "transition_occurred": true,
+      "user_message": null
+     }
+    }
+   ]
+  },
+  "verified_react_stream": {
+   "outcome": {
+    "chunks": [
+     "Answer: ok"
+    ]
+   },
+   "requests": [
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "b0738abcb7b277f1699e7f96b5a67f98e71139b13ef9480b78031f253ea9c05e"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "36409ff5eb74fe70d06ae9492b00e9ad5de420046b1bc952e10e6bf2bf8515b7"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "f8f3f4039b95c495c9276d0bfd925a750b49ee5c718790247392b2988de1a3e4"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "9025c3af81e7163dab138074adf0b42b8e11497481eacc5f445077c0b6c8a7d3"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "90e57dbf2fb8192fa5733250da42554b180172d3e873f296ba5c14fe57aacc50"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "b1c1f5d9852c1186b06b2eadd5949da40641b72366c6ae19cbe9e473a1c0c730"
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "sha256": "bcb747b123238c47e1d77e9bf640a9676809132b8ac1150757da9cf4cfbc17eb"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "bedd8ce5dbddc667dd6ed6206540e852ef4bf8132d8aee9246c2032844ae5027"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "1988f0cdc87e1bba8a24d8e0a1fa594618cc1e1eae276e2b8173f7d5742e300f"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "53a815815a36938e754ec4992d879af17fd2f4bcd74036e506a809ffdf5bf79e"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_name",
+     "sha256": "6c47502d4e92f5e0f54304afaf07b9e0687e23c2fd99578c234f11c3f3a90038"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:tool_input",
+     "sha256": "bbe82c420ec4d5fe54166b254c89151bbaafac3190ac8aa12231dd12d1a5a56a"
+    },
+    {
+     "call": "extract_field",
+     "label": "field:should_terminate",
+     "sha256": "18184bf2f12d792c299ceca52bd80ba533db1b9e0130b35fee792f43127b597a"
+    },
+    {
+     "call": "generate_response",
+     "label": "reply",
+     "sha256": "a0a02f58761512caa799b98d3596bd96d4e4e6c19d94df7e220244de1af45266"
+    }
+   ]
+  }
+ }
+}

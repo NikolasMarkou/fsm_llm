@@ -19,7 +19,6 @@ from fsm_llm.agents.definitions import (
 from fsm_llm.agents.handlers.limiters import ThinkTurnLimiter
 from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.reflexion import ReflexionAgent
-from fsm_llm.agents.verified_react import VerifiedReactAgent
 from fsm_llm.core.definitions import (
     AgentError,
     DataExtractionResponse,
@@ -32,6 +31,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
+from tests.handler_react import HandlerReactAgent
 from tests.pattern_fsms import build_reflexion_fsm
 from tests.test_fsm_llm_agents.support import (
     _make_registry,
@@ -504,7 +504,7 @@ class TestForcedStopFromEvaluate:
 class TestThinkTurnsPerLimit:
     """Plan bae35b90 step 13, D-012 (agents audit bug 10): a run that never concludes gets N think turns
     and N - 1 tool turns in the ReAct family on the HANDLER path (the private base, reached through
-    ``VerifiedReactAgent``); the reflexion handler path got fewer (its cycle was four transitions against
+    ``HandlerReactAgent``, the test class over the base); the reflexion handler path got fewer (its cycle was four transitions against
     the three per unit of N), and N = 2 never reflected. The graph counts think turns, as
     ``AgentConfig.max_iterations`` says (D-017 of plan b6b24aef): pinned below, and no endorsement of
     the handler's shortfall remains."""
@@ -539,7 +539,7 @@ class TestThinkTurnsPerLimit:
             return out
 
         monkeypatch.setattr(ThinkTurnLimiter, "check_iteration_limit", spy)
-        agent = VerifiedReactAgent(
+        agent = HandlerReactAgent(
             tools=registry,
             config=AgentConfig(max_iterations=budget, model="mock/m"),
             llm_interface=_ScriptedBehaviourLLM(_BUDGET_MODES["tool_fail_eval"]),

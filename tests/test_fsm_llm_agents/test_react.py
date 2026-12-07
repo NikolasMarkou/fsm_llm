@@ -11,7 +11,6 @@ from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.handlers import AgentHandlers
 from fsm_llm.agents.react import ReactAgent
-from fsm_llm.agents.verified_react import VerifiedReactAgent
 from fsm_llm.core.definitions import (
     AgentError,
     FieldExtractionRequest,
@@ -22,6 +21,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolRegistry
+from tests.handler_react import HandlerReactAgent
 from tests.test_fsm_llm_agents.support import _make_registry
 
 
@@ -176,15 +176,15 @@ class TestReactAgentConcurrentRuns:
     """
 
     def test_concurrent_run_uses_isolated_handler_instances(self, monkeypatch):
-        """The handler path (plan b6b24aef step 5: the private base, reached through ``VerifiedReactAgent``,
-        which behaves as the old handler ``ReactAgent`` when it has no verifier)."""
+        """The handler path (plan b6b24aef step 5: the private base, reached through ``HandlerReactAgent``;
+        the presets ran it until plan 791517ca step 3 put them on the graph ``react``)."""
         registry = ToolRegistry()
         registry.register_function(
             lambda params: "noop-result", name="noop", description="No-op tool"
         )
 
         config = AgentConfig(max_iterations=3, model="mock/model")
-        agent = VerifiedReactAgent(
+        agent = HandlerReactAgent(
             tools=registry, config=config, llm_interface=_DeterministicMockLLM()
         )
 

@@ -163,91 +163,582 @@
       "graph": {
         "edges": [
           [
-            "act",
+            "call_failed",
+            "denied",
+            2
+          ],
+          [
+            "call_failed",
+            "refused",
+            3
+          ],
+          [
+            "call_failed",
+            "tool_ran",
+            1
+          ],
+          [
+            "conclude",
+            "done_forced",
+            2
+          ],
+          [
+            "conclude",
+            "done_ok",
+            3
+          ],
+          [
+            "conclude",
+            "done_stalled",
+            1
+          ],
+          [
+            "denied",
             "conclude",
             1
           ],
           [
-            "act",
+            "denied",
             "think",
             900
           ],
           [
+            "no_tool",
+            "note",
+            3
+          ],
+          [
+            "no_tool",
+            "stalled",
+            1
+          ],
+          [
+            "no_tool",
+            "warn",
+            2
+          ],
+          [
+            "note",
+            "conclude",
+            1
+          ],
+          [
+            "note",
             "think",
-            "act",
-            300
+            900
+          ],
+          [
+            "premature",
+            "conclude",
+            1
+          ],
+          [
+            "premature",
+            "think",
+            900
+          ],
+          [
+            "recorded_failed",
+            "conclude",
+            1
+          ],
+          [
+            "recorded_failed",
+            "think",
+            900
+          ],
+          [
+            "recorded_ok",
+            "conclude",
+            1
+          ],
+          [
+            "recorded_ok",
+            "think",
+            900
+          ],
+          [
+            "refused",
+            "conclude",
+            1
+          ],
+          [
+            "refused",
+            "think",
+            900
+          ],
+          [
+            "run_example_tool",
+            "call_failed",
+            10
+          ],
+          [
+            "run_example_tool",
+            "tool_ran",
+            100
+          ],
+          [
+            "select",
+            "no_tool",
+            2
+          ],
+          [
+            "select",
+            "premature",
+            1
+          ],
+          [
+            "select",
+            "run_example_tool",
+            3
+          ],
+          [
+            "stalled",
+            "conclude",
+            1
+          ],
+          [
+            "stalled",
+            "think",
+            900
+          ],
+          [
+            "start",
+            "think",
+            100
           ],
           [
             "think",
             "conclude",
             10
+          ],
+          [
+            "think",
+            "select",
+            300
+          ],
+          [
+            "tool_ran",
+            "recorded_failed",
+            2
+          ],
+          [
+            "tool_ran",
+            "recorded_ok",
+            1
+          ],
+          [
+            "warn",
+            "conclude",
+            1
+          ],
+          [
+            "warn",
+            "think",
+            900
           ]
         ],
         "nodes": [
           [
-            "act",
+            "call_failed",
             false,
             false
           ],
           [
             "conclude",
             false,
+            false
+          ],
+          [
+            "denied",
+            false,
+            false
+          ],
+          [
+            "done_forced",
+            false,
             true
           ],
           [
-            "think",
+            "done_ok",
+            false,
+            true
+          ],
+          [
+            "done_stalled",
+            false,
+            true
+          ],
+          [
+            "no_tool",
+            false,
+            false
+          ],
+          [
+            "note",
+            false,
+            false
+          ],
+          [
+            "premature",
+            false,
+            false
+          ],
+          [
+            "recorded_failed",
+            false,
+            false
+          ],
+          [
+            "recorded_ok",
+            false,
+            false
+          ],
+          [
+            "refused",
+            false,
+            false
+          ],
+          [
+            "run_example_tool",
+            false,
+            false
+          ],
+          [
+            "select",
+            false,
+            false
+          ],
+          [
+            "stalled",
+            false,
+            false
+          ],
+          [
+            "start",
             true,
+            false
+          ],
+          [
+            "think",
+            false,
+            false
+          ],
+          [
+            "tool_ran",
+            false,
+            false
+          ],
+          [
+            "warn",
+            false,
             false
           ]
         ]
       },
       "placeholders": [
         "context_names",
-        "think_instructions"
+        "think_instructions",
+        "tool_names"
       ],
       "real": {
         "graph": {
           "edges": [
             [
-              "act",
+              "call_failed",
+              "denied",
+              2
+            ],
+            [
+              "call_failed",
+              "refused",
+              3
+            ],
+            [
+              "call_failed",
+              "tool_ran",
+              1
+            ],
+            [
+              "conclude",
+              "done_forced",
+              2
+            ],
+            [
+              "conclude",
+              "done_ok",
+              3
+            ],
+            [
+              "conclude",
+              "done_stalled",
+              1
+            ],
+            [
+              "denied",
               "conclude",
               1
             ],
             [
-              "act",
+              "denied",
               "think",
               900
             ],
             [
+              "no_tool",
+              "note",
+              3
+            ],
+            [
+              "no_tool",
+              "stalled",
+              1
+            ],
+            [
+              "no_tool",
+              "warn",
+              2
+            ],
+            [
+              "note",
+              "conclude",
+              1
+            ],
+            [
+              "note",
               "think",
-              "act",
-              300
+              900
+            ],
+            [
+              "premature",
+              "conclude",
+              1
+            ],
+            [
+              "premature",
+              "think",
+              900
+            ],
+            [
+              "recorded_failed",
+              "conclude",
+              1
+            ],
+            [
+              "recorded_failed",
+              "think",
+              900
+            ],
+            [
+              "recorded_ok",
+              "conclude",
+              1
+            ],
+            [
+              "recorded_ok",
+              "think",
+              900
+            ],
+            [
+              "refused",
+              "conclude",
+              1
+            ],
+            [
+              "refused",
+              "think",
+              900
+            ],
+            [
+              "run_lookup",
+              "call_failed",
+              10
+            ],
+            [
+              "run_lookup",
+              "tool_ran",
+              100
+            ],
+            [
+              "run_respond",
+              "call_failed",
+              10
+            ],
+            [
+              "run_respond",
+              "tool_ran",
+              100
+            ],
+            [
+              "select",
+              "no_tool",
+              2
+            ],
+            [
+              "select",
+              "premature",
+              1
+            ],
+            [
+              "select",
+              "run_lookup",
+              3
+            ],
+            [
+              "select",
+              "run_respond",
+              4
+            ],
+            [
+              "stalled",
+              "conclude",
+              1
+            ],
+            [
+              "stalled",
+              "think",
+              900
+            ],
+            [
+              "start",
+              "think",
+              100
             ],
             [
               "think",
               "conclude",
               10
+            ],
+            [
+              "think",
+              "select",
+              300
+            ],
+            [
+              "tool_ran",
+              "recorded_failed",
+              2
+            ],
+            [
+              "tool_ran",
+              "recorded_ok",
+              1
+            ],
+            [
+              "warn",
+              "conclude",
+              1
+            ],
+            [
+              "warn",
+              "think",
+              900
             ]
           ],
           "nodes": [
             [
-              "act",
+              "call_failed",
               false,
               false
             ],
             [
               "conclude",
               false,
+              false
+            ],
+            [
+              "denied",
+              false,
+              false
+            ],
+            [
+              "done_forced",
+              false,
               true
             ],
             [
-              "think",
+              "done_ok",
+              false,
+              true
+            ],
+            [
+              "done_stalled",
+              false,
+              true
+            ],
+            [
+              "no_tool",
+              false,
+              false
+            ],
+            [
+              "note",
+              false,
+              false
+            ],
+            [
+              "premature",
+              false,
+              false
+            ],
+            [
+              "recorded_failed",
+              false,
+              false
+            ],
+            [
+              "recorded_ok",
+              false,
+              false
+            ],
+            [
+              "refused",
+              false,
+              false
+            ],
+            [
+              "run_lookup",
+              false,
+              false
+            ],
+            [
+              "run_respond",
+              false,
+              false
+            ],
+            [
+              "select",
+              false,
+              false
+            ],
+            [
+              "stalled",
+              false,
+              false
+            ],
+            [
+              "start",
               true,
+              false
+            ],
+            [
+              "think",
+              false,
+              false
+            ],
+            [
+              "tool_ran",
+              false,
+              false
+            ],
+            [
+              "warn",
+              false,
               false
             ]
           ]
         },
-        "states": 3
+        "states": 20
       },
       "route": "file"
     },
@@ -255,47 +746,283 @@
       "graph": {
         "edges": [
           [
-            "act",
+            "call_failed",
+            "denied",
+            2
+          ],
+          [
+            "call_failed",
+            "refused",
+            3
+          ],
+          [
+            "call_failed",
+            "tool_ran",
+            1
+          ],
+          [
+            "conclude",
+            "done_forced",
+            2
+          ],
+          [
+            "conclude",
+            "done_ok",
+            3
+          ],
+          [
+            "conclude",
+            "done_stalled",
+            1
+          ],
+          [
+            "denied",
             "conclude",
             1
           ],
           [
-            "act",
+            "denied",
             "think",
             900
           ],
           [
+            "no_tool",
+            "note",
+            3
+          ],
+          [
+            "no_tool",
+            "stalled",
+            1
+          ],
+          [
+            "no_tool",
+            "warn",
+            2
+          ],
+          [
+            "note",
+            "conclude",
+            1
+          ],
+          [
+            "note",
             "think",
-            "act",
-            300
+            900
+          ],
+          [
+            "premature",
+            "conclude",
+            1
+          ],
+          [
+            "premature",
+            "think",
+            900
+          ],
+          [
+            "recorded_failed",
+            "conclude",
+            1
+          ],
+          [
+            "recorded_failed",
+            "think",
+            900
+          ],
+          [
+            "recorded_ok",
+            "conclude",
+            1
+          ],
+          [
+            "recorded_ok",
+            "think",
+            900
+          ],
+          [
+            "refused",
+            "conclude",
+            1
+          ],
+          [
+            "refused",
+            "think",
+            900
+          ],
+          [
+            "run_example_tool",
+            "call_failed",
+            10
+          ],
+          [
+            "run_example_tool",
+            "tool_ran",
+            100
+          ],
+          [
+            "select",
+            "no_tool",
+            2
+          ],
+          [
+            "select",
+            "premature",
+            1
+          ],
+          [
+            "select",
+            "run_example_tool",
+            3
+          ],
+          [
+            "stalled",
+            "conclude",
+            1
+          ],
+          [
+            "stalled",
+            "think",
+            900
+          ],
+          [
+            "start",
+            "think",
+            100
           ],
           [
             "think",
             "conclude",
             10
+          ],
+          [
+            "think",
+            "select",
+            300
+          ],
+          [
+            "tool_ran",
+            "recorded_failed",
+            2
+          ],
+          [
+            "tool_ran",
+            "recorded_ok",
+            1
+          ],
+          [
+            "warn",
+            "conclude",
+            1
+          ],
+          [
+            "warn",
+            "think",
+            900
           ]
         ],
         "nodes": [
           [
-            "act",
+            "call_failed",
             false,
             false
           ],
           [
             "conclude",
             false,
+            false
+          ],
+          [
+            "denied",
+            false,
+            false
+          ],
+          [
+            "done_forced",
+            false,
             true
           ],
           [
-            "think",
+            "done_ok",
+            false,
+            true
+          ],
+          [
+            "done_stalled",
+            false,
+            true
+          ],
+          [
+            "no_tool",
+            false,
+            false
+          ],
+          [
+            "note",
+            false,
+            false
+          ],
+          [
+            "premature",
+            false,
+            false
+          ],
+          [
+            "recorded_failed",
+            false,
+            false
+          ],
+          [
+            "recorded_ok",
+            false,
+            false
+          ],
+          [
+            "refused",
+            false,
+            false
+          ],
+          [
+            "run_example_tool",
+            false,
+            false
+          ],
+          [
+            "select",
+            false,
+            false
+          ],
+          [
+            "stalled",
+            false,
+            false
+          ],
+          [
+            "start",
             true,
+            false
+          ],
+          [
+            "think",
+            false,
+            false
+          ],
+          [
+            "tool_ran",
+            false,
+            false
+          ],
+          [
+            "warn",
+            false,
             false
           ]
         ]
       },
       "placeholders": [
         "context_names",
-        "think_instructions"
+        "think_instructions",
+        "tool_names"
       ],
       "real": null,
       "route": "file"
@@ -304,47 +1031,283 @@
       "graph": {
         "edges": [
           [
-            "act",
+            "call_failed",
+            "denied",
+            2
+          ],
+          [
+            "call_failed",
+            "refused",
+            3
+          ],
+          [
+            "call_failed",
+            "tool_ran",
+            1
+          ],
+          [
+            "conclude",
+            "done_forced",
+            2
+          ],
+          [
+            "conclude",
+            "done_ok",
+            3
+          ],
+          [
+            "conclude",
+            "done_stalled",
+            1
+          ],
+          [
+            "denied",
             "conclude",
             1
           ],
           [
-            "act",
+            "denied",
             "think",
             900
           ],
           [
+            "no_tool",
+            "note",
+            3
+          ],
+          [
+            "no_tool",
+            "stalled",
+            1
+          ],
+          [
+            "no_tool",
+            "warn",
+            2
+          ],
+          [
+            "note",
+            "conclude",
+            1
+          ],
+          [
+            "note",
             "think",
-            "act",
-            300
+            900
+          ],
+          [
+            "premature",
+            "conclude",
+            1
+          ],
+          [
+            "premature",
+            "think",
+            900
+          ],
+          [
+            "recorded_failed",
+            "conclude",
+            1
+          ],
+          [
+            "recorded_failed",
+            "think",
+            900
+          ],
+          [
+            "recorded_ok",
+            "conclude",
+            1
+          ],
+          [
+            "recorded_ok",
+            "think",
+            900
+          ],
+          [
+            "refused",
+            "conclude",
+            1
+          ],
+          [
+            "refused",
+            "think",
+            900
+          ],
+          [
+            "run_example_tool",
+            "call_failed",
+            10
+          ],
+          [
+            "run_example_tool",
+            "tool_ran",
+            100
+          ],
+          [
+            "select",
+            "no_tool",
+            2
+          ],
+          [
+            "select",
+            "premature",
+            1
+          ],
+          [
+            "select",
+            "run_example_tool",
+            3
+          ],
+          [
+            "stalled",
+            "conclude",
+            1
+          ],
+          [
+            "stalled",
+            "think",
+            900
+          ],
+          [
+            "start",
+            "think",
+            100
           ],
           [
             "think",
             "conclude",
             10
+          ],
+          [
+            "think",
+            "select",
+            300
+          ],
+          [
+            "tool_ran",
+            "recorded_failed",
+            2
+          ],
+          [
+            "tool_ran",
+            "recorded_ok",
+            1
+          ],
+          [
+            "warn",
+            "conclude",
+            1
+          ],
+          [
+            "warn",
+            "think",
+            900
           ]
         ],
         "nodes": [
           [
-            "act",
+            "call_failed",
             false,
             false
           ],
           [
             "conclude",
             false,
+            false
+          ],
+          [
+            "denied",
+            false,
+            false
+          ],
+          [
+            "done_forced",
+            false,
             true
           ],
           [
-            "think",
+            "done_ok",
+            false,
+            true
+          ],
+          [
+            "done_stalled",
+            false,
+            true
+          ],
+          [
+            "no_tool",
+            false,
+            false
+          ],
+          [
+            "note",
+            false,
+            false
+          ],
+          [
+            "premature",
+            false,
+            false
+          ],
+          [
+            "recorded_failed",
+            false,
+            false
+          ],
+          [
+            "recorded_ok",
+            false,
+            false
+          ],
+          [
+            "refused",
+            false,
+            false
+          ],
+          [
+            "run_example_tool",
+            false,
+            false
+          ],
+          [
+            "select",
+            false,
+            false
+          ],
+          [
+            "stalled",
+            false,
+            false
+          ],
+          [
+            "start",
             true,
+            false
+          ],
+          [
+            "think",
+            false,
+            false
+          ],
+          [
+            "tool_ran",
+            false,
+            false
+          ],
+          [
+            "warn",
+            false,
             false
           ]
         ]
       },
       "placeholders": [
         "context_names",
-        "think_instructions"
+        "think_instructions",
+        "tool_names"
       ],
       "real": null,
       "route": "file"
@@ -1340,105 +2303,7 @@
       "route": "file"
     },
     "react": {
-      "route": "file",
       "graph": {
-        "nodes": [
-          [
-            "call_failed",
-            false,
-            false
-          ],
-          [
-            "conclude",
-            false,
-            false
-          ],
-          [
-            "denied",
-            false,
-            false
-          ],
-          [
-            "done_forced",
-            false,
-            true
-          ],
-          [
-            "done_ok",
-            false,
-            true
-          ],
-          [
-            "done_stalled",
-            false,
-            true
-          ],
-          [
-            "no_tool",
-            false,
-            false
-          ],
-          [
-            "note",
-            false,
-            false
-          ],
-          [
-            "premature",
-            false,
-            false
-          ],
-          [
-            "recorded_failed",
-            false,
-            false
-          ],
-          [
-            "recorded_ok",
-            false,
-            false
-          ],
-          [
-            "refused",
-            false,
-            false
-          ],
-          [
-            "run_example_tool",
-            false,
-            false
-          ],
-          [
-            "select",
-            false,
-            false
-          ],
-          [
-            "stalled",
-            false,
-            false
-          ],
-          [
-            "start",
-            true,
-            false
-          ],
-          [
-            "think",
-            false,
-            false
-          ],
-          [
-            "tool_ran",
-            false,
-            false
-          ],
-          [
-            "warn",
-            false,
-            false
-          ]
-        ],
         "edges": [
           [
             "call_failed",
@@ -1615,6 +2480,103 @@
             "think",
             900
           ]
+        ],
+        "nodes": [
+          [
+            "call_failed",
+            false,
+            false
+          ],
+          [
+            "conclude",
+            false,
+            false
+          ],
+          [
+            "denied",
+            false,
+            false
+          ],
+          [
+            "done_forced",
+            false,
+            true
+          ],
+          [
+            "done_ok",
+            false,
+            true
+          ],
+          [
+            "done_stalled",
+            false,
+            true
+          ],
+          [
+            "no_tool",
+            false,
+            false
+          ],
+          [
+            "note",
+            false,
+            false
+          ],
+          [
+            "premature",
+            false,
+            false
+          ],
+          [
+            "recorded_failed",
+            false,
+            false
+          ],
+          [
+            "recorded_ok",
+            false,
+            false
+          ],
+          [
+            "refused",
+            false,
+            false
+          ],
+          [
+            "run_example_tool",
+            false,
+            false
+          ],
+          [
+            "select",
+            false,
+            false
+          ],
+          [
+            "stalled",
+            false,
+            false
+          ],
+          [
+            "start",
+            true,
+            false
+          ],
+          [
+            "think",
+            false,
+            false
+          ],
+          [
+            "tool_ran",
+            false,
+            false
+          ],
+          [
+            "warn",
+            false,
+            false
+          ]
         ]
       },
       "placeholders": [
@@ -1623,105 +2585,7 @@
         "tool_names"
       ],
       "real": {
-        "states": 19,
         "graph": {
-          "nodes": [
-            [
-              "call_failed",
-              false,
-              false
-            ],
-            [
-              "conclude",
-              false,
-              false
-            ],
-            [
-              "denied",
-              false,
-              false
-            ],
-            [
-              "done_forced",
-              false,
-              true
-            ],
-            [
-              "done_ok",
-              false,
-              true
-            ],
-            [
-              "done_stalled",
-              false,
-              true
-            ],
-            [
-              "no_tool",
-              false,
-              false
-            ],
-            [
-              "note",
-              false,
-              false
-            ],
-            [
-              "premature",
-              false,
-              false
-            ],
-            [
-              "recorded_failed",
-              false,
-              false
-            ],
-            [
-              "recorded_ok",
-              false,
-              false
-            ],
-            [
-              "refused",
-              false,
-              false
-            ],
-            [
-              "run_lookup",
-              false,
-              false
-            ],
-            [
-              "select",
-              false,
-              false
-            ],
-            [
-              "stalled",
-              false,
-              false
-            ],
-            [
-              "start",
-              true,
-              false
-            ],
-            [
-              "think",
-              false,
-              false
-            ],
-            [
-              "tool_ran",
-              false,
-              false
-            ],
-            [
-              "warn",
-              false,
-              false
-            ]
-          ],
           "edges": [
             [
               "call_failed",
@@ -1898,9 +2762,108 @@
               "think",
               900
             ]
+          ],
+          "nodes": [
+            [
+              "call_failed",
+              false,
+              false
+            ],
+            [
+              "conclude",
+              false,
+              false
+            ],
+            [
+              "denied",
+              false,
+              false
+            ],
+            [
+              "done_forced",
+              false,
+              true
+            ],
+            [
+              "done_ok",
+              false,
+              true
+            ],
+            [
+              "done_stalled",
+              false,
+              true
+            ],
+            [
+              "no_tool",
+              false,
+              false
+            ],
+            [
+              "note",
+              false,
+              false
+            ],
+            [
+              "premature",
+              false,
+              false
+            ],
+            [
+              "recorded_failed",
+              false,
+              false
+            ],
+            [
+              "recorded_ok",
+              false,
+              false
+            ],
+            [
+              "refused",
+              false,
+              false
+            ],
+            [
+              "run_lookup",
+              false,
+              false
+            ],
+            [
+              "select",
+              false,
+              false
+            ],
+            [
+              "stalled",
+              false,
+              false
+            ],
+            [
+              "start",
+              true,
+              false
+            ],
+            [
+              "think",
+              false,
+              false
+            ],
+            [
+              "tool_ran",
+              false,
+              false
+            ],
+            [
+              "warn",
+              false,
+              false
+            ]
           ]
-        }
-      }
+        },
+        "states": 19
+      },
+      "route": "file"
     },
     "reasoning_react": {
       "graph": {
@@ -1992,120 +2955,7 @@
       "route": "builder"
     },
     "reflexion": {
-      "route": "file",
       "graph": {
-        "nodes": [
-          [
-            "call_failed",
-            false,
-            false
-          ],
-          [
-            "conclude",
-            false,
-            false
-          ],
-          [
-            "denied",
-            false,
-            false
-          ],
-          [
-            "done_forced",
-            false,
-            true
-          ],
-          [
-            "done_ok",
-            false,
-            true
-          ],
-          [
-            "done_stalled",
-            false,
-            true
-          ],
-          [
-            "evaluate",
-            false,
-            false
-          ],
-          [
-            "no_tool",
-            false,
-            false
-          ],
-          [
-            "note",
-            false,
-            false
-          ],
-          [
-            "premature",
-            false,
-            false
-          ],
-          [
-            "recorded_failed",
-            false,
-            false
-          ],
-          [
-            "recorded_ok",
-            false,
-            false
-          ],
-          [
-            "reflect",
-            false,
-            false
-          ],
-          [
-            "refused",
-            false,
-            false
-          ],
-          [
-            "remember",
-            false,
-            false
-          ],
-          [
-            "run_example_tool",
-            false,
-            false
-          ],
-          [
-            "select",
-            false,
-            false
-          ],
-          [
-            "stalled",
-            false,
-            false
-          ],
-          [
-            "start",
-            true,
-            false
-          ],
-          [
-            "think",
-            false,
-            false
-          ],
-          [
-            "tool_ran",
-            false,
-            false
-          ],
-          [
-            "warn",
-            false,
-            false
-          ]
-        ],
         "edges": [
           [
             "call_failed",
@@ -2307,6 +3157,118 @@
             "evaluate",
             900
           ]
+        ],
+        "nodes": [
+          [
+            "call_failed",
+            false,
+            false
+          ],
+          [
+            "conclude",
+            false,
+            false
+          ],
+          [
+            "denied",
+            false,
+            false
+          ],
+          [
+            "done_forced",
+            false,
+            true
+          ],
+          [
+            "done_ok",
+            false,
+            true
+          ],
+          [
+            "done_stalled",
+            false,
+            true
+          ],
+          [
+            "evaluate",
+            false,
+            false
+          ],
+          [
+            "no_tool",
+            false,
+            false
+          ],
+          [
+            "note",
+            false,
+            false
+          ],
+          [
+            "premature",
+            false,
+            false
+          ],
+          [
+            "recorded_failed",
+            false,
+            false
+          ],
+          [
+            "recorded_ok",
+            false,
+            false
+          ],
+          [
+            "reflect",
+            false,
+            false
+          ],
+          [
+            "refused",
+            false,
+            false
+          ],
+          [
+            "remember",
+            false,
+            false
+          ],
+          [
+            "run_example_tool",
+            false,
+            false
+          ],
+          [
+            "select",
+            false,
+            false
+          ],
+          [
+            "stalled",
+            false,
+            false
+          ],
+          [
+            "start",
+            true,
+            false
+          ],
+          [
+            "think",
+            false,
+            false
+          ],
+          [
+            "tool_ran",
+            false,
+            false
+          ],
+          [
+            "warn",
+            false,
+            false
+          ]
         ]
       },
       "placeholders": [
@@ -2315,120 +3277,7 @@
         "tool_names"
       ],
       "real": {
-        "states": 22,
         "graph": {
-          "nodes": [
-            [
-              "call_failed",
-              false,
-              false
-            ],
-            [
-              "conclude",
-              false,
-              false
-            ],
-            [
-              "denied",
-              false,
-              false
-            ],
-            [
-              "done_forced",
-              false,
-              true
-            ],
-            [
-              "done_ok",
-              false,
-              true
-            ],
-            [
-              "done_stalled",
-              false,
-              true
-            ],
-            [
-              "evaluate",
-              false,
-              false
-            ],
-            [
-              "no_tool",
-              false,
-              false
-            ],
-            [
-              "note",
-              false,
-              false
-            ],
-            [
-              "premature",
-              false,
-              false
-            ],
-            [
-              "recorded_failed",
-              false,
-              false
-            ],
-            [
-              "recorded_ok",
-              false,
-              false
-            ],
-            [
-              "reflect",
-              false,
-              false
-            ],
-            [
-              "refused",
-              false,
-              false
-            ],
-            [
-              "remember",
-              false,
-              false
-            ],
-            [
-              "run_lookup",
-              false,
-              false
-            ],
-            [
-              "select",
-              false,
-              false
-            ],
-            [
-              "stalled",
-              false,
-              false
-            ],
-            [
-              "start",
-              true,
-              false
-            ],
-            [
-              "think",
-              false,
-              false
-            ],
-            [
-              "tool_ran",
-              false,
-              false
-            ],
-            [
-              "warn",
-              false,
-              false
-            ]
-          ],
           "edges": [
             [
               "call_failed",
@@ -2630,9 +3479,123 @@
               "evaluate",
               900
             ]
+          ],
+          "nodes": [
+            [
+              "call_failed",
+              false,
+              false
+            ],
+            [
+              "conclude",
+              false,
+              false
+            ],
+            [
+              "denied",
+              false,
+              false
+            ],
+            [
+              "done_forced",
+              false,
+              true
+            ],
+            [
+              "done_ok",
+              false,
+              true
+            ],
+            [
+              "done_stalled",
+              false,
+              true
+            ],
+            [
+              "evaluate",
+              false,
+              false
+            ],
+            [
+              "no_tool",
+              false,
+              false
+            ],
+            [
+              "note",
+              false,
+              false
+            ],
+            [
+              "premature",
+              false,
+              false
+            ],
+            [
+              "recorded_failed",
+              false,
+              false
+            ],
+            [
+              "recorded_ok",
+              false,
+              false
+            ],
+            [
+              "reflect",
+              false,
+              false
+            ],
+            [
+              "refused",
+              false,
+              false
+            ],
+            [
+              "remember",
+              false,
+              false
+            ],
+            [
+              "run_lookup",
+              false,
+              false
+            ],
+            [
+              "select",
+              false,
+              false
+            ],
+            [
+              "stalled",
+              false,
+              false
+            ],
+            [
+              "start",
+              true,
+              false
+            ],
+            [
+              "think",
+              false,
+              false
+            ],
+            [
+              "tool_ran",
+              false,
+              false
+            ],
+            [
+              "warn",
+              false,
+              false
+            ]
           ]
-        }
-      }
+        },
+        "states": 22
+      },
+      "route": "file"
     },
     "rewoo": {
       "graph": {
@@ -2737,47 +3700,283 @@
       "graph": {
         "edges": [
           [
-            "act",
+            "call_failed",
+            "denied",
+            2
+          ],
+          [
+            "call_failed",
+            "refused",
+            3
+          ],
+          [
+            "call_failed",
+            "tool_ran",
+            1
+          ],
+          [
+            "conclude",
+            "done_forced",
+            2
+          ],
+          [
+            "conclude",
+            "done_ok",
+            3
+          ],
+          [
+            "conclude",
+            "done_stalled",
+            1
+          ],
+          [
+            "denied",
             "conclude",
             1
           ],
           [
-            "act",
+            "denied",
             "think",
             900
           ],
           [
+            "no_tool",
+            "note",
+            3
+          ],
+          [
+            "no_tool",
+            "stalled",
+            1
+          ],
+          [
+            "no_tool",
+            "warn",
+            2
+          ],
+          [
+            "note",
+            "conclude",
+            1
+          ],
+          [
+            "note",
             "think",
-            "act",
-            300
+            900
+          ],
+          [
+            "premature",
+            "conclude",
+            1
+          ],
+          [
+            "premature",
+            "think",
+            900
+          ],
+          [
+            "recorded_failed",
+            "conclude",
+            1
+          ],
+          [
+            "recorded_failed",
+            "think",
+            900
+          ],
+          [
+            "recorded_ok",
+            "conclude",
+            1
+          ],
+          [
+            "recorded_ok",
+            "think",
+            900
+          ],
+          [
+            "refused",
+            "conclude",
+            1
+          ],
+          [
+            "refused",
+            "think",
+            900
+          ],
+          [
+            "run_example_tool",
+            "call_failed",
+            10
+          ],
+          [
+            "run_example_tool",
+            "tool_ran",
+            100
+          ],
+          [
+            "select",
+            "no_tool",
+            2
+          ],
+          [
+            "select",
+            "premature",
+            1
+          ],
+          [
+            "select",
+            "run_example_tool",
+            3
+          ],
+          [
+            "stalled",
+            "conclude",
+            1
+          ],
+          [
+            "stalled",
+            "think",
+            900
+          ],
+          [
+            "start",
+            "think",
+            100
           ],
           [
             "think",
             "conclude",
             10
+          ],
+          [
+            "think",
+            "select",
+            300
+          ],
+          [
+            "tool_ran",
+            "recorded_failed",
+            2
+          ],
+          [
+            "tool_ran",
+            "recorded_ok",
+            1
+          ],
+          [
+            "warn",
+            "conclude",
+            1
+          ],
+          [
+            "warn",
+            "think",
+            900
           ]
         ],
         "nodes": [
           [
-            "act",
+            "call_failed",
             false,
             false
           ],
           [
             "conclude",
             false,
+            false
+          ],
+          [
+            "denied",
+            false,
+            false
+          ],
+          [
+            "done_forced",
+            false,
             true
           ],
           [
-            "think",
+            "done_ok",
+            false,
+            true
+          ],
+          [
+            "done_stalled",
+            false,
+            true
+          ],
+          [
+            "no_tool",
+            false,
+            false
+          ],
+          [
+            "note",
+            false,
+            false
+          ],
+          [
+            "premature",
+            false,
+            false
+          ],
+          [
+            "recorded_failed",
+            false,
+            false
+          ],
+          [
+            "recorded_ok",
+            false,
+            false
+          ],
+          [
+            "refused",
+            false,
+            false
+          ],
+          [
+            "run_example_tool",
+            false,
+            false
+          ],
+          [
+            "select",
+            false,
+            false
+          ],
+          [
+            "stalled",
+            false,
+            false
+          ],
+          [
+            "start",
             true,
+            false
+          ],
+          [
+            "think",
+            false,
+            false
+          ],
+          [
+            "tool_ran",
+            false,
+            false
+          ],
+          [
+            "warn",
+            false,
             false
           ]
         ]
       },
       "placeholders": [
         "context_names",
-        "think_instructions"
+        "think_instructions",
+        "tool_names"
       ],
       "real": null,
       "route": "file"
@@ -2792,91 +3991,562 @@
       "graph": {
         "edges": [
           [
-            "act",
+            "call_failed",
+            "denied",
+            2
+          ],
+          [
+            "call_failed",
+            "refused",
+            3
+          ],
+          [
+            "call_failed",
+            "tool_ran",
+            1
+          ],
+          [
+            "conclude",
+            "done_forced",
+            2
+          ],
+          [
+            "conclude",
+            "done_ok",
+            3
+          ],
+          [
+            "conclude",
+            "done_stalled",
+            1
+          ],
+          [
+            "denied",
             "conclude",
             1
           ],
           [
-            "act",
+            "denied",
             "think",
             900
           ],
           [
+            "no_tool",
+            "note",
+            3
+          ],
+          [
+            "no_tool",
+            "stalled",
+            1
+          ],
+          [
+            "no_tool",
+            "warn",
+            2
+          ],
+          [
+            "note",
+            "conclude",
+            1
+          ],
+          [
+            "note",
             "think",
-            "act",
-            300
+            900
+          ],
+          [
+            "premature",
+            "conclude",
+            1
+          ],
+          [
+            "premature",
+            "think",
+            900
+          ],
+          [
+            "recorded_failed",
+            "conclude",
+            1
+          ],
+          [
+            "recorded_failed",
+            "think",
+            900
+          ],
+          [
+            "recorded_ok",
+            "conclude",
+            1
+          ],
+          [
+            "recorded_ok",
+            "think",
+            900
+          ],
+          [
+            "refused",
+            "conclude",
+            1
+          ],
+          [
+            "refused",
+            "think",
+            900
+          ],
+          [
+            "run_example_tool",
+            "call_failed",
+            10
+          ],
+          [
+            "run_example_tool",
+            "tool_ran",
+            100
+          ],
+          [
+            "select",
+            "no_tool",
+            2
+          ],
+          [
+            "select",
+            "premature",
+            1
+          ],
+          [
+            "select",
+            "run_example_tool",
+            3
+          ],
+          [
+            "stalled",
+            "conclude",
+            1
+          ],
+          [
+            "stalled",
+            "think",
+            900
+          ],
+          [
+            "start",
+            "think",
+            100
           ],
           [
             "think",
             "conclude",
             10
+          ],
+          [
+            "think",
+            "select",
+            300
+          ],
+          [
+            "tool_ran",
+            "recorded_failed",
+            2
+          ],
+          [
+            "tool_ran",
+            "recorded_ok",
+            1
+          ],
+          [
+            "warn",
+            "conclude",
+            1
+          ],
+          [
+            "warn",
+            "think",
+            900
           ]
         ],
         "nodes": [
           [
-            "act",
+            "call_failed",
             false,
             false
           ],
           [
             "conclude",
             false,
+            false
+          ],
+          [
+            "denied",
+            false,
+            false
+          ],
+          [
+            "done_forced",
+            false,
             true
           ],
           [
-            "think",
+            "done_ok",
+            false,
+            true
+          ],
+          [
+            "done_stalled",
+            false,
+            true
+          ],
+          [
+            "no_tool",
+            false,
+            false
+          ],
+          [
+            "note",
+            false,
+            false
+          ],
+          [
+            "premature",
+            false,
+            false
+          ],
+          [
+            "recorded_failed",
+            false,
+            false
+          ],
+          [
+            "recorded_ok",
+            false,
+            false
+          ],
+          [
+            "refused",
+            false,
+            false
+          ],
+          [
+            "run_example_tool",
+            false,
+            false
+          ],
+          [
+            "select",
+            false,
+            false
+          ],
+          [
+            "stalled",
+            false,
+            false
+          ],
+          [
+            "start",
             true,
+            false
+          ],
+          [
+            "think",
+            false,
+            false
+          ],
+          [
+            "tool_ran",
+            false,
+            false
+          ],
+          [
+            "warn",
+            false,
             false
           ]
         ]
       },
       "placeholders": [
         "context_names",
-        "think_instructions"
+        "think_instructions",
+        "tool_names"
       ],
       "real": {
         "graph": {
           "edges": [
             [
-              "act",
+              "call_failed",
+              "denied",
+              2
+            ],
+            [
+              "call_failed",
+              "refused",
+              3
+            ],
+            [
+              "call_failed",
+              "tool_ran",
+              1
+            ],
+            [
+              "conclude",
+              "done_forced",
+              2
+            ],
+            [
+              "conclude",
+              "done_ok",
+              3
+            ],
+            [
+              "conclude",
+              "done_stalled",
+              1
+            ],
+            [
+              "denied",
               "conclude",
               1
             ],
             [
-              "act",
+              "denied",
               "think",
               900
             ],
             [
+              "no_tool",
+              "note",
+              3
+            ],
+            [
+              "no_tool",
+              "stalled",
+              1
+            ],
+            [
+              "no_tool",
+              "warn",
+              2
+            ],
+            [
+              "note",
+              "conclude",
+              1
+            ],
+            [
+              "note",
               "think",
-              "act",
-              300
+              900
+            ],
+            [
+              "premature",
+              "conclude",
+              1
+            ],
+            [
+              "premature",
+              "think",
+              900
+            ],
+            [
+              "recorded_failed",
+              "conclude",
+              1
+            ],
+            [
+              "recorded_failed",
+              "think",
+              900
+            ],
+            [
+              "recorded_ok",
+              "conclude",
+              1
+            ],
+            [
+              "recorded_ok",
+              "think",
+              900
+            ],
+            [
+              "refused",
+              "conclude",
+              1
+            ],
+            [
+              "refused",
+              "think",
+              900
+            ],
+            [
+              "run_lookup",
+              "call_failed",
+              10
+            ],
+            [
+              "run_lookup",
+              "tool_ran",
+              100
+            ],
+            [
+              "select",
+              "no_tool",
+              2
+            ],
+            [
+              "select",
+              "premature",
+              1
+            ],
+            [
+              "select",
+              "run_lookup",
+              3
+            ],
+            [
+              "stalled",
+              "conclude",
+              1
+            ],
+            [
+              "stalled",
+              "think",
+              900
+            ],
+            [
+              "start",
+              "think",
+              100
             ],
             [
               "think",
               "conclude",
               10
+            ],
+            [
+              "think",
+              "select",
+              300
+            ],
+            [
+              "tool_ran",
+              "recorded_failed",
+              2
+            ],
+            [
+              "tool_ran",
+              "recorded_ok",
+              1
+            ],
+            [
+              "warn",
+              "conclude",
+              1
+            ],
+            [
+              "warn",
+              "think",
+              900
             ]
           ],
           "nodes": [
             [
-              "act",
+              "call_failed",
               false,
               false
             ],
             [
               "conclude",
               false,
+              false
+            ],
+            [
+              "denied",
+              false,
+              false
+            ],
+            [
+              "done_forced",
+              false,
               true
             ],
             [
-              "think",
+              "done_ok",
+              false,
+              true
+            ],
+            [
+              "done_stalled",
+              false,
+              true
+            ],
+            [
+              "no_tool",
+              false,
+              false
+            ],
+            [
+              "note",
+              false,
+              false
+            ],
+            [
+              "premature",
+              false,
+              false
+            ],
+            [
+              "recorded_failed",
+              false,
+              false
+            ],
+            [
+              "recorded_ok",
+              false,
+              false
+            ],
+            [
+              "refused",
+              false,
+              false
+            ],
+            [
+              "run_lookup",
+              false,
+              false
+            ],
+            [
+              "select",
+              false,
+              false
+            ],
+            [
+              "stalled",
+              false,
+              false
+            ],
+            [
+              "start",
               true,
+              false
+            ],
+            [
+              "think",
+              false,
+              false
+            ],
+            [
+              "tool_ran",
+              false,
+              false
+            ],
+            [
+              "warn",
+              false,
               false
             ]
           ]
         },
-        "states": 3
+        "states": 19
       },
       "route": "file"
     }
@@ -2903,14 +4573,14 @@
       "id": "rewoo"
     },
     "ReactAgent": {
-      "id": "react",
       "class": "fsm_llm.agents.react.ReactAgent",
-      "fsm_digest": "1edf10bfba5c77ffd85fbe906d3155673f11843f3748e39b16fe985629f8d2c9"
+      "fsm_digest": "1edf10bfba5c77ffd85fbe906d3155673f11843f3748e39b16fe985629f8d2c9",
+      "id": "react"
     },
     "ReflexionAgent": {
-      "id": "reflexion",
       "class": "fsm_llm.agents.reflexion.ReflexionAgent",
-      "fsm_digest": "0d767e8b2da072d958f948190bbbd9699aadc8ba8729bdeed25aed2041ce59ac"
+      "fsm_digest": "0d767e8b2da072d958f948190bbbd9699aadc8ba8729bdeed25aed2041ce59ac",
+      "id": "reflexion"
     },
     "SelfConsistencyAgent": {
       "class": "fsm_llm.agents.self_consistency.SelfConsistencyAgent",
@@ -2930,9 +4600,9 @@
       "swarm": "no FSM: its members own theirs"
     },
     "placeholder": "<{}>",
+    "regenerated_cells": "plan b6b24aef step 5: g1 react and reflexion (graph, placeholders, real) and g2 ReactAgent and ReflexionAgent (fsm_digest) rewritten from the tree where both ids ship as graph templates; every other cell is the parent's, unchanged; plan 791517ca step 3: g1 auto_memory, verified_react, code-review, data-extraction and summarize (graph, placeholders, and real for the two with an agent class) rewritten from the tree where the five presets extend the graph react; every other cell is unchanged",
     "stub_tool": "lookup",
     "task": "Summarize the quarterly report.",
-    "written_from": "git archive of the parent commit ab2b4499",
-    "regenerated_cells": "plan b6b24aef step 5: g1 react and reflexion (graph, placeholders, real) and g2 ReactAgent and ReflexionAgent (fsm_digest) rewritten from the tree where both ids ship as graph templates; every other cell is the parent's, unchanged"
+    "written_from": "git archive of the parent commit ab2b4499"
   }
 }

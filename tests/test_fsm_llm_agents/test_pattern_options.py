@@ -26,7 +26,7 @@ from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
 
 
-def _lookup(query: str) -> str:
+def lookup(query: str) -> str:
     """Look it up."""
     return "x"
 
@@ -60,10 +60,10 @@ def _verified(registry: ExecutableRegistry, doc_id: str, calls: list[str], **kw:
 
     return create_agent(
         doc_id,
-        [_lookup],
+        [lookup],
         registry=registry,
         config=AgentConfig(model="m", max_iterations=5, verification_fn=never),
-        llm_interface=runs.ScriptedModel("_lookup"),
+        llm_interface=runs.ScriptedModel("lookup"),
         **kw,
     )
 
@@ -119,11 +119,11 @@ class TestAFileDefaultReachesTheHandlers:
 
         agent = create_agent(
             "user.recall",
-            [_lookup],
+            [lookup],
             registry=registry,
             config=runs._config(),
             callables={"memory": _Store(embed_fn=lambda t: [1.0, 0.0])},
-            llm_interface=runs.ScriptedModel("_lookup"),
+            llm_interface=runs.ScriptedModel("lookup"),
         )
         agent.run("q")
 
@@ -172,7 +172,7 @@ class TestOptionsAreCheckedAtConstruction:
         return _preset("user.mem", "auto_memory")
 
     def test_an_unknown_option_is_refused_before_any_hook_or_model_call(self):
-        model = runs.ScriptedModel("_lookup")
+        model = runs.ScriptedModel("lookup")
         searched: list[str] = []
 
         class _Store(SemanticMemoryStore):
@@ -184,7 +184,7 @@ class TestOptionsAreCheckedAtConstruction:
         with pytest.raises(AgentError, match="nope"):
             create_agent(
                 "user.mem",
-                [_lookup],
+                [lookup],
                 registry=registry,
                 config=runs._config(),
                 options={"nope": 1},
@@ -199,12 +199,12 @@ class TestOptionsAreCheckedAtConstruction:
         with pytest.raises(AgentError, match="recall_k"):
             create_agent(
                 "user.mem",
-                [_lookup],
+                [lookup],
                 registry=registry,
                 config=runs._config(),
                 options={"recall_k": value},
                 callables={"memory": SemanticMemoryStore(embed_fn=lambda t: [1.0])},
-                llm_interface=runs.ScriptedModel("_lookup"),
+                llm_interface=runs.ScriptedModel("lookup"),
             )
 
     def test_the_message_names_the_option_and_never_its_value(self):
@@ -212,12 +212,12 @@ class TestOptionsAreCheckedAtConstruction:
         with pytest.raises(AgentError) as caught:
             create_agent(
                 "user.mem",
-                [_lookup],
+                [lookup],
                 registry=registry,
                 config=runs._config(),
                 options={"recall_k": "SECRET-VALUE"},
                 callables={"memory": SemanticMemoryStore(embed_fn=lambda t: [1.0])},
-                llm_interface=runs.ScriptedModel("_lookup"),
+                llm_interface=runs.ScriptedModel("lookup"),
             )
         assert "SECRET-VALUE" not in str(caught.value)
 
@@ -225,12 +225,12 @@ class TestOptionsAreCheckedAtConstruction:
         registry = _registry(self._doc())
         agent = create_agent(
             "user.mem",
-            [_lookup],
+            [lookup],
             registry=registry,
             config=runs._config(),
             options={"recall_k": 2},
             callables={"memory": SemanticMemoryStore(embed_fn=lambda t: [1.0])},
-            llm_interface=runs.ScriptedModel("_lookup"),
+            llm_interface=runs.ScriptedModel("lookup"),
         )
         assert type(agent) is PatternAgent
         assert agent._options["recall_k"] == 2
@@ -244,10 +244,10 @@ class TestTheAgentConfigOptionsKeepTheirPrecedence:
         registry = _registry()
         agent = create_agent(
             "code-review",
-            [_lookup],
+            [lookup],
             registry=registry,
             config=AgentConfig(model="m", max_iterations=7),
-            llm_interface=runs.ScriptedModel("_lookup"),
+            llm_interface=runs.ScriptedModel("lookup"),
         )
 
         assert agent.config.max_iterations == 7
@@ -256,10 +256,10 @@ class TestTheAgentConfigOptionsKeepTheirPrecedence:
     def test_the_default_applies_to_the_config_when_the_host_set_nothing(self):
         agent = create_agent(
             "code-review",
-            [_lookup],
+            [lookup],
             registry=_registry(),
             config=AgentConfig(model="m"),
-            llm_interface=runs.ScriptedModel("_lookup"),
+            llm_interface=runs.ScriptedModel("lookup"),
         )
 
         assert agent.config.max_iterations == 5
@@ -268,11 +268,11 @@ class TestTheAgentConfigOptionsKeepTheirPrecedence:
     def test_a_caller_option_reaches_the_config_and_the_options(self):
         agent = create_agent(
             "code-review",
-            [_lookup],
+            [lookup],
             registry=_registry(),
             config=AgentConfig(model="m", max_iterations=7),
             options={"max_iterations": 4},
-            llm_interface=runs.ScriptedModel("_lookup"),
+            llm_interface=runs.ScriptedModel("lookup"),
         )
 
         assert agent.config.max_iterations == 4
@@ -321,9 +321,9 @@ class TestSystemPromptKeepsThePresetDefaults:
     def _agent(**kw: Any) -> Any:
         return create_agent(
             "code-review",
-            [_lookup],
+            [lookup],
             registry=_registry(),
-            llm_interface=runs.ScriptedModel("_lookup"),
+            llm_interface=runs.ScriptedModel("lookup"),
             **kw,
         )
 

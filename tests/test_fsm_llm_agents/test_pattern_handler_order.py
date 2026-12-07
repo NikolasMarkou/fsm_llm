@@ -28,7 +28,7 @@ _APPROVAL_NAMES = {"AgentHITLGate", "AgentApprovalFreshKeys"}
 
 
 def _attempts(handlers: list) -> list[list]:
-    """The handler lists of a run: one, or one per attempt of a retried run (verified_react)."""
+    """The handler lists of a run: one, or one per attempt of a retried run (none of the rows retries today)."""
     return [handlers] if handlers and isinstance(handlers[0][0], str) else handlers
 
 
@@ -61,8 +61,9 @@ class TestGoldenFixture:
                 assert has == (name.endswith(("_approval", "_denied"))), name
 
     def test_the_gate_runs_before_everything_else_of_its_pattern(self):
-        # the handler loop only: the shipped ``react`` and ``reflexion`` are graphs with no handler
-        for name in ("verified_react_approval",):
+        # the handler loop only (``react_base``, which ``ReasoningReactAgent`` runs): the shipped ``react`` and
+        # ``reflexion`` and the five presets are graphs with no handler
+        for name in ("react_base_approval",):
             first = _GOLDEN[name][0]
             assert first[0] == "AgentHITLGate", name
             assert first[5] == min(row[5] for row in _GOLDEN[name]), name
@@ -93,7 +94,7 @@ class TestGoldenHandlers:
             return api
 
         model = runs.ScriptedModel()
-        agent = runs._cases()["verified_react_approval"].build(model)
+        agent = runs._cases()["react_base_approval"].build(model)
         monkeypatch.setattr(BaseAgent, "_prepare_run_api", spy)
         agent.run("first task")
         model.counts.clear()
@@ -103,17 +104,3 @@ class TestGoldenHandlers:
             runs.handler_tuple(h) for h in seen[1]
         ]
         assert not {id(h) for h in seen[0]} & {id(h) for h in seen[1]}
-
-
-class TestARetriedRunRegistersTheSameHandlersEveryAttempt:
-    """``verified_react`` runs the loop again on a rejected answer (step 28.5): each attempt gets its own,
-    equal handler list, never the first attempt's objects."""
-
-    @pytest.mark.parametrize(
-        "name", ["verified_react_retry", "verified_react_rejected"]
-    )
-    def test_every_attempt_has_the_same_handlers(self, name):
-        attempts = _attempts(_GOLDEN[name])
-
-        assert len(attempts) == 2
-        assert attempts[0] == attempts[1]

@@ -12,7 +12,7 @@
     ]
   },
   "body": {
-    "extends": "react_base",
+    "extends": "react",
     "options_schema": {
       "type": "object",
       "properties": {
@@ -24,6 +24,7 @@
       }
     },
     "options": {
+      "max_iterations": 10,
       "max_verify_retries": 1
     },
     "run": {

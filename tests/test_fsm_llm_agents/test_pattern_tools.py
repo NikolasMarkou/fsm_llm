@@ -224,6 +224,28 @@ class TestRefusals:
         with pytest.raises(AgentError, match="'t'"):
             tool_options(_registry(t={"properties": {parameter: {"type": "string"}}}))
 
+    @pytest.mark.parametrize("parameter", ["key", "token", "password", "_hidden"])
+    def test_a_parameter_the_graph_would_pass_must_be_a_public_key_name(
+        self, parameter
+    ):
+        """The memory tools take ``key``: the graph cannot pass it (a call input is a public name)."""
+        with pytest.raises(AgentError, match=r"'remember'.*rename the parameter"):
+            tool_options(
+                _registry(
+                    remember={
+                        "properties": {parameter: {"type": "string"}},
+                        "required": [parameter],
+                    }
+                )
+            )
+
+    def test_a_secret_looking_parameter_the_graph_never_passes_is_fine(self):
+        entry = tool_options(
+            _registry(t={"properties": {"token": {"type": "string"}}, "required": []})
+        )[0]
+
+        assert _sources(entry) == {"token": "skip"}
+
     def test_no_message_shows_a_default_value(self):
         registry = _registry(
             t={"properties": {"bad name": {"default": "SECRET-VALUE"}}}

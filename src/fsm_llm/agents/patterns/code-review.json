@@ -17,7 +17,7 @@
     "category": "development"
   },
   "body": {
-    "extends": "react_base",
+    "extends": "react",
     "options_schema": {
       "type": "object",
       "properties": {
@@ -26,11 +26,6 @@
           "minimum": 0,
           "maximum": 2,
           "description": "Sampling temperature of the agent's model calls"
-        },
-        "max_iterations": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Think turns the agent may take"
         }
       }
     },

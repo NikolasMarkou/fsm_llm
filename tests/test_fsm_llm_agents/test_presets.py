@@ -669,7 +669,7 @@ class TestCleanBreak:
     def test_the_shipped_presets_hold_no_template_copy(self):
         for name in ("verified_react", "auto_memory", *OLD_SOPS):
             body = pf.load_document(name)["body"]
-            assert body["extends"] == "react_base" and not {
+            assert body["extends"] == "react" and not {
                 "fsm",
                 "handlers",
                 "variants",

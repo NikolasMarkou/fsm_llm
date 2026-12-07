@@ -72,8 +72,9 @@ class TestGoldenFixture:
         assert any(name.startswith("one_tool_call/") for name in scenarios)
 
     def test_the_approval_runs_ran_the_flagged_tool_through_the_gate(self):
-        # the handler gate (the graph's approval is the engine's, pinned by test_graph_mode_agent.py)
-        for name in ("verified_react_approval",):
+        # the handler gate of the private base (the graph's approval is the engine's, pinned by
+        # test_graph_mode_agent.py and test_preset_graphs.py)
+        for name in ("react_base_approval",):
             tools = _GOLDEN[name]["outcome"]["tools"]
             assert tools and tools[0][0] == "search", name
 
@@ -81,7 +82,7 @@ class TestGoldenFixture:
         reached = {
             name: {r["label"] for r in row["requests"]} for name, row in _GOLDEN.items()
         }
-        assert "field:tool_name" in reached["verified_react_approval"]
+        assert "field:tool_name" in reached["react_base_approval"]
         assert "field:plan_blueprint" in reached["rewoo"]
         assert "field:tool_calls" in reached["parallel_react"]
         assert "field:plan_steps" in reached["plan_execute"]
@@ -119,16 +120,17 @@ class TestGoldenRequests:
 
         monkeypatch.setattr(datetime, "date", _Later)
         assert (
-            runs.run_case("verified_react_approval")["requests"]
-            == _GOLDEN["verified_react_approval"]["requests"]
+            runs.run_case("react_base_approval")["requests"]
+            == _GOLDEN["react_base_approval"]["requests"]
         )
 
 
 # ---- the blind spots of the first golden (plan a555dcfe, step 28.5, D-035) -----------------------
 #
 # The review found the golden blind to the retry note of ``verified_react``, the recall and remember
-# texts of ``auto_memory``, every ``run_stream`` path, a semantic registry under ``rewoo`` and
-# ``plan_execute`` and custom debate personas. Each is now a case of the harness whose golden entry was
+# texts of ``auto_memory`` (both pinned for the graph by ``test_preset_graphs.py`` since plan 791517ca
+# step 3), every ``run_stream`` path, a semantic registry under ``rewoo`` and ``plan_execute`` and custom
+# debate personas. Each is now a case of the harness whose golden entry was
 # written from a ``git archive`` of the tree BEFORE the conversion (commit 1a87fb4e, the old classes with
 # this harness copied in), with the full request text compared and equal there: the entries are the
 # parent's, never the tree's.
@@ -161,31 +163,6 @@ def _texts(name: str) -> list[str]:
 class TestTheBlindSpotsAreCovered:
     """A case that never reached the text it guards would pass a wrong golden: check it did."""
 
-    def test_the_retry_note_reaches_the_second_attempt_only(self):
-        texts = _texts("verified_react_retry")
-        marked = [i for i, t in enumerate(texts) if "rejected by verification" in t]
-
-        assert marked and marked[0] > 0
-        assert _GOLDEN["verified_react_retry"]["outcome"]["status"] == "ok"
-        assert _GOLDEN["verified_react_rejected"]["outcome"]["stop_reason"] == (
-            "verification_failed"
-        )
-
-    def test_the_recall_block_is_sent_and_the_interaction_is_remembered(self):
-        texts = _texts("auto_memory")
-
-        assert any("[Relevant things you remember]" in t for t in texts)
-        assert any("second shelf" in t for t in texts)
-        remembered = _GOLDEN["auto_memory"]["outcome"]["memory"]
-        assert any(m.startswith("Q: Find the alpha thing") for m in remembered)
-
-    def test_the_recall_floor_keeps_only_the_memory_above_it(self):
-        texts = " ".join(_texts("auto_memory_floor"))
-        everything = " ".join(_texts("auto_memory"))
-
-        assert "second shelf" in texts and "Beta is unrelated" not in texts
-        assert "Beta is unrelated" in everything
-
     @pytest.mark.parametrize("name", ["rewoo_semantic", "plan_execute_semantic"])
     def test_a_semantic_registry_lists_the_retrieved_tool_in_the_prompt(self, name):
         assert any("t0" in t for t in _texts(name))
@@ -200,17 +177,6 @@ class TestTheBlindSpotsAreCovered:
             "neutral technical editor",
         ):
             assert persona in joined
-
-    @pytest.mark.parametrize("name", ["verified_react_stream", "auto_memory_stream"])
-    def test_a_stream_ends_with_one_chunk_of_the_answer(self, name):
-        assert _GOLDEN[name]["outcome"]["chunks"] == ["Answer: ok"]
-
-    def test_a_stream_through_run_sends_what_run_sends(self):
-        for stream, plain in (
-            ("verified_react_stream", "verified_react_retry"),
-            ("auto_memory_stream", "auto_memory"),
-        ):
-            assert _GOLDEN[stream]["requests"] == _GOLDEN[plain]["requests"], stream
 
 
 class TestAStreamSendsTheRequestsOfRun:

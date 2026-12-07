@@ -1,7 +1,7 @@
 """ReAct FSM (``build_react_fsm``): the PRIVATE handler base ``patterns/react_base.json``, instantiated.
 
 Public ``react`` is a graph template since plan b6b24aef (step 5); this builder is the handler loop that the
-handler presets (``verified_react``, ``auto_memory``) and the reasoning agent still run on (D-003).
+reasoning agent and the parallel agent still run on (D-003); the presets run on the graph ``react`` since plan 791517ca step 3.
 """
 
 from __future__ import annotations

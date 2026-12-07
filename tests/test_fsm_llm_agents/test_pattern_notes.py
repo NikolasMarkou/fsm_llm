@@ -29,7 +29,7 @@ from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
 
 
-def _lookup(query: str) -> str:
+def lookup(query: str) -> str:
     """Look it up."""
     return "x"
 
@@ -88,7 +88,7 @@ class TestAStreamThroughARetryHook:
 
         return create_agent(
             "user.strict",
-            [_lookup],
+            [lookup],
             registry=registry,
             config=AgentConfig(model="m", max_iterations=5, verification_fn=never),
             llm_interface=model,
@@ -96,7 +96,7 @@ class TestAStreamThroughARetryHook:
 
     def test_the_stream_runs_the_verifier_and_yields_the_answer_once(self):
         calls: list[str] = []
-        agent = self._agent(calls, runs.ScriptedModel("_lookup"))
+        agent = self._agent(calls, runs.ScriptedModel("lookup"))
 
         chunks = list(agent.run_stream("q"))
 
@@ -106,10 +106,10 @@ class TestAStreamThroughARetryHook:
 
     def test_the_stream_matches_run(self):
         calls: list[str] = []
-        agent = self._agent(calls, runs.ScriptedModel("_lookup"))
+        agent = self._agent(calls, runs.ScriptedModel("lookup"))
 
         streamed = list(agent.run_stream("q"))
-        ran = self._agent([], runs.ScriptedModel("_lookup")).run("q")
+        ran = self._agent([], runs.ScriptedModel("lookup")).run("q")
 
         assert streamed == [ran.answer]
 
@@ -131,11 +131,11 @@ class TestAStreamThroughARetryHook:
         )
         agent = create_agent(
             "user.mem",
-            [_lookup],
+            [lookup],
             registry=_registry(_preset("user.mem", "auto_memory")),
             config=runs._config(),
             callables={"memory": SemanticMemoryStore(embed_fn=lambda t: [1.0, 0.0])},
-            llm_interface=runs.ScriptedModel("_lookup"),
+            llm_interface=runs.ScriptedModel("lookup"),
         )
 
         assert list(agent.run_stream("q"))
@@ -271,10 +271,10 @@ class TestAnOptionNamedLikeATextOrToolConfigField:
 
         agent = create_agent(
             "m.over",
-            [_lookup],
+            [lookup],
             registry=registry,
             config=AgentConfig(model="m"),
-            llm_interface=runs.ScriptedModel("_lookup"),
+            llm_interface=runs.ScriptedModel("lookup"),
         )
 
         assert agent.config.force_final_tool is None
@@ -282,10 +282,10 @@ class TestAnOptionNamedLikeATextOrToolConfigField:
     def test_the_shipped_presets_still_apply_their_two_defaults(self):
         agent = create_agent(
             "code-review",
-            [_lookup],
+            [lookup],
             registry=_registry(),
             config=AgentConfig(model="m"),
-            llm_interface=runs.ScriptedModel("_lookup"),
+            llm_interface=runs.ScriptedModel("lookup"),
         )
         assert (agent.config.temperature, agent.config.max_iterations) == (0.3, 5)
 

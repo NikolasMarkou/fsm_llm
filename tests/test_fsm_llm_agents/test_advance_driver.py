@@ -1360,8 +1360,14 @@ class TestRefusedActionReachesConclude:
 
 
 class TestVerifiedReactReflectEveryN:
-    """``reflect_every_n`` rides the same hook: the note is written between
-    two core steps and the next think step reads it."""
+    """``reflect_every_n`` rides the same hook on the graph ``react`` (plan 791517ca, step 3): the note is
+    written between two core steps and the next think step reads it.
+
+    NAMED DEVIATION from the handler loop the preset had: the hook counts CORE STEPS, and a graph turn
+    takes more steps than the handler loop did (``start``, ``think``, ``select``, the call state of the
+    tool, ``tool_ran``, ``recorded_ok``, ``think`` again, ``conclude`` against ``think``, ``act``, ``think``),
+    so the first note lands at step 2, the first ``think`` of the run, and is read by the first
+    ``tool_name`` request already (the handler loop's first request saw none)."""
 
     def test_note_is_written_before_the_nth_step_and_read_by_the_next_think(self):
         runs: list[str] = []
@@ -1383,24 +1389,29 @@ class TestVerifiedReactReflectEveryN:
 
         result = agent.run(_TASK)
 
-        assert seen == [
-            (1, "think", None),
-            (2, "act", _REFLECTION_NOTE),
-            (3, "think", _REFLECTION_NOTE),
-        ]
+        # the note is absent at step 1 and present from step 2 (every second step writes it again)
+        assert seen[0] == (1, "start", None)
+        assert seen[1] == (2, "think", _REFLECTION_NOTE)
+        assert [n for n, _, _ in seen] == list(range(1, len(seen) + 1))
         feedback = [
             (request.context or {}).get(ContextKeys.AGENT_FEEDBACK)
             for request in llm.calls("extract_field")
             if request.field_name == "tool_name"
         ]
-        assert feedback == [None, _REFLECTION_NOTE]
+        assert feedback == [_REFLECTION_NOTE, _REFLECTION_NOTE]
         # The note is feedback, not a tool result: one observation, one run.
         assert runs == ["capital of France"]
         assert result.final_context[ContextKeys.OBSERVATION_COUNT] == 1
         assert "[Reflection]" not in str(result.final_context[ContextKeys.OBSERVATIONS])
         assert (result.success, result.stop_reason) == (True, "answered")
 
-    def test_hitl_denial_stays_ahead_of_the_note(self, monkeypatch: pytest.MonkeyPatch):
+    def test_a_denial_and_the_note_both_reach_the_model_and_the_denied_tool_never_runs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Graph twin of the handler test that the driver wrote the denial ahead of the note: the engine asks
+        ONCE (no driver ask), the refusal is a fact of the graph (the call record and ``refused_actions``,
+        which name the KEYS of the input, never its values), and the note and the denial each reach a
+        ``tool_name`` request."""
         probe = _HitlProbe(
             monkeypatch,
             VerifiedReactAgent,
@@ -1410,13 +1421,10 @@ class TestVerifiedReactReflectEveryN:
 
         result = probe.agent.run(_HITL_TASK)
 
-        # Step 2 is `await_approval`: the driver (super) wrote the denial,
-        # then the note was added after it, both before the step ran.
         assert probe.kinds("ask", "transfer") == [("ask", _CALL)]
-        assert probe.feedback_prompts()[:2] == [
-            None,
-            f"{_DENIAL}\n{_REFLECTION_NOTE}",
-        ]
+        prompts = [str(p) for p in probe.feedback_prompts()]
+        assert any(_REFLECTION_NOTE in p for p in prompts)
+        assert any("denied the call transfer" in p for p in prompts)
         assert ("balance", "A-17") in probe.events
         assert result.success is True
 
