@@ -703,7 +703,7 @@ class TestLoadTimeRefusals:
         return FSMDefinition(**_parent(_call(target="shout", inputs=inputs)))
 
     @pytest.mark.parametrize(
-        "name", ["_approval_granted", "api_key", "visits", "", "_x"]
+        "name", ["_approval_granted", "agent_trace", "visits", "", "_x"]
     )
     def test_a_parameter_name_that_is_not_public_is_refused(self, name):
         with pytest.raises(ValidationError):

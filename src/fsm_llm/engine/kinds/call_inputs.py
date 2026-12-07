@@ -16,7 +16,8 @@ Interface contract:
   form evaluates each expression with the one evaluator ``core.expressions.evaluate_logic`` over
   a COPY of ``data`` plus the ``visits`` overlay (``visits.<state_id>``, the counts as they are
   now); an expression that yields ``None``, or that the evaluator refuses (a bad operand, the work
-  bound), is a missing input. Nothing is written and nothing is logged: the caller records the
+  bound), is a missing input, and so is the redaction placeholder ``"<redacted>"`` for a parameter
+  whose NAME looks like a secret. Nothing is written and nothing is logged: the caller records the
   refusal (``inputs_missing``), and the text of an evaluator error never reaches a record.
   ``copy_values`` deep-copies each value (the push of a frame and the run of a primitive hand the
   target a private copy; the decision records its own JSON-safe copy).
@@ -29,10 +30,11 @@ import copy
 from collections.abc import Mapping
 from typing import Any
 
-from fsm_llm.constants import CONTEXT_KEY_VISITS
+from fsm_llm.constants import CONTEXT_KEY_VISITS, is_forbidden_context_entry
 from fsm_llm.core.definitions import CallStateConfig
 from fsm_llm.core.definitions.arrival import visit_overlay
 from fsm_llm.core.expressions import evaluate_logic
+from fsm_llm.core.redaction import REDACTED
 
 __all__ = ["call_inputs"]
 
@@ -53,7 +55,14 @@ def call_inputs(
                 Exception
             ):  # the evaluator's own bound, a bad operand: a missing input
                 return None
-            if value is None:
+            # Plan 791517ca D-005 (prose, no anchor token). A state rebuilt from the event log
+            # (``fork``, ``resume``) holds the placeholder where the secret was: do NOT hand it
+            # to a tool or an approver as if it were the value.
+            if value is None or (
+                isinstance(value, str)
+                and value == REDACTED
+                and is_forbidden_context_entry(name, "")
+            ):
                 return None
             values[name] = value
     else:

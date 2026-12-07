@@ -84,7 +84,9 @@ def is_public_result_key(key: str) -> bool:
     )
 
 
-def checked_public_names(value: object, *, argument: str) -> tuple[str, ...]:
+def checked_public_names(
+    value: object, *, argument: str, secret_ok: bool = False
+) -> tuple[str, ...]:
     """The names in *value* (a list or tuple), each a public key name; else ``ValueError``.
 
     Contract: *value* must be a ``list`` or ``tuple`` of ``str`` (``checked_key_names``
@@ -92,7 +94,9 @@ def checked_public_names(value: object, *, argument: str) -> tuple[str, ...]:
     be non-blank, at most ``SYNTHESIZE_KEY_MAX_LENGTH`` characters, not internal-prefixed or
     reserved, and not secret-looking (``is_forbidden_context_entry``). *argument* names the
     value in the message. The one rule of the host keys a ``synthesize`` or a ``call`` state
-    takes or returns (census D2).
+    takes or returns (census D2). ``secret_ok=True`` drops the secret-looking test and keeps
+    the others: it is for names that are not host context keys, the PARAMETER names of the
+    mapping form of ``call.inputs``.
     """
     if not isinstance(value, (list, tuple)):
         raise ValueError(f"{argument} must be a list, not {type(value).__name__}")
@@ -100,13 +104,17 @@ def checked_public_names(value: object, *, argument: str) -> tuple[str, ...]:
     if not all(
         len(name) <= SYNTHESIZE_KEY_MAX_LENGTH
         and is_public_result_key(name)
-        and not is_forbidden_context_entry(name, "")
+        and (secret_ok or not is_forbidden_context_entry(name, ""))
         for name in names
     ):
+        refused = (
+            "internal or reserved"
+            if secret_ok
+            else "internal, reserved or secret-looking"
+        )
         raise ValueError(
-            f"{argument} may hold only public key names (no blank, internal, "
-            f"reserved or secret-looking name, at most {SYNTHESIZE_KEY_MAX_LENGTH} "
-            "characters)"
+            f"{argument} may hold only public key names (no blank, {refused} "
+            f"name, at most {SYNTHESIZE_KEY_MAX_LENGTH} characters)"
         )
     return names
 
@@ -379,7 +387,9 @@ class CallStateConfig(BaseModel):
     list of parent context key names (each is handed over under its own name, the shorthand),
     or, since definition version 5.0, a mapping ``{parameter: JsonLogic expression}``
     evaluated by the one evaluator over the context data plus the ``visits`` overlay when the
-    call is decided (a parameter name is a public, non-reserved, non-secret name; an
+    call is decided (a parameter name is a public, non-reserved name; it MAY look like a
+    secret, ``password`` or ``key``, because it names a parameter of the target and not a host
+    context key; a model-written document may not use such a name, G5 and V7; an
     expression is well-formed JsonLogic over the gate allow-list that reads no key by a
     computed name). A value that is missing (``None``) fails the call closed with
     ``inputs_missing``. ``returns`` maps a parent key to a child output name
@@ -429,7 +439,12 @@ class CallStateConfig(BaseModel):
                 f"call inputs may hold at most {ARRIVAL_MAX_KEYS} parameters, "
                 f"got {len(value)}"
             )
-        checked_public_names(list(value), argument="call inputs")
+        # Plan 791517ca D-004 (prose, no anchor token). Do NOT refuse a secret-looking PARAMETER
+        # name here: `remember(key, value)` and a `password` parameter are real tool schemas, and
+        # an expression can read any key under another name, so the test protected nothing. Do
+        # NOT drop it for the list form (those names are host context keys) or at model origin
+        # (G5 `secret-key`, V7), and keep the value out of the request record (`engine/kinds/call.py`).
+        checked_public_names(list(value), argument="call inputs", secret_ok=True)
         for name, expression in value.items():
             try:
                 check_logic_operators(expression)

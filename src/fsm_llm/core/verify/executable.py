@@ -251,6 +251,13 @@ def _arrival_key_problems(
             problems.append(
                 f"{where}: key {_shown(name)} is handler-only: a model may not use it"
             )
+    # the loader accepts a secret-looking PARAMETER name (an operator's tool schema); a model
+    # may not write one (plan 791517ca D-004)
+    problems += [
+        f"{where}: call parameter {_shown(name)} looks like a secret: a model may not use it"
+        for name in (inputs if isinstance(inputs, dict) else ())
+        if is_forbidden_context_entry(name, "")
+    ]
     return problems
 
 

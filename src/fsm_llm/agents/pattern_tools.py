@@ -37,7 +37,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from fsm_llm.constants import MAX_EXPAND_ITEMS
+from fsm_llm.constants import MAX_EXPAND_ITEMS, is_forbidden_context_entry
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.kinds import checked_public_names
 from fsm_llm.tools import ToolRegistry
@@ -59,12 +59,16 @@ def _types(spec: Any) -> list[str]:
     return []
 
 
-def _usable_default(spec: Any) -> bool:
-    """A default the template may write: a plain JSON scalar that is no template syntax."""
+def _usable_default(name: str, spec: Any) -> bool:
+    """A default the template may write: a plain JSON scalar that is no template syntax and, for
+    a parameter whose name looks like a secret, an empty one (the default is written into the
+    definition text, which must hold no secret; the tool's own default applies instead)."""
     if not isinstance(spec, Mapping) or "default" not in spec:
         return False
     value = spec["default"]
     if not isinstance(value, _SCALARS):
+        return False
+    if value and is_forbidden_context_entry(name, ""):
         return False
     return not (isinstance(value, str) and "{{" in value)
 
@@ -102,19 +106,19 @@ def _parameters(tool: str, schema: Any) -> list[dict[str, Any]]:
                 entry["source"] = "task_list"
             else:
                 entry["source"] = "input"
-        elif _usable_default(spec):
+        elif _usable_default(name, spec):
             entry["source"] = "default"
             entry["default"] = spec["default"]
         else:
             entry["source"] = "skip"
         if entry["source"] != "skip":
             try:
-                checked_public_names([name], argument="a parameter")
+                checked_public_names([name], argument="a parameter", secret_ok=True)
             except ValueError:
                 raise AgentError(
                     f"tool {tool!r} has a parameter {name!r} that a graph cannot pass "
-                    "(a call input is a public key name: not internal-prefixed, reserved "
-                    "or secret-looking, such as `key`, `token` or `password`): rename the parameter"
+                    "(a call parameter is a public name: not internal-prefixed or "
+                    "reserved): rename the parameter"
                 ) from None
         out.append(entry)
     return out

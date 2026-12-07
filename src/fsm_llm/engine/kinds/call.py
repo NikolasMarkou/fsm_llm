@@ -55,7 +55,9 @@ Interface contract:
   ``record_response`` and ``commit_arrival``). Each returns a ``DataExtractionResponse`` with
   confidence 1.0 and exactly the result key. ``reason`` is a ``core.codes.Reason`` or its wire
   string (``ValueError`` for another). ``request.inputs`` holds the values it is given, each
-  through ``runtime.to_jsonable`` and cut to a marker past ``_REQUEST_VALUE_MAX_CHARS``.
+  through ``runtime.to_jsonable`` and cut to a marker past ``_REQUEST_VALUE_MAX_CHARS``; the
+  value of a parameter whose NAME looks like a secret is ``"<redacted>"`` (the target still
+  gets the real value: settle reads the inputs again from the context).
   ``record_response(result_key, record)`` wraps any record the same way;
   ``commit_arrival(pipeline, instance, committed, state_id)`` is the post-transition commit of
   a decision made ON ARRIVAL.
@@ -67,6 +69,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from fsm_llm.constants import is_forbidden_context_entry
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
     CallStateConfig,
@@ -79,6 +82,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.definitions.results import form_record
 from fsm_llm.core.definitions.role import role_digest
 from fsm_llm.core.names import NameCollisionError
+from fsm_llm.core.redaction import REDACTED
 from fsm_llm.logging import logger
 from fsm_llm.runtime import (
     EventType,
@@ -206,10 +210,17 @@ def _request_body(
     max_seconds: float | None,
 ) -> dict[str, Any]:
     """The ``request`` of a running record: the target, the declared inputs as recorded values
-    and the budgets of the call (evidence and durable intent, never an instruction to settle)."""
+    and the budgets of the call (evidence and durable intent, never an instruction to settle).
+
+    A parameter with a secret-looking NAME is recorded as ``REDACTED``: the record is a context
+    value that handlers, a session snapshot and the caller read, and it must not be a second
+    copy of a secret (plan 791517ca D-004; settle never reads it back)."""
     return {
         "target": target,
-        "inputs": {name: _recorded(value) for name, value in inputs.items()},
+        "inputs": {
+            name: REDACTED if is_forbidden_context_entry(name, "") else _recorded(value)
+            for name, value in inputs.items()
+        },
         "max_steps": max_steps,
         "max_seconds": max_seconds,
     }

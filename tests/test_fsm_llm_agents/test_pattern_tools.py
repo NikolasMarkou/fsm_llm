@@ -224,11 +224,8 @@ class TestRefusals:
         with pytest.raises(AgentError, match="'t'"):
             tool_options(_registry(t={"properties": {parameter: {"type": "string"}}}))
 
-    @pytest.mark.parametrize("parameter", ["key", "token", "password", "_hidden"])
-    def test_a_parameter_the_graph_would_pass_must_be_a_public_key_name(
-        self, parameter
-    ):
-        """The memory tools take ``key``: the graph cannot pass it (a call input is a public name)."""
+    @pytest.mark.parametrize("parameter", ["_hidden", "system_x", "visits"])
+    def test_a_parameter_the_graph_would_pass_must_be_a_public_name(self, parameter):
         with pytest.raises(AgentError, match=r"'remember'.*rename the parameter"):
             tool_options(
                 _registry(
@@ -238,6 +235,20 @@ class TestRefusals:
                     }
                 )
             )
+
+    @pytest.mark.parametrize("parameter", ["key", "token", "password"])
+    def test_a_secret_looking_parameter_name_is_passed(self, parameter):
+        """The memory tools take ``key``: it names a tool parameter, not a context key (D-004)."""
+        entry = tool_options(
+            _registry(
+                remember={
+                    "properties": {parameter: {"type": "string"}},
+                    "required": [parameter],
+                }
+            )
+        )[0]
+
+        assert entry["keys"] == [parameter]
 
     def test_a_secret_looking_parameter_the_graph_never_passes_is_fine(self):
         entry = tool_options(

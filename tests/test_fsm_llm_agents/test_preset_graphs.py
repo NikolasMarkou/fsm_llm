@@ -352,22 +352,27 @@ class TestADeviationIsNamed:
         with pytest.raises(AgentError, match=r"is not .*rename the tool"):
             agent.run("q")
 
-    def test_the_memory_tools_of_a_memory_agent_are_refused_by_the_parameter_name(self):
-        """``create_memory_tools`` registers ``remember(key, value)``: a call input must be a public name,
-        so the graph refuses ``key`` (before this step the run died in the loader with a ``ValueError``);
-        the handler loop took it. A memory agent that wants tools of its own names its parameters apart."""
+    def test_the_memory_tools_of_a_memory_agent_run_on_the_graph(self):
+        """``create_memory_tools`` registers ``remember(key, value)``: ``key`` names a tool parameter,
+        not a context key, so the graph passes it as the handler loop did (D-004)."""
         from fsm_llm import WorkingMemory
         from fsm_llm.agents import create_memory_tools
 
+        memory = WorkingMemory()
         registry = ToolRegistry()
-        for tool in create_memory_tools(WorkingMemory()):
+        for tool in create_memory_tools(memory):
             registry.register(tool)
         agent = A.AutoMemoryReactAgent(
-            registry, config=runs._config(), llm_interface=runs.ScriptedModel()
+            registry,
+            config=runs._config(),
+            llm_interface=runs.ScriptedModel(
+                "remember", tool_input={"key": "buy", "value": "milk"}
+            ),
         )
 
-        with pytest.raises(AgentError, match=r"parameter .key..*rename the parameter"):
-            agent.run("remember the milk")
+        agent.run("remember the milk")
+
+        assert memory.get("core", "buy") == "milk"
 
     def test_the_name_of_a_preset_run_is_the_id_of_the_preset(self):
         for name in ("code-review", "verified_react", "auto_memory"):
