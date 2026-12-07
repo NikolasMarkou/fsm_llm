@@ -1332,17 +1332,12 @@
           ],
           [
             "judge",
-            "record",
+            "propose",
             300
           ],
           [
             "propose",
             "critique",
-            100
-          ],
-          [
-            "record",
-            "propose",
             100
           ]
         ],
@@ -1370,11 +1365,6 @@
           [
             "propose",
             true,
-            false
-          ],
-          [
-            "record",
-            false,
             false
           ]
         ]
@@ -1407,17 +1397,12 @@
             ],
             [
               "judge",
-              "record",
+              "propose",
               300
             ],
             [
               "propose",
               "critique",
-              100
-            ],
-            [
-              "record",
-              "propose",
               100
             ]
           ],
@@ -1446,15 +1431,10 @@
               "propose",
               true,
               false
-            ],
-            [
-              "record",
-              false,
-              false
             ]
           ]
         },
-        "states": 6
+        "states": 5
       },
       "route": "file"
     },
@@ -4569,7 +4549,7 @@
     },
     "DebateAgent": {
       "class": "fsm_llm.agents.debate.DebateAgent",
-      "fsm_digest": "2715df5e00f0040d8a4fee9a93416bfaddb25cd7b7750c801ca6c528020ddfb9",
+      "fsm_digest": "5f55f5600206ccb24393b81b04665c15651054475401037b2a11002fd036e832",
       "id": "debate"
     },
     "PlanExecuteAgent": {

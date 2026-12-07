@@ -90,7 +90,6 @@ class DebateStates:
     CRITIQUE = "critique"
     COUNTER = "counter"
     JUDGE = "judge"
-    RECORD = "record"
     CONCLUDE = "conclude"
 
 

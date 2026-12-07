@@ -152,20 +152,20 @@
   "none/plain": "27077dafc9bc0bf8b51a1ec8a4d504404f37f314e6d92357f4d52fcae3d90efd"
  },
  "tests/fixtures/executables/agents/debate.json": {
-  "''/json": "fa62abbd6a699a65170fa8c17b658649cb863be163953714fe06e7e91df7ccab",
-  "''/plain": "a62796212c81dd5e09a7700170475d25bd783c5b830bc96ef197afb3cdeb1ff5",
-  "'hello'/json": "5bf5c290dd490683c87f14a02cdfddac872f6e206b27881f5ded88b01ef326e4",
-  "'hello'/plain": "ab65bb45d5d22102d9fe27bb7f2748b3088b01751a10a16978ea7c217a14f2da",
-  "none/json": "9baf8500529cfb9f051745496f69ba59e3634aa948e6feb5da4df225b8598fbc",
-  "none/plain": "690d1fba5fcc13f79eedfdd5320cc8e6a917ea42ca2d556e713bbb47a3b3f3c4"
+  "''/json": "c4efbfe136028a4cc9fb877992e7e0750037cac20525a760c0666651004a24ff",
+  "''/plain": "7087d29d38a73ba563ec4a1532b5a51249b97ad1b5277c2b69b3e7a36cf86702",
+  "'hello'/json": "7d6967889919751cb6a411a26bebc231a1da8b496d13fbcc1e8804fc8447da4c",
+  "'hello'/plain": "5d48cf4146786659ad4113caf2e4b4dd187b99757562cb0b3a77f946dd11fb68",
+  "none/json": "7073fff3e471651fba15ebfc609de078558385e7bc422b7ca9764dfff4823f88",
+  "none/plain": "84adb0d950a1198a572754cb14e7987112b70ff9dbd1578a44954aa295914b15"
  },
  "tests/fixtures/executables/agents/debate_personas.json": {
-  "''/json": "932757e7a65d8826373af0ce808ff442ce05e28813b0489f65bd8a3cf03ac5c1",
-  "''/plain": "91da8d25ac9838b86db838a768968957595fe3285c5d0e83c1b44dd261095cde",
-  "'hello'/json": "a2b538ffeadfa4f02f39fa689f4d08013e55de40cc273dd2a4deeac87029e6aa",
-  "'hello'/plain": "ea2b9836836772c190b5dd60867a0e26c4b95b89cb8128cbc5f0bfac1e98c7e2",
-  "none/json": "63b6ba5de7b9d502a57788adedfeb20c9fa9ba0b3ff6d10dd748bce97e5244bd",
-  "none/plain": "192276e23a1d9a435dd46918f1df0000df9a7d01e45cd37a47ea73cb1f154d46"
+  "''/json": "69242bc99eae755f577b40dde6960de1465ea993abf3c9b8e2c0a93b7125d4d3",
+  "''/plain": "f814316f9037138b76a985b075fcb40c2988a5686e3320aa0e245d37d9f9f2a4",
+  "'hello'/json": "4b0e38533fe78a78d1b8f1d0c37a787610f0ad9b9d030be7cc91f0910b89ed27",
+  "'hello'/plain": "b99784999be1ab1c5d36e4c4a6009a459af80755b0bb25638f8aee9fe0ef85bc",
+  "none/json": "d746ccdb83541b4316c85160264d0b4f599761dfbe11c0965d1966f5b20c604a",
+  "none/plain": "230159444baa9556a831701807df388a52d7bf0b70bef76d0aaedd66df05b200"
  },
  "tests/fixtures/executables/agents/evalopt.json": {
   "''/json": "dce9aaacf512671dfc7afa8003d4c937f4031df081b4e794226e05510410ca18",
