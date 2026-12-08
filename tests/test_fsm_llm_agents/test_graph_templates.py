@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, ClassVar
 from unittest import mock
 
 import pytest
@@ -587,3 +587,86 @@ class TestToolsOfAnyNameAndNumber:
         ).run(_TASK)
         assert calls == []
         assert "failed (inputs_missing)" in result.final_context["observations"][0]
+
+
+class TestTheRefusalRecordFollowsTheCall:
+    """D-013 of plan 86494fb1: ``refused_actions`` says "was not performed", so it never names a call
+    (the same tool with the same arguments) that ran, before or after the refusal."""
+
+    _ARGS: ClassVar[dict[str, Any]] = {"amount": 5, "unit": "km"}
+    _RECORD = (
+        "convert(['amount', 'unit']): was refused by the human approver and was not "
+        "performed."
+    )
+
+    def _run(
+        self,
+        cls: type,
+        answers: list[bool],
+        later_inputs: tuple[dict[str, Any], ...] = (),
+        fails: bool = False,
+    ) -> tuple[_Shop, Any, str]:
+        """The shop, the result and the context section of the final reply. *answers* answers the asks
+        in order (then the last one again); ask N sets the input the model extracts next."""
+        shop = _Shop()
+        if fails:
+
+            def convert(amount: float, unit: str) -> str:
+                shop.calls.append(("convert", {"amount": amount, "unit": unit}))
+                raise RuntimeError("down")
+
+            shop.tools.get("convert").execute_fn = convert
+        model = runs.ScriptedModel(
+            "convert", tool_input=self._ARGS, terminate_at=None, pass_at=None
+        )
+        later = iter(later_inputs)
+
+        def ask(request: Any) -> bool:
+            shop.asks.append(request)
+            model.tool_input = next(later, model.tool_input)
+            return answers[min(len(shop.asks), len(answers)) - 1]
+
+        result = cls(
+            tools=shop.tools,
+            config=runs._config(),
+            llm_interface=model,
+            hitl=HumanInTheLoop(approval_callback=ask),
+        ).run(_TASK)
+        reply = [
+            t["request"]
+            for t in TestNoInputValueIsRecorded._texts(model)
+            if t["label"] == "reply"
+        ][-1]
+        context = TestNoInputValueIsRecorded._context(reply)
+        return shop, result, json.dumps(context.get("refused_actions") or [])
+
+    @pytest.mark.parametrize("cls", [ReactAgent, ReflexionAgent])
+    def test_a_call_refused_and_then_approved_is_no_longer_called_refused(self, cls):
+        shop, result, shown = self._run(cls, [False, True])
+        assert len(shop.asks) > 1 and shop.calls
+        assert shown == "[]"
+        assert not result.final_context.get("refused_actions")
+
+    @pytest.mark.parametrize("cls", [ReactAgent, ReflexionAgent])
+    def test_a_refused_repeat_of_a_call_that_ran_adds_no_record(self, cls):
+        shop, result, shown = self._run(cls, [True, False])
+        assert len(shop.calls) == 1 and len(shop.asks) > 1
+        assert shown == "[]"
+        assert not result.final_context.get("refused_actions")
+
+    def test_a_call_that_ran_and_failed_is_not_called_refused_either(self):
+        shop, _result, shown = self._run(ReactAgent, [False, True, False], fails=True)
+        assert shop.calls
+        assert shown == "[]"
+
+    def test_the_same_keys_with_other_values_keep_the_record(self):
+        other = {"amount": 7, "unit": "km"}
+        shop, result, shown = self._run(ReactAgent, [False, True], (other,))
+        assert {c[1]["amount"] for c in shop.calls} == {7}
+        assert result.final_context["refused_actions"] == [self._RECORD]
+        assert self._RECORD in json.loads(shown)
+
+    def test_a_call_that_was_only_refused_keeps_its_one_record(self):
+        shop, result, _shown = self._run(ReactAgent, [False])
+        assert shop.calls == [] and len(shop.asks) > 1
+        assert result.final_context["refused_actions"] == [self._RECORD]

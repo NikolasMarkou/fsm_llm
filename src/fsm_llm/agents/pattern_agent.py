@@ -55,6 +55,7 @@ from fsm_llm.agents.pattern_graph import (
     graph_run_output_keys,
     graph_step_ceiling,
     is_graph_pattern,
+    refusal_keeper,
     refuse_unsupported,
 )
 from fsm_llm.agents.pattern_inputs import (
@@ -319,10 +320,17 @@ class PatternAgent(BaseAgent):
         gates = self._wraps_gates()
         raising = self._api_kwargs.get("handler_error_mode") == HandlerErrorMode.RAISE
         records = records_results(self.envelope)
+        refusals = (
+            refusal_keeper(api, conversation_id)
+            if records and self.hitl is not None
+            else None
+        )
 
         async def graph_hook(step: int) -> None:
             if records:
                 cut_observations(api, conversation_id)
+            if refusals:
+                refusals()
             if self._primitives:
                 drop_record_value(api, conversation_id, self._primitives)
             failed = self._primitives and failed_critical_call(

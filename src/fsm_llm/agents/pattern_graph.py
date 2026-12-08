@@ -52,6 +52,12 @@ Interface contract:
   ``call_result.value`` text over ``_SHOWN_VALUE_MAX`` characters is then dropped from the record, whose
   text is already in the observation: the record shows in the prompt. Called before each step of a run
   that records tool results; writes nothing when nothing is over a limit.
+- ``refusal_keeper(api, conversation_id) -> Callable[[], None]``: called before each step of a run with
+  an approver. A ``refused_actions`` entry is dropped when the call it records (same tool, same argument
+  values) runs, and a refused repeat of a call that already ran keeps none. An entry names key names only,
+  so it stays while another call of the same names was refused and never ran. It reads the states
+  ``tool_ran`` and ``call_failed`` of the shipped graphs; a run of the pattern without ``PatternAgent``
+  keeps every entry. No grant and no ask is read or written.
 - ``graph_run_output_keys(envelope) -> frozenset[str]``: the keys the graph writes for itself: the
   document's ``handler_only_keys``, the ``call_result`` record and what a private primitive writes. A caller's ``initial_context`` may
   not seed them (dropped with a WARNING by ``strip_caller_context``, as ``BaseAgent`` drops
@@ -88,7 +94,9 @@ Interface contract:
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping
+import hashlib
+import json
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 from fsm_llm.agents.base import caller_prompt_keys, pattern_run_output_keys
@@ -135,6 +143,7 @@ __all__ = [
     "graph_run_output_keys",
     "graph_step_ceiling",
     "is_graph_pattern",
+    "refusal_keeper",
     "refuse_unsupported",
 ]
 
@@ -277,6 +286,48 @@ def refuse_unsupported(agent: PatternAgent) -> None:
             "a tool: a graph holds no callable. "
             f"{removed}unset callables= (and evaluation_fn=)"
         )
+
+
+# DECISION plan-2026-12-08T081741-86494fb1/D-013
+# `refused_actions` says an action "was not performed", so an entry must not outlive a run of that
+# call (same tool, same argument values). The graph cannot judge this: it records key names only. Do
+# NOT keep the calls in context to compare there (a second copy of the values), do NOT compare key
+# names alone (other values are another call) and do NOT let this touch a grant or an ask.
+def refusal_keeper(api: Any, conversation_id: str) -> Callable[[], None]:
+    """The before-step upkeep of ``refused_actions`` for one conversation (see the module text)."""
+    # (the entry prefix, a digest of the arguments) of each call; held here, never in context
+    performed: set[tuple[str, str]] = set()
+    refused: set[tuple[str, str]] = set()
+
+    def keep() -> None:
+        state = api.get_current_state(conversation_id)
+        raw = api.fsm_manager.copy_raw_context_data(
+            api.get_sub_conversation_id(conversation_id)
+        )
+        record = raw.get(_CALL_RECORD) if raw else None
+        if state in ("tool_ran", "call_failed") and isinstance(record, dict):
+            arguments = json.dumps(
+                raw.get(ContextKeys.TOOL_INPUT), sort_keys=True, default=str
+            )
+            call = (
+                f"{raw.get(ContextKeys.TOOL_NAME)}({raw.get('tool_keys') or []}):",
+                hashlib.sha256(arguments.encode()).hexdigest(),
+            )
+            if state == "tool_ran" and record.get("reason") != "inputs_missing":
+                performed.add(call)
+                refused.discard(call)
+            elif record.get("reason") == "approval_denied" and call not in performed:
+                refused.add(call)
+        # an entry names the keys only: it stays while some call it names was refused and never ran
+        gone = tuple({name for name, _ in performed} - {name for name, _ in refused})
+        entries = raw.get(ContextKeys.REFUSED_ACTIONS) if raw else None
+        if not isinstance(entries, list):
+            return
+        kept = [entry for entry in entries if not str(entry).startswith(gone)]
+        if kept != entries:
+            api.update_context(conversation_id, {ContextKeys.REFUSED_ACTIONS: kept})
+
+    return keep
 
 
 def graph_run_output_keys(envelope: PatternEnvelope) -> frozenset[str]:

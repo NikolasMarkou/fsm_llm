@@ -296,9 +296,7 @@
     "observations": [
      "[Step 1] Tool: danger | Input: your earlier tool_input (keys ['x'], values not repeated here) | Result: danger done"
     ],
-    "refused_actions": [
-     "danger(['x']): was refused by the human approver and was not performed."
-    ],
+    "refused_actions": [],
     "should_terminate": false,
     "task": "do it",
     "tool_input": {
@@ -356,7 +354,7 @@
     {
      "head": "<task>\nYou are the Response Generation component of a state ",
      "messages": 2,
-     "sha256": "ec055fcaba9d09dfa9d0e0b68a7d0689251810f15a893f128deeba93ec30ca74"
+     "sha256": "a7ab83d848e514776cc9ae9937f4039a033366e9eeb197d5617bc7e97f3d468e"
     }
    ],
    "runs": [
@@ -516,9 +514,7 @@
     "observations": [
      "[Step 1] Tool: danger | Input: your earlier tool_input (keys ['x'], values not repeated here) | Result: danger done"
     ],
-    "refused_actions": [
-     "danger(['x']): was refused by the human approver and was not performed."
-    ],
+    "refused_actions": [],
     "should_terminate": false,
     "task": "do it",
     "tool_input": {
@@ -576,7 +572,7 @@
     {
      "head": "<task>\nYou are the Response Generation component of a state ",
      "messages": 2,
-     "sha256": "ec055fcaba9d09dfa9d0e0b68a7d0689251810f15a893f128deeba93ec30ca74"
+     "sha256": "a7ab83d848e514776cc9ae9937f4039a033366e9eeb197d5617bc7e97f3d468e"
     }
    ],
    "runs": [

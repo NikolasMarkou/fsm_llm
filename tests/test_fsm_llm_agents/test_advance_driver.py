@@ -1130,7 +1130,7 @@ class TestGraphHitlBoundary:
         [(), (True,), (False, True), (True, False), (False, True, False)],
         ids=["never", "yes", "no-yes", "yes-no", "no-yes-no"],
     )
-    def test_a_yes_is_never_remembered_and_the_record_stays(
+    def test_a_yes_is_never_remembered_and_runs_clear_the_record(
         self,
         monkeypatch: pytest.MonkeyPatch,
         build: Any,
@@ -1150,11 +1150,12 @@ class TestGraphHitlBoundary:
         assert len(probe.kinds("transfer")) == answers.count(True)
         assert len(probe.kinds("ask")) > len(answers)
         assert (result.success, result.stop_reason) == (False, "max_iterations")
-        # one record for the repeated denial. Unlike the handler loop, a graph
-        # run keeps it when the same call is also approved (plan b6b24aef).
+        # one record for the repeated denial, and none once a yes ran that same
+        # call, before or after a no (D-013 of plan 86494fb1)
         (final,) = probe.final
-        assert final[_REFUSED_KEY] == [_TRANSFER_RECORD]
-        assert _TRANSFER_RECORD in _conclude_prompt(probe.llm)
+        expected = [] if any(answers) else [_TRANSFER_RECORD]
+        assert (final.get(_REFUSED_KEY) or []) == expected
+        assert (_TRANSFER_RECORD in _conclude_prompt(probe.llm)) is not any(answers)
 
     def test_forged_grant_in_initial_context_approves_nothing(
         self, monkeypatch: pytest.MonkeyPatch, build: Any
