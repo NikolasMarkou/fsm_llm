@@ -54,7 +54,8 @@ Interface contract:
   speaking one, its record (possibly empty) is copied under ``CARRIED_CUT_OFF``; step 1 resets it. The run
   loop reads it back with ``carried_cut_off`` when its last turn has no record, so a cut reply is judged
   exactly as the handler path judges it (any cut of the last speaking turn), never an earlier turn's.
-- ``refuse_unsupported(agent)``: ``AgentError`` for what a graph run has no form for: a host callable
+- ``refuse_unsupported(agent)``: ``AgentError`` for an ``approver`` keyword or a ``RoleCatalog`` with
+  tools on a graph that applies ``debate_position``, and for what a graph run has no form for: a host callable
   (``callables=``) that is neither wrapped as a tool (``pattern_callables``: ``evaluation_fn`` of a pattern
   that names it in ``requires.callables``) nor declared by a bound run hook (``run_hooks.hooks.HOOK_CALLABLES``: ``memory`` for the two
   memory hooks; ``ReflexionAgent(evaluation_fn=)`` is the one the handler path took, removed in graph
@@ -82,6 +83,7 @@ from typing import TYPE_CHECKING, Any
 from fsm_llm.agents.base import caller_prompt_keys
 from fsm_llm.agents.constants import Defaults
 from fsm_llm.agents.pattern_callables import (
+    applies_position_tool,
     callable_registry,
     check_wrapped,
     tool_timeout,
@@ -175,12 +177,31 @@ def graph_api_kwargs(agent: PatternAgent) -> dict[str, Any]:
     return out
 
 
+def _refuse_beside_position_tool(agent: PatternAgent) -> None:
+    """``AgentError`` for a host approver or catalog tools on a graph that brings its own tool."""
+    # Said here, before the generic keyword refusal of `graph_api_kwargs` and the engine's
+    # two-registries `ValueError`: both name `tools=` and `hitl=`, which such an agent refuses.
+    if not applies_position_tool(agent.envelope):
+        return
+    remedies = []
+    if "approver" in agent._api_kwargs:
+        remedies.append("drop approver=")
+    if getattr(agent._api_kwargs.get("roles"), "tools", None) is not None:
+        remedies.append("give roles= a RoleCatalog without tools")
+    if remedies:
+        raise AgentError(
+            f"{type(agent).__name__}: a debate runs no host tool and has no role: "
+            + " and ".join(remedies)
+        )
+
+
 def refuse_unsupported(agent: PatternAgent) -> None:
     """Raise ``AgentError`` for what a graph run has no form for (see the module text)."""
     # The run hooks are not refused (plan 791517ca step 2, D1): they run in `PatternAgent.run` around the
     # standard run, in graph mode as on the handler path. What a graph still holds no form for is a host
     # object nobody declared: the one a bound hook reads (`memory`) is the exception.
     check_wrapped(agent.envelope, agent._options)
+    _refuse_beside_position_tool(agent)
     if wrapped_callables(agent.envelope):
         tool_timeout(agent._api_kwargs.get("handler_timeout"))
     allowed = hook_callables(agent.envelope.body.run.hooks) | wrapped_callables(

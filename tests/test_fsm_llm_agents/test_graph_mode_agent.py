@@ -29,15 +29,24 @@ import asyncio
 import json
 import re
 from collections.abc import Callable
-from typing import Any
+from typing import Any, ClassVar
 from unittest import mock
 
 import pytest
 
+from fsm_llm.agents import (
+    DebateAgent,
+    EvaluatorOptimizerAgent,
+    PromptChainAgent,
+    ReactAgent,
+    ReflexionAgent,
+    REWOOAgent,
+)
 from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.base.agent import BaseAgent
 from fsm_llm.agents.base.outcome import TRACE_INPUT_OMITTED
 from fsm_llm.agents.constants import Defaults, StopReason
+from fsm_llm.agents.definitions import AgentConfig, ChainStep
 from fsm_llm.agents.exceptions import BudgetExhaustedError
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_files import PATTERN_ORDER, load_envelope
@@ -1116,3 +1125,59 @@ def _unused(
     _: Callable[..., Any],
 ) -> None:  # keeps the typing import honest for the module
     return None
+
+
+def _limit_agent(name: str, model: Any) -> Any:
+    config = AgentConfig(model="mock-model")
+    if name == "debate":
+        return DebateAgent(config=config, llm_interface=model)
+    if name == "evaluator_optimizer":
+        return EvaluatorOptimizerAgent(
+            evaluation_fn=lambda *a: True, config=config, llm_interface=model
+        )
+    if name == "prompt_chain":
+        step = ChainStep(
+            step_id="one",
+            name="one",
+            extraction_instructions="e",
+            response_instructions="r",
+        )
+        return PromptChainAgent(chain=[step], config=config, llm_interface=model)
+    cls = {"react": ReactAgent, "reflexion": ReflexionAgent, "rewoo": REWOOAgent}[name]
+    return cls(tools=runs._tools(), config=config, llm_interface=model)
+
+
+class TestTheCallerKeyLimit:
+    """A pattern's prompts list at most 256 keys: more is an ``AgentError`` about the caller's keys."""
+
+    #: caller keys each pattern can list: 256 less the keys the pattern lists itself
+    LIMITS: ClassVar[dict[str, int]] = {
+        "debate": 254,
+        "evaluator_optimizer": 254,
+        "prompt_chain": 254,
+        "react": 253,
+        "reflexion": 252,
+        "rewoo": 254,
+    }
+
+    @pytest.mark.parametrize("name", sorted(LIMITS))
+    def test_one_key_too_many_is_an_agent_error_before_any_request(self, name):
+        limit, model = self.LIMITS[name], runs.ScriptedModel()
+        agent = _limit_agent(name, model)
+        context = {f"k{i}": i for i in range(limit + 1)}
+
+        with pytest.raises(AgentError) as caught:
+            agent.run("go", context)
+
+        message = str(caught.value)
+        assert f"at most {limit} caller keys" in message
+        assert f"got {limit + 1}" in message and "initial_context" in message
+        assert "option" not in message
+        assert model.log == []
+
+    @pytest.mark.parametrize("name", sorted(LIMITS))
+    def test_the_limit_itself_still_builds(self, name):
+        agent = _limit_agent(name, runs.ScriptedModel())
+        context = {f"k{i}": i for i in range(self.LIMITS[name])}
+
+        assert agent._fsm_for_run("go", context)["states"]

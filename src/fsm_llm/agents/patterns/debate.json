@@ -59,6 +59,13 @@
               "description": "Proposition ready for critique",
               "priority": 100
             }
+          ],
+          "clear": [
+            "consensus_reached",
+            "proposition",
+            "critique",
+            "counter_argument",
+            "judge_verdict"
           ]
         },
         "critique": {
@@ -318,12 +325,7 @@
                   ]
                 }
               ]
-            },
-            "consensus_reached": null,
-            "proposition": null,
-            "critique": null,
-            "counter_argument": null,
-            "judge_verdict": null
+            }
           }
         },
         "conclude": {

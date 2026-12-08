@@ -4619,7 +4619,7 @@
     },
     "DebateAgent": {
       "class": "fsm_llm.agents.debate.DebateAgent",
-      "fsm_digest": "1ad6afba858aa1985d465c3ac946ed7680e5c5ba5bd2265f58a0219f875a6fcf",
+      "fsm_digest": "c17061677c990a4c0e30cbbce4d4e0c6cd43bee1b04fd4142dd0927e31a9a031",
       "id": "debate"
     },
     "PlanExecuteAgent": {

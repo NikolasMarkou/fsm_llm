@@ -41,16 +41,23 @@ _DEFAULT_JUDGE_PERSONA = (
 # The rules of `patterns/debate.json` (a JSON file holds no comment, so they live here):
 #
 # DECISION plan-2026-09-24T091842-c1d5bfbc/D-009: `consensus_reached` and the round fields are cleared
-# on the arrival of `record`, the one way back to `propose`: never seed them (core extracts a field
+# on the arrival of `propose`, entered again only from `record`: never seed them (core extracts a field
 # only while it is unset) and never clear them on entry to `judge` (that erases a forced verdict,
-# plan-2026-09-24T045559-3e4eb3e5/D-013). The round number is `visits.propose`, so a judge that
+# plan-2026-09-24T045559-3e4eb3e5/D-013).
+#
+# DECISION plan-2026-12-08T020008-45124f77/D-004: they are the `clear` of `propose`. Do NOT clear them
+# with `set` to null in `record`: a `set` key counts as produced, so the event log wrote a false
+# `extraction/miss` each round. Do NOT move the `clear` to `record` either: it runs before `set` and
+# would empty the round record.
+#
+# The round number is `visits.propose`, so a judge that
 # extracts null still counts the round, and the cap edge of `judge` reads it.
 #
 # DECISION plan-2026-11-05T134105-5ed71cf2/D-009: a round is recorded in `debate_rounds` where it ends
 # (the arrival of `record`, or of `conclude`), whatever the judge extracted. Do not record it from a
 # state that runs only when an extraction succeeded.
 #
-# DECISION plan-2026-09-29T103145-06a5ec0a/D-051: `proposition` is the success key and `record` clears
+# DECISION plan-2026-09-29T103145-06a5ec0a/D-051: `proposition` is the success key and `propose` clears
 # it every round, so `conclude` restores the last recorded one that is not empty after `strip()` (the
 # entry of the last round keeps its own blank one); a `conclude` the judge did not reach by its own
 # `consensus_reached` is a forced pass, not a success. The document has no trim: do NOT test for a

@@ -10,14 +10,14 @@
     "sha256": "c08b304e2723ebdf2b0e76b13e542000a9b21bd3f38d014adbc7c79495fa3166"
   },
   "agents/debate": {
-    "digest64": "297698bbfa324f71c45df9368d62353edf20100dc0a9433c54cff16e742c28bc",
-    "fsm_id": "fsm_debate_agent_297698bb",
-    "sha256": "2b4a5b32df01bd29a99841523fef432ef697c1e01212a4ed378d8a48eac1f217"
+    "digest64": "f52aab48d57bfb1ed7adba852e299768cf9e1e3b83d31124d8e37720e4ae973e",
+    "fsm_id": "fsm_debate_agent_f52aab48",
+    "sha256": "685fa2223828eee09f1e712c4696e00ed99e46eec95cee57c4db4b1af1f28141"
   },
   "agents/debate_personas": {
-    "digest64": "24e4e913feb7fa02f704c7ed8807fdc6184469bd2cdce76aa9eb3f141923a825",
-    "fsm_id": "fsm_debate_agent_24e4e913",
-    "sha256": "c5c920633fed4fdb135a36b46cb9a254e20b6648a42a1c7708762ef08699746f"
+    "digest64": "b4f6ec5f758c5ef90ac3a34bd39ddd3a2a18aa2d11ab2cbb7b2dec3011149424",
+    "fsm_id": "fsm_debate_agent_b4f6ec5f",
+    "sha256": "3dbaf1c1145d0c416bc501cba830853be3a73b0c351e9a5ada5a50072b49a4e6"
   },
   "agents/evalopt": {
     "digest64": "68dd7f416141ca1ec8f1c2cc105405d37d8aed34553e0e9b7546dc311cd6d79b",

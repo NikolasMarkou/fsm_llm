@@ -33,7 +33,11 @@ from fsm_llm.agents.prompts import build_debate_field_instructions
 from fsm_llm.core.definitions import AgentError, FieldExtractionResponse
 from fsm_llm.core.definitions.executable_instance import InstantiationError
 from fsm_llm.core.verify.check import check_executable
+from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.engine.roles import RoleCatalog
+from fsm_llm.policy import HumanInTheLoop
+from fsm_llm.runtime import EventLog
 from fsm_llm.tools import ToolDefinition, ToolRegistry
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_debate_fsm
@@ -647,6 +651,15 @@ class TestThePrimitiveIsPrivate:
     def test_no_other_shipped_file_gets_it(self, name):
         assert pc.with_position_tool(pf.load_envelope(name), None) is None
 
+    def test_a_given_registry_is_never_changed(self):
+        own = _lookup_registry()
+
+        got = pc.with_position_tool(pf.load_envelope("debate"), own)
+
+        assert [t.name for t in own.list_tools()] == ["lookup"]
+        assert got is not own
+        assert [t.name for t in got.list_tools()] == ["lookup", pc.POSITION_TOOL]
+
     def test_a_model_written_document_may_not_name_it(self):
         document = pf.load_document("debate")
         document["lifecycle"] = "draft"
@@ -666,6 +679,103 @@ class TestThePrimitiveIsPrivate:
         )
 
         assert pg.graph_api_kwargs(agent)["tools"].get(pc.POSITION_TOOL)
+
+
+def _lookup_registry() -> ToolRegistry:
+    return ToolRegistry().register(
+        ToolDefinition(
+            name="lookup",
+            description="d",
+            parameter_schema={"type": "object", "properties": {}},
+            execute_fn=lambda: 1,
+        )
+    )
+
+
+class TestWhatADebateRefusesFromAHost:
+    """The two keywords that would fight the run's own tool: one error, with what to do."""
+
+    def _refusal(self, **kw: Any) -> str:
+        model = runs.ScriptedModel()
+        with pytest.raises(AgentError) as caught:
+            _agent(llm=model, **kw).run("Find the thing")
+        assert model.log == []
+        message = str(caught.value)
+        assert "hitl=" not in message and "tools=" not in message
+        assert "debate runs no host tool and has no role" in message.lower()
+        return message
+
+    def test_an_approver(self):
+        hitl = HumanInTheLoop(approval_callback=lambda request: True)
+
+        assert "drop approver=" in self._refusal(approver=hitl)
+
+    def test_a_catalog_that_holds_tools(self):
+        for tools in (_lookup_registry(), ToolRegistry()):
+            message = self._refusal(roles=RoleCatalog(tools=tools))
+
+            assert "RoleCatalog without tools" in message
+            assert "approver" not in message
+
+    def test_both_are_named_in_one_error(self):
+        message = self._refusal(
+            approver=HumanInTheLoop(approval_callback=lambda request: True),
+            roles=RoleCatalog(tools=_lookup_registry()),
+        )
+
+        assert "drop approver=" in message and "RoleCatalog without tools" in message
+
+    def test_a_catalog_without_tools_runs(self):
+        result = _agent(num_rounds=1, roles=RoleCatalog()).run("Find the thing")
+
+        assert result.final_context[ContextKeys.DEBATE_ROUNDS]
+
+
+class TestTheRoundClearIsNoExtractionMiss:
+    def test_a_debate_logs_no_miss(self, tmp_path):
+        log = EventLog(tmp_path)
+        DebateAgent(
+            num_rounds=3,
+            config=AgentConfig(model="mock-model"),
+            llm_interface=_model(_rejecting()),
+            event_log=log,
+        ).run("Find the thing")
+        log.close()
+
+        events = [
+            json.loads(line)
+            for path in (tmp_path / "logs").glob("*.jsonl")
+            for line in path.read_text(encoding="utf-8").splitlines()
+        ]
+
+        assert any(e["type"] == "turn/start" for e in events)
+        assert [e["keys"] for e in events if e["type"] == "extraction/miss"] == []
+
+
+class TestTheStepBudgetOfADebate:
+    """The numbers of `docs/executables.md`, "Sizing a host step budget"."""
+
+    def _run(self, rounds: int, max_steps: int):
+        context = RunContext(
+            llm_interface=_model(_rejecting()), budget=RunBudget(max_steps=max_steps)
+        )
+        agent = DebateAgent(
+            num_rounds=rounds,
+            config=AgentConfig(model="mock-model"),
+            context=context,
+        )
+        return agent.run("Find the thing")
+
+    @pytest.mark.parametrize("rounds", [1, 2, 3, 5])
+    def test_n_rounds_cost_seven_n_less_one_steps(self, rounds):
+        assert self._run(rounds, 7 * rounds - 1).final_context[
+            ContextKeys.DEBATE_ROUNDS
+        ]
+        with pytest.raises(AgentError, match="steps limit"):
+            self._run(rounds, 7 * rounds - 2)
+
+    def test_the_agents_own_ceiling(self):
+        assert _agent(num_rounds=5)._step_ceiling(5)[0] == 7 * 5 + 16
 
 
 class TestTheDebateExecutableIsTheFile:

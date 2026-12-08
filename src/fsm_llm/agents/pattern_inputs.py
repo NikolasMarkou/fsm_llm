@@ -50,7 +50,11 @@ from fsm_llm.agents.tools import has_tools
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.core.definitions.executable_instance import instantiate_body
-from fsm_llm.core.definitions.executable_pattern import PatternBodyError, check_option
+from fsm_llm.core.definitions.executable_pattern import (
+    MAX_OPTION_ITEMS,
+    PatternBodyError,
+    check_option,
+)
 from fsm_llm.engine.executables.namespaces import GENERATORS
 from fsm_llm.tools import ToolRegistry
 
@@ -200,6 +204,14 @@ def pattern_fsm(
             body.options.get("context_keys", (ContextKeys.AGENT_FEEDBACK,)),
         )
         keys = loop_field_context_keys((*lead, *context_keys))
+        # the one cap a caller reaches through `initial_context`: name it, not the derived option
+        cap = declared["context_keys"].maxItems or MAX_OPTION_ITEMS
+        if len(keys) > cap:
+            own = len(loop_field_context_keys(lead))
+            raise AgentError(
+                f"initial_context has too many keys for pattern {envelope.id!r}: its prompts "
+                f"can list at most {cap - own} caller keys, got {len(keys) - own}"
+            )
         values["context_keys"] = keys
         if (
             _KEYS_TEXT in envelope.variables

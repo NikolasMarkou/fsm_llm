@@ -2014,6 +2014,16 @@
       "delta": 1,
       "reason": "debate ships as a graph template: handlers/debate.py deleted, D-002 of plan 45124f77 added",
       "token": "plan-2026-12-08T020008-45124f77/D-002"
+    },
+    {
+      "delta": 1,
+      "reason": "D-003 (copy the given registry, keyed on the call target) and D-004 (round keys are the clear of propose) of plan 45124f77 added",
+      "token": "plan-2026-12-08T020008-45124f77/D-003"
+    },
+    {
+      "delta": 1,
+      "reason": "D-003 (copy the given registry, keyed on the call target) and D-004 (round keys are the clear of propose) of plan 45124f77 added",
+      "token": "plan-2026-12-08T020008-45124f77/D-004"
     }
   ]
 }

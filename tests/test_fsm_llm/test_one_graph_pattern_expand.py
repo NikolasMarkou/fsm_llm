@@ -321,7 +321,8 @@ class TestIdentity:
 # `summarize`, `verified_react`): `extends` moved from `react_base` to `react` (and the plain presets
 # dropped their `max_iterations` schema entry), a deliberate change of the file; no other row moved.
 # Step 4 re-took `maker_checker` and step 6 `evaluator_optimizer`, which became graph templates (both
-# identities moved). `debate` was re-taken the same way when it became one.
+# identities moved). `debate` was re-taken the same way when it became one, and again when its round
+# clear moved to the `clear` field (plan 45124f77 step 1.1).
 _BUILTIN_DIGESTS = {
     "auto_memory": (
         "f546b58ccd6ce8439e6aa5c718ef6600b0b1a9e1e532dda3b740bd20a543fc8d",
@@ -336,8 +337,8 @@ _BUILTIN_DIGESTS = {
         None,
     ),
     "debate": (
-        "043900d063078332f55368674a4ba8877ba4d6d1f892241db9e770bb6ef9e0c4",
-        "cda807b7e2f14046f6a6910286ae337879c6895a3ebdd14dca589d38a64eb126",
+        "b88643f9a73c2339efa0d19fbd76105f03e4d4a27eaf049cc4c19b7b04ed4c43",
+        "96dafaffd93790a588e9bf2bb905407fb8ae3dea5f850f9981d310c0e6240eb8",
     ),
     "evaluator_optimizer": (
         "20f017f67bec6835986cd0240a3079542020d10a43ab96dead710f3f2ae0a174",

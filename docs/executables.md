@@ -660,8 +660,9 @@ The requests, the outcome and the trace equal the handler path's, a very long ve
 | `prompt_chain`, five steps: no gate, two gates, all gated | 5, 5, 5 | 5, 9, 15 |
 | `maker_checker`: no revision, one, two | 2, 4, 6 | 2, 4, 6 |
 | `evaluator_optimizer`: passes on the first and on the third evaluation | 2, 6 | 4, 12 |
+| `debate`: 1, 2, 3 and 5 rounds | 4, 8, 12, 20 | 6, 13, 20, 34 |
 
-So a preset costs about 6 steps per tool turn plus 3 (for each attempt of `verified_react`), a chain 1 per step plus 2 per gate, an evaluation 4. A failed or denied call and a stall change the count. To bound a run without cutting a healthy one, give the agent's own ceiling: `8 * max_iterations + 16` for the presets (times `1 + max_verify_retries` for `verified_react`), `2 * max_iterations + 16` for `evaluator_optimizer` and for `prompt_chain` (whose `max_iterations` is 3 per chain step), `max_iterations + 16` for `maker_checker`. Add the steps of every other runner that shares the ledger.
+So a preset costs about 6 steps per tool turn plus 3 (for each attempt of `verified_react`), a chain 1 per step plus 2 per gate, an evaluation 4, a debate of `n` rounds `7n - 1`. A failed or denied call and a stall change the count. To bound a run without cutting a healthy one, give the agent's own ceiling: `8 * max_iterations + 16` for the presets (times `1 + max_verify_retries` for `verified_react`), `2 * max_iterations + 16` for `evaluator_optimizer` and for `prompt_chain` (whose `max_iterations` is 3 per chain step), `max_iterations + 16` for `maker_checker`, `7 * num_rounds + 16` for `debate`. Add the steps of every other runner that shares the ledger.
 
 **The debate graph.** A round whose proposition is only whitespace keeps the earlier position. A graph expression has no trim, so the `position` state applies the private read-only tool `debate_position`, which only the run's own `API` holds; it names the round to restore. A model-written document cannot use it (its call target is on no allow-list), and a failed call ends the run `failed`.
 

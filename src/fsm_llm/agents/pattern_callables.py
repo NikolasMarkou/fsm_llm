@@ -29,9 +29,11 @@ Interface contract (callers: ``pattern_graph``):
   function of an ungated step is ignored). *timeout_seconds* is the host's ``handler_timeout``
   (``tool_timeout``) and bounds the evaluator and each gate. ``AgentError`` for an evaluator or a gated
   step with no function. Empty for a chain with no gate.
-- ``with_position_tool(envelope, registry) -> ToolRegistry | None``: *registry* (a new one for ``None``)
-  with ``debate_position`` added when the file runs no tool of its own (``requires.tools`` ``none``) and a
-  ``call`` state of it names that target; else *registry* as it is. The tool is pure and read-only:
+- ``applies_position_tool(envelope) -> bool``: the file runs no tool of its own (``requires.tools``
+  ``none``) and a ``call`` state of it targets ``debate_position``. Pure, never raises for a loaded file.
+- ``with_position_tool(envelope, registry) -> ToolRegistry | None``: for such a file a NEW registry of
+  *registry*'s tools (none for ``None``) plus ``debate_position``, *registry* itself never changed; else
+  *registry* as it is. The tool is pure and read-only:
   ``(proposition={"v": text}, rounds=debate_rounds)`` gives ``0``, or, when the text is empty after
   ``strip()``, the ``round_num`` of the last recorded round whose proposition is not. It returns a number
   and not the text: a primitive's value is cut at ``MAX_RETURN_VALUE_CHARS``.
@@ -85,6 +87,7 @@ __all__ = [
     "GATE_CALLABLES",
     "GATE_KEYS_OPTION",
     "POSITION_TOOL",
+    "applies_position_tool",
     "callable_registry",
     "check_wrapped",
     "checked_extra_keys",
@@ -438,23 +441,36 @@ def position_tool() -> ToolDefinition:
     )
 
 
-# DECISION plan-2026-12-08T020008-45124f77/D-002
-# `debate_position` goes into a registry of the run's own `API` only. Do NOT register it on a
-# registry a caller gave or a model picks tools from (hence `requires.tools` must be "none"), do NOT
-# return the proposition text from it (a tool value is cut at 8,000 characters), and do NOT route its
-# `on_failure` back into the debate: a lost restore must end the run failed, never ok. It is keyed on
-# the call target, not on the id or the class: a preset of the file run by `PatternAgent` needs it
-# too. See decisions.md D-002.
-def with_position_tool(
-    envelope: PatternEnvelope, registry: ToolRegistry | None
-) -> ToolRegistry | None:
-    """*registry* plus ``debate_position`` when the file applies it (see the module text)."""
+def applies_position_tool(envelope: PatternEnvelope) -> bool:
+    """Whether a run of this file gets ``debate_position`` (see the module text)."""
     body: Any = envelope.body.fsm
-    if envelope.requires.tools != "none" or not any(
+    return envelope.requires.tools == "none" and any(
         isinstance(state, Mapping)
         and isinstance(call := state.get("call"), Mapping)
         and call.get("target") == POSITION_TOOL
         for state in body.get("states", {}).values()
-    ):
+    )
+
+
+# DECISION plan-2026-12-08T020008-45124f77/D-002
+# `debate_position` goes into a registry of the run's own `API` only. Do NOT register it on a
+# registry a caller gave or a model picks tools from (hence `requires.tools` must be "none"), do NOT
+# return the proposition text from it (a tool value is cut at 8,000 characters), and do NOT route its
+# `on_failure` back into the debate: a lost restore must end the run failed, never ok. See
+# decisions.md D-002.
+# DECISION plan-2026-12-08T020008-45124f77/D-003
+# Keyed on the call target, not on the id or the class: a host's own copy of the graph with its texts
+# written in, run by `PatternAgent`, needs the tool too (the shipped file itself runs only through
+# `DebateAgent`, which fills its variables). The given registry is copied: do NOT register into it.
+# See decisions.md D-003.
+def with_position_tool(
+    envelope: PatternEnvelope, registry: ToolRegistry | None
+) -> ToolRegistry | None:
+    """A new registry of *registry*'s tools plus ``debate_position`` when the file applies it, else
+    *registry* itself (see the module text)."""
+    if not applies_position_tool(envelope):
         return registry
-    return (ToolRegistry() if registry is None else registry).register(position_tool())
+    out = ToolRegistry()
+    for tool in [] if registry is None else registry.list_tools():
+        out.register(tool)
+    return out.register(position_tool())

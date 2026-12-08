@@ -30,6 +30,13 @@
           "priority": 100
         }
       ],
+      "clear": [
+        "consensus_reached",
+        "proposition",
+        "critique",
+        "counter_argument",
+        "judge_verdict"
+      ],
       "origin": "debate_graph"
     },
     "critique": {
@@ -291,12 +298,7 @@
               ]
             }
           ]
-        },
-        "consensus_reached": null,
-        "proposition": null,
-        "critique": null,
-        "counter_argument": null,
-        "judge_verdict": null
+        }
       },
       "origin": "debate_graph"
     },
