@@ -2204,6 +2204,11 @@
       "delta": -1,
       "reason": "plan e2f26d0e step 2: the generator path of a pattern body is deleted with its function _generated, so the D-019 rule (check a generator's output) has nothing left to bind",
       "token": "plan-2026-11-24T043150-a555dcfe/D-019"
+    },
+    {
+      "delta": 1,
+      "reason": "plan e2f26d0e step 4: anchor for the shared loop edges of react.json and reflexion.json (a JSON file carries no anchor)",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-009"
     }
   ]
 }

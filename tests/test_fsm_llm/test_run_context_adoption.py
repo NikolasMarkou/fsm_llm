@@ -34,6 +34,8 @@ A fifth deliberate delta (plan b6b24aef step 8, the live smoke): the failed-call
 
 A sixth deliberate delta (plan 791517ca step 9.2, D-017 of that plan): the observation of the graph `react` and `reflexion` now says the call used the model's earlier ``tool_input`` and the denied-call feedback has its own sentence. Eleven cases were rewritten in place, and only these leaves: the request ``sha256`` of `PG-agent` `react_ok`, `react_arun`, `react_stream`, `react_max_iterations`, `react_timeout`, `react_tool_error`, `react_cut_reply` and `reflexion_ok`, and the ``template_identity`` of `PG-adapters` `pattern_react_ok`, `pattern_react_seconds` and `pattern_react_cancelled`. A script compared the whole matrix of the parent and of the tree and showed that each moved request is the parent's with the changed lines rewritten.
 
+A seventh deliberate delta (plan e2f26d0e step 4, D-009 of that plan): the shipped ``react.json`` writes its shared loop edges once through ``$each``, so its TEMPLATE identity moved. Only the ``template_identity`` leaf of `PG-adapters` `pattern_react_ok`, `pattern_react_seconds` and `pattern_react_cancelled` was rewritten; every instance identity, ``fsm_id`` and request hash is unchanged.
+
 The file also holds one class per runner (the agent, the reasoning engine) and the cross-runner
 acceptance (step 8): ``TestOneLog``, ``TestOneCancel``, ``TestOneBudget``,
 ``TestOneBudgetOverARunLoop``, ``TestThreeThreadsOneLedger`` and ``TestNoGrant`` run an agent, a

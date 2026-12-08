@@ -325,6 +325,8 @@ class TestIdentity:
 # clear moved to the `clear` field (plan 45124f77 step 1.1), and `rewoo`, `plan_execute` and `orchestrator` when they became one (plan 86494fb1), and `native_fc`
 # when it became a handler-free graph (step 5 of that plan). Step 4.1 re-took it: the trace is
 # no longer written into the inputs of its private tool calls.
+# Plan e2f26d0e step 4 re-took the TEMPLATE identity of `react` and `reflexion`: their shared loop
+# edges are written once through `$each`. Both instance identities did not move.
 _BUILTIN_DIGESTS = {
     "auto_memory": (
         "f546b58ccd6ce8439e6aa5c718ef6600b0b1a9e1e532dda3b740bd20a543fc8d",
@@ -371,11 +373,11 @@ _BUILTIN_DIGESTS = {
     # plan 791517ca step 9.2 (D-017): the observation and denial sentences of `react` and `reflexion` changed;
     # plan 86494fb1 step 8 (D-012): one `call` state for every tool
     "react": (
-        "fe0ccfea3254a1385892fcf373d88539f29847a3293c597f8bd1ea3c344a7e64",
+        "2b5f284917cf9a299b37991ee32a963af9e436166cd7a8b548249fc0fd0a4c4e",
         "2f2079a77152fb18b8d07115516c26beaa5540160c72fd5b8f674d5dd2683caa",
     ),
     "reflexion": (
-        "f251a122f748a63d7d3d018f6611b4081aace3b5e3069c36e8b27d0caab57f4c",
+        "e253aafdbc5ad18b0de77ba40005ac4ecf93adada12d54dd7f3cdf87107d378b",
         "61247a2939a470ab7cc0d2eac4889fd1724f86bbd1a985701ea0697749a4309e",
     ),
     "rewoo": (

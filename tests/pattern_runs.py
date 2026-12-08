@@ -359,6 +359,12 @@ def graph_doc(name: str) -> Path:
     return TEMPLATES / f"{name.removesuffix('_approval')}.json"
 
 
+def template_states(fsm: dict[str, Any]) -> dict[str, Any]:
+    """The states of a SHIPPED graph template as written. ``react`` and ``reflexion`` produce the
+    key ``states`` through the one-item ``$each`` that binds their shared loop edges."""
+    return fsm["$each"]["do"]["$value"]  # type: ignore[no-any-return]
+
+
 def graph_variants(name: str) -> tuple[str, ...]:
     """The variants a row document name selects (``("approval",)`` for ``*_approval``)."""
     return ("approval",) if name.endswith("_approval") else ()

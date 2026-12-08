@@ -194,7 +194,8 @@ class TestTheGraphDocuments:
         fsm = document["body"]["fsm"]
         assert fsm["template"] == {"id": f"{document['id']}_graph"}
         assert fsm["version"] == "5.0"
-        assert fsm["states"]["run_tool"]["call"]["inputs"] == "tool_input"
+        states = runs.template_states(fsm)
+        assert states["run_tool"]["call"]["inputs"] == "tool_input"
         assert set(document["body"]["options_schema"]["properties"]) == {
             "tools",
             "max_iterations",
@@ -242,7 +243,7 @@ class TestTheGraphDocuments:
         self, name
     ):
         text = runs.graph_doc(name).read_text(encoding="utf-8")
-        states = _template(name)["body"]["fsm"]["states"]
+        states = runs.template_states(_template(name)["body"]["fsm"])
         entry = states["recorded"]["set"]["agent_trace"]["merge"][1]["obj"]
         # D-001 of plan b6b24aef: the key names of the input, never its values
         assert entry[0::2] == [
@@ -272,7 +273,8 @@ class TestTheGraphDocuments:
     def test_the_reflexion_graph_keeps_its_memory_in_a_capped_array_of_obj_entries(
         self,
     ):
-        states = _template("reflexion")["body"]["fsm"]["states"]
+        fsm = _template("reflexion")["body"]["fsm"]
+        states = runs.template_states(fsm)
         remember = states["remember"]["set"]
         entry = remember["episodic_memory"]["merge"][1]["obj"]
         assert entry[0::2] == [
@@ -282,7 +284,7 @@ class TestTheGraphDocuments:
             "reflection",
             "lessons",
         ]
-        assert "timestamp" not in json.dumps(states)
+        assert "timestamp" not in json.dumps(fsm)
         # the cap is the option, the count is the visit counter of the reflect state
         assert "options.max_reflections" in json.dumps(remember)
         assert remember["reflection_count"] == {"var": "visits.reflect"}
