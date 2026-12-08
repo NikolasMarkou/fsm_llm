@@ -238,22 +238,12 @@
             900
           ],
           [
-            "recorded_failed",
+            "recorded",
             "conclude",
             1
           ],
           [
-            "recorded_failed",
-            "think",
-            900
-          ],
-          [
-            "recorded_ok",
-            "conclude",
-            1
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             "think",
             900
           ],
@@ -268,12 +258,12 @@
             900
           ],
           [
-            "run_example_tool",
+            "run_tool",
             "call_failed",
             10
           ],
           [
-            "run_example_tool",
+            "run_tool",
             "tool_ran",
             100
           ],
@@ -289,7 +279,7 @@
           ],
           [
             "select",
-            "run_example_tool",
+            "run_tool",
             3
           ],
           [
@@ -319,13 +309,8 @@
           ],
           [
             "tool_ran",
-            "recorded_failed",
-            2
-          ],
-          [
-            "tool_ran",
-            "recorded_ok",
-            1
+            "recorded",
+            100
           ],
           [
             "warn",
@@ -385,12 +370,7 @@
             false
           ],
           [
-            "recorded_failed",
-            false,
-            false
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             false,
             false
           ],
@@ -400,7 +380,7 @@
             false
           ],
           [
-            "run_example_tool",
+            "run_tool",
             false,
             false
           ],
@@ -520,22 +500,12 @@
               900
             ],
             [
-              "recorded_failed",
+              "recorded",
               "conclude",
               1
             ],
             [
-              "recorded_failed",
-              "think",
-              900
-            ],
-            [
-              "recorded_ok",
-              "conclude",
-              1
-            ],
-            [
-              "recorded_ok",
+              "recorded",
               "think",
               900
             ],
@@ -550,22 +520,12 @@
               900
             ],
             [
-              "run_lookup",
+              "run_tool",
               "call_failed",
               10
             ],
             [
-              "run_lookup",
-              "tool_ran",
-              100
-            ],
-            [
-              "run_respond",
-              "call_failed",
-              10
-            ],
-            [
-              "run_respond",
+              "run_tool",
               "tool_ran",
               100
             ],
@@ -581,13 +541,8 @@
             ],
             [
               "select",
-              "run_lookup",
+              "run_tool",
               3
-            ],
-            [
-              "select",
-              "run_respond",
-              4
             ],
             [
               "stalled",
@@ -616,13 +571,8 @@
             ],
             [
               "tool_ran",
-              "recorded_failed",
-              2
-            ],
-            [
-              "tool_ran",
-              "recorded_ok",
-              1
+              "recorded",
+              100
             ],
             [
               "warn",
@@ -682,12 +632,7 @@
               false
             ],
             [
-              "recorded_failed",
-              false,
-              false
-            ],
-            [
-              "recorded_ok",
+              "recorded",
               false,
               false
             ],
@@ -697,12 +642,7 @@
               false
             ],
             [
-              "run_lookup",
-              false,
-              false
-            ],
-            [
-              "run_respond",
+              "run_tool",
               false,
               false
             ],
@@ -738,7 +678,7 @@
             ]
           ]
         },
-        "states": 20
+        "states": 18
       },
       "route": "file"
     },
@@ -821,22 +761,12 @@
             900
           ],
           [
-            "recorded_failed",
+            "recorded",
             "conclude",
             1
           ],
           [
-            "recorded_failed",
-            "think",
-            900
-          ],
-          [
-            "recorded_ok",
-            "conclude",
-            1
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             "think",
             900
           ],
@@ -851,12 +781,12 @@
             900
           ],
           [
-            "run_example_tool",
+            "run_tool",
             "call_failed",
             10
           ],
           [
-            "run_example_tool",
+            "run_tool",
             "tool_ran",
             100
           ],
@@ -872,7 +802,7 @@
           ],
           [
             "select",
-            "run_example_tool",
+            "run_tool",
             3
           ],
           [
@@ -902,13 +832,8 @@
           ],
           [
             "tool_ran",
-            "recorded_failed",
-            2
-          ],
-          [
-            "tool_ran",
-            "recorded_ok",
-            1
+            "recorded",
+            100
           ],
           [
             "warn",
@@ -968,12 +893,7 @@
             false
           ],
           [
-            "recorded_failed",
-            false,
-            false
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             false,
             false
           ],
@@ -983,7 +903,7 @@
             false
           ],
           [
-            "run_example_tool",
+            "run_tool",
             false,
             false
           ],
@@ -1106,22 +1026,12 @@
             900
           ],
           [
-            "recorded_failed",
+            "recorded",
             "conclude",
             1
           ],
           [
-            "recorded_failed",
-            "think",
-            900
-          ],
-          [
-            "recorded_ok",
-            "conclude",
-            1
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             "think",
             900
           ],
@@ -1136,12 +1046,12 @@
             900
           ],
           [
-            "run_example_tool",
+            "run_tool",
             "call_failed",
             10
           ],
           [
-            "run_example_tool",
+            "run_tool",
             "tool_ran",
             100
           ],
@@ -1157,7 +1067,7 @@
           ],
           [
             "select",
-            "run_example_tool",
+            "run_tool",
             3
           ],
           [
@@ -1187,13 +1097,8 @@
           ],
           [
             "tool_ran",
-            "recorded_failed",
-            2
-          ],
-          [
-            "tool_ran",
-            "recorded_ok",
-            1
+            "recorded",
+            100
           ],
           [
             "warn",
@@ -1253,12 +1158,7 @@
             false
           ],
           [
-            "recorded_failed",
-            false,
-            false
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             false,
             false
           ],
@@ -1268,7 +1168,7 @@
             false
           ],
           [
-            "run_example_tool",
+            "run_tool",
             false,
             false
           ],
@@ -2531,22 +2431,12 @@
             900
           ],
           [
-            "recorded_failed",
+            "recorded",
             "conclude",
             1
           ],
           [
-            "recorded_failed",
-            "think",
-            900
-          ],
-          [
-            "recorded_ok",
-            "conclude",
-            1
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             "think",
             900
           ],
@@ -2561,12 +2451,12 @@
             900
           ],
           [
-            "run_example_tool",
+            "run_tool",
             "call_failed",
             10
           ],
           [
-            "run_example_tool",
+            "run_tool",
             "tool_ran",
             100
           ],
@@ -2582,7 +2472,7 @@
           ],
           [
             "select",
-            "run_example_tool",
+            "run_tool",
             3
           ],
           [
@@ -2612,13 +2502,8 @@
           ],
           [
             "tool_ran",
-            "recorded_failed",
-            2
-          ],
-          [
-            "tool_ran",
-            "recorded_ok",
-            1
+            "recorded",
+            100
           ],
           [
             "warn",
@@ -2678,12 +2563,7 @@
             false
           ],
           [
-            "recorded_failed",
-            false,
-            false
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             false,
             false
           ],
@@ -2693,7 +2573,7 @@
             false
           ],
           [
-            "run_example_tool",
+            "run_tool",
             false,
             false
           ],
@@ -2813,22 +2693,12 @@
               900
             ],
             [
-              "recorded_failed",
+              "recorded",
               "conclude",
               1
             ],
             [
-              "recorded_failed",
-              "think",
-              900
-            ],
-            [
-              "recorded_ok",
-              "conclude",
-              1
-            ],
-            [
-              "recorded_ok",
+              "recorded",
               "think",
               900
             ],
@@ -2843,12 +2713,12 @@
               900
             ],
             [
-              "run_lookup",
+              "run_tool",
               "call_failed",
               10
             ],
             [
-              "run_lookup",
+              "run_tool",
               "tool_ran",
               100
             ],
@@ -2864,7 +2734,7 @@
             ],
             [
               "select",
-              "run_lookup",
+              "run_tool",
               3
             ],
             [
@@ -2894,13 +2764,8 @@
             ],
             [
               "tool_ran",
-              "recorded_failed",
-              2
-            ],
-            [
-              "tool_ran",
-              "recorded_ok",
-              1
+              "recorded",
+              100
             ],
             [
               "warn",
@@ -2960,12 +2825,7 @@
               false
             ],
             [
-              "recorded_failed",
-              false,
-              false
-            ],
-            [
-              "recorded_ok",
+              "recorded",
               false,
               false
             ],
@@ -2975,7 +2835,7 @@
               false
             ],
             [
-              "run_lookup",
+              "run_tool",
               false,
               false
             ],
@@ -3011,7 +2871,7 @@
             ]
           ]
         },
-        "states": 19
+        "states": 18
       },
       "route": "file"
     },
@@ -3094,22 +2954,12 @@
             900
           ],
           [
-            "recorded_failed",
+            "recorded",
             "conclude",
             1
           ],
           [
-            "recorded_failed",
-            "think",
-            900
-          ],
-          [
-            "recorded_ok",
-            "conclude",
-            1
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             "think",
             900
           ],
@@ -3124,22 +2974,12 @@
             900
           ],
           [
-            "run_lookup",
+            "run_tool",
             "call_failed",
             10
           ],
           [
-            "run_lookup",
-            "tool_ran",
-            100
-          ],
-          [
-            "run_reason",
-            "call_failed",
-            10
-          ],
-          [
-            "run_reason",
+            "run_tool",
             "tool_ran",
             100
           ],
@@ -3155,13 +2995,8 @@
           ],
           [
             "select",
-            "run_lookup",
+            "run_tool",
             3
-          ],
-          [
-            "select",
-            "run_reason",
-            4
           ],
           [
             "stalled",
@@ -3190,13 +3025,8 @@
           ],
           [
             "tool_ran",
-            "recorded_failed",
-            2
-          ],
-          [
-            "tool_ran",
-            "recorded_ok",
-            1
+            "recorded",
+            100
           ],
           [
             "warn",
@@ -3256,12 +3086,7 @@
             false
           ],
           [
-            "recorded_failed",
-            false,
-            false
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             false,
             false
           ],
@@ -3271,12 +3096,7 @@
             false
           ],
           [
-            "run_lookup",
-            false,
-            false
-          ],
-          [
-            "run_reason",
+            "run_tool",
             false,
             false
           ],
@@ -3392,22 +3212,12 @@
               900
             ],
             [
-              "recorded_failed",
+              "recorded",
               "conclude",
               1
             ],
             [
-              "recorded_failed",
-              "think",
-              900
-            ],
-            [
-              "recorded_ok",
-              "conclude",
-              1
-            ],
-            [
-              "recorded_ok",
+              "recorded",
               "think",
               900
             ],
@@ -3422,22 +3232,12 @@
               900
             ],
             [
-              "run_lookup",
+              "run_tool",
               "call_failed",
               10
             ],
             [
-              "run_lookup",
-              "tool_ran",
-              100
-            ],
-            [
-              "run_reason",
-              "call_failed",
-              10
-            ],
-            [
-              "run_reason",
+              "run_tool",
               "tool_ran",
               100
             ],
@@ -3453,13 +3253,8 @@
             ],
             [
               "select",
-              "run_lookup",
+              "run_tool",
               3
-            ],
-            [
-              "select",
-              "run_reason",
-              4
             ],
             [
               "stalled",
@@ -3488,13 +3283,8 @@
             ],
             [
               "tool_ran",
-              "recorded_failed",
-              2
-            ],
-            [
-              "tool_ran",
-              "recorded_ok",
-              1
+              "recorded",
+              100
             ],
             [
               "warn",
@@ -3554,12 +3344,7 @@
               false
             ],
             [
-              "recorded_failed",
-              false,
-              false
-            ],
-            [
-              "recorded_ok",
+              "recorded",
               false,
               false
             ],
@@ -3569,12 +3354,7 @@
               false
             ],
             [
-              "run_lookup",
-              false,
-              false
-            ],
-            [
-              "run_reason",
+              "run_tool",
               false,
               false
             ],
@@ -3610,7 +3390,7 @@
             ]
           ]
         },
-        "states": 20
+        "states": 18
       },
       "route": "builder"
     },
@@ -3708,22 +3488,12 @@
             900
           ],
           [
-            "recorded_failed",
+            "recorded",
             "conclude",
             1
           ],
           [
-            "recorded_failed",
-            "evaluate",
-            900
-          ],
-          [
-            "recorded_ok",
-            "conclude",
-            1
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             "evaluate",
             900
           ],
@@ -3748,12 +3518,12 @@
             100
           ],
           [
-            "run_example_tool",
+            "run_tool",
             "call_failed",
             10
           ],
           [
-            "run_example_tool",
+            "run_tool",
             "tool_ran",
             100
           ],
@@ -3769,7 +3539,7 @@
           ],
           [
             "select",
-            "run_example_tool",
+            "run_tool",
             3
           ],
           [
@@ -3799,13 +3569,8 @@
           ],
           [
             "tool_ran",
-            "recorded_failed",
-            2
-          ],
-          [
-            "tool_ran",
-            "recorded_ok",
-            1
+            "recorded",
+            100
           ],
           [
             "warn",
@@ -3870,12 +3635,7 @@
             false
           ],
           [
-            "recorded_failed",
-            false,
-            false
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             false,
             false
           ],
@@ -3895,7 +3655,7 @@
             false
           ],
           [
-            "run_example_tool",
+            "run_tool",
             false,
             false
           ],
@@ -4030,22 +3790,12 @@
               900
             ],
             [
-              "recorded_failed",
+              "recorded",
               "conclude",
               1
             ],
             [
-              "recorded_failed",
-              "evaluate",
-              900
-            ],
-            [
-              "recorded_ok",
-              "conclude",
-              1
-            ],
-            [
-              "recorded_ok",
+              "recorded",
               "evaluate",
               900
             ],
@@ -4070,12 +3820,12 @@
               100
             ],
             [
-              "run_lookup",
+              "run_tool",
               "call_failed",
               10
             ],
             [
-              "run_lookup",
+              "run_tool",
               "tool_ran",
               100
             ],
@@ -4091,7 +3841,7 @@
             ],
             [
               "select",
-              "run_lookup",
+              "run_tool",
               3
             ],
             [
@@ -4121,13 +3871,8 @@
             ],
             [
               "tool_ran",
-              "recorded_failed",
-              2
-            ],
-            [
-              "tool_ran",
-              "recorded_ok",
-              1
+              "recorded",
+              100
             ],
             [
               "warn",
@@ -4192,12 +3937,7 @@
               false
             ],
             [
-              "recorded_failed",
-              false,
-              false
-            ],
-            [
-              "recorded_ok",
+              "recorded",
               false,
               false
             ],
@@ -4217,7 +3957,7 @@
               false
             ],
             [
-              "run_lookup",
+              "run_tool",
               false,
               false
             ],
@@ -4253,7 +3993,7 @@
             ]
           ]
         },
-        "states": 22
+        "states": 21
       },
       "route": "file"
     },
@@ -4465,22 +4205,12 @@
             900
           ],
           [
-            "recorded_failed",
+            "recorded",
             "conclude",
             1
           ],
           [
-            "recorded_failed",
-            "think",
-            900
-          ],
-          [
-            "recorded_ok",
-            "conclude",
-            1
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             "think",
             900
           ],
@@ -4495,12 +4225,12 @@
             900
           ],
           [
-            "run_example_tool",
+            "run_tool",
             "call_failed",
             10
           ],
           [
-            "run_example_tool",
+            "run_tool",
             "tool_ran",
             100
           ],
@@ -4516,7 +4246,7 @@
           ],
           [
             "select",
-            "run_example_tool",
+            "run_tool",
             3
           ],
           [
@@ -4546,13 +4276,8 @@
           ],
           [
             "tool_ran",
-            "recorded_failed",
-            2
-          ],
-          [
-            "tool_ran",
-            "recorded_ok",
-            1
+            "recorded",
+            100
           ],
           [
             "warn",
@@ -4612,12 +4337,7 @@
             false
           ],
           [
-            "recorded_failed",
-            false,
-            false
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             false,
             false
           ],
@@ -4627,7 +4347,7 @@
             false
           ],
           [
-            "run_example_tool",
+            "run_tool",
             false,
             false
           ],
@@ -4756,22 +4476,12 @@
             900
           ],
           [
-            "recorded_failed",
+            "recorded",
             "conclude",
             1
           ],
           [
-            "recorded_failed",
-            "think",
-            900
-          ],
-          [
-            "recorded_ok",
-            "conclude",
-            1
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             "think",
             900
           ],
@@ -4786,12 +4496,12 @@
             900
           ],
           [
-            "run_example_tool",
+            "run_tool",
             "call_failed",
             10
           ],
           [
-            "run_example_tool",
+            "run_tool",
             "tool_ran",
             100
           ],
@@ -4807,7 +4517,7 @@
           ],
           [
             "select",
-            "run_example_tool",
+            "run_tool",
             3
           ],
           [
@@ -4837,13 +4547,8 @@
           ],
           [
             "tool_ran",
-            "recorded_failed",
-            2
-          ],
-          [
-            "tool_ran",
-            "recorded_ok",
-            1
+            "recorded",
+            100
           ],
           [
             "warn",
@@ -4903,12 +4608,7 @@
             false
           ],
           [
-            "recorded_failed",
-            false,
-            false
-          ],
-          [
-            "recorded_ok",
+            "recorded",
             false,
             false
           ],
@@ -4918,7 +4618,7 @@
             false
           ],
           [
-            "run_example_tool",
+            "run_tool",
             false,
             false
           ],
@@ -5038,22 +4738,12 @@
               900
             ],
             [
-              "recorded_failed",
+              "recorded",
               "conclude",
               1
             ],
             [
-              "recorded_failed",
-              "think",
-              900
-            ],
-            [
-              "recorded_ok",
-              "conclude",
-              1
-            ],
-            [
-              "recorded_ok",
+              "recorded",
               "think",
               900
             ],
@@ -5068,12 +4758,12 @@
               900
             ],
             [
-              "run_lookup",
+              "run_tool",
               "call_failed",
               10
             ],
             [
-              "run_lookup",
+              "run_tool",
               "tool_ran",
               100
             ],
@@ -5089,7 +4779,7 @@
             ],
             [
               "select",
-              "run_lookup",
+              "run_tool",
               3
             ],
             [
@@ -5119,13 +4809,8 @@
             ],
             [
               "tool_ran",
-              "recorded_failed",
-              2
-            ],
-            [
-              "tool_ran",
-              "recorded_ok",
-              1
+              "recorded",
+              100
             ],
             [
               "warn",
@@ -5185,12 +4870,7 @@
               false
             ],
             [
-              "recorded_failed",
-              false,
-              false
-            ],
-            [
-              "recorded_ok",
+              "recorded",
               false,
               false
             ],
@@ -5200,7 +4880,7 @@
               false
             ],
             [
-              "run_lookup",
+              "run_tool",
               false,
               false
             ],
@@ -5236,7 +4916,7 @@
             ]
           ]
         },
-        "states": 19
+        "states": 18
       },
       "route": "file"
     }
@@ -5264,12 +4944,12 @@
     },
     "ReactAgent": {
       "class": "fsm_llm.agents.react.ReactAgent",
-      "fsm_digest": "f73a98b3d9e45f7f3b1392f8c2d8c95f42dbba93776d9f1aeac3f7680066a75b",
+      "fsm_digest": "9d2231ad19cebc7524c3d93dfe64ccc9b40581675e63ba19c2e2f3f6b46689f1",
       "id": "react"
     },
     "ReflexionAgent": {
       "class": "fsm_llm.agents.reflexion.ReflexionAgent",
-      "fsm_digest": "1215c58d72702dc7a74c3482b5e81293734d9fe8b42c159da9b38cc11a0ea4dc",
+      "fsm_digest": "1222de615aaa8228ed24b733cadf3a6152354e3710232cf9ec0a2ea2574723b9",
       "id": "reflexion"
     },
     "SelfConsistencyAgent": {

@@ -63,7 +63,7 @@ class TestConcludeGuardStructure:
             if transition["target_state"] == "conclude"
         }
 
-        assert {"think", "recorded_ok", "recorded_failed"} <= set(edges)
+        assert {"think", "recorded"} <= set(edges)
         for name, logic in edges.items():
             # (should_terminate AND observation_count > 0) OR forced: a forced
             # stop concludes on the flag alone (D-051 of plan 06a5ec0a).

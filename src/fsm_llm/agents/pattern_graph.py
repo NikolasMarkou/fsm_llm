@@ -30,8 +30,7 @@ Interface contract:
   the value of the shipped react and reflexion. ``GRAPH_STEPS_PER_ITERATION`` (8) is the engine steps of the dearest
   think turn of the two shipped graphs (a reflexion turn that runs a tool, evaluates, reflects and
   remembers; a react tool turn costs 6), ``GRAPH_STEP_MARGIN`` (16) covers the start, the conclusion, the
-  stall branch and a denied call. The tool count is NOT an input: the call state of each tool is an
-  alternative of the same turn, never an addition to it. The ceiling is a net under a graph that does not
+  stall branch and a denied call. The tool count is NOT an input: one call state serves every tool. The ceiling is a net under a graph that does not
   stop, never the stop of a healthy one (a forced stop is the graph's own ``max_iterations`` rule, long
   before it); ``test_graph_mode_agent.py`` measures the worst row of both documents against it. ``ceiling >= 1``.
 - ``graph_api_kwargs(agent) -> dict``: ``{"tools": registry, "approver": hitl}`` for the entries the agent
@@ -49,7 +48,7 @@ Interface contract:
 - ``cut_observations(api, conversation_id)``: each recorded observation longer than
   ``Defaults.MAX_OBSERVATION_LENGTH`` is cut with ``smart_truncate``, as ``record_tool_step`` cuts a
   whole entry (a graph builds the entry by an expression, which cannot cut), and only the last
-  ``Defaults.MAX_OBSERVATIONS`` entries are kept. In a ``recorded_ok`` or ``recorded_failed`` state a
+  ``Defaults.MAX_OBSERVATIONS`` entries are kept. In the ``recorded`` state a
   ``call_result.value`` text over ``_SHOWN_VALUE_MAX`` characters is then dropped from the record, whose
   text is already in the observation: the record shows in the prompt. Called before each step of a run
   that records tool results; writes nothing when nothing is over a limit.
@@ -150,7 +149,8 @@ GRAPH_STEP_MARGIN = 16
 # the record of a graph's tool call, the states that have just copied it into an observation, and
 # the most characters of its value left in the record after that
 _CALL_RECORD = "call_result"
-_RECORDED_STATES = ("recorded_ok", "recorded_failed")
+# the shipped graphs record in `recorded`; a user copy of an earlier file has the other two
+_RECORDED_STATES = ("recorded", "recorded_ok", "recorded_failed")
 _SHOWN_VALUE_MAX = 200
 
 
@@ -254,8 +254,8 @@ def refuse_unsupported(agent: PatternAgent) -> None:
     primitives = applied_primitives(agent.envelope)
     if primitives and records_results(agent.envelope):
         raise AgentError(
-            f"pattern {agent.envelope.id!r} applies {list(primitives)} and also generates a "
-            "call state per tool: a run has one or the other"
+            f"pattern {agent.envelope.id!r} applies {list(primitives)} and also "
+            "calls the run's tools: a run has one or the other"
         )
     if primitives or wrapped_callables(agent.envelope):
         tool_timeout(agent._api_kwargs.get("handler_timeout"))

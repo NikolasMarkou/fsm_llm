@@ -190,7 +190,7 @@
         "max_steps": null,
         "target": "danger"
        },
-       "state": "run_danger",
+       "state": "run_tool",
        "status": "running",
        "target": "danger",
        "template_identity": "c08a21aab20ec60a000d42bb67756b1ac613697a7d06ff3ed8a458385d679b1c"
@@ -241,7 +241,7 @@
         "max_steps": null,
         "target": "danger"
        },
-       "state": "run_danger",
+       "state": "run_tool",
        "status": "running",
        "target": "danger",
        "template_identity": "c08a21aab20ec60a000d42bb67756b1ac613697a7d06ff3ed8a458385d679b1c"
@@ -285,7 +285,7 @@
     "call_result": {
      "instance_identity": null,
      "reason": "approval_denied",
-     "state": "run_danger",
+     "state": "run_tool",
      "status": "failed",
      "target": "danger",
      "template_identity": "c08a21aab20ec60a000d42bb67756b1ac613697a7d06ff3ed8a458385d679b1c"
@@ -356,7 +356,7 @@
     {
      "head": "<task>\nYou are the Response Generation component of a state ",
      "messages": 2,
-     "sha256": "c0e7935a109f9e32bb5906426dc03337c040c391a4ac8f1fee4ba06a5efeec60"
+     "sha256": "ec055fcaba9d09dfa9d0e0b68a7d0689251810f15a893f128deeba93ec30ca74"
     }
    ],
    "runs": [
@@ -410,7 +410,7 @@
         "max_steps": null,
         "target": "danger"
        },
-       "state": "run_danger",
+       "state": "run_tool",
        "status": "running",
        "target": "danger",
        "template_identity": "c08a21aab20ec60a000d42bb67756b1ac613697a7d06ff3ed8a458385d679b1c"
@@ -461,7 +461,7 @@
         "max_steps": null,
         "target": "danger"
        },
-       "state": "run_danger",
+       "state": "run_tool",
        "status": "running",
        "target": "danger",
        "template_identity": "c08a21aab20ec60a000d42bb67756b1ac613697a7d06ff3ed8a458385d679b1c"
@@ -505,7 +505,7 @@
     "call_result": {
      "instance_identity": null,
      "reason": "approval_denied",
-     "state": "run_danger",
+     "state": "run_tool",
      "status": "failed",
      "target": "danger",
      "template_identity": "c08a21aab20ec60a000d42bb67756b1ac613697a7d06ff3ed8a458385d679b1c"
@@ -576,7 +576,7 @@
     {
      "head": "<task>\nYou are the Response Generation component of a state ",
      "messages": 2,
-     "sha256": "c0e7935a109f9e32bb5906426dc03337c040c391a4ac8f1fee4ba06a5efeec60"
+     "sha256": "ec055fcaba9d09dfa9d0e0b68a7d0689251810f15a893f128deeba93ec30ca74"
     }
    ],
    "runs": [
@@ -1029,7 +1029,7 @@
     "call_result": {
      "instance_identity": null,
      "reason": null,
-     "state": "run_add",
+     "state": "run_tool",
      "status": "ok",
      "target": "add",
      "template_identity": "2f0c63d660b11e3715bc2ec9c1a66df99a7f53a84dba8931cca2df13df30f356",
@@ -1084,7 +1084,7 @@
     {
      "head": "<task>\nYou are the Response Generation component of a state ",
      "messages": 2,
-     "sha256": "949e662dd7bdf32a5e7cb92989ae2e75a236ab53a2bb8f320259bfaae36c7d6f"
+     "sha256": "4327707c7d2f182f114c2595ac67e59bd7d128b8ee62ec5e5767f678effaebfa"
     }
    ],
    "status": "ok",
@@ -1136,7 +1136,7 @@
     "call_result": {
      "instance_identity": null,
      "reason": null,
-     "state": "run_add",
+     "state": "run_tool",
      "status": "ok",
      "target": "add",
      "template_identity": "2f0c63d660b11e3715bc2ec9c1a66df99a7f53a84dba8931cca2df13df30f356",
@@ -1191,7 +1191,7 @@
     {
      "head": "<task>\nYou are the Response Generation component of a state ",
      "messages": 2,
-     "sha256": "949e662dd7bdf32a5e7cb92989ae2e75a236ab53a2bb8f320259bfaae36c7d6f"
+     "sha256": "4327707c7d2f182f114c2595ac67e59bd7d128b8ee62ec5e5767f678effaebfa"
     }
    ],
    "status": "ok",

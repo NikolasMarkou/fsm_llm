@@ -512,11 +512,11 @@ class TestReflexionAsksFirst:
         assert "ask:danger" in log[:first_run], f"tool ran before the ask: {log}"
         assert log.count("danger") == 1, f"one approval ran more than once: {log}"
 
-    def test_the_fsm_marks_every_call_state_for_approval_under_policy_and_none_otherwise(
+    def test_the_fsm_marks_the_call_state_for_approval_under_policy_and_none_otherwise(
         self,
     ):
-        """The graph has no ``await_approval`` state: the approval variant sets ``approval_required`` on each
-        generated call state and the engine asks once per visit (D-001 of plan 984b4c50)."""
+        """The graph has no ``await_approval`` state: the approval variant sets ``approval_required`` on its
+        call state and the engine asks once per visit (D-001 of plan 984b4c50)."""
         agent = ReflexionAgent(
             tools=_registry([], "danger"),
             config=_config(),
@@ -526,7 +526,8 @@ class TestReflexionAsksFirst:
         assert agent._hitl_active is True
         gated = agent._fsm_for_run("t", None)["states"]
         assert "await_approval" not in gated
-        assert gated["run_danger"]["set"]["approval_required"] is True
+        assert [n for n, s in gated.items() if s.get("call")] == ["run_tool"]
+        assert gated["run_tool"]["set"]["approval_required"] is True
         from tests import pattern_runs as runs
 
         plain = ReflexionAgent(

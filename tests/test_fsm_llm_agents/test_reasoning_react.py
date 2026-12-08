@@ -287,7 +287,7 @@ class TestReasoningReactIsAReactAgent:
         assert agent._graph and agent.envelope.id == "react"
         assert agent._agent_type == "reasoning_react"
         states = agent._fsm_for_run("t", None)["states"]
-        assert states["run_reason"]["call"]["target"] == "reason"
+        assert states["run_tool"]["call"]["choose"]["targets"] == ["reason"]
 
 
 class TestReasoningReactAgentInterception:

@@ -1150,21 +1150,27 @@ class TestAgentRunEventsOnTheCoreLoop:
         assert (managed.status, managed.error) == ("completed", None)
         assert managed.result.answer == _REACT_ANSWER
         # Plan b6b24aef step 5: ``react`` is a graph template, so the run walks the generated call state
-        # (``select`` routes to ``run_lookup``, the engine applies the tool, ``tool_ran`` and
-        # ``recorded_ok`` write the trace) where the handler loop had ``think > act > think``.
+        # (``select`` routes to ``run_tool``, the engine applies the tool, ``tool_ran`` and
+        # ``recorded`` write the trace) where the handler loop had ``think > act > think``.
         path_full = _event_path(mgr._collectors[managed.instance_id])
         assert _event_path(mgr.global_collector) == path_full
         transitions = [e for e in path_full if e.startswith("state_transition:")]
         assert transitions == [
             "state_transition:start>think",
             "state_transition:think>select",
-            "state_transition:select>run_lookup",
-            "state_transition:run_lookup>tool_ran",
-            "state_transition:tool_ran>recorded_ok",
-            "state_transition:recorded_ok>think",
+            "state_transition:select>run_tool",
+            "state_transition:run_tool>tool_ran",
+            "state_transition:tool_ran>recorded",
+            "state_transition:recorded>think",
             "state_transition:think>conclude",
             "state_transition:conclude>done_ok",
         ]
+        # the one call state serves every tool, so its transition event names the tool
+        assert [
+            e.data["tool_name"]
+            for e in mgr._collectors[managed.instance_id].get_events(limit=0)
+            if e.target_state == "run_tool"
+        ] == ["lookup"]
         # lifecycle events bracket the run, in order; every step has its pre and its post observer
         assert path_full[:2] == ["instance_launched", "agent_started"]
         assert path_full[-4:] == [

@@ -70,7 +70,7 @@ class TestTheShape:
 
     def test_a_tool_with_no_parameter_passes_no_key(self):
         entry = _by_name(tool_options(_registry(ping={"properties": {}})))["ping"]
-        assert entry == {"name": "ping", "keys": [], "parameters": []}
+        assert entry == {"name": "ping", "keys": [], "parameters": [], "args": None}
 
     def test_the_result_is_fresh_json_that_shares_nothing_with_the_registry(self):
         registry = _registry(
@@ -204,14 +204,18 @@ class TestRefusals:
         )
         assert len(tool_options(registry)) == MAX_EXPAND_ITEMS
 
-    @pytest.mark.parametrize("name", ["web-search", "a-b-c", "_hidden"])
+    @pytest.mark.parametrize("name", ["_hidden", "-flag"])
     def test_a_tool_name_that_is_no_call_target_is_refused_and_named(self, name):
-        # a tool is a `call` target (starts with a letter or a digit) and its name is part of a state id
-        with pytest.raises(AgentError, match="state id") as caught:
+        # a tool is a `call` target: it starts with a letter or a digit
+        with pytest.raises(AgentError, match="call target") as caught:
             tool_options(_registry(**{name: {"properties": {}}}))
         assert name[:60] in str(caught.value)
 
-    def test_a_leading_digit_is_a_valid_call_target_and_state_id(self):
+    @pytest.mark.parametrize("name", ["web-search", "a-b-c"])
+    def test_a_hyphen_is_part_of_a_call_target(self, name):
+        assert tool_options(_registry(**{name: {"properties": {}}}))[0]["name"] == name
+
+    def test_a_leading_digit_is_a_valid_call_target(self):
         assert (
             tool_options(_registry(**{"9lives": {"properties": {}}}))[0]["name"]
             == "9lives"

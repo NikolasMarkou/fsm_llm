@@ -282,15 +282,15 @@ class TestNoSyntheticTurns:
 
 # (step number, field calls made before it, state it is about to run) of one tool
 # turn and the conclusion: the engine runs the tool inside the step that enters
-# ``run_lookup``.
+# ``run_tool``.
 _HOOK_STEPS = [
     (1, 0, "start"),
     (2, 0, "think"),
     (3, 3, "select"),
-    (4, 3, "run_lookup"),
-    (5, 3, "run_lookup"),
+    (4, 3, "run_tool"),
+    (5, 3, "run_tool"),
     (6, 3, "tool_ran"),
-    (7, 3, "recorded_ok"),
+    (7, 3, "recorded"),
     (8, 3, "think"),
     (9, 6, "conclude"),
 ]
@@ -1183,7 +1183,7 @@ class TestGraphHitlBoundary:
 
         probe.agent.run(_HITL_TASK)
 
-        visits = [step for step in probe.steps if step[0] == "run_transfer"]
+        visits = [step for step in probe.steps if step[0] == "run_tool"]
         assert visits
         assert all(kinds == [] for _, kinds, _, _ in visits)
         assert probe.llm.calls("extract_bulk_data") == []
@@ -1259,7 +1259,7 @@ class TestVerifiedReactReflectEveryN:
 
     NAMED DEVIATION from the handler loop the preset had: the hook counts CORE STEPS, and a graph turn
     takes more steps than the handler loop did (``start``, ``think``, ``select``, the call state of the
-    tool, ``tool_ran``, ``recorded_ok``, ``think`` again, ``conclude`` against ``think``, ``act``, ``think``),
+    tool, ``tool_ran``, ``recorded``, ``think`` again, ``conclude`` against ``think``, ``act``, ``think``),
     so the first note lands at step 2, the first ``think`` of the run, and is read by the first
     ``tool_name`` request already (the handler loop's first request saw none)."""
 

@@ -220,7 +220,7 @@ def pattern_fsm(
     if "schema_field_names" in declared:
         values["schema_field_names"] = _schema_field_names(output_schema)
     if "tools" in declared:
-        # a graph pattern generates one call state per tool (plan b6b24aef): the option is the
+        # a graph pattern reads its tool calls from this option (plan b6b24aef): the option is the
         # run's registry read by `pattern_tools.tool_options`, never a caller's value
         # ... except for a template that declares `without_tools`: it is built with none (its variant is selected above)
         values["tools"] = tool_options(

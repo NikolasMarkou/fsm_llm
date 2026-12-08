@@ -1,22 +1,25 @@
 """The ``tools`` option of a graph pattern: one entry per tool of a run (plan b6b24aef, step 2, D-005).
 
 A graph pattern (``react``, ``reflexion``) is a TEMPLATE: its ``body.fsm`` carries a ``template``
-header and generates one ``call`` state per tool with ``$each`` over the option ``tools``. This
-module is the one reading of a ``ToolRegistry`` as that option, so the agent, the tests and the
-document all see the same shape.
+header and ONE ``call`` state whose ``choose`` list, key names and argument object are read from the
+option ``tools`` (``$each``). This module is the one reading of a ``ToolRegistry`` as that option, so
+the agent, the tests and the document all see the same shape.
 
 Interface contract:
 
 - ``tool_options(registry) -> list[dict]``: the value of the ``tools`` option for *registry*, in
   registry order. Each entry is ``{"name": str, "keys": [str, ...], "parameters": [<parameter>,
-  ...]}``: ``keys`` are the parameter names the generated ``call`` state passes (every ``source``
-  but ``"skip"``, in schema order; empty for a tool the graph calls with no input) and each
+  ...], "args": <JsonLogic or None>}``: ``keys`` are the parameter names the ``call`` state passes
+  (every ``source`` but ``"skip"``, in schema order; empty for a tool the graph calls with no input).
+  ``args`` builds the argument object of the call from the context when the call state is entered
+  (``None`` for no input): the passed parameters by ``source`` (input, task, task_list, default), or
+  the text ``"missing"`` when one of them has no value, which ends the call ``inputs_missing``. Each
   parameter ``{"name": str, "required": bool, "type": str, "source": str}`` plus ``"default"`` for
   a parameter whose ``source`` is ``"default"``. ``type`` is the JSON Schema type (``""`` when
   the schema has none or several). ``required`` follows the agents' convention
   (``recover_tool_input``): a name listed in ``required``, or every property when the schema has
   no ``required`` key (``describe_tool`` reads that case as all optional; a graph must pass the
-  parameter, so it does not). ``source`` is what the generated ``call`` state passes (D-005):
+  parameter, so it does not). ``source`` is what the ``call`` state passes (D-005):
   ``"input"`` the model's ``tool_input.<name>``; ``"task"`` / ``"task_list"`` the same, or the task
   text / a one-element list of it when the model gave no input at all (the one required parameter
   of a string / array type, as ``recover_tool_input``); ``"default"`` an optional parameter whose
@@ -24,9 +27,10 @@ Interface contract:
   ``"skip"`` an optional parameter with no usable default: it is never passed and the tool's own
   default applies, whatever the model extracted.
 - Raises ``AgentError`` (never a raw ``KeyError``/``TypeError``) for no registry or an empty one,
-  for more tools than the expander takes (``MAX_EXPAND_ITEMS``), for a tool or a parameter name
-  that is not ``[A-Za-z_][A-Za-z0-9_]*`` (a name becomes a state id and a ``var`` path), and for
-  more than one parameter named alike, and for a parameter the graph would pass whose name is
+  for more tools than the expander takes (``MAX_EXPAND_ITEMS``), for a tool name that is not a
+  ``call`` target (``[A-Za-z0-9][A-Za-z0-9_-]*``), for a parameter name that is not
+  ``[A-Za-z_][A-Za-z0-9_]*`` (it becomes a ``var`` path), for more than ``ARRIVAL_MAX_KEYS`` passed
+  parameters and for a parameter the graph would pass whose name is
   internal-prefixed or reserved. A secret-looking name (``key``, ``password``) is passed: it names a
   tool parameter, not a context key, and a non-empty schema default of it is never taken (``"skip"``).
   Messages name the tool, never a value.
@@ -34,7 +38,7 @@ Interface contract:
 
 What a run of such a template is given as its tools:
 
-- ``records_results(envelope) -> bool``: the file generates its call states from the ``tools`` option,
+- ``records_results(envelope) -> bool``: the file reads its tool calls from the ``tools`` option,
   so the value of a call is only recorded as text (an observation, a trace entry). Pure, never raises.
 - ``ShownResults(registry)``: a view of *registry* as an engine tool source. Every lookup reads
   *registry* live and *registry* is never changed. ``execute`` runs the call on *registry* itself (its
@@ -56,6 +60,7 @@ from fsm_llm.constants import MAX_EXPAND_ITEMS, is_forbidden_context_entry
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.core.definitions.kinds import checked_public_names
+from fsm_llm.core.definitions.limits import ARRIVAL_MAX_KEYS
 from fsm_llm.logging import logger
 from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry, ToolResult
 
@@ -66,7 +71,7 @@ UNSHOWABLE_RESULT = "The tool ran, but its result could not be shown as text."
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 # A tool is a `call` target, and a target id starts with a letter or a digit (`core.definitions` target pattern)
-_TOOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_]{0,63}")
+_TOOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _SCALARS = (str, int, float, bool)
 
 
@@ -144,6 +149,34 @@ def _parameters(tool: str, schema: Any) -> list[dict[str, Any]]:
     return out
 
 
+# DECISION plan-2026-12-08T081741-86494fb1/D-012
+# One call state serves every tool, so this expression builds the argument object of the selected one
+# and the graph writes it OVER `tool_input`. Do NOT give it a context key of its own (a second copy of
+# the values, in context, logs and the event log) and do NOT go back to one call state per tool.
+def _arguments(parameters: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The JsonLogic that builds the argument object of one tool (``args``, module docstring)."""
+    pairs: list[Any] = []
+    absent: list[dict[str, Any]] = []
+    for source in ("input", "task", "task_list", "default"):
+        for parameter in (p for p in parameters if p["source"] == source):
+            read: dict[str, Any] = {"var": f"tool_input.{parameter['name']}"}
+            value = read
+            if source == "default":
+                value = {"if": [{"!=": [read, None]}, read, parameter["default"]]}
+            elif source != "input":
+                fallback: dict[str, Any] = {"var": "task"}
+                if source == "task_list":
+                    fallback = {"merge": [fallback]}
+                value = {"if": [{"!!": [{"var": "tool_input"}]}, read, fallback]}
+            if source != "default":
+                absent.append({"==": [value, None]})
+            pairs += [parameter["name"], value]
+    if not pairs:
+        return None
+    built = {"obj": pairs}
+    return {"if": [{"or": absent}, "missing", built]} if absent else built
+
+
 def tool_options(
     registry: ToolRegistry | None, *, allow_empty: bool = False
 ) -> list[dict[str, Any]]:
@@ -168,8 +201,8 @@ def tool_options(
         name = definition.name
         if not isinstance(name, str) or not _TOOL_NAME.fullmatch(name):
             raise AgentError(
-                f"tool {str(name)[:60]!r} is not [A-Za-z0-9][A-Za-z0-9_]* (its name becomes a "
-                "state id and a call target of the graph): rename the tool"
+                f"tool {str(name)[:60]!r} is not [A-Za-z0-9][A-Za-z0-9_-]* (its name is a "
+                "call target of the graph): rename the tool"
             )
         parameters = _parameters(name, definition.parameter_schema)
         # DECISION plan-2026-12-07T050529-791517ca/D-017
@@ -178,12 +211,24 @@ def tool_options(
         # closed. Do NOT shorten them to the bare key list (the model then repeats the call until its
         # reply is cut) and do NOT add the values back. Recheck any new wording on a live model.
         keys = [p["name"] for p in parameters if p["source"] != "skip"]
-        out.append({"name": name, "keys": keys, "parameters": parameters})
+        if len(keys) > ARRIVAL_MAX_KEYS:
+            raise AgentError(
+                f"tool {name!r} needs {len(keys)} parameters, a call passes at most "
+                f"{ARRIVAL_MAX_KEYS}"
+            )
+        out.append(
+            {
+                "name": name,
+                "keys": keys,
+                "parameters": parameters,
+                "args": _arguments(parameters),
+            }
+        )
     return out
 
 
 def records_results(envelope: PatternEnvelope) -> bool:
-    """True for a file whose call states come from the ``tools`` option (see the module docstring)."""
+    """True for a file whose tool calls come from the ``tools`` option (see the module docstring)."""
     return "tools" in envelope.body.options_schema.properties
 
 

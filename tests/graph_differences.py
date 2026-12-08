@@ -76,7 +76,7 @@ _CONTEXT_BLOCK = re.compile(
     r"(<current_context><!\[CDATA\[\n)(.*?)(\n\]\]></current_context>)", re.S
 )
 #: the failure text of a timed-out tool on the handler path (``ToolResult.summary``) and the fixed
-#: sentence of a graph (the document ``recorded_failed`` state)
+#: sentence of a graph (the document ``recorded`` state)
 _HANDLER_TIMEOUT = re.compile(
     r"timed out after [0-9.]+ s; its outcome is unknown: it may still be running and its side "
     r"effects may still happen\. Do not assume it did not run"

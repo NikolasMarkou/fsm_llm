@@ -445,10 +445,9 @@ class TestTheClassificationVariant:
         assert think["extraction_instructions"] == ""
 
     def test_the_trace_thought_is_the_extracted_reasoning_only_in_the_variant(self):
-        for name in ("recorded_ok", "recorded_failed"):
-            plain = self._states(False)[name]["set"]["agent_trace"]["merge"][1]["obj"]
-            twin = self._states(True)[name]["set"]["agent_trace"]["merge"][1]["obj"]
-            assert plain[3] == "" and twin[3] == {"var": ["reasoning", ""]}
+        plain = self._states(False)["recorded"]["set"]["agent_trace"]["merge"][1]["obj"]
+        twin = self._states(True)["recorded"]["set"]["agent_trace"]["merge"][1]["obj"]
+        assert plain[3] == "" and twin[3] == {"var": ["reasoning", ""]}
 
     def test_the_reasoning_the_bulk_pass_extracts_is_the_thought_of_the_entry(self):
         class Thinking(runs.ScriptedModel):

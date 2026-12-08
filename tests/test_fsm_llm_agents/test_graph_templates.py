@@ -3,7 +3,7 @@
 ``test_graph_pattern_bytes.py`` pins the 16 rows of the shipped ``search`` and ``calc`` (one string
 parameter each) against the handler path. These rows run the same documents on a registry the corpus never
 had: tools of one, two and three parameters (one of them optional with a default), one with none, one that
-needs approval. They show that the generated ``call`` states pass the right arguments, that the approval
+needs approval. They show that the one ``call`` state passes the right arguments, that the approval
 variant asks once per flagged call and never for an unflagged one, that a refusal runs nothing, and that the
 record of a call names the key names of an input and never a value.
 """
@@ -13,15 +13,19 @@ from __future__ import annotations
 import json
 import re
 from typing import Any
+from unittest import mock
 
 import pytest
 
+from fsm_llm.agents import ReactAgent, ReflexionAgent, pattern_inputs
+from fsm_llm.agents.exceptions import AgentError
 from fsm_llm.agents.pattern_tools import tool_options
 from fsm_llm.core.definitions.executable import InstantiationError
 from fsm_llm.core.definitions.executable_instance import (
     TemplateExpansionError,
     instantiate_envelope,
 )
+from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.policy import HumanInTheLoop
@@ -163,80 +167,71 @@ def _expand(name: str, registry: ToolRegistry, **options: Any) -> Any:
     return definition
 
 
-class TestTheGeneratedStates:
-    def test_a_run_state_per_tool_and_no_choose_state(self):
-        shop = _Shop()
-        states = _expand("react", shop.tools).states
-        assert {s for s in states if s.startswith("run_")} == {
-            "run_lookup",
-            "run_convert",
-            "run_report",
-            "run_ping",
-        }
-        assert "run_tool" not in states
-        for name in ("lookup", "convert", "report", "ping"):
-            call = states[f"run_{name}"].call
-            assert call.target == name
-            assert call.choose is None
-            assert call.on_failure == "call_failed"
-            assert states[f"run_{name}"].id == f"run_{name}"
+_NAMES = ["lookup", "convert", "report", "ping"]
+
+
+def _entered(states: Any, tool: str, tool_input: Any) -> tuple[Any, Any]:
+    """``(tool_keys, argument object)`` the call state writes when *tool* was selected."""
+    data = {"tool_name": tool, "tool_input": tool_input, "task": _TASK}
+    sets = states["run_tool"].set
+    return evaluate_logic(sets["tool_keys"], data), evaluate_logic(
+        sets["tool_input"], data
+    )
+
+
+class TestTheOneCallState:
+    def test_one_call_state_chooses_among_the_tool_names(self):
+        states = _expand("react", _Shop().tools).states
+        calls = {name for name, state in states.items() if state.call is not None}
+        assert calls == {"run_tool"}
+        call = states["run_tool"].call
+        assert call.target is None
+        assert (call.choose.key, list(call.choose.targets)) == ("tool_name", _NAMES)
+        assert call.choose.fallback is None  # a name outside the list runs nothing
+        assert (call.inputs, call.on_failure) == ("tool_input", "call_failed")
 
     def test_every_state_carries_the_template_id_as_its_origin(self):
         states = _expand("reflexion", _Shop().tools).states
         assert {s.origin for s in states.values()} == {"reflexion_graph"}
 
-    def test_the_inputs_of_a_state_are_the_parameters_the_tool_takes(self):
+    def test_the_arguments_are_the_parameters_the_selected_tool_takes(self):
         states = _expand("react", _Shop().tools).states
-        assert set(states["run_lookup"].call.inputs) == {"query"}
-        assert set(states["run_convert"].call.inputs) == {"amount", "unit"}
+        assert _entered(states, "lookup", {"query": "q", "x": 1})[1] == {"query": "q"}
+        assert _entered(states, "convert", {"amount": 5, "unit": "km"})[1] == {
+            "amount": 5,
+            "unit": "km",
+        }
         # the optional parameter with a default is passed, with its default
-        assert set(states["run_report"].call.inputs) == {"title", "body", "level"}
-        assert states["run_report"].call.inputs["level"] == {
-            "if": [
-                {"!=": [{"var": "tool_input.level"}, None]},
-                {"var": "tool_input.level"},
-                "info",
-            ]
+        assert _entered(states, "report", {"title": "T", "body": "B"})[1] == {
+            "title": "T",
+            "body": "B",
+            "level": "info",
         }
-        # a tool with no parameter is called with none: the list form of no inputs
-        assert tuple(states["run_ping"].call.inputs) == ()
-        assert states["run_convert"].call.inputs["amount"] == {
-            "var": "tool_input.amount"
-        }
+        # a tool with no parameter is called with none
+        assert _entered(states, "ping", {"z": 1})[1] is None
 
     def test_the_one_required_string_parameter_falls_back_to_the_task_only(self):
         states = _expand("react", _Shop().tools).states
-        assert states["run_lookup"].call.inputs["query"] == {
-            "if": [
-                {"!!": [{"var": "tool_input"}]},
-                {"var": "tool_input.query"},
-                {"var": "task"},
-            ]
-        }
-        # two required parameters are never guessed from the task
-        assert "task" not in json.dumps(states["run_convert"].call.inputs)
+        for nothing in (None, {}):
+            assert _entered(states, "lookup", nothing)[1] == {"query": _TASK}
+        # an input without it is not guessed, and two parameters are never guessed
+        assert _entered(states, "lookup", {"other": 1})[1] == "missing"
+        assert _entered(states, "convert", {})[1] == "missing"
 
-    def test_a_state_records_the_key_names_it_passes(self):
+    def test_the_state_records_the_key_names_it_passes(self):
         states = _expand("react", _Shop().tools).states
-        assert states["run_report"].set["tool_keys"] == ["title", "body", "level"]
-        assert states["run_ping"].set["tool_keys"] == []
-        assert states["run_lookup"].set["no_tool_streak"] == 0
+        assert _entered(states, "report", {})[0] == ["title", "body", "level"]
+        assert _entered(states, "ping", {})[0] == []
+        assert states["run_tool"].set["no_tool_streak"] == 0
 
-    def test_select_has_one_gated_edge_per_tool_with_its_own_priority(self):
+    def test_select_has_one_gated_edge_to_the_call_state(self):
         edges = _expand("react", _Shop().tools).states["select"].transitions
-        tool_edges = [e for e in edges if e.target_state.startswith("run_")]
-        assert [e.target_state for e in tool_edges] == [
-            "run_lookup",
-            "run_convert",
-            "run_report",
-            "run_ping",
+        assert [(e.target_state, e.priority) for e in edges] == [
+            ("premature", 1),
+            ("no_tool", 2),
+            ("run_tool", 3),
         ]
-        assert [e.priority for e in tool_edges] == [3, 4, 5, 6]
-        for edge, name in zip(
-            tool_edges, ("lookup", "convert", "report", "ping"), strict=True
-        ):
-            assert edge.conditions[0].logic == {"==": [{"var": "tool_name"}, name]}
-        assert [e.target_state for e in edges[:2]] == ["premature", "no_tool"]
+        assert edges[2].conditions[0].logic == {"in": [{"var": "tool_name"}, _NAMES]}
 
     def test_the_known_tool_lists_are_the_names_of_the_run(self):
         states = _expand("react", _Shop().tools).states
@@ -253,12 +248,11 @@ class TestTheGeneratedStates:
         reflexion = _expand("reflexion", shop.tools, max_reflections=4)
         assert "4" in json.dumps(reflexion.states["remember"].set)
 
-    def test_the_approval_variant_marks_every_generated_call_state(self):
+    def test_the_approval_variant_marks_the_call_state(self):
         plain = _expand("react", _Shop().tools).states
         approval = _expand("react_approval", _Shop().tools).states
-        for name in ("lookup", "convert", "report", "ping"):
-            assert "approval_required" not in plain[f"run_{name}"].set
-            assert approval[f"run_{name}"].set["approval_required"] is True
+        assert "approval_required" not in plain["run_tool"].set
+        assert approval["run_tool"].set["approval_required"] is True
 
 
 class TestTheToolsAreCalledWithTheRightArguments:
@@ -454,19 +448,18 @@ class TestBounds:
         return registry
 
     @pytest.mark.parametrize("name", ["react", "reflexion"])
-    def test_twenty_tools_expand_within_the_bounds(self, name):
-        states = _expand(name, self._many(20, 3)).states
-        assert len([s for s in states if s.startswith("run_")]) == 20
+    @pytest.mark.parametrize(("tools", "params"), [(1, 3), (40, 3), (256, 8)])
+    def test_any_number_of_tools_is_one_call_state(self, name, tools, params):
+        states = _expand(name, self._many(tools, params)).states
+        assert len(states["run_tool"].call.choose.targets) == tools
+        assert len(states) == len(_expand(name, self._many(1, 0)).states)
 
     @pytest.mark.parametrize("name", ["react", "reflexion"])
-    def test_the_most_tools_the_option_takes_still_expand(self, name):
-        states = _expand(name, self._many(256, 3)).states
-        assert len([s for s in states if s.startswith("run_")]) == 256
-
-    @pytest.mark.parametrize("name", ["react", "reflexion"])
-    def test_a_registry_that_costs_too_many_evaluations_is_refused_by_code(self, name):
-        with pytest.raises(TemplateExpansionError, match="too_many_evaluations"):
-            _expand(name, self._many(256, 8))
+    def test_a_registry_that_expands_too_far_is_refused_by_code(self, name):
+        with pytest.raises(
+            TemplateExpansionError, match=r"too_many_nodes|output_too_large"
+        ):
+            _expand(name, self._many(256, 40))
 
     def test_a_hand_given_empty_tools_option_is_no_valid_graph(self):
         """The agent never builds it (``tool_options`` refuses an empty registry); by hand the load does:
@@ -492,7 +485,9 @@ class TestBounds:
                 "tool_names": "n",
             },
         )
-        assert "run_example_tool" in definition.states
+        assert list(definition.states["run_tool"].call.choose.targets) == [
+            "example_tool"
+        ]
 
     def test_an_option_value_with_template_syntax_is_refused(self):
         envelope = _envelope("react")
@@ -510,3 +505,85 @@ class TestBounds:
                 },
             )
         assert "{{task}}" not in str(caught.value)
+
+
+class TestToolsOfAnyNameAndNumber:
+    """Names that are call targets but no state ids, names that differ by case, 1 and 40 tools."""
+
+    @staticmethod
+    def _registry(*names: str, calls: list[Any]) -> ToolRegistry:
+        registry = ToolRegistry()
+        for name in names:
+            registry.register_function(
+                lambda x, _name=name: calls.append((_name, x)) or "r",
+                name=name,
+                description="d",
+                parameter_schema={"properties": {"x": {"type": "string"}}},
+            )
+        return registry
+
+    def _selected(
+        self, names: tuple[str, ...], tool: str, cls: type = ReactAgent
+    ) -> tuple[Any, list[Any]]:
+        calls: list[Any] = []
+        model = runs.ScriptedModel(tool)
+        # a short tool section: forty tools are over the instruction limit of the prompt
+        with mock.patch.dict(
+            pattern_inputs._TOOL_TEXTS, {"think_instructions": lambda *a, **k: "T"}
+        ):
+            agent = cls(
+                tools=self._registry(*names, calls=calls),
+                config=runs._config(),
+                llm_interface=model,
+            )
+            return agent.run(_TASK), calls
+
+    @pytest.mark.parametrize("cls", [ReactAgent, ReflexionAgent])
+    @pytest.mark.parametrize(
+        ("names", "tool"),
+        [
+            (("web-search",), "web-search"),
+            (("a-b-c", "run_tool", "select"), "a-b-c"),
+            (("2", "conclude"), "2"),
+            (tuple(f"t{i}" for i in range(40)), "t39"),
+            (("Search", "search"), "search"),
+            (("search", "Search"), "Search"),
+        ],
+    )
+    def test_the_selected_tool_runs_and_no_other(self, cls, names, tool):
+        result, calls = self._selected(names, tool, cls)
+        assert result.success
+        assert calls and set(calls) == {(tool, "1")}
+        assert set(result.tools_used) == {tool}
+
+    def test_a_name_in_another_case_is_no_tool(self):
+        result, calls = self._selected(("search",), "Search")
+        assert calls == [] and result.stop_reason == "stalled"
+
+    def test_more_parameters_than_a_call_passes_are_refused_by_name(self):
+        registry = ToolRegistry()
+        props = {f"p{i}": {"type": "string"} for i in range(65)}
+        registry.register_function(
+            lambda **kw: "r",
+            name="wide",
+            description="d",
+            parameter_schema={"properties": props, "required": list(props)},
+        )
+        with pytest.raises(AgentError, match="wide"):
+            tool_options(registry)
+
+    def test_an_untyped_parameter_with_no_value_runs_nothing(self):
+        calls: list[Any] = []
+        registry = ToolRegistry()
+        registry.register_function(
+            lambda u, v: calls.append((u, v)),
+            name="pair",
+            description="d",
+            parameter_schema={"properties": {"u": {}, "v": {}}},
+        )
+        model = runs.ScriptedModel("pair", tool_input={"u": 1})
+        result = ReactAgent(
+            tools=registry, config=runs._config(), llm_interface=model
+        ).run(_TASK)
+        assert calls == []
+        assert "failed (inputs_missing)" in result.final_context["observations"][0]

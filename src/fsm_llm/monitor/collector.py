@@ -386,13 +386,19 @@ class EventCollector:
         conv_id = context.get("_conversation_id", "")
         source = _state_of(context, current_state)
         target = target_state or ""
+        data = _role_data(state_roles, target, context, fsm_id)
+        # a graph react or reflexion applies every tool in the one state ``run_tool``: the
+        # timeline learns which from the context, as it did from the state name before
+        tool = context.get("tool_name")
+        if target == "run_tool" and isinstance(tool, str):
+            data["tool_name"] = tool
         self.record_event(
             MonitorEvent(
                 event_type=EVENT_STATE_TRANSITION,
                 conversation_id=conv_id,
                 source_state=source,
                 target_state=target,
-                data=_role_data(state_roles, target, context, fsm_id),
+                data=data,
                 message=f"Transition: {source} -> {target}",
                 level="INFO",
             )

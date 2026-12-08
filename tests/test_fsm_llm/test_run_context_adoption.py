@@ -1309,7 +1309,7 @@ import threading
 
 #: the steps of each runner under the rig below (agent: react; solve: deductive orchestrator and the
 #: classifier loop; workflow: prep and call, then the child FSM `a -> b -> c`)
-# the agent is the graph react (nine steps: start, think, select, the call state twice, tool_ran, recorded_ok,
+# the agent is the graph react (nine steps: start, think, select, the call state twice, tool_ran, recorded,
 # think, conclude); the handler loop it replaced took three
 _AGENT_STEPS, _SOLVE_STEPS, _FLOW_STEPS = 9, 10, 4
 _TOTAL = _AGENT_STEPS + _SOLVE_STEPS + _FLOW_STEPS

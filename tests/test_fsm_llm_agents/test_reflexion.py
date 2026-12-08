@@ -162,8 +162,8 @@ class TestReflexionFSM:
     def test_fsm_has_the_reflexion_states(self):
         states = set(build_reflexion_fsm(_make_registry())["states"])
         assert {"think", "evaluate", "reflect", "remember", "conclude"} <= states
-        # one call state per tool, nothing named act
-        assert {"run_search", "run_calculate"} <= states and "act" not in states
+        # one call state for every tool, nothing named act
+        assert "run_tool" in states and "act" not in states
 
     def test_think_selects_a_tool_or_concludes_and_reflect_goes_on_to_remember(self):
         fsm = build_reflexion_fsm(_make_registry())

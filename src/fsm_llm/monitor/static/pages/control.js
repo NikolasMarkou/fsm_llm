@@ -386,14 +386,14 @@ function _paintDetail(contentEl, html) {
     }
 }
 
-// A tool-applying state: the `act` state of a handler loop, or one `run_<tool>` call state of a graph
-// agent (`react` and `reflexion` since plan b6b24aef step 5: one generated state per tool). The name is
-// the only fact the timeline has, so the rule is by name and is the one place that knows it.
+// A tool-applying state: the `act` state of a handler loop, or a `run_*` call state of a graph agent
+// (`react` and `reflexion` have the one state `run_tool`, and its event carries `data.tool_name`).
+// The rule is by state name and this is the one place that knows it.
 function _isActState(name) {
     return name === 'act' || String(name || '').startsWith('run_');
 }
 
-// The tool a tool-applying state names: the context's own `tool_name`, else the suffix of `run_<tool>`.
+// The tool of a tool-applying state: the event's `tool_name`, else the suffix of `run_<tool>`.
 function _actToolName(target, data) {
     const named = data?.tool_name || '';
     if (named) return named;

@@ -321,9 +321,9 @@ class TestADeviationIsNamed:
         handler = phr.row("verified_react_retry")["outcome"]["tools"]
         assert handler == [["search", {"x": "1"}]]
 
-    @pytest.mark.parametrize("tool", ["_lookup", "web-search"])
-    def test_a_tool_name_that_is_not_state_safe_is_refused_by_name(self, tool):
-        """The handler loop took any name; a graph makes the name a state id and a call target."""
+    @pytest.mark.parametrize("tool", ["_lookup", "-lookup"])
+    def test_a_tool_name_that_is_no_call_target_is_refused_by_name(self, tool):
+        """The handler loop took any name; a graph makes the name a call target."""
         agent = A.VerifiedReactAgent(
             _lookup_tools(tool),
             config=runs._config(),
@@ -365,7 +365,7 @@ class TestADeviationIsNamed:
             # the handler base said "react" through its run block; the graph react says nothing
             assert agent._agent_type == name
 
-    def test_the_respond_tool_of_auto_memory_is_one_more_call_state_of_the_graph(self):
+    def test_the_respond_tool_of_auto_memory_is_one_more_target_of_the_call_state(self):
         agent = A.AutoMemoryReactAgent(
             runs._tools(), config=runs._config(), llm_interface=runs.ScriptedModel()
         )
@@ -376,8 +376,12 @@ class TestADeviationIsNamed:
             llm_interface=runs.ScriptedModel(),
         )
 
-        assert "run_respond" in agent._fsm_for_run("t", None)["states"]
-        assert "run_respond" not in off._fsm_for_run("t", None)["states"]
+        def targets(of):
+            states = of._fsm_for_run("t", None)["states"]
+            return states["run_tool"]["call"]["choose"]["targets"]
+
+        assert "respond" in targets(agent)
+        assert "respond" not in targets(off)
 
     def test_the_step_ceiling_of_a_preset_is_the_graph_rule(self):
         agent = A.VerifiedReactAgent(

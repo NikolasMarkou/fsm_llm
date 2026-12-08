@@ -69,22 +69,8 @@ class TestEveryDrawableIdDrawsTheParentGolden:
     def test_the_drawing_equals_the_real_agents_fsm(self, agent_id):
         body = _client().get(URL, params={"agent_type": agent_id}).json()
         graph = GOLDEN[agent_id]["real"]["graph"]
-        extra = 0
-        if agent_id == "auto_memory":
-            # the agent adds its `respond` tool to the registry: one more call state in a real run than the
-            # document draws (plan 791517ca, step 3)
-            graph = {
-                "nodes": [n for n in graph["nodes"] if n[0] != "run_respond"],
-                "edges": [e for e in graph["edges"] if "run_respond" not in e[:2]],
-            }
-            extra = 1
-        real = json.dumps(graph, sort_keys=True)
-        # a graph template draws its example tool where the real run has the stub tool it was given
-        drawn = json.dumps(_graph(body), sort_keys=True)
-        assert drawn.replace("run_lookup", "run_example_tool") == real.replace(
-            "run_lookup", "run_example_tool"
-        )
-        assert body["fsm"]["state_count"] + extra == GOLDEN[agent_id]["real"]["states"]
+        assert _graph(body) == graph
+        assert body["fsm"]["state_count"] == GOLDEN[agent_id]["real"]["states"]
 
     def test_native_fc_draws_the_seven_state_file_machine(self):
         body = _client().get(URL, params={"agent_type": "native_fc"}).json()

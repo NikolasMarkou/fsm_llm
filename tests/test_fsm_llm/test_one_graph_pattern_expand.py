@@ -367,14 +367,15 @@ _BUILTIN_DIGESTS = {
         "5408c550d20092e5d6339f1f2973baa4df9d33efc41443f59f6514ccb4405c0b",
     ),
     # plan b6b24aef step 5: the shipped ``react`` and ``reflexion`` are graph templates (new identities);
-    # plan 791517ca step 9.2 (D-017): the observation and denial sentences of `react` and `reflexion` changed
+    # plan 791517ca step 9.2 (D-017): the observation and denial sentences of `react` and `reflexion` changed;
+    # plan 86494fb1 step 8 (D-012): one `call` state for every tool
     "react": (
-        "b78b59d192e46e8d53235c93436ac0d63cceaa059e730535cb539c3c043e074d",
-        "dee6262e6982eea7ad68d5aeecef50dca33ee786c3ba27e8fb71c2e41cf49ab5",
+        "fe0ccfea3254a1385892fcf373d88539f29847a3293c597f8bd1ea3c344a7e64",
+        "2f2079a77152fb18b8d07115516c26beaa5540160c72fd5b8f674d5dd2683caa",
     ),
     "reflexion": (
-        "ad266dbfa4ef07481cbef5239150ba3143c962ca0af70e169a6dd6c489a8a0a5",
-        "1661e05060b507e65824637ea7bbd35b6c1330106dd033414edc90819987d36e",
+        "f251a122f748a63d7d3d018f6611b4081aace3b5e3069c36e8b27d0caab57f4c",
+        "61247a2939a470ab7cc0d2eac4889fd1724f86bbd1a985701ea0697749a4309e",
     ),
     "rewoo": (
         "1edfb24f14704f359feda299d8b08631e12dad04804e59bfdabdd30859f99d79",

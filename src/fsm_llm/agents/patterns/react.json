@@ -318,57 +318,207 @@
               ]
             },
             {
-              "$each": {
-                "over": {
-                  "var": "options.tools"
-                },
-                "as": "tool",
-                "index": "i",
-                "do": {
-                  "target_state": {
-                    "$": {
-                      "cat": [
-                        "run_",
-                        {
-                          "var": "tool.name"
-                        }
-                      ]
-                    }
-                  },
-                  "description": "Apply the selected tool",
-                  "priority": {
-                    "$": {
-                      "+": [
-                        3,
-                        {
-                          "var": "i"
-                        }
-                      ]
-                    }
-                  },
-                  "conditions": [
-                    {
-                      "description": "The model selected this tool",
-                      "logic": {
-                        "==": [
-                          {
-                            "var": "tool_name"
-                          },
-                          {
-                            "$": {
-                              "var": "tool.name"
+              "target_state": "run_tool",
+              "description": "Apply the selected tool",
+              "priority": 3,
+              "conditions": [
+                {
+                  "description": "The model selected a tool of the run",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "tool_name"
+                      },
+                      {
+                        "$": {
+                          "map": [
+                            {
+                              "var": "options.tools"
+                            },
+                            {
+                              "var": "name"
                             }
-                          }
-                        ]
+                          ]
+                        }
                       }
-                    }
-                  ]
+                    ]
+                  }
                 }
-              }
+              ]
             }
           ],
           "clear": [
             "agent_feedback"
+          ]
+        },
+        "run_tool": {
+          "id": "run_tool",
+          "description": "Apply the selected tool",
+          "purpose": "Run the tool the model selected, in place",
+          "response_instructions": "",
+          "set": {
+            "no_tool_streak": 0,
+            "tool_keys": {
+              "merge": [
+                {
+                  "$each": {
+                    "over": {
+                      "map": [
+                        {
+                          "var": "options.tools"
+                        },
+                        {
+                          "obj": [
+                            "name",
+                            {
+                              "var": "name"
+                            },
+                            "keys",
+                            {
+                              "var": "keys"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "as": "tool",
+                    "do": {
+                      "if": [
+                        {
+                          "===": [
+                            {
+                              "var": "tool_name"
+                            },
+                            {
+                              "$": {
+                                "var": "tool.name"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "$": {
+                            "var": "tool.keys"
+                          }
+                        },
+                        []
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "tool_input": {
+              "or": [
+                {
+                  "$each": {
+                    "over": {
+                      "map": [
+                        {
+                          "var": "options.tools"
+                        },
+                        {
+                          "obj": [
+                            "name",
+                            {
+                              "var": "name"
+                            },
+                            "args",
+                            {
+                              "var": "args"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "as": "tool",
+                    "do": {
+                      "if": [
+                        {
+                          "===": [
+                            {
+                              "var": "tool_name"
+                            },
+                            {
+                              "$": {
+                                "var": "tool.name"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "$": {
+                            "var": "tool.args"
+                          }
+                        },
+                        null
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "call": {
+            "choose": {
+              "key": "tool_name",
+              "targets": {
+                "$": {
+                  "map": [
+                    {
+                      "var": "options.tools"
+                    },
+                    {
+                      "var": "name"
+                    }
+                  ]
+                }
+              }
+            },
+            "inputs": "tool_input",
+            "on_failure": "call_failed",
+            "result_key": "call_result"
+          },
+          "transitions": [
+            {
+              "target_state": "call_failed",
+              "description": "The call failed or was refused",
+              "priority": 10,
+              "conditions": [
+                {
+                  "description": "The call failed or was refused",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      [
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "tool_ran",
+              "description": "The tool ran",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The tool ran",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      "ok"
+                    ]
+                  }
+                }
+              ]
+            }
           ]
         },
         "premature": {
@@ -901,166 +1051,14 @@
           "response_instructions": "",
           "transitions": [
             {
-              "target_state": "recorded_ok",
-              "description": "Record a result",
-              "priority": 1,
-              "conditions": [
-                {
-                  "description": "Record a result",
-                  "logic": {
-                    "==": [
-                      {
-                        "var": "call_result.status"
-                      },
-                      "ok"
-                    ]
-                  }
-                }
-              ]
-            },
-            {
-              "target_state": "recorded_failed",
-              "description": "Record a failure",
-              "priority": 2
+              "target_state": "recorded",
+              "description": "Record what the tool returned or why it failed",
+              "priority": 100
             }
           ]
         },
-        "recorded_ok": {
-          "id": "recorded_ok",
-          "description": "Record the observation of the tool",
-          "purpose": "Append the observation and count it",
-          "response_instructions": "",
-          "transitions": [
-            {
-              "target_state": "conclude",
-              "description": "Terminate when the framework signals completion",
-              "priority": 1,
-              "conditions": [
-                {
-                  "description": "Terminate when the framework signals completion",
-                  "logic": {
-                    "or": [
-                      {
-                        "and": [
-                          {
-                            "==": [
-                              {
-                                "var": "should_terminate"
-                              },
-                              true
-                            ]
-                          },
-                          {
-                            ">": [
-                              {
-                                "var": [
-                                  "observation_count",
-                                  0
-                                ]
-                              },
-                              0
-                            ]
-                          }
-                        ]
-                      },
-                      {
-                        "==": [
-                          {
-                            "var": "max_iterations_reached"
-                          },
-                          true
-                        ]
-                      }
-                    ]
-                  }
-                }
-              ]
-            },
-            {
-              "target_state": "think",
-              "description": "Return to thinking",
-              "priority": 900
-            }
-          ],
-          "set": {
-            "observations": {
-              "merge": [
-                {
-                  "var": "observations"
-                },
-                {
-                  "cat": [
-                    "[Step ",
-                    {
-                      "var": "visits.tool_ran"
-                    },
-                    "] Tool: ",
-                    {
-                      "var": "tool_name"
-                    },
-                    " | Input: your earlier tool_input (keys ",
-                    {
-                      "var": "tool_keys"
-                    },
-                    ", values not repeated here) | Result: ",
-                    {
-                      "var": "call_result.value"
-                    }
-                  ]
-                }
-              ]
-            },
-            "agent_trace": {
-              "merge": [
-                {
-                  "var": "agent_trace"
-                },
-                {
-                  "obj": [
-                    "iteration",
-                    {
-                      "var": "visits.tool_ran"
-                    },
-                    "thought",
-                    "",
-                    "action",
-                    {
-                      "cat": [
-                        {
-                          "var": "tool_name"
-                        },
-                        "(",
-                        {
-                          "var": "tool_keys"
-                        },
-                        ")"
-                      ]
-                    },
-                    "observation",
-                    {
-                      "var": "call_result.value"
-                    },
-                    "tool_input_keys",
-                    {
-                      "var": "tool_keys"
-                    },
-                    "tool_status",
-                    "success"
-                  ]
-                }
-              ]
-            },
-            "observation_count": {
-              "var": "visits.tool_ran"
-            },
-            "tool_name": null,
-            "tool_input": null,
-            "should_terminate": null,
-            "tool_keys": null
-          }
-        },
-        "recorded_failed": {
-          "id": "recorded_failed",
+        "recorded": {
+          "id": "recorded",
           "description": "Record the observation of the tool",
           "purpose": "Append the observation and count it",
           "response_instructions": "",
@@ -1142,6 +1140,17 @@
                         {
                           "==": [
                             {
+                              "var": "call_result.status"
+                            },
+                            "ok"
+                          ]
+                        },
+                        {
+                          "var": "call_result.value"
+                        },
+                        {
+                          "==": [
+                            {
                               "var": "call_result.reason"
                             },
                             "tool_timeout"
@@ -1207,6 +1216,17 @@
                         {
                           "==": [
                             {
+                              "var": "call_result.status"
+                            },
+                            "ok"
+                          ]
+                        },
+                        {
+                          "var": "call_result.value"
+                        },
+                        {
+                          "==": [
+                            {
                               "var": "call_result.reason"
                             },
                             "tool_timeout"
@@ -1243,6 +1263,15 @@
                     "tool_status",
                     {
                       "if": [
+                        {
+                          "==": [
+                            {
+                              "var": "call_result.status"
+                            },
+                            "ok"
+                          ]
+                        },
+                        "success",
                         {
                           "==": [
                             {
@@ -1602,427 +1631,7 @@
             "status": "failed"
           },
           "transitions": []
-        },
-        "$each": [
-          {
-            "over": {
-              "filter": [
-                {
-                  "var": "options.tools"
-                },
-                {
-                  "!!": [
-                    {
-                      "var": "keys"
-                    }
-                  ]
-                }
-              ]
-            },
-            "as": "tool",
-            "do": {
-              "$key": {
-                "cat": [
-                  "run_",
-                  {
-                    "var": "tool.name"
-                  }
-                ]
-              },
-              "$value": {
-                "id": {
-                  "$": {
-                    "cat": [
-                      "run_",
-                      {
-                        "var": "tool.name"
-                      }
-                    ]
-                  }
-                },
-                "description": "Apply the selected tool",
-                "purpose": "Run the tool the model selected, in place",
-                "response_instructions": "",
-                "set": {
-                  "no_tool_streak": 0,
-                  "tool_keys": {
-                    "$": {
-                      "var": "tool.keys"
-                    }
-                  }
-                },
-                "call": {
-                  "target": {
-                    "$": {
-                      "var": "tool.name"
-                    }
-                  },
-                  "inputs": {
-                    "$each": [
-                      {
-                        "over": {
-                          "filter": [
-                            {
-                              "var": "tool.parameters"
-                            },
-                            {
-                              "==": [
-                                {
-                                  "var": "source"
-                                },
-                                "input"
-                              ]
-                            }
-                          ]
-                        },
-                        "as": "p",
-                        "do": {
-                          "$key": {
-                            "var": "p.name"
-                          },
-                          "$value": {
-                            "$": {
-                              "obj": [
-                                "var",
-                                {
-                                  "cat": [
-                                    "tool_input.",
-                                    {
-                                      "var": "p.name"
-                                    }
-                                  ]
-                                }
-                              ]
-                            }
-                          }
-                        }
-                      },
-                      {
-                        "over": {
-                          "filter": [
-                            {
-                              "var": "tool.parameters"
-                            },
-                            {
-                              "==": [
-                                {
-                                  "var": "source"
-                                },
-                                "task"
-                              ]
-                            }
-                          ]
-                        },
-                        "as": "p",
-                        "do": {
-                          "$key": {
-                            "var": "p.name"
-                          },
-                          "$value": {
-                            "if": [
-                              {
-                                "!!": [
-                                  {
-                                    "var": "tool_input"
-                                  }
-                                ]
-                              },
-                              {
-                                "$": {
-                                  "obj": [
-                                    "var",
-                                    {
-                                      "cat": [
-                                        "tool_input.",
-                                        {
-                                          "var": "p.name"
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                }
-                              },
-                              {
-                                "var": "task"
-                              }
-                            ]
-                          }
-                        }
-                      },
-                      {
-                        "over": {
-                          "filter": [
-                            {
-                              "var": "tool.parameters"
-                            },
-                            {
-                              "==": [
-                                {
-                                  "var": "source"
-                                },
-                                "task_list"
-                              ]
-                            }
-                          ]
-                        },
-                        "as": "p",
-                        "do": {
-                          "$key": {
-                            "var": "p.name"
-                          },
-                          "$value": {
-                            "if": [
-                              {
-                                "!!": [
-                                  {
-                                    "var": "tool_input"
-                                  }
-                                ]
-                              },
-                              {
-                                "$": {
-                                  "obj": [
-                                    "var",
-                                    {
-                                      "cat": [
-                                        "tool_input.",
-                                        {
-                                          "var": "p.name"
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                }
-                              },
-                              {
-                                "merge": [
-                                  {
-                                    "var": "task"
-                                  }
-                                ]
-                              }
-                            ]
-                          }
-                        }
-                      },
-                      {
-                        "over": {
-                          "filter": [
-                            {
-                              "var": "tool.parameters"
-                            },
-                            {
-                              "==": [
-                                {
-                                  "var": "source"
-                                },
-                                "default"
-                              ]
-                            }
-                          ]
-                        },
-                        "as": "p",
-                        "do": {
-                          "$key": {
-                            "var": "p.name"
-                          },
-                          "$value": {
-                            "if": [
-                              {
-                                "!=": [
-                                  {
-                                    "$": {
-                                      "obj": [
-                                        "var",
-                                        {
-                                          "cat": [
-                                            "tool_input.",
-                                            {
-                                              "var": "p.name"
-                                            }
-                                          ]
-                                        }
-                                      ]
-                                    }
-                                  },
-                                  null
-                                ]
-                              },
-                              {
-                                "$": {
-                                  "obj": [
-                                    "var",
-                                    {
-                                      "cat": [
-                                        "tool_input.",
-                                        {
-                                          "var": "p.name"
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                }
-                              },
-                              {
-                                "$": {
-                                  "var": "p.default"
-                                }
-                              }
-                            ]
-                          }
-                        }
-                      }
-                    ]
-                  },
-                  "on_failure": "call_failed",
-                  "result_key": "call_result"
-                },
-                "transitions": [
-                  {
-                    "target_state": "call_failed",
-                    "description": "The call failed or was refused",
-                    "priority": 10,
-                    "conditions": [
-                      {
-                        "description": "The call failed or was refused",
-                        "logic": {
-                          "in": [
-                            {
-                              "var": "call_result.status"
-                            },
-                            [
-                              "failed",
-                              "aborted"
-                            ]
-                          ]
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "target_state": "tool_ran",
-                    "description": "The tool ran",
-                    "priority": 100,
-                    "conditions": [
-                      {
-                        "description": "The tool ran",
-                        "logic": {
-                          "==": [
-                            {
-                              "var": "call_result.status"
-                            },
-                            "ok"
-                          ]
-                        }
-                      }
-                    ]
-                  }
-                ]
-              }
-            }
-          },
-          {
-            "over": {
-              "filter": [
-                {
-                  "var": "options.tools"
-                },
-                {
-                  "!": [
-                    {
-                      "var": "keys"
-                    }
-                  ]
-                }
-              ]
-            },
-            "as": "tool",
-            "do": {
-              "$key": {
-                "cat": [
-                  "run_",
-                  {
-                    "var": "tool.name"
-                  }
-                ]
-              },
-              "$value": {
-                "id": {
-                  "$": {
-                    "cat": [
-                      "run_",
-                      {
-                        "var": "tool.name"
-                      }
-                    ]
-                  }
-                },
-                "description": "Apply the selected tool",
-                "purpose": "Run the tool the model selected, in place",
-                "response_instructions": "",
-                "set": {
-                  "no_tool_streak": 0,
-                  "tool_keys": {
-                    "$": {
-                      "var": "tool.keys"
-                    }
-                  }
-                },
-                "call": {
-                  "target": {
-                    "$": {
-                      "var": "tool.name"
-                    }
-                  },
-                  "inputs": [],
-                  "on_failure": "call_failed",
-                  "result_key": "call_result"
-                },
-                "transitions": [
-                  {
-                    "target_state": "call_failed",
-                    "description": "The call failed or was refused",
-                    "priority": 10,
-                    "conditions": [
-                      {
-                        "description": "The call failed or was refused",
-                        "logic": {
-                          "in": [
-                            {
-                              "var": "call_result.status"
-                            },
-                            [
-                              "failed",
-                              "aborted"
-                            ]
-                          ]
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "target_state": "tool_ran",
-                    "description": "The tool ran",
-                    "priority": 100,
-                    "conditions": [
-                      {
-                        "description": "The tool ran",
-                        "logic": {
-                          "==": [
-                            {
-                              "var": "call_result.status"
-                            },
-                            "ok"
-                          ]
-                        }
-                      }
-                    ]
-                  }
-                ]
-              }
-            }
-          }
-        ]
+        }
       }
     },
     "options_schema": {
@@ -2090,7 +1699,60 @@
               "type": "string",
               "source": "task"
             }
-          ]
+          ],
+          "args": {
+            "if": [
+              {
+                "or": [
+                  {
+                    "==": [
+                      {
+                        "if": [
+                          {
+                            "!!": [
+                              {
+                                "var": "tool_input"
+                              }
+                            ]
+                          },
+                          {
+                            "var": "tool_input.x"
+                          },
+                          {
+                            "var": "task"
+                          }
+                        ]
+                      },
+                      null
+                    ]
+                  }
+                ]
+              },
+              "missing",
+              {
+                "obj": [
+                  "x",
+                  {
+                    "if": [
+                      {
+                        "!!": [
+                          {
+                            "var": "tool_input"
+                          }
+                        ]
+                      },
+                      {
+                        "var": "tool_input.x"
+                      },
+                      {
+                        "var": "task"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
         }
       ],
       "max_iterations": 5,
@@ -2116,12 +1778,7 @@
       "approval": [
         {
           "op": "add",
-          "path": "/states/$each/0/do/$value/set/approval_required",
-          "value": true
-        },
-        {
-          "op": "add",
-          "path": "/states/$each/1/do/$value/set/approval_required",
+          "path": "/states/run_tool/set/approval_required",
           "value": true
         },
         {
@@ -2158,17 +1815,7 @@
         },
         {
           "op": "replace",
-          "path": "/states/recorded_ok/set/agent_trace/merge/1/obj/3",
-          "value": {
-            "var": [
-              "reasoning",
-              ""
-            ]
-          }
-        },
-        {
-          "op": "replace",
-          "path": "/states/recorded_failed/set/agent_trace/merge/1/obj/3",
+          "path": "/states/recorded/set/agent_trace/merge/1/obj/3",
           "value": {
             "var": [
               "reasoning",

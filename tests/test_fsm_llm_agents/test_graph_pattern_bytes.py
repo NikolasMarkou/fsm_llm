@@ -194,7 +194,7 @@ class TestTheGraphDocuments:
         fsm = document["body"]["fsm"]
         assert fsm["template"] == {"id": f"{document['id']}_graph"}
         assert fsm["version"] == "5.0"
-        assert "run_tool" not in fsm["states"]
+        assert fsm["states"]["run_tool"]["call"]["inputs"] == "tool_input"
         assert set(document["body"]["options_schema"]["properties"]) == {
             "tools",
             "max_iterations",
@@ -243,17 +243,16 @@ class TestTheGraphDocuments:
     ):
         text = runs.graph_doc(name).read_text(encoding="utf-8")
         states = _template(name)["body"]["fsm"]["states"]
-        for state in ("recorded_ok", "recorded_failed"):
-            entry = states[state]["set"]["agent_trace"]["merge"][1]["obj"]
-            # D-001 of plan b6b24aef: the key names of the input, never its values
-            assert entry[0::2] == [
-                "iteration",
-                "thought",
-                "action",
-                "observation",
-                "tool_input_keys",
-                "tool_status",
-            ]
+        entry = states["recorded"]["set"]["agent_trace"]["merge"][1]["obj"]
+        # D-001 of plan b6b24aef: the key names of the input, never its values
+        assert entry[0::2] == [
+            "iteration",
+            "thought",
+            "action",
+            "observation",
+            "tool_input_keys",
+            "tool_status",
+        ]
         assert "timestamp" not in text
 
     @pytest.mark.parametrize("family", ["react", "reflexion"])
@@ -264,12 +263,11 @@ class TestTheGraphDocuments:
         approval = _instance(f"{family}_approval").states
         assert set(plain) == set(approval)
         changed = {s for s in plain if plain[s] != approval[s]}
-        assert changed == {"run_search", "run_calc", "conclude"}
-        for state in ("run_search", "run_calc"):
-            assert approval[state].set == {
-                **plain[state].set,
-                "approval_required": True,
-            }
+        assert changed == {"run_tool", "conclude"}
+        assert approval["run_tool"].set == {
+            **plain["run_tool"].set,
+            "approval_required": True,
+        }
 
     def test_the_reflexion_graph_keeps_its_memory_in_a_capped_array_of_obj_entries(
         self,

@@ -130,15 +130,9 @@ class TestTheGoldenFile:
             if cell["real"] is None:
                 continue
             compared += 1
-            real_graph = cell["real"]["graph"]
-            extra = 0
-            if pattern == "auto_memory":
-                # the agent adds its `respond` tool to the registry: one more call state in a real run
-                # (plan 791517ca step 3), which the preview of the document does not draw
-                real_graph, extra = _without_respond(real_graph), 1
-            same = _named_alike(cell["graph"]) == _named_alike(real_graph)
+            same = cell["graph"] == cell["real"]["graph"]
             assert same is (pattern != "native_fc"), pattern
-            assert len(cell["graph"]["nodes"]) + extra == cell["real"]["states"] or (
+            assert len(cell["graph"]["nodes"]) == cell["real"]["states"] or (
                 pattern == "native_fc"
             )
         assert (
@@ -165,22 +159,6 @@ class TestTheGoldenFile:
     def test_it_was_written_from_the_parent_and_holds_no_anchor(self, golden):
         assert "ab2b4499" in golden["meta"]["written_from"]
         assert "DECISION" not in GOLDEN_PATH.read_text(encoding="utf-8")
-
-
-def _without_respond(graph: dict[str, Any]) -> dict[str, Any]:
-    """*graph* without the call state of the ``respond`` tool that ``AutoMemoryReactAgent`` adds to its registry."""
-    return {
-        "nodes": [n for n in graph["nodes"] if n[0] != "run_respond"],
-        "edges": [e for e in graph["edges"] if "run_respond" not in e[:2]],
-    }
-
-
-def _named_alike(graph: dict[str, Any]) -> str:
-    """The graph with the name of the stub tool of the real run and the example tool of the preview made
-    one: a graph template draws one ``run_<tool>`` call state per tool (plan b6b24aef step 5), the preview
-    from the document's example tool and the real run from the stub it was given."""
-    text = json.dumps(graph, sort_keys=True)
-    return text.replace("run_lookup", "run_example_tool")
 
 
 class TestTheTreeEqualsTheGolden:
