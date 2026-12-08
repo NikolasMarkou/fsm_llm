@@ -26,9 +26,10 @@ Interface contract:
 - ``FsmInstance.arun(inputs, *, context=None)`` is the one body; ``FsmInstance.run`` is
   ``run_sync`` over it. ``context`` defaults to a bare ``RunContext()``. Before any model call:
   an input key the contract does not declare, or one with an internal prefix, is a
-  ``ValueError`` (after ``contract.input_templates`` are rendered from the arguments, D-033); a missing declared input returns ``failed/inputs_missing``. The body is not handed a
-  secret-looking input, nor one under a result key of the body (``filter_frame_inputs``, one
-  WARNING); a declared input that is also a declared output passes through. Then the run takes
+  ``ValueError`` (after ``contract.input_templates`` are rendered from the arguments, D-033). The body is not handed a
+  secret-named input, nor one under a result key of the body (``filter_frame_inputs``, one
+  WARNING); a declared input that is also a declared output or a handler-only key passes through. A
+  declared input that is missing or was dropped returns ``failed/inputs_missing``. Then the run takes
   the interface of the context (or the API's own model resolution), its event log, the budget
   (``max_steps`` defaults to ``DEFAULT_EXECUTABLE_MAX_STEPS``) and passes ``context.step_hook()``
   as ``before_step`` (a ledger already spent refuses the run before the greeting, ``aborted/budget_spent``, plan 7efd5cb4 D-007):
@@ -216,6 +217,10 @@ class FsmInstance:
         context = RunContext() if context is None else context
         inputs = render_inputs(owner.contract, inputs)
         check_input_keys(owner.id, inputs, owner.contract.inputs)
+        # before the missing check: a dropped input is missing, never silently absent (D-005)
+        inputs = filter_frame_inputs(
+            inputs, self.definition, declared_inputs=owner.contract.inputs
+        )
         identity = Identity(
             template_identity=owner.template_identity,
             instance_identity=self.instance_identity,
@@ -249,10 +254,7 @@ class FsmInstance:
                 return self._stopped(
                     Status.ABORTED, Reason.BUDGET_SPENT, None, identity, **spent
                 )
-            # every input here is a declared one (``check_input_keys``): no output-only name
-            conversation_id, greeting = await api.astart_conversation(
-                filter_frame_inputs(inputs, self.definition)
-            )
+            conversation_id, greeting = await api.astart_conversation(inputs)
             results = await api.arun_until_terminal(
                 conversation_id,
                 max_steps=context.max_steps or DEFAULT_EXECUTABLE_MAX_STEPS,

@@ -1999,6 +1999,11 @@
       "delta": 1,
       "reason": "plan 102f5b4a D-004: a name declared as input and output passes the child input filter",
       "token": "plan-2026-12-07T214800-102f5b4a/D-004"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 102f5b4a D-005: second review anchor of filter_frame_inputs (judge by name, close handler-only keys)",
+      "token": "plan-2026-12-07T214800-102f5b4a/D-005"
     }
   ]
 }

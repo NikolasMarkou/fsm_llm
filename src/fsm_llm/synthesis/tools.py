@@ -30,6 +30,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.expressions import is_missing
 from fsm_llm.engine.api.conversation import API
+from fsm_llm.engine.kinds.call_inputs import filter_frame_inputs
 from fsm_llm.llm import LLMInterface
 from fsm_llm.logging import logger
 from fsm_llm.runtime.usage import watch_provider_errors
@@ -182,7 +183,8 @@ def create_procedure_tools(
           ``same_model_allowed``. No generated text.
         - ``run_procedure(procedure_id, inputs={})`` needs the synthesizer's
           library. It loads by id (64 lowercase hex), applies
-          ``runnable_reason``, needs every declared input, runs the procedure on
+          ``runnable_reason``, needs every declared input (after
+          ``filter_frame_inputs``: a dropped one is missing), runs the procedure on
           its own ``API`` over *runner_llm* (message-free,
           ``max_steps=policy.max_turns``, declared inputs only, no persona,
           conversation always ended) and replies ``procedure_id``,
@@ -298,6 +300,13 @@ def create_procedure_tools(
         )
         if refusal:
             return failed(refusal, room)
+        # the model wrote these values: the same filter as every child graph
+        given = filter_frame_inputs(
+            {n: given[n] for n in needs if n in given},
+            definition,
+            outputs=keys,
+            declared_inputs=needs,
+        )
         if missing := [n for n in needs if is_missing(given, n)]:
             return failed(
                 f"{REASON_INPUTS_MISSING} ({_safe(', '.join(missing), 100)})", room
@@ -312,7 +321,7 @@ def create_procedure_tools(
         try:
             with api:
                 # close() ends the sub-conversation on every path
-                conv, _ = api.start_conversation({n: given[n] for n in needs})
+                conv, _ = api.start_conversation(given)
                 # the outage is a position taken now, as the executor takes it at the push
                 outage = watch_provider_errors(
                     runner_llm, getattr(api, "event_log", None), conv, 0

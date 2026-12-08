@@ -793,3 +793,38 @@ class TestBounds:
         rig = _rig(valid_fsm, tmp_path)
         with pytest.raises(SynthesisError, match="max_obtains"):
             create_procedure_tools(rig.synth, runner_llm=rig.cheap, max_obtains=bad)
+
+
+class TestRunInputsAreFiltered:
+    def test_a_secret_named_input_never_reaches_the_procedure(
+        self, valid_fsm, tmp_path
+    ):
+        """The signature of a stored record is not judged by G5: the filter is."""
+        rig = _rig(valid_fsm, tmp_path)
+        rig.obtain()
+        assert rig.library is not None
+        library = FSMLibrary(tmp_path / "other")
+        record = library.put(
+            rig.library.get_definition(rig.digest()),
+            goal=GOAL,
+            inputs_required=["password"],
+            return_keys=["answer"],
+            lifecycle="verified",
+        )
+        cheap = ScriptedRunnerLLM({"answer": "42"})
+        registry = create_procedure_tools(
+            FSMSynthesizer(rig.strong, library=library), runner_llm=cheap
+        )
+
+        result = registry.execute(
+            ToolCall(
+                tool_name="run_procedure",
+                parameters={
+                    "procedure_id": record.digest,
+                    "inputs": {"password": "hunter2-secret"},
+                },
+            )
+        )
+
+        assert result.result == f"{LABEL}\nfailed: inputs_missing (password)"
+        assert cheap.call_history == []

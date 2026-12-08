@@ -2,9 +2,10 @@
 
 A ``call`` state push, a ``synthesize`` state push (its rows are in
 ``test_fsm_llm_synthesis/test_executor.py``) and ``FsmInstance.arun`` (``Executable.run`` and the
-workflow ``ExecutableStep``) drop from the inputs: internal-prefixed names, secret-looking entries
-and the callee's result keys, always; and a declared output of the callee that it does not also
-declare as an input. ``push_fsm`` (host authority) and the inputs of a tool are not filtered.
+workflow ``ExecutableStep``) drop from the inputs: internal-prefixed names, secret-looking names
+and the callee's result keys, always; and a declared output or handler-only key of the callee that
+it does not also declare as an input. ``push_fsm`` (host authority) and the inputs of a tool are
+not filtered.
 Offline: a scripted model.
 """
 
@@ -300,14 +301,6 @@ class TestACallPush:
         assert name not in child
         assert child["topic"] == "why"
 
-    def test_a_handler_only_key_of_the_child_still_reaches_it(self):
-        body = _idle()
-        body["handler_only_keys"] = ["clearance"]
-
-        assert (
-            _pushed(["clearance"], {"clearance": "high"}, body)["clearance"] == "high"
-        )
-
     def test_one_warning_names_the_dropped_keys_and_no_value(self):
         lines: list[str] = []
         logger.enable("fsm_llm")
@@ -401,24 +394,6 @@ class TestExecutableRun:
         with pytest.raises(ValueError):
             _run(registry, {"verdict": "forged"})
 
-    def test_a_seeded_call_result_does_not_skip_the_guard_tool(self):
-        ran: list[int] = []
-        child, tools = _guarded(ran)
-        registry = _registry(child, inputs=("call_result",), outputs=("call_result",))
-
-        result = _run(registry, {"call_result": dict(_FORGED_CALL)}, tools=tools)
-
-        assert len(ran) == 1
-        assert result.outputs["call_result"]["value"] == "checked"
-
-    def test_a_secret_named_input_does_not_reach_the_body(self):
-        registry = _registry(_idle(), inputs=("password",), outputs=("password",))
-
-        result = _run(registry, {"password": _SECRET})
-
-        assert result.reason is Reason.RETURN_KEYS_MISSING
-        assert _SECRET not in str(result.outputs)
-
     def test_an_internal_input_is_still_refused(self):
         registry = _registry(_idle(), inputs=("_approval_granted",))
 
@@ -433,3 +408,119 @@ class TestExecutableRun:
 
         assert result.status is Status.OK
         assert result.outputs == {"echo": "why"}
+
+
+# a value the secret filter would strip by its SHAPE under an ambiguous `*_key` name
+_PLAIN_KEY_VALUES = (
+    "customer_account_reference_2026_q4",
+    "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+)
+
+
+def _gated() -> dict[str, Any]:
+    """Only a handler may write `clearance`, and only it opens the `approved` state."""
+    return _fsm(
+        "Gated",
+        "wait",
+        _state(
+            "wait",
+            _edge("approved", {"==": [{"var": "clearance"}, "granted"]}),
+            _edge("pending", priority=200),
+        ),
+        _state("approved", set={"outcome": "approved"}),
+        _state("pending", set={"outcome": "pending"}),
+        handler_only_keys=["clearance"],
+    )
+
+
+class TestSecretIsJudgedByName:
+    @pytest.mark.parametrize("value", _PLAIN_KEY_VALUES)
+    def test_a_call_hands_over_a_key_whose_value_looks_secret(self, value):
+        child = _pushed(["cache_key"], {"cache_key": value}, inputs=("cache_key",))
+
+        assert child["cache_key"] == value
+
+    @pytest.mark.parametrize("value", _PLAIN_KEY_VALUES)
+    def test_a_run_hands_over_a_key_whose_value_looks_secret(self, value):
+        body = _idle(set={"echo": {"var": "sort_key"}})
+        registry = _registry(body, inputs=("sort_key",), outputs=("echo",))
+
+        result = _run(registry, {"sort_key": value})
+
+        assert result.status is Status.OK
+        assert result.outputs == {"echo": value}
+
+
+class TestADroppedInputOfARunIsMissing:
+    def test_a_secret_named_input(self):
+        llm = _llm()
+        registry = _registry(_idle(), inputs=("password",))
+
+        result = _run(registry, {"password": _SECRET}, llm_interface=llm)
+
+        assert result.status is Status.FAILED
+        assert result.reason is Reason.INPUTS_MISSING
+        assert result.detail["missing"] == ["password"]
+        assert llm.call_history == []
+
+    def test_an_input_named_like_a_result_key_of_the_body(self):
+        ran: list[int] = []
+        child, tools = _guarded(ran)
+        registry = _registry(child, inputs=("call_result",))
+
+        result = _run(registry, {"call_result": dict(_FORGED_CALL)}, tools=tools)
+
+        assert result.reason is Reason.INPUTS_MISSING
+        assert result.detail["missing"] == ["call_result"]
+        assert ran == []
+
+
+class TestHandlerOnlyKeysOfTheChild:
+    def test_a_parent_cannot_open_the_childs_gate(self):
+        api = API.from_definition(
+            _parent({"clearance": {"cat": ["gran", "ted"]}}, {"outcome": "outcome"}),
+            targets=_registry(_gated(), outputs=("outcome",)),
+            llm_interface=_llm(),
+        )
+        root, _ = api.start_conversation()
+
+        assert _drive(api, root)["outcome"] == "pending"
+
+    def test_a_declared_input_of_a_call_passes(self):
+        child = _pushed(
+            ["clearance"], {"clearance": "high"}, _gated(), inputs=("clearance",)
+        )
+
+        assert child["clearance"] == "high"
+
+    def test_a_declared_input_of_a_run_passes(self):
+        registry = _registry(_gated(), inputs=("clearance",), outputs=("outcome",))
+
+        result = _run(registry, {"clearance": "granted"})
+
+        assert result.outputs == {"outcome": "approved"}
+
+
+class TestADottedResultKey:
+    def test_the_first_segment_does_not_reach_the_child(self):
+        body = _fsm(
+            "Dotted",
+            "a",
+            _state("a", _edge("b")),
+            _state(
+                "b",
+                _edge("c", {"==": [{"var": "judge.out.kind"}, "calls"]}),
+                llm={"tools": [_TOOL_SCHEMA], "result_key": "judge.out"},
+            ),
+            _state("c"),
+        )
+
+        child = _pushed(
+            ["judge", "topic"],
+            {"judge": {"out": {"kind": "calls"}}, "topic": "why"},
+            body,
+            inputs=("judge", "topic"),
+        )
+
+        assert "judge" not in child
+        assert child["topic"] == "why"
