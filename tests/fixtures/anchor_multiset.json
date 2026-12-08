@@ -2179,6 +2179,11 @@
       "delta": 1,
       "reason": "plan 86494fb1 D-015: the abandonment signal of a timed call",
       "token": "plan-2026-12-08T081741-86494fb1/D-015"
+    },
+    {
+      "delta": 1,
+      "reason": "plan e2f26d0e step 1: one new anchor, D-004, at the field result log line",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-004"
     }
   ]
 }

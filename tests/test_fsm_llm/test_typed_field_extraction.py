@@ -2,22 +2,33 @@
 
 The builder returns a raw ``field_extractions`` entry with a narrowed prompt
 context; these tests pin its contract and that the narrowing holds through a
-real ``API`` turn.
+real ``API`` turn. ``TestSecretValuesStayOutOfTheLog`` pins that no library
+log line of an extraction or classification carries a secret value.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
+from collections.abc import Iterator
 from typing import ClassVar, get_args
 from unittest.mock import patch
 
 import pytest
+from loguru import logger
 
 from fsm_llm import API, FieldExtractionConfig, typed_field_extraction
 from fsm_llm.constants import EXTRACTION_ENVELOPE_KEYS, FIELD_PROMPT_CONTEXT_LABEL
-from fsm_llm.core.definitions import TypedFieldType
+from fsm_llm.core.definitions import (
+    ClassificationSchema,
+    CompletionResponse,
+    FieldExtractionRequest,
+    TypedFieldType,
+)
+from fsm_llm.engine.classification import Classifier
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
-from fsm_llm.testing import PromptGroundedLLM
+from fsm_llm.llm import LiteLLMInterface
+from fsm_llm.testing import MockLLM2Interface, PromptGroundedLLM
 from tests.test_fsm_llm.support import _color_fsm, _fake_response
 
 _NOTE = "Trip note: the client flies to Lyon on Friday."
@@ -361,3 +372,190 @@ class TestStrictBoolCoercion:
         out = self._rung(text)
         assert out.is_valid is False
         assert out.value is None
+
+
+# --------------------------------------------------------------
+# Secret values stay out of the DEBUG log
+# --------------------------------------------------------------
+
+_KEY_SHAPE = "sk-live-9aF3kQ7zL2mN8pR4tV6wX1yB"
+_NESTED_SHAPE = "sk-live-4bT8nW2qK6xD9sH3jF7gC5vM"
+
+
+@contextlib.contextmanager
+def _library_log() -> Iterator[list[str]]:
+    lines: list[str] = []
+    logger.enable("fsm_llm")
+    sink = logger.add(lines.append, level="DEBUG", format="{level} {message}")
+    try:
+        yield lines
+    finally:
+        logger.remove(sink)
+        logger.disable("fsm_llm")
+
+
+def _log_fsm(fields: list[dict], *, targets: tuple[str, ...] = ("b",)) -> dict:
+    end = {"description": "end", "purpose": "end", "response_instructions": "Bye."}
+    return {
+        "name": "LogProbe",
+        "description": "log redaction",
+        "initial_state": "a",
+        "states": {
+            "a": {
+                "id": "a",
+                "description": "a",
+                "purpose": "collect",
+                "response_instructions": "Reply.",
+                "field_extractions": fields,
+                "transitions": [
+                    {"target_state": t, "description": f"go to {t}"} for t in targets
+                ],
+            },
+            **{t: {"id": t, **end} for t in targets},
+        },
+    }
+
+
+def _field(name: str, field_type: str = "str", **rules: object) -> dict:
+    field = {
+        "field_name": name,
+        "field_type": field_type,
+        "extraction_instructions": f"Extract {name}.",
+    }
+    if rules:
+        field["validation_rules"] = rules
+    return field
+
+
+def _turn(llm: MockLLM2Interface, fsm: dict) -> tuple[str, dict]:
+    """The whole DEBUG log of one turn and the context data it left."""
+    api = API.from_definition(fsm, llm_interface=llm)
+    with _library_log() as lines:
+        conversation_id, _ = api.start_conversation()
+        api.converse("here you go", conversation_id)
+        data = api.get_data(conversation_id)
+    return "".join(lines), data
+
+
+def _field_line(log: str, name: str) -> str:
+    """The result line of ``name`` (a retried field repeats it, byte equal)."""
+    (line,) = {x for x in log.splitlines() if f"Field '{name}': value=" in x}
+    return line
+
+
+class _Reasoner(MockLLM2Interface):
+    """Also classifies: always ``c``, with a secret quoted in the reasoning."""
+
+    def complete(self, request):
+        reply = {
+            "reasoning": "the user gave tok-LEAK-reasoning",
+            "intent": "c",
+            "confidence": 0.9,
+        }
+        return CompletionResponse(kind="final", text=json.dumps(reply))
+
+
+class TestSecretValuesStayOutOfTheLog:
+    def test_secret_values_are_redacted_and_public_values_logged(self):
+        values = {
+            "api_token": "tok-LEAK-9f31",
+            "partition_key": _KEY_SHAPE,
+            "signing_key": {"live": _NESTED_SHAPE},
+            "profile": {"password": "hunter2-LEAK", "town": "Oslo-PUBLIC"},
+            "sort_key": "created_at",
+            "city": "Lyon-4411",
+        }
+        dicts = {"signing_key", "profile"}
+        fields = [_field(n, "dict" if n in dicts else "str") for n in values]
+
+        log, data = _turn(MockLLM2Interface(extraction_data=values), _log_fsm(fields))
+
+        for secret in ("tok-LEAK-9f31", _KEY_SHAPE, _NESTED_SHAPE, "hunter2-LEAK"):
+            assert secret not in log
+        for name in ("api_token", "partition_key", "signing_key"):
+            assert "value='<redacted>'" in _field_line(log, name)
+        assert "Oslo-PUBLIC" in _field_line(log, "profile")
+        assert "value='created_at'" in _field_line(log, "sort_key")
+        assert "value='Lyon-4411'" in _field_line(log, "city")
+        # The log copy is redacted, the extracted value is not.
+        assert data["api_token"] == "tok-LEAK-9f31"
+        assert data["profile"]["password"] == "hunter2-LEAK"
+
+    def test_a_rejection_reason_never_quotes_a_secret_value(self):
+        values = {
+            "api_token": "tok-LEAK-allowed",
+            "client_secret": "LEAK-not-a-number",
+            "contact": {"password": "hunter3-LEAK"},
+            "color": "teal-4411",
+        }
+        fields = [
+            _field("api_token", allowed_values=["x"]),
+            _field("client_secret", "int"),
+            _field("contact", "dict", allowed_values=["x"]),
+            _field("color", allowed_values=["red"]),
+        ]
+
+        log, _ = _turn(MockLLM2Interface(extraction_data=values), _log_fsm(fields))
+
+        for secret in ("tok-LEAK-allowed", "LEAK-not-a-number", "hunter3-LEAK"):
+            assert secret not in log
+        for name in ("api_token", "client_secret", "contact"):
+            assert "rejected: <redacted>" in _field_line(log, name)
+        assert "rejected: Value 'teal-4411' not in allowed" in _field_line(log, "color")
+
+    def test_an_unreadable_field_reply_is_not_quoted(self):
+        request = FieldExtractionRequest(
+            system_prompt="s", user_message="m", field_name="api_token"
+        )
+        llm = LiteLLMInterface(model="ollama_chat/never-called")
+
+        with _library_log() as lines:
+            llm._parse_field_extraction_response(
+                _fake_response("{'value': 'tok-LEAK-preview'}"), request
+            )
+
+        log = "".join(lines)
+        assert "Failed to parse field extraction response" in log
+        assert "tok-LEAK-preview" not in log
+
+    def test_a_non_text_reply_is_not_quoted(self):
+        llm = LiteLLMInterface(model="ollama_chat/never-called")
+
+        with _library_log() as lines:
+            llm._parse_response_generation_response(
+                _fake_response({"api_token": "tok-LEAK-reply"}), structured=False
+            )
+
+        log = "".join(lines)
+        assert "non-text content" in log
+        assert "tok-LEAK-reply" not in log
+
+    def test_unreadable_classifier_output_is_not_quoted(self):
+        schema = ClassificationSchema(
+            intents=[
+                {"name": "buy", "description": "buy"},
+                {"name": "browse", "description": "browse"},
+            ],
+            fallback_intent="browse",
+        )
+        classifier = Classifier(schema, llm_interface=_Reasoner())
+
+        with _library_log() as lines:
+            classifier._parse_single(
+                {"intent": "tok-LEAK-intent", "confidence": "tok-LEAK-conf"}
+            )
+            classifier._parse_multi(
+                {"intents": ["tok-LEAK-item", {"intent": "tok-LEAK-name"}]}
+            )
+
+        log = "".join(lines)
+        assert "unknown intent" in log
+        assert "non-dict item" in log
+        assert "Invalid confidence value" in log
+        assert "tok-LEAK" not in log
+
+    def test_classifier_reasoning_is_not_logged(self):
+        log, _ = _turn(_Reasoner(), _log_fsm([], targets=("b", "c")))
+
+        assert "Classification result: intent=c" in log
+        assert "tok-LEAK-reasoning" not in log

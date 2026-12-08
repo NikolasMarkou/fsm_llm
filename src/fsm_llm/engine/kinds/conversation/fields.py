@@ -26,6 +26,7 @@ from fsm_llm.core.definitions import (
     State,
 )
 from fsm_llm.core.expressions import as_float
+from fsm_llm.core.redaction import REDACTED, redact_context
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.llm.purpose import role_scope
 from fsm_llm.logging import logger
@@ -309,15 +310,21 @@ class ConversationFieldsMixin(_ConversationSurface):
             if was_cut_off(response):
                 record_cut_off(instance, field=field_config.field_name)
 
+            # DECISION plan-2026-12-08T223831-e2f26d0e/D-004
+            # Do NOT log `response.value` or `validation_error` raw: a rejection
+            # reason quotes the value. `redact_context` judges the entry and the
+            # ones nested in it by the secret rule of the prompts; when it hid
+            # anything, the reason is withheld too. See decisions.md D-004.
+            name = field_config.field_name
+            shown = redact_context({name: response.value})[name]
+            reason = response.validation_error
+            if reason and repr(shown) != repr(response.value):
+                reason = REDACTED
             log.debug(
-                f"Field '{field_config.field_name}': "
-                f"value={response.value!r}, confidence={response.confidence:.2f}, "
+                f"Field '{name}': "
+                f"value={shown!r}, confidence={response.confidence:.2f}, "
                 f"valid={response.is_valid}"
-                + (
-                    f", rejected: {response.validation_error}"
-                    if response.validation_error
-                    else ""
-                )
+                + (f", rejected: {reason}" if reason else "")
             )
             results.append(response)
 

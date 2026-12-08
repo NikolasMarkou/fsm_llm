@@ -74,7 +74,8 @@ def _confidence_of(raw: Any) -> float:
     try:
         return coerce_confidence(raw, 0.0)
     except (ValueError, TypeError):
-        logger.warning(f"Invalid confidence value {raw!r}, defaulting to 0.0")
+        kind = type(raw).__name__
+        logger.warning(f"Invalid confidence value (a {kind}), defaulting to 0.0")
         return 0.0
 
 
@@ -458,7 +459,7 @@ class Classifier:
         intent = self._resolve_intent(raw_intent)
         if intent is None:
             logger.warning(
-                f"LLM returned unknown intent {raw_intent!r}, "
+                f"LLM returned unknown intent (a {type(raw_intent).__name__}), "
                 f"falling back to '{self.schema.fallback_intent}'"
             )
             intent = self.schema.fallback_intent
@@ -486,15 +487,16 @@ class Classifier:
         for item in raw_intents:
             if not isinstance(item, dict):
                 logger.warning(
-                    f"Skipping non-dict item in multi-intent response: {item!r}"
+                    "Skipping non-dict item in multi-intent response "
+                    f"(a {type(item).__name__})"
                 )
                 continue
             raw_name = item.get("intent", "")
             name = self._resolve_intent(raw_name)
             if name is None:
                 logger.warning(
-                    f"LLM returned unknown intent {raw_name!r} in multi-intent "
-                    f"response, falling back to '{self.schema.fallback_intent}'"
+                    f"LLM returned unknown intent (a {type(raw_name).__name__}) in "
+                    f"multi-intent response, falling back to '{self.schema.fallback_intent}'"
                 )
                 name = self.schema.fallback_intent
             scored.append(

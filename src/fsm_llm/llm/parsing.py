@@ -405,7 +405,7 @@ class ParseMixin:
             # Don't expose raw JSON structures as user-facing messages
             logger.error(
                 f"Response generation returned non-text content "
-                f"(type={type(content).__name__}): {str(content)[:200]}; "
+                f"(type={type(content).__name__}, {len(content)} items); "
                 f"using generic fallback message"
             )
             content = _GENERIC_FALLBACK_MESSAGE
@@ -600,7 +600,7 @@ class ParseMixin:
             except (json.JSONDecodeError, ValueError, TypeError) as e:
                 logger.warning(
                     f"Failed to parse field extraction response: {e}. "
-                    f"Content preview: {str(content)[:200]}"
+                    f"Reply not logged ({len(str(content))} chars)"
                 )
 
         # Fallback: extract JSON embedded in text (mirrors response gen path)

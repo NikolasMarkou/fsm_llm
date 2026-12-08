@@ -363,7 +363,7 @@ class TransitionsMixin(_PipelineSurface):
 
         log.debug(
             f"Classification result: intent={result.intent}, "
-            f"confidence={result.confidence:.2f}, reasoning={result.reasoning}"
+            f"confidence={result.confidence:.2f}"
         )
 
         # DECISION plan-2026-09-21T203800-8a03483a/D-002: a result below
