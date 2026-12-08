@@ -657,8 +657,13 @@ def _workflows() -> dict[str, Any]:
 
 
 async def _run_workflow(
-    definition: Any, context: dict[str, Any], max_steps: int
+    definition: Any,
+    context: dict[str, Any],
+    max_steps: int,
+    after_start: Callable[[Any, str], Any] | None = None,
 ) -> Any:
+    """Run ``definition`` once and return what it left; ``after_start(engine, instance_id)`` is a
+    coroutine that moves an instance a pausing step left WAITING."""
     from fsm_llm.workflows import WorkflowEngine
 
     hooks: list[list[Any]] = []
@@ -670,6 +675,8 @@ async def _run_workflow(
     engine.add_hook(hook)
     engine.register_workflow(definition)
     instance_id = await engine.start(definition.workflow_id, context)
+    if after_start is not None:
+        await after_start(engine, instance_id)
     instance = engine.get_instance(instance_id)
     return {
         "status": instance.status,

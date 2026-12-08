@@ -1,0 +1,3684 @@
+{
+ "meta/agent": {
+  "requests": [
+   {
+    "call": "complete",
+    "label": "complete",
+    "sha256": "8cd1b16e3b4cab18df423a42991da3e0868a691dfac95617c0bd5c911fce2dec"
+   },
+   {
+    "call": "complete",
+    "label": "complete",
+    "sha256": "8bfca98e9c70084d316e9469e2832b5db48b6bb44e09b741afe57ae5977ed3cb"
+   }
+  ],
+  "result": {
+   "answer": "{\n  \"schema\": \"fsm-llm/executable\",\n  \"kind\": \"pattern\",\n  \"id\": \"planner\",\n  \"name\": \"Planner\",\n  \"description\": \"d\",\n  \"contract\": {\n    \"inputs\": [\n      \"task\"\n    ],\n    \"input_templates\": {\n      \"task\": \"Plan this: {{request}} Reply with the finished result itself, not with a report that steps were carried out.\"\n    }\n  },\n  \"body\": {\n    \"extends\": \"plan_execute\"\n  }\n}",
+   "artifact": {
+    "body": {
+     "extends": "plan_execute"
+    },
+    "contract": {
+     "input_templates": {
+      "task": "Plan this: {{request}} Reply with the finished result itself, not with a report that steps were carried out."
+     },
+     "inputs": [
+      "task"
+     ]
+    },
+    "description": "d",
+    "kind": "pattern",
+    "name": "Planner",
+    "schema": "fsm-llm/executable"
+   },
+   "artifact_type": "agent",
+   "is_valid": true,
+   "repair_rounds_used": 0,
+   "status": "ok",
+   "validation_errors": [],
+   "validation_warnings": []
+  }
+ },
+ "meta/workflow": {
+  "requests": [
+   {
+    "call": "complete",
+    "label": "complete",
+    "sha256": "4f4473058a5c23474a18a08ef2da12dfa5e62668f5a1cfc4aed15ac7090286d8"
+   },
+   {
+    "call": "complete",
+    "label": "complete",
+    "sha256": "18a381e530dac16df0729820302a030e1364fa99fceff9358e6c87ee7fb425f2"
+   }
+  ],
+  "result": {
+   "answer": "{\n  \"schema\": \"fsm-llm/executable\",\n  \"kind\": \"workflow\",\n  \"id\": \"flow\",\n  \"name\": \"Flow\",\n  \"description\": \"d\",\n  \"contract\": {\n    \"inputs\": [\n      \"text\"\n    ],\n    \"outputs\": [\n      \"executable_critique_answer\"\n    ]\n  },\n  \"requires\": {\n    \"tools\": \"none\",\n    \"executables\": [\n      \"reasoning.analytical\",\n      \"reasoning.critical\"\n    ]\n  },\n  \"body\": {\n    \"initial_step_id\": \"think\",\n    \"steps\": {\n      \"think\": {\n        \"type\": \"ExecutableStep\",\n        \"step_id\": \"think\",\n        \"name\": \"think\",\n        \"target\": \"reasoning.analytical\",\n        \"inputs\": {\n          \"problem_statement\": \"text\"\n        },\n        \"returns\": {},\n        \"success_step_id\": \"critique\",\n        \"error_step_id\": null\n      },\n      \"critique\": {\n        \"type\": \"ExecutableStep\",\n        \"step_id\": \"critique\",\n        \"name\": \"critique\",\n        \"target\": \"reasoning.critical\",\n        \"inputs\": {\n          \"problem_statement\": \"executable_think_answer\"\n        },\n        \"returns\": {},\n        \"success_step_id\": \"done\",\n        \"error_step_id\": null\n      },\n      \"done\": {\n        \"type\": \"AutoStep\",\n        \"step_id\": \"done\",\n        \"name\": \"Done\",\n        \"next_step_id\": \"\"\n      }\n    }\n  }\n}",
+   "artifact": {
+    "body": {
+     "initial_step_id": "think",
+     "steps": {
+      "critique": {
+       "error_step_id": null,
+       "inputs": {
+        "problem_statement": "executable_think_answer"
+       },
+       "name": "critique",
+       "returns": {},
+       "step_id": "critique",
+       "success_step_id": "done",
+       "target": "reasoning.critical",
+       "type": "ExecutableStep"
+      },
+      "done": {
+       "name": "Done",
+       "next_step_id": "",
+       "step_id": "done",
+       "type": "AutoStep"
+      },
+      "think": {
+       "error_step_id": null,
+       "inputs": {
+        "problem_statement": "text"
+       },
+       "name": "think",
+       "returns": {},
+       "step_id": "think",
+       "success_step_id": "critique",
+       "target": "reasoning.analytical",
+       "type": "ExecutableStep"
+      }
+     }
+    },
+    "contract": {
+     "inputs": [
+      "text"
+     ],
+     "outputs": [
+      "executable_critique_answer"
+     ]
+    },
+    "description": "d",
+    "kind": "workflow",
+    "name": "Flow",
+    "requires": {
+     "executables": [
+      "reasoning.analytical",
+      "reasoning.critical"
+     ],
+     "tools": "none"
+    },
+    "schema": "fsm-llm/executable"
+   },
+   "artifact_type": "workflow",
+   "is_valid": true,
+   "repair_rounds_used": 0,
+   "status": "ok",
+   "validation_errors": [],
+   "validation_warnings": []
+  }
+ },
+ "reasoning/abductive": {
+  "completions": [
+   {
+    "call": "complete",
+    "label": "complete",
+    "sha256": "bd01f07851f74003a4b0a7355a8b62e6619333f2a41c796812a593776c9be357"
+   }
+  ],
+  "requests": [
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "c44505e67bf1f939a91cd420d864f21c778da3ac4e3f16c80ad16750167ae985"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f981331046260299744ad30b89631ebf414aceb28a3bb87383db9af92fd928d7"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2f79963a3782be26143d1d9c955187561c4e4ad5921985b1d3eefe39e7adf486"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "2b6f0b97008ea838004df8ee47edc40095096695256c052f75b555add2161b5e"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "787bfe99c7e7481a300888f47b09e6ea1569abfbbc04d3d0f558fb0ec0955cf6"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d2054ec5dcde7f08105c8494f9c43baaa457a4da1cf1cc1e34a02da5c68a332c"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f926c3b92a5224908277fe9f4df170f9cd278b633fd3324bf308082b7a83aa19"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "8bb5e42392b8b4568c97a214c6a60a65e4399d8997fdafd2d89f21dcdf19c9ec"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "1993abc4e70b32138d4c8a85efb40a7eac0a0e142620a708b9858b46fa786836"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "73b6631c2676bfab4d86664f2279cc7792577d3ae7c3fd666ad707421509c6a8"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "8db70256c5b670ec4f3798a09a58ae4f3c1e042be5a864d664ccd4a10a19b643"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "a30c3a393d5b2d8a2193d236b94df5135e8f485983c2c5c5eabdf58eadfabb26"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "b22f8bf2ffee95b4d7a3c995055ab98d6293e4ef1879c4104e1b536fce4e1fdb"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "a9d18121a490015b85e864184f67fc9aeba2f955bca43be0492efab83db92ea4"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "abed8a4e63d98a4a82c1ba9ab5d072f9f2680f7d9b8d4eeb893887682d95fafd"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "6adc0ca6ad66a1f289bf95e5a8b485c8a9904066a6559f0329d5174d5a50ac2a"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2fa3b3f37e5a5aa8f3e13c163d028ebe3146a450ea1e6b16c13249eb06e7d346"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d4ec7276b750ae6f791abda2db7ca04c5074e09f540a925340cb597687298e57"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "923bfcda82676dc6de2a9106b67577f4aceff12df7fb862d65a24e267a2367a6"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "3fbfc279061498bc6c816e9ffacc43934b4257b69cdade6fc9068880a40fe44d"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "ef2a916fd92b67a5f4fbd5198d5a430f690ded275a3a3611f72a2bf0b752ca0b"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "0ed2f5d34513e9c29d7c888e9f6dcda433609b7d755092dadca2847487385c19"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "a5e5f05412fbc45af9d4b3608700a775572334880a7e5e383c090c9fde424873"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "dd9da4ea71e7f17b777d36b2071e281eb02a7e1478bc16430c473ea57fb01f61"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "9eb11580bf076097ff7d7729eb0807958753ca5840f1f5ad7b47611eb2bd47e6"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "e8136830c3db14207dcd38412dcc260670c7e183965de08ca40ec12f005bbe5d"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "3d514ff500c4458013cc4be84763803be171a51a309158a49025fa1678be0b0a"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "808287eaea72298cb8267c8c792b5f15abf7638d27883517a510a52018a5300e"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "41c7fc1a240c49d18ef50a3d5ebd39aa94e41ee82b62ef27f953e38e62d64690"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "635c998a61307dba553d3685ba7947a7c580cc648c60a6ca555b68d889e99703"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "77ea70434feb4ace23f3fb605c4424dbe4c2595d589f4921fa28183d97e5b67a"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "800e761b3cccc27db5b5e7a3e698f30864742bdf435ae2cff94f03b3834dba7b"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "14fc376c64e9dc97ce8d367ba8487903b7603bd5c41fee571c001269b4f2ac92"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "27898afc040c4fba1582174708cbdb62b5fbe035d546a6a21f165d444ffadb0a"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "215fcd96ea259f0e9d8ddc04314d29a494a981050a8747f25350584e707b0ce4"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "80f239d8a1633fd6dab96c9353c0df3cdc8abee775e20e08e565bb90ae4bf7f2"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "554882ccf6156fd61157283121041cf8770540bc91cd2e078eea61720d4c5594"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d113a253461b8322faa0b332dcba594456a3d18c3bbeac8af470bd766dcd84ac"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "abde8f0110aa998b3daac00699e9c06678da3a04261a8d43dd6e909266389ee9"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "8ff010961a38e8f726d0e9a6f0785e61cc285066f97c64aa5a25fb4da5b7f6a3"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "7b891d621eb26655da9b6689a735d4490e06e6a4198ffc2a690cd340523ba70d"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "e8526f5b48dc9d1a300f14f1e2be74d1be9fe91ac06491be2722027079a10e0f"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "504989235b0b8ff098c324e9dba90ce548455a56a5f454a1223400fd98628825"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "f572283897db538da291ea1a330a2e8b4717ea987b639bc4f09d54db1be28202"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "076e496f9863a324420ebeae416e8d9301cd351867f8f698e92da148c010f6be"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "0d6c6202e1bade060a3e5d86f35b81ef31acff6d7de14f215e26b767f8b84700"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "ed2404e5ab9044d1ad2f88ebb13d055e197dff791531628c3874c84edb433a2b"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "9ef20ad359cc6c5c553669708a4a0833d327cc60359c5501c4d59f90a3f56848"
+   }
+  ],
+  "result": {
+   "confidence": 1.0,
+   "final_keys": [
+    "alternative_approaches",
+    "best_explanation",
+    "call_result",
+    "classification_justification",
+    "classified_problem_type",
+    "constraints",
+    "explanation_confidence",
+    "final_solution",
+    "key_insights",
+    "max_retries_reached",
+    "problem_components",
+    "problem_domain",
+    "problem_statement",
+    "problem_type",
+    "proposed_solution",
+    "reasoning_strategy",
+    "reasoning_trace",
+    "reasoning_type_selected",
+    "retry_count",
+    "solution_confidence",
+    "strategy_rationale",
+    "validation_checks",
+    "validation_result"
+   ],
+   "responses": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok"
+   ],
+   "solution": "The argument is valid: Socrates is mortal.",
+   "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: abductive\n- Confidence: 100.00%",
+   "types": [
+    "abductive"
+   ],
+   "visited": [
+    "strategy_selection",
+    "execute_reasoning",
+    "synthesize_solution",
+    "validate_refine",
+    "final_answer"
+   ]
+  }
+ },
+ "reasoning/analogical": {
+  "completions": [
+   {
+    "call": "complete",
+    "label": "complete",
+    "sha256": "bd01f07851f74003a4b0a7355a8b62e6619333f2a41c796812a593776c9be357"
+   }
+  ],
+  "requests": [
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "c44505e67bf1f939a91cd420d864f21c778da3ac4e3f16c80ad16750167ae985"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f981331046260299744ad30b89631ebf414aceb28a3bb87383db9af92fd928d7"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2f79963a3782be26143d1d9c955187561c4e4ad5921985b1d3eefe39e7adf486"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "2b6f0b97008ea838004df8ee47edc40095096695256c052f75b555add2161b5e"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "787bfe99c7e7481a300888f47b09e6ea1569abfbbc04d3d0f558fb0ec0955cf6"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d2054ec5dcde7f08105c8494f9c43baaa457a4da1cf1cc1e34a02da5c68a332c"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f926c3b92a5224908277fe9f4df170f9cd278b633fd3324bf308082b7a83aa19"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "8bb5e42392b8b4568c97a214c6a60a65e4399d8997fdafd2d89f21dcdf19c9ec"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "1993abc4e70b32138d4c8a85efb40a7eac0a0e142620a708b9858b46fa786836"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "73b6631c2676bfab4d86664f2279cc7792577d3ae7c3fd666ad707421509c6a8"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "8db70256c5b670ec4f3798a09a58ae4f3c1e042be5a864d664ccd4a10a19b643"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "a30c3a393d5b2d8a2193d236b94df5135e8f485983c2c5c5eabdf58eadfabb26"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "b22f8bf2ffee95b4d7a3c995055ab98d6293e4ef1879c4104e1b536fce4e1fdb"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "a9d18121a490015b85e864184f67fc9aeba2f955bca43be0492efab83db92ea4"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "abed8a4e63d98a4a82c1ba9ab5d072f9f2680f7d9b8d4eeb893887682d95fafd"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "6adc0ca6ad66a1f289bf95e5a8b485c8a9904066a6559f0329d5174d5a50ac2a"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2fa3b3f37e5a5aa8f3e13c163d028ebe3146a450ea1e6b16c13249eb06e7d346"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d4ec7276b750ae6f791abda2db7ca04c5074e09f540a925340cb597687298e57"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "93b74344d9e7e6c22e58c81e54759388331928e04a55c4720563dbca40a11606"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "ba4d6ffc8b374e8ee447ef9b2c8acb12b066d52878fea8eb50d556ec9bfad224"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "5bb86c941d239fd96c518428b7041c544afa02221484f5076395a83f195b7030"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "cc8e5d69e556621e019c6e87cf293504b66cc3610d2e520d102ffbd7842092df"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "72996ff54bb58cb9c378aa44af8584c864733d69ce20a712a0fa1c0daf2a5937"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "fd661ee91050624fc4d816f4dfdbcaffcab767dc781ab65b448081a4740cee79"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "c01ceea80e8a892f93cb668d624d9e42dc912bcb6618249f190e783fa37a2321"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "05bc8f2edb3a444bd3f5868dd2d40b269ff224eb73f471fabce0382730438e7b"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "142fa7e5684434e98801ae696edd01df047ec285ce5149b9d5744608ab93cc72"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f6a9b8449a7cc880ba2c34122fefe39750837138d316f9b5f0b738c64d3244e8"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "7758105a071c09b94681042568a8714fa5586f8badf15aacf9ff7c5aeb2961db"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "113f7e73245fd9fc4eec6380d462fa90fc6f12c9b0a5c5ed73aa0657ade46dc0"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "b87365bd4fcaf9f8c0579c8287a2f05d925a7f80708ca8d615c5c89d0ed78648"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "83ae0af625c9883f8ab59e6efdd8d84e32537b685721b226ab6470c4578b9ea9"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "c231b1e329276d40d767a310c2c9e1686e581d2b05b7ebcc9a2192a2539cbf49"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d317c4d6da6f5bee67856059fc2fbf30d5b4dad47390f7b3a02dfc1fb51bf906"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "a84c73b57e644bbce825c03d5b3173cd0f274a05aa860e508df3a1a114db780a"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "0e1dc455b5ebdeab7395112f34478be03e2d1312a25fdbfbd8f227834c0109f8"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "519081b7b8207670248ce9c68c91648d5db71ebeb81583c771208326b4e20ab3"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "2193c3fe58670a1bcb3e855c426a36b072b36b6b3fdb453bbb821c074e8cd126"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "7dfcba2882268a8f94999af11a6284ea82ade9879e321820df1400f0fe69de57"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "968aa7ff562c26c50a3c37003230fb88f0d3d58dc2d8ab827ac05b77d01fb17b"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "82b084e21673a0d81cd3b39636e4e713c7a71fbb499f780cbd8a8d6048770acb"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "56599777783745f626a87f11b48f71d8918c5fabf4e1edb3579fd356985cf351"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "c425c49381c138765f811d3d9c0c40ea9564e2c773ce995cef59ef1817551785"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "de39a7484c874fe7b4596cfb2bf2ee478de85e3557339c497150b02af2368bea"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2a6aac65f1226cc3290d2d9bd89b12cd90c5764d557ecda9ffdbf7093ac621bc"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f833cbbedb7e458d3bc1ebe83b915d4b9cb8eb0de318e656ce1a5fe5de9962d4"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "c2b3d438e8737935215ec0ecaa5fb2fb70226b49b173c4a67d8b0dc154b1e827"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "c2bfacfbbf525c2a40842e990a2250477a82513458d63d44a353d78180397ac1"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "eabe24757b71883ca21518493a946238409d538902d27ec2d0c99b7a0c806914"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "46dc0b3db4fb343a85c5c4e1d44685e8036c848ed3c095cdc312caed599fb18d"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "a507a0708dc67c3b0d4c2c2f56f75c5be6dd77526cb9c884f52d2e1482fd13b5"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "0b42ead96ce3919be228ce48ce1cd164d5968dd681d5eee8a39e188754690158"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "b1ba80d9306527e308761804e409283ac2f1356ab6a0676c332c90955b72538c"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "1dfa6b21e3ac4c9d98203b44055f5b667fd18c6731335ee4d118518ff6f92209"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "cb77f64e66f7f7090cfe57e1753ce775dfd33321365059c1e0a143a97a6643a5"
+   }
+  ],
+  "result": {
+   "confidence": 1.0,
+   "final_keys": [
+    "alternative_approaches",
+    "analogical_solution",
+    "analogy_confidence",
+    "call_result",
+    "classification_justification",
+    "classified_problem_type",
+    "constraints",
+    "final_solution",
+    "key_insights",
+    "max_retries_reached",
+    "problem_components",
+    "problem_domain",
+    "problem_statement",
+    "problem_type",
+    "proposed_solution",
+    "reasoning_strategy",
+    "reasoning_trace",
+    "reasoning_type_selected",
+    "retry_count",
+    "solution_confidence",
+    "strategy_rationale",
+    "validation_checks",
+    "validation_result"
+   ],
+   "responses": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok"
+   ],
+   "solution": "The argument is valid: Socrates is mortal.",
+   "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: analogical\n- Confidence: 100.00%",
+   "types": [
+    "analogical"
+   ],
+   "visited": [
+    "strategy_selection",
+    "execute_reasoning",
+    "synthesize_solution",
+    "validate_refine",
+    "final_answer"
+   ]
+  }
+ },
+ "reasoning/creative": {
+  "completions": [
+   {
+    "call": "complete",
+    "label": "complete",
+    "sha256": "bd01f07851f74003a4b0a7355a8b62e6619333f2a41c796812a593776c9be357"
+   }
+  ],
+  "requests": [
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "c44505e67bf1f939a91cd420d864f21c778da3ac4e3f16c80ad16750167ae985"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f981331046260299744ad30b89631ebf414aceb28a3bb87383db9af92fd928d7"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2f79963a3782be26143d1d9c955187561c4e4ad5921985b1d3eefe39e7adf486"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "2b6f0b97008ea838004df8ee47edc40095096695256c052f75b555add2161b5e"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "787bfe99c7e7481a300888f47b09e6ea1569abfbbc04d3d0f558fb0ec0955cf6"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d2054ec5dcde7f08105c8494f9c43baaa457a4da1cf1cc1e34a02da5c68a332c"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f926c3b92a5224908277fe9f4df170f9cd278b633fd3324bf308082b7a83aa19"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "8bb5e42392b8b4568c97a214c6a60a65e4399d8997fdafd2d89f21dcdf19c9ec"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "1993abc4e70b32138d4c8a85efb40a7eac0a0e142620a708b9858b46fa786836"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "73b6631c2676bfab4d86664f2279cc7792577d3ae7c3fd666ad707421509c6a8"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "8db70256c5b670ec4f3798a09a58ae4f3c1e042be5a864d664ccd4a10a19b643"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "a30c3a393d5b2d8a2193d236b94df5135e8f485983c2c5c5eabdf58eadfabb26"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "b22f8bf2ffee95b4d7a3c995055ab98d6293e4ef1879c4104e1b536fce4e1fdb"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "a9d18121a490015b85e864184f67fc9aeba2f955bca43be0492efab83db92ea4"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "abed8a4e63d98a4a82c1ba9ab5d072f9f2680f7d9b8d4eeb893887682d95fafd"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "6adc0ca6ad66a1f289bf95e5a8b485c8a9904066a6559f0329d5174d5a50ac2a"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2fa3b3f37e5a5aa8f3e13c163d028ebe3146a450ea1e6b16c13249eb06e7d346"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d4ec7276b750ae6f791abda2db7ca04c5074e09f540a925340cb597687298e57"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "1a5ab3dc8c17b545f60857518e97687dba0b32a095987ce3d72cf23b2157ebf5"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "245f584c182d05da76d8dd9a14fa6ab0e7d97e1ee2091370eecd59e2e1088f3b"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "27c388eb4ff0e9af02e44b86c8e821ae63b18a7252e16f497f05f3bb69d920fd"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "5012dbd6d1ee419553ce212f1468a0c04850db7b99366e1da3a9b1a548978a38"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "6cda03db52a0d5abea537c01a2736cb5a0cde62e6c09d379c417e5a894bd37fb"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "b94244648822e7cfb1055f219a22f2f27fb790d0b600447b248b16e95128875d"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "91bdb7c25ca623db7cc8a88cd78df3ad5475bdc565649cd6e2a21b18c410c45c"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "56264372ddae3061e83780f21ab4af25fce0629c158d43a3f7121c9652a83520"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "7ee7f256de25c0f3f912d5248c5deb1c640d124f9ed758617d1fd0e4e92bd864"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "bce1feb0d40ec20e2b347e0b1baab42f2bc7056d3cd61c407d54044f3acf95fb"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "b65e0ed49fb2808d6e6b43371ae4fe7858730198eaa9eadec2df69250f1b30ea"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "1726b5b1fbad1da0c9e9ff2a1b68a3d35033086e6222f62ac207732d15a9b163"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "a2b2524a0d0cc9326c88d4bd9f99f60beb0eb3fbd0068a92acfb0b643c0451d0"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "063fc0ecc8d53313a24daad8543a29ad86f6e50acf496bd66ef5ed680945b855"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "6e5eb6599d4a72a77936cd5e9d3f0ee37a09b56affbb8b12e90a63b1fa9f5049"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "e3eea44c4fe88feaae7892c47721c4d6f5a74da0778d6ddea583a1f406ccf40c"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "46d0eb07452a871106c7ee5d55a6f7c28a507504ebdcf00370bd6501068b4af2"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "dd96adf015327beae49162a867116274ead541fa4c901f1af9a98964dc037e50"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "c40cc3d79edcca4e4ef5de080a33c20e11ba708f8cec24a22b72928ca2465acd"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "6376a5ac241e1a5695d2de6b3333e6dc422bbb9678173fe01b68043f37b96cd0"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "077e436fea19f1557c297dc0f2ec18d2fa78a1698e36e9103cbeb0d66142feaf"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "e98142b84895d777f4d9ba3807ede7f4ac0ee2a24835b5a2ac321aed69a53733"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "9cdc4ab7d3dbe4a4689fe6cbc97f91626fb9d7d701dd99adb12f3b7b28a661a1"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "6f993ac3694c5094af94c6934038040793fe5859e9322f9510fa0521aa8fcd2f"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "3ba830cdb4509f07771d0cb2505f6e3377c8b5b0baf5a350090bfc38c883496b"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "bb153f408cb4e0d0e67ff7692152cc06c9b7a092bc8db467a68770cfd0e61180"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "733c685ec1f0bec4a620193c6a888c8e4c094337057739406afb88a9c122cb39"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "0fa2d5624ab040468e1d1399af4fc08145c417357d2e19a149a30406495cffc3"
+   }
+  ],
+  "result": {
+   "confidence": 1.0,
+   "final_keys": [
+    "alternative_approaches",
+    "best_creative_solution",
+    "call_result",
+    "classification_justification",
+    "classified_problem_type",
+    "constraints",
+    "final_solution",
+    "innovation_rating",
+    "key_insights",
+    "max_retries_reached",
+    "problem_components",
+    "problem_domain",
+    "problem_statement",
+    "problem_type",
+    "proposed_solution",
+    "reasoning_strategy",
+    "reasoning_trace",
+    "reasoning_type_selected",
+    "retry_count",
+    "solution_confidence",
+    "strategy_rationale",
+    "validation_checks",
+    "validation_result"
+   ],
+   "responses": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok"
+   ],
+   "solution": "The argument is valid: Socrates is mortal.",
+   "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: creative\n- Confidence: 100.00%",
+   "types": [
+    "creative"
+   ],
+   "visited": [
+    "strategy_selection",
+    "execute_reasoning",
+    "synthesize_solution",
+    "validate_refine",
+    "final_answer"
+   ]
+  }
+ },
+ "reasoning/critical": {
+  "completions": [
+   {
+    "call": "complete",
+    "label": "complete",
+    "sha256": "bd01f07851f74003a4b0a7355a8b62e6619333f2a41c796812a593776c9be357"
+   }
+  ],
+  "requests": [
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "c44505e67bf1f939a91cd420d864f21c778da3ac4e3f16c80ad16750167ae985"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f981331046260299744ad30b89631ebf414aceb28a3bb87383db9af92fd928d7"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2f79963a3782be26143d1d9c955187561c4e4ad5921985b1d3eefe39e7adf486"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "2b6f0b97008ea838004df8ee47edc40095096695256c052f75b555add2161b5e"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "787bfe99c7e7481a300888f47b09e6ea1569abfbbc04d3d0f558fb0ec0955cf6"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d2054ec5dcde7f08105c8494f9c43baaa457a4da1cf1cc1e34a02da5c68a332c"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f926c3b92a5224908277fe9f4df170f9cd278b633fd3324bf308082b7a83aa19"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "8bb5e42392b8b4568c97a214c6a60a65e4399d8997fdafd2d89f21dcdf19c9ec"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "1993abc4e70b32138d4c8a85efb40a7eac0a0e142620a708b9858b46fa786836"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "73b6631c2676bfab4d86664f2279cc7792577d3ae7c3fd666ad707421509c6a8"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "8db70256c5b670ec4f3798a09a58ae4f3c1e042be5a864d664ccd4a10a19b643"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "a30c3a393d5b2d8a2193d236b94df5135e8f485983c2c5c5eabdf58eadfabb26"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "b22f8bf2ffee95b4d7a3c995055ab98d6293e4ef1879c4104e1b536fce4e1fdb"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "a9d18121a490015b85e864184f67fc9aeba2f955bca43be0492efab83db92ea4"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "abed8a4e63d98a4a82c1ba9ab5d072f9f2680f7d9b8d4eeb893887682d95fafd"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "6adc0ca6ad66a1f289bf95e5a8b485c8a9904066a6559f0329d5174d5a50ac2a"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2fa3b3f37e5a5aa8f3e13c163d028ebe3146a450ea1e6b16c13249eb06e7d346"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d4ec7276b750ae6f791abda2db7ca04c5074e09f540a925340cb597687298e57"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "061077cf6743db5fea9e936a8a5a78faa68b789d3b4db85dba297a976872f39e"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "22a639f042a174f171fdbeb55686f722068abd50ef5fa0e82f315ac4b4eee00d"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "471fd2b55133b2f253ec3381f6aedf97a80fd05bc148df008b004390990403f4"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "71ded98ddbd1c7451af4f82afb96eea2abcc190c3354e2e7aab9a26fe3fd222f"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "bf3d7cc42bf4262d3183a1ef85385489fb2a4439045a312a658e5c1326325296"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "aff35cd3928eaad44646b50965883260312751b9f2d131b37ee1497df9b414b9"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "39f416279bcadc14aafed80f010b679067a6dbed1e089bcfd09572c24a6bb32b"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "7208845cac07afec4de7433075c19206c9db2d949aa3fac4431ecade4db3c1fe"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "9a85f55a2de2104dd02fd8fe1e9e27b8fb301af96caeeb17e47821dd9992b32b"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "39405c553c49dc63455cb934d2ce74cd43db5ea3e191a2e2764c08d5d4d95471"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "9dc7b50d7698c872c0b9a438c1452abb245909d3b7babe7ff3c0a5f4b12480c6"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "8e98badf21f3ef5212e77769ba6058ef57d9160e105b62c04447114e3ed8e620"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "81041217ebbee074d690fed4a19b49a40fd0defd76c7e8cf0325bb8a7f85fa7b"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "6f2c2f33f93bd9f813de628e3be02b5b4220346131031bbb3f6c03dec29a3d4c"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "5072953d26f6041bd37f300eda84c3c1a9e89c4e5286b233ec7e530768432805"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "56571a8b444bbe4b2935df9a43003ffcc19eaca63982f5634800311c591c50d2"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "e4ece8d69954d0ce4fb2b52fdbc7a0e72635217f84b12e6e60413b414d762da3"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "6232494ba55752d11e1a1cd4d184ed38da53608a137fd4c0f2b13ab5add4fe92"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "082aadd79af6364a4c0694831a51f0ef3c3d59caa1745502afa35675bee85856"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2e396699e47b436f20a4f33aba4f22e981867fcda2b1291e71cbd9b9d25f5aa3"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "2b5f31c2e182a99cf770d7a7ccf2a246ad78e510470fd86b5052867297cfd3c3"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "df68ce498687dd23a16a86fd3ff7cdf5b47bbecf7fe19c55af4a569af23160a6"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "9ae1d873a638dfeb532b5eca021ed704e8a9dc4a074e31039a9c4113acef5fda"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "c165aec46ea4417ef714b2e5e732eb2161ce3a6b21eeb2768f8dc4b4dcacdd56"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "bb0dff8c509691e3e3a760e58c8a3a38978726480298704412723da7d14dcf01"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "663a712c2d682c349804a0a747b41cfd946bae4ee21d01e37bb721ef49188c48"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f5481bc664ba75719c70fda969ebd9b773dfbdc48f7d4124795bfe3bba26a3d7"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "5a069384cbed8ee2d2e65e7fc6fdad153de12a7384c887d33feb92a13c2e1fae"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "283c0af3a4d4cc2b02bd5427dabc99e39ccfa23e0f8e3ef38ffcb08910c2cf72"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "2a348fb63286555289506e78ad929c6f3bb98683f2abfe62c8fc5824333af10f"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "ecedb7aa77fa018e4e9ae985342ba8b0d1af22284fa0115989272fe4d200e73d"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "e1484c46b789da58534783d94d784207429eb6898469cf3428576798ec99cf95"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "58df988f2cb6712e856709472e07eeecc7e8e3a2b0cb55c871de3c0ed9be635d"
+   }
+  ],
+  "result": {
+   "confidence": 1.0,
+   "final_keys": [
+    "alternative_approaches",
+    "assessment_confidence",
+    "call_result",
+    "classification_justification",
+    "classified_problem_type",
+    "constraints",
+    "critical_assessment",
+    "final_solution",
+    "key_insights",
+    "max_retries_reached",
+    "problem_components",
+    "problem_domain",
+    "problem_statement",
+    "problem_type",
+    "proposed_solution",
+    "reasoning_strategy",
+    "reasoning_trace",
+    "reasoning_type_selected",
+    "retry_count",
+    "solution_confidence",
+    "strategy_rationale",
+    "validation_checks",
+    "validation_result"
+   ],
+   "responses": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok"
+   ],
+   "solution": "The argument is valid: Socrates is mortal.",
+   "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: critical\n- Confidence: 100.00%",
+   "types": [
+    "critical"
+   ],
+   "visited": [
+    "strategy_selection",
+    "execute_reasoning",
+    "synthesize_solution",
+    "validate_refine",
+    "final_answer"
+   ]
+  }
+ },
+ "reasoning/hybrid": {
+  "completions": [
+   {
+    "call": "complete",
+    "label": "complete",
+    "sha256": "bd01f07851f74003a4b0a7355a8b62e6619333f2a41c796812a593776c9be357"
+   }
+  ],
+  "requests": [
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "c44505e67bf1f939a91cd420d864f21c778da3ac4e3f16c80ad16750167ae985"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f981331046260299744ad30b89631ebf414aceb28a3bb87383db9af92fd928d7"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2f79963a3782be26143d1d9c955187561c4e4ad5921985b1d3eefe39e7adf486"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "2b6f0b97008ea838004df8ee47edc40095096695256c052f75b555add2161b5e"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "787bfe99c7e7481a300888f47b09e6ea1569abfbbc04d3d0f558fb0ec0955cf6"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d2054ec5dcde7f08105c8494f9c43baaa457a4da1cf1cc1e34a02da5c68a332c"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f926c3b92a5224908277fe9f4df170f9cd278b633fd3324bf308082b7a83aa19"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "8bb5e42392b8b4568c97a214c6a60a65e4399d8997fdafd2d89f21dcdf19c9ec"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "1993abc4e70b32138d4c8a85efb40a7eac0a0e142620a708b9858b46fa786836"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "73b6631c2676bfab4d86664f2279cc7792577d3ae7c3fd666ad707421509c6a8"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "8db70256c5b670ec4f3798a09a58ae4f3c1e042be5a864d664ccd4a10a19b643"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "a30c3a393d5b2d8a2193d236b94df5135e8f485983c2c5c5eabdf58eadfabb26"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "b22f8bf2ffee95b4d7a3c995055ab98d6293e4ef1879c4104e1b536fce4e1fdb"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "a9d18121a490015b85e864184f67fc9aeba2f955bca43be0492efab83db92ea4"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "abed8a4e63d98a4a82c1ba9ab5d072f9f2680f7d9b8d4eeb893887682d95fafd"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "6adc0ca6ad66a1f289bf95e5a8b485c8a9904066a6559f0329d5174d5a50ac2a"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2fa3b3f37e5a5aa8f3e13c163d028ebe3146a450ea1e6b16c13249eb06e7d346"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d4ec7276b750ae6f791abda2db7ca04c5074e09f540a925340cb597687298e57"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "91c6d02b0157e26b9d01f62546d7bcc52fa78790b9d1bbd87459a128a4f0bcad"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "e4752a8c413c192af3dc5cdd84c0390d7cb156f0c94e30e82cde29805e89a397"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "ac2c95dd0e608f7aab910d812d915b527051c66d63581e1ddfdea50b9cbbb16c"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "fdae11fbeb2da7114912a599a65a7d190ae3c75feb95546d6a47d9baf7d40bec"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "871349e0ae24101445968e40efdcc212f9f8fef50a1065184808398eb8cb65b9"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "4cc40d88dfb70754306a1a467777cd9e785d2ed044f8f115906d51bdc77da97e"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "cec8cfb664c0f75d790b19a466a9964d6eaa9cfca23bc90b4d1c4afaab4f427f"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "43c99fe0a17704e969557a019fe35b0d3694d5a4ed23098c9c9b075b7d99f6a7"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "859d0025c91b083c88d6e0ec2016e1ec4f84fa3d31d937b797fd90bfab913e36"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "85bfcfc01a8f0d54a818dfd8e58954c8d4d1d94f5245dc5be6e2f06ffffd67e2"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "4f315ea663083f5d11841ef52bd57f657eacfbe1462b35c87c81932f0ac68df7"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "f58f1e7e001b534989db484734f3b06c428746ae5ce8b593925453778880e4d6"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "1ff7959c307f445d313dda9da61da9b0d7a5937219e4a14de5280d486348f4c4"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "3ae3b08b48ae41c41c50dfa7b7080e23a8c338de96232863033324b0ef034800"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "6b9b6deb658c670bf5e24bef3ddadec918e2a3dbd585dc35e48dd202e6acd257"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "e6678319f350f9c114d80ee7921699accadd682cea9b11efa0c2f75d96a886a9"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "674b09122d1a03922f6e2bb3442d99c0aecb64cc2678a7729b19c003de86f182"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "af5b00b59423ea7744258ca66f80dc0b55a510a8f13f710d9323b83e2e90158e"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "5b4afc6c80335aecb28c28cb14fabb608a2e60288ee98246ca471dbe8abbf0c9"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "02ec75d3cad60d050c1cf3d661ef9f29574ae35709b5cef4372db4f5aa6b7437"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "d16cfd8a40f034cb402ff8241d9a84f7da98154ead7996af28bbc3d30efc040a"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f8c1780031b5ab845a8470acd0115631d2389524508afbf5168b3b5353d76474"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "287e64078c82c484fc4d3a3da22112a87175800ec569e2a49bc883e38cedfdc0"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "22b9e268c3650ac20994b60c34438e35e13380266e9ed06f9c670f653a561778"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "c066aa300fc51265f002092e3c663acf88ebb7202119318b47ce1aff73c27084"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "343a8eb9dc3d52e500769dd9da1ef5debd365df9f69e23fc0a863880b90f3f1d"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "11decc27af63852136ca700297372a0b0898cb1291c4cd81d56ba72837a8bde4"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "a4c64e59be1c44262b373dcb8e59ea4a4db542aadeb81d57644eee41b86611dd"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "65596edb163e8d94d8cd60997d148893e65f54247eff2c4dbec9dc2b575af05b"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d581fd6a68f823e057a76d63b10fbde0d9a5291032b3f50b735b4bef15c298a7"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "c054932dcc9196f78143e7f21840251116b9346542037eb17a4745cc1d936ee3"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "81145a5052284ba9dc3a59d27356b50f477cd6f730f51fe7c51da49a29709a70"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d1296f6fdb6f5ccee73c2266cf46f317930ae462639a174a0e4fb8082afd9745"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "a0b29fff8d2df36d7b7b9e829839771522a68d3459d893e3e5a7d4a70c2ff237"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "0ea31d3c34d64e603722462deba8566f0a42bad426ab71692d4f026b82d7db02"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "6c72a1582a1f45745843387d23d51c70303ba8385cad5a9956a49bbf9dc38c06"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "e21dcfc54f9ee43b7d2d4135fc3227e86b7d42801ac73995cc0090002652d671"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "92ff6d970ba5302b96418221f3326ba2885480bd1d14584a96874b76b05c3eb5"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "5e9352e5b2ea7bbf9dea0479d6493d8aee959948bd118df738ef81820ea89680"
+   }
+  ],
+  "result": {
+   "confidence": 1.0,
+   "final_keys": [
+    "alternative_approaches",
+    "call_result",
+    "classification_justification",
+    "classified_problem_type",
+    "constraints",
+    "final_hybrid_solution",
+    "final_solution",
+    "hybrid_synthesis_summary",
+    "key_insights",
+    "max_retries_reached",
+    "problem_components",
+    "problem_domain",
+    "problem_statement",
+    "problem_type",
+    "proposed_solution",
+    "reasoning_strategy",
+    "reasoning_trace",
+    "reasoning_type_selected",
+    "retry_count",
+    "solution_confidence",
+    "strategy_rationale",
+    "validation_checks",
+    "validation_result"
+   ],
+   "responses": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok"
+   ],
+   "solution": "The argument is valid: Socrates is mortal.",
+   "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: hybrid\n- Confidence: 100.00%",
+   "types": [
+    "hybrid"
+   ],
+   "visited": [
+    "strategy_selection",
+    "execute_reasoning",
+    "synthesize_solution",
+    "validate_refine",
+    "final_answer"
+   ]
+  }
+ },
+ "reasoning/inductive": {
+  "completions": [
+   {
+    "call": "complete",
+    "label": "complete",
+    "sha256": "bd01f07851f74003a4b0a7355a8b62e6619333f2a41c796812a593776c9be357"
+   }
+  ],
+  "requests": [
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "c44505e67bf1f939a91cd420d864f21c778da3ac4e3f16c80ad16750167ae985"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f981331046260299744ad30b89631ebf414aceb28a3bb87383db9af92fd928d7"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2f79963a3782be26143d1d9c955187561c4e4ad5921985b1d3eefe39e7adf486"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "2b6f0b97008ea838004df8ee47edc40095096695256c052f75b555add2161b5e"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "787bfe99c7e7481a300888f47b09e6ea1569abfbbc04d3d0f558fb0ec0955cf6"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d2054ec5dcde7f08105c8494f9c43baaa457a4da1cf1cc1e34a02da5c68a332c"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f926c3b92a5224908277fe9f4df170f9cd278b633fd3324bf308082b7a83aa19"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "8bb5e42392b8b4568c97a214c6a60a65e4399d8997fdafd2d89f21dcdf19c9ec"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "1993abc4e70b32138d4c8a85efb40a7eac0a0e142620a708b9858b46fa786836"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "73b6631c2676bfab4d86664f2279cc7792577d3ae7c3fd666ad707421509c6a8"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "8db70256c5b670ec4f3798a09a58ae4f3c1e042be5a864d664ccd4a10a19b643"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "a30c3a393d5b2d8a2193d236b94df5135e8f485983c2c5c5eabdf58eadfabb26"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "b22f8bf2ffee95b4d7a3c995055ab98d6293e4ef1879c4104e1b536fce4e1fdb"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "a9d18121a490015b85e864184f67fc9aeba2f955bca43be0492efab83db92ea4"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "abed8a4e63d98a4a82c1ba9ab5d072f9f2680f7d9b8d4eeb893887682d95fafd"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "6adc0ca6ad66a1f289bf95e5a8b485c8a9904066a6559f0329d5174d5a50ac2a"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2fa3b3f37e5a5aa8f3e13c163d028ebe3146a450ea1e6b16c13249eb06e7d346"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d4ec7276b750ae6f791abda2db7ca04c5074e09f540a925340cb597687298e57"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "5f5d2b5c0a6c1eae10d012d586dc53d4bc1c1f95c4757d50a1e450fcd7bb7a55"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "e73711f6eafa6d3a46d72d25b79f4cf4f8ca51dc3ae769e73c97eaaf294d9229"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "0d302fba028fb91341841b6a9f5f9519cacb8772a7da8e1296bd2de7efc8e925"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "0deefa4a746ac44cc752b9a37ce7da02e02eada079db2b1804d82d521685f57b"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "2d9070ecee5bf59786e33330aec7438ea8467e02975e7cc839e0187c259679d8"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "4d854705c2f2fe947744e8ea088dc1a0c13b14cb979bfc52a7bf9e4c3315267d"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d67538df7fa7ff28990815b03e0102c8b648dc38a4365c80c7f667ee12b15e3c"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "6b426caec44c6aaf1773b9cb961ec11dc9a3a4a87a0feb4f45a1ee7e67036e4e"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "550d855c1561c24aa67973da1bb6d01fcf9265f82620b8861bef183f640b95ed"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "9d8f3a9697f434af18299db86ec156ddaec37a68cf924ce860e2596c094daefd"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "97efc2d5b15c8c1b78054a9b8be8ef0f0e1d537399848f0277c6b0cee67841cd"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "c8ead786906352b6cf63929fa46a57576f1c99eaaeaaa02a3fa1bdc46ce635c1"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "cac755f3565671c7c7b87a76ffd600d034a2b21c09a0d96428cdce9aab67e966"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2e9fc0d7669153eecb5b84033bc66f23e88c8792d182731adcd5e0d4e45341a8"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "025d00d7fc06485f7ab9e6aedada27d34bedb071531ae4bd8652ad0fc30d76e2"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "c8ea22a565087b97c19ebf8cc8560bce0bacfcbddf376ef4526f8a1f229ee3bb"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "c96e8b5ebae422a62d4291b273ecef26806d59bef8e25885df23ee6e31533c8a"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2f4eb5ccb5c5fc0a2e8f43462f7581fe676168ca88ec20cf68ea0d63b7264d02"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "520aef6f0e99442c2a3125c254e57012fa60e7f4b6f42dc1ce6b13ed056b3cc5"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "31053a67ff6c3c9b89634419618c14d4d50b48279c6dd1b5f46705dde3f936d9"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "279c2ed6d3ea2dc68ae1ddc9700ea69b1ecdfc3d6a9889e107f730526f23e2b8"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "32f5257f01cc7b92d8ee4c8e3f8e176b978028aa478ffa9bef9e293e7caac610"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d41c90c65ee8ea4b30dbebcf0935400c236119f99e90e85153d78c2e3559a4da"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "709c00b009a9d19c86c46cd53b10107246114d019585ff6c2f9b6328a54f4961"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "ea1b5c1637c8ad96d323e8bbd4d183b56322fcf8ecdde649efc40cdda6b84d7b"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "f7f001fd8a9cf995440b587d1c166241decdfc2f82494560e4adc6488b61135d"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "4f8c615dbce63ca71adf536078f30899295bccd5652fab7095cdd0fffe244386"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "ae959f58733d512ad0aac015500c379241677f99013d9b45f5ffe6737bc7b88e"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "39e1aab96896fab0fc505823490e1475aaf67e50f56769e0ab669a9c56bf0957"
+   }
+  ],
+  "result": {
+   "confidence": 1.0,
+   "final_keys": [
+    "alternative_approaches",
+    "call_result",
+    "classification_justification",
+    "classified_problem_type",
+    "constraints",
+    "final_solution",
+    "generalization_strength",
+    "inductive_hypothesis",
+    "key_insights",
+    "max_retries_reached",
+    "problem_components",
+    "problem_domain",
+    "problem_statement",
+    "problem_type",
+    "proposed_solution",
+    "reasoning_strategy",
+    "reasoning_trace",
+    "reasoning_type_selected",
+    "retry_count",
+    "solution_confidence",
+    "strategy_rationale",
+    "validation_checks",
+    "validation_result"
+   ],
+   "responses": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "ok"
+   ],
+   "solution": "The argument is valid: Socrates is mortal.",
+   "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: inductive\n- Confidence: 100.00%",
+   "types": [
+    "inductive"
+   ],
+   "visited": [
+    "strategy_selection",
+    "execute_reasoning",
+    "synthesize_solution",
+    "validate_refine",
+    "final_answer"
+   ]
+  }
+ },
+ "solve/default": {
+  "completions": [
+   {
+    "call": "complete",
+    "label": "complete",
+    "sha256": "bd01f07851f74003a4b0a7355a8b62e6619333f2a41c796812a593776c9be357"
+   }
+  ],
+  "requests": [
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "c44505e67bf1f939a91cd420d864f21c778da3ac4e3f16c80ad16750167ae985"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f981331046260299744ad30b89631ebf414aceb28a3bb87383db9af92fd928d7"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2f79963a3782be26143d1d9c955187561c4e4ad5921985b1d3eefe39e7adf486"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "2b6f0b97008ea838004df8ee47edc40095096695256c052f75b555add2161b5e"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "787bfe99c7e7481a300888f47b09e6ea1569abfbbc04d3d0f558fb0ec0955cf6"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d2054ec5dcde7f08105c8494f9c43baaa457a4da1cf1cc1e34a02da5c68a332c"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f926c3b92a5224908277fe9f4df170f9cd278b633fd3324bf308082b7a83aa19"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "8bb5e42392b8b4568c97a214c6a60a65e4399d8997fdafd2d89f21dcdf19c9ec"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "1993abc4e70b32138d4c8a85efb40a7eac0a0e142620a708b9858b46fa786836"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "73b6631c2676bfab4d86664f2279cc7792577d3ae7c3fd666ad707421509c6a8"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "8db70256c5b670ec4f3798a09a58ae4f3c1e042be5a864d664ccd4a10a19b643"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "a30c3a393d5b2d8a2193d236b94df5135e8f485983c2c5c5eabdf58eadfabb26"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "b22f8bf2ffee95b4d7a3c995055ab98d6293e4ef1879c4104e1b536fce4e1fdb"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "a9d18121a490015b85e864184f67fc9aeba2f955bca43be0492efab83db92ea4"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "abed8a4e63d98a4a82c1ba9ab5d072f9f2680f7d9b8d4eeb893887682d95fafd"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "6adc0ca6ad66a1f289bf95e5a8b485c8a9904066a6559f0329d5174d5a50ac2a"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2fa3b3f37e5a5aa8f3e13c163d028ebe3146a450ea1e6b16c13249eb06e7d346"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d4ec7276b750ae6f791abda2db7ca04c5074e09f540a925340cb597687298e57"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "ba042c809ed562926fced9147b86baf247ce00ab90a12135b585862df73dd149"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "e9182afb82e4bdda8428d3efd86c58c34976214f2774fd95111968cf49e55bd2"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "4fe82c187d9588d8ec153f5b87cf5b3458fe65249dcae8d138b2b4ba2f17d84a"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "0a94b4e7de42a0ca8164fd8b9cb4b1499c119ef0fd5ec4b23e17b4d119da04fc"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "74bb1327b9287c5f4f773767e812a71528c201866954d92d6152593c4d6573b6"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "6643f617ba6a0d40e3397194447c598be11279efc996780dae8652a4edae02c4"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "b92b9c29edaf4f2ac509f00babaaaad75e75a05c815b9b532e85cd4ea9a0781f"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "ce87be524e6e94a19a9d6b88fc08f6f709e233dd67bf03d275bf55b356887b6c"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "627616f6eaf3cc57a25c66575ad897654b435264e062372ff6bfd1054b61cd4a"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "3174d979b7da74728fd5b0c9b46b73c3f0a4f238a811715896a20df15336b35e"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "0b81dcef155c2c3fb44a9822b72603faac9504f57b13aa610d055dbdaec9ac6a"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "0e9107994ea9c5078e45bc63d5df5e875ac894b53e16d1318846f5b41dacecc9"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "038c6cd58e653d9def91e908cf338de007a8ad25a3328a51b24ea4af6ae23ebd"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "52170fd568f10a553978d092f90c85743bfb7f4c4a556e36f43d1d4ffe5fb987"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "6da66df40dc3fad1ba622a7a74607216aadc2984d7ef400828e922c6284211ba"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "f8e3c1071195b385fa1634eb68a73684f774b8eaab547fba42cedf638a06522b"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "a64f6547304209b00c77457e7a0fc0c25411f62bd3910e2f76437c7e91663bde"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "31ba9754d3e550f2ae1039ffd1793289d3d696bf2a7d65a98b5ef24f79b0cc99"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "9cb46b7fd1956742b4966177be423ef438448cd44c81b81ffa7d13982fabcce1"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "72d912a9acbead7a22d64a5ab6f12a483bfa3fbf39b46113fb02ca7c108c7ab3"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "4f90eeefad2ef8b74f539e8d3540242f76e23f3299018319b25594b443c9e7b5"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "4295b36654224109e0661f9a389f38a17cf2a107586449d921fddbe8265cc92f"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "619d770aca6fe630509a8bf116072d34584ce6f596d414d0c184756e959bb778"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "e5e32b0b0af4afcd5e25a837564631c381c5d7329836a0afb67418256cea167c"
+   }
+  ],
+  "result": {
+   "answer": "The argument is valid: Socrates is mortal.",
+   "detail": {
+    "kind": "pattern",
+    "reasoning_trace": {
+     "context_evolution": [],
+     "decision_points": [],
+     "final_confidence": 1.0,
+     "reasoning_complexity": "moderate",
+     "reasoning_types_used": [
+      "deductive"
+     ],
+     "steps": [
+      {
+       "context_snapshot": {
+        "problem_type": "logic puzzle",
+        "retry_count": 0
+       },
+       "from": "problem_analysis",
+       "to": "strategy_selection"
+      },
+      {
+       "context_snapshot": {
+        "problem_type": "logic puzzle",
+        "reasoning_strategy": "deductive",
+        "reasoning_type_selected": "deductive",
+        "retry_count": 0
+       },
+       "from": "strategy_selection",
+       "to": "execute_reasoning"
+      },
+      {
+       "context_snapshot": {
+        "problem_type": "logic puzzle",
+        "reasoning_strategy": "deductive",
+        "reasoning_type_selected": "deductive",
+        "retry_count": 0
+       },
+       "from": "execute_reasoning",
+       "to": "synthesize_solution"
+      },
+      {
+       "context_snapshot": {
+        "problem_type": "logic puzzle",
+        "reasoning_strategy": "deductive",
+        "reasoning_type_selected": "deductive",
+        "retry_count": 0,
+        "validation_result": true
+       },
+       "from": "synthesize_solution",
+       "to": "validate_refine"
+      },
+      {
+       "context_snapshot": {
+        "problem_type": "logic puzzle",
+        "reasoning_strategy": "deductive",
+        "reasoning_type_selected": "deductive",
+        "retry_count": 0,
+        "validation_result": true
+       },
+       "from": "validate_refine",
+       "to": "final_answer"
+      }
+     ],
+     "total_steps": 5,
+     "unique_states_visited": [
+      "execute_reasoning",
+      "final_answer",
+      "problem_analysis",
+      "strategy_selection",
+      "synthesize_solution",
+      "validate_refine"
+     ]
+    },
+    "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: deductive\n- Confidence: 100.00%"
+   },
+   "identity": {
+    "instance_identity": null,
+    "template_identity": "e7163fabd99b0f454a0beb1cb1274467cb827ea09f1a54bcad1a6a524277099e"
+   },
+   "outputs": {
+    "solution": "The argument is valid: Socrates is mortal."
+   },
+   "reason": null,
+   "status": "ok"
+  }
+ },
+ "solve/preferred": {
+  "completions": [
+   {
+    "call": "complete",
+    "label": "complete",
+    "sha256": "bd01f07851f74003a4b0a7355a8b62e6619333f2a41c796812a593776c9be357"
+   }
+  ],
+  "requests": [
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "eec0b7c79b086376156c642359c39fc1db8c70396a32e8bd2d3bf787215456cd"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "a9bbd4a9f53c7a8812c6c40c6fa74496fae0b601134fd41c901e522b95adcf35"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "7055c59121de6558c76713909508b4782ac5bc82e793e9e0f74a8ace9106977a"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "50797813cc8234dc68192f2a658522f993bac46af6af00678dd7dd0184a40f16"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "787bfe99c7e7481a300888f47b09e6ea1569abfbbc04d3d0f558fb0ec0955cf6"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d2054ec5dcde7f08105c8494f9c43baaa457a4da1cf1cc1e34a02da5c68a332c"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "f926c3b92a5224908277fe9f4df170f9cd278b633fd3324bf308082b7a83aa19"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "8bb5e42392b8b4568c97a214c6a60a65e4399d8997fdafd2d89f21dcdf19c9ec"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "1993abc4e70b32138d4c8a85efb40a7eac0a0e142620a708b9858b46fa786836"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "73b6631c2676bfab4d86664f2279cc7792577d3ae7c3fd666ad707421509c6a8"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "8db70256c5b670ec4f3798a09a58ae4f3c1e042be5a864d664ccd4a10a19b643"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "a30c3a393d5b2d8a2193d236b94df5135e8f485983c2c5c5eabdf58eadfabb26"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "b22f8bf2ffee95b4d7a3c995055ab98d6293e4ef1879c4104e1b536fce4e1fdb"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "a9d18121a490015b85e864184f67fc9aeba2f955bca43be0492efab83db92ea4"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "abed8a4e63d98a4a82c1ba9ab5d072f9f2680f7d9b8d4eeb893887682d95fafd"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "6adc0ca6ad66a1f289bf95e5a8b485c8a9904066a6559f0329d5174d5a50ac2a"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "2fa3b3f37e5a5aa8f3e13c163d028ebe3146a450ea1e6b16c13249eb06e7d346"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "d4ec7276b750ae6f791abda2db7ca04c5074e09f540a925340cb597687298e57"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "ba042c809ed562926fced9147b86baf247ce00ab90a12135b585862df73dd149"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "5695d2599a71399ac4d100cb6a2c1a38897f50ed59124afe821a542c7f1b9423"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "46dee7ee5eb275456710f55d2e52fcb8379223ab429d2b8849c47b5ed9b53fb0"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "cd3067f8b71d728d356093bc2241a3941ffd5f1db465823e8c6a2da273429609"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "2435a11fc62f67d3a932ca40a53d7ba657f69b2fef0306652e823e3583bd3b1c"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "02ba8c513de797204ceda6762a5385c1ad8bf0b54a04d6c5d823ada39d52f1d4"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "540afa5b2350e4d78a9fa6ece045e40ab3f462703cfd39d00168e45c4a8ece1b"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "48d0bb07f10366c91d41620f70334147b161346e1b18c9f6315bcd721180fc2d"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "07b5920408b79373d9f7b3d1971d38d9d5c1e398263de544278651e68a1477b9"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "71bcc082bcc0d1ef6d2c007781f9f84954ba7d0144d037401ec316b5c0133cbd"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "0685182c32fef871ff843ff17cd4e7be64bc9d4943015597220d2f677bf6687f"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "7ca01a82ba7f52bcf974d2d1ee29e6b414911557376a60b2a22c3f9571584849"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "f8e9a8517327f630f274f47287605ecc4d62a0a17f44031700ae0887a5cf005b"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "e5d97248b43fba28af9b57c0726581faa7d0d889eb306a5dfcddee6bd26025d5"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "84200186eaef075360c037d526da2bde740c62e293a7cf2204db29df979f355b"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "dd3f6be6e480ef51588cf9989f87fb460ce403e3b3406a63d7618f9591e26476"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "b387aa7e518cb31e536868d79199329efc64515e6f8a856baaf4cb883f7badc2"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "d8a91ad4cccbac60efbd2ea7c19e8d37acbe08f97323c182495368a8b5194abc"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "dee307fcb472d0fec756ab8d742e649b4367b580ca66913bd5b1a93afe02d8e6"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "43a0bfa7dc7cd5b310f08856a5bf2d57af6afd8cedbd15d3850d91bd36f7538d"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "20b3c116f08e62123936e2a8eba85f239497e14152c42f2edde28eac8b6fbb1f"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "400a1eb7bd20913294dc93563f70a5cf679fb0f9810f2efecb808da575df4c35"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "04540fa23f4f0d60870563b39106ab51b4cd91575d33d9f1f26e2b05a7e63f84"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "10824312b7f2b3bd36e3fae1c22eec6eb3bc6acfc6283add94c09f37f577b07f"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "d6d14738fdd2d9a33d0b9517e098adfd51d9e46e76b8b9f77ad322735f4b8b44"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "1f08083d001e2b3c1d1e2d9bb1ae282464797cbbb4f5083cd6d1be2efc36bd94"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "a79df9f8d41766442d20af6550dac3d8c63df17543157321716b1b22fb82bbfb"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "120ca94688feffdce73f5dc0191baa18b06f6f1b8a81e78c716ab0b308160028"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "d994ed1f8faf5bd6dd5340c7fa9ebaedaaaedf3d2697762aac22631598576cf5"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "dd7a5f65f92457c6e6f5fc3884d8f2baf2646bb2b1f64b5887a027a073b2ddc2"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "a1879cee1673ccbf092dee5cf61eab71d3198f0783fb483cf00da5e67b968011"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "e5c761accee01240e6d158f2af802503626ce248cbbc90442d402d3e11bcdf06"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "4b95d61925bb901b784d371213cbcffcedb215b32b8eeb87c6ec0a96279dbb43"
+   }
+  ],
+  "result": {
+   "answer": "The argument is valid: Socrates is mortal.",
+   "detail": {
+    "kind": "pattern",
+    "reasoning_trace": {
+     "context_evolution": [],
+     "decision_points": [],
+     "final_confidence": 1.0,
+     "reasoning_complexity": "moderate",
+     "reasoning_types_used": [
+      "critical"
+     ],
+     "steps": [
+      {
+       "context_snapshot": {
+        "problem_type": "logic puzzle",
+        "retry_count": 0
+       },
+       "from": "problem_analysis",
+       "to": "strategy_selection"
+      },
+      {
+       "context_snapshot": {
+        "problem_type": "logic puzzle",
+        "reasoning_strategy": "deductive",
+        "reasoning_type_selected": "critical",
+        "retry_count": 0
+       },
+       "from": "strategy_selection",
+       "to": "execute_reasoning"
+      },
+      {
+       "context_snapshot": {
+        "problem_type": "logic puzzle",
+        "reasoning_strategy": "deductive",
+        "reasoning_type_selected": "critical",
+        "retry_count": 0
+       },
+       "from": "execute_reasoning",
+       "to": "synthesize_solution"
+      },
+      {
+       "context_snapshot": {
+        "problem_type": "logic puzzle",
+        "reasoning_strategy": "deductive",
+        "reasoning_type_selected": "critical",
+        "retry_count": 0,
+        "validation_result": true
+       },
+       "from": "synthesize_solution",
+       "to": "validate_refine"
+      },
+      {
+       "context_snapshot": {
+        "problem_type": "logic puzzle",
+        "reasoning_strategy": "deductive",
+        "reasoning_type_selected": "critical",
+        "retry_count": 0,
+        "validation_result": true
+       },
+       "from": "validate_refine",
+       "to": "final_answer"
+      }
+     ],
+     "total_steps": 5,
+     "unique_states_visited": [
+      "execute_reasoning",
+      "final_answer",
+      "problem_analysis",
+      "strategy_selection",
+      "synthesize_solution",
+      "validate_refine"
+     ]
+    },
+    "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: critical\n- Confidence: 100.00%"
+   },
+   "identity": {
+    "instance_identity": null,
+    "template_identity": "e7163fabd99b0f454a0beb1cb1274467cb827ea09f1a54bcad1a6a524277099e"
+   },
+   "outputs": {
+    "solution": "The argument is valid: Socrates is mortal."
+   },
+   "reason": null,
+   "status": "ok"
+  }
+ },
+ "synthesis/one_repair_round": {
+  "requests": [
+   {
+    "call": "complete",
+    "label": "complete",
+    "sha256": "975d35aeae51d35974efab9f638b8f1d55a092c0cfdf4783361ac98f6441150e"
+   },
+   {
+    "call": "complete",
+    "label": "complete",
+    "sha256": "31bf33c0f602e81cf4dae2b8eaffec3d56dff19d7c9151d8122a8a94b31808ad"
+   }
+  ],
+  "result": {
+   "definition": {
+    "description": "Collect one answer",
+    "handler_only_keys": [
+     "procedure_abort"
+    ],
+    "initial_state": "ask",
+    "name": "Collect",
+    "states": {
+     "abort": {
+      "description": "Silent terminal state the runner reaches when it aborts a run",
+      "purpose": "End the procedure without a reply",
+      "response_instructions": ""
+     },
+     "ask": {
+      "description": "ask for the answer",
+      "field_extractions": [
+       {
+        "extraction_instructions": "The user's answer",
+        "field_name": "answer",
+        "field_type": "str"
+       }
+      ],
+      "purpose": "get the answer",
+      "response_instructions": "Ask for the answer",
+      "transitions": [
+       {
+        "conditions": [
+         {
+          "description": "has answer",
+          "requires_context_keys": [
+           "answer"
+          ]
+         }
+        ],
+        "description": "answer given",
+        "priority": 1,
+        "target_state": "done"
+       },
+       {
+        "conditions": [
+         {
+          "description": "The driver set the abort flag",
+          "requires_context_keys": [
+           "procedure_abort"
+          ]
+         }
+        ],
+        "description": "The runner aborted the procedure",
+        "priority": 0,
+        "target_state": "abort"
+       }
+      ]
+     },
+     "done": {
+      "description": "finished",
+      "purpose": "wrap up",
+      "response_instructions": "Thank the user"
+     }
+    }
+   },
+   "failures": [
+    [
+     "persona-set",
+     "priority-reserved"
+    ]
+   ],
+   "rounds": 2,
+   "verdicts": {
+    "G1": "pass",
+    "G2": "pass",
+    "G3": "pass",
+    "G4": "pass",
+    "G5": "pass",
+    "G6a": "pass"
+   }
+  }
+ },
+ "workflow/agent_plan_execute": {
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "plan_steps",
+    "sha256": "6585dfdef1f3e35ddc35f3ab18df0da72439f9c04f68d27e31837e1ad8e9cc66"
+   },
+   {
+    "call": "extract_field",
+    "label": "tool_name",
+    "sha256": "81ccec5b938f2a763d7819cb67368b49c6440db6652d3c9e582e457dbfcbcb1f"
+   },
+   {
+    "call": "extract_field",
+    "label": "tool_input",
+    "sha256": "040967583dd7cc758874012addb5fac50dcd0a332fb32c4b1cfa1816ddf579de"
+   },
+   {
+    "call": "extract_field",
+    "label": "step_result",
+    "sha256": "5e7cd1a84f8da2bc9b9b5f345ba10e00e09998b63696f85dcca6cdf0a7de0f58"
+   },
+   {
+    "call": "extract_field",
+    "label": "tool_name",
+    "sha256": "f9a942ab2b46bf7cde02a84a4d596cf5a96c6d8b9af285f91a526cb541553eee"
+   },
+   {
+    "call": "extract_field",
+    "label": "tool_input",
+    "sha256": "dd77a9c39beb849351d3fedeef1508a4aa6047fae7a92ca219bc068e319488b4"
+   },
+   {
+    "call": "extract_field",
+    "label": "step_result",
+    "sha256": "ffe801e96ede0ff9ddd6cf97e92259d9fd396a3b5b855e3060590240a567bd33"
+   },
+   {
+    "call": "generate_response",
+    "label": "generate_response",
+    "sha256": "814a72fed28a0df1bb2d6699148b86b7490ed683d06530799cee297f3cd84fa2"
+   }
+  ],
+  "result": {
+   "context": {
+    "agent_answer": "Answer: ok",
+    "agent_success": true,
+    "agent_work_answer": "Answer: ok",
+    "agent_work_success": true,
+    "found": "Answer: ok",
+    "topic": "the boiling point"
+   },
+   "error": null,
+   "history": [
+    [
+     "work",
+     "running",
+     "Status changed to running",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ],
+    [
+     "work",
+     "running",
+     "Agent completed: Answer: ok",
+     null,
+     [
+      "agent_answer",
+      "agent_success",
+      "agent_work_answer",
+      "agent_work_success",
+      "found"
+     ]
+    ],
+    [
+     "work",
+     "completed",
+     "Status changed to completed",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ]
+   ],
+   "hooks": [
+    [
+     "status_changed",
+     "running"
+    ],
+    [
+     "step_started",
+     "work"
+    ],
+    [
+     "step_completed",
+     "work"
+    ],
+    [
+     "status_changed",
+     "completed"
+    ]
+   ],
+   "status": "completed"
+  }
+ },
+ "workflow/agent_react": {
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "tool_name",
+    "sha256": "63c9d1a0088043e0de675cbd1f45c3d89ed05a3b7634c9bdd87b28504621b1d7"
+   },
+   {
+    "call": "extract_field",
+    "label": "tool_input",
+    "sha256": "1e38b92aab19e44f2eada9a22cd7b85995b8704052f536b19a5a9c909e1ba801"
+   },
+   {
+    "call": "extract_field",
+    "label": "should_terminate",
+    "sha256": "9975e9abdb828bd77dfea1d7e4882fed6230e0ebe9dd1dd344d7d815911a30b3"
+   },
+   {
+    "call": "extract_field",
+    "label": "tool_name",
+    "sha256": "a856a7b44997acf01e3d933b3f8d3141ebe6b11c7420f7634c1fa5d78eb26930"
+   },
+   {
+    "call": "extract_field",
+    "label": "tool_input",
+    "sha256": "6aef6b52eeb2ba2a54e754bc3772c64bcbc82a8985212b9e10d1e2436752616d"
+   },
+   {
+    "call": "extract_field",
+    "label": "should_terminate",
+    "sha256": "13b003a89dba1cd41807bdf0f0d83408cc5a617e76bda76f070bb918f4189306"
+   },
+   {
+    "call": "generate_response",
+    "label": "generate_response",
+    "sha256": "65585eadd83927883ad83831ac62ad939d06b5d8428fe4ea6580ddb0ebc5b3be"
+   }
+  ],
+  "result": {
+   "context": {
+    "agent_answer": "Answer: ok",
+    "agent_success": true,
+    "agent_work_answer": "Answer: ok",
+    "agent_work_success": true,
+    "found": "Answer: ok",
+    "topic": "the boiling point"
+   },
+   "error": null,
+   "history": [
+    [
+     "work",
+     "running",
+     "Status changed to running",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ],
+    [
+     "work",
+     "running",
+     "Agent completed: Answer: ok",
+     null,
+     [
+      "agent_answer",
+      "agent_success",
+      "agent_work_answer",
+      "agent_work_success",
+      "found"
+     ]
+    ],
+    [
+     "work",
+     "completed",
+     "Status changed to completed",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ]
+   ],
+   "hooks": [
+    [
+     "status_changed",
+     "running"
+    ],
+    [
+     "step_started",
+     "work"
+    ],
+    [
+     "step_completed",
+     "work"
+    ],
+    [
+     "status_changed",
+     "completed"
+    ]
+   ],
+   "status": "completed"
+  }
+ },
+ "workflow/api": {
+  "requests": [],
+  "result": {
+   "context": {
+    "name": "user 7",
+    "number": 7,
+    "took": "ok"
+   },
+   "error": null,
+   "history": [
+    [
+     "call",
+     "running",
+     "Status changed to running",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ],
+    [
+     "call",
+     "running",
+     "API call successful, transitioning to ok",
+     null,
+     [
+      "name"
+     ]
+    ],
+    [
+     "ok",
+     "running",
+     "Auto-transitioned to ",
+     null,
+     [
+      "took"
+     ]
+    ],
+    [
+     "ok",
+     "completed",
+     "Status changed to completed",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ]
+   ],
+   "hooks": [
+    [
+     "status_changed",
+     "running"
+    ],
+    [
+     "step_started",
+     "call"
+    ],
+    [
+     "step_completed",
+     "call"
+    ],
+    [
+     "step_started",
+     "ok"
+    ],
+    [
+     "step_completed",
+     "ok"
+    ],
+    [
+     "status_changed",
+     "completed"
+    ]
+   ],
+   "status": "completed"
+  }
+ },
+ "workflow/conversation": {
+  "requests": [
+   {
+    "call": "completion",
+    "label": "completion",
+    "sha256": "9d541fb42a300c73812f738113f5252dfe2581e0faecac4894142d5a6668df55"
+   },
+   {
+    "call": "completion",
+    "label": "completion",
+    "sha256": "c1b7a944d57b6be18b77af3daba4b5f7112f459a3f2f4a102e585596509d0937"
+   },
+   {
+    "call": "completion",
+    "label": "completion",
+    "sha256": "17a97eb7a12e3d227a7bab749752feba0df0159a42d1b8c93fe7e77bb5b2b24c"
+   }
+  ],
+  "result": {
+   "context": {
+    "collected": "42",
+    "conversation_talk_data": {
+     "answer": "42",
+     "final_answer": "reply 2",
+     "last_response": "reply 2"
+    },
+    "conversation_talk_ended": true
+   },
+   "error": null,
+   "history": [
+    [
+     "talk",
+     "running",
+     "Status changed to running",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ],
+    [
+     "talk",
+     "running",
+     "Conversation completed in 1 turns",
+     null,
+     [
+      "collected",
+      "conversation_talk_data",
+      "conversation_talk_ended"
+     ]
+    ],
+    [
+     "talk",
+     "completed",
+     "Status changed to completed",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ]
+   ],
+   "hooks": [
+    [
+     "status_changed",
+     "running"
+    ],
+    [
+     "step_started",
+     "talk"
+    ],
+    [
+     "step_completed",
+     "talk"
+    ],
+    [
+     "status_changed",
+     "completed"
+    ]
+   ],
+   "status": "completed"
+  }
+ },
+ "workflow/executable": {
+  "requests": [
+   {
+    "call": "generate_response",
+    "label": "generate_response",
+    "sha256": "18e7179ec5ddb6e949b02e27a981490e606651f70292ace583ad6923ddd9b062"
+   },
+   {
+    "call": "extract_field",
+    "label": "result",
+    "sha256": "fe5f6f665b59d8eeee75f5fb42504bbe18c1e951530d432335b66b47b488da0c"
+   },
+   {
+    "call": "extract_bulk_data",
+    "label": "extract_bulk_data",
+    "sha256": "2aa6af2adfba87087451928bf7af037c4b84ebcd5d9e6a1558cb57e0b089edeb"
+   },
+   {
+    "call": "generate_response",
+    "label": "generate_response",
+    "sha256": "713e4c2fd2f9969ba934094a17c394006d757839f6e71802f07b3eb0f12e4179"
+   }
+  ],
+  "result": {
+   "answer": null,
+   "detail": {
+    "current_step_id": "s1",
+    "kind": "workflow",
+    "steps": 1,
+    "workflow_status": "completed"
+   },
+   "identity": {
+    "instance_identity": "eba22d052c5f59cadfce1fda44082cc4cec124ec8cb302ec9395a0f6bb4757bc",
+    "template_identity": "944c9dc65d60374c30758262f2ede741adb8c015424aa432cfcf89c026e2ff0b"
+   },
+   "outputs": {
+    "answer": "42"
+   },
+   "reason": null,
+   "status": "ok"
+  }
+ },
+ "workflow/llm": {
+  "requests": [
+   {
+    "call": "generate_response",
+    "label": "generate_response",
+    "sha256": "71a5d5f6c68b36563979a064c66bda6115e695b75280c72effd12c762c299352"
+   }
+  ],
+  "result": {
+   "context": {
+    "claim": "water boils at 100 C",
+    "verdict": "approve"
+   },
+   "error": null,
+   "history": [
+    [
+     "ask",
+     "running",
+     "Status changed to running",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ],
+    [
+     "ask",
+     "running",
+     "LLM processing successful, transitioning to ",
+     null,
+     [
+      "verdict"
+     ]
+    ],
+    [
+     "ask",
+     "completed",
+     "Status changed to completed",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ]
+   ],
+   "hooks": [
+    [
+     "status_changed",
+     "running"
+    ],
+    [
+     "step_started",
+     "ask"
+    ],
+    [
+     "step_completed",
+     "ask"
+    ],
+    [
+     "status_changed",
+     "completed"
+    ]
+   ],
+   "status": "completed"
+  }
+ },
+ "workflow/parallel": {
+  "requests": [
+   {
+    "call": "generate_response",
+    "label": "generate_response",
+    "sha256": "71a5d5f6c68b36563979a064c66bda6115e695b75280c72effd12c762c299352"
+   }
+  ],
+  "result": {
+   "context": {
+    "claim": "water boils at 100 C",
+    "step_0_verdict": "approve",
+    "step_1_took": "branch"
+   },
+   "error": null,
+   "history": [
+    [
+     "both",
+     "running",
+     "Status changed to running",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ],
+    [
+     "both",
+     "running",
+     "Parallel step completed successfully",
+     null,
+     [
+      "step_0_verdict",
+      "step_1_took"
+     ]
+    ],
+    [
+     "both",
+     "completed",
+     "Status changed to completed",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ]
+   ],
+   "hooks": [
+    [
+     "status_changed",
+     "running"
+    ],
+    [
+     "step_started",
+     "both"
+    ],
+    [
+     "step_completed",
+     "both"
+    ],
+    [
+     "status_changed",
+     "completed"
+    ]
+   ],
+   "status": "completed"
+  }
+ },
+ "workflow/retry": {
+  "requests": [
+   {
+    "call": "generate_response",
+    "label": "generate_response",
+    "sha256": "71a5d5f6c68b36563979a064c66bda6115e695b75280c72effd12c762c299352"
+   },
+   {
+    "call": "generate_response",
+    "label": "generate_response",
+    "sha256": "71a5d5f6c68b36563979a064c66bda6115e695b75280c72effd12c762c299352"
+   }
+  ],
+  "result": {
+   "context": {
+    "claim": "water boils at 100 C",
+    "verdict": "approve"
+   },
+   "error": null,
+   "history": [
+    [
+     "again",
+     "running",
+     "Status changed to running",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ],
+    [
+     "again",
+     "running",
+     "LLM processing successful, transitioning to ",
+     null,
+     [
+      "verdict"
+     ]
+    ],
+    [
+     "again",
+     "completed",
+     "Status changed to completed",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ]
+   ],
+   "hooks": [
+    [
+     "status_changed",
+     "running"
+    ],
+    [
+     "step_started",
+     "again"
+    ],
+    [
+     "step_completed",
+     "again"
+    ],
+    [
+     "status_changed",
+     "completed"
+    ]
+   ],
+   "status": "completed"
+  }
+ },
+ "workflow/switch": {
+  "requests": [],
+  "result": {
+   "context": {
+    "intent": "browse",
+    "switch_route_matched": "browse",
+    "switch_route_target": "browse",
+    "took": "browse"
+   },
+   "error": null,
+   "history": [
+    [
+     "route",
+     "running",
+     "Status changed to running",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ],
+    [
+     "route",
+     "running",
+     "Routed to 'browse' (key=intent, value='browse')",
+     null,
+     [
+      "switch_route_matched",
+      "switch_route_target"
+     ]
+    ],
+    [
+     "browse",
+     "running",
+     "Auto-transitioned to ",
+     null,
+     [
+      "took"
+     ]
+    ],
+    [
+     "browse",
+     "completed",
+     "Status changed to completed",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ]
+   ],
+   "hooks": [
+    [
+     "status_changed",
+     "running"
+    ],
+    [
+     "step_started",
+     "route"
+    ],
+    [
+     "step_completed",
+     "route"
+    ],
+    [
+     "step_started",
+     "browse"
+    ],
+    [
+     "step_completed",
+     "browse"
+    ],
+    [
+     "status_changed",
+     "completed"
+    ]
+   ],
+   "status": "completed"
+  }
+ },
+ "workflow/timer": {
+  "requests": [],
+  "result": {
+   "context": {
+    "took": "after the timer"
+   },
+   "error": null,
+   "history": [
+    [
+     "pause",
+     "running",
+     "Status changed to running",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ],
+    [
+     "pause",
+     "running",
+     "Timer set for 0.0 seconds, will transition to n",
+     null,
+     [
+      "_timer_info"
+     ]
+    ],
+    [
+     "pause",
+     "waiting",
+     "Status changed to waiting",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ],
+    [
+     "n",
+     "running",
+     "Status changed to running",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ],
+    [
+     "n",
+     "running",
+     "Auto-transitioned to ",
+     null,
+     [
+      "took"
+     ]
+    ],
+    [
+     "n",
+     "completed",
+     "Status changed to completed",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ]
+   ],
+   "hooks": [
+    [
+     "status_changed",
+     "running"
+    ],
+    [
+     "step_started",
+     "pause"
+    ],
+    [
+     "step_completed",
+     "pause"
+    ],
+    [
+     "status_changed",
+     "waiting"
+    ],
+    [
+     "status_changed",
+     "running"
+    ],
+    [
+     "step_started",
+     "n"
+    ],
+    [
+     "step_completed",
+     "n"
+    ],
+    [
+     "status_changed",
+     "completed"
+    ]
+   ],
+   "status": "completed"
+  }
+ },
+ "workflow/wait_event": {
+  "requests": [
+   {
+    "call": "generate_response",
+    "label": "generate_response",
+    "sha256": "b095db91feca1151454b994d1e1e887e6ade914fdb5d804eb8daee952ecad702"
+   }
+  ],
+  "result": {
+   "context": {
+    "claim": "ice floats on water",
+    "verdict": "approve"
+   },
+   "error": null,
+   "history": [
+    [
+     "wait",
+     "running",
+     "Status changed to running",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ],
+    [
+     "wait",
+     "running",
+     "Waiting for event of type claim_arrived",
+     null,
+     [
+      "_waiting_info"
+     ]
+    ],
+    [
+     "wait",
+     "waiting",
+     "Status changed to waiting",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ],
+    [
+     "ask",
+     "running",
+     "Status changed to running",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ],
+    [
+     "ask",
+     "running",
+     "LLM processing successful, transitioning to ",
+     null,
+     [
+      "verdict"
+     ]
+    ],
+    [
+     "ask",
+     "completed",
+     "Status changed to completed",
+     null,
+     [
+      "error",
+      "status"
+     ]
+    ]
+   ],
+   "hooks": [
+    [
+     "status_changed",
+     "running"
+    ],
+    [
+     "step_started",
+     "wait"
+    ],
+    [
+     "step_completed",
+     "wait"
+    ],
+    [
+     "status_changed",
+     "waiting"
+    ],
+    [
+     "status_changed",
+     "running"
+    ],
+    [
+     "step_started",
+     "ask"
+    ],
+    [
+     "step_completed",
+     "ask"
+    ],
+    [
+     "status_changed",
+     "completed"
+    ]
+   ],
+   "status": "completed"
+  }
+ }
+}
