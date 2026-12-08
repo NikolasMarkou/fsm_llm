@@ -42,6 +42,7 @@ from fsm_llm.engine.context import (
     RunContext,
 )
 from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.runtime import EventLog
 from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
@@ -378,6 +379,47 @@ class TestAFlaggedToolRegisteredMidRunNeverRuns:
 
 
 class TestTheStepsAndTheContextOfARun:
+    def test_the_private_calls_log_no_tool_result(self, tmp_path):
+        token = "TOOLRESULT-0000-SECRET"
+        registry = ToolRegistry()
+        registry.register_function(
+            lambda params: f"session token {token}", name="login", description="d"
+        )
+        log = EventLog(tmp_path)
+        agent = NativeFunctionCallingReactAgent(
+            registry,
+            config=AgentConfig(model="m"),
+            llm_interface=_ScriptedLLM(
+                _call("login", a=1), _call("login", a=2), final_reply("end")
+            ),
+            event_log=log,
+        )
+
+        result = agent.run("go")
+        log.close()
+
+        lines = [
+            line
+            for path in (tmp_path / "logs").glob("*.jsonl")
+            for line in path.read_text(encoding="utf-8").splitlines()
+        ]
+        private = [x for x in lines if json.loads(x)["type"] == "tool/call"]
+        assert any("native_fc_turn" in x for x in private)
+        assert not any(token in x for x in private)
+        requests = [
+            record["request"]
+            for path in (tmp_path / "blobs").rglob("*")
+            if path.is_file()
+            for blob in [json.loads(path.read_bytes())]
+            for part in ("context", "context_data")
+            if isinstance(record := (blob.get(part) or {}).get("call_result"), dict)
+            and "request" in record
+        ]
+        assert requests and token not in json.dumps(requests)
+        # the tools still got the whole trace: both results are in it
+        assert [t.tool_name for t in result.trace.tool_calls] == ["login"] * 2
+        assert json.dumps(result.final_context["agent_trace"]).count(token) == 2
+
     def test_a_long_result_reaches_the_next_request_as_the_registry_shows_it(self):
         registry = ToolRegistry()
         registry.register_function(

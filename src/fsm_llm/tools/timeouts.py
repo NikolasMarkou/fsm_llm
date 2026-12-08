@@ -21,6 +21,27 @@ class ToolTimedOut(ToolExecutionError):
     """``call_with_timeout`` stopped waiting: the call's outcome is unknown."""
 
 
+# DECISION plan-2026-12-08T081741-86494fb1/D-015
+# A looping body learns from the CALLER that nobody waits. Do NOT have it measure a deadline of its
+# own (it starts before or after the caller's wait: a round would end early and look complete, or
+# start work after the timeout). The events chain, so a nested timed call sees an outer expiry.
+# one event per timed call this thread runs inside, set once its caller stopped waiting
+_GIVEN_UP: contextvars.ContextVar[tuple[threading.Event, ...]] = contextvars.ContextVar(
+    "fsm_llm_tool_given_up", default=()
+)
+
+
+def call_abandoned() -> bool:
+    """Whether nobody waits any more for the timed call this code runs inside.
+
+    Interface contract (caller: the orchestrator's delegation, which starts one worker after
+    another): True once ``call_with_timeout`` gave up on this call, or on a timed call around
+    it (expiry, or an interrupt of its wait); False before that and outside a timed call.
+    A body that starts further work reads it between two pieces. Never raises.
+    """
+    return any(event.is_set() for event in _GIVEN_UP.get())
+
+
 # DECISION plan-2026-10-01T093600-944e2692/D-008: `timeout_seconds` is enforced
 # here, in the one execute path, with a daemon worker thread (supersedes D-026
 # of plan 65baa765, whose runtime enforcement point no longer exists). Do NOT
@@ -122,14 +143,21 @@ def call_with_timeout(
             )
             logger.warning(late_warning[kind] + detail)
 
+    given_up = threading.Event()
+    context = contextvars.copy_context()
+    context.run(_GIVEN_UP.set, (*_GIVEN_UP.get(), given_up))
     thread = threading.Thread(
-        target=contextvars.copy_context().run,
+        target=context.run,
         args=(worker,),
         name=f"fsm-llm-tool-{tool_name}",
         daemon=True,
     )
     thread.start()
-    finished.wait(timeout_seconds)
+    try:
+        finished.wait(timeout_seconds)
+    finally:  # an interrupt of the wait abandons the call as an expiry does
+        if not finished.is_set():
+            given_up.set()
     with state_lock:
         if "value" not in outcome and "error" not in outcome:
             outcome["abandoned"] = True

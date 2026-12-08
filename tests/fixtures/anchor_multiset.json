@@ -2174,6 +2174,11 @@
       "delta": 2,
       "reason": "plan 86494fb1 D-014: two anchors for the model-origin read rules",
       "token": "plan-2026-12-08T081741-86494fb1/D-014"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 86494fb1 D-015: the abandonment signal of a timed call",
+      "token": "plan-2026-12-08T081741-86494fb1/D-015"
     }
   ]
 }

@@ -18,8 +18,9 @@ Interface contract:
   ``inputs: {key: {"obj": ["v", {"var": key}]}}`` and ``returns: {key: "value.<key>"}``. A write with
   neither (``None``) fails the whole call and nothing is merged. A *body* that raises fails the call.
   An internal key (a transcript) goes by its name without the leading ``_`` as parameter and as field.
-  A read that holds raw tool arguments is wrapped as ``{"secret": ...}`` instead, so the event log's
-  built-in redaction writes ``<redacted>`` for it in ``tool/call`` (the model calls already log it).
+  A read that holds raw tool arguments or tool results is wrapped as ``{"secret": ...}`` instead, so the event
+  log's built-in redaction writes ``<redacted>`` for it in ``tool/call`` and in the request record of the call
+  (the model calls and the context itself are logged as before).
 - ``applied_primitives(envelope) -> tuple[str, ...]``: the private primitives a ``call`` state of the
   file names as its literal ``target`` (``()`` for every other file). Pure, never raises. None of them
   asks an approval, so ``PatternAgent`` refuses a ``HumanInTheLoop`` for such a file, and none can name a

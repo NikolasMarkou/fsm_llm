@@ -46,7 +46,8 @@ class OrchestratorAgent(PatternAgent):
 
     ``handler_timeout=`` bounds the whole delegation of a round. A delegation that fails (the
     timeout, or results over 1,000,000 characters of JSON) ends the run with stop reason
-    ``no_result`` and no worker is run again.
+    ``no_result`` and no worker is run again. After a timeout no further worker of the round starts; the one already
+    running cannot be interrupted and finishes on its own thread, its result dropped.
     """
 
     # Host objects an executable of this pattern reads when the run supplies them (D-018).

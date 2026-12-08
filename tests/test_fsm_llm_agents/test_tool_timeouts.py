@@ -31,6 +31,7 @@ from fsm_llm.agents.tool_registries import RetryingToolRegistry
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry, ToolResult
+from fsm_llm.tools.timeouts import ToolTimedOut, call_abandoned, call_with_timeout
 from tests.pattern_runs import ScriptedModel
 from tests.pattern_seams import execute_all_plans, result_checker
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
@@ -463,3 +464,28 @@ class TestTimedOutOutcomeIsUnknown:
             return str(registry.execute(ToolCall(tool_name="read")).result)
 
         assert asyncio.run(caller()) == "SET"
+
+
+class TestABodyCanTellNobodyWaits:
+    """``call_abandoned``: a body that starts more work stops once its caller gave up."""
+
+    def test_it_is_false_outside_a_timed_call_and_while_one_is_awaited(self):
+        assert call_abandoned() is False
+        assert call_with_timeout(call_abandoned, "t", 10) is False
+
+    def test_it_turns_true_for_the_call_and_for_a_timed_call_inside_it(self):
+        release, done = threading.Event(), threading.Event()
+        seen: list[bool] = []
+
+        def body() -> None:
+            release.wait(10)
+            seen.append(call_abandoned())
+            seen.append(call_with_timeout(call_abandoned, "inner", 10))
+            done.set()
+
+        with pytest.raises(ToolTimedOut):
+            call_with_timeout(body, "outer", 0.05)
+        release.set()
+
+        assert done.wait(10) and seen == [True, True]
+        assert call_abandoned() is False

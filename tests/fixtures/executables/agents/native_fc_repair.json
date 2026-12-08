@@ -73,7 +73,7 @@
           },
           "native_trace": {
             "obj": [
-              "v",
+              "secret",
               {
                 "var": [
                   "native_trace",

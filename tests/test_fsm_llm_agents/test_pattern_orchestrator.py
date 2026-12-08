@@ -12,6 +12,7 @@ and the seed are per run).
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import Any
 
@@ -362,6 +363,24 @@ class TestTheDelegation:
         assert [q["field_name"] for q in _requests(model, "extract_field")] == [
             "subtasks"
         ]
+
+    def test_an_abandoned_round_starts_no_further_worker(self):
+        release = threading.Event()
+
+        def blocked(subtask: str) -> AgentResult:
+            release.wait(10)
+            return _worker(subtask)
+
+        result, calls, _ = _run(
+            [["a", "b", "c"]], [False], blocked, handler_timeout=0.1
+        )
+        # the run has returned; the worker it left behind now ends
+        release.set()
+        for thread in threading.enumerate():
+            if thread.name == f"fsm-llm-tool-{DELEGATE_TOOL}":
+                thread.join(10)
+
+        assert result.stop_reason.value == "no_result" and calls == ["a"]
 
     def test_a_shared_step_budget_of_three_stops_after_the_workers(self):
         error, calls, _ = _run([["a"]], [True], budget=3)

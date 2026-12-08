@@ -5,7 +5,9 @@ Interface contract: ``delegate_to_workers(context, worker_factory, max_workers, 
 placeholder per subtask for the model to fill. Subtasks beyond ``max_workers`` are not run: they go to
 ``skipped_subtasks`` (never into ``worker_results``), with a WARNING and a trace count. A worker's run-ending
 error (``RUN_ENDING_ERRORS``) goes into ``holder`` and no further worker starts; any other worker exception is a
-failed result. Never raises for a worker. Returns ``worker_results`` (every round), ``skipped_subtasks``,
+failed result. Once the round is abandoned (its tool call outlived ``handler_timeout``, or the wait for it was
+interrupted: ``tools.timeouts.call_abandoned``) no further worker starts either; the worker already running
+cannot be interrupted and ends in its own time, its result dropped. Never raises for a worker. Returns ``worker_results`` (every round), ``skipped_subtasks``,
 and ``worker_delegation``: ``{"entry": <the new agent_trace entry>, "turns": <iteration_count, 3 more per round>}``,
 which the ``collect`` state spreads (``iteration_count`` is handler-only, so a ``call`` may not return it).
 """
@@ -17,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.logging import logger
+from fsm_llm.tools.timeouts import call_abandoned
 
 if TYPE_CHECKING:
     from .definitions import AgentResult
@@ -52,6 +55,11 @@ def delegate_to_workers(
 
     for i, subtask in enumerate(subtasks):
         if holder.is_set:
+            break
+        if call_abandoned():
+            logger.warning(
+                f"The delegation round was abandoned: {len(subtasks) - i} subtasks not started"
+            )
             break
         subtask_str = str(subtask)
         logger.debug(f"Delegating subtask {i + 1}/{len(subtasks)}: {subtask_str[:100]}")
