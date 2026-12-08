@@ -72,18 +72,10 @@ class TestGoldenFixture:
         )["scenarios"]
         assert any(name.startswith("one_tool_call/") for name in scenarios)
 
-    def test_the_approval_runs_ran_the_flagged_tool_through_the_gate(self):
-        # the handler gate of the private base (the graph's approval is the engine's, pinned by
-        # test_graph_mode_agent.py and test_preset_graphs.py)
-        for name in ("react_base_approval",):
-            tools = _GOLDEN[name]["outcome"]["tools"]
-            assert tools and tools[0][0] == "search", name
-
     def test_the_flows_reached_their_tool_and_reply_steps(self):
         reached = {
             name: {r["label"] for r in row["requests"]} for name, row in _GOLDEN.items()
         }
-        assert "field:tool_name" in reached["react_base_approval"]
         assert "field:plan_blueprint" in {
             r["label"] for r in _GRAPH["rewoo"]["requests"]
         }
@@ -125,8 +117,8 @@ class TestGoldenRequests:
 
         monkeypatch.setattr(datetime, "date", _Later)
         assert (
-            runs.run_case("react_base_approval")["requests"]
-            == _GOLDEN["react_base_approval"]["requests"]
+            runs.run_case("parallel_react")["requests"]
+            == _GOLDEN["parallel_react"]["requests"]
         )
 
 

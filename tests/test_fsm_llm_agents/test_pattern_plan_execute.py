@@ -206,7 +206,7 @@ class TestPlanExecuteIsAPatternAgent:
     def test_the_file_is_a_graph_with_no_handler_and_no_tool_claim(self):
         envelope = pf.load_envelope("plan_execute")
 
-        assert envelope.body.handlers == [] and envelope.requires.handlers == []
+        assert envelope.requires.handlers == []
         assert envelope.requires.tools == "none" and not envelope.capabilities
         assert envelope.body.run.evidence_keys == [ContextKeys.STEP_RESULTS]
         assert envelope.body.options["max_replans"] == Defaults.MAX_REPLANS

@@ -1,23 +1,18 @@
 """Run-level guards of the agent patterns: a caller's evaluation gate that fails closed and the
 holder that carries a budget or timeout error out of a handler or a private primitive.
 
-``run_holder(scope)`` is the one holder of a run, kept in the run's ``scope`` (``HandlerContext.scope``),
-and ``raise_run_ending_error`` is the library HOOK ``agents.raise_run_ending_error`` that re-raises it."""
+``run_holder(scope)`` is the one holder of a run, kept in the run's ``scope`` (``HookContext.scope``);
+the hook ``agents.raise_run_ending_error`` (``run_hooks/hooks.py``) re-raises it."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
 from fsm_llm.engine.context import RunCancelledError
 from fsm_llm.logging import logger
-
-if TYPE_CHECKING:
-    from fsm_llm.core.definitions.executable_pattern import HandlerBinding
-
-    from .context import HandlerContext
 
 
 def run_evaluation_fn(
@@ -122,14 +117,3 @@ def run_holder(scope: dict[str, Any]) -> RunEndingErrorHolder:
         "run_ending_error_holder", RunEndingErrorHolder()
     )
     return holder
-
-
-def raise_run_ending_error(
-    ctx: HandlerContext, binding: HandlerBinding | None = None
-) -> Callable[[], None]:
-    """``agents.raise_run_ending_error`` (a HOOK, ``at: after_run``): re-raise what a worker left in the holder."""
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-042: re-raise a worker's
-    # AgentTimeoutError/BudgetExhaustedError HERE, after the run. Do NOT
-    # re-raise inside the delegation (the tool seam swallows it)
-    # and do NOT keep the holder on self (shared across runs, D-014).
-    return run_holder(ctx.scope).raise_if_set

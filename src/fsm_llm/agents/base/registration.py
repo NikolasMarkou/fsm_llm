@@ -10,13 +10,13 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from fsm_llm import API
+from fsm_llm.agents.base.loop import make_fresh_keys_handler
 from fsm_llm.agents.constants import (
     AgentStates,
     ContextKeys,
     HandlerNames,
     HandlerPriorities,
 )
-from fsm_llm.agents.handlers import make_fresh_keys_handler
 from fsm_llm.agents.summarization import make_observation_summarizer
 from fsm_llm.context import ContextCompactor
 from fsm_llm.handlers import HandlerTiming
@@ -66,19 +66,17 @@ class RegistrationMixin(_AgentSurface):
         (the think conclude edge reads ``max_iterations_reached`` itself), so
         the last think turn gives its own verdict; one a forcing handler
         recorded a reason for is kept (D-051). ``agent_feedback`` is cleared
-        on think exit, once the think turn has read it. Under
-        :attr:`_hitl_active`, ``should_terminate`` is also cleared on
-        ``await_approval`` entry (a forced True is kept).
+        on think exit, once the think turn has read it.
         """
-        # DECISION plan-2026-09-29T103145-06a5ec0a/D-051: keep_limiter_forced
-        # is False only here. Do NOT keep a limiter-forced should_terminate on
-        # think entry: the model is then never asked on its last turn and a
-        # real conclusion there reads as a forced max_iterations stop.
+        # DECISION plan-2026-09-29T103145-06a5ec0a/D-051: do NOT keep a
+        # limiter-forced should_terminate on think entry: the model is then
+        # never asked on its last turn and a real conclusion there reads as a
+        # forced max_iterations stop.
         api.register_handler(
             api.create_handler(HandlerNames.THINK_FRESH_KEYS)
             .with_priority(HandlerPriorities.TOOL_EXECUTOR)
             .on_state_entry(AgentStates.THINK)
-            .do(make_fresh_keys_handler(fresh_keys, keep_limiter_forced=False))
+            .do(make_fresh_keys_handler(fresh_keys))
         )
         # DECISION plan-2026-09-29T103145-06a5ec0a/D-029
         # agent_feedback is consumed by think, so it is cleared on think EXIT.
@@ -92,16 +90,6 @@ class RegistrationMixin(_AgentSurface):
             .on_state_exit(AgentStates.THINK)
             .do(make_fresh_keys_handler([ContextKeys.AGENT_FEEDBACK]))
         )
-        if self._hitl_active:
-            # D-029: an early should_terminate from the gated call's think turn
-            # must not beat await_approval -> act; a forced True still routes
-            # await_approval -> conclude.
-            api.register_handler(
-                api.create_handler(HandlerNames.APPROVAL_FRESH_KEYS)
-                .with_priority(HandlerPriorities.TOOL_EXECUTOR)
-                .on_state_entry(AgentStates.AWAIT_APPROVAL)
-                .do(make_fresh_keys_handler([ContextKeys.SHOULD_TERMINATE]))
-            )
 
     def _register_lifecycle_handlers(self, api: API, agent_type: str) -> None:
         """Register the ERROR, context-compactor and summarizer handlers.

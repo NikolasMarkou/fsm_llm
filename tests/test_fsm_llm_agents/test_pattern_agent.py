@@ -1,18 +1,16 @@
 """``PatternAgent`` and the file-backed ``react`` (plan a555dcfe step 9, D-015).
 
-``ReactAgent`` is the first class made thin on ``PatternAgent``: the loop is the shipped file
-``patterns/react.json`` and the handlers are the library factories the file binds. Census rows:
-D1 (the approval variant is the agent's choice, never an option; a flagged tool with no gate is
-refused at construction and at run start; the grant check stays in the executor), D4 (the run is
-per-call, nothing is stored on the agent or the registry), D5 (the FSM and the registration are the
-ones the builder made: the fixtures, the handler-order golden and the request-byte golden hold the
-bytes, and the differential of step 9 is recorded in progress.md).
+``ReactAgent`` is thin on ``PatternAgent``: the loop is the shipped graph ``patterns/react.json``. Census
+rows: D1 (the approval variant is the agent's choice, never an option; a flagged tool nobody can approve is
+refused at construction and at run start), D4 (the run is per-call, nothing is stored on the agent or the
+registry).
 """
 
 from __future__ import annotations
 
 import copy
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -21,8 +19,8 @@ from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_inputs as pi
 from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.definitions import AgentResult, AgentTrace
-from fsm_llm.agents.handlers.context import HandlerContext
 from fsm_llm.agents.pattern_agent import PatternAgent
+from fsm_llm.agents.run_hooks import HookContext
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import (
@@ -35,26 +33,27 @@ from fsm_llm.core.names import NameRegistry
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableError, ExecutableRegistry
 from tests import pattern_runs as runs
-from tests.handler_react import (
-    HandlerReactAgent,
-    build_react_fsm,
-    react_base_document,
-    react_base_envelope,
-)
-from tests.test_fsm_llm_agents.support import _FakeApi
 
-_FIRST_FOUR = [
-    "agents.tool_executor",
-    "agents.think_turn_limiter",
-    "agents.think_fresh_keys",
-    "agents.feedback_consumed",
-]
+#: A pattern body that is no graph: a plain FSM, no template and no private primitive.
+_PLAIN_FSM = {
+    "name": "plain",
+    "description": "A plain two state FSM",
+    "initial_state": "start",
+    "states": {
+        "start": {
+            "id": "start",
+            "description": "Start",
+            "purpose": "Start",
+            "response_instructions": "Say hello",
+            "transitions": [{"target_state": "done", "description": "go"}],
+        },
+        "done": {"id": "done", "description": "Done", "purpose": "Done"},
+    },
+}
 
 
 def _react(**kw: Any) -> ReactAgent:
-    """The HANDLER react (the private base ``react_base``): this file is about what a ``PatternAgent`` does
-    with a file that binds handlers; ``react`` itself is a graph since plan b6b24aef step 5."""
-    return HandlerReactAgent(
+    return ReactAgent(
         runs._tools(flagged=kw.pop("flagged", False)),
         config=runs._config(),
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
@@ -62,16 +61,24 @@ def _react(**kw: Any) -> ReactAgent:
     )
 
 
-def _user_doc(*, gate: bool, doc_id: str = "user.loop") -> dict[str, Any]:
-    """The react document with a new id; without the gate it keeps only the four loop handlers."""
-    doc = react_base_document()
+def _user_doc(doc_id: str = "user.loop") -> dict[str, Any]:
+    """The react graph with a new id."""
+    doc = pf.load_document("react")
     doc["id"] = doc_id
-    if not gate:
-        doc["capabilities"] = ["tools"]
-        doc["requires"]["handlers"] = list(_FIRST_FOUR)
-        doc["body"]["handlers"] = doc["body"]["handlers"][:4]
-        doc["body"]["variants"].pop("approval")
+    doc["lifecycle"] = "draft"
     return doc
+
+
+def _plain_doc(doc_id: str = "user.plain") -> dict[str, Any]:
+    return {
+        "schema": "fsm-llm/executable",
+        "kind": "pattern",
+        "id": doc_id,
+        "name": doc_id,
+        "description": "A plain pattern",
+        "requires": {"tools": "some", "callables": ["tools"]},
+        "body": {"fsm": copy.deepcopy(_PLAIN_FSM)},
+    }
 
 
 def _envelope(doc: dict[str, Any]) -> PatternEnvelope:
@@ -102,60 +109,28 @@ class TestReactIsAPatternAgent:
         with pytest.raises(AgentError, match="empty tool registry"):
             ReactAgent(runs._tools().__class__())
 
-    def test_the_fsm_of_a_run_is_the_file_instantiated_and_the_builder_is_the_same_call(
-        self, monkeypatch
-    ):
-        agent = _react()
-        calls: list[Any] = []
-        real = pi.instantiate_body
+    def test_a_run_registers_no_pattern_handler(self):
+        api = Mock()
 
-        def spy(*a: Any, **k: Any) -> Any:
-            calls.append(k.get("variants"))
-            return real(*a, **k)
+        _react(hitl=runs._hitl())._register_handlers(api)
 
-        monkeypatch.setattr(pi, "instantiate_body", spy)
-
-        fsm = agent._fsm_for_run("a task", {"hint": "x"})
-
-        assert fsm == build_react_fsm(
-            agent.tools, "a task", False, False, None, ("hint",)
-        )
-        assert calls == [
-            [],
-            [],
-        ]  # both went through the file, neither selected a variant
-
-    def test_the_registration_is_what_the_file_binds_in_order(self):
-        agent = _react(hitl=runs._hitl())
-        api = _FakeApi()
-
-        agent._register_handlers(api, agent._handler_context())
-
-        assert [h.name for h in api.handlers] == [
-            "AgentToolExecutor",
-            "AgentIterationLimiter",
-            "AgentThinkFreshKeys",
-            "AgentFeedbackConsumed",
-            "AgentApprovalFreshKeys",
-            "AgentHITLGate",
-        ]
-
-    def test_register_handlers_needs_the_call_local_context(self):
-        with pytest.raises(AgentError, match=r"ReactAgent\._register_handlers called"):
-            _react()._register_handlers(_FakeApi(), None)
+        assert api.register_handler.call_args_list == []
 
 
 class TestApprovalIsTheAgentsChoiceNeverAnOption:
-    def test_the_state_is_present_exactly_under_the_agents_predicate(self):
-        assert "await_approval" not in _react()._fsm_for_run("t", None)["states"]
-        gated = _react(hitl=runs._hitl())
-        assert "await_approval" in gated._fsm_for_run("t", None)["states"]
+    def test_the_gate_flag_is_present_exactly_under_the_agents_predicate(self):
+        def flags(agent: ReactAgent) -> set[Any]:
+            states = agent._fsm_for_run("t", None)["states"].values()
+            return {(s.get("set") or {}).get("approval_required") for s in states}
+
+        assert True not in flags(_react())
+        assert True in flags(_react(hitl=runs._hitl()))
 
     @pytest.mark.parametrize("given", [True, False])
     def test_an_option_named_approval_is_refused_and_never_selects_the_variant(
         self, given
     ):
-        envelope = react_base_envelope()
+        envelope = pf.load_envelope("react")
 
         with pytest.raises(AgentError, match="approval"):
             PatternAgent(
@@ -169,7 +144,7 @@ class TestApprovalIsTheAgentsChoiceNeverAnOption:
             pi.pattern_fsm(envelope, tools=runs._tools(), options={"approval": given})
 
     def test_a_file_that_declares_an_option_named_approval_is_refused(self):
-        doc = _user_doc(gate=True)
+        doc = _user_doc()
         doc["body"]["options_schema"]["properties"]["approval"] = {"type": "boolean"}
         doc["body"]["options"]["approval"] = False
 
@@ -187,7 +162,6 @@ class TestApprovalIsTheAgentsChoiceNeverAnOption:
             "should_terminate",
         ]
         assert think["classification_extractions"][0]["field_name"] == "tool_name"
-        assert "await_approval" not in fsm["states"]
 
     @pytest.mark.parametrize(
         "given",
@@ -200,7 +174,7 @@ class TestApprovalIsTheAgentsChoiceNeverAnOption:
     def test_an_input_the_agent_derives_cannot_be_given(self, given):
         with pytest.raises(AgentError, match="filled by the agent"):
             PatternAgent(
-                react_base_envelope(),
+                pf.load_envelope("react"),
                 tools=runs._tools(),
                 config=runs._config(),
                 llm_interface=runs.ScriptedModel(),
@@ -210,15 +184,18 @@ class TestApprovalIsTheAgentsChoiceNeverAnOption:
     def test_an_unknown_option_is_refused_at_the_first_instantiation(self):
         with pytest.raises(Exception, match="unknown option"):
             pi.pattern_fsm(
-                react_base_envelope(), tools=runs._tools(), options={"nope": 1}
+                pf.load_envelope("react"),
+                tools=runs._tools(),
+                options={"nope": 1},
+                variables={"tool_names": "search"},
             )
 
 
 class TestFailClosed:
-    def test_a_flagged_tool_and_a_file_with_no_gate_is_refused_at_creation(self):
+    def test_a_flagged_tool_and_a_plain_file_is_refused_at_creation(self):
         with pytest.raises(AgentError, match="no human-in-the-loop approval"):
             PatternAgent(
-                _envelope(_user_doc(gate=False)),
+                _envelope(_plain_doc()),
                 tools=runs._tools(flagged=True),
                 config=runs._config(),
                 llm_interface=runs.ScriptedModel(),
@@ -228,7 +205,7 @@ class TestFailClosed:
         model = runs.ScriptedModel()
         tools = runs._tools()
         agent = PatternAgent(
-            _envelope(_user_doc(gate=False)),
+            _envelope(_plain_doc()),
             tools=tools,
             config=runs._config(),
             llm_interface=model,
@@ -256,15 +233,32 @@ class TestFailClosed:
             agent.run("task")
         assert model.log == []
 
-    def test_a_hitl_given_to_a_file_with_no_gate_is_refused(self):
+    def test_a_hitl_given_to_a_plain_file_is_refused(self):
         with pytest.raises(AgentError, match="could never be consulted"):
             PatternAgent(
-                _envelope(_user_doc(gate=False)),
+                _envelope(_plain_doc()),
                 tools=runs._tools(),
                 config=runs._config(),
                 hitl=runs._hitl(),
                 llm_interface=runs.ScriptedModel(),
             )
+
+    def test_a_hitl_given_to_a_graph_with_no_approval_variant_runs_nothing(self):
+        doc = _user_doc()
+        doc["capabilities"] = ["tools"]
+        doc["body"]["variants"].pop("approval")
+        model = runs.ScriptedModel()
+        agent = PatternAgent(
+            _envelope(doc),
+            tools=runs._tools(flagged=True),
+            config=runs._config(),
+            hitl=runs._hitl(),
+            llm_interface=model,
+        )
+
+        with pytest.raises(InstantiationError, match="approval"):
+            agent.run("task")
+        assert model.log == []
 
     @pytest.mark.parametrize(
         "field, value",
@@ -275,8 +269,8 @@ class TestFailClosed:
         ],
     )
     def test_a_run_field_with_no_seam_is_refused_not_ignored(self, field, value):
-        doc = _user_doc(gate=False)
-        doc["body"]["run"][field] = value
+        doc = _plain_doc()
+        doc["body"]["run"] = {field: value}
 
         with pytest.raises(AgentError, match=field):
             PatternAgent(
@@ -289,9 +283,8 @@ class TestFailClosed:
     def test_a_generator_body_that_does_not_resolve_fails_the_run_closed(self):
         # step 11 (D-019): a generator body is accepted (prompt_chain is one); a name nothing
         # registered is refused when the FSM is written, before any model call
-        doc = _user_doc(gate=False)
+        doc = _plain_doc()
         doc["body"].pop("fsm")
-        doc["body"].pop("variants")
         doc["body"]["generator"] = "agents.nothing"
         agent = PatternAgent(
             _envelope(doc),
@@ -305,12 +298,12 @@ class TestFailClosed:
 
 
 class TestAUserFileRunsAToolLoopEndToEnd:
-    """Roadmap E4.1 done-when: a file that binds only library handlers runs a tool loop."""
+    """Roadmap E4.1 done-when: a user's pattern file runs a tool loop."""
 
     def test_through_the_registry_the_tool_runs_and_the_run_is_ok(self):
         executions: list[str] = []
         registry = ExecutableRegistry()
-        executable = registry.add_document(_user_doc(gate=False))
+        executable = registry.add_document(_user_doc())
         model = runs.ScriptedModel()
         seen = _counting_registry(executions)
 
@@ -330,7 +323,7 @@ class TestAUserFileRunsAToolLoopEndToEnd:
 
     def test_the_executable_is_the_document_not_a_class(self):
         registry = ExecutableRegistry()
-        doc = _user_doc(gate=False)
+        doc = _user_doc()
 
         executable = registry.add_document(doc)
 
@@ -343,7 +336,7 @@ class TestAUserFileRunsAToolLoopEndToEnd:
         assert registry.get("user.loop") is executable
 
     def test_the_tools_callable_is_required_before_any_model_call(self):
-        executable = ExecutableRegistry().add_document(_user_doc(gate=False))
+        executable = ExecutableRegistry().add_document(_user_doc())
         model = runs.ScriptedModel()
 
         with pytest.raises(ExecutableError, match="tools"):
@@ -351,10 +344,10 @@ class TestAUserFileRunsAToolLoopEndToEnd:
         assert model.log == []
 
     def test_a_flagged_tool_through_the_executable_is_refused_with_no_model_call(self):
-        executable = ExecutableRegistry().add_document(_user_doc(gate=False))
+        executable = ExecutableRegistry().add_document(_user_doc())
         model = runs.ScriptedModel()
 
-        with pytest.raises(AgentError, match="no human-in-the-loop approval"):
+        with pytest.raises(AgentError, match="nobody can approve"):
             executable.run(
                 {"task": "t"},
                 context=RunContext(
@@ -440,39 +433,33 @@ class TestTheReactExecutableIsTheFile:
 
 
 class TestNothingPerRunIsKept:
-    def test_two_calls_build_two_contexts_with_two_executors(self):
+    def test_two_calls_build_two_hook_contexts(self):
         agent = _react()
         first = agent._run_inputs("a", None)[2]
         second = agent._run_inputs("a", None)[2]
-        for ctx in (first, second):
-            agent._register_handlers(_FakeApi(), ctx)
 
-        assert isinstance(first, HandlerContext) and first is not second
+        assert isinstance(first, HookContext) and first is not second
         assert first.scope is not second.scope
-        assert first.scope["agent_handlers"] is not second.scope["agent_handlers"]
 
-    def test_the_agent_holds_no_handler_object_after_a_run(self):
+    def test_the_agent_holds_no_per_run_object_after_a_run(self):
         agent = _react()
         agent.run("find it")
 
         held = vars(agent)
 
         assert "_handlers" not in held
-        assert not any(isinstance(v, HandlerContext) for v in held.values())
-        assert not any(type(v).__name__ == "AgentHandlers" for v in held.values())
+        assert not any(isinstance(v, HookContext) for v in held.values())
 
-    def test_the_context_is_built_under_the_agents_own_hitl_and_predicate(self):
-        hitl = runs._hitl()
-        agent = _react(hitl=hitl)
+    def test_the_hook_context_is_read_only(self):
+        ctx = _react()._hook_context()
 
-        ctx = agent._handler_context()
-
-        assert ctx.hitl is hitl and ctx.hitl_active is True
-        assert ctx.approval_predicate is not None
-        assert _react()._handler_context().approval_predicate is None
+        with pytest.raises(TypeError):
+            ctx.options["x"] = 1  # type: ignore[index]
+        with pytest.raises(TypeError):
+            ctx.callables["x"] = 1  # type: ignore[index]
 
     def test_the_shared_envelope_is_never_changed_by_a_run(self):
-        envelope = react_base_envelope()
+        envelope = pf.load_envelope("react")
         before = copy.deepcopy(envelope.model_dump(mode="json"))
 
         _react(hitl=runs._hitl(), use_classification=True).run("find it")
@@ -489,7 +476,7 @@ class TestAPresetFsmIsTheEnvelopesFsm:
         self, cls_name, hitl_on
     ):
         """The presets run as graphs since plan 791517ca step 3: their FSM is ``graph_fsm`` of the file,
-        and the approval variant is the engine's (no ``await_approval`` state of the handler loop)."""
+        and the approval variant is the engine's."""
         from fsm_llm import agents as agents_pkg
         from fsm_llm.agents import pattern_graph as pg
 
@@ -506,4 +493,3 @@ class TestAPresetFsmIsTheEnvelopesFsm:
 
         assert agent._graph and got == pg.graph_fsm(agent, task, ctx)
         assert got == PatternAgent._fsm_for_run(agent, task, ctx)
-        assert "await_approval" not in got["states"]

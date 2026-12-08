@@ -1,7 +1,5 @@
-"""The names of the run-hook seam: the ``scope`` keys the run sets and the ``Retry`` verdict.
-
-Moved unchanged from ``agents/handlers/context.py`` (plan 791517ca, step 1, a pure move) so that the
-handler library can be deleted without taking the hook seam with it.
+"""The names of the run-hook seam: the ``scope`` keys the run sets, the ``Retry`` verdict and the
+``HookContext`` a hook factory reads.
 
 Interface contract:
 
@@ -12,19 +10,18 @@ Interface contract:
   caller's own task (before any ``before_run`` rewrite) and the attempt number from 0.
 - ``Retry(note)``: the verdict of an ``after_run`` hook that rejects the attempt; the run goes again on
   the base task followed by ``note``. A hook that accepts returns ``None`` and owns its own bound.
-- ``HookContext``: the structural type of the ``ctx`` a hook factory reads (plan 791517ca, step 2): the four
-  attributes a hook reads, ``config`` (an ``AgentConfig`` or ``None``), ``options`` and ``callables`` (read-only
-  mappings) and ``scope`` (the run's mutable bag). ``PatternAgent`` builds ONE object per run and hands it to the hooks
-  of both modes: the ``HandlerContext`` it builds anyway (a handler run registers handlers from it, a graph run
-  registers none), which satisfies the protocol as it stands. A hook never imports the handler library, and the day
-  that library goes the agent hands over any four-field object.
+- ``HookContext(config=None, options={}, callables={}, scope={})``: what a hook factory reads. A frozen
+  value built ONCE PER ATTEMPT by ``PatternAgent`` (``config`` the ``AgentConfig``, ``options`` and
+  ``callables`` read-only copies, ``scope`` the attempt's mutable bag). A factory reads it and never stores
+  it, or anything built from it, on a registry or on ``self`` (D-014 of plan 089d0ec7).
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import Any, Protocol
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any
 
 __all__ = ["RUN_ATTEMPT", "RUN_RESULT", "RUN_TASK", "HookContext", "Retry"]
 
@@ -46,17 +43,15 @@ class Retry:
     note: str
 
 
-class HookContext(Protocol):
-    """What a hook factory reads of a run (see the module docstring): read-only on the first three."""
+@dataclass(frozen=True)
+class HookContext:
+    """What a hook factory reads of a run (see the module docstring)."""
 
-    @property
-    def config(self) -> Any: ...
+    config: Any = None
+    options: Mapping[str, Any] = field(default_factory=dict)
+    callables: Mapping[str, Any] = field(default_factory=dict)
+    scope: dict[str, Any] = field(default_factory=dict)
 
-    @property
-    def options(self) -> Mapping[str, Any]: ...
-
-    @property
-    def callables(self) -> Mapping[str, Any]: ...
-
-    @property
-    def scope(self) -> dict[str, Any]: ...
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "options", MappingProxyType(dict(self.options)))
+        object.__setattr__(self, "callables", MappingProxyType(dict(self.callables)))

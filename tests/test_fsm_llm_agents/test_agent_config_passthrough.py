@@ -122,9 +122,7 @@ class TestPromptCacheWithAnInjectedInterface:
             _review_round2_callers_registry(),
             config=AgentConfig(model="gpt-4o", enable_prompt_cache=True),
         )
-        from tests.handler_react import build_react_fsm
-
-        api = agent._create_api(build_react_fsm(agent.tools))
+        api = agent._create_api(agent._fsm_for_run("t", None))
         assert api.llm_interface.kwargs.get("caching") is True
 
 
@@ -136,9 +134,7 @@ class TestInjectedInterfaceOwnsItsSettings:
             config=AgentConfig(model="gpt-4o", temperature=0.9, max_tokens=50),
             llm_interface=injected,
         )
-        from tests.handler_react import build_react_fsm
-
-        api = agent._create_api(build_react_fsm(agent.tools))
+        api = agent._create_api(agent._fsm_for_run("t", None))
         assert api.llm_interface is injected
         assert injected.temperature == 0.2
 
@@ -149,10 +145,8 @@ class TestInjectedInterfaceOwnsItsSettings:
             llm_interface=MockLLM2Interface(),
             seed=7,
         )
-        from tests.handler_react import build_react_fsm
-
         with pytest.raises(ValueError, match="seed"):
-            agent._create_api(build_react_fsm(agent.tools))
+            agent._create_api(agent._fsm_for_run("t", None))
 
     def test_the_reasoning_engine_builds_on_an_injected_interface(self):
         # the strategy choice is a core classification, so the interface needs `complete`

@@ -175,12 +175,10 @@ class TestTheGraphDocuments:
         assert document["kind"] == "pattern"
         assert set(document["body"]) == {
             "fsm",
-            "handlers",
             "options_schema",
             "options",
             "variants",
         }
-        assert document["body"]["handlers"] == []
         # the tools are a host object (`callables: [tools]`, as the handler files claimed), nothing else is
         requires = document.get("requires", {})
         assert set(requires) <= {"tools", "callables"}

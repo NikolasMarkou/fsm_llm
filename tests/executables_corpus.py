@@ -22,6 +22,7 @@ import hashlib
 import json
 import sys
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +38,6 @@ from fsm_llm.reasoning.strategy_files import FSM_NAMES, STRATEGY_ORDER, strategy
 from fsm_llm.reasoning.utilities import get_reasoning_fsm
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_fsms as pf
-from tests.handler_react import build_react_fsm
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "executables"
@@ -83,6 +83,10 @@ _SCHEMAS = [
 ]
 
 
+def _frozen(name: str) -> dict[str, Any]:
+    return json.loads((FIXTURES / "agents" / f"{name}.json").read_text("utf-8"))
+
+
 def _chain(*gated: bool) -> list[ChainStep]:
     return [
         ChainStep(
@@ -110,35 +114,21 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
         lambda: pf.build_plan_execute_fsm(_registry(*_TOOLS), _TASK),
         True,
     ),
-    # react: ``build_react_fsm`` is the handler react of the tests (``fixtures/react_base.json``, the
-    # subject of the handler library); public ``react`` and
-    # ``reflexion`` are graph templates, held by ``pattern_graph_request_bytes.json`` and
-    # ``agent_preview_golden.json``, not by a fixture of this table
-    "react": (lambda: build_react_fsm(_registry(*_TOOLS)), True),
-    "react_task_keys": (
-        lambda: build_react_fsm(_registry(*_TOOLS), _TASK, context_keys=_KEYS),
-        True,
-    ),
-    "react_approval": (
-        lambda: build_react_fsm(_registry(*_TOOLS), include_approval_state=True),
-        True,
-    ),
-    "react_classification": (
-        lambda: build_react_fsm(_registry(*_TOOLS), use_classification=True),
-        True,
-    ),
-    "react_classification_approval": (
-        lambda: build_react_fsm(_registry(*_TOOLS), _TASK, True, True, _Out, _KEYS),
-        True,
-    ),
-    "react_schema": (
-        lambda: build_react_fsm(_registry("search"), output_schema=_Out),
-        True,
-    ),
-    "react_non_model_schema": (
-        lambda: build_react_fsm(_registry("search"), output_schema=dict),
-        True,
-    ),
+    # the handler react loop left with the handler library (plan 86494fb1 step 7): its seven FSMs are
+    # FROZEN data, each the committed text fixture itself, because other pins read them. Public
+    # ``react`` and ``reflexion`` are graph templates (``pattern_graph_request_bytes.json``).
+    **{
+        name: (partial(_frozen, name), True)
+        for name in (
+            "react",
+            "react_task_keys",
+            "react_approval",
+            "react_classification",
+            "react_classification_approval",
+            "react_schema",
+            "react_non_model_schema",
+        )
+    },
     # prompt chain
     "prompt_chain_one": (lambda: pf.build_prompt_chain_fsm(_chain(False)), True),
     "prompt_chain_gates": (

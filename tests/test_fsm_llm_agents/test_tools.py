@@ -980,10 +980,10 @@ class TestNormalizeToolInput:
         assert normalize_tool_input(d) is d
         assert normalize_tool_input(42) == {"input": "42"}
 
-    def test_ra06_kwargs_tool_called_through_agent_handler(self):
+    def test_ra06_kwargs_tool_called_through_the_step_runner(self):
         """Port of repro ra06: a kwargs tool driven by the grammar-forced JSON string."""
         from fsm_llm.agents.constants import ContextKeys
-        from fsm_llm.agents.handlers import AgentHandlers
+        from fsm_llm.agents.plan_execute_steps import StepTools
 
         seen: dict = {}
 
@@ -993,7 +993,7 @@ class TestNormalizeToolInput:
 
         registry = ToolRegistry()
         registry.register_function(search, name="search", description="search")
-        out = AgentHandlers(registry).execute_tool(
+        out = StepTools(registry).execute_tool(
             {
                 ContextKeys.TOOL_NAME: "search",
                 ContextKeys.TOOL_INPUT: '{"query": "cats", "limit": 3}',
@@ -1039,9 +1039,9 @@ class TestListToolInput:
         assert seen["words"] == ["ab", "cde"]
         assert result.result == 5
 
-    def test_list_through_agent_handler(self):
+    def test_list_through_the_step_runner(self):
         from fsm_llm.agents.constants import ContextKeys
-        from fsm_llm.agents.handlers import AgentHandlers
+        from fsm_llm.agents.plan_execute_steps import StepTools
 
         seen: dict = {}
 
@@ -1053,7 +1053,7 @@ class TestListToolInput:
 
         registry = ToolRegistry()
         registry.register(count_items._tool_definition)
-        out = AgentHandlers(registry).execute_tool(
+        out = StepTools(registry).execute_tool(
             {
                 ContextKeys.TOOL_NAME: "count_items",
                 ContextKeys.TOOL_INPUT: ["x", "y", "z"],
@@ -1067,7 +1067,7 @@ class TestListToolInput:
         """A list reaching a string parameter gets ``str(list)``, exactly as
         before D-011 (review W2: ``.lower()`` on the raw list failed)."""
         from fsm_llm.agents.constants import ContextKeys
-        from fsm_llm.agents.handlers import AgentHandlers
+        from fsm_llm.agents.plan_execute_steps import StepTools
 
         @tool
         def search(query: str) -> str:
@@ -1076,7 +1076,7 @@ class TestListToolInput:
 
         registry = ToolRegistry()
         registry.register(search._tool_definition)
-        out = AgentHandlers(registry).execute_tool(
+        out = StepTools(registry).execute_tool(
             {
                 ContextKeys.TOOL_NAME: "search",
                 ContextKeys.TOOL_INPUT: ["Weather in Paris"],
@@ -1183,16 +1183,6 @@ class TestListToolInput:
         )
         assert result.success, result.error
         assert seen == [{"a": 1, "b": 2}]
-
-    def test_approval_grant_binds_the_list_consistently(self):
-        """The driver writes the grant from an already-normalized input and the
-        refusal recomputes it from the raw context value: both must agree."""
-        from fsm_llm.agents.handlers import approval_grant
-
-        raw = ["a", "b"]
-        driver = approval_grant("t", normalize_tool_input(raw))
-        refusal = approval_grant("t", raw)
-        assert driver == refusal == {"tool_name": "t", "parameters": {"input": raw}}
 
 
 _AB_SCHEMA = {"properties": {"a": {"type": "integer"}, "b": {"type": "integer"}}}

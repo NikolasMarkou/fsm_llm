@@ -21,8 +21,6 @@ from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages
 from fsm_llm.agents.definitions import AgentResult
-from fsm_llm.agents.handlers import library as lib
-from fsm_llm.agents.handlers.context import HandlerContext
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_graph import graph_api_kwargs, graph_run_output_keys
 from fsm_llm.agents.pattern_primitives import (
@@ -36,7 +34,8 @@ from fsm_llm.agents.rewoo_plan import (
     execute_plans,
     substitute_evidence_refs,
 )
-from fsm_llm.agents.run_hooks import RUN_RESULT
+from fsm_llm.agents.run_hooks import RUN_RESULT, HookContext
+from fsm_llm.agents.run_hooks import hooks as run_hooks
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
@@ -106,7 +105,6 @@ class TestRewooIsAPatternAgent:
         assert envelope.requires.tools == "some"
         assert list(envelope.requires.callables) == ["tools"]
         assert envelope.requires.handlers == ["agents.rewoo_cut_off_answer"]
-        assert envelope.body.handlers == []
         assert applied_primitives(envelope) == (PLAN_TOOL,)
         assert [h.hook for h in envelope.body.run.hooks] == [
             "agents.rewoo_cut_off_answer"
@@ -149,8 +147,6 @@ class TestTheFsmAndTheSeedOfARun:
 
         kwargs = graph_api_kwargs(agent)
 
-        assert agent._handler_context() is not None
-        assert agent.envelope.body.handlers == []
         assert kwargs["tools"].tool_names == [PLAN_TOOL]
         assert kwargs["tools"] is not graph_api_kwargs(agent)["tools"]
         assert PLAN_TOOL not in agent.tools.tool_names
@@ -310,8 +306,8 @@ class TestTheWrapper:
 
 class TestTheCutOffHook:
     def _hook(self):
-        ctx = HandlerContext()
-        return ctx, dict(lib.HOOKS)["agents.rewoo_cut_off_answer"](ctx)
+        ctx = HookContext()
+        return ctx, dict(run_hooks.HOOKS)["agents.rewoo_cut_off_answer"](ctx)
 
     def test_a_cut_plan_replaces_the_answer_and_drops_the_structured_output(self):
         ctx, hook = self._hook()
@@ -446,7 +442,7 @@ class TestAgainstTheHandlerAgent:
         seen: list[Any] = []
         real = agent._after_run
 
-        def spy(handlers: HandlerContext) -> None:
+        def spy(handlers: HookContext) -> None:
             seen.append(RUN_RESULT in handlers.scope)
             real(handlers)
 

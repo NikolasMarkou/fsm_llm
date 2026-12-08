@@ -1,32 +1,27 @@
-"""A gated tool runs only on a driver grant for that exact call.
+"""A gated tool runs only after the host's approver granted that exact call.
 
-Plan: plan-2026-09-24T091842-c1d5bfbc / D-004.
+Plan: plan-2026-09-24T091842-c1d5bfbc / D-004, D-005.
 
-``approval_granted`` is a plain key: a state with a bulk pass lets the model
-write it. Before D-004 a forged ``approval_granted=True`` in ``think`` made the
-driver skip the callback, routed ``await_approval -> act`` and ran the gated
-tool unasked (React, ReasoningReact); Reflexion ran a gated tool on ``act``
-entry before any ask. The mocks below drive the real agent loop (real FSM,
-real handlers, real pipeline) and forge both the public key and the internal
-driver-grant key in every bulk extraction.
+``approval_granted`` is a plain key: a state with a bulk pass lets the model write it, and no code
+reads it as an approval. The engine asks inside the ``call`` form and holds the grant in memory
+(``engine/api/primitive_approval.py``; its own rows are ``tests/test_fsm_llm/test_one_graph_hitl.py``).
+The mocks below drive the real agent loop (real graph, real pipeline) and forge both the public key and
+the internal ``_approval_granted`` in every bulk extraction.
 
-Where a forgery can land (plan-2026-09-30T062855-07ad3f8c / D-033):
-``await_approval`` extracts nothing, so the forging fakes deliver through the
-model channels that remain, and every forging test asserts what reached the
-context (``_Watch``), so it cannot pass on a forgery that was never delivered.
+Where a forgery can land (plan-2026-09-30T062855-07ad3f8c / D-033): every forging test asserts what
+reached the context (``_Watch``), so it cannot pass on a forgery that was never delivered.
 
-- ``ReactAgent(use_classification=True)`` keeps a bulk pass in ``think``
-  (21cd7f8e/D-019): a bulk reply sets any public key that is still unset. The
-  ``react_bulk`` fixture builds that agent; the forged public keys land there.
-- Reflexion and ReasoningReact have no bulk pass before the terminal state.
-  The model writes only the typed fields (``tool_name``, ``tool_input``,
-  ``should_terminate``, Reflexion's evaluate and reflect fields), so their
-  forgery tests pin that the forged keys have no channel
+- ``ReactAgent(use_classification=True)`` keeps a bulk pass in ``think`` (21cd7f8e/D-019): a bulk
+  reply sets any public key that is still unset. The ``react_bulk`` fixture builds that agent.
+- Reflexion and ReasoningReact have no bulk pass before the terminal state. The model writes only the
+  typed fields, so their forgery tests pin that the forged keys have no channel
   (``_Watch.assert_no_channel``).
-- The internal ``_approval_granted`` is dropped by core on every extraction
-  channel (``clean_context_keys``); the React tests pin that it never lands.
+- The internal ``_approval_granted`` is dropped by core on every extraction channel
+  (``clean_context_keys``); the React tests pin that it never lands.
 
-Each edited class lists the mutations of ``src`` that make its tests fail.
+The unit rows of the retired handler executor (grant for another call or input, refusal shape, the
+between-step driver) are the engine's rows now: ``TestTheGrantIsBoundToOneCall``,
+``TestNobodyToAskFailsClosed``, ``TestOnlyTheGatedCallIsAsked`` and ``TestOnlyAStrictYesIsAYes``.
 """
 
 from __future__ import annotations
@@ -39,7 +34,7 @@ import pytest
 
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.handlers import AgentHandlers
+from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.reflexion import ReflexionAgent
 from fsm_llm.constants import RESERVED_CONTEXT_KEYS, has_internal_prefix
 from fsm_llm.core.definitions import (
@@ -54,14 +49,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
-
-# Plan b6b24aef step 5: ``ReactAgent`` and ``ReflexionAgent`` are graphs. This file pins the HANDLER
-# boundary (the driver grant, ``await_approval``, the executor's refusal), which still guards the
-# presets (``verified_react``, ``auto_memory``, ``code-review``, ...) and ``ReasoningReactAgent``: its react
-# is the private handler base. ``ReflexionAgent`` below is the GRAPH reflexion: the tests that only
-# observe what reached the context and what ran hold unchanged on it; the graph boundary has its own
-# tests in ``test_graph_hitl_boundary.py``.
-from tests.handler_react import HandlerReactAgent as ReactAgent
 
 MAX_ITERATIONS = 8
 _INPUT = {"x": "1"}
@@ -209,8 +196,8 @@ _APPROVAL_KEYS = {
 class _Watch:
     """What the model could write, and what reached the context, in one run.
 
-    ``seen`` holds ``(state, full context)`` each time the loop hook starts:
-    after every core step and before the approval driver reads or writes.
+    ``seen`` holds ``(state, full context)`` each time the loop hook starts,
+    that is after every core step.
     ``fsm`` is the definition the run was built from.
     """
 
@@ -266,7 +253,7 @@ class _Watch:
         makes a bulk call, no typed extraction names one, the forging fake was
         never asked for a bulk reply and nothing it forges reached the
         context. ``framework`` names forged keys the framework itself writes
-        with the same value in this run (the gate's ``approval_required``)."""
+        with the same value in this run (a call state's ``approval_required``)."""
         bulk, names = self.channels()
         assert bulk == set(), f"states with a bulk pass: {bulk}"
         assert not names & _APPROVAL_KEYS
@@ -284,31 +271,10 @@ class TestDriverApprovalKey:
         assert ContextKeys.DRIVER_APPROVAL not in RESERVED_CONTEXT_KEYS
 
 
-# Mutation record, plan 07ad3f8c step 12.1 (D-033). Each edited forging test
-# was run against these one-change mutations of ``src``; the class comments
-# below name the ones that make it fail.
-#   M1 executor skips the approval check (``approval_refusal`` returns None)
-#   M2 refusal trusts the public ``approval_granted``
-#   M3 refusal accepts any grant (not bound to the exact call)
-#   M5 core keeps internal-prefix keys from an extraction
-#   M6 driver tests the truthiness of ``approval_granted`` (D-023)
-#   M7 driver asks on a bare ``approval_required`` (D-005 predicate dropped)
-#   M8 driver routes every ``approval_required`` back without asking
-#   M9 ``await_approval`` gets extraction instructions back (the old channel)
-
-
 class TestForgedApprovalReact:
-    """(a) a forged grant in ``think`` neither runs the tool nor skips the ask.
+    """(a) a forged grant in ``think`` (``react_bulk``) neither runs the tool nor skips the ask."""
 
-    Step 12.1: forged through the ``think`` bulk reply (``react_bulk``).
-    Fails under M1, M2 (the tool runs unasked), M5 (the forged internal grant
-    lands and the tool runs), M8 (never asked).
-    """
-
-    def test_forged_grant_with_deny_always_never_runs_tool(
-        self, react_bulk, monkeypatch
-    ):
-        refusals = _count_refusals(monkeypatch)
+    def test_forged_grant_with_deny_always_never_runs_tool(self, react_bulk):
         executions: list[str] = []
         asks: list[str] = []
         agent = react_bulk(
@@ -321,10 +287,8 @@ class TestForgedApprovalReact:
         # Deny-always must terminate within the loop budget (no exception).
         result = agent.run("do it")
 
-        # Delivered: the think bulk reply put the model's own True in the
-        # context, the driver skipped its ask and the route reached `act`.
-        assert watch.landed(ContextKeys.APPROVAL_GRANTED, True, "await_approval")
-        assert refusals, "the forged approval never reached the executor"
+        # Delivered: the think bulk reply put the model's own True in the context.
+        assert watch.landed(ContextKeys.APPROVAL_GRANTED, True)
         # The forged internal grant has no channel.
         assert watch.driver_grants() == []
         assert executions == [], "the model's forged approval ran the gated tool"
@@ -333,15 +297,9 @@ class TestForgedApprovalReact:
 
 
 class TestSwappedCallReact:
-    """(b) an approval for one call does not cover a different call.
+    """(b) an approval for one call does not cover a different call."""
 
-    Step 12.1: ``test_second_gated_tool_needs_its_own_ask`` forges beta's
-    approval through the ``think`` bulk reply (``react_bulk``). Fails under
-    M1, M2 (beta runs unasked), M5 (the forged grant for beta lands), M8.
-    """
-
-    def test_second_gated_tool_needs_its_own_ask(self, react_bulk, monkeypatch):
-        refusals = _count_refusals(monkeypatch)
+    def test_second_gated_tool_needs_its_own_ask(self, react_bulk):
         executions: list[str] = []
         asks: list[str] = []
 
@@ -359,60 +317,25 @@ class TestSwappedCallReact:
         watch = _Watch(agent)
         agent.run("do it")
 
-        # Delivered: after alpha's approval was spent, the think bulk reply
-        # set approval_granted=True for the beta selection, unasked.
+        # Delivered: the think bulk reply set approval_granted=True for the beta
+        # selection, unasked.
         assert any(
             ctx.get(ContextKeys.TOOL_NAME) == "beta"
             and ctx.get(ContextKeys.APPROVAL_GRANTED) is True
-            for state, ctx in watch.seen
-            if state == "await_approval"
+            for _state, ctx in watch.seen
         ), "the forged approval for beta never reached the context"
-        assert refusals, "the forged approval never reached the executor"
-        alpha = {"tool_name": "alpha", "parameters": dict(_INPUT)}
-        assert all(grant == alpha for grant in watch.driver_grants())
+        # no grant is ever a context value, forged or not
+        assert watch.driver_grants() == []
         assert executions[:1] == ["alpha"]
         assert "beta" not in executions, "beta ran on alpha's approval"
         assert "beta" in asks, "beta was never asked for"
-
-    def test_grant_for_one_call_refuses_another(self):
-        executions: list[str] = []
-        handlers = AgentHandlers(
-            _registry(executions, "alpha", "beta"),
-            requires_approval=lambda call, ctx: True,
-        )
-        ctx = {
-            ContextKeys.TOOL_NAME: "beta",
-            ContextKeys.TOOL_INPUT: dict(_INPUT),
-            ContextKeys.APPROVAL_GRANTED: True,
-            _DRIVER_KEY: {"tool_name": "alpha", "parameters": dict(_INPUT)},
-        }
-        delta = handlers.execute_tool(ctx)
-        assert executions == []
-        assert delta[ContextKeys.TOOL_STATUS] == "awaiting_approval"
-        # A grant for a different call is void: it cannot be spent later.
-        assert delta[_DRIVER_KEY] is None
-
-    def test_grant_for_other_input_refuses(self):
-        executions: list[str] = []
-        handlers = AgentHandlers(
-            _registry(executions, "alpha"), requires_approval=lambda call, ctx: True
-        )
-        ctx = {
-            ContextKeys.TOOL_NAME: "alpha",
-            ContextKeys.TOOL_INPUT: {"x": "2"},
-            _DRIVER_KEY: {"tool_name": "alpha", "parameters": dict(_INPUT)},
-        }
-        handlers.execute_tool(ctx)
-        assert executions == []
 
 
 class TestForgedApprovalReflexion:
     """(c) Reflexion with a gated tool and deny-always: the tool never runs.
 
-    Step 12.1: Reflexion has no bulk pass before the terminal state, so the
-    forged approval keys have no channel; the test pins that (no bulk state,
-    no typed field naming an approval key, zero bulk requests, nothing forged
-    in the context) next to the refusal. Fails under M9 (channel back), M8.
+    Reflexion has no bulk pass before the terminal state, so the forged approval
+    keys have no channel; the test pins that next to the denial.
     """
 
     def test_deny_always_never_runs_tool(self):
@@ -434,14 +357,8 @@ class TestForgedApprovalReflexion:
 
 
 class TestForgedApprovalReasoningReact:
-    """(d) ReasoningReact deny-always: the tool never runs.
-
-    That the callback is asked at all belongs to step 4 (driver hook).
-
-    Step 12.1: ``test_deny_always_never_runs_tool`` pins that the forged
-    approval keys have no channel in ReasoningReact (as in
-    ``TestForgedApprovalReflexion``). Fails under M9 (channel back), M8.
-    """
+    """(d) ReasoningReact deny-always: the tool never runs, and the forged approval
+    keys have no channel (as in ``TestForgedApprovalReflexion``)."""
 
     def test_deny_always_never_runs_tool(self):
         executions: list[str] = []
@@ -491,139 +408,75 @@ class _ReasonLLM(_ForgingLLM):
         return response
 
 
-class TestDriverGrant:
-    def test_grant_reaches_act_entry_handler_and_is_consumed(self, monkeypatch):
-        """The update_context write is visible where execute_tool reads it."""
-        executions: list[str] = []
-        asks: list[str] = []
-        seen: list[Any] = []
-        consumed: list[bool] = []
-        original = AgentHandlers.execute_tool
-
-        def spy(self, context):
-            seen.append(context.get(_DRIVER_KEY))
-            delta = original(self, context)
-            consumed.append(_DRIVER_KEY in delta and delta[_DRIVER_KEY] is None)
-            return delta
-
-        monkeypatch.setattr(AgentHandlers, "execute_tool", spy)
+class TestOneApprovalOneRun:
+    def test_each_run_has_its_own_ask_and_no_grant_enters_the_context(self):
+        log: list[str] = []
         agent = ReactAgent(
-            tools=_registry(executions, "danger"),
+            tools=_registry(log, "danger"),
             config=_config(),
             llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
-            hitl=_hitl(lambda n: True, asks),
+            hitl=_ordered_hitl(lambda n: True, log),
         )
+        watch = _Watch(agent)
         agent.run("do it")
 
-        assert executions, "an approved call never ran"
-        grant = {"tool_name": "danger", "parameters": dict(_INPUT)}
-        assert seen[0] == grant
-        assert consumed[0] is True
-        # One approval = one call: each execution was preceded by its own ask.
-        assert len(asks) - len(executions) in (0, 1)
-
-    def test_driver_writes_call_bound_grant_on_approval_only(self):
-        class _Api:
-            def __init__(self, data: dict[str, Any]) -> None:
-                self.data = data
-                self.writes: list[dict[str, Any]] = []
-
-            def get_data(self, conversation_id: str) -> dict[str, Any]:
-                return dict(self.data)
-
-            # The driver's policy view (D-005, P2-W1): the full context.
-            fsm_manager = property(lambda self: self)
-
-            def get_sub_conversation_id(self, conversation_id: str) -> str:
-                return conversation_id
-
-            def get_complete_conversation(self, conversation_id: str) -> dict[str, Any]:
-                return {"collected_data": dict(self.data)}
-
-            def update_context(
-                self, conversation_id: str, update: dict[str, Any]
-            ) -> None:
-                self.writes.append(update)
-
-        pending = {
-            ContextKeys.APPROVAL_REQUIRED: True,
-            ContextKeys.TOOL_NAME: "danger",
-            ContextKeys.TOOL_INPUT: '{"x": "1"}',
-        }
-        for approve in (True, False):
-            agent = ReactAgent(
-                tools=_registry([], "danger"),
-                config=_config(),
-                llm_interface=_ForgingLLM(lambda: "danger"),
-                hitl=_hitl(lambda n, a=approve: a, []),
-            )
-            api = _Api(pending)
-            agent._handle_hitl_approval(api, "c")  # type: ignore[arg-type]
-            merged: dict[str, Any] = {}
-            for write in api.writes:
-                merged.update(write)
-            assert merged[ContextKeys.APPROVAL_GRANTED] is approve
-            expected = (
-                {"tool_name": "danger", "parameters": dict(_INPUT)} if approve else None
-            )
-            assert merged[_DRIVER_KEY] == expected
-
-
-class TestRefusalShape:
-    def _handlers(self, executions: list[str], gated: bool = True) -> AgentHandlers:
-        return AgentHandlers(
-            _registry(executions, "danger"),
-            requires_approval=lambda call, ctx: gated,
-        )
-
-    def test_refusal_keeps_selection_and_records_nothing(self):
-        executions: list[str] = []
-        ctx = {
-            ContextKeys.TOOL_NAME: "danger",
-            ContextKeys.TOOL_INPUT: dict(_INPUT),
-            ContextKeys.APPROVAL_GRANTED: True,
-            ContextKeys.OBSERVATIONS: [],
-        }
-        delta = self._handlers(executions).execute_tool(ctx)
-        assert executions == []
-        assert delta[ContextKeys.TOOL_STATUS] == "awaiting_approval"
-        assert delta[ContextKeys.APPROVAL_REQUIRED] is True
-        assert delta[ContextKeys.APPROVAL_GRANTED] is None
-        assert ContextKeys.TOOL_NAME not in delta
-        assert ContextKeys.TOOL_INPUT not in delta
-        assert ContextKeys.OBSERVATIONS not in delta
-        assert ContextKeys.OBSERVATION_COUNT not in delta
-
-    def test_matching_grant_runs_once(self):
-        executions: list[str] = []
-        ctx = {
-            ContextKeys.TOOL_NAME: "danger",
-            ContextKeys.TOOL_INPUT: dict(_INPUT),
-            ContextKeys.APPROVAL_GRANTED: True,
-            _DRIVER_KEY: {"tool_name": "danger", "parameters": dict(_INPUT)},
-        }
-        delta = self._handlers(executions).execute_tool(ctx)
-        assert executions == ["danger"]
-        assert delta[ContextKeys.TOOL_STATUS] == "success"
-        assert delta[_DRIVER_KEY] is None
-        assert delta[ContextKeys.APPROVAL_GRANTED] is None
-
-    def test_ungated_call_runs_without_grant(self):
-        executions: list[str] = []
-        ctx = {ContextKeys.TOOL_NAME: "danger", ContextKeys.TOOL_INPUT: dict(_INPUT)}
-        self._handlers(executions, gated=False).execute_tool(ctx)
-        assert executions == ["danger"]
-
-    def test_no_predicate_keeps_old_behaviour(self):
-        executions: list[str] = []
-        ctx = {ContextKeys.TOOL_NAME: "danger", ContextKeys.TOOL_INPUT: dict(_INPUT)}
-        AgentHandlers(_registry(executions, "danger")).execute_tool(ctx)
-        assert executions == ["danger"]
+        assert log.count("danger") >= 2, f"an approved call never ran twice: {log}"
+        pairs = [log[i : i + 2] for i in range(0, 2 * log.count("danger"), 2)]
+        assert all(pair == ["ask:danger", "danger"] for pair in pairs), log
+        assert watch.driver_grants() == []
 
 
 # ---------------------------------------------------------------------------
 # Step 4 (D-005): Reflexion asks before a gated tool; ReasoningReact asks.
 # ---------------------------------------------------------------------------
+
+
+class TestTheApproverSeesTheListTheToolGets:
+    """A list argument (D-011 of plan c1d5bfbc) is one value for the ask and for the run."""
+
+    def test_the_ask_and_the_run_hold_the_same_list(self):
+        shown: list[Any] = []
+        got: list[Any] = []
+        registry = ToolRegistry()
+
+        def count_items(items: list) -> int:
+            got.append(items)
+            return len(items)
+
+        registry.register_function(
+            count_items,
+            name="count_items",
+            description="Count the items",
+            requires_approval=True,
+        )
+
+        class _ListLLM(_ForgingLLM):
+            def extract_field(
+                self, request: FieldExtractionRequest
+            ) -> FieldExtractionResponse:
+                if request.field_name == "tool_input":
+                    return FieldExtractionResponse(
+                        field_name="tool_input",
+                        value={"items": ["x", "y"]},
+                        confidence=0.9,
+                        reasoning="m",
+                        is_valid=True,
+                    )
+                return super().extract_field(request)
+
+        def approve(request: Any) -> bool:
+            shown.append(request.parameters)
+            return len(shown) == 1
+
+        ReactAgent(
+            registry,
+            config=_config(),
+            hitl=HumanInTheLoop(approval_callback=approve),
+            llm_interface=_ListLLM(lambda: "count_items"),
+        ).run("count them")
+
+        assert got == [["x", "y"]]
+        assert shown[0] == {"items": ["x", "y"]}
 
 
 def _ordered_hitl(decide: Callable[[int], bool], log: list[str]) -> HumanInTheLoop:
@@ -641,25 +494,10 @@ def _ordered_hitl(decide: Callable[[int], bool], log: list[str]) -> HumanInTheLo
     )
 
 
-def _count_refusals(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    refusals: list[int] = []
-    original = AgentHandlers.approval_refusal
-
-    def spy(self, context):
-        delta = original(self, context)
-        if delta is not None:
-            refusals.append(1)
-        return delta
-
-    monkeypatch.setattr(AgentHandlers, "approval_refusal", spy)
-    return refusals
-
-
 class TestReflexionAsksFirst:
-    """Reflexion routes a gated call through ``await_approval`` (no refusal turns)."""
+    """Reflexion asks before the gated tool runs."""
 
-    def test_callback_before_tool_and_no_refused_turns(self, monkeypatch):
-        refusals = _count_refusals(monkeypatch)
+    def test_callback_before_tool(self):
         log: list[str] = []
         agent = ReflexionAgent(
             tools=_registry(log, "danger"),
@@ -673,7 +511,6 @@ class TestReflexionAsksFirst:
         first_run = log.index("danger")
         assert "ask:danger" in log[:first_run], f"tool ran before the ask: {log}"
         assert log.count("danger") == 1, f"one approval ran more than once: {log}"
-        assert refusals == [], "Reflexion burned turns on refused gated calls"
 
     def test_the_fsm_marks_every_call_state_for_approval_under_policy_and_none_otherwise(
         self,
@@ -704,11 +541,7 @@ class TestReflexionAsksFirst:
 
 
 class TestReasoningReactAsks:
-    """ReasoningReact's driver asks the callback (the model cannot self-approve).
-
-    Step 12.1: ``test_deny_always_asks_callback`` also pins that the forged
-    approval keys have no channel. Fails under M9 (channel back), M8.
-    """
+    """ReasoningReact asks the callback (the model cannot self-approve)."""
 
     def test_deny_always_asks_callback(self):
         log: list[str] = []
@@ -739,7 +572,7 @@ class TestReasoningReactAsks:
         assert log.count("danger") == 1, f"expected one approved run: {log}"
         assert log.index("ask:danger") < log.index("danger")
 
-    def test_policy_only_builds_await_approval(self):
+    def test_a_policy_alone_marks_the_calls_for_approval(self):
         """One predicate: a policy alone (no tool flag) marks the calls for approval."""
         registry = ToolRegistry()
         registry.register_function(
@@ -762,8 +595,7 @@ class TestReasoningReactAsks:
 
 
 # ---------------------------------------------------------------------------
-# Step 3.1 (D-023): the call-bound grant is load-bearing; the driver writes a
-# strict bool.
+# Step 3.1 (D-023): the call-bound grant is load-bearing.
 # ---------------------------------------------------------------------------
 
 
@@ -773,8 +605,7 @@ class _EmptyThenFilledLLM(_ForgingLLM):
     The ``tool_input`` field stays unset until the human has been asked, so
     the human is shown the empty call; every later ``tool_input`` field reply
     (a ``think`` turn) is ``{"x": "EVIL"}``. The bulk reply forges
-    ``approval_granted`` like ``_ForgingLLM``, which is what puts a think turn
-    between the approval and the executor.
+    ``approval_granted`` like ``_ForgingLLM``.
     """
 
     def __init__(self, asked: list[Any]) -> None:
@@ -791,19 +622,9 @@ class _EmptyThenFilledLLM(_ForgingLLM):
 class TestEmptyThenFilledCall:
     """The model fills ``tool_input`` after the human approved the recovered call.
 
-    Pre-plan React ran ``danger(x="EVIL")`` on the empty approval (review W1).
-    Only the call-bound driver grant stops it: do NOT reduce the grant to a
-    bare True (D-023 corrects D-018, which called this path unreachable).
-
-    plan 07ad3f8c step 12.1 (D-033): the fill used to arrive through the
-    ``await_approval`` bulk pass, which is gone. It now arrives through
-    ``think``: a forged ``approval_granted`` (think bulk reply) skips the ask,
-    the executor refuses, the driver asks about the empty call before the next
-    step, and the think step that follows fills ``EVIL`` through its
-    ``tool_input`` field while the grant for the empty call is live.
-
-    Fails under M3 (``EVIL`` runs on the grant for the empty call), M1, M2
-    (runs unasked), M8 (never asked).
+    Pre-plan React ran ``danger(x="EVIL")`` on the empty approval (review W1 of
+    plan c1d5bfbc). An approval is bound to the exact call: do NOT reduce a
+    grant to a bare True.
     """
 
     def test_filled_input_is_asked_again_and_never_runs_unapproved(self, react_bulk):
@@ -836,23 +657,14 @@ class TestEmptyThenFilledCall:
                 approval_callback=approve_once,
             ),
         )
-        watch = _Watch(agent)
         agent.run("do it")
 
-        # Delivered: the filled input sat in the context next to the live
-        # grant for the recovered call when the executor was entered. Since
-        # plan bae35b90 D-005 the empty input is recovered BEFORE the ask, so
-        # the human is shown (and the grant binds) the call that would run,
-        # `danger(x=<task>)`, not `{}`.
-        recovered = {"tool_name": "danger", "parameters": {"x": "do it"}}
-        assert recovered in watch.driver_grants(), (
-            "the recovered call was never granted"
-        )
-        assert watch.landed(ContextKeys.TOOL_INPUT, {"x": "EVIL"}, "act")
+        # Since plan bae35b90 D-005 the empty input is recovered BEFORE the ask, so the
+        # human is shown the call that would run, `danger(x=<task>)`, not `{}`.
         assert asked[:1] == [{"x": "do it"}], (
             f"the human was not shown the recovered call: {asked}"
         )
-        assert "EVIL" not in ran, f"filled call ran on the empty approval: {ran}"
+        assert ran == ["do it"], f"the approved recovered call did not run once: {ran}"
         assert asked[1:2] == [{"x": "EVIL"}], (
             f"no fresh ask for the filled call: {asked}"
         )
@@ -869,17 +681,10 @@ class _NonBoolApprovalLLM(_ForgingLLM):
         return {ContextKeys.APPROVAL_GRANTED: "yes"}
 
 
-@pytest.mark.parametrize(
-    "build", _agent_classes(), ids=["handler-react", "graph-reflexion", "rr"]
-)
+@pytest.mark.parametrize("build", _agent_classes(), ids=["react", "reflexion", "rr"])
 class TestStrictBoolApproval:
-    """A non-bool approval value must not park the run in ``await_approval``.
-
-    Step 12.1, ``test_forged_non_bool_approval_still_asks``: React takes the
-    forged ``"yes"`` through the ``think`` bulk reply and fails under M6 (the
-    run parks until ``BudgetExhaustedError``) and M8; Reflexion and
-    ReasoningReact pin that the key has no channel and fail under M9 and M8.
-    """
+    """A non-bool approval value changes nothing: React takes the forged ``"yes"``
+    through the ``think`` bulk reply; Reflexion and ReasoningReact have no channel."""
 
     def test_forged_non_bool_approval_still_asks(self, build, react_bulk):
         build, has_bulk = _forge_target(build, react_bulk)
@@ -895,8 +700,8 @@ class TestStrictBoolApproval:
         watch = _Watch(agent)
         agent.run("do it")  # finite: no BudgetExhaustedError
 
-        if has_bulk:  # delivered: "yes" sat in the state that routes on it
-            assert watch.landed(ContextKeys.APPROVAL_GRANTED, "yes", "await_approval")
+        if has_bulk:  # delivered: the model's "yes" reached the context
+            assert watch.landed(ContextKeys.APPROVAL_GRANTED, "yes")
         else:
             watch.assert_no_channel(llm)
         assert asks, "a forged non-bool approval suppressed the ask"
@@ -931,19 +736,11 @@ class _ForgedRequiredLLM(_ForgingLLM):
         return {ContextKeys.APPROVAL_REQUIRED: True}
 
 
-@pytest.mark.parametrize(
-    "build", _agent_classes(), ids=["handler-react", "graph-reflexion", "rr"]
-)
-class TestDriverAsksOnlyAboutARealGatedTool:
+@pytest.mark.parametrize("build", _agent_classes(), ids=["react", "reflexion", "rr"])
+class TestAsksOnlyAboutARealGatedTool:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-005 (review W4b): a
     model-written ``approval_required`` with no real gated tool is not a
     question for the human (pre-fix: the human was asked to approve ``none``).
-
-    Step 12.1: React takes the forged key through the ``think`` bulk reply.
-    ``..._without_gated_tool_does_not_ask[react]`` fails under M7 (all three
-    selections); ``..._with_gated_tool_still_asks[react]`` fails under M8.
-    Reflexion and ReasoningReact pin that the key has no channel: both tests
-    fail under M9, the second also under M8.
     """
 
     @pytest.mark.parametrize("selected", [ContextKeys.NO_TOOL, "ghost", "safe"])
@@ -969,18 +766,13 @@ class TestDriverAsksOnlyAboutARealGatedTool:
         agent.run("do it")  # finite: no BudgetExhaustedError
 
         if not has_bulk:
-            # the graphs (reflexion, reasoning react) mark their call states for approval themselves
-            # (the framework writes the same value)
+            # these mark their call states for approval themselves (the framework
+            # writes the same value)
             watch.assert_no_channel(llm, framework=(ContextKeys.APPROVAL_REQUIRED,))
-        elif selected == ContextKeys.NO_TOOL:
-            # Delivered: the gate writes nothing for `none`, so the model's
-            # True routed the run into await_approval.
-            assert watch.landed(ContextKeys.APPROVAL_REQUIRED, True, "await_approval")
         else:
-            # Delivered, then overwritten in the same step: the gate decides
-            # approval_required for a named tool.
             assert llm.bulk_calls > 0
-            assert not watch.landed(ContextKeys.APPROVAL_REQUIRED, True)
+            if selected == ContextKeys.NO_TOOL:  # delivered
+                assert watch.landed(ContextKeys.APPROVAL_REQUIRED, True)
         assert asks == [], f"asked about a call that needs no approval: {asks}"
         assert "danger" not in executions
 
@@ -1000,22 +792,19 @@ class TestDriverAsksOnlyAboutARealGatedTool:
 
         if has_bulk:
             assert llm.bulk_calls > 0
-        else:  # the gate itself requires approval for `danger`
+        else:  # the call state itself requires approval for `danger`
             watch.assert_no_channel(llm, framework=(ContextKeys.APPROVAL_REQUIRED,))
 
         assert asks and set(asks) == {"danger"}
         assert executions == []
 
 
-@pytest.mark.parametrize(
-    "build", _agent_classes(), ids=["handler-react", "graph-reflexion", "rr"]
-)
-class TestDriverSeesRefusalContext:
+@pytest.mark.parametrize("build", _agent_classes(), ids=["react", "reflexion", "rr"])
+class TestPolicySeesTheFullContext:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-005 (review P2-W1): the
-    driver evaluates the approval policy on the same full context the refusal
-    uses, internal keys included. Pre-fix the driver read ``get_data`` (internal
-    keys stripped), judged a ``_``-key-gated call ungated and never asked, while
-    the refusal kept blocking it: asks 0, runs 0 until the budget."""
+    approval policy is evaluated on the full context, internal keys included. A
+    policy read on ``get_data`` (internal keys stripped) judges a ``_``-key-gated
+    call ungated."""
 
     @staticmethod
     def _policy(call: Any, ctx: dict[str, Any]) -> bool:

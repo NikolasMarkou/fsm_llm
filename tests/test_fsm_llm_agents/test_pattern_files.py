@@ -18,24 +18,16 @@ from pathlib import Path
 import pytest
 
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.constants import FRAMEWORK_ONLY_KEYS, ContextKeys, Defaults
-from fsm_llm.agents.handlers.library import LIBRARY
-from fsm_llm.constants import FIELD_PROMPT_CONTEXT_LABEL
+from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.core.definitions.executable import PatternEnvelope
-from fsm_llm.core.definitions.executable_pattern import (
-    APPROVAL_GATE_HANDLER,
-    APPROVAL_STATE,
-)
-from fsm_llm.engine.executables.namespaces import HANDLERS
-from tests.handler_react import react_base_document
 
 REPO = Path(__file__).resolve().parents[2]
 PATTERNS = REPO / "src" / "fsm_llm" / "agents" / "patterns"
 
 
 def _doc() -> dict:
-    """The handler react document, a test fixture (``react`` is a graph)."""
-    return react_base_document()
+    """The shipped ``react`` graph document, a fresh copy."""
+    return pf.load_document("react")
 
 
 class TestTheLoader:
@@ -64,12 +56,12 @@ class TestTheLoader:
 
     def test_a_document_is_a_deep_copy_each_time(self):
         first = _doc()
-        first["body"]["fsm"]["states"]["think"]["purpose"] = "changed"
+        first["description"] = "changed"
         first["body"]["options"]["context_keys"].append("x")
 
         again = _doc()
 
-        assert again["body"]["fsm"]["states"]["think"]["purpose"] != "changed"
+        assert again["description"] != "changed"
         assert "x" not in again["body"]["options"]["context_keys"]
 
     @pytest.mark.parametrize("name", ["", "nope", "../react", "react.json", "REACT"])
@@ -85,7 +77,7 @@ class TestTheGraphFiles:
     def test_a_graph_file_is_a_template_with_no_handler(self, name):
         document = pf.load_document(name)
 
-        assert document["body"].get("handlers", []) == []
+        assert "handlers" not in document["body"]
         assert "handlers" not in document["requires"]
         assert "template" in document["body"]["fsm"]
         assert document["contract"]["inputs"] == ["task"]
@@ -116,34 +108,12 @@ class TestTheGraphFiles:
 
 
 class TestWhatTheReactFileSays:
-    def test_it_binds_the_library_by_name_in_the_registration_order(self):
-        document = _doc()
-        bound = [b["handler"] for b in document["body"]["handlers"]]
+    def test_the_approval_variant_flags_every_call_state(self):
+        ops = _doc()["body"]["variants"]["approval"]
 
-        assert bound == [
-            "agents.tool_executor",
-            "agents.think_turn_limiter",
-            "agents.think_fresh_keys",
-            "agents.feedback_consumed",
-            "agents.approval_fresh_keys",
-            "agents.approval_gate",
-        ]
-        assert set(bound) == set(document["requires"]["handlers"])
-        assert set(bound) <= {name for name, _ in LIBRARY}
-        assert all(name in HANDLERS for name in bound)
-
-    def test_the_hitl_claim_is_the_gate_binding_and_the_gate_state(self):
-        document = _doc()
-
-        assert "hitl" in document["capabilities"]
-        assert APPROVAL_GATE_HANDLER in document["requires"]["handlers"]
-        assert APPROVAL_STATE not in document["body"]["fsm"]["states"]
-        added = [
-            op["path"]
-            for op in document["body"]["variants"]["approval"]
-            if op["op"] == "add"
-        ]
-        assert f"/states/{APPROVAL_STATE}" in added
+        flagged = [op for op in ops if op["path"].endswith("/set/approval_required")]
+        assert flagged and all(op["value"] is True for op in flagged)
+        assert "hitl" in _doc()["capabilities"]
 
     def test_the_description_never_carries_a_task_and_the_task_is_the_only_input(self):
         document = _doc()
@@ -151,30 +121,31 @@ class TestWhatTheReactFileSays:
         assert document["contract"]["inputs"] == ["task"]
         assert "{{" not in document["description"]
         assert "{{" not in document["body"]["fsm"]["description"]
-        assert document["variables"] == ["think_instructions", "context_names"]
+        assert document["variables"] == [
+            "think_instructions",
+            "context_names",
+            "tool_names",
+        ]
 
     def test_the_literals_equal_the_constants_they_stand_for(self):
-        fsm = _doc()["body"]["fsm"]
         classify = next(
             op
             for op in _doc()["body"]["variants"]["classification"]
             if op["op"] == "add"
         )["value"][0]
-        should = fsm["states"]["think"]["field_extractions"][2]
 
-        assert fsm["handler_only_keys"] == list(FRAMEWORK_ONLY_KEYS)
         assert classify["fallback_intent"] == ContextKeys.NO_TOOL
         assert classify["confidence_threshold"] == Defaults.TOOL_CONFIDENCE_THRESHOLD
-        assert (
-            f"'{FIELD_PROMPT_CONTEXT_LABEL}' context"
-            in should["extraction_instructions"]
-        )
 
     def test_the_approval_and_classification_options_are_not_variants_by_name(self):
         document = _doc()
 
         assert "approval" not in document["body"]["options_schema"]["properties"]
-        assert list(document["body"]["variants"]) == ["approval", "classification"]
+        assert list(document["body"]["variants"]) == [
+            "approval",
+            "classification",
+            "structured",
+        ]
         assert "classification" in document["body"]["options_schema"]["properties"]
 
     def test_a_json_file_holds_no_decision_anchor(self):

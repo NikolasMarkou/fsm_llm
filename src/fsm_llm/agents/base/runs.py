@@ -217,10 +217,10 @@ class RunsMixin(_AgentSurface):
         # DECISION plan-2026-11-24T043150-a555dcfe/D-009
         # The hook is AWAITED and reaches the sync `_on_loop_iteration` through
         # `acall`. Do NOT pass a sync `partial` (in async mode it runs on the loop
-        # thread, and an approval callback that waits for a human freezes every
-        # task), do NOT schedule it without awaiting (the HITL ask must finish
-        # before the step it gates), do NOT add an `_aon_loop_iteration` (tests and
-        # subclasses override the sync name). See decisions.md D-009.
+        # thread, and a hook that waits freezes every task), do NOT schedule it
+        # without awaiting (its writes must land before the step), do NOT add an
+        # `_aon_loop_iteration` (tests and subclasses override the sync name).
+        # See decisions.md D-009.
         async def before_step(step: int) -> None:
             if check is not None:
                 check(step)
@@ -233,11 +233,10 @@ class RunsMixin(_AgentSurface):
     ) -> None:
         """Hook called before each step of the run (core's ``before_step``).
 
-        ``iteration`` is the step number, from 1. Runs the HITL approval driver
-        (a no-op for a pattern with no ``hitl``); override to add other
+        ``iteration`` is the step number, from 1. Does nothing (the engine asks
+        an approval itself, inside the ``call`` form); override to add
         between-step logic and call ``super()``.
         """
-        self._handle_hitl_approval(api, conversation_id)
 
     def _check_budgets(self, start_time: float) -> None:
         """Raise ``AgentTimeoutError`` when the wall clock of a run is spent.
@@ -379,7 +378,7 @@ class RunsMixin(_AgentSurface):
         # DECISION plan-2026-09-12T065608-089d0ec7/D-014
         # Do NOT collapse this to an unconditional `self._register_handlers(api,
         # handlers)` — most subclasses' `_register_handlers(self, api)` override
-        # takes only one argument, and only react.py/parallel_react.py's
+        # takes only one argument, and only parallel_react.py's
         # override accepts (and requires) `handlers`. The abstract base
         # signature is deliberately left at `(self, api)` (LSP: subclasses
         # may only WIDEN with optional params, not the base), so this
@@ -515,12 +514,12 @@ class RunsMixin(_AgentSurface):
         ``judged``: see ``_forced_stop_reason`` (EvalOpt, MakerChecker).
 
         ``handlers``: optional, opaque, call-local handler-state object
-        (e.g. ``AgentHandlers``) created fresh by the caller's own ``run()``
+        (e.g. ``ThinkTurnLimiter``) created fresh by the caller's own ``run()``
         and threaded straight through to ``_register_handlers`` as an
         explicit parameter. Interface contract: when a subclass's ``run()``
         passes ``handlers``, that subclass's ``_register_handlers`` override
         MUST accept it as a second positional parameter (see
-        ``react.py``/``parallel_react.py``); subclasses that never pass
+        ``parallel_react.py``); subclasses that never pass
         ``handlers`` (the default, ``None``) are unaffected and keep their
         original ``_register_handlers(self, api)`` signature. This exists so
         per-call handler state never has to round-trip through a ``self``

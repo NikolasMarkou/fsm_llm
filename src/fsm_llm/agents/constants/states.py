@@ -16,12 +16,11 @@ from __future__ import annotations
 
 
 class AgentStates:
-    """States in the ReAct agent FSM (also ParallelReact, ReasoningReact,
-    VerifiedReact, AutoMemory) and the shared ``await_approval`` state."""
+    """States of the ParallelReact loop FSM (``think`` is also the state the
+    loop limiter counts)."""
 
     THINK = "think"
     ACT = "act"
-    AWAIT_APPROVAL = "await_approval"
     CONCLUDE = "conclude"
 
 

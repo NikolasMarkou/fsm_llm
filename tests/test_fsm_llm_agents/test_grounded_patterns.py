@@ -20,10 +20,10 @@ from types import SimpleNamespace
 import pytest
 
 from fsm_llm import typed_field_extraction
+from fsm_llm.agents.base.loop import make_fresh_keys_handler
 from fsm_llm.agents.constants import ContextKeys, StopReason
 from fsm_llm.agents.debate import DebateAgent
 from fsm_llm.agents.fsm_definitions import loop_field_context_keys
-from fsm_llm.agents.handlers import make_fresh_keys_handler
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
@@ -36,7 +36,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.testing import PromptGroundedLLM, state_in_prompt
 from tests.conftest import network_exempt
-from tests.handler_react import build_react_fsm
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 
@@ -982,22 +981,6 @@ class TestSuccessContract:
         assert body["stop_reason"] == "forced_pass"
 
 
-def _act_entry_probe(flags: list[object]) -> object:
-    """A handler recording ``max_iterations_reached`` as each ``act`` is entered.
-
-    Priority 1 runs it before the tool executor (100), so ``flags`` holds the
-    flag each executor call saw.
-    """
-    from fsm_llm.handlers import create_handler
-
-    return (
-        create_handler("ActEntryProbe")
-        .on_state_entry("act")
-        .with_priority(1)
-        .do(lambda ctx: flags.append(ctx.get(ContextKeys.MAX_ITERATIONS_REACHED)) or {})
-    )
-
-
 class _TurnAwareLLM(PromptGroundedLLM):
     """``PromptGroundedLLM`` plus fields computed from the request.
 
@@ -1037,10 +1020,10 @@ class TestReactLoop:
     ``max_iterations`` counts think turns, no tool runs after the forced stop,
     and executor/HITL feedback reaches the next think turn."""
 
-    def _agent(self, llm, runs, max_iterations=6, agent_class=None, **kwargs):
+    def _agent(self, llm, runs, max_iterations=6, **kwargs):
         from fsm_llm.agents import AgentConfig, ReactAgent
 
-        return (agent_class or ReactAgent)(
+        return ReactAgent(
             tools=_lookup_registry(runs),
             config=AgentConfig(max_iterations=max_iterations),
             llm_interface=llm,
@@ -1057,28 +1040,6 @@ class TestReactLoop:
         assert len(runs) == 5
         assert result.final_context[ContextKeys.ITERATION_COUNT] == 6
         assert result.stop_reason == "max_iterations"
-
-    def test_no_tool_runs_after_the_forced_stop(self):
-        # LOOP-05: the flag used to land on think -> act and the tool still ran.
-        runs: list[str] = []
-        flags: list[object] = []
-        facts = {k: v for k, v in _REACT_FACTS.items() if k != "should_terminate"}
-        # the probe is a handler on the ``act`` state: it exists on the handler loop only (the
-        # private base the presets run); the graph react has no ``act`` state, and the same fact
-        # holds there by `test_max_iterations_counts_think_turns` (six think turns, five tool runs)
-        from tests.handler_react import HandlerReactAgent
-
-        agent = self._agent(
-            PromptGroundedLLM(facts=facts),
-            runs,
-            handlers=[_act_entry_probe(flags)],
-            agent_class=HandlerReactAgent,
-        )
-        agent.run("What is the capital of France?")
-
-        assert flags, "act was never entered"
-        assert len(runs) == sum(1 for flag in flags if flag is not True)
-        assert True not in flags
 
     def test_think_prompt_contains_the_previous_executor_warning(self):
         # LOOP-06: the no-tool WARNING lived in tool_result, which the
@@ -1120,29 +1081,16 @@ class TestReactLoop:
         # D-034/D-035: think extracts tool_name, tool_input, should_terminate
         # (no `reasoning` call, it collided with the envelope key) and, with
         # use_classification=False, no context-free bulk call.
-        from tests.handler_react import build_react_fsm
-
         runs: list[str] = []
         facts = dict(_REACT_FACTS)
         facts["reasoning"] = ("meta text", "capital")
         llm = PromptGroundedLLM(facts=facts)
-        api = API.from_definition(
-            build_react_fsm(_lookup_registry(runs)), llm_interface=llm
-        )
-        conv_id, _ = api.start_conversation(
-            {
-                ContextKeys.TASK: "What is the capital of France?",
-                ContextKeys.OBSERVATIONS: [],
-            }
-        )
-        llm.requests.clear()
+        self._agent(llm, runs).run("What is the capital of France?")
 
-        api.advance(conv_id)
-
-        names = sorted(r.field_name for r in llm.calls("extract_field"))
-        assert names == ["should_terminate", "tool_input", "tool_name"]
+        names = [r.field_name for r in llm.calls("extract_field")]
+        assert sorted(names[:3]) == ["should_terminate", "tool_input", "tool_name"]
+        assert set(names) == {"should_terminate", "tool_input", "tool_name"}
         assert llm.calls("extract_bulk_data") == []
-        assert ContextKeys.REASONING not in api.get_data(conv_id)
 
     def test_thought_is_not_extracted_per_turn(self):
         # LOOP-16 known open: the per-turn thought is no longer a model call,
@@ -1250,15 +1198,15 @@ class TestReactLoop:
         from fsm_llm import RunBudgetExceededError
         from fsm_llm.agents import AgentConfig, ReactAgent
         from fsm_llm.agents.exceptions import BudgetExhaustedError
-        from tests.handler_react import HandlerReactAgent
+        from fsm_llm.agents.parallel_react import ParallelReactAgent
 
-        # the handler loop (the presets): three engine steps per think turn
-        handler = HandlerReactAgent(
+        # a plain loop (parallel_react): three engine steps per think turn
+        plain = ParallelReactAgent(
             tools=_lookup_registry([]),
             config=AgentConfig(max_iterations=2),
             llm_interface=PromptGroundedLLM(),
         )
-        error = handler._budget_error(RunBudgetExceededError("steps", 6, 6))
+        error = plain._budget_error(RunBudgetExceededError("steps", 6, 6))
         assert isinstance(error, BudgetExhaustedError)
         assert error.limit == 6
         assert "max_iterations 2 x FSM_BUDGET_MULTIPLIER 3" in str(error)
@@ -3310,7 +3258,7 @@ class TestSuccessReflectsWhoConcluded:
     # -- Framework keys are handler-only on every agent FSM --
 
     def test_every_agent_fsm_declares_the_framework_keys_handler_only(self):
-        from fsm_llm.agents import ToolRegistry
+        from fsm_llm.agents import ReactAgent, ToolRegistry
         from fsm_llm.agents import fsm_definitions as fd
         from fsm_llm.agents.definitions import ChainStep
         from fsm_llm.agents.parallel_react import build_parallel_react_fsm
@@ -3322,7 +3270,7 @@ class TestSuccessReflectsWhoConcluded:
             fd.build_adapt_fsm(),
             pf.build_reflexion_fsm(registry, "t"),
             pf.build_plan_execute_fsm(registry, "t"),
-            build_react_fsm(registry, "t"),
+            ReactAgent(registry, llm_interface=object())._fsm_for_run("t", None),
             fd.build_self_consistency_fsm(),
             pf.build_debate_fsm(),
             pf.build_rewoo_fsm(registry, "t"),

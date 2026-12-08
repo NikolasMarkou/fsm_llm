@@ -234,7 +234,6 @@ class TestTheFileBindsNoHandler:
     def test_the_template_has_no_handler_and_requires_none(self):
         envelope = pf.load_envelope("debate")
 
-        assert envelope.body.handlers == []
         assert not envelope.requires.handlers
         assert envelope.body.fsm["template"] == {"id": "debate_graph"}
 

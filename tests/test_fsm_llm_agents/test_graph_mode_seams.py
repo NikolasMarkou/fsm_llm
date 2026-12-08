@@ -4,8 +4,7 @@ Plan b6b24aef shipped graph mode with four refusals the wave-two conversions can
 lifted here by a seam in agent-side code, and no operator, form, core rule or shipped byte moves:
 
 - Run hooks (D1): ``before_run``, ``after_run`` and ``on_iteration`` run in graph mode exactly as on the
-  handler path (``PatternAgent.run`` is the one seam of both), with the same ``HandlerContext`` the run
-  builds anyway. The write guard, the V7 refusal at model origin and the error propagation are unchanged.
+  every other pattern (``PatternAgent.run`` is the one seam), with the ``HookContext`` of the attempt. The write guard, the V7 refusal at model origin and the error propagation are unchanged.
   The callable refusal narrows to the host objects a bound hook declares (``memory``).
 - Text variables (D1): ``_text_variables()`` reaches the instantiation of a graph run.
 - The step ceiling (D6): ``run.step_budget`` is the STEPS PER ITERATION of a graph pattern; the ceiling is
@@ -44,7 +43,7 @@ from fsm_llm.engine.executables.namespaces import (
 )
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
-from tests.handler_react import react_base_document
+from tests.test_fsm_llm_agents.test_pattern_agent import _plain_doc
 
 _REFLECT = "agents.periodic_reflection"
 _VERIFY = "agents.verify_retry"
@@ -586,17 +585,13 @@ class TestStepCeilingOfAGraphDocument:
             )
             assert envelope.body.run.step_budget is None
 
-    def test_a_handler_pattern_still_refuses_step_budget(self):
-        doc = json.loads(runs.graph_doc("react").read_text(encoding="utf-8"))
-        handler_doc = react_base_document()
-        handler_doc["id"] = "seam_handler"
-        handler_doc["lifecycle"] = "draft"
-        handler_doc["body"].setdefault("run", {})["step_budget"] = 5
-        assert doc  # the graph document is not the handler one
+    def test_a_plain_pattern_still_refuses_step_budget(self):
+        doc = _plain_doc("seam_plain")
+        doc["body"]["run"] = {"step_budget": 5}
 
         with pytest.raises(AgentError, match="step_budget"):
             PatternAgent(
-                _envelope(handler_doc),
+                _envelope(doc),
                 tools=runs._tools(),
                 config=runs._config(),
                 llm_interface=runs.ScriptedModel(),

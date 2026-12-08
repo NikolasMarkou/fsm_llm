@@ -99,7 +99,7 @@ class _Recorder:
 
 
 def _probe_observation_length(mp: pytest.MonkeyPatch) -> object:
-    from fsm_llm.agents.handlers.recording import record_tool_step
+    from fsm_llm.agents.base.recording import record_tool_step
     from fsm_llm.agents.okf import _budget
     from fsm_llm.agents.summarization import _default_summary
     from fsm_llm.synthesis.tools import _room
@@ -343,7 +343,7 @@ class TestEveryReaderSeesAnOverrideOnAnyClass:
     def test_the_tool_limit_reaches_the_agents_readers(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from fsm_llm.agents.handlers.recording import record_tool_step
+        from fsm_llm.agents.base.recording import record_tool_step
 
         monkeypatch.setattr(_TOOLS.Defaults, "MAX_OBSERVATION_LENGTH", 300)
         delta = record_tool_step(

@@ -50,19 +50,19 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from fsm_llm.agents.constants import ContextKeys, Defaults, NativeFCContextKeys
-from fsm_llm.agents.handlers.executor import AgentHandlers
-from fsm_llm.agents.handlers.run_guards import run_holder
 from fsm_llm.agents.native_fc_turns import check_repair, run_forced, run_turn
 from fsm_llm.agents.orchestrator_workers import delegate_to_workers
 from fsm_llm.agents.plan_execute_steps import (
     PLAN_RUN,
     REPLANS,
     TRACE_LENGTH,
+    StepTools,
     check_step,
     describe_step,
     make_result_checker,
 )
 from fsm_llm.agents.rewoo_plan import execute_plans
+from fsm_llm.agents.run_guards import run_holder
 from fsm_llm.agents.tools import has_tools
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
@@ -176,7 +176,7 @@ def _bind_check(agent: PatternAgent) -> _Body:
     tools = agent.tools if has_tools(agent.tools) else None
     return partial(
         check_step,
-        handlers=AgentHandlers(tools) if tools is not None else None,
+        runner=StepTools(tools) if tools is not None else None,
         checker=make_result_checker(cap, toolless=tools is None),
     )
 

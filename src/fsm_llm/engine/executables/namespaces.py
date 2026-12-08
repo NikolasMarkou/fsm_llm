@@ -6,10 +6,10 @@ the adapter factory that turns a parsed envelope into an ``Executable``: ``fsm``
 under two names). ``EXECUTABLE_SOURCES`` (group ``fsm_llm.executable_sources``) maps a source name
 to a zero-argument factory returning an iterable of ``Executable`` objects or envelope documents:
 how a package such as ``fsm_llm.agents`` declares its built-ins without the engine importing it.
-``HANDLERS`` (group ``fsm_llm.handlers``) maps a handler name a pattern file binds to its FACTORY
-``factory(ctx, binding) -> list[Handler]`` (called once per run, never a built handler: per-run state is
+``HANDLERS`` (group ``fsm_llm.handlers``) maps a handler name an executable requires to its FACTORY
+(called once per run, never a built handler: per-run state is
 never in a registry) and ``GENERATORS`` (group ``fsm_llm.generators``) maps a generator name to the
-function that writes a pattern FSM; ``fsm_llm.agents.handlers`` registers its library at import.
+function that writes a pattern FSM; ``fsm_llm.agents.run_hooks`` registers its run hooks at import.
 ``PATTERN_AGENTS`` (``pattern_agents``, plan a555dcfe D-030) maps a built-in pattern id to the agent
 class ``create_agent`` builds for it: the one class table, filled by ``fsm_llm.agents`` at import.
 
@@ -63,6 +63,10 @@ EXECUTABLE_SOURCES: NameRegistry[Callable[[], Iterable[Any]]] = NameRegistry(
     "executable_sources", entry_point_group="fsm_llm.executable_sources"
 )
 
+# DECISION plan-2026-11-24T043150-a555dcfe/D-013
+# The namespace stores FACTORIES. Do NOT register a built hook or handler, and do NOT cache what a
+# factory returns on a registry or an agent: per-run state on a shared object is a race between
+# concurrent runs.
 HANDLERS: NameRegistry[Callable[..., Any]] = NameRegistry(
     "handlers", entry_point_group="fsm_llm.handlers"
 )

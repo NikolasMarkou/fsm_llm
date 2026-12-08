@@ -16,7 +16,6 @@ from fsm_llm.agents.definitions import (
     EvaluationResult,
     ReflexionMemory,
 )
-from fsm_llm.agents.handlers.limiters import ThinkTurnLimiter
 from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.reflexion import ReflexionAgent
 from fsm_llm.core.definitions import (
@@ -31,7 +30,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
-from tests.handler_react import HandlerReactAgent
 from tests.pattern_fsms import build_reflexion_fsm
 from tests.test_fsm_llm_agents.support import (
     _make_registry,
@@ -502,54 +500,8 @@ class TestForcedStopFromEvaluate:
 
 
 class TestThinkTurnsPerLimit:
-    """Plan bae35b90 step 13, D-012 (agents audit bug 10): a run that never concludes gets N think turns
-    and N - 1 tool turns in the ReAct family on the HANDLER path (the private base, reached through
-    ``HandlerReactAgent``, the test class over the base); the reflexion handler path got fewer (its cycle was four transitions against
-    the three per unit of N), and N = 2 never reflected. The graph counts think turns, as
-    ``AgentConfig.max_iterations`` says (D-017 of plan b6b24aef): pinned below, and no endorsement of
-    the handler's shortfall remains."""
-
-    @pytest.mark.parametrize(
-        ("budget", "exits", "tools"),
-        [
-            (2, "think act* think", 1),
-            (3, "think act think act* think", 2),
-        ],
-        ids=["handler-react-2", "handler-react-3"],
-    )
-    def test_exits_and_tool_runs_of_a_run_that_never_concludes(
-        self, monkeypatch, budget, exits, tools
-    ):
-        ran: list[str] = []
-        registry = ToolRegistry()
-        registry.register_function(
-            lambda q="": ran.append(q) or "res",
-            name="search",
-            description="d",
-            parameter_schema={"properties": {"q": {"type": "string"}}},
-        )
-        seen: list[str] = []
-        real = ThinkTurnLimiter.check_iteration_limit
-
-        def spy(self: ThinkTurnLimiter, context: dict[str, Any]) -> dict[str, Any]:
-            out = real(self, context)
-            state = context.get(ContextKeys.CURRENT_STATE) or "think"
-            flag = out.get(ContextKeys.MAX_ITERATIONS_REACHED)
-            seen.append(state + ("*" if flag else ""))
-            return out
-
-        monkeypatch.setattr(ThinkTurnLimiter, "check_iteration_limit", spy)
-        agent = HandlerReactAgent(
-            tools=registry,
-            config=AgentConfig(max_iterations=budget, model="mock/m"),
-            llm_interface=_ScriptedBehaviourLLM(_BUDGET_MODES["tool_fail_eval"]),
-        )
-
-        result = agent.run("t")
-
-        assert " ".join(seen) == exits
-        assert len(ran) == tools
-        assert result.success is False
+    """A graph run counts think turns, as ``AgentConfig.max_iterations`` says (D-017 of plan
+    b6b24aef): a run that never concludes gets N think turns and N - 1 tool turns."""
 
     @pytest.mark.parametrize("cls", [ReactAgent, ReflexionAgent])
     @pytest.mark.parametrize("budget", [1, 2, 3, 4])

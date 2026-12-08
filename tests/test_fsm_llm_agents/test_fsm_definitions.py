@@ -8,10 +8,10 @@ from fsm_llm.core.definitions import FSMDefinition, State
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
 from fsm_llm.llm.ollama import build_ollama_response_format
 from fsm_llm.tools import ToolRegistry
-from tests.handler_react import build_react_fsm
 from tests.pattern_fsms import (
     build_orchestrator_fsm,
     build_plan_execute_fsm,
+    build_react_fsm,
     build_reflexion_fsm,
     build_rewoo_fsm,
 )
@@ -27,105 +27,6 @@ def _make_registry(*tool_names: str) -> ToolRegistry:
     for name in tool_names:
         registry.register_function(_dummy_tool, name=name, description=f"Tool: {name}")
     return registry
-
-
-class TestBuildReactFsm:
-    """Tests for build_react_fsm function."""
-
-    def test_basic_fsm_structure(self):
-        registry = _make_registry("search", "calculate")
-        fsm = build_react_fsm(registry)
-
-        assert fsm["name"] == "react_agent"
-        assert fsm["initial_state"] == "think"
-        assert "think" in fsm["states"]
-        assert "act" in fsm["states"]
-        assert "conclude" in fsm["states"]
-
-    def test_fsm_is_valid_definition(self):
-        """The generated FSM should be parseable as an FSMDefinition."""
-        registry = _make_registry("search")
-        fsm = build_react_fsm(registry)
-        # Should not raise
-        fsm_def = FSMDefinition(**fsm)
-        assert fsm_def.name == "react_agent"
-
-    def test_think_state_has_tool_info(self):
-        # D-009 (plan 06a5ec0a): the tool list rides the typed per-field
-        # prompts; the state-level bulk prompt is empty.
-        registry = _make_registry("search", "calc")
-        fsm = build_react_fsm(registry)
-        think = fsm["states"]["think"]
-
-        assert think["extraction_instructions"] == ""
-        tool_name_cfg = next(
-            fc for fc in think["field_extractions"] if fc["field_name"] == "tool_name"
-        )
-        assert "search" in tool_name_cfg["extraction_instructions"]
-        assert "calc" in tool_name_cfg["extraction_instructions"]
-
-    def test_think_transitions(self):
-        registry = _make_registry("search")
-        fsm = build_react_fsm(registry)
-        transitions = fsm["states"]["think"]["transitions"]
-
-        targets = {t["target_state"] for t in transitions}
-        assert "conclude" in targets
-        assert "act" in targets
-
-    def test_conclude_is_terminal(self):
-        registry = _make_registry("search")
-        fsm = build_react_fsm(registry)
-        assert fsm["states"]["conclude"]["transitions"] == []
-
-    def test_act_transitions(self):
-        registry = _make_registry("search")
-        fsm = build_react_fsm(registry)
-        act_transitions = fsm["states"]["act"]["transitions"]
-        targets = {t["target_state"] for t in act_transitions}
-        assert "think" in targets
-        assert "conclude" in targets
-        # conclude escape has highest priority (lowest number)
-        conclude_t = next(t for t in act_transitions if t["target_state"] == "conclude")
-        think_t = next(t for t in act_transitions if t["target_state"] == "think")
-        assert conclude_t["priority"] < think_t["priority"]
-
-    def test_with_approval_state(self):
-        registry = _make_registry("search")
-        fsm = build_react_fsm(registry, include_approval_state=True)
-
-        assert "await_approval" in fsm["states"]
-
-        # Think should have transition to await_approval
-        think_targets = {
-            t["target_state"] for t in fsm["states"]["think"]["transitions"]
-        }
-        assert "await_approval" in think_targets
-
-        # Await approval should transition to act or think
-        approval_targets = {
-            t["target_state"] for t in fsm["states"]["await_approval"]["transitions"]
-        }
-        assert "act" in approval_targets
-        assert "think" in approval_targets
-
-    def test_without_approval_state(self):
-        registry = _make_registry("search")
-        fsm = build_react_fsm(registry, include_approval_state=False)
-        assert "await_approval" not in fsm["states"]
-
-    def test_task_never_changes_the_definition(self):
-        # The task is only a semantic registry's retrieval query: a plain
-        # registry gives one definition, one description (D-002 and D-008
-        # of plan a555dcfe).
-        registry = _make_registry("search")
-        fsm = build_react_fsm(registry, task_description="Some task")
-        assert fsm == build_react_fsm(registry)
-
-    def test_persona_mentions_tools(self):
-        registry = _make_registry("search")
-        fsm = build_react_fsm(registry)
-        assert "tool" in fsm["persona"].lower()
 
 
 class TestPlanningStatesRequiredContextKeys:

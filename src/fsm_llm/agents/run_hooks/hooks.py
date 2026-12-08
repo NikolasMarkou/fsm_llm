@@ -1,9 +1,11 @@
-"""The run hooks of the pattern files: the cut-plan answer of ``rewoo`` and, for the react presets,
-verify-and-retry, periodic reflection, memory recall and remember (split from ``library.py`` by family, plan a555dcfe step 21, D-032; moved out of
-``agents/handlers/`` unchanged, plan 791517ca step 1).
+"""The run hooks of the pattern files: the worker error of ``orchestrator``, the cut-plan answer of ``rewoo``
+and, for the react presets, verify-and-retry, periodic reflection, memory recall and remember (D-032 of
+plan a555dcfe).
 
-A hook is a library entry of the ``HANDLERS`` namespace (registered by ``agents.handlers.library``) bound under ``run.hooks`` of a pattern file;
-``PatternAgent`` calls it at its position. Interface contract (the shape by ``at``):
+A hook is a FACTORY registered here, at import, in the ``HANDLERS`` namespace of
+``fsm_llm.engine.executables.namespaces`` under ``agents.<name>`` and bound under ``run.hooks`` of a pattern
+file; ``PatternAgent`` calls it at its position. ``HOOKS`` is the table, ``RETRY_HOOKS`` the names that can
+return a ``Retry`` and ``register_hooks()`` the (idempotent) registration. Interface contract (the shape by ``at``):
 
 - ``before_run``: ``factory(ctx, binding) -> Callable[[str], str]``, built once per ``run`` from a
   new context; the call takes the task and returns the task the attempts run on.
@@ -25,8 +27,10 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages, StopReason
+from fsm_llm.agents.run_guards import run_holder
 from fsm_llm.core.codes import status_of_stop_reason
 from fsm_llm.core.definitions import AgentError
+from fsm_llm.engine.executables.namespaces import HANDLERS
 from fsm_llm.logging import logger
 
 from .memory import augment_task_with_memories, remember_interaction
@@ -54,6 +58,17 @@ HOOK_CALLABLES: Mapping[str, frozenset[str]] = {
 def hook_callables(hooks: Iterable[HookBinding]) -> frozenset[str]:
     """The host object names the bound *hooks* read (see ``HOOK_CALLABLES``)."""
     return frozenset().union(*(HOOK_CALLABLES.get(h.hook, ()) for h in hooks))
+
+
+def raise_run_ending_error(
+    ctx: HookContext, binding: HookBinding | None = None
+) -> Callable[[], None]:
+    """``agents.raise_run_ending_error`` (``at: after_run``): re-raise what a worker left in the holder."""
+    # DECISION plan-2026-09-29T103145-06a5ec0a/D-042: re-raise a worker's
+    # AgentTimeoutError/BudgetExhaustedError HERE, after the run. Do NOT
+    # re-raise inside the delegation (the tool seam swallows it)
+    # and do NOT keep the holder on self (shared across runs, D-014).
+    return run_holder(ctx.scope).raise_if_set
 
 
 def rewoo_cut_off_answer(
@@ -230,3 +245,29 @@ def memory_remember(
             remember_interaction(memory, task, result.answer)
 
     return remember
+
+
+#: ``(registered name, factory)`` of every hook, each function once (a ``NameRegistry``
+#: refuses one function under two names).
+HOOKS: tuple[tuple[str, Callable[..., Callable[..., Any]]], ...] = (
+    ("agents.raise_run_ending_error", raise_run_ending_error),
+    ("agents.rewoo_cut_off_answer", rewoo_cut_off_answer),
+    ("agents.verify_retry", verify_retry),
+    ("agents.periodic_reflection", periodic_reflection),
+    ("agents.memory_recall", memory_recall),
+    ("agents.memory_remember", memory_remember),
+)
+
+#: The hooks that can return a ``Retry`` (D-035 of plan a555dcfe): a retry needs the finished result of
+#: a run, which a stream does not have, so a file that binds one of them streams through ``run`` (the
+#: answer once). A hook that builds a ``Retry`` joins this set (a test scans ``run_hooks/`` for the call).
+RETRY_HOOKS: frozenset[str] = frozenset({"agents.verify_retry"})
+
+
+def register_hooks() -> None:
+    """Register the hooks in ``HANDLERS`` (idempotent: a name is replaced by its own function)."""
+    for name, factory in HOOKS:
+        HANDLERS.register(name, factory, override=True)
+
+
+register_hooks()

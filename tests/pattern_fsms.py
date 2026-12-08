@@ -61,6 +61,33 @@ def build_rewoo_fsm(
     )
 
 
+def build_react_fsm(
+    registry: ToolRegistry,
+    task_description: str = "",
+    include_approval_state: bool = False,
+    context_keys: Sequence[str] = (),
+    use_classification: bool = False,
+) -> dict[str, Any]:
+    """The FSM a ``ReactAgent`` run over *registry* uses (the shipped graph); a registry with no
+    tool is refused, as a run does."""
+    from fsm_llm.agents import AgentConfig, HumanInTheLoop, ReactAgent
+
+    hitl = None
+    if include_approval_state:
+        hitl = HumanInTheLoop(
+            approval_policy=lambda call, context: True,
+            approval_callback=lambda request: True,
+        )
+    agent = ReactAgent(
+        registry,
+        config=AgentConfig(model="mock-model"),
+        llm_interface=object(),
+        hitl=hitl,
+        use_classification=use_classification,
+    )
+    return agent._fsm_for_run(task_description, dict.fromkeys(context_keys, 1))
+
+
 def build_reflexion_fsm(
     registry: ToolRegistry,
     task_description: str = "",

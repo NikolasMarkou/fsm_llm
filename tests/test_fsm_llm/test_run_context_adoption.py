@@ -660,7 +660,7 @@ class TestAgentUnderContext:
 
     def test_a_cancelled_adapt_subtask_ends_the_run(self, tmp_path: Path) -> None:
         """Kills: `RunCancelledError` missing from `RUN_ENDING_ERRORS` and from ADaPT's `except`."""
-        from fsm_llm.agents.handlers import RUN_ENDING_ERRORS, RunEndingErrorHolder
+        from fsm_llm.agents.run_guards import RUN_ENDING_ERRORS, RunEndingErrorHolder
         from fsm_llm.engine.context import RunCancelledError
 
         assert RunCancelledError in RUN_ENDING_ERRORS
@@ -1866,30 +1866,25 @@ class TestNoGrant:
         monkeypatch.setattr(API, "update_context", spy)
         return writes
 
-    def test_the_spy_sees_a_grant_when_an_agent_with_its_own_approver_writes_one(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """The negative control: the spy is able to FAIL (a HITL agent writes the driver grant).
-
-        The handler loop (``react_base``, which the presets run) writes the driver grant into the
-        context; the graph ``react`` keeps its grant in the engine's memory and writes none, so the
-        control needs the handler loop to show the spy can see a grant."""
-        from fsm_llm.agents.constants import ContextKeys
+    def test_the_approver_spy_fires_for_an_agent_that_holds_the_approver(self) -> None:
+        """The negative control: the detector of the row below is able to FAIL (the same two
+        spies on an agent's OWN ``hitl`` are consulted)."""
+        from fsm_llm.agents.react import ReactAgent
         from fsm_llm.policy import HumanInTheLoop
         from tests import pattern_runs as pr
-        from tests.handler_react import HandlerReactAgent
 
-        writes = self._spy(monkeypatch)
-        agent = HandlerReactAgent(
+        asked: list[str] = []
+        agent = ReactAgent(
             _agent_tools(flagged=True),
             config=pr._config(),
             llm_interface=pr.ScriptedModel(),
             hitl=HumanInTheLoop(
-                approval_policy=lambda c, x: True, approval_callback=lambda q: True
+                approval_policy=lambda c, x: asked.append("policy") or True,
+                approval_callback=lambda q: asked.append("callback") or True,
             ),
         )
         agent.run(pr._TASK)
-        assert any(ContextKeys.DRIVER_APPROVAL in keys for keys in writes)
+        assert {"policy", "callback"} <= set(asked)
 
     @HOW
     async def test_no_runner_of_a_context_consults_an_approver_or_writes_a_grant(

@@ -31,8 +31,9 @@ from fsm_llm.logging import logger
 from fsm_llm.tools import ToolRegistry, require_int_limit
 
 from .base import BaseAgent, caller_prompt_keys
+from .base.loop import make_iteration_limiter
 from .definitions import AgentConfig, AgentResult
-from .handlers import RunEndingErrorHolder, make_iteration_limiter
+from .run_guards import RunEndingErrorHolder
 
 
 class ADaPTAgent(BaseAgent):
@@ -409,7 +410,7 @@ class ADaPTAgent(BaseAgent):
         return {ContextKeys.AGENT_TRACE: trace}
 
     def _make_iteration_limiter(self) -> Callable[[dict[str, Any]], dict[str, Any]]:
-        """Create the iteration limiter handler (shared rule, see handlers)."""
+        """Create the iteration limiter handler (shared rule, see ``base.loop``)."""
         # should_terminate alone routes to combine (priority-1 transition);
         # forcing attempt_succeeded=False here biases toward decompose at the
         # budget edge, so it is intentionally omitted.

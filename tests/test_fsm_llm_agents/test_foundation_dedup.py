@@ -44,7 +44,7 @@ class TestEvaluationFnNeverRaises:
     """F-AB-01: the error text is data, not a format string."""
 
     def test_braces_in_the_error_text_with_logging_on(self, logging_on):
-        from fsm_llm.agents.handlers import run_evaluation_fn
+        from fsm_llm.agents.run_guards import run_evaluation_fn
 
         def verifier(_ctx):
             raise RuntimeError('verifier said {"ok": false}')

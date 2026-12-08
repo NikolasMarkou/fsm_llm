@@ -1,7 +1,7 @@
 """
 Tool helpers that belong to the agents package: reading a tool call out of a run's
-context, the approval gate handler that reads it, the ``gated=`` contract of a
-registry and registering an agent as a tool.
+context, the flagged tools of a registry, the ``gated=`` contract of a registry and
+registering an agent as a tool.
 
 The registry, the tool models and the decorator live in ``fsm_llm.tools``.
 """
@@ -10,12 +10,11 @@ from __future__ import annotations
 
 import inspect
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages
 from fsm_llm.core.definitions import AgentError
-from fsm_llm.policy import ApprovalPolicy, HumanInTheLoop
 from fsm_llm.tools.models import ToolCall
 
 if TYPE_CHECKING:
@@ -75,12 +74,12 @@ def normalize_tool_input(raw: Any) -> dict[str, Any]:
 
 
 # DECISION plan-2026-12-01T144430-bae35b90/D-005
-# One recovery, applied BEFORE the approval gate, the driver, the grant and the execute, so the
-# policy, the human, the grant and the tool all bind to the SAME call. Do NOT judge, ask or grant
-# on the raw pre-recovery input (a policy that reads `parameters` then saw `{}` and the tool ran
-# on the task), and do NOT recover again after the gate (a second, later fill is a different call
-# that must be asked again: TestEmptyThenFilledCall). Do NOT inline a copy of this rule at a call
-# site: the five sites would drift apart. See decisions.md D-005.
+# One recovery, applied BEFORE anything judges the call, so the policy, the human, the grant and the
+# tool all bind to the SAME call. A graph has it as the input expressions of its `call` state
+# (`pattern_tools.tool_options`), which the engine resolves before the ask; the step executor of
+# Plan-and-Execute takes it from `tool_call_from_context`. Do NOT judge, ask or grant on the raw
+# pre-recovery input (a policy that reads `parameters` then saw `{}` and the tool ran on the task),
+# and do NOT recover again after the ask (a later fill is a different call). See decisions.md D-005.
 def recover_tool_input(
     registry: Any,
     tool_name: Any,
@@ -89,8 +88,8 @@ def recover_tool_input(
 ) -> dict[str, Any]:
     """The tool input a call runs on: *tool_input*, or the task when it is empty.
 
-    Interface contract (callers: :func:`tool_call_from_context`, hence the approval gate
-    and the driver, ``AgentHandlers.approval_refusal``, ``spend_grant`` and the tool run):
+    Interface contract (caller: :func:`tool_call_from_context`; ``pattern_tools`` writes the
+    same rule into the input expressions of a graph's ``call`` states):
 
     Args:
         registry: the run's ``ToolRegistry`` (or ``None``: nothing is recovered).
@@ -149,9 +148,8 @@ def tool_call_from_context(
     :func:`normalize_tool_input`, then recovered by :func:`recover_tool_input` when
     *registry* is given) and ``reasoning``.
 
-    Shared by the approval gate (:func:`make_hitl_checker`), the approval
-    driver and ``AgentHandlers.approval_refusal``, so all three judge the same
-    call, the one the tool runs. Pass the run's registry; ``None`` keeps the raw
+    Read by the step executor of Plan-and-Execute, so the call it logs and records is
+    the one the tool runs. Pass the run's registry; ``None`` keeps the raw
     input. A missing name is ``""``. Never raises for a missing key.
     """
     tool_name = str(context.get(ContextKeys.TOOL_NAME) or "")
@@ -165,37 +163,6 @@ def tool_call_from_context(
         ),
         reasoning=context.get(ContextKeys.REASONING, ""),
     )
-
-
-def make_hitl_checker(
-    hitl: HumanInTheLoop,
-    policy: ApprovalPolicy | None = None,
-    *,
-    tools: Any = None,
-) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """Create a reusable HITL approval checker handler.
-
-    Returns a handler function that checks whether the current tool call
-    requires human approval based on *policy* (default: the HITL policy,
-    ``hitl.requires_approval``).  Agents pass their shared approval predicate
-    so the gate, the ``await_approval`` state and the refusal agree.  Intended
-    to be registered as a ``CONTEXT_UPDATE`` handler on the ``TOOL_NAME`` key.
-    *tools* is the run's registry: the policy judges the call as recovered
-    (:func:`recover_tool_input`), the one the tool runs.
-    """
-    decide: ApprovalPolicy = policy if policy is not None else hitl.requires_approval
-
-    def check_approval(context: dict[str, Any]) -> dict[str, Any]:
-        tool_name = context.get(ContextKeys.TOOL_NAME)
-        if not tool_name or tool_name == ContextKeys.NO_TOOL:
-            return {}
-
-        if decide(tool_call_from_context(context, tools), context):
-            return {ContextKeys.APPROVAL_REQUIRED: True}
-
-        return {ContextKeys.APPROVAL_REQUIRED: False}
-
-    return check_approval
 
 
 def flagged_tool_names(tools: Any) -> list[str]:
@@ -222,12 +189,11 @@ def flagged_tool_names(tools: Any) -> list[str]:
 def refuse_execute_without_gated(tools: Any) -> None:
     """Raise ``AgentError`` when *tools*' ``execute`` cannot take ``gated=``.
 
-    Interface contract (callers: the two components that pass ``gated=``:
-    ``AgentHandlers.__init__``, built at the start of every run of the
-    agents whose executor it is (the handler ReAct loops), before any model call; and
+    Interface contract (callers: what passes ``gated=``: ``pattern_graph.graph_fsm``
+    for a graph whose tools the engine runs, before any model call, and
     ``reasoning_react._ReasonToolRegistry.__init__`` for the caller's
-    registry it delegates to). Agents that call ``execute(call)`` without
-    ``gated`` (REWOO, ParallelReact, native_fc) never check: an older
+    registry it delegates to). Runs that call ``execute(call)`` without
+    ``gated`` (the private primitives, ParallelReact) never check: an older
     override still works there.
 
     Args:

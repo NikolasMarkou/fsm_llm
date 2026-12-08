@@ -21,7 +21,6 @@ from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 
 from .definitions import AgentConfig, AgentResult
-from .handlers.context import HandlerContext
 from .pattern_agent import PatternAgent
 
 
@@ -75,28 +74,15 @@ class ReactAgent(PatternAgent):
         )
         self.use_classification = use_classification
 
-    def _react_inputs(
-        self, task: str, initial_context: dict[str, Any] | None
-    ) -> tuple[dict[str, Any], dict[str, Any], HandlerContext]:
-        """The FSM, initial context and call-local handlers of one run (the name callers keep)."""
-        return self._run_inputs(task, initial_context)
-
     def run(
         self,
         task: str,
         initial_context: dict[str, Any] | None = None,
     ) -> AgentResult:
         # DECISION plan-2026-09-12T065608-089d0ec7/D-014 (supersedes D-004)
-        # A call-LOCAL handler context (`PatternAgent._run_inputs`), threaded explicitly into
-        # `_register_handlers` via `_standard_run`'s `handlers=` parameter. D-004's fix
-        # (`self._handlers = AgentHandlers(...)` assigned here, read back later by
-        # `_register_handlers`) did NOT close the race: two concurrent run() calls on the SAME
-        # ReactAgent instance could each reassign `self._handlers` before either call's
-        # `_register_handlers` read it back, so whichever assignment landed LAST would win for
-        # BOTH calls. `handlers` is a plain local variable: it is never written to `self`, so no
-        # other thread's `run()` call can overwrite the reference this call is about to use. Do
-        # NOT reintroduce `self._handlers = ...` in this method; see decisions.md D-014.
-        # D-052 refusal and the shared predicate: `_run_inputs`.
+        # Per-run state is call-LOCAL (`PatternAgent.run`): two concurrent run() calls on the SAME
+        # agent must not share it. Do NOT assign any of it to `self`; see decisions.md D-014.
+        # D-052 refusal: `_run_inputs`.
         return super().run(task, initial_context)
 
     def run_stream(
@@ -116,7 +102,7 @@ class ReactAgent(PatternAgent):
             for token in agent.run_stream("What is 2+2?"):
                 print(token, end="", flush=True)
         """
-        # See D-014 note in run() above: call-local handlers, never assigned to `self`.
+        # See D-014 note in run() above: call-local state, never assigned to `self`.
         yield from super().run_stream(task, initial_context)
 
     def _stream_via_run(

@@ -80,7 +80,7 @@ class TestReflexionIsAPatternAgent:
         agent = _agent(hitl=runs._hitl())
         api = _FakeApi()
 
-        agent._register_handlers(api, agent._handler_context())
+        agent._register_handlers(api)
 
         assert api.handlers == []
 
@@ -97,7 +97,7 @@ class TestFailClosedAndPerRun:
         with pytest.raises(AgentError, match="nobody can approve"):
             agent.run("go")
 
-    def test_two_runs_share_neither_the_context_nor_the_handler_context(self):
+    def test_two_runs_share_neither_the_context_nor_the_hook_context(self):
         agent = _agent()
         _, first, ctx_one = agent._run_inputs("a", None)
         first["scratch"] = "kept?"

@@ -1,7 +1,7 @@
 """Approvals: ``approval/request`` and ``approval/outcome`` (plan 3f4530d3 step 4, decision D-007).
 
-Every row asks through PRODUCT code: a real ``ReactAgent`` run whose driver asks between steps
-inside ``API.event_scope``, ``HumanInTheLoop.request_approval`` called inside ``API.event_scope`` or
+Every row asks through PRODUCT code: a real ``ReactAgent`` run whose engine asks after the turn
+that arrived at the flagged call, ``HumanInTheLoop.request_approval`` called inside ``API.event_scope`` or
 inside a turn (a handler), never through ``EventLog.append``. The rows pin: the order (the request
 is on disk BEFORE the callback runs), the reasons, the log off versus on equality of every verdict
 and grant, the best effort rule (a failed write changes no verdict, the callback runs once), that
@@ -37,7 +37,6 @@ from fsm_llm.policy import ApprovalDeniedError, ApprovalRequest, HumanInTheLoop
 from fsm_llm.runtime import EventLog, LogWriteError
 from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.tools import ToolCall
-from tests.handler_react import HandlerReactAgent
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm.event_log_support import tree_files
 from tests.test_fsm_llm_agents.test_hitl_security import (
@@ -564,12 +563,10 @@ def _no_clock(value: Any) -> Any:
     return value
 
 
-def _observed(
-    log: EventLog | None, *, use_async: bool, agent_class: type = ReactAgent
-) -> dict[str, Any]:
+def _observed(log: EventLog | None, *, use_async: bool) -> dict[str, Any]:
     """Run the approving-then-denying agent flow and return everything a verdict touches: the
-    requests the approver saw (RAW), the tool runs, every driver write to the context (grants
-    included), the answer and the approval keys of the final context."""
+    requests the approver saw (RAW), the tool runs, every ``update_context`` write, the answer
+    and the approval keys of the final context."""
     asks: list[ApprovalRequest] = []
     executions: list[str] = []
     writes: list[dict[str, Any]] = []
@@ -583,7 +580,7 @@ def _observed(
         return n % 2 == 0
 
     llm = _ForgingLLM(lambda: "danger", forge=lambda: False)
-    agent = agent_class(
+    agent = ReactAgent(
         tools=_registry(executions, "danger"),
         config=_config(),
         llm_interface=llm,
@@ -614,26 +611,17 @@ def _observed(
 
 class TestLogOnEqualsLogOff:
     @pytest.mark.parametrize("use_async", [False, True], ids=["sync", "async"])
-    @pytest.mark.parametrize(
-        "agent_class", [HandlerReactAgent, ReactAgent], ids=["handler", "graph"]
-    )
-    def test_every_verdict_grant_request_and_driver_write_is_equal(
-        self, tmp_path: Path, use_async: bool, agent_class: type
+    def test_every_verdict_request_run_and_write_is_equal(
+        self, tmp_path: Path, use_async: bool
     ):
-        """The handler loop (the presets) writes driver grants into the context; the graph (``react``)
-        holds none in the context at all (the engine's in-memory grant), so its equality covers the asks,
-        the runs and the writes it does make."""
-        off = _observed(None, use_async=use_async, agent_class=agent_class)
+        """The engine's grant lives in memory and is no context key, so the equality covers the asks,
+        the runs and the writes the run does make."""
+        off = _observed(None, use_async=use_async)
         assert off["asks"] and off["executions"]
-        if agent_class is HandlerReactAgent:
-            assert any(_GRANT_KEY in w for w in off["writes"])  # the grants are in play
-        else:
-            assert not any(
-                _GRANT_KEY in w for w in off["writes"]
-            )  # the grant is no context key
+        assert not any(_GRANT_KEY in w for w in off["writes"])
         for privacy in ("values", "shape"):
             with EventLog(tmp_path / privacy, privacy=privacy) as on_log:
-                on = _observed(on_log, use_async=use_async, agent_class=agent_class)
+                on = _observed(on_log, use_async=use_async)
                 assert _approval_events(on_log, _only_cid(on_log))
             assert on == off, privacy
 

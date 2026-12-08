@@ -3,8 +3,7 @@
 Step 86 of plan d454fd62 moved the approval types and the human-in-the-loop manager
 (`HumanInTheLoop`, `ApprovalRequest`, `ApprovalPolicy`, `ApprovalCallback`,
 `EscalationCallback`, `ApprovalDeniedError`) from `fsm_llm.agents` down into the layer
-package `fsm_llm.policy`, and left the gate handler `make_hitl_checker` in
-`fsm_llm.agents.tools` (D-037). These tests pin what that move promised:
+package `fsm_llm.policy`. These tests pin what that move promised:
 
 - the agents constants classes keep every attribute they had, and each policy-layer
   attribute is the SAME object (one source of value, `vars()` still lists it);
@@ -12,8 +11,7 @@ package `fsm_llm.policy`, and left the gate handler `make_hitl_checker` in
   longer define them (no shim);
 - the layer is below the agents package: importing it loads no agents module and its
   source names no module above it;
-- the log records of the manager carry the new module name;
-- `make_hitl_checker`, which no other test named, behaves as before.
+- the log records of the manager carry the new module name.
 
 The behaviour of the manager itself (timeouts, redaction, the driver-only grant) is
 pinned by `test_hitl.py`, `test_hitl_security.py`, `test_trust_boundary.py` and
@@ -149,10 +147,9 @@ class TestOldPathsAreGone:
         for name in names:
             assert not hasattr(importlib.import_module(module), name)
 
-    def test_make_hitl_checker_stays_in_the_agents_tools_module(self) -> None:
-        assert agents_tools.make_hitl_checker.__module__ == "fsm_llm.agents.tools"
+    def test_the_gate_handler_is_gone(self) -> None:
+        assert not hasattr(agents_tools, "make_hitl_checker")
         assert not hasattr(policy, "make_hitl_checker")
-        assert "make_hitl_checker" not in policy.__all__
 
 
 class TestTheLayerIsBelowTheAgents:
@@ -412,43 +409,3 @@ class TestOnlyTheValueTrueApproves:
     @pytest.mark.parametrize("answer", ["yes", 1, [1], False, None, 0])
     def test_anything_else_does_not(self, answer: object) -> None:
         assert self._run(answer) == []
-
-
-class TestTheApprovalGateHandler:
-    """`make_hitl_checker` (agents/tools.py) had no direct test before the move."""
-
-    def _checker(self, **kwargs):
-        hitl = policy.HumanInTheLoop(
-            approval_policy=lambda call, ctx: call.tool_name == "send"
-        )
-        return agents_tools.make_hitl_checker(hitl, **kwargs)
-
-    def test_a_gated_tool_sets_approval_required(self) -> None:
-        check = self._checker()
-        assert check({"tool_name": "send", "tool_input": {"to": "a"}}) == {
-            "approval_required": True
-        }
-
-    def test_an_ungated_tool_clears_approval_required(self) -> None:
-        check = self._checker()
-        assert check({"tool_name": "search"}) == {"approval_required": False}
-
-    @pytest.mark.parametrize("context", [{}, {"tool_name": ""}, {"tool_name": "none"}])
-    def test_no_tool_changes_nothing(self, context: dict) -> None:
-        assert self._checker()(context) == {}
-
-    def test_the_policy_argument_replaces_the_manager_policy(self) -> None:
-        seen: list[tuple[str, dict, dict]] = []
-
-        def decide(call, ctx):
-            seen.append((call.tool_name, call.parameters, ctx))
-            return True
-
-        check = self._checker(policy=decide)
-        context = {"tool_name": "search", "tool_input": '{"q": "x"}', "reasoning": "r"}
-        assert check(context) == {"approval_required": True}
-        assert seen == [("search", {"q": "x"}, context)]
-
-    def test_a_manager_without_a_policy_gates_nothing(self) -> None:
-        check = agents_tools.make_hitl_checker(policy.HumanInTheLoop())
-        assert check({"tool_name": "send"}) == {"approval_required": False}

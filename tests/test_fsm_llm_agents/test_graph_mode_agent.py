@@ -63,9 +63,9 @@ from fsm_llm.tools import ToolRegistry
 from tests import handler_frozen as hf
 from tests import pattern_runs as runs
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
-from tests.handler_react import react_base_document, react_base_envelope
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 from tests.test_fsm_llm_agents.test_graph_templates import _Shop
+from tests.test_fsm_llm_agents.test_pattern_agent import _envelope, _plain_doc
 
 _GOLDEN = json.loads(GRAPH_REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
 _ROWS = tuple(runs.GRAPH_ROWS)
@@ -169,21 +169,18 @@ GRAPH_PATTERNS = (
 
 class TestDetection:
     @pytest.mark.parametrize("name", ["react", "reflexion"])
-    def test_a_handler_free_template_is_a_graph_pattern(self, name):
+    def test_a_template_is_a_graph_pattern(self, name):
         envelope = runs._document(runs.graph_doc(name))
         assert pg.is_graph_pattern(envelope)
-        assert envelope.body.handlers == []
+        assert envelope.requires.handlers == []
 
     @pytest.mark.parametrize("name", PATTERN_ORDER)
     def test_exactly_the_converted_files_are_the_shipped_graph_patterns(self, name):
         # plan b6b24aef step 5 and the later conversions: the files of GRAPH_PATTERNS are graphs;
-        # every other shipped file binds handlers or is no template
+        # every other shipped file is no template and applies no primitive
         assert pg.is_graph_pattern(load_envelope(name)) is (name in GRAPH_PATTERNS)
 
-    def test_the_handler_react_document_is_no_graph_pattern(self):
-        assert not pg.is_graph_pattern(react_base_envelope())
-
-    def test_a_handler_free_document_that_is_no_template_is_not_graph_mode(self):
+    def test_a_document_that_is_no_template_is_not_graph_mode(self):
         from fsm_llm.core.definitions.executable import parse_executable
 
         document = json.loads(runs.graph_doc("react").read_text(encoding="utf-8"))
@@ -235,14 +232,14 @@ class TestDetection:
             _agent().run("go")
         assert seen[0]._approver is None
 
-    def test_the_handler_path_still_refuses_a_hitl_with_no_gate(self):
-        # the relaxed rule is for graph mode only: a handler pattern with no gate binding refuses hitl=
-        with pytest.raises(AgentError, match=r"binds no agents\.approval_gate"):
+    def test_a_graph_with_private_primitives_refuses_a_hitl(self):
+        # its tools run inside the primitive, which asks no approval
+        with pytest.raises(AgentError, match="asks no approval"):
             PatternAgent(
                 load_envelope("rewoo"), tools=runs._tools(), hitl=HumanInTheLoop()
             )
 
-    def test_a_graph_pattern_takes_a_hitl_without_a_gate_binding(self):
+    def test_a_graph_pattern_takes_a_hitl(self):
         hitl, _ = _counting_hitl()
         assert _agent(tools=runs._tools(flagged=True), approver=hitl) is not None
 
@@ -566,31 +563,14 @@ class TestApprovalIsAskedOnce:
         _agent(tools=registry, approver=hitl).run(runs._TASK)
         assert policy_calls == ["search"]
 
-    def test_the_between_step_driver_is_off_in_graph_mode(self):
+    def test_the_between_step_hook_touches_no_api_in_graph_mode(self):
         agent = _agent(tools=runs._tools(flagged=True), approver=_counting_hitl()[0])
 
         class Untouchable:
             def __getattr__(self, name: str) -> Any:
-                raise AssertionError(f"the driver touched the API: {name}")
+                raise AssertionError(f"the between-step hook touched the API: {name}")
 
-        agent._handle_hitl_approval(Untouchable(), "any")  # type: ignore[arg-type]
-
-    def test_the_driver_is_still_the_handler_paths(self):
-        # graph mode did not turn the shared driver off for the handler patterns
-        from tests.handler_react import HandlerReactAgent
-
-        hitl, _ = _counting_hitl()
-        agent = HandlerReactAgent(
-            runs._tools(flagged=True), hitl=hitl, llm_interface=runs.ScriptedModel()
-        )
-        called: list[str] = []
-        with mock.patch.object(
-            BaseAgent,
-            "_handle_hitl_approval",
-            lambda self, api, cid: called.append(cid),
-        ):
-            agent._on_loop_iteration(mock.MagicMock(), "conv", 1)
-        assert called == ["conv"]
+        agent._on_loop_iteration(Untouchable(), "any", 1)  # type: ignore[arg-type]
 
     @pytest.mark.parametrize(
         "forged",
@@ -626,13 +606,13 @@ class TestTheStepBudget:
         assert "max_iterations 3" in formula and "GRAPH_STEP_MARGIN" in formula
         assert pg.graph_step_ceiling(1)[0] >= 1
 
-    def test_the_handler_path_keeps_its_multiplier(self):
-        handler = PatternAgent(
-            react_base_envelope(),
+    def test_a_plain_pattern_keeps_the_multiplier(self):
+        plain = PatternAgent(
+            _envelope(_plain_doc()),
             tools=runs._tools(),
             llm_interface=runs.ScriptedModel(),
         )
-        assert handler._step_ceiling(5)[0] == 15
+        assert plain._step_ceiling(5)[0] == 15
         assert _agent()._step_ceiling(5)[0] == pg.graph_step_ceiling(5)[0]
 
     @pytest.mark.parametrize("document", ["react", "reflexion"])
@@ -714,7 +694,7 @@ class TestTheStepBudget:
 
 
 def _runaway_agent(max_iterations: int) -> PatternAgent:
-    """A handler-free template whose loop never reaches the terminal state."""
+    """A template whose loop never reaches the terminal state."""
     state = {
         "id": "loop",
         "description": "Loop forever",
@@ -747,7 +727,6 @@ def _runaway_agent(max_iterations: int) -> PatternAgent:
         "lifecycle": "draft",
         "variables": [],
         "body": {
-            "handlers": [],
             "options_schema": {
                 "type": "object",
                 "properties": {"max_iterations": {"type": "integer", "minimum": 1}},
@@ -1111,14 +1090,6 @@ class TestTheHitlRuleOfAGraphPattern:
             origin="model",
         )
         assert not report.is_valid
-
-    def test_the_handler_path_rule_is_unchanged(self):
-        document = react_base_document()
-        document["capabilities"] = [c for c in document["capabilities"] if c != "hitl"]
-        _envelope, report = load_executable(
-            document, resolver=namespace_resolver(), generators=GENERATORS.get
-        )
-        assert any("does not claim hitl" in e for e in report.errors)
 
 
 def _unused(

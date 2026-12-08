@@ -10,7 +10,6 @@ class HandlerPriorities:
     timing hook (e.g. PRE_TRANSITION), priority determines their order.
     """
 
-    HITL_GATE = 10  # Must run first to block unapproved tools
     ITERATION_LIMITER = 50  # Budget check before transitions
     TOOL_EXECUTOR = 100  # Execute tool after approval + budget checks
     END_CONVERSATION = 200  # Finalize trace on conversation end
@@ -24,8 +23,6 @@ class HandlerNames:
     ITERATION_LIMITER = "AgentIterationLimiter"
     THINK_FRESH_KEYS = "AgentThinkFreshKeys"
     FEEDBACK_CONSUMED = "AgentFeedbackConsumed"
-    APPROVAL_FRESH_KEYS = "AgentApprovalFreshKeys"
-    HITL_GATE = "AgentHITLGate"
     ERROR = "AgentError"
 
     # Pattern-specific handlers

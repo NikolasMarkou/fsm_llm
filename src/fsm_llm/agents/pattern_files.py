@@ -1,7 +1,7 @@
 """The shipped pattern files (``agents/patterns/<name>.json``), loaded once (plan a555dcfe step 9, D-015).
 
 A pattern is an executable document of kind ``pattern`` (``fsm_llm.core.definitions.executable``,
-``executable_pattern``): a static FSM template with typed holes, named variants, handler bindings
+``executable_pattern``): a static FSM template with typed holes, named variants
 and a run block. This module reads the shipped ones as package data (``importlib.resources``, UTF-8,
 never imported as code) and hands out what an agent and a registry need.
 
@@ -64,8 +64,7 @@ PATTERN_ORDER: tuple[str, ...] = (
 # DECISION plan-2026-11-24T043150-a555dcfe/D-015
 # The shape rules of the shipped pattern files are held by tests/test_fsm_llm_agents/
 # test_pattern_shapes.py and a JSON file carries no anchor. Do NOT edit a file so that a rule stops
-# holding (the unconditional think -> act edge at priority 300, the approval edge at 150 with one
-# predicate, conclude on evidence, a silent await_approval that extracts nothing, strict === flags,
+# holding (an unconditional lowest-priority fallback edge, conclude on evidence, strict === flags,
 # `any` for artifact fields, no None context_keys, no state-level bulk call: the classification
 # variant of `think` keeps its bulk fill, because tool_name is classification-owned there and relies
 # on it when the classifier declines), do NOT drop the shape test when a file replaces a builder, and

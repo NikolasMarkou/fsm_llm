@@ -1,9 +1,8 @@
-"""What a graph agent shows of a tool result: the handler path's text, cut the same way.
+"""What a graph agent shows of a tool result, and how it is cut.
 
 The reference is ``ToolResult.summary`` (``str`` of the result, cut at ``MAX_OBSERVATION_LENGTH``) for
 the trace entry and ``smart_truncate`` of the whole entry for ``observations``, which is what
-``agents.handlers.recording.record_tool_step`` writes. The handler react (``HandlerReactAgent``) runs
-beside the graph, so the rows are differential.
+``agents.base.recording.record_tool_step`` writes for the agents that run their own tools.
 """
 
 from __future__ import annotations
@@ -27,7 +26,6 @@ from fsm_llm.agents.tool_registries import CachingToolRegistry
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import hash_embed
 from fsm_llm.tools import ToolCall, ToolResult, smart_truncate
-from tests.handler_react import HandlerReactAgent
 from tests.pattern_runs import ScriptedModel
 
 _LIMIT = 2000
@@ -101,7 +99,7 @@ def _run(cls: Any, registry: ToolRegistry, *, model: Any = None, **kwargs: Any) 
 
 
 def _expected(value: Any) -> str:
-    """The text the handler path shows for a successful call."""
+    """The text a successful call is shown as."""
     return ToolResult(tool_name="search", success=True, result=value).observation
 
 
@@ -120,23 +118,11 @@ def _check(result: Any, value: Any) -> None:
 
 @pytest.mark.parametrize("shape", sorted(_SHAPES))
 class TestTheResultTextOfAGraph:
-    def test_react_shows_what_the_handler_react_shows(self, shape):
+    def test_react_shows_the_reference_text(self, shape):
         value = _SHAPES[shape]
-        old = _run(HandlerReactAgent, _registry(_returning(value)))
-        new = _run(ReactAgent, _registry(_returning(value)))
-        assert new.status == old.status
-        assert (
-            str(new.final_context["agent_trace"][0]["observation"])
-            == (old.final_context["agent_trace"][0]["observation"])
-        )
-        old_result = old.final_context["observations"][0].split(_MARK, 1)[1]
-        new_result = new.final_context["observations"][0].split(_MARK, 1)[1]
-        if len(old.final_context["observations"][0]) < _LIMIT - 100:
-            assert new_result == old_result
-        else:  # both cut at the same limit; the input text before them differs
-            assert new_result[:200] == old_result[:200]
-            assert new_result[-200:] == old_result[-200:]
-        _check(new, value)
+        result = _run(ReactAgent, _registry(_returning(value)))
+        assert result.success
+        _check(result, value)
 
     def test_reflexion_shows_the_same_text(self, shape):
         value = _SHAPES[shape]
@@ -181,30 +167,26 @@ def test_the_verifier_reads_the_text_not_the_raw_value():
 
 @pytest.mark.parametrize("value", ["NEEDLE" + "y" * 5000, {"rows": "y" * 5000}])
 @pytest.mark.parametrize("calls", [3, 5, 6])
-def test_several_long_results_fit_as_on_the_handler_path(value, calls):
-    for cls in (HandlerReactAgent, ReactAgent):
-        result = _run(
-            cls,
-            _registry(_returning(value)),
-            model=ScriptedModel(terminate_at=None),
-            config=_config(max_iterations=calls + 1),
-        )
-        assert len(result.trace.tool_calls) == calls
+def test_several_long_results_fit(value, calls):
+    result = _run(
+        ReactAgent,
+        _registry(_returning(value)),
+        model=ScriptedModel(terminate_at=None),
+        config=_config(max_iterations=calls + 1),
+    )
+    assert len(result.trace.tool_calls) == calls
 
 
 @pytest.mark.parametrize("size, calls", [(250, 40), (100, 60), (960, 12)])
-def test_a_long_run_fits_where_the_handler_react_fits(size, calls):
-    seen = {}
-    for cls in (HandlerReactAgent, ReactAgent):
-        result = _run(
-            cls,
-            _registry(_returning("y" * size)),
-            model=ScriptedModel(terminate_at=None),
-            config=_config(max_iterations=calls + 1),
-        )
-        assert len(result.trace.tool_calls) == calls
-        seen[cls] = len(result.final_context["observations"])
-    assert seen[ReactAgent] == seen[HandlerReactAgent] == min(calls, 20)
+def test_a_long_run_fits_and_keeps_the_last_observations(size, calls):
+    result = _run(
+        ReactAgent,
+        _registry(_returning("y" * size)),
+        model=ScriptedModel(terminate_at=None),
+        config=_config(max_iterations=calls + 1),
+    )
+    assert len(result.trace.tool_calls) == calls
+    assert len(result.final_context["observations"]) == min(calls, 20)
 
 
 def test_a_long_result_is_not_shown_twice():

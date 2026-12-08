@@ -196,7 +196,7 @@ class TestMakerCheckerIsAPatternAgent:
         envelope = pf.load_envelope("maker_checker")
 
         assert _agent()._graph is True
-        assert envelope.body.handlers == [] and envelope.requires.handlers == []
+        assert envelope.requires.handlers == []
         assert list(envelope.body.fsm["states"]) == [
             "make",
             "check",

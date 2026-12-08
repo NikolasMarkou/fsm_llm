@@ -2025,7 +2025,6 @@
         ]
       }
     },
-    "handlers": [],
     "options_schema": {
       "type": "object",
       "properties": {

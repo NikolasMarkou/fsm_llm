@@ -33,12 +33,12 @@ from fsm_llm.agents import (
     ToolAnnotations,
     tool,
 )
-from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.handlers import AgentHandlers
 from fsm_llm.agents.parallel_react import ParallelReactAgent
 from fsm_llm.agents.prompts import build_think_extraction_instructions
 from fsm_llm.agents.tool_registries import CachingToolRegistry, RetryingToolRegistry
+from fsm_llm.agents.tools import refuse_execute_without_gated
 from fsm_llm.core.definitions import AgentError
+from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import (
     ToolCall,
@@ -47,6 +47,7 @@ from fsm_llm.tools import (
     ToolResult,
     schema_types,
 )
+from tests.pattern_runs import ScriptedModel
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 
 # ---------------------------------------------------------------------------
@@ -485,21 +486,29 @@ class TestRetryRule:
         assert runs == ["9"]
 
 
-def _approved_context() -> dict[str, Any]:
-    """The executor's context on ``act`` entry after an approval of ``pay``."""
-    return {
-        ContextKeys.TASK: "pay",
-        ContextKeys.TOOL_NAME: "pay",
-        ContextKeys.TOOL_INPUT: {"amount": "9"},
-        ContextKeys.APPROVAL_GRANTED: True,
-        ContextKeys.APPROVAL_REQUIRED: False,
-        ContextKeys.DRIVER_APPROVAL: {
-            "tool_name": "pay",
-            "parameters": {"amount": "9"},
-        },
-        ContextKeys.OBSERVATIONS: [],
-        ContextKeys.AGENT_TRACE: [],
-    }
+def _pay_run(registry: ToolRegistry, *, gate: bool) -> list[str]:
+    """One graph ``react`` run that selects ``pay``; the policy gates every call (or no HITL) and only
+    the first ask is approved. Returns the tools the approver was asked about."""
+    asks: list[str] = []
+
+    def approve(request: Any) -> bool:
+        asks.append(request.tool_name)
+        return len(asks) == 1
+
+    hitl = (
+        HumanInTheLoop(
+            approval_policy=_policy_gates_everything, approval_callback=approve
+        )
+        if gate
+        else None
+    )
+    ReactAgent(
+        registry,
+        config=AgentConfig(model="m", max_iterations=4),
+        hitl=hitl,
+        llm_interface=ScriptedModel("pay", tool_input={"amount": "9"}),
+    ).run("pay")
+    return asks
 
 
 def _policy_gates_everything(call: ToolCall, context: dict[str, Any]) -> bool:
@@ -512,31 +521,24 @@ class TestPolicyGatedToolIsNotRetried:
 
     def test_approved_policy_gated_call_runs_once(self):
         runs: list[str] = []
-        registry = _failing_registry(runs)
-        handlers = AgentHandlers(registry, requires_approval=_policy_gates_everything)
-        delta = handlers.execute_tool(_approved_context())
-        assert runs == ["9"], "the approved call was re-run by the registry"
-        assert delta[ContextKeys.TOOL_STATUS] == "failed"
+        asks = _pay_run(_failing_registry(runs), gate=True)
+        assert asks and runs == ["9"], "the approved call was re-run by the registry"
 
     def test_approved_idempotent_call_runs_once(self):
         runs: list[str] = []
-        registry = _failing_registry(runs, annotations=ToolAnnotations(idempotent=True))
-        handlers = AgentHandlers(registry, requires_approval=_policy_gates_everything)
-        handlers.execute_tool(_approved_context())
+        _pay_run(
+            _failing_registry(runs, annotations=ToolAnnotations(idempotent=True)),
+            gate=True,
+        )
         assert runs == ["9"]
 
     def test_ungated_idempotent_call_is_retried(self):
         runs: list[str] = []
-        registry = _failing_registry(runs, annotations=ToolAnnotations(idempotent=True))
-        context = _approved_context()
-        for key in (
-            ContextKeys.DRIVER_APPROVAL,
-            ContextKeys.APPROVAL_GRANTED,
-            ContextKeys.APPROVAL_REQUIRED,
-        ):
-            context.pop(key)
-        AgentHandlers(registry).execute_tool(context)
-        assert runs == ["9"] * 4
+        _pay_run(
+            _failing_registry(runs, annotations=ToolAnnotations(idempotent=True)),
+            gate=False,
+        )
+        assert runs[:4] == ["9"] * 4
 
 
 # ---------------------------------------------------------------------------
@@ -603,7 +605,7 @@ class TestGatedKeyword:
         view.execute(_CALL)
         assert runs == ["9"] * 5
 
-    def test_executor_passes_gated_only_for_a_granted_call(self):
+    def test_the_engine_passes_gated_only_for_a_granted_call(self):
         seen: list[bool] = []
 
         class Spy(ToolRegistry):
@@ -616,18 +618,11 @@ class TestGatedKeyword:
 
         registry = Spy()
         registry.register_function(pay, name="pay", description="d")
-        AgentHandlers(
-            registry, requires_approval=_policy_gates_everything
-        ).execute_tool(_approved_context())
-        context = _approved_context()
-        for key in (
-            ContextKeys.DRIVER_APPROVAL,
-            ContextKeys.APPROVAL_GRANTED,
-            ContextKeys.APPROVAL_REQUIRED,
-        ):
-            context.pop(key)
-        AgentHandlers(registry).execute_tool(context)
-        assert seen == [True, False]
+        _pay_run(registry, gate=True)
+        assert seen == [True]
+        seen.clear()
+        _pay_run(registry, gate=False)
+        assert seen and set(seen) == {False}
 
 
 # ---------------------------------------------------------------------------
@@ -875,9 +870,7 @@ class TestRefParametersKeepTheirType:
 
 class TestAgentsThatNeverPassGatedRunOldRegistries:
     """D-033 says REWOO, ParallelReact and native_fc call ``execute(call)``
-    and so accept an override written against the old signature. On the
-    parent ParallelReact refused it at ``run()`` start (it built an
-    ``AgentHandlers`` only for the iteration limiter)."""
+    and so accept an override written against the old signature."""
 
     def test_parallel_react_runs_the_old_registry_tool(self):
         ran: list[str] = []
@@ -996,10 +989,8 @@ def _with_tool(registry: ToolRegistry) -> ToolRegistry:
 
 
 class TestGatedKeywordRequired:
-    """Refused where ``gated=`` is passed (``AgentHandlers``, built at the
-    start of every run of the agents it executes for), before any model
-    call. On the parent each tool call raised a bare ``TypeError`` inside
-    the handler, which the run turned into a failed tool."""
+    """Refused where ``gated=`` can be passed (a graph run of the agent's own tools), before
+    any model call."""
 
     @pytest.mark.parametrize(
         "build",
@@ -1010,11 +1001,8 @@ class TestGatedKeywordRequired:
             lambda r, llm: ReflexionAgent(
                 r, config=AgentConfig(model="m"), llm_interface=llm
             ),
-            lambda r, llm: PlanExecuteAgent(
-                r, config=AgentConfig(model="m"), llm_interface=llm
-            ),
         ],
-        ids=["react", "reflexion", "plan_execute"],
+        ids=["react", "reflexion"],
     )
     def test_old_signature_is_refused_before_any_model_call(self, build):
         llm = PromptGroundedLLM()
@@ -1022,10 +1010,6 @@ class TestGatedKeywordRequired:
         with pytest.raises(AgentError, match=r"_OldRegistry\.execute .*'gated'"):
             agent.run("echo hi")
         assert llm.requests == []
-
-    def test_executor_construction_refuses_it(self):
-        with pytest.raises(AgentError, match="gated"):
-            AgentHandlers(_with_tool(_OldRegistry()))
 
     def test_reasoning_react_checks_the_callers_registry(self):
         pytest.importorskip("fsm_llm.reasoning")
@@ -1041,8 +1025,9 @@ class TestGatedKeywordRequired:
         [
             lambda r: REWOOAgent(r, config=AgentConfig(model="m")),
             lambda r: NativeFunctionCallingReactAgent(r, config=AgentConfig(model="m")),
+            lambda r: PlanExecuteAgent(r, config=AgentConfig(model="m")),
         ],
-        ids=["rewoo", "native_fc"],
+        ids=["rewoo", "native_fc", "plan_execute"],
     )
     def test_agents_that_never_pass_gated_accept_it(self, build):
         """They call ``execute(call)``: an older override still runs there."""
@@ -1055,4 +1040,4 @@ class TestGatedKeywordRequired:
             CachingToolRegistry(),
             RetryingToolRegistry(),
         ):
-            AgentHandlers(_with_tool(registry))
+            refuse_execute_without_gated(_with_tool(registry))

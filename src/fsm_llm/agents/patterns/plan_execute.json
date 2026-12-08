@@ -524,7 +524,6 @@
       ],
       "version": "5.0"
     },
-    "handlers": [],
     "options_schema": {
       "type": "object",
       "properties": {

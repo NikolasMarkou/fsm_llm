@@ -21,10 +21,11 @@ import pytest
 
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.handlers import AgentHandlers
 from fsm_llm.agents.memory_tools import create_memory_tools
 from fsm_llm.agents.native_fc import NativeFunctionCallingReactAgent
 from fsm_llm.agents.parallel_react import ParallelReactAgent
+from fsm_llm.agents.plan_execute_steps import StepTools
+from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.rewoo import REWOOAgent
 from fsm_llm.core.definitions import CompletionResponse, ModelToolCall
 from fsm_llm.logging import logger
@@ -32,6 +33,7 @@ from fsm_llm.memory import BUFFER_CORE, BUFFER_METADATA, WorkingMemory
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolRegistry, redact_secret_entries
+from tests.pattern_runs import ScriptedModel
 from tests.pattern_seams import execute_all_plans
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
@@ -167,12 +169,12 @@ class TestMemoryTools:
         assert result.success is False
 
 
-class TestHandlersRedactToolInput:
-    """SEC-06: AgentHandlers.execute_tool (ReAct, Reflexion, VerifiedReact...)."""
+class TestToolInputIsRedacted:
+    """SEC-06: the step runner of Plan-and-Execute and the graph ``react``."""
 
     def test_no_secret_in_delta_or_logs_tool_gets_real_input(self):
         tool = _Tool()
-        handlers = AgentHandlers(tool.registry)
+        handlers = StepTools(tool.registry)
         context = {
             ContextKeys.TOOL_NAME: "lookup",
             ContextKeys.TOOL_INPUT: dict(_INPUT),
@@ -189,6 +191,24 @@ class TestHandlersRedactToolInput:
         assert trace_step["tool_input"]["q"] == "weather"
         assert "api_key" in trace_step["tool_input"]
         assert "weather" in delta[ContextKeys.OBSERVATIONS][0]
+
+    def test_react_graph_records_no_secret(self):
+        tool = _Tool()
+        agent = ReactAgent(
+            tool.registry,
+            config=AgentConfig(model="mock/model", max_iterations=4),
+            llm_interface=ScriptedModel("lookup", tool_input=_INPUT),
+        )
+        with _Capture() as lines:
+            result = agent.run("q")
+        assert tool.calls and tool.calls[0] == {"q": "weather", "api_key": _SECRET}
+        assert [c.tool_name for c in result.trace.tool_calls][:1] == ["lookup"]
+        assert _SECRET not in result.trace.model_dump_json()
+        assert _SECRET not in _dump(result.final_context.get(ContextKeys.OBSERVATIONS))
+        # the lines of the agent, the tool layer and the primitive call (core's own
+        # DEBUG line of an extracted field value is not part of this rule)
+        own = ("fsm_llm.agents", "fsm_llm.tools", "fsm_llm.engine.api")
+        assert _SECRET not in "\n".join(x for x in lines if any(m in x for m in own))
 
 
 class TestSiblingExecutors:

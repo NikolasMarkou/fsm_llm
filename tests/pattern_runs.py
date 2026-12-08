@@ -28,7 +28,7 @@ Interface contract:
   the shipped ``agents/patterns/react.json`` and ``reflexion.json``, ``graph_doc(name)``, the ``approval``
   variant for ``*_approval``,
   ``graph_variants(name)``); ``tools`` a ``ToolRegistry``; ``approver`` a ``HumanInTheLoop`` or ``None``.
-  A pattern runs through ``PatternAgent`` and its handler library. A graph template runs through
+  A pattern runs through ``PatternAgent``. A graph template runs through
   ``GraphAgent``: its options derived from the tools (``agents.pattern_tools.tool_options``) and the
   config, its text variables the ones the pattern path computes (``think_instructions``,
   ``context_names``, ``tool_names``), an ``FsmBodyExecutable`` machinery built with ``approver=``, run on
@@ -80,7 +80,6 @@ from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import hash_embed
 from fsm_llm.tools import ToolRegistry
-from tests.handler_react import HandlerReactAgent
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 _TS = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?")
@@ -815,13 +814,6 @@ def _new_stream_cases() -> dict[str, Case]:
 
 def _base_cases() -> dict[str, Case]:
     return {
-        # the HANDLER approval gate of the private base (plan 791517ca step 3): the presets that pinned it
-        # (``verified_react_approval``) run as graphs now, and ``ReasoningReactAgent`` still runs the handler
-        # loop, so the gate keeps its order and bytes pinned here on ``HandlerReactAgent``; both goldens hold
-        # the very rows the preset had (recorded before the conversion)
-        "react_base_approval": Case(
-            lambda m: HandlerReactAgent(_tools(flagged=True), hitl=_hitl(), **_kw(m))
-        ),
         "parallel_react": Case(
             lambda m: A.ParallelReactAgent(_tools(many=True), **_kw(m))
         ),

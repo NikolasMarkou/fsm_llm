@@ -41,7 +41,6 @@ from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.conftest import run_unless_fifo_blocks
-from tests.handler_react import react_base_document, react_base_envelope
 
 #: ``task_template`` and ``config_overrides`` of the deleted ``BUILTIN_SOPS`` (``str.format`` text).
 OLD_SOPS: dict[str, tuple[str, dict[str, Any], dict[str, Any]]] = {
@@ -75,9 +74,7 @@ def _registry() -> ExecutableRegistry:
     return registry
 
 
-def _preset(
-    doc_id: str = "p", extends: str = "react_base", **body: Any
-) -> dict[str, Any]:
+def _preset(doc_id: str = "p", extends: str = "react", **body: Any) -> dict[str, Any]:
     return {
         "schema": "fsm-llm/executable",
         "kind": "pattern",
@@ -97,9 +94,7 @@ def _added(**properties: Any) -> dict[str, Any]:
 
 
 def _bases(name: str):
-    """The shipped files as written, plus the handler base the tests keep."""
-    if name == "react_base":
-        return parse_executable(react_base_document())
+    """The shipped files as written."""
     return pf._as_written(name)
 
 
@@ -109,13 +104,13 @@ def _load(document: dict[str, Any], **kwargs: Any):
 
 
 def _chain(length: int, *, cycle: bool = False) -> dict[str, PatternEnvelope]:
-    """``p0`` extends ``p1`` ... the last extends ``react_base`` (or ``p0`` for a cycle)."""
+    """``p0`` extends ``p1`` ... the last extends ``react`` (or ``p0`` for a cycle)."""
     docs = {}
     for index in range(length):
         last = index == length - 1
-        base = "p0" if cycle and last else "react_base" if last else f"p{index + 1}"
+        base = "p0" if cycle and last else "react" if last else f"p{index + 1}"
         docs[f"p{index}"] = parse_executable(_preset(f"p{index}", base))
-    docs["react_base"] = parse_executable(react_base_document())
+    docs["react"] = parse_executable(pf.load_document("react"))
     return docs  # type: ignore[return-value]
 
 
@@ -144,7 +139,7 @@ class TestTheRenderer:
     def test_no_template_returns_the_inputs_object_itself(self):
         inputs = {"task": "x"}
 
-        assert render_inputs(react_base_envelope().contract, inputs) is inputs
+        assert render_inputs(pf.load_envelope("react").contract, inputs) is inputs
 
     def test_a_value_is_one_pass_and_never_rescanned(self):
         contract = pf.load_envelope("summarize").contract
@@ -345,7 +340,7 @@ class TestAFileThatDeclaresAnOptionNamedModel:
         )
 
     def test_a_plain_pattern_file_naming_model_is_refused_too(self):
-        document = react_base_document()
+        document = pf.load_document("react")
         document["id"] = "user.react"
         document["body"]["options_schema"]["properties"]["model"] = {"type": "string"}
         document["body"]["options"]["model"] = "x/y"
@@ -383,7 +378,7 @@ class TestExtends:
         envelope, report = _load(document)
 
         assert report.is_valid, report.errors
-        react = react_base_envelope()
+        react = pf.load_envelope("react")
         assert (
             envelope.id == "mine"
             and envelope.name == "Mine"
@@ -402,7 +397,7 @@ class TestExtends:
             "agents.verify_retry",
         ]
         assert envelope.requires.executables == [
-            "react_base"
+            "react"
         ]  # `extends` is an implied requirement
         assert envelope.requires.tools == "some" and envelope.requires.callables == [
             "tools"
@@ -419,7 +414,7 @@ class TestExtends:
     ):
         envelope, _ = _load(_preset("mine"))
 
-        assert envelope.body.run.agent_type == "react"
+        assert envelope.body.run == pf.load_envelope("react").body.run
         agent = PatternAgent(
             envelope, runs._tools(), llm_interface=runs.ScriptedModel()
         )
@@ -519,7 +514,7 @@ class TestExtends:
         "body",
         [
             {"fsm": {"states": {}}},
-            {"handlers": [{"handler": "agents.tool_executor", "on": "entry"}]},
+            {"handlers": []},
             {"variants": {"v": []}},
             {"run": {"agent_type": "x"}},
         ],
@@ -527,13 +522,14 @@ class TestExtends:
     def test_a_preset_carries_no_template_and_no_handlers(self, body):
         with pytest.raises(
             Exception,
-            match=r"exactly one of fsm, generator and extends|only options and hooks",
+            match=r"exactly one of fsm, generator and extends|only options and hooks|"
+            r"body\.handlers",
         ):
             parse_executable(_preset(**body))
 
     def test_a_body_names_one_of_fsm_generator_extends(self):
-        document = react_base_document()
-        document["body"]["extends"] = "react_base"
+        document = pf.load_document("react")
+        document["body"]["extends"] = "react"
 
         with pytest.raises(
             Exception, match="exactly one of fsm, generator and extends"
@@ -560,7 +556,7 @@ class TestRequiredToolsAndInstructionText:
         assert PatternAgent(envelope, runs._tools(), llm_interface=runs.ScriptedModel())
 
     def test_a_template_placeholder_in_instruction_text_is_refused_by_v4(self):
-        base = react_base_document()
+        base = pf.load_document("react")
         base["id"] = "leaky"
         base["body"]["fsm"]["states"]["think"]["purpose"] += " about {{code}}"
         document = _preset("review", "leaky")
@@ -601,7 +597,7 @@ class TestRequiredToolsAndInstructionText:
 
 class TestModelOriginPresets:
     ALLOW: ClassVar[dict[str, list[str]]] = {
-        "executables": ["react_base"],
+        "executables": ["react"],
         "tools": [],
         "callables": ["tools"],
     }
@@ -621,8 +617,7 @@ class TestModelOriginPresets:
 
         assert envelope is None
         assert any(
-            "extends names 'react_base'" in e and "allow-list" in e
-            for e in report.errors
+            "extends names 'react'" in e and "allow-list" in e for e in report.errors
         )
 
     @pytest.mark.parametrize(
@@ -653,10 +648,10 @@ class TestModelOriginPresets:
         assert envelope is None and any("requires.handlers" in e for e in report.errors)
 
     def test_the_base_is_not_judged_as_the_models_own_document(self):
-        """The base binds handlers and a template; a preset of it must not be refused for those."""
+        """The base holds a template and variants; a preset of it must not be refused for those."""
         envelope, report = _load(_preset("m"), origin="model", allow=self.ALLOW)
 
-        assert report.is_valid and envelope.body.handlers
+        assert report.is_valid and envelope.body.variants
 
 
 class TestCleanBreak:
@@ -677,11 +672,7 @@ class TestCleanBreak:
     def test_the_shipped_presets_hold_no_template_copy(self):
         for name in ("verified_react", "auto_memory", *OLD_SOPS):
             body = pf.load_document(name)["body"]
-            assert body["extends"] == "react" and not {
-                "fsm",
-                "handlers",
-                "variants",
-            } & set(body)
+            assert body["extends"] == "react" and not {"fsm", "variants"} & set(body)
 
     def test_a_preset_file_is_served_by_the_registry_like_any_pattern_file(self):
         registry = _registry()
@@ -702,8 +693,8 @@ def _write(directory: Any, name: str, document: dict[str, Any]) -> Any:
 
 
 def _base_file(doc_id: str = "filebase", **options: Any) -> dict[str, Any]:
-    """The private handler base ``react_base`` under another id, a pattern with a template a preset can extend."""
-    document = react_base_document()
+    """The react graph under another id, a pattern with a template a preset can extend."""
+    document = pf.load_document("react")
     document["id"] = doc_id
     document["body"]["options"].update(options)
     return document

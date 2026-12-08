@@ -77,16 +77,14 @@ class _Agent(ReactAgent):
     """A real ``BaseAgent`` whose ``arun`` is the native body (the patterns convert in step 3)."""
 
     async def arun(self, task, initial_context=None):
-        fsm_def, context, handlers = self._react_inputs(task, initial_context)
+        fsm_def, context, _ = self._run_inputs(task, initial_context)
         return await self._astandard_run(
-            task, fsm_def, context, "react", handlers=handlers
+            task, fsm_def, context, "react", **self._run_kwargs()
         )
 
     def arun_stream(self, task, initial_context=None):
-        fsm_def, context, handlers = self._react_inputs(task, initial_context)
-        return self._astandard_run_stream(
-            task, fsm_def, context, "react", handlers=handlers
-        )
+        fsm_def, context, _ = self._run_inputs(task, initial_context)
+        return self._astandard_run_stream(task, fsm_def, context, "react")
 
 
 class _Rig:
@@ -168,10 +166,8 @@ class TestParity:
         ``next()``."""
         want = list(_Rig().agent.run_stream(_TASK))
         rig = _Rig()
-        fsm_def, context, handlers = rig.agent._react_inputs(_TASK, None)
-        stream = rig.agent._standard_run_stream(
-            _TASK, fsm_def, context, "react", handlers=handlers
-        )
+        fsm_def, context, _ = rig.agent._run_inputs(_TASK, None)
+        stream = rig.agent._standard_run_stream(_TASK, fsm_def, context, "react")
         assert rig.apis == [] and rig.llm.requests == []
         assert list(stream) == want == [_ANSWER]
         got = [chunk async for chunk in _Rig().agent.arun_stream(_TASK)]

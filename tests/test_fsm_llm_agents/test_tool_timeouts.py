@@ -24,18 +24,17 @@ from fsm_llm.agents import (
     ToolAnnotations,
 )
 from fsm_llm.agents.constants import ContextKeys, StopReason, ToolRunStatus
-from fsm_llm.agents.handlers import AgentHandlers
 from fsm_llm.agents.parallel_react import ParallelReactAgent
+from fsm_llm.agents.plan_execute_steps import StepTools
+from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.tool_registries import RetryingToolRegistry
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry, ToolResult
+from tests.pattern_runs import ScriptedModel
 from tests.pattern_seams import execute_all_plans, result_checker
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
-from tests.test_fsm_llm_agents.test_toolspec import (
-    _approved_context,
-    _policy_gates_everything,
-)
+from tests.test_fsm_llm_agents.test_toolspec import _policy_gates_everything
 
 
 def _hanging_pay(release: threading.Event, ran: list[str]) -> Any:
@@ -88,38 +87,60 @@ class TestToolResultStatus:
         assert ToolRunStatus.UNKNOWN == "unknown"
 
 
-class TestTimedOutCallIsUnknown:
-    def test_executor_context_and_trace_say_unknown(self, release):
-        ran: list[str] = []
-        handlers = AgentHandlers(
-            _hanging_registry(release, ran), requires_approval=_policy_gates_everything
-        )
-        delta = handlers.execute_tool(_approved_context())
-        assert delta[ContextKeys.TOOL_STATUS] == "unknown"
-        assert delta[ContextKeys.AGENT_TRACE][-1][ContextKeys.TOOL_STATUS] == "unknown"
+_PAY_CONTEXT = {
+    ContextKeys.TASK: "pay",
+    ContextKeys.TOOL_NAME: "pay",
+    ContextKeys.TOOL_INPUT: {"amount": "9"},
+    ContextKeys.OBSERVATIONS: [],
+    ContextKeys.AGENT_TRACE: [],
+}
 
-    def test_the_approvers_next_request_sees_unknown_not_failed(self, release):
+
+def _gated_pay_run(registry: ToolRegistry) -> tuple[dict[str, Any], list[Any]]:
+    """One graph ``react`` run that selects ``pay`` under a policy that gates every call; only the
+    first ask is approved. Returns the final context and the requests the approver got."""
+    seen: list[Any] = []
+
+    def approve(request: Any) -> bool:
+        seen.append(request)
+        return len(seen) == 1
+
+    result = ReactAgent(
+        registry,
+        config=AgentConfig(model="m", max_iterations=3),
+        hitl=HumanInTheLoop(
+            approval_policy=_policy_gates_everything, approval_callback=approve
+        ),
+        llm_interface=ScriptedModel(
+            "pay", tool_input={"amount": "9"}, terminate_at=None
+        ),
+    ).run("pay")
+    return result.final_context, seen
+
+
+class TestTimedOutCallIsUnknown:
+    def test_the_trace_says_unknown(self, release):
+        ran: list[str] = []
+        context, seen = _gated_pay_run(_hanging_registry(release, ran))
+        assert seen
+        trace = context[ContextKeys.AGENT_TRACE]
+        assert [e[ContextKeys.TOOL_STATUS] for e in trace] == ["unknown"]
+        assert "[TOOL OUTCOME UNKNOWN]" in context[ContextKeys.OBSERVATIONS][-1]
+
+    def test_the_approvers_next_request_never_says_failed(self, release):
         """Pass 9 hitl_timeout.py: after an approved ``pay`` times out, the
         approver's ``context_summary`` said ``tool_status='failed'``."""
         ran: list[str] = []
-        handlers = AgentHandlers(
-            _hanging_registry(release, ran), requires_approval=_policy_gates_everything
+        _, seen = _gated_pay_run(_hanging_registry(release, ran))
+        assert len(seen) >= 2
+        assert all(
+            r.context_summary.get(ContextKeys.TOOL_STATUS) != "failed" for r in seen
         )
-        context = _approved_context()
-        context.update(handlers.execute_tool(context))
-        seen: list[Any] = []
-        hitl = HumanInTheLoop(
-            approval_callback=lambda request: seen.append(request) or True
-        )
-        call = ToolCall(tool_name="pay", parameters={"amount": "9"})
-        hitl.request_approval(call, {**context, ContextKeys.APPROVAL_REQUIRED: True})
-        assert seen[0].context_summary[ContextKeys.TOOL_STATUS] == "unknown"
 
     def test_success_and_failure_statuses_are_unchanged(self):
         registry = ToolRegistry()
         registry.register_function(lambda amount: "paid", name="pay", description="d")
-        context = {**_approved_context(), ContextKeys.DRIVER_APPROVAL: None}
-        delta = AgentHandlers(registry).execute_tool(context)
+        delta = StepTools(registry).execute_tool(dict(_PAY_CONTEXT))
         assert delta[ContextKeys.TOOL_STATUS] == "success"
 
         def broken(amount: str) -> str:
@@ -127,7 +148,7 @@ class TestTimedOutCallIsUnknown:
 
         failing = ToolRegistry()
         failing.register_function(broken, name="pay", description="d")
-        delta = AgentHandlers(failing).execute_tool(context)
+        delta = StepTools(failing).execute_tool(dict(_PAY_CONTEXT))
         assert delta[ContextKeys.TOOL_STATUS] == "failed"
 
     def test_parallel_batch_with_a_timeout_is_unknown(self, release):
@@ -396,10 +417,9 @@ class TestTimedOutOutcomeIsUnknown:
         """An approved (gated) call that times out is not shown as failed."""
         release, ran = threading.Event(), []
         registry = self._registry(release, ran)
-        handlers = AgentHandlers(registry, requires_approval=_policy_gates_everything)
-        delta = handlers.execute_tool(_approved_context())
+        context, _ = _gated_pay_run(registry)
         release.set()
-        observation = delta[ContextKeys.OBSERVATIONS][-1]
+        observation = context[ContextKeys.OBSERVATIONS][-1]
         assert "[TOOL OUTCOME UNKNOWN]" in observation
         assert "[TOOL FAILED]" not in observation
         assert "outcome is unknown" in observation

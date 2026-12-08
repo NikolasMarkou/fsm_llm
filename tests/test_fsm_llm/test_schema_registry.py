@@ -44,7 +44,6 @@ from fsm_llm.core.definitions.schema import (
     parse_version,
 )
 from tests.conftest import posix_only, skip_if_root, symlink_or_skip
-from tests.handler_react import build_react_fsm
 
 REGISTERED_MODELS = {
     FSMDefinition,
@@ -796,8 +795,8 @@ def _agent_definition_bodies() -> list[tuple[str, dict[str, Any]]]:
         ("adapt", fd.build_adapt_fsm()),
         ("reflexion", pf.build_reflexion_fsm(registry)),
         ("plan_execute", pf.build_plan_execute_fsm(registry)),
-        ("react", build_react_fsm(registry)),
-        ("react_approval", build_react_fsm(registry, include_approval_state=True)),
+        ("react", pf.build_react_fsm(registry)),
+        ("react_approval", pf.build_react_fsm(registry, include_approval_state=True)),
         ("self_consistency", fd.build_self_consistency_fsm()),
         ("debate", pf.build_debate_fsm()),
         ("rewoo", pf.build_rewoo_fsm(registry)),
@@ -830,7 +829,7 @@ class TestShippedDefinitionsUseNoNewerField:
         for label, body in _agent_definition_bodies():
             # `State.llm` is the 5.0 name of the 4.1 field `completion` (plan 31d45e86 D-021):
             # a builder that wears it is not using a newer FIELD, only its new name.
-            # The `reflexion`, `maker_checker`, `evalopt`, `debate`, `rewoo`, `plan_execute` and `orchestrator` builders instantiate a graph template (plans
+            # The `react`, `reflexion`, `maker_checker`, `evalopt`, `debate`, `rewoo`, `plan_execute` and `orchestrator` builders instantiate a graph template (plans
             # b6b24aef and 791517ca), a 5.0 document by design (the `call` state and the arrival fields `set` and
             # `clear` are what makes it a graph of pure states); it never declares 4.1, so those fields
             # are expected. `native_fc` is a graph too (plan 86494fb1), though no template.
@@ -843,6 +842,8 @@ class TestShippedDefinitionsUseNoNewerField:
                     in {
                         "native_fc",
                         "orchestrator",
+                        "react",
+                        "react_approval",
                         "reflexion",
                         "maker_checker",
                         "evalopt",

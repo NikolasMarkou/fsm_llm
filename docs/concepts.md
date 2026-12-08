@@ -124,7 +124,7 @@ The library is organized into these groups of features.
   `fsm-llm-validate` runs. An `ExecutableRegistry` serves executables by id and runs them under a
   `RunContext`; the built-in agent patterns and reasoning strategies are served the same way, and
   a workflow step runs one. Most agent patterns are executables of kind `pattern`: JSON files
-  with typed holes, options and handler bindings that a `PatternAgent` runs, which you can also
+  with typed holes and options that a `PatternAgent` runs, which you can also
   write yourself (a user directory, or a preset that extends a pattern). See
   [Executables](executables.md).
 * **One vocabulary for outcomes and names**: `Status` and `Reason` codes, the `RunResult`
@@ -151,8 +151,8 @@ The library is organized into these groups of features.
 * **Tools done properly**: the `@tool` decorator, annotations, enforced timeouts, MCP and A2A
   support, tools loaded from folders of Python files, and presets (a task template and options
   over an existing pattern: `code-review`, `summarize`, `data-extraction`).
-* **Human approval as a security boundary**: a gated tool runs only with a driver-only grant
-  bound to that exact call, which a caller's initial context can never set.
+* **Human approval as a security boundary**: a gated tool runs only after the engine asked the host's
+  approver and got a grant bound to that exact call, which no context, document or model can make.
 * **A meta-builder** that designs FSMs, workflows and agents by chat (`fsm-llm-meta`).
 * **`fsm_llm.synthesis`**: a host FSM names a goal in a `synthesize` state, a model writes a
   child FSM for it, static checks, a bounded simulation and an optional approval decide whether

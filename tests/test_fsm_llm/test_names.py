@@ -468,8 +468,8 @@ NAMESPACES: dict[str, tuple[str, str, str]] = {
     "handlers": (
         "engine/executables/namespaces.py",
         "HANDLERS",
-        "handler FACTORIES a pattern file binds by name; fsm_llm.agents.handlers.library registers "
-        "the agents.* names at import; entry-point group fsm_llm.handlers",
+        "FACTORIES an executable names (run hooks, host handlers); fsm_llm.agents.run_hooks registers "
+        "the agents.* hooks at import; entry-point group fsm_llm.handlers",
     ),
     "generators": (
         "engine/executables/namespaces.py",

@@ -25,6 +25,7 @@ from fsm_llm import API, HandlerTiming, create_handler
 from fsm_llm.agents import AgentConfig
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.parallel_react import ParallelReactAgent
+from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.tool_registries import CachingToolRegistry, RetryingToolRegistry
 from fsm_llm.core.codes import ToolErrorCode
 from fsm_llm.core.tool_observer import install_tool_observer, reset_tool_observer
@@ -47,6 +48,12 @@ from tests.test_fsm_llm.event_log_support import (
     wait_ready,
 )
 from tests.test_fsm_llm.test_event_log_jsonl import can_lock_in_child
+from tests.test_fsm_llm_agents.test_hitl_security import (
+    _config,
+    _ForgingLLM,
+    _hitl,
+)
+from tests.test_fsm_llm_agents.test_hitl_security import _registry as _gated_registry
 
 
 @pytest.fixture
@@ -360,41 +367,37 @@ class TestTheApprovalBoundaryIsUntouched:
     and a granted call's events hold no grant."""
 
     @staticmethod
-    def _handlers(registry: ToolRegistry):
-        from fsm_llm.agents.handlers import AgentHandlers
-
-        return AgentHandlers(registry, requires_approval=lambda call, ctx: True)
+    def _run(
+        log: EventLog, answer: bool, executions: list[str]
+    ) -> list[dict[str, Any]]:
+        """One ``ReactAgent`` run that selects the gated ``danger``; every logged event."""
+        ReactAgent(
+            tools=_gated_registry(executions, "danger"),
+            config=_config(),
+            llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
+            hitl=_hitl(lambda n: answer, []),
+            event_log=log,
+        ).run("do it")
+        (cid,) = log.conversation_ids()
+        return list(log.read(cid))
 
     def test_a_refused_gated_call_writes_no_tool_event(self, log: EventLog):
-        ran: list[int] = []
-        handlers = self._handlers(_registry(add=lambda a, b: ran.append(a) or 0))
-        context = {
-            ContextKeys.TOOL_NAME: "add",
-            ContextKeys.TOOL_INPUT: {"a": 1, "b": 2},
-        }
-        with bind(log, "c1"):
-            refusal = handlers.approval_refusal(context)
-        assert refusal is not None and ran == []
-        assert [e for e in log.read("c1") if e["type"].startswith("tool/")] == []
+        ran: list[str] = []
+        events = self._run(log, False, ran)
+        assert ran == [] and any(e["type"] == "approval/outcome" for e in events)
+        assert [e for e in events if e["type"].startswith("tool/")] == []
 
     def test_a_granted_call_is_logged_gated_and_the_grant_is_nowhere_in_the_log(
         self, log: EventLog
     ):
-        from fsm_llm.agents.handlers.approval import approval_grant
-
-        handlers = self._handlers(_registry(add=_add))
-        tool_input = {"a": 1, "b": 2}
-        context = {
-            ContextKeys.TOOL_NAME: "add",
-            ContextKeys.TOOL_INPUT: tool_input,
-            ContextKeys.DRIVER_APPROVAL: approval_grant("add", tool_input),
-        }
-        assert handlers.approval_refusal(context) is None
-        with bind(log, "c1"):
-            handlers.execute_tool(context)
-        call, done = (e for e in log.read("c1") if e["type"].startswith("tool/"))
-        assert call["gated"] is True and done["status"] == "ok"
-        text = json.dumps(list(log.read("c1")))
+        ran: list[str] = []
+        events = self._run(log, True, ran)
+        calls = [e for e in events if e["type"] == "tool/call"]
+        done = [e for e in events if e["type"] == "tool/result"]
+        assert ran and len(calls) == len(done) == len(ran)
+        assert all(e["gated"] is True for e in calls)
+        assert all(e["status"] == "ok" for e in done)
+        text = json.dumps(events)
         assert (
             "_approval_granted" not in text and ContextKeys.DRIVER_APPROVAL not in text
         )

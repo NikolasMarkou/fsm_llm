@@ -65,10 +65,9 @@ class ContextKeys(metaclass=MirroredConstants):
     # would delete it before think reads it (LOOP-06, D-021 of plan 06a5ec0a).
     AGENT_FEEDBACK = "agent_feedback"
     # Gated calls a human approver refused in this run and that did not run: a
-    # list of sentences (tool, redacted parameters, "was refused ... and was
-    # not performed", `handlers.refusal_record`), appended only by the HITL
-    # driver and removed only when the same call is approved later and runs
-    # (D-045). Kept to the end of the run and read by the conclude prompt.
+    # list of sentences (tool, key names of the call, "was refused ... and was
+    # not performed"), written by the `denied` states of a graph. Kept to the
+    # end of the run and read by the conclude prompt.
     # DECISION plan-2026-09-30T062855-07ad3f8c/D-034: do NOT report a denial to conclude through
     # `agent_feedback` (cleared on think exit, so the answer then claimed the
     # refused action happened) and do NOT record it as an observation (it
@@ -89,11 +88,10 @@ class ContextKeys(metaclass=MirroredConstants):
     # HITL
     APPROVAL_REQUIRED = "approval_required"
     APPROVAL_GRANTED = "approval_granted"
-    # Driver-only grant: the exact approved call. Internal prefix, so core drops
-    # it from every model extraction; only the approval driver writes it.
+    # Reserved: the engine's grant lives in memory (`engine/api/primitive_approval.py`) and
+    # nothing writes or reads these two. Caller context may still never supply them
+    # (`RUN_OUTPUT_KEYS`), so a policy that reads the context cannot be fed one.
     DRIVER_APPROVAL = "_approval_granted"
-    # Count of driver grants the executor spent, written by its delta. A value
-    # behind the executor's own count means a spending delta was discarded.
     APPROVALS_SPENT = "_approvals_spent"
 
     # Agent trace
@@ -218,7 +216,7 @@ class Defaults(metaclass=MirroredConstants):
     FSM_BUDGET_MULTIPLIER = 3
     # Loop turns a ReAct-family run may still need after a forced stop to
     # reach its conclude state (think -> act -> conclude).
-    # ``AgentHandlers.check_iteration_limit`` forces the stop this
+    # ``ThinkTurnLimiter.check_iteration_limit`` forces the stop this
     # many transitions before the hard ceiling (capped at ``max_iterations``).
     FORCED_STOP_MARGIN = 3
     # Native function calling (``build_native_fc_fsm``): core steps per model

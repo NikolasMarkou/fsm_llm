@@ -1,11 +1,11 @@
 """The load sequence of a ``pattern`` executable: V2 on instances, V3, V4 and V7 (plan a555dcfe D-012).
 
 A pattern is a template, so V2 judges the FSM it would run with every default and with every
-variant applied; V3 resolves the names it binds and holds the ``hitl`` capability, the approval
-gate binding and the ``await_approval`` state equal; V4 keeps free text out of instruction text
+variant applied; V3 resolves the names it binds and holds the ``hitl`` capability and a ``call``
+state that sets ``approval_required`` equal; V4 keeps free text out of instruction text
 except through a declared ``{{variable}}``; V7 refuses, for a document a model wrote, every field
 that binds code or reaches the driver, whatever the document claims. These rows guard the HITL
-census invariant (D1) and the fail-closed rule of V7 (D6).
+census rule and the fail-closed rule of V7 (D6).
 """
 
 from __future__ import annotations
@@ -18,10 +18,6 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.core.definitions.executable_pattern import (
-    APPROVAL_GATE_HANDLER,
-    APPROVAL_STATE,
-)
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.core.verify.executable_pattern import TEXT_KEYS
 from fsm_llm.core.verify.validator import FSMValidator
@@ -48,18 +44,39 @@ def _fsm() -> dict[str, Any]:
     return kc._fsm("Pat", "start", start, kc._state("done"))
 
 
-_APPROVAL_VARIANT = [
-    {
-        "op": "add",
-        "path": f"/states/{APPROVAL_STATE}",
-        "value": kc._state(
-            APPROVAL_STATE, transitions=[kc._go("done", priority={"$hole": "priority"})]
-        ),
-    },
+_GATE = "pay"
+
+
+def _gate_state() -> dict[str, Any]:
+    """A ``call`` state that asks for approval of what it applies."""
+    return kc._state(
+        _GATE,
+        call={"target": "pay_tool", "on_failure": "done"},
+        set={"approval_required": True},
+        transitions=[
+            kc._go(
+                "done",
+                conditions=kc._when(
+                    "call_result",
+                    {
+                        "in": [
+                            {"var": "call_result.status"},
+                            ["ok", "failed", "aborted"],
+                        ]
+                    },
+                    "the call ended",
+                ),
+            )
+        ],
+    )
+
+
+_GATE_VARIANT = [
+    {"op": "add", "path": f"/states/{_GATE}", "value": _gate_state()},
     {
         "op": "replace",
         "path": "/states/start/transitions/0/target_state",
-        "value": APPROVAL_STATE,
+        "value": _GATE,
     },
 ]
 
@@ -198,14 +215,7 @@ class TestV2LoadsTheDefaultInstance:
 
     def test_a_good_variant_is_valid_and_the_variants_are_never_checked_alone(self):
         doc = _doc()
-        doc["body"]["variants"] = {"approval": _APPROVAL_VARIANT}
-        doc["body"]["handlers"] = [
-            {
-                "handler": APPROVAL_GATE_HANDLER,
-                "on": "entry",
-                "states": [APPROVAL_STATE],
-            }
-        ]
+        doc["body"]["variants"] = {"approval": copy.deepcopy(_GATE_VARIANT)}
         doc["capabilities"] = ["hitl"]
 
         _loads(doc, resolver=_ALL)
@@ -234,12 +244,13 @@ class TestV2LoadsTheDefaultInstance:
 class TestV3Names:
     def _bound(self) -> dict[str, Any]:
         doc = _doc()
-        doc["requires"] = {"handlers": ["agents.limiter"]}
-        doc["body"]["handlers"] = [
-            {"handler": "agents.limiter", "on": "state", "states": ["start"]},
-            {"handler": "agents.recorder", "on": "entry", "states": ["done"]},
-        ]
-        doc["body"]["run"] = {"hooks": [{"hook": "agents.after", "at": "after_run"}]}
+        doc["body"]["run"] = {
+            "hooks": [
+                {"hook": "agents.before", "at": "before_run"},
+                {"hook": "agents.after", "at": "after_run"},
+                {"hook": "agents.iteration", "at": "on_iteration"},
+            ]
+        }
         return doc
 
     def test_a_template_with_no_name_loads_with_no_resolver(self):
@@ -264,12 +275,12 @@ class TestV3Names:
         assert envelope is not None and result.is_valid, result.errors
         assert sorted(calls) == [
             ("handlers", "agents.after"),
-            ("handlers", "agents.limiter"),
-            ("handlers", "agents.recorder"),
+            ("handlers", "agents.before"),
+            ("handlers", "agents.iteration"),
         ]
 
     def test_a_name_the_resolver_does_not_know_is_refused_by_category(self):
-        known = {("handlers", "agents.limiter"), ("handlers", "agents.recorder")}
+        known = {("handlers", "agents.before"), ("handlers", "agents.iteration")}
 
         line = _refused(
             self._bound(),
@@ -279,6 +290,21 @@ class TestV3Names:
         )
 
         assert line.startswith("[names]")
+
+    @pytest.mark.parametrize("origin", ["operator", "model"])
+    def test_a_handler_binding_is_a_schema_error_in_every_origin(self, origin):
+        """Handler bindings left with the handler library: a file that has them does not load."""
+        doc = _doc()
+        doc["body"]["handlers"] = [
+            {"handler": "agents.limiter", "on": "state", "states": ["start"]}
+        ]
+
+        envelope, result = load_executable(doc, origin=origin, resolver=_ALL)
+
+        assert envelope is None
+        assert any("body.handlers" in m for m in _lines(result, "schema")), (
+            result.errors
+        )
 
     def test_a_generator_goes_through_the_generators_category(self):
         seen = []
@@ -304,27 +330,15 @@ class TestV3Names:
         assert "'lookup'" in line
 
 
-def _gate_doc(*, claim: bool, bound: bool, state: str) -> dict[str, Any]:
+def _gate_doc(*, claim: bool, state: str) -> dict[str, Any]:
     """state: 'base' (in the template), 'variant' (added by a variant) or 'none'."""
     doc = _doc()
     body = doc["body"]
     if state == "base":
-        body["fsm"]["states"][APPROVAL_STATE] = kc._state(
-            APPROVAL_STATE, transitions=[kc._go("done", priority=10)]
-        )
-        body["fsm"]["states"]["start"]["transitions"][0]["target_state"] = (
-            APPROVAL_STATE
-        )
+        body["fsm"]["states"][_GATE] = _gate_state()
+        body["fsm"]["states"]["start"]["transitions"][0]["target_state"] = _GATE
     elif state == "variant":
-        body["variants"] = {"approval": copy.deepcopy(_APPROVAL_VARIANT)}
-    if bound:
-        body["handlers"] = [
-            {
-                "handler": APPROVAL_GATE_HANDLER,
-                "on": "entry",
-                "states": [APPROVAL_STATE],
-            }
-        ]
+        body["variants"] = {"approval": copy.deepcopy(_GATE_VARIANT)}
     if claim:
         doc["capabilities"] = ["hitl"]
     return doc
@@ -332,61 +346,40 @@ def _gate_doc(*, claim: bool, bound: bool, state: str) -> dict[str, Any]:
 
 class TestTheHitlRule:
     @pytest.mark.parametrize("state", ["base", "variant"])
-    def test_a_claim_a_gate_and_a_state_agree(self, state):
-        _loads(_gate_doc(claim=True, bound=True, state=state), resolver=_ALL)
+    def test_a_claim_and_a_gate_call_state_agree(self, state):
+        _loads(_gate_doc(claim=True, state=state), resolver=_ALL)
 
-    def test_no_claim_no_gate_and_no_state_agree(self):
-        _loads(_gate_doc(claim=False, bound=False, state="none"))
+    def test_no_claim_and_no_gate_call_state_agree(self):
+        _loads(_gate_doc(claim=False, state="none"))
 
-    def test_a_hitl_claim_with_no_gate_binding_is_refused(self):
-        doc = _gate_doc(claim=True, bound=False, state="none")
+    def test_a_hitl_claim_with_no_gate_call_state_is_refused(self):
+        _refused(_gate_doc(claim=True, state="none"), "names", "claims hitl")
 
-        _refused(doc, "names", "claims hitl")
-        # the claim never lifts the rule, with or without a state
-        _, result = load_executable(
-            _gate_doc(claim=True, bound=False, state="base"), resolver=_ALL
-        )
-        assert any("claims hitl" in m for m in result.errors)
-
-    def test_a_gate_bound_with_no_claim_is_refused(self):
+    @pytest.mark.parametrize("state", ["base", "variant"])
+    def test_a_gate_call_state_with_no_claim_is_refused(self, state):
         _refused(
-            _gate_doc(claim=False, bound=True, state="base"),
+            _gate_doc(claim=False, state=state),
             "names",
             "does not claim hitl",
             resolver=_ALL,
         )
 
-    def test_a_gate_with_no_await_approval_state_is_refused(self):
-        _refused(
-            _gate_doc(claim=True, bound=True, state="none"),
-            "names",
-            f"no instance has an {APPROVAL_STATE!r} state",
-            resolver=_ALL,
-        )
-
-    @pytest.mark.parametrize("state", ["base", "variant"])
-    def test_an_await_approval_state_with_no_gate_is_refused(self, state):
-        _refused(
-            _gate_doc(claim=False, bound=False, state=state),
-            "names",
-            "is not bound in body.handlers",
-        )
-
-    def test_a_gate_bound_for_a_variant_alone_still_needs_the_state_somewhere(self):
-        doc = _gate_doc(claim=True, bound=True, state="variant")
+    def test_a_variant_that_adds_no_call_state_leaves_the_claim_unbacked(self):
+        doc = _gate_doc(claim=True, state="variant")
         doc["body"]["variants"]["approval"] = [
             {"op": "test", "path": "/name", "value": "Pat"}
         ]
 
-        _refused(doc, "names", "no instance has", resolver=_ALL)
+        _refused(doc, "names", "claims hitl", resolver=_ALL)
 
-    def test_the_names_are_the_ones_the_agents_package_uses(self):
-        from fsm_llm.agents.constants import AgentStates
+    def test_a_flag_on_a_state_that_is_no_call_backs_no_claim(self):
+        doc = _gate_doc(claim=True, state="none")
+        doc["body"]["fsm"]["states"]["start"]["set"] = {"approval_required": True}
 
-        assert APPROVAL_STATE == AgentStates.AWAIT_APPROVAL
+        _refused(doc, "names", "claims hitl", resolver=_ALL)
 
     def test_an_operator_and_a_model_document_meet_the_same_rule(self):
-        doc = _gate_doc(claim=True, bound=False, state="none")
+        doc = _gate_doc(claim=True, state="none")
 
         for origin in ("operator", "model"):
             _, result = load_executable(doc, origin=origin, resolver=_ALL)
@@ -487,12 +480,6 @@ class TestV4TextChannel:
 
 
 _REFUSED_FIELDS: dict[str, tuple[Any, str]] = {
-    "handlers": (
-        lambda b: b.update(
-            handlers=[{"handler": "evil.exec", "on": "entry", "states": ["start"]}]
-        ),
-        "body.handlers binds 'evil.exec'",
-    ),
     "hooks": (
         lambda b: b.update(run={"hooks": [{"hook": "evil.hook", "at": "before_run"}]}),
         "body.run.hooks binds 'evil.hook'",
@@ -632,23 +619,6 @@ class TestV7RefusesWhatBindsCode:
             resolver=_ALL,
         )
 
-    def test_a_grant_gate_is_no_exception_for_a_model(self):
-        doc = _gate_doc(claim=True, bound=True, state="base")
-        doc["variables"] = []
-        doc["body"]["fsm"]["states"]["start"].pop("response_instructions")
-        doc["body"]["options"] = {}
-        doc["body"]["options_schema"] = {}
-        del doc["body"]["fsm"]["states"]["start"]["transitions"][0]["priority"]
-        del doc["body"]["fsm"]["states"]["start"]["transitions"][0]["conditions"]
-        del doc["body"]["fsm"]["states"][APPROVAL_STATE]["transitions"][0]["priority"]
-
-        _, result = load_executable(doc, origin="model", resolver=_ALL)
-
-        assert any(
-            f"body.handlers binds {APPROVAL_GATE_HANDLER!r}" in m
-            for m in _lines(result, "model")
-        ), result.errors
-
     def test_a_model_document_with_a_non_draft_lifecycle_is_refused_as_before(self):
         doc = _plain_doc()
         doc["lifecycle"] = "verified"
@@ -656,8 +626,8 @@ class TestV7RefusesWhatBindsCode:
         _refused(doc, "model", "lifecycle", origin="model")
 
     def test_a_name_in_a_refusal_is_capped_and_stripped(self):
-        doc = _with_field("handlers")
-        doc["body"]["handlers"][0]["handler"] = "evil\x1b[31m" + "x" * 100
+        doc = _with_field("hooks")
+        doc["body"]["run"]["hooks"][0]["hook"] = "evil\x1b[31m" + "x" * 100
 
         _, result = load_executable(doc, origin="model", resolver=_ALL)
 
@@ -677,17 +647,15 @@ class TestTheValidatorIsNeverStricterThanTheLoader:
 
     def _cases(self) -> dict[str, dict[str, Any]]:
         bound = _doc()
-        bound["body"]["handlers"] = [
-            {"handler": "agents.limiter", "on": "state", "states": ["start"]}
-        ]
+        bound["body"]["run"] = {"hooks": [{"hook": "agents.after", "at": "after_run"}]}
         missing_default = _doc()
         del missing_default["body"]["options"]["limit"]
         return {
             "template": _doc(),
             "plain": _plain_doc(),
             "bound": bound,
-            "gate": _gate_doc(claim=True, bound=True, state="base"),
-            "claim only": _gate_doc(claim=True, bound=False, state="none"),
+            "gate": _gate_doc(claim=True, state="base"),
+            "claim only": _gate_doc(claim=True, state="none"),
             "no default": missing_default,
             "generator": _doc(body={"generator": "g.one"}),
         }

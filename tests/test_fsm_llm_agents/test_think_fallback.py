@@ -21,6 +21,7 @@ import pytest
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.parallel_react import ParallelReactAgent
 from fsm_llm.agents.pattern_graph import graph_step_ceiling
+from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.reflexion import ReflexionAgent
 from fsm_llm.core.definitions import (
@@ -249,11 +250,8 @@ class TestUnknownToolIsNotEvidence:
         assert loops <= max_loops
 
     def test_unknown_tool_feedback_names_it_and_counts_as_stall(self):
-        from fsm_llm.agents.handlers import AgentHandlers
-
-        handlers = AgentHandlers(_make_registry())
-        handlers._current_iteration = 2
-        ctx = {"tool_name": "made_up", "tool_input": {}, "should_terminate": True}
+        handlers = StepTools(_make_registry())
+        ctx = {"tool_name": "made_up", "tool_input": {}, "should_terminate": False}
 
         first = handlers.execute_tool(ctx)
         assert "made_up" in first["tool_result"]
@@ -397,11 +395,12 @@ class TestUnknownToolThenRealTool:
             assert any(e["success"] is True for e in steps), steps
 
     def test_unknown_name_clears_selection(self):
-        from fsm_llm.agents.handlers import AgentHandlers
-
-        handlers = AgentHandlers(_make_registry())
-        handlers._current_iteration = 2
-        ctx = {"tool_name": "made_up", "tool_input": {"a": 1}, "should_terminate": True}
+        handlers = StepTools(_make_registry())
+        ctx = {
+            "tool_name": "made_up",
+            "tool_input": {"a": 1},
+            "should_terminate": False,
+        }
 
         delta = handlers.execute_tool(ctx)
         assert "tool_name" in delta and delta["tool_name"] is None

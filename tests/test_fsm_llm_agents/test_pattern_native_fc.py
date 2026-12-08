@@ -132,7 +132,7 @@ class TestNativeFcIsAPatternAgent:
     def test_the_file_binds_no_handler_and_the_agent_no_state_of_a_run(self):
         agent = _agent()
 
-        assert load_envelope("native_fc").body.handlers == []
+        assert load_envelope("native_fc").requires.handlers == []
         assert agent._graph is True
         assert sorted(agent._primitives) == [
             "native_fc_forced",
@@ -508,11 +508,10 @@ class TestFailClosed:
             agent.run("go")
         assert llm.requests == []
 
-    def test_a_file_that_needs_tools_and_binds_no_gate_runs_the_refusal(self):
+    def test_a_file_that_needs_tools_and_applies_a_runner_runs_the_refusal(self):
         agent = _agent()
 
-        assert agent._executes_tools is True
-        assert agent._gate is False and agent._react_loop is False
+        assert agent._executes_tools is True and agent._ungated_runner is True
 
     def test_an_empty_registry_is_refused(self):
         with pytest.raises(AgentError, match="empty tool registry"):

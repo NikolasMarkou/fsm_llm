@@ -1,7 +1,7 @@
 """The run hooks of a pattern file and the react presets (plan a555dcfe step 21, D-032).
 
 ``PatternAgent.run`` is the one seam: ``before_run`` once, then attempts (each with its own
-``HandlerContext``) whose ``after_run`` hooks may reject with a ``Retry``; ``on_iteration`` hooks run
+``HookContext``) whose ``after_run`` hooks may reject with a ``Retry``; ``on_iteration`` hooks run
 at every step AFTER the HITL driver and write through a writer that refuses an internal-prefixed key.
 ``VerifiedReactAgent`` and ``AutoMemoryReactAgent`` are thin classes over the presets
 ``patterns/verified_react.json`` and ``patterns/auto_memory.json``. Census rows: D1 (order against the
@@ -23,11 +23,17 @@ from fsm_llm.agents import (
     VerifiedReactAgent,
 )
 from fsm_llm.agents import pattern_files as pf
+from fsm_llm.agents.base import BaseAgent
 from fsm_llm.agents.constants import ContextKeys, StopReason
 from fsm_llm.agents.definitions import AgentResult, AgentTrace
-from fsm_llm.agents.handlers.context import HandlerContext
 from fsm_llm.agents.pattern_agent import PatternAgent
-from fsm_llm.agents.run_hooks import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, Retry
+from fsm_llm.agents.run_hooks import (
+    RUN_ATTEMPT,
+    RUN_RESULT,
+    RUN_TASK,
+    HookContext,
+    Retry,
+)
 from fsm_llm.agents.run_hooks import hooks as hook_lib
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import AgentError
@@ -35,7 +41,6 @@ from fsm_llm.core.definitions.executable import PatternEnvelope, parse_executabl
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables.namespaces import HANDLERS, namespace_resolver
 from tests import pattern_runs as runs
-from tests.handler_react import react_base_document
 
 
 def _result(answer: str = "ok", ok: bool = True) -> AgentResult:
@@ -97,9 +102,10 @@ def _bound(monkeypatch, name: str, factory: Any) -> None:
 
 def _hooked(hooks: list[tuple[str, str]], **kw: Any) -> PatternAgent:
     """A PatternAgent over a copy of the react document that binds *hooks* ``(name, at)``."""
-    doc = react_base_document()
+    doc = pf.load_document("react")
     doc["id"] = "user.hooked"
-    doc["body"]["run"]["hooks"] = [{"hook": n, "at": at} for n, at in hooks]
+    doc["lifecycle"] = "draft"
+    doc["body"]["run"] = {"hooks": [{"hook": n, "at": at} for n, at in hooks]}
     envelope = parse_executable(doc)
     assert isinstance(envelope, PatternEnvelope)
     return PatternAgent(
@@ -267,7 +273,7 @@ class TestRecallAndRemember:
         assert len(store) == 1  # the rejected attempt stopped the chain before remember
 
     def test_a_missing_memory_object_is_a_named_error(self):
-        ctx = HandlerContext()
+        ctx = HookContext()
         for factory in (hook_lib.memory_recall, hook_lib.memory_remember):
             with pytest.raises(AgentError, match="'memory'"):
                 factory(ctx, None)
@@ -380,16 +386,18 @@ class TestFileStreamKeepsTheOriginalTask:
         assert seen == {"task": "go", "attempt": 0}
 
 
-class TestOnIterationRunsAfterTheHitlDriver:
+class TestOnIterationRunsAfterTheBaseStep:
     def _agent(self, monkeypatch, events: list[str], hook: Any):
         _bound(monkeypatch, "test.step", lambda ctx, b: hook)
         agent = _hooked([("test.step", "on_iteration")])
         monkeypatch.setattr(
-            agent, "_handle_hitl_approval", lambda api, cid: events.append("driver")
+            BaseAgent,
+            "_on_loop_iteration",
+            lambda self, api, cid, iteration: events.append("base"),
         )
         return agent
 
-    def test_the_driver_runs_first_and_the_hook_gets_the_step_a_reader_and_a_writer(
+    def test_the_base_step_runs_first_and_the_hook_gets_the_step_a_reader_and_a_writer(
         self, monkeypatch
     ):
         events: list[str] = []
@@ -402,10 +410,10 @@ class TestOnIterationRunsAfterTheHitlDriver:
 
         self._agent(monkeypatch, events, hook)._on_loop_iteration(api, "cid", 3)
 
-        assert events == ["driver", "hook3"]
+        assert events == ["base", "hook3"]
         api.update_context.assert_called_once_with("cid", {"note": 1})
 
-    def test_a_hook_that_raises_does_not_skip_the_driver_and_the_error_propagates(
+    def test_a_hook_that_raises_does_not_skip_the_base_step_and_the_error_propagates(
         self, monkeypatch
     ):
         events: list[str] = []
@@ -417,16 +425,16 @@ class TestOnIterationRunsAfterTheHitlDriver:
         with pytest.raises(RuntimeError, match="hook failed"):
             agent._on_loop_iteration(MagicMock(), "cid", 1)
 
-        assert events == ["driver"]
+        assert events == ["base"]
 
-    def test_a_driver_that_raises_runs_no_hook(self, monkeypatch):
+    def test_a_base_step_that_raises_runs_no_hook(self, monkeypatch):
         events: list[str] = []
         agent = self._agent(monkeypatch, events, lambda i, r, w: events.append("hook"))
 
-        def refuse(api, cid):
+        def refuse(self, api, cid, iteration):
             raise AgentError("denied")
 
-        monkeypatch.setattr(agent, "_handle_hitl_approval", refuse)
+        monkeypatch.setattr(BaseAgent, "_on_loop_iteration", refuse)
         with pytest.raises(AgentError, match="denied"):
             agent._on_loop_iteration(MagicMock(), "cid", 1)
 
@@ -445,7 +453,7 @@ class TestOnIterationRunsAfterTheHitlDriver:
 
     def test_the_reflection_hook_writes_only_agent_feedback_on_its_cadence(self):
         written: list[dict[str, Any]] = []
-        ctx = HandlerContext(config=AgentConfig(model="m", reflect_every_n=2))
+        ctx = HookContext(config=AgentConfig(model="m", reflect_every_n=2))
         reflect = hook_lib.periodic_reflection(ctx, None)
 
         for step in (1, 2, 3, 4):
@@ -457,7 +465,7 @@ class TestOnIterationRunsAfterTheHitlDriver:
         """Plan 791517ca step 3: a graph think turn takes several core steps and consumes the feedback only
         at its ``select`` step, so the hook fires twice before a read; the second firing must not repeat
         the note (pending executor feedback of another text is still kept ahead of it)."""
-        ctx = HandlerContext(config=AgentConfig(model="m", reflect_every_n=1))
+        ctx = HookContext(config=AgentConfig(model="m", reflect_every_n=1))
         reflect = hook_lib.periodic_reflection(ctx, None)
         data: dict[str, Any] = {}
 
@@ -479,10 +487,9 @@ class TestOnIterationRunsAfterTheHitlDriver:
         agent = ReactAgent(
             runs._tools(), config=runs._config(), llm_interface=runs.ScriptedModel()
         )
-        monkeypatch.setattr(agent, "_handle_hitl_approval", lambda api, cid: None)
         monkeypatch.setattr(
             agent,
-            "_handler_context",
+            "_hook_context",
             lambda: pytest.fail("a context was built with no on_iteration hook"),
         )
 
@@ -502,7 +509,7 @@ class TestTheSeamShapes:
         _bound(monkeypatch, "test.list", lambda ctx, b: [])
         for at in ("before_run", "after_run", "on_iteration"):
             agent = _hooked([("test.list", at)])
-            with pytest.raises(AgentError, match="is a handler, not a hook"):
+            with pytest.raises(AgentError, match="is not a hook"):
                 if at == "on_iteration":
                     agent._on_loop_iteration(MagicMock(), "cid", 1)
                 else:
@@ -557,8 +564,8 @@ class TestPresetsAndClasses:
         react, flat = pf.load_envelope("react"), pf.load_envelope(name)
 
         assert body["extends"] == "react"
-        assert not {"fsm", "handlers", "variants"} & set(body)
-        assert flat.body.fsm == react.body.fsm and flat.body.handlers == []
+        assert not {"fsm", "variants"} & set(body)
+        assert flat.body.fsm == react.body.fsm
         assert flat.body.variants == react.body.variants
         assert flat.requires.executables == ["react"]
         assert flat.body.run.agent_type is None  # the id of the preset names its runs

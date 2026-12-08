@@ -63,7 +63,12 @@ def test_no_orphan_fixture_and_no_case_without_a_file():
 
 
 def test_every_exported_builder_has_a_case():
-    used = {n for build, _ in corpus.CASES.values() for n in build.__code__.co_names}
+    used = {
+        n
+        for build, _ in corpus.CASES.values()
+        if hasattr(build, "__code__")  # a frozen case is data, not a builder call
+        for n in build.__code__.co_names
+    }
     builders = {n for n in fd.__all__ if n.startswith("build_")}
     assert builders - used == set()
 

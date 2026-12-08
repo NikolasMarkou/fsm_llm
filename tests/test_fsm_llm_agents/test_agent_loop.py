@@ -1,18 +1,21 @@
 from __future__ import annotations
 
-"""Tests for fsm_llm.agents.handlers module."""
+"""The loop helpers of the agents package: ``agents.base.loop`` (limiters, forced stop, freshness),
+``agents.base.recording`` and the step executor of Plan-and-Execute (``plan_execute_steps.StepTools``)."""
 
 from typing import ClassVar
 
 import pytest
 
-from fsm_llm.agents.constants import ContextKeys, Defaults, StopReason
-from fsm_llm.agents.handlers import (
-    AgentHandlers,
-    is_forced_verdict,
+from fsm_llm.agents.base.loop import (
+    ThinkTurnLimiter,
+    concluded_on_evidence,
+    forced_stop_skip,
     make_fresh_keys_handler,
     make_iteration_limiter,
 )
+from fsm_llm.agents.constants import ContextKeys, Defaults, StopReason
+from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.tools import ToolRegistry, tool
 
 
@@ -33,12 +36,12 @@ def _make_registry() -> ToolRegistry:
     return registry
 
 
-class TestAgentHandlers:
-    """Tests for AgentHandlers."""
+class TestStepToolsAndTheThinkTurnLimiter:
+    """``StepTools.execute_tool`` and ``ThinkTurnLimiter.check_iteration_limit``."""
 
     def test_execute_tool_success(self):
         registry = _make_registry()
-        handlers = AgentHandlers(registry)
+        handlers = StepTools(registry)
 
         context = {
             ContextKeys.TOOL_NAME: "echo",
@@ -55,7 +58,7 @@ class TestAgentHandlers:
 
     def test_execute_tool_with_kwargs(self):
         registry = _make_registry()
-        handlers = AgentHandlers(registry)
+        handlers = StepTools(registry)
 
         context = {
             ContextKeys.TOOL_NAME: "add",
@@ -69,7 +72,7 @@ class TestAgentHandlers:
 
     def test_execute_tool_none_selected(self):
         registry = _make_registry()
-        handlers = AgentHandlers(registry)
+        handlers = StepTools(registry)
 
         context = {
             ContextKeys.TOOL_NAME: "none",
@@ -80,7 +83,7 @@ class TestAgentHandlers:
 
     def test_execute_tool_no_tool_name(self):
         registry = _make_registry()
-        handlers = AgentHandlers(registry)
+        handlers = StepTools(registry)
 
         context = {ContextKeys.TOOL_NAME: None, ContextKeys.OBSERVATIONS: []}
         result = handlers.execute_tool(context)
@@ -88,7 +91,7 @@ class TestAgentHandlers:
 
     def test_execute_tool_nonexistent(self):
         registry = _make_registry()
-        handlers = AgentHandlers(registry)
+        handlers = StepTools(registry)
 
         context = {
             ContextKeys.TOOL_NAME: "nonexistent",
@@ -104,7 +107,7 @@ class TestAgentHandlers:
     def test_execute_tool_string_input_normalized(self):
         """String tool_input should be normalized to dict."""
         registry = _make_registry()
-        handlers = AgentHandlers(registry)
+        handlers = StepTools(registry)
 
         context = {
             ContextKeys.TOOL_NAME: "echo",
@@ -117,7 +120,7 @@ class TestAgentHandlers:
     def test_execute_tool_clears_selection(self):
         """After execution, tool selection keys should be cleared."""
         registry = _make_registry()
-        handlers = AgentHandlers(registry)
+        handlers = StepTools(registry)
 
         context = {
             ContextKeys.TOOL_NAME: "echo",
@@ -130,7 +133,7 @@ class TestAgentHandlers:
 
     def test_execute_tool_accumulates_observations(self):
         registry = _make_registry()
-        handlers = AgentHandlers(registry)
+        handlers = StepTools(registry)
 
         existing = ["[Step 1] Previous observation"]
         context = {
@@ -143,7 +146,7 @@ class TestAgentHandlers:
 
     def test_execute_tool_prunes_observations(self):
         registry = _make_registry()
-        handlers = AgentHandlers(registry)
+        handlers = StepTools(registry)
 
         # Create more than MAX_OBSERVATIONS existing observations
         existing = [f"[Step {i}] Obs {i}" for i in range(Defaults.MAX_OBSERVATIONS + 5)]
@@ -157,7 +160,7 @@ class TestAgentHandlers:
 
     def test_execute_tool_builds_trace(self):
         registry = _make_registry()
-        handlers = AgentHandlers(registry)
+        handlers = StepTools(registry)
 
         context = {
             ContextKeys.TOOL_NAME: "echo",
@@ -172,8 +175,7 @@ class TestAgentHandlers:
         assert trace[0]["action"] == "echo({'input': 'test'})"
 
     def test_check_iteration_limit_below(self):
-        registry = _make_registry()
-        handlers = AgentHandlers(registry)
+        handlers = ThinkTurnLimiter()
 
         context = {"_max_iterations": 10}
         result = handlers.check_iteration_limit(context)
@@ -183,8 +185,7 @@ class TestAgentHandlers:
     def test_check_iteration_limit_reached(self):
         # LOOP-04 (D-028 of plan 06a5ec0a): think exits are counted; the flag
         # lands when the cycle closes (act exit) with count >= max - 1.
-        registry = _make_registry()
-        handlers = AgentHandlers(registry)
+        handlers = ThinkTurnLimiter()
 
         think = {"_max_iterations": 2, ContextKeys.CURRENT_STATE: "think"}
         act = {"_max_iterations": 2, ContextKeys.CURRENT_STATE: "act"}
@@ -197,7 +198,7 @@ class TestAgentHandlers:
         assert result[ContextKeys.SHOULD_TERMINATE] is True
 
     def test_check_iteration_limit_counts_only_think_exits(self):
-        handlers = AgentHandlers(_make_registry())
+        handlers = ThinkTurnLimiter()
         ctx = {"_max_iterations": 6}
         counts = []
         for state in ("think", "act") * 4:
@@ -208,14 +209,14 @@ class TestAgentHandlers:
             assert ContextKeys.MAX_ITERATIONS_REACHED not in out
         assert counts == [1, 1, 2, 2, 3, 3, 4, 4]
         # The first transition has no _current_state yet: it leaves think.
-        assert AgentHandlers(_make_registry()).check_iteration_limit(ctx) == {
+        assert ThinkTurnLimiter().check_iteration_limit(ctx) == {
             ContextKeys.ITERATION_COUNT: 1
         }
 
     def test_check_iteration_limit_never_flags_on_a_think_exit(self):
         # The think -> act decision is already made; a flag there would skip
         # the cycle's tool, so max_iterations=1 still runs one tool.
-        handlers = AgentHandlers(_make_registry())
+        handlers = ThinkTurnLimiter()
         out = handlers.check_iteration_limit(
             {"_max_iterations": 1, ContextKeys.CURRENT_STATE: "think"}
         )
@@ -225,27 +226,10 @@ class TestAgentHandlers:
         )
         assert out[ContextKeys.MAX_ITERATIONS_REACHED] is True
 
-    def test_check_iteration_limit_approved_exit_keeps_the_call(self):
-        handlers = AgentHandlers(_make_registry())
-        base = {"_max_iterations": 2}
-        handlers.check_iteration_limit({**base, ContextKeys.CURRENT_STATE: "think"})
-        approved = handlers.check_iteration_limit(
-            {
-                **base,
-                ContextKeys.CURRENT_STATE: "await_approval",
-                ContextKeys.APPROVAL_GRANTED: True,
-            }
-        )
-        assert ContextKeys.MAX_ITERATIONS_REACHED not in approved
-        closed = handlers.check_iteration_limit(
-            {**base, ContextKeys.CURRENT_STATE: "act"}
-        )
-        assert closed[ContextKeys.MAX_ITERATIONS_REACHED] is True
-
     def test_check_iteration_limit_forces_the_stop_before_the_ceiling(self):
         # 4-turn cycles (Reflexion) would reach the 3x ceiling first; the stop
         # is forced FORCED_STOP_MARGIN transitions before it.
-        handlers = AgentHandlers(_make_registry())
+        handlers = ThinkTurnLimiter()
         ctx = {"_max_iterations": 10}
         ceiling = 10 * Defaults.FSM_BUDGET_MULTIPLIER
         flagged_at = None
@@ -267,7 +251,7 @@ class TestAgentHandlers:
         registry.register_function(
             lambda params: runs.append("ran") or "ok", name="echo", description="E"
         )
-        handlers = AgentHandlers(registry)
+        handlers = StepTools(registry)
         delta = handlers.execute_tool(
             {
                 ContextKeys.TOOL_NAME: "echo",
@@ -283,7 +267,7 @@ class TestAgentHandlers:
 
     def test_no_tool_warning_is_carried_as_feedback(self):
         # LOOP-06: tool_result is compacted away before think reads it.
-        handlers = AgentHandlers(_make_registry())
+        handlers = StepTools(_make_registry())
         handlers._current_iteration = 2
         delta = handlers.execute_tool({ContextKeys.TOOL_NAME: None})
         assert "WARNING" in delta[ContextKeys.AGENT_FEEDBACK]
@@ -291,7 +275,7 @@ class TestAgentHandlers:
 
     def test_step_numbers_keep_rising_after_observations_are_pruned(self):
         # LOOP-16: numbers come from the unpruned trace, not observations.
-        handlers = AgentHandlers(_make_registry())
+        handlers = StepTools(_make_registry())
         trace = [{"iteration": i} for i in range(1, 26)]
         observations = [f"[Step {i}]" for i in range(6, 26)]
         delta = handlers.execute_tool(
@@ -315,14 +299,14 @@ class TestMakeIterationLimiter:
     }
 
     def test_count_increments_below_threshold(self):
-        limiter = make_iteration_limiter(10, self._FORCED)
+        limiter = make_iteration_limiter(10, self._FORCED, context_max_key="_max")
         assert limiter({}) == {ContextKeys.ITERATION_COUNT: 1}
         assert limiter({ContextKeys.ITERATION_COUNT: 3}) == {
             ContextKeys.ITERATION_COUNT: 4
         }
 
     def test_triggers_at_max_minus_one(self):
-        limiter = make_iteration_limiter(5, self._FORCED)
+        limiter = make_iteration_limiter(5, self._FORCED, context_max_key="_max")
         assert limiter({ContextKeys.ITERATION_COUNT: 2}) == {
             ContextKeys.ITERATION_COUNT: 3
         }
@@ -332,11 +316,11 @@ class TestMakeIterationLimiter:
         }
 
     def test_max_iterations_one_triggers_on_first_call(self):
-        limiter = make_iteration_limiter(1, self._FORCED)
+        limiter = make_iteration_limiter(1, self._FORCED, context_max_key="_max")
         assert limiter({})[ContextKeys.SHOULD_TERMINATE] is True
 
     def test_max_iterations_two_triggers_on_first_call(self):
-        limiter = make_iteration_limiter(2, self._FORCED)
+        limiter = make_iteration_limiter(2, self._FORCED, context_max_key="_max")
         result = limiter({})
         assert result[ContextKeys.ITERATION_COUNT] == 1
         assert result[ContextKeys.CHECKER_PASSED] is True
@@ -354,7 +338,7 @@ class TestMakeIterationLimiter:
 
     def test_forced_keys_returned_verbatim_and_copied(self):
         forced = {ContextKeys.ALL_COLLECTED: True, ContextKeys.SHOULD_TERMINATE: True}
-        limiter = make_iteration_limiter(1, forced)
+        limiter = make_iteration_limiter(1, forced, context_max_key="_max")
         forced[ContextKeys.ALL_COLLECTED] = False
         result = limiter({})
         assert result == {
@@ -372,7 +356,7 @@ class TestEmptyToolInputRecovery:
     def _run(self, fn, schema):
         registry = ToolRegistry()
         registry.register_function(fn, name="spy", parameter_schema=schema)
-        handlers = AgentHandlers(registry)
+        handlers = StepTools(registry)
         context = {
             ContextKeys.TOOL_NAME: "spy",
             ContextKeys.TOOL_INPUT: None,
@@ -441,7 +425,7 @@ class TestEmptyInputListParamRecovery:
             ContextKeys.TASK: self._TASK,
             ContextKeys.OBSERVATIONS: [],
         }
-        return AgentHandlers(registry).execute_tool(context)
+        return StepTools(registry).execute_tool(context)
 
     def test_list_str_param_runs_with_task_list(self):
         received: list[object] = []
@@ -476,7 +460,7 @@ class TestEmptyInputListParamRecovery:
             ContextKeys.TASK: self._TASK,
             ContextKeys.OBSERVATIONS: [],
         }
-        result = AgentHandlers(registry).execute_tool(context)
+        result = StepTools(registry).execute_tool(context)
         assert result[ContextKeys.TOOL_STATUS] == "success"
         assert received == [[self._TASK]]
 
@@ -524,31 +508,9 @@ class TestMakeFreshKeysHandler:
             ContextKeys.PLAN_STEPS: None,
         }
 
-    def test_stash_moves_the_previous_value(self):
-        refresh = make_fresh_keys_handler(
-            [ContextKeys.DRAFT_OUTPUT, ContextKeys.CHECKER_FEEDBACK],
-            stash={ContextKeys.DRAFT_OUTPUT: ContextKeys.PREVIOUS_DRAFT},
-        )
-        delta = refresh(
-            {ContextKeys.DRAFT_OUTPUT: "v1", ContextKeys.CHECKER_FEEDBACK: "fix x"}
-        )
-        assert delta == {
-            ContextKeys.DRAFT_OUTPUT: None,
-            ContextKeys.PREVIOUS_DRAFT: "v1",
-            ContextKeys.CHECKER_FEEDBACK: None,
-        }
-
-    def test_unset_stashed_key_keeps_the_older_stash(self):
-        refresh = make_fresh_keys_handler(
-            [ContextKeys.DRAFT_OUTPUT],
-            stash={ContextKeys.DRAFT_OUTPUT: ContextKeys.PREVIOUS_DRAFT},
-        )
-        assert refresh({ContextKeys.PREVIOUS_DRAFT: "v0"}) == {}
-
     @pytest.mark.parametrize(
         "flags",
         [
-            {ContextKeys.MAX_ITERATIONS_REACHED: True},
             {ContextKeys.FORCED_STOP_REASON: StopReason.FORCED_PASS},
             {ContextKeys.FORCED_STOP_REASON: StopReason.STALLED},
         ],
@@ -566,6 +528,7 @@ class TestMakeFreshKeysHandler:
         "flags",
         [
             {},
+            {ContextKeys.MAX_ITERATIONS_REACHED: True},
             {ContextKeys.MAX_ITERATIONS_REACHED: False},
             {ContextKeys.MAX_ITERATIONS_REACHED: "true"},
             {ContextKeys.FORCED_STOP_REASON: StopReason.ANSWERED},
@@ -590,159 +553,22 @@ class TestMakeFreshKeysHandler:
         with pytest.raises(ValueError, match="at least one key"):
             make_fresh_keys_handler([])
 
-    def test_stash_for_unlisted_key_rejected(self):
-        with pytest.raises(ValueError, match="not refreshed"):
-            make_fresh_keys_handler(
-                [ContextKeys.CRITIQUE],
-                stash={ContextKeys.DRAFT_OUTPUT: ContextKeys.PREVIOUS_DRAFT},
-            )
 
-    @pytest.mark.parametrize("target", ["previous_critique", "_previous_draft"])
-    def test_stash_target_outside_dropped_keys_rejected(self, target):
-        with pytest.raises(ValueError, match="RESULT_DROPPED_CONTEXT_KEYS"):
-            make_fresh_keys_handler(
-                [ContextKeys.CRITIQUE], stash={ContextKeys.CRITIQUE: target}
-            )
-
-    def test_is_forced_verdict_needs_strict_true(self):
-        forced = {ContextKeys.MAX_ITERATIONS_REACHED: True}
-        assert is_forced_verdict(True, forced) is True
-        assert is_forced_verdict(1, forced) is False
-        assert is_forced_verdict(True, {}) is False
-
-
-_HANDLER_MODULE_OF = {
-    "AgentHandlers": "executor",
-    "ThinkTurnLimiter": "limiters",
-    "make_iteration_limiter": "limiters",
-    "approval_grant": "approval",
-    "call_label": "approval",
-    "call_ran": "approval",
-    "refusal_record": "approval",
-    "forced_stop_skip": "forced",
-    "recorded_forced_reason": "forced",
-    "concluded_on_evidence": "forced",
-    "is_forced_verdict": "forced",
-    "next_step_number": "recording",
-    "with_feedback": "recording",
-    "record_tool_step": "recording",
-    "make_fresh_keys_handler": "freshness",
-    "run_evaluation_fn": "run_guards",
-    "RunEndingErrorHolder": "run_guards",
-}
-
-
-class TestHandlersPackageLayout:
-    """``agents/handlers.py`` is a package at the same dotted path (plan d454fd62, step 88)."""
-
-    def test_the_facade_names_exactly_the_public_names(self):
-        import fsm_llm.agents.handlers as package
-
-        assert set(package.__all__) == {*_HANDLER_MODULE_OF, "RUN_ENDING_ERRORS"}
-        assert len(package.__all__) == len(set(package.__all__)) == 18
-        for name in package.__all__:
-            assert hasattr(package, name), name
-
-    def test_each_name_is_defined_in_its_group_module(self):
-        import fsm_llm.agents.handlers as package
-
-        for name, module in _HANDLER_MODULE_OF.items():
-            assert getattr(package, name).__module__ == (
-                f"fsm_llm.agents.handlers.{module}"
-            ), name
-        # a tuple has no __module__: the facade binds the one tuple of its module
-        from fsm_llm.agents.handlers import run_guards
-
-        assert package.RUN_ENDING_ERRORS is run_guards.RUN_ENDING_ERRORS
-
-    def test_a_private_name_and_the_old_module_attributes_are_not_on_the_package(self):
-        import fsm_llm.agents.handlers as package
-
-        for name in ("_CONCLUDE_VERDICTS", "logger", "clear_keys_delta", "ToolCall"):
-            assert not hasattr(package, name), name
-        from fsm_llm.agents.handlers import forced
-
-        assert set(forced._CONCLUDE_VERDICTS) == {"think"}
-
-    def test_agent_handlers_still_inherits_the_think_turn_limiter(self):
-        from fsm_llm.agents.handlers import AgentHandlers, ThinkTurnLimiter
-
-        assert AgentHandlers.__mro__[:3] == (AgentHandlers, ThinkTurnLimiter, object)
-        assert "check_iteration_limit" not in vars(AgentHandlers)
-
-    def test_a_log_record_is_named_after_its_module(self):
-        from loguru import logger
-
-        from fsm_llm.agents.handlers import (
-            RunEndingErrorHolder,
-            ThinkTurnLimiter,
-            forced_stop_skip,
-            record_tool_step,
-        )
-
-        names: list[str] = []
-        logger.enable("fsm_llm")
-        sink = logger.add(lambda m: names.append(m.record["name"]), level="DEBUG")
-        try:
-            forced_stop_skip({ContextKeys.MAX_ITERATIONS_REACHED: True})
-            ThinkTurnLimiter().check_iteration_limit({})
-            record_tool_step(
-                {ContextKeys.OBSERVATIONS: ["o"] * 25},
-                tool_name="t",
-                shown_input={},
-                observation="r",
-                status="success",
-                thought="",
-                action="a",
-            )
-            holder = RunEndingErrorHolder()
-            from fsm_llm.agents import AgentTimeoutError
-
-            holder.capture(AgentTimeoutError(1.0))
-            holder.capture(AgentTimeoutError(2.0))
-        finally:
-            logger.remove(sink)
-            logger.disable("fsm_llm")
-        assert set(names) == {
-            "fsm_llm.agents.handlers.forced",
-            "fsm_llm.agents.handlers.limiters",
-            "fsm_llm.agents.handlers.recording",
-            "fsm_llm.agents.handlers.run_guards",
-        }
-
-
-class TestHandlerHelperEdges:
-    """Edges of the module-level helpers that no pattern test reaches (step 88 mutation proof).
+class TestLoopHelperEdges:
+    """Edges of the loop helpers that no pattern test reaches (step 88 mutation proof).
 
     Each case was a surviving mutant of the split: only a 400-program differential
     saw it, no test did.
     """
 
-    def test_approval_grant_names_the_tool_as_text(self):
-        from fsm_llm.agents.handlers import approval_grant
-
-        assert approval_grant(5, None) == {"tool_name": "5", "parameters": {}}
-        assert approval_grant(None, {"x": 1})["tool_name"] == "None"
-
-    @pytest.mark.parametrize("trace", [None, "ran", {"action": "t({})"}, 3])
-    def test_call_ran_is_false_for_anything_but_a_trace_list(self, trace):
-        from fsm_llm.agents.handlers import call_label, call_ran
-
-        assert call_ran(trace, "t", {}) is False
-        assert call_ran([{"action": call_label("t", {})}], "t", {}) is True
-
     @pytest.mark.parametrize("flag", [1, "true", [1], None, False])
     def test_forced_stop_skip_needs_a_strict_true(self, flag):
-        from fsm_llm.agents.handlers import forced_stop_skip
-
         assert forced_stop_skip({ContextKeys.MAX_ITERATIONS_REACHED: flag}) is None
         delta = forced_stop_skip({ContextKeys.MAX_ITERATIONS_REACHED: True})
         assert delta[ContextKeys.SHOULD_TERMINATE] is True
 
     @pytest.mark.parametrize("verdict", [1, "true", "yes", [True]])
     def test_concluded_on_evidence_needs_a_strict_true_verdict(self, verdict):
-        from fsm_llm.agents.handlers import concluded_on_evidence
-
         context = {ContextKeys.OBSERVATION_COUNT: 1}
         assert (
             concluded_on_evidence("think", {**context, "should_terminate": verdict})
@@ -755,8 +581,6 @@ class TestHandlerHelperEdges:
 
     @pytest.mark.parametrize("count", [0, -1, None, "2"])
     def test_concluded_on_evidence_needs_an_observation(self, count):
-        from fsm_llm.agents.handlers import concluded_on_evidence
-
         context = {ContextKeys.SHOULD_TERMINATE: True}
         assert (
             concluded_on_evidence(
@@ -766,8 +590,6 @@ class TestHandlerHelperEdges:
         )
 
     def test_concluded_on_evidence_reads_the_verdict_of_the_state_it_leaves(self):
-        from fsm_llm.agents.handlers import concluded_on_evidence
-
         passed = {ContextKeys.EVALUATION_PASSED: True, ContextKeys.OBSERVATION_COUNT: 1}
         terminate = {
             ContextKeys.SHOULD_TERMINATE: True,
@@ -781,8 +603,6 @@ class TestHandlerHelperEdges:
         assert concluded_on_evidence("act", {**passed, **terminate}) is False
 
     def test_the_limiter_keeps_a_flag_a_forcing_handler_recorded(self):
-        from fsm_llm.agents.handlers import ThinkTurnLimiter
-
         base = {
             ContextKeys.CURRENT_STATE: "think",
             ContextKeys.SHOULD_TERMINATE: True,

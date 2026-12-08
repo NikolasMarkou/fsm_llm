@@ -576,7 +576,7 @@ class TestADaPTBudgetErrorsPropagate:
         assert llm.sub_tasks_seen == ["sub one"]
 
     def test_holder_contract(self):
-        from fsm_llm.agents.handlers import RunEndingErrorHolder
+        from fsm_llm.agents.run_guards import RunEndingErrorHolder
 
         holder = RunEndingErrorHolder()
         holder.raise_if_set()  # empty: no-op

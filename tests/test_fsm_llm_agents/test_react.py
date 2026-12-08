@@ -7,9 +7,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from fsm_llm.agents.base.loop import ThinkTurnLimiter
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.handlers import AgentHandlers
+from fsm_llm.agents.parallel_react import ParallelReactAgent
 from fsm_llm.agents.react import ReactAgent
 from fsm_llm.core.definitions import (
     AgentError,
@@ -21,7 +22,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolRegistry
-from tests.handler_react import HandlerReactAgent
 from tests.test_fsm_llm_agents.support import _make_registry
 
 
@@ -62,8 +62,8 @@ class TestReactAgentCreation:
 class TestReactAgentHitlGating:
     """Regression tests for F-01 (plan_2026-05-29_1d66f861 / D-001).
 
-    The await_approval FSM state must be built whenever the runtime approval
-    gate is active. Approval is policy-driven; a per-tool requires_approval
+    The approval variant of the graph must be built whenever the runtime
+    approval gate is active. Approval is policy-driven; a per-tool requires_approval
     attribute must NOT be required to activate gating, otherwise a policy-only
     HITL config (the documented usage) executes tools un-gated.
     """
@@ -93,16 +93,14 @@ class TestReactAgentHitlGating:
         agent = ReactAgent(tools=_make_registry(), hitl=hitl)
         assert agent._hitl_active is False
 
-    def test_policy_only_builds_await_approval_state(self):
-        # The FSM that run() would build for a policy-only HITL must contain the
-        # await_approval gate state; otherwise the gate handler sets
-        # approval_required=True with no state to intercept it and the tool
-        # executes before _handle_hitl_approval can request approval.
-        from tests.handler_react import build_react_fsm
-
+    def test_policy_only_flags_every_call_state_for_approval(self):
+        # The FSM that run() builds for a policy-only HITL must ask: without the flag a
+        # call state applies the tool and the policy is never consulted.
         agent = ReactAgent(tools=_make_registry(), hitl=self._policy_only_hitl())
-        fsm = build_react_fsm(agent.tools, include_approval_state=agent._hitl_active)
-        assert "await_approval" in fsm["states"]
+        states = agent._fsm_for_run("t", None)["states"]
+        calls = {name: s for name, s in states.items() if "call" in s}
+        assert calls
+        assert all(s["set"]["approval_required"] is True for s in calls.values())
 
 
 class _DeterministicMockLLM(LLMInterface):
@@ -143,122 +141,83 @@ class _DeterministicMockLLM(LLMInterface):
         )
 
 
-class TestReactAgentConcurrentRuns:
-    """F9 regression: two overlapping run() calls on the SAME ReactAgent
-    instance (the AgentServer /invoke concurrency scenario, remote.py) must
-    not share an AgentHandlers instance, and must each execute their own
-    tool call and reach their own correct answer.
+class _BatchMockLLM(_DeterministicMockLLM):
+    """Asks for one ``noop`` call on every think turn and never terminates."""
 
-    D-004's first fix (`self._handlers = AgentHandlers(...)` assigned in
-    run(), read back later by `_register_handlers`) did NOT close this race:
-    `_register_handlers` reads `self._handlers` well AFTER the assignment
-    line (after `build_react_fsm()`, `_init_context()`, and entry into
-    `base/runs.py::_standard_run`), so two threads could each reassign
-    `self._handlers` before either's `_register_handlers` read it back — both
-    calls would then bind to whichever assignment landed last. D-014 replaced
-    this with a true call-local `handlers` variable threaded explicitly into
-    `_register_handlers` via `_standard_run`'s `handlers=` parameter, never
-    round-tripped through `self`. See decisions.md D-004/D-013/D-014.
+    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
+        value = {
+            "tool_calls": [{"tool_name": "noop", "tool_input": {}}],
+            "should_terminate": False,
+        }.get(request.field_name)
+        return FieldExtractionResponse(
+            field_name=request.field_name,
+            value=value,
+            confidence=1.0 if value is not None else 0.0,
+            reasoning="mock field extraction",
+            is_valid=value is not None,
+        )
 
-    This test's barrier straddles the ACTUAL vulnerable window: the gap
-    between `AgentHandlers` construction (the first line of `run()`) and its
-    use inside `_register_handlers` (reached only after `build_react_fsm()` +
-    `_init_context()` + entry into `_standard_run`). The prior version of this
-    test synchronized threads inside `execute_tool`, strictly AFTER that
-    window closes, so it could not detect the D-004 race (it passed 20/20
-    alone and only failed ~35% of the time under load — a scheduler lottery,
-    not a reliable reproduction). Patching `build_react_fsm` (called
-    immediately after handlers construction, before `_register_handlers` runs)
-    forces both threads to have already created/assigned their own handlers
-    before either proceeds — the exact interleaving needed to force D-004's
-    shared-instance collision, and the exact interleaving D-014's local
-    variable is immune to.
-    """
 
-    def test_concurrent_run_uses_isolated_handler_instances(self, monkeypatch):
-        """The handler path (plan b6b24aef step 5: the private base, reached through ``HandlerReactAgent``;
-        the presets ran it until plan 791517ca step 3 put them on the graph ``react``)."""
+class TestParallelReactConcurrentRuns:
+    """F9 regression (D-004, D-014 of plan 089d0ec7): two overlapping ``run()`` calls on ONE
+    instance (the AgentServer ``/invoke`` scenario) must each use their own call-local
+    ``ThinkTurnLimiter``. The barrier sits right after the limiter is built, so a shared
+    ``self`` attribute would be overwritten before either run registers it."""
+
+    def test_two_concurrent_runs_use_two_limiters(self, monkeypatch):
+        import fsm_llm.agents.parallel_react as module
+
         registry = ToolRegistry()
         registry.register_function(
             lambda params: "noop-result", name="noop", description="No-op tool"
         )
-
-        config = AgentConfig(max_iterations=3, model="mock/model")
-        agent = HandlerReactAgent(
-            tools=registry, config=config, llm_interface=_DeterministicMockLLM()
+        agent = ParallelReactAgent(
+            tools=registry,
+            config=AgentConfig(max_iterations=3, model="mock/model"),
+            llm_interface=_BatchMockLLM(),
         )
+        agent.run(
+            "warm-up"
+        )  # the first pydantic validation is not thread safe on first use
 
-        # Warm up once, single-threaded, before installing the spy/barrier and
-        # spawning the concurrent pair below. This is NOT part of the F9
-        # regression being tested: pydantic's FSMDefinition model-build/
-        # validation is itself not thread-safe on first use (an unrelated,
-        # pre-existing library behavior), so the first-ever validation must
-        # happen single-threaded or two genuinely simultaneous first-time
-        # validations can raise spuriously. Every run() after this one hits
-        # the already-built validator.
-        agent.run("warm-up")
-
-        seen_ids: list[int] = []
-        seen_lock = threading.Lock()
         barrier = threading.Barrier(2, timeout=10)
+        original_build = module.build_parallel_react_fsm
 
-        import tests.handler_react as react_module
-
-        original_build_react_fsm = react_module.build_react_fsm
-
-        def spy_build_react_fsm(*args, **kwargs):
-            # Both threads reach here only AFTER their own run()'s handlers
-            # construction/assignment line has already executed — this is
-            # the vulnerable window's far edge. Waiting on a 2-party barrier
-            # here forces BOTH threads to have completed that line before
-            # either is allowed to proceed into `_register_handlers`, which
-            # is the exact interleaving that exposes D-004's shared-instance
-            # collision (and that D-014's local variable cannot collide
-            # under, since no thread ever overwrites another's local).
+        def meeting(*args, **kwargs):
             barrier.wait()
-            return original_build_react_fsm(*args, **kwargs)
+            return original_build(*args, **kwargs)
 
-        monkeypatch.setattr(react_module, "build_react_fsm", spy_build_react_fsm)
+        monkeypatch.setattr(module, "build_parallel_react_fsm", meeting)
+        seen: list[int] = []
+        lock = threading.Lock()
+        original_check = ThinkTurnLimiter.check_iteration_limit
 
-        original_execute_tool = AgentHandlers.execute_tool
+        def spy(self, context):
+            with lock:
+                seen.append(id(self))
+            return original_check(self, context)
 
-        def spy_execute_tool(self, context):
-            with seen_lock:
-                seen_ids.append(id(self))
-            return original_execute_tool(self, context)
-
-        monkeypatch.setattr(AgentHandlers, "execute_tool", spy_execute_tool)
-
+        monkeypatch.setattr(ThinkTurnLimiter, "check_iteration_limit", spy)
         results: dict[str, object] = {}
 
         def _run(key: str, task: str) -> None:
             results[key] = agent.run(task)
 
-        t1 = threading.Thread(target=_run, args=("a", "Task A"))
-        t2 = threading.Thread(target=_run, args=("b", "Task B"))
-        t1.start()
-        t2.start()
-        t1.join(timeout=30)
-        t2.join(timeout=30)
+        threads = [
+            threading.Thread(target=_run, args=("a", "Task A")),
+            threading.Thread(target=_run, args=("b", "Task B")),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
 
-        assert not t1.is_alive() and not t2.is_alive()
-        # max_iterations=3 is 3 think turns and 2 tool turns per run (D-028 of
-        # plan 06a5ec0a), each run on its own handler instance.
-        assert len(seen_ids) == 4
-        assert len(set(seen_ids)) == 2, (
-            "both concurrent run() calls dispatched into the SAME "
-            "AgentHandlers instance — the F9/D-014 fix regressed"
-        )
-        assert sorted(seen_ids.count(i) for i in set(seen_ids)) == [2, 2]
-        # The mock never sets should_terminate, so each run ends on its own
-        # iteration budget: a forced stop ships its answer with success=False
-        # (D-011 of plan 06a5ec0a), identically for both isolated runs.
-        for key in ("a", "b"):
-            assert results[key].answer == "ok"
-            assert results[key].success is False
+        assert not any(thread.is_alive() for thread in threads)
+        assert len(set(seen)) == 2, "both runs counted on one limiter (D-014 regressed)"
+        assert len({seen.count(i) for i in set(seen)}) == 1
+        for key, task in (("a", "Task A"), ("b", "Task B")):
+            assert results[key].final_context["task"] == task
             assert results[key].stop_reason == "max_iterations"
-        assert len(results["a"].trace.tool_calls) == 2
-        assert len(results["b"].trace.tool_calls) == 2
 
 
 class TestGraphReactAgentConcurrentRuns:
@@ -417,31 +376,23 @@ class TestReactFamilySharedSkeleton:
 
     def test_run_and_run_stream_build_the_same_fsm_and_context(self):
         agent = ReactAgent(tools=self._registry(), llm_interface=PromptGroundedLLM())
-        fsm_def, context, handlers = agent._react_inputs("a task", {"hint": "x"})
-        again = agent._react_inputs("a task", {"hint": "x"})
+        fsm_def, context, hooks = agent._run_inputs("a task", {"hint": "x"})
+        again = agent._run_inputs("a task", {"hint": "x"})
         assert fsm_def == again[0]
         assert context == again[1]
-        assert handlers is not again[2]  # call-local, never shared
+        assert hooks is not again[2]  # call-local, never shared
         # a graph run keeps its observations in the graph (``set``), not in a seeded key
         assert ContextKeys.OBSERVATIONS not in context
         assert context[ContextKeys.AGENT_TRACE] == []
         assert context["task"] == "a task" and context["hint"] == "x"
 
-    @pytest.mark.parametrize(
-        "module, cls",
-        [
-            ("react", "ReactAgent"),
-            ("reflexion", "ReflexionAgent"),
-            ("reasoning_react", "ReasoningReactAgent"),
-            ("parallel_react", "ParallelReactAgent"),
-        ],
-    )
-    def test_register_handlers_without_handlers_names_the_class(self, module, cls):
-        import importlib
-
-        agent_cls = getattr(importlib.import_module(f"fsm_llm.agents.{module}"), cls)
-        agent = agent_cls(tools=self._registry(), llm_interface=PromptGroundedLLM())
-        with pytest.raises(AgentError, match=f"{cls}._register_handlers called"):
+    def test_register_handlers_without_handlers_names_the_class(self):
+        agent = ParallelReactAgent(
+            tools=self._registry(), llm_interface=PromptGroundedLLM()
+        )
+        with pytest.raises(
+            AgentError, match=r"ParallelReactAgent\._register_handlers called"
+        ):
             agent._register_handlers(MagicMock(), None)
 
     def test_reflexion_registers_no_evaluator_handler_and_takes_no_evaluation_fn(self):
@@ -453,7 +404,7 @@ class TestReactFamilySharedSkeleton:
             tools=self._registry(), llm_interface=PromptGroundedLLM()
         )
         api = MagicMock()
-        agent._register_handlers(api, agent._handler_context())
+        agent._register_handlers(api)
         names = [c.args[0].name for c in api.register_handler.call_args_list]
         assert not any("evaluator" in name for name in names)
         with pytest.raises(AgentError, match="evaluation_fn"):

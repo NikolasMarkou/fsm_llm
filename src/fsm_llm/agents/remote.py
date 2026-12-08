@@ -265,7 +265,7 @@ class AgentServer:
                 # keeps running `self._agent.run` (threads cannot be
                 # cancelled), wastes budget harmlessly and its result is
                 # discarded. Accepted trade-off: every agent class builds a
-                # call-local `AgentHandlers` per run (D-014, plan
+                # its own call-local state per run (D-014, plan
                 # 45a654de/D-012), so an orphaned run cannot corrupt another
                 # request's counters. Cooperative cancellation is out of scope.
                 result = await self._await_run(run)

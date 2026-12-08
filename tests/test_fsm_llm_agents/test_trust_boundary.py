@@ -468,9 +468,7 @@ class TestConstructorKwargRejection:
             caching=True,
             api_base="http://127.0.0.1:9",
         )
-        from tests.handler_react import build_react_fsm
-
-        api = agent._create_api(build_react_fsm(agent.tools))
+        api = agent._create_api(agent._fsm_for_run("t", None))
         llm_kwargs = api.get_llm_interface().kwargs
         assert llm_kwargs["seed"] == 7
         assert llm_kwargs["caching"] is True
@@ -616,7 +614,6 @@ class TestFlagDerivedApproval:
             hitl=HumanInTheLoop(approval_callback=lambda r: True),
         )
         assert agent._hitl_active is False
-        assert agent._approval_predicate is None
 
     def test_flag_registered_after_construction_is_gated(self):
         harness = _FlagHarness(approve=False)
@@ -651,15 +648,6 @@ class TestFlagDerivedApproval:
 class TestPolicyStillDecidesAlone:
     """With a policy, behaviour is unchanged: the flag is never ANDed or ORed in
     (c1d5bfbc D-005)."""
-
-    def test_policy_is_the_predicate(self):
-        hitl = HumanInTheLoop(
-            approval_policy=lambda call, ctx: False, approval_callback=lambda r: True
-        )
-        agent = ReactAgent(
-            tools=_FlagHarness().registry, config=AgentConfig(model="m/m"), hitl=hitl
-        )
-        assert agent._approval_predicate == hitl.requires_approval
 
     def test_policy_false_lets_flagged_tool_run_unasked(self):
         harness = _FlagHarness(approve=False)
@@ -873,104 +861,13 @@ class TestNoHitlPatternsRefuseGatedTools:
 # discarded (plan-2026-09-29T103145-06a5ec0a / D-015)
 # ---------------------------------------------------------------------------
 
-_GRANT = {"tool_name": "danger", "parameters": dict(_INPUT)}
-
-
-def _approved_context() -> dict[str, Any]:
-    """The context the executor sees on ``act`` entry after an approval."""
-    return {
-        ContextKeys.TASK: "do it",
-        ContextKeys.TOOL_NAME: "danger",
-        ContextKeys.TOOL_INPUT: dict(_INPUT),
-        ContextKeys.APPROVAL_GRANTED: True,
-        ContextKeys.APPROVAL_REQUIRED: False,
-        ContextKeys.DRIVER_APPROVAL: dict(_GRANT),
-        ContextKeys.OBSERVATIONS: [],
-        ContextKeys.AGENT_TRACE: [],
-    }
-
-
-def _apply(context: dict[str, Any], delta: dict[str, Any]) -> None:
-    """Merge a handler delta the way core does (a None value deletes)."""
-    for key, value in delta.items():
-        if value is None:
-            context.pop(key, None)
-        else:
-            context[key] = value
-
-
-class TestSpentGrantAtHandlerLevel:
-    """The call-local ``AgentHandlers`` remembers a grant it spent, so the same
-    grant replayed from a context the spending delta never reached is refused;
-    a fresh approval after a landed delta still runs."""
-
-    @staticmethod
-    def _handlers(harness: _Harness) -> Any:
-        from fsm_llm.agents.handlers import AgentHandlers
-
-        return AgentHandlers(harness.registry, requires_approval=lambda c, x: True)
-
-    def test_spending_delta_clears_the_grant_and_the_selection(self):
-        harness = _Harness()
-        delta = self._handlers(harness).execute_tool(_approved_context())
-        assert harness.runs == ["1"]
-        assert delta[ContextKeys.DRIVER_APPROVAL] is None
-        assert delta[ContextKeys.APPROVAL_GRANTED] is None
-        assert delta[ContextKeys.TOOL_NAME] is None
-        assert delta[ContextKeys.TOOL_INPUT] is None
-
-    def test_discarded_delta_replay_is_refused(self):
-        harness = _Harness()
-        handlers = self._handlers(harness)
-        context = _approved_context()
-        handlers.execute_tool(dict(context))  # delta discarded (timed out)
-        replay = handlers.execute_tool(dict(context))
-        assert harness.runs == ["1"], "the approved call ran twice"
-        assert replay[ContextKeys.TOOL_STATUS] == "awaiting_approval"
-        assert replay[ContextKeys.APPROVAL_REQUIRED] is True
-        assert replay[ContextKeys.DRIVER_APPROVAL] is None
-
-    def test_fresh_approval_after_refusal_runs(self):
-        harness = _Harness()
-        handlers = self._handlers(harness)
-        context = _approved_context()
-        handlers.execute_tool(dict(context))  # discarded
-        _apply(context, handlers.execute_tool(dict(context)))  # refusal lands
-        # The driver asks again and the human approves the same call.
-        context.update(
-            {
-                ContextKeys.APPROVAL_GRANTED: True,
-                ContextKeys.APPROVAL_REQUIRED: False,
-                ContextKeys.DRIVER_APPROVAL: dict(_GRANT),
-            }
-        )
-        handlers.execute_tool(dict(context))
-        assert harness.runs == ["1", "1"]
-
-    def test_same_call_approved_twice_runs_twice_when_deltas_land(self):
-        harness = _Harness()
-        handlers = self._handlers(harness)
-        context = _approved_context()
-        _apply(context, handlers.execute_tool(dict(context)))
-        # The model selects the identical call again and the human approves.
-        context.update(_approved_context())
-        context.pop(ContextKeys.OBSERVATIONS)
-        context.pop(ContextKeys.AGENT_TRACE)
-        handlers.execute_tool(dict(context))
-        assert harness.runs == ["1", "1"]
-
 
 class TestTimedOutApprovedCallRunsOnce:
-    """Real ``ReactAgent`` run with ``handler_timeout``: the approved tool
-    blocks past the timeout on its first call, so core discards the executor's
-    delta (grant and selection stay in context). The same grant must not run
-    the tool again unasked; the callback is asked again instead."""
+    """Real ``ReactAgent`` run with ``handler_timeout``: the approved tool blocks past the
+    timeout. Its outcome is unknown: it is asked for once and never run again."""
 
-    @pytest.mark.parametrize("graph", [False, True], ids=["handler", "graph"])
-    def test_timed_out_call_is_not_replayed(self, timing_factor, graph):
+    def test_timed_out_call_is_not_replayed(self, timing_factor):
         import threading
-
-        from tests.handler_react import HandlerReactAgent
 
         harness = _FlagHarness()
         release = threading.Event()
@@ -998,10 +895,7 @@ class TestTimedOutApprovedCallRunsOnce:
             harness.asks.append(request.tool_name)
             return next(answers, False)
 
-        # The handler loop (the presets) times a handler out and keeps the grant in the context, so the
-        # second ask is the check. The graph react has no handler to time out (the engine asks once per
-        # visit and runs the tool once after the grant): its ask count is one and the tool still runs once.
-        agent = (ReactAgent if graph else HandlerReactAgent)(
+        agent = ReactAgent(
             tools=harness.registry,
             config=AgentConfig(model="mock/model", max_iterations=6),
             hitl=HumanInTheLoop(approval_callback=decide),
@@ -1014,10 +908,7 @@ class TestTimedOutApprovedCallRunsOnce:
             release.set()
         assert started.is_set(), "the approved call never reached the tool"
         assert body_runs == ["1"], f"approved call ran {len(body_runs)} times"
-        if graph:
-            assert harness.asks == ["danger"], f"asks: {harness.asks}"
-        else:
-            assert harness.asks == ["danger", "danger"], f"asks: {harness.asks}"
+        assert harness.asks == ["danger"], f"asks: {harness.asks}"
 
 
 _FORGED = "FORGED"

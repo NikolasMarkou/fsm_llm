@@ -194,7 +194,7 @@ class TestAPatternDocumentParses:
         for over in (
             {"body": _body(surprise=1)},
             {"body": _body(run={"surprise": 1})},
-            {"body": _body(handlers=[{"handler": "h", "on": "entry", "surprise": 1}])},
+            {"body": _body(run={"hooks": [{"hook": "h", "at": "after_run", "x": 1}]})},
             {"body": _body(options_schema={"properties": {}, "surprise": 1})},
         ):
             _refused(_doc(**over))
@@ -947,7 +947,7 @@ class TestTheRecordReplays:
 
 
 class TestTheRunBlock:
-    def test_a_run_block_parses_with_bindings_and_hooks(self):
+    def test_a_run_block_parses_with_hooks(self):
         run = {
             "agent_type": "react",
             "answer_keys": ["final_answer"],
@@ -960,21 +960,9 @@ class TestTheRunBlock:
             "seconds_exempt": ["act"],
             "hooks": [{"hook": "agents.verify_retry", "at": "after_run"}],
         }
-        handlers = [
-            {"handler": "agents.tool_executor", "on": "entry", "states": ["act"]},
-            {
-                "handler": "agents.k",
-                "on": "context_update",
-                "keys": ["a"],
-                "priority": 50,
-                "params": {"limit": 3},
-            },
-        ]
-
-        envelope = _envelope(body=_body(run=run, handlers=handlers))
+        envelope = _envelope(body=_body(run=run))
 
         assert envelope.body.run.hooks[0].at == "after_run"
-        assert envelope.body.handlers[1].params == {"limit": 3}
 
     @pytest.mark.parametrize(
         "seed",
@@ -990,8 +978,8 @@ class TestTheRunBlock:
 
         assert "context_seed key" in line
 
-    def test_a_binding_or_hook_with_an_unknown_position_is_refused(self):
-        _refused(_doc(body=_body(handlers=[{"handler": "h", "on": "sideways"}])))
+    def test_a_handler_binding_or_a_hook_with_an_unknown_position_is_refused(self):
+        _refused(_doc(body=_body(handlers=[{"handler": "h", "on": "entry"}])))
         _refused(_doc(body=_body(run={"hooks": [{"hook": "h", "at": "never"}]})))
         _refused(_doc(body=_body(run={"step_budget": 0})))
 
@@ -1007,7 +995,6 @@ class TestTheShippedSchemaNamesThePattern:
             "fsm",
             "generator",
             "extends",
-            "handlers",
             "options_schema",
             "options",
             "variants",

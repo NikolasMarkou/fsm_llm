@@ -29,7 +29,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
-from tests.handler_react import build_react_fsm
 
 
 def _search(params):
@@ -53,30 +52,31 @@ def _make_registry() -> ToolRegistry:
 # --------------------------------------------------------------------------- #
 
 
-def _conclude_logic(state: dict[str, Any]) -> dict[str, Any]:
-    for t in state["transitions"]:
-        if t["target_state"] == "conclude":
-            return t["conditions"][0]["logic"]
-    raise AssertionError("no conclude transition found")
-
-
 class TestConcludeGuardStructure:
-    def test_think_and_act_conclude_require_evidence_or_forced(self):
-        fsm = build_react_fsm(_make_registry())
-        for state_name in ("think", "act"):
-            logic = _conclude_logic(fsm["states"][state_name])
+    def test_every_conclude_edge_requires_evidence_or_forced(self):
+        agent = ReactAgent(_make_registry(), llm_interface=object())
+        fsm = agent._fsm_for_run("t", None)
+        edges = {
+            name: transition["conditions"][0]["logic"]
+            for name, state in fsm["states"].items()
+            for transition in state.get("transitions", [])
+            if transition["target_state"] == "conclude"
+        }
+
+        assert {"think", "recorded_ok", "recorded_failed"} <= set(edges)
+        for name, logic in edges.items():
             # (should_terminate AND observation_count > 0) OR forced: a forced
             # stop concludes on the flag alone (D-051 of plan 06a5ec0a).
-            assert "or" in logic, f"{state_name} conclude must be an OR"
+            assert "or" in logic, f"{name} conclude must be an OR"
             evidence, forced = logic["or"]
             text = str(evidence["and"])
             assert "should_terminate" in text
             assert "observation_count" in text, (
-                f"{state_name} conclude must gate on observation_count "
+                f"{name} conclude must gate on observation_count "
                 "(re-merge-immune guard missing)"
             )
             assert "max_iterations_reached" in str(forced), (
-                f"{state_name} conclude must allow forced termination"
+                f"{name} conclude must allow forced termination"
             )
 
 

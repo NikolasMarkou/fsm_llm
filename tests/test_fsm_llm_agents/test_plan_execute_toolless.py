@@ -17,7 +17,6 @@ import pytest
 
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.handlers.context import HandlerContext
 from fsm_llm.agents.meta_builders.executables import compile_agent, default_registry
 from fsm_llm.agents.plan_execute import PlanExecuteAgent
 from fsm_llm.agents.plan_execute_steps import make_result_checker
@@ -88,7 +87,6 @@ class TestTheCheckerWithNoTool:
         assert has_tools(None) is False
         assert has_tools(ToolRegistry()) is False
         assert has_tools(_registry()) is True
-        assert HandlerContext(tools=ToolRegistry()).tools is not None
 
 
 class TestARunWithNoTool:

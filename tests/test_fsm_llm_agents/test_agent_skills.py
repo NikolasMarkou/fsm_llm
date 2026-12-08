@@ -17,8 +17,8 @@ from fsm_llm.agents import okf as agents_okf
 from fsm_llm.agents.agent_skills import SKILL_TOOL_DESCRIPTIONS, SKILL_TOOL_PARAMETERS
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.fsm_definitions import build_native_fc_fsm
-from fsm_llm.agents.handlers import AgentHandlers
 from fsm_llm.agents.okf import _budget
+from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.agents.react import ReactAgent
 from fsm_llm.constants import (
     SKILL_INCOMPLETE_NOTE,
@@ -41,7 +41,6 @@ from fsm_llm.skills import SkillLimits, load_skills
 from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolAnnotations, ToolCall
 from fsm_llm.tools.constants import Defaults as ToolDefaults
-from tests.handler_react import build_react_fsm
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 _TOOLS = ("skill_list", "skill_load", "skill_read")
@@ -67,7 +66,7 @@ def _observe(registry: ToolRegistry, tool: str, **params: Any) -> str:
         ContextKeys.OBSERVATIONS: [],
         ContextKeys.AGENT_TRACE: [{} for _ in range(100)],
     }
-    (entry,) = AgentHandlers(registry).execute_tool(ctx)[ContextKeys.OBSERVATIONS]
+    (entry,) = StepTools(registry).execute_tool(ctx)[ContextKeys.OBSERVATIONS]
     return entry
 
 
@@ -406,7 +405,7 @@ class TestInjection:
         config = AgentConfig(model="mock/model")
         react = create_agent("react", tools=registry, config=config)
         native = create_agent("native_fc", tools=registry, config=config)
-        react_fsm = build_react_fsm(registry)
+        react_fsm = react._fsm_for_run("", None)
         native_fsm = build_native_fc_fsm(
             registry.get_json_schemas(), instructions=native._system_message()
         )

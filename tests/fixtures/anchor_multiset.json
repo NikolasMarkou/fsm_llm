@@ -2104,6 +2104,61 @@
       "delta": 1,
       "reason": "plan 86494fb1 step 6: reasoning_react runs on the graph react; the handler executor of reason, its per-call handlers and the blank-is-empty rule are deleted (their anchors go with them); D-010 added",
       "token": "plan-2026-12-08T081741-86494fb1/D-010"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 86494fb1 step 7: the agents handler library is deleted. Binding rules moved to the engine gate (3e4eb3e5/D-015, c1d5bfbc/D-004 and D-023, 944e2692/D-008) and to the HANDLERS namespace (a555dcfe/D-013). Dropped with their code: extra copies of 089d0ec7/D-014, c1d5bfbc/D-004 and D-005, 3f4530d3/D-007 and bae35b90/D-005 (each rule keeps another anchor), 06a5ec0a/D-015 (no handler can discard a spent grant), 07ad3f8c/D-033 (no await_approval state), 944e2692/D-042 (no executor class); 07ad3f8c/D-045 and D-049 described the handler refusal record, which no shipped pattern ran. New 86494fb1/D-011: the hitl claim rule of a pattern",
+      "token": "plan-2026-09-12T065608-089d0ec7/D-014"
+    },
+    {
+      "delta": -2,
+      "reason": "plan 86494fb1 step 7: the agents handler library is deleted. Binding rules moved to the engine gate (3e4eb3e5/D-015, c1d5bfbc/D-004 and D-023, 944e2692/D-008) and to the HANDLERS namespace (a555dcfe/D-013). Dropped with their code: extra copies of 089d0ec7/D-014, c1d5bfbc/D-004 and D-005, 3f4530d3/D-007 and bae35b90/D-005 (each rule keeps another anchor), 06a5ec0a/D-015 (no handler can discard a spent grant), 07ad3f8c/D-033 (no await_approval state), 944e2692/D-042 (no executor class); 07ad3f8c/D-045 and D-049 described the handler refusal record, which no shipped pattern ran. New 86494fb1/D-011: the hitl claim rule of a pattern",
+      "token": "plan-2026-09-24T091842-c1d5bfbc/D-004"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 86494fb1 step 7: the agents handler library is deleted. Binding rules moved to the engine gate (3e4eb3e5/D-015, c1d5bfbc/D-004 and D-023, 944e2692/D-008) and to the HANDLERS namespace (a555dcfe/D-013). Dropped with their code: extra copies of 089d0ec7/D-014, c1d5bfbc/D-004 and D-005, 3f4530d3/D-007 and bae35b90/D-005 (each rule keeps another anchor), 06a5ec0a/D-015 (no handler can discard a spent grant), 07ad3f8c/D-033 (no await_approval state), 944e2692/D-042 (no executor class); 07ad3f8c/D-045 and D-049 described the handler refusal record, which no shipped pattern ran. New 86494fb1/D-011: the hitl claim rule of a pattern",
+      "token": "plan-2026-09-24T091842-c1d5bfbc/D-005"
+    },
+    {
+      "delta": -2,
+      "reason": "plan 86494fb1 step 7: the agents handler library is deleted. Binding rules moved to the engine gate (3e4eb3e5/D-015, c1d5bfbc/D-004 and D-023, 944e2692/D-008) and to the HANDLERS namespace (a555dcfe/D-013). Dropped with their code: extra copies of 089d0ec7/D-014, c1d5bfbc/D-004 and D-005, 3f4530d3/D-007 and bae35b90/D-005 (each rule keeps another anchor), 06a5ec0a/D-015 (no handler can discard a spent grant), 07ad3f8c/D-033 (no await_approval state), 944e2692/D-042 (no executor class); 07ad3f8c/D-045 and D-049 described the handler refusal record, which no shipped pattern ran. New 86494fb1/D-011: the hitl claim rule of a pattern",
+      "token": "plan-2026-09-29T103145-06a5ec0a/D-015"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 86494fb1 step 7: the agents handler library is deleted. Binding rules moved to the engine gate (3e4eb3e5/D-015, c1d5bfbc/D-004 and D-023, 944e2692/D-008) and to the HANDLERS namespace (a555dcfe/D-013). Dropped with their code: extra copies of 089d0ec7/D-014, c1d5bfbc/D-004 and D-005, 3f4530d3/D-007 and bae35b90/D-005 (each rule keeps another anchor), 06a5ec0a/D-015 (no handler can discard a spent grant), 07ad3f8c/D-033 (no await_approval state), 944e2692/D-042 (no executor class); 07ad3f8c/D-045 and D-049 described the handler refusal record, which no shipped pattern ran. New 86494fb1/D-011: the hitl claim rule of a pattern",
+      "token": "plan-2026-09-30T062855-07ad3f8c/D-033"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 86494fb1 step 7: the agents handler library is deleted. Binding rules moved to the engine gate (3e4eb3e5/D-015, c1d5bfbc/D-004 and D-023, 944e2692/D-008) and to the HANDLERS namespace (a555dcfe/D-013). Dropped with their code: extra copies of 089d0ec7/D-014, c1d5bfbc/D-004 and D-005, 3f4530d3/D-007 and bae35b90/D-005 (each rule keeps another anchor), 06a5ec0a/D-015 (no handler can discard a spent grant), 07ad3f8c/D-033 (no await_approval state), 944e2692/D-042 (no executor class); 07ad3f8c/D-045 and D-049 described the handler refusal record, which no shipped pattern ran. New 86494fb1/D-011: the hitl claim rule of a pattern",
+      "token": "plan-2026-09-30T062855-07ad3f8c/D-045"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 86494fb1 step 7: the agents handler library is deleted. Binding rules moved to the engine gate (3e4eb3e5/D-015, c1d5bfbc/D-004 and D-023, 944e2692/D-008) and to the HANDLERS namespace (a555dcfe/D-013). Dropped with their code: extra copies of 089d0ec7/D-014, c1d5bfbc/D-004 and D-005, 3f4530d3/D-007 and bae35b90/D-005 (each rule keeps another anchor), 06a5ec0a/D-015 (no handler can discard a spent grant), 07ad3f8c/D-033 (no await_approval state), 944e2692/D-042 (no executor class); 07ad3f8c/D-045 and D-049 described the handler refusal record, which no shipped pattern ran. New 86494fb1/D-011: the hitl claim rule of a pattern",
+      "token": "plan-2026-09-30T062855-07ad3f8c/D-049"
+    },
+    {
+      "delta": -2,
+      "reason": "plan 86494fb1 step 7: the agents handler library is deleted. Binding rules moved to the engine gate (3e4eb3e5/D-015, c1d5bfbc/D-004 and D-023, 944e2692/D-008) and to the HANDLERS namespace (a555dcfe/D-013). Dropped with their code: extra copies of 089d0ec7/D-014, c1d5bfbc/D-004 and D-005, 3f4530d3/D-007 and bae35b90/D-005 (each rule keeps another anchor), 06a5ec0a/D-015 (no handler can discard a spent grant), 07ad3f8c/D-033 (no await_approval state), 944e2692/D-042 (no executor class); 07ad3f8c/D-045 and D-049 described the handler refusal record, which no shipped pattern ran. New 86494fb1/D-011: the hitl claim rule of a pattern",
+      "token": "plan-2026-10-01T093600-944e2692/D-042"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 86494fb1 step 7: the agents handler library is deleted. Binding rules moved to the engine gate (3e4eb3e5/D-015, c1d5bfbc/D-004 and D-023, 944e2692/D-008) and to the HANDLERS namespace (a555dcfe/D-013). Dropped with their code: extra copies of 089d0ec7/D-014, c1d5bfbc/D-004 and D-005, 3f4530d3/D-007 and bae35b90/D-005 (each rule keeps another anchor), 06a5ec0a/D-015 (no handler can discard a spent grant), 07ad3f8c/D-033 (no await_approval state), 944e2692/D-042 (no executor class); 07ad3f8c/D-045 and D-049 described the handler refusal record, which no shipped pattern ran. New 86494fb1/D-011: the hitl claim rule of a pattern",
+      "token": "plan-2026-11-24T193347-3f4530d3/D-007"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 86494fb1 step 7: the agents handler library is deleted. Binding rules moved to the engine gate (3e4eb3e5/D-015, c1d5bfbc/D-004 and D-023, 944e2692/D-008) and to the HANDLERS namespace (a555dcfe/D-013). Dropped with their code: extra copies of 089d0ec7/D-014, c1d5bfbc/D-004 and D-005, 3f4530d3/D-007 and bae35b90/D-005 (each rule keeps another anchor), 06a5ec0a/D-015 (no handler can discard a spent grant), 07ad3f8c/D-033 (no await_approval state), 944e2692/D-042 (no executor class); 07ad3f8c/D-045 and D-049 described the handler refusal record, which no shipped pattern ran. New 86494fb1/D-011: the hitl claim rule of a pattern",
+      "token": "plan-2026-12-01T144430-bae35b90/D-005"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 86494fb1 step 7: the agents handler library is deleted. Binding rules moved to the engine gate (3e4eb3e5/D-015, c1d5bfbc/D-004 and D-023, 944e2692/D-008) and to the HANDLERS namespace (a555dcfe/D-013). Dropped with their code: extra copies of 089d0ec7/D-014, c1d5bfbc/D-004 and D-005, 3f4530d3/D-007 and bae35b90/D-005 (each rule keeps another anchor), 06a5ec0a/D-015 (no handler can discard a spent grant), 07ad3f8c/D-033 (no await_approval state), 944e2692/D-042 (no executor class); 07ad3f8c/D-045 and D-049 described the handler refusal record, which no shipped pattern ran. New 86494fb1/D-011: the hitl claim rule of a pattern",
+      "token": "plan-2026-12-08T081741-86494fb1/D-011"
     }
   ]
 }

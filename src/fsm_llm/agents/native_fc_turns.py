@@ -25,6 +25,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from fsm_llm.agents.base.recording import call_label, next_step_number
 from fsm_llm.agents.constants import (
     ContextKeys,
     NativeFCContextKeys,
@@ -32,8 +33,6 @@ from fsm_llm.agents.constants import (
     StopReason,
 )
 from fsm_llm.agents.definitions import AgentStep
-from fsm_llm.agents.handlers.approval import call_label
-from fsm_llm.agents.handlers.recording import next_step_number
 from fsm_llm.agents.tools import flagged_tool_names
 from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF, AgentError
 from fsm_llm.llm import tool_exchange

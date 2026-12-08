@@ -25,30 +25,23 @@ from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import AgentError
+from fsm_llm.core.definitions.executable import InstantiationError
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import PATTERN_AGENTS
 from tests import executables_corpus as corpus
 from tests import pattern_runs as runs
 from tests.conftest import symlink_or_skip
-from tests.handler_react import react_base_document
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
-_FIRST_FOUR = [
-    "agents.tool_executor",
-    "agents.think_turn_limiter",
-    "agents.think_fresh_keys",
-    "agents.feedback_consumed",
-]
 
 
 def _loop_doc(doc_id: str = "user.loop", *, gate: bool = False) -> dict[str, Any]:
-    """The private handler react file (``react_base``) under a new id; without the gate it keeps the four loop handlers."""
-    doc = react_base_document()
+    """The react graph under a new id; without the gate it has no approval variant and claims no ``hitl``."""
+    doc = pf.load_document("react")
     doc["id"] = doc_id
+    doc["lifecycle"] = "draft"
     if not gate:
         doc["capabilities"] = ["tools"]
-        doc["requires"]["handlers"] = list(_FIRST_FOUR)
-        doc["body"]["handlers"] = doc["body"]["handlers"][:4]
         doc["body"]["variants"].pop("approval")
     return doc
 
@@ -148,7 +141,7 @@ class TestFailClosedThroughTheEntry:
         registry = _registry(_loop_doc())
         model = runs.ScriptedModel()
 
-        with pytest.raises(AgentError, match="no human-in-the-loop approval"):
+        with pytest.raises(AgentError, match="nobody can approve"):
             _make(
                 "user.loop",
                 registry,
@@ -163,8 +156,8 @@ class TestFailClosedThroughTheEntry:
         with pytest.raises(AgentError, match="nobody can approve"):
             _make("user.gated", registry, tools=runs._tools(flagged=True))
 
-    def test_a_gate_with_a_hitl_builds_and_a_hitl_without_a_gate_is_refused(self):
-        registry = _registry(_loop_doc("user.gated", gate=True), _loop_doc())
+    def test_a_gate_with_a_hitl_builds(self):
+        registry = _registry(_loop_doc("user.gated", gate=True))
 
         built = _make(
             "user.gated",
@@ -173,8 +166,21 @@ class TestFailClosedThroughTheEntry:
             hitl=runs._hitl(),
         )
         assert type(built) is PatternAgent
-        with pytest.raises(AgentError, match="could never be consulted"):
-            _make("user.loop", registry, tools=runs._tools(), hitl=runs._hitl())
+
+    def test_a_hitl_given_to_a_file_with_no_approval_variant_runs_nothing(self):
+        registry = _registry(_loop_doc())
+        model = runs.ScriptedModel()
+        agent = _make(
+            "user.loop",
+            registry,
+            tools=runs._tools(flagged=True),
+            hitl=runs._hitl(),
+            llm_interface=model,
+        )
+
+        with pytest.raises(InstantiationError, match="approval"):
+            agent.run("go")
+        assert model.log == []
 
     def test_a_tool_free_file_refuses_tools_and_takes_an_empty_list(self):
         registry = _registry(_static_doc())
@@ -315,9 +321,7 @@ class TestTheSharedDirectoryHelper:
 
         err = capsys.readouterr().err.splitlines()
         assert len(err) == 1 and "react.json" in err[0] and "react" in err[0]
-        assert (
-            registry.get("react").envelope.body.handlers != shadow["body"]["handlers"]
-        )
+        assert registry.get("react").envelope.capabilities != shadow["capabilities"]
         assert (
             type(create_agent("react", runs._tools(), registry=registry, **_kw()))
             is ReactAgent
@@ -373,12 +377,12 @@ class TestTheSharedDirectoryHelper:
         self, tmp_path: Path
     ):
         doc = _loop_doc("user.operator")
-        assert doc["requires"]["handlers"]  # a model-origin document may bind none (V7)
+        assert doc["body"]["variants"]  # a model-origin document may declare none (V7)
         self._put(tmp_path, "op.json", doc)
 
         registry = self._load(tmp_path)
 
-        assert registry.get("user.operator").envelope.requires.handlers
+        assert registry.get("user.operator").envelope.body.variants
 
 
 def _kw() -> dict[str, Any]:

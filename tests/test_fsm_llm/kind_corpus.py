@@ -59,12 +59,18 @@ from unittest import mock
 
 from pydantic import BaseModel, ValidationError
 
-from tests.handler_react import build_react_fsm
-
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE_PATH = (
     Path(__file__).resolve().parent / "fixtures" / "kind_equality_baseline.json"
 )
+
+
+def _frozen_react_fsms() -> dict[str, dict[str, Any]]:
+    """The four handler-react FSMs as data (their builder left with the handler library, plan 86494fb1
+    step 7): the engine pins over their shapes stay."""
+    path = Path(__file__).resolve().parents[1] / "fixtures" / "frozen_react_fsms.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
 
 #: A packed value whose JSON is at most this long stays in the baseline as is.
 INLINE_LIMIT = 400
@@ -447,16 +453,7 @@ def _builder_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
             registry, "Fix the bug", include_approval_state=True
         ),
         "agents/plan-execute": pf.build_plan_execute_fsm(registry, "Plan and run"),
-        "agents/react": build_react_fsm(registry, "Find the weather"),
-        "agents/react-approval": build_react_fsm(
-            registry, "Find the weather", include_approval_state=True
-        ),
-        "agents/react-classification": build_react_fsm(
-            registry, "Find the weather", use_classification=True
-        ),
-        "agents/react-schema": build_react_fsm(
-            registry, "Find the weather", output_schema=_Report, context_keys=["city"]
-        ),
+        **_frozen_react_fsms(),
         "agents/parallel-react": fd.build_parallel_react_fsm(
             registry, "Compare cities"
         ),

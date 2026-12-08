@@ -198,9 +198,11 @@ async def settle_primitive(
     api.update_context(root_id, {key: {**record, _STARTED: True}})
     call = ToolCall(tool_name=target, parameters=inputs)
     with event_scope(api, root_id):
-        if (
-            verdict.gated
-        ):  # an approver granted this exact call: a retrying registry never reruns it
+        # DECISION plan-2026-10-01T093600-944e2692/D-008: a call an approver granted runs with
+        # `gated=True`, so a RetryingToolRegistry never re-runs it. Do NOT mark it through a context
+        # variable or a `ToolCall` field (`ToolCall` is built from model output), and do NOT pass
+        # `gated=True` for a call that was not granted on this turn.
+        if verdict.gated:
             outcome = await aoffload(source.execute, call, gated=True)
         else:
             outcome = await aoffload(source.execute, call)

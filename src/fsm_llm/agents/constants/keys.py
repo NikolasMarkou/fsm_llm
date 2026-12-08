@@ -20,9 +20,8 @@ RESULT_DROPPED_CONTEXT_KEYS: frozenset[str] = frozenset(
 )
 
 
-# Loop values a ReAct think turn produces (parallel_react and the handler
-# library): cleared on think entry so each turn extracts them afresh.
-# The executors clear the tool selection themselves.
+# Loop values a think turn of parallel_react produces: cleared on think entry
+# so each turn extracts them afresh. The executor clears the tool selection itself.
 REACT_THINK_FRESH_KEYS: tuple[str, ...] = (
     ContextKeys.REASONING,
     ContextKeys.SHOULD_TERMINATE,
@@ -31,7 +30,7 @@ REACT_THINK_FRESH_KEYS: tuple[str, ...] = (
 
 # DECISION plan-2026-09-29T103145-06a5ec0a/D-002: keys a run writes for itself
 # (tool selection and results, evidence counters, termination, approval state and
-# the driver-only grant). Caller context never supplies them; they are removed
+# the reserved grant names). Caller context never supplies them; they are removed
 # only by ``base.strip_caller_context`` (see the anchor there). Do NOT add the
 # whole internal-prefix family here: ``_sensitive``-style policy inputs
 # legitimately arrive through ``initial_context``.

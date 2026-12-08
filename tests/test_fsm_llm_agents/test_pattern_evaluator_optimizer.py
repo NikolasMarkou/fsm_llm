@@ -153,7 +153,7 @@ class TestEvaluatorOptimizerIsAPatternAgent:
         envelope = pf.load_envelope("evaluator_optimizer")
 
         assert _agent()._graph is True
-        assert envelope.body.handlers == [] and envelope.requires.handlers == []
+        assert envelope.requires.handlers == []
         assert list(envelope.requires.callables) == [TOOL]
         assert envelope.requires.tools == "none"
         assert list(build_evalopt_fsm()["states"]) == [

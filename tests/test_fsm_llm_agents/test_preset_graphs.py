@@ -1,7 +1,7 @@
 """The five presets on the graph ``react`` (plan 791517ca, step 3).
 
 ``code-review``, ``data-extraction``, ``summarize``, ``verified_react`` and ``auto_memory`` extend the graph
-``react`` (``extends: react``) instead of the private handler base ``react_base``; the two hook presets keep
+``react`` (``extends: react``); the two hook presets keep
 their run hooks as driver seams (``PatternAgent.run``, step 2). This file holds what the conversion promises
 and what it deliberately changes:
 
@@ -109,7 +109,7 @@ class TestThePresetDocuments:
 
         assert document["body"]["extends"] == "react"
         assert pg.is_graph_pattern(envelope)
-        assert envelope.body.handlers == []
+        assert envelope.requires.handlers == [h.hook for h in envelope.body.run.hooks]
         assert envelope.requires.executables == ["react"]
 
     @pytest.mark.parametrize("name", PRESETS)
@@ -255,17 +255,6 @@ class TestTheGraphGoldenOfThePresets:
         for path in (HANDLER_ORDER_PATH, REQUEST_BYTES_PATH):
             held = set(json.loads(path.read_text(encoding="utf-8")))
             assert not held & set(runs.PRESET_ROWS), path.name
-
-    def test_the_handler_gate_of_the_private_base_is_still_pinned_with_the_presets_old_row(
-        self,
-    ):
-        from tests.executables_corpus import HANDLER_ORDER_PATH, REQUEST_BYTES_PATH
-
-        order = json.loads(HANDLER_ORDER_PATH.read_text(encoding="utf-8"))
-        assert order["react_base_approval"][0][0] == "AgentHITLGate"
-        held = json.loads(REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
-        old = phr.row("verified_react_approval")["requests"]
-        assert held["react_base_approval"]["requests"] == old
 
 
 class TestWhatTheRowsReach:

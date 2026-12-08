@@ -93,6 +93,12 @@ def call_digest(
     ).hexdigest()
 
 
+# DECISION plan-2026-09-24T045559-3e4eb3e5/D-015
+# An approval covers ONE run of ONE call: a later visit of the same call is asked again. Do NOT keep
+# or remember a yes.
+# DECISION plan-2026-09-24T091842-c1d5bfbc/D-004
+# The boundary is this grant, bound to the exact call the approver saw, never a context key (a model
+# or a caller can write `approval_granted`). Do NOT reduce it to a bare True.
 class ApprovalGrant:
     """The in-memory token of ONE call an approver granted. See the module docstring.
 
@@ -150,6 +156,8 @@ def _cancelled(api: _ApiSurface) -> bool:
     return bool(getattr(token, "cancelled", False))
 
 
+# DECISION plan-2026-09-24T091842-c1d5bfbc/D-023
+# Only the value `True` is a yes. Do NOT test truthiness: a "yes", a 1 or a dict is a denial.
 def _ask_sync(
     approver: Any, decide: bool, call: Any, context: dict[str, Any]
 ) -> bool | None:

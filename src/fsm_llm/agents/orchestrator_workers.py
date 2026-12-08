@@ -20,7 +20,7 @@ from fsm_llm.logging import logger
 
 if TYPE_CHECKING:
     from .definitions import AgentResult
-    from .handlers import RunEndingErrorHolder
+    from .run_guards import RunEndingErrorHolder
 
 __all__ = ["delegate_to_workers"]
 

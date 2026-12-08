@@ -1,7 +1,7 @@
-"""The one writer of a tool step for every ReAct-family executor (plan d454fd62 step 88):
-``record_tool_step`` with ``next_step_number`` and ``with_feedback``. Used by ``AgentHandlers``
-and ParallelReact's batch. The function bodies are the old
-``agents/handlers.py`` ones."""
+"""How a tool step is written down: ``record_tool_step`` (with ``next_step_number``), the feedback
+delta ``with_feedback``, the one way a call is shown (``call_label``) and ``artifact_text``. Used by the
+step executor of Plan-and-Execute, ParallelReact's batch, the turns of ``native_fc`` and the answer
+extraction of ``BaseAgent``."""
 
 from __future__ import annotations
 
@@ -10,15 +10,26 @@ from typing import Any
 
 from fsm_llm.agents.constants import OBSERVATION_ENTRY, ContextKeys, Defaults
 from fsm_llm.agents.definitions import AgentStep
+from fsm_llm.agents.tools import normalize_tool_input
 from fsm_llm.logging import logger
-from fsm_llm.tools import smart_truncate
+from fsm_llm.tools import redact_secret_entries, smart_truncate
+
+
+def call_label(tool_name: Any, tool_input: Any) -> str:
+    """How one tool call is shown: ``<tool>(<redacted parameters>)``.
+
+    The parameters are the :func:`redact_secret_entries` copy of the
+    :func:`normalize_tool_input` form (secret-looking keys at any depth, in
+    nested mappings and in lists, show ``<redacted>``): the trace ``action`` of
+    an executed call. Never raises.
+    """
+    return f"{tool_name}({redact_secret_entries(normalize_tool_input(tool_input))})"
 
 
 def next_step_number(trace: list[Any]) -> int:
     """Step number for the next tool observation: one past the trace length.
 
-    Shared by the ReAct-family executors (``AgentHandlers``, ParallelReact).
-    ``agent_trace`` is never pruned, so the
+    Shared by every writer of a tool step. ``agent_trace`` is never pruned, so the
     number keeps rising after ``observations`` is capped at
     ``MAX_OBSERVATIONS`` (LOOP-16: counting observations repeated numbers).
     Never raises.
@@ -31,8 +42,8 @@ def with_feedback(message: str, delta: dict[str, Any]) -> dict[str, Any]:
 
     ``tool_result`` is transient (the compactor deletes it at the next turn's
     PRE_PROCESSING, before think extracts), so the message is copied to
-    ``agent_feedback``, which think's prompts list and whose think-exit
-    handler clears it once read (D-029).
+    ``agent_feedback``, which think's prompts list and which is cleared once
+    read (D-029 of plan 06a5ec0a).
     """
     return {
         ContextKeys.TOOL_RESULT: message,
@@ -53,8 +64,7 @@ def record_tool_step(
 ) -> dict[str, Any]:
     """Record one tool step; return the delta that carries it.
 
-    The one writer every ReAct-family executor uses (``AgentHandlers``,
-    ParallelReact's batch).
+    The one writer the step executor of Plan-and-Execute and ParallelReact's batch use.
 
     Interface contract:
         - ``context``: read for ``observations`` / ``agent_trace`` (a missing or

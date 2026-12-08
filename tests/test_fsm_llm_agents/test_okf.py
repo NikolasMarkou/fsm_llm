@@ -36,13 +36,13 @@ from fsm_llm.agents import okf as okf_module
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import AgentTrace
 from fsm_llm.agents.fsm_definitions import build_native_fc_fsm
-from fsm_llm.agents.handlers import AgentHandlers
 from fsm_llm.agents.okf import (
     OKF_TOOL_DESCRIPTIONS,
     OKF_TOOL_PARAMETERS,
     OKF_UNTRUSTED_LABEL,
 )
 from fsm_llm.agents.pattern_agent import PatternAgent
+from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.constants import (
     OKF_LIST_MAX_ITEMS,
     OKF_READ_PAGE_CHARS,
@@ -65,7 +65,6 @@ from fsm_llm.okf import (
 from fsm_llm.okf import cli as okf_cli
 from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolCall
-from tests.handler_react import build_react_fsm
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 _TOOLS = ("okf_list", "okf_read", "okf_search", "okf_links")
@@ -451,7 +450,7 @@ class TestInjectionContainment:
         config = AgentConfig(model="mock/model")
         react_agent = ReactAgent(tools=registry, config=config)
         native_agent = create_agent("native_fc", tools=registry, config=config)
-        react = build_react_fsm(registry)
+        react = react_agent._fsm_for_run("", None)
         native = build_native_fc_fsm(
             registry.get_json_schemas(), instructions=native_agent._system_message()
         )
@@ -987,14 +986,14 @@ class TestExportSemanticMemorySurrogates:
 
 
 def _observe(registry: ToolRegistry, name: str, step: int = 101, **params: Any) -> str:
-    """The stored observation entry, built by the real ``AgentHandlers``."""
+    """The stored observation entry, built by the real ``StepTools``."""
     ctx = {
         ContextKeys.TOOL_NAME: name,
         ContextKeys.TOOL_INPUT: dict(params),
         ContextKeys.OBSERVATIONS: [],
         ContextKeys.AGENT_TRACE: [{} for _ in range(step - 1)],
     }
-    delta = AgentHandlers(registry).execute_tool(ctx)
+    delta = StepTools(registry).execute_tool(ctx)
     (entry,) = delta[ContextKeys.OBSERVATIONS]
     assert entry.startswith(f"[Step {step}] Tool: {name} | Input: ")
     return entry
@@ -1107,7 +1106,7 @@ def _walk_okf_read(cid: str, make_input: Any) -> tuple[list[str], list[str]]:
             ContextKeys.OBSERVATIONS: [],
             ContextKeys.AGENT_TRACE: [],
         }
-        (entry,) = AgentHandlers(registry).execute_tool(ctx)[ContextKeys.OBSERVATIONS]
+        (entry,) = StepTools(registry).execute_tool(ctx)[ContextKeys.OBSERVATIONS]
         entries.append(entry)
         page = _reply_of(entry).partition("\n\n")[2]
         footer = re.search(r"\nnext offset: (\d+)\Z", page)

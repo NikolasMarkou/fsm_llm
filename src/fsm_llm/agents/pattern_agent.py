@@ -1,12 +1,11 @@
 """``PatternAgent``: an agent that runs a pattern file (plan a555dcfe step 9, D-015).
 
 A pattern is an executable document of kind ``pattern`` (see ``pattern_files``): a static FSM
-template, named variants, typed holes, handler bindings and a run block. ``PatternAgent`` is the
-generic run body on ``BaseAgent._standard_run``: per run it instantiates the template
-(``pattern_inputs.pattern_fsm``), builds a fresh ``HandlerContext`` and registers what the file
-binds from the handler library (``fsm_llm.agents.handlers.library``, resolved by name through the
-``handlers`` namespace). ``ReactAgent`` is the first class made thin on it; a user file that
-binds only library handlers runs through it as it stands.
+template, named variants, typed holes and a run block. A file binds no handler: its tools, its
+approval and its private steps are ``call`` states the engine applies (``pattern_graph``, GRAPH mode).
+``PatternAgent`` is the generic run body on ``BaseAgent._standard_run``: per run it instantiates the
+template (``pattern_inputs.pattern_fsm``) and builds a fresh ``HookContext`` for the run hooks.
+``ReactAgent`` is the first class made thin on it; a user file runs through it as it stands.
 
 Interface contract:
 
@@ -15,26 +14,24 @@ Interface contract:
   ``tools`` is required and non-empty when the file lists ``tools`` in
   ``requires.callables``. ``options`` are the caller's options: a boolean option of the same name as
   a variant selects it; an option named ``approval`` or like an input the agent derives is refused
-  (``AgentError``). ``callables`` are named host objects a factory may read (``HandlerContext``).
+  (``AgentError``). ``callables`` are named host objects a hook or a private step reads.
   The run block honours ``agent_type``, ``answer_keys``, ``success_keys``, ``evidence_keys``,
   ``judged``, ``context_seed`` and the hooks (D-022, D-032): ``before_run`` rewrites the task once,
   ``after_run`` hooks run in declared order when each attempt's loop ends, also when it raised, and may
-  replace the result in ``handlers.scope[RUN_RESULT]`` or return a ``Retry`` (the loop runs again on the
-  task plus its note), ``on_iteration`` hooks run at every step AFTER the HITL driver and write only
-  through a writer that refuses an internal-prefixed key; the hooks are the same seam in graph mode
-  (``pattern_graph``: plan 791517ca step 2). ``run_output_keys`` and ``seconds_exempt`` have no seam yet
-  and are REFUSED at construction (``AgentError``), never ignored; so is ``step_budget`` on a handler pattern,
-  while a graph pattern reads it as its steps per iteration (``_step_ceiling``).
-- HITL, fail closed (census D1): a file that binds ``agents.approval_gate`` runs
-  ``_refuse_unapprovable_flagged_tools`` at construction and at the start of every run and selects the
-  ``approval`` variant exactly under ``_hitl_active``; a file that runs tools (its ``requires.tools`` is not ``none``, or it
-  binds a factory of ``library.TOOL_RUNNING``) and binds no gate runs ``_refuse_flagged_tools`` at both places (D-021), and so
-  does a graph
-  that applies a private primitive which runs tools (``pattern_primitives``); a ``HumanInTheLoop`` given to a graph
-  that applies any private primitive, or to a handler file with no gate, is refused at construction (a file whose ``requires.tools`` is ``none`` refuses ``tools=`` and ``hitl=``
-  with the base ``TypeError`` of ``reject_misplaced_kwargs``). The grant check stays in ``AgentHandlers.approval_refusal``.
+  replace the result in ``context.scope[RUN_RESULT]`` or return a ``Retry`` (the loop runs again on the
+  task plus its note), ``on_iteration`` hooks run at every step and write only
+  through a writer that refuses an internal-prefixed key. ``run_output_keys`` and ``seconds_exempt`` have
+  no seam yet and are REFUSED at construction (``AgentError``), never ignored; so is ``step_budget`` on a
+  file that is no graph, while a graph pattern reads it as its steps per iteration (``_step_ceiling``).
+- HITL, fail closed: a graph run hands ``hitl`` to the engine as ``API(approver=)``, which asks once per
+  gated call, and ``_refuse_unapprovable_flagged_tools`` runs at construction and at the start of every run.
+  A file whose private primitive runs tools, or that claims tools it cannot ask about, runs
+  ``_refuse_flagged_tools`` at both places (D-021, D-035); a ``HumanInTheLoop`` given to a graph that
+  applies any private primitive, or to a file that is no graph, is refused at construction (a file whose
+  ``requires.tools`` is ``none`` refuses ``tools=`` and ``hitl=`` with the base ``TypeError`` of
+  ``reject_misplaced_kwargs``).
 - ``run(task, initial_context=None) -> AgentResult`` and ``run_stream(...)``: one call-local
-  ``HandlerContext`` per call (never stored on ``self``, D-014 of plan 089d0ec7). A subclass that
+  ``HookContext`` per attempt (never stored on ``self``, D-014 of plan 089d0ec7). A subclass that
   needs another way to build the FSM overrides ``_fsm_for_run(task, initial_context)``.
 """
 
@@ -47,12 +44,6 @@ from typing import Any
 
 from fsm_llm import API
 from fsm_llm.agents.constants import Defaults, LogMessages
-from fsm_llm.agents.handlers.context import HandlerContext
-from fsm_llm.agents.handlers.library import (
-    RETRY_HOOKS,
-    TOOL_RUNNING,
-)
-from fsm_llm.agents.handlers.library_react import iteration_check
 from fsm_llm.agents.pattern_callables import GATE_CALLABLES, wrapped_callables
 from fsm_llm.agents.pattern_chain import chain_cut_off, keep_gate_turn
 from fsm_llm.agents.pattern_graph import (
@@ -81,14 +72,18 @@ from fsm_llm.agents.pattern_primitives import (
     runs_tools,
 )
 from fsm_llm.agents.pattern_tools import records_results
-from fsm_llm.agents.run_hooks import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, Retry
+from fsm_llm.agents.run_hooks import (
+    RUN_ATTEMPT,
+    RUN_RESULT,
+    RUN_TASK,
+    HookContext,
+    Retry,
+)
+from fsm_llm.agents.run_hooks.hooks import RETRY_HOOKS
 from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope
-from fsm_llm.core.definitions.executable_pattern import (
-    APPROVAL_GATE_HANDLER,
-    PatternBody,
-)
+from fsm_llm.core.definitions.executable_pattern import PatternBody
 from fsm_llm.engine.executables.namespaces import HANDLERS
 from fsm_llm.handlers import HandlerErrorMode
 from fsm_llm.logging import logger
@@ -106,8 +101,6 @@ from .definitions import AgentConfig, AgentResult, config_with, default_agent_co
 
 __all__ = ["PatternAgent"]
 
-_TOOL_EXECUTOR = "agents.tool_executor"
-_THINK_LIMITER = "agents.think_turn_limiter"
 _NO_SEAM = ("step_budget", "run_output_keys", "seconds_exempt")
 #: The run fields of `_NO_SEAM` a graph pattern serves: `step_budget` is its steps per iteration (`_step_ceiling`).
 _GRAPH_SERVED = frozenset({"step_budget"})
@@ -181,8 +174,7 @@ class PatternAgent(BaseAgent):
         **api_kwargs: Any,
     ) -> None:
         body = envelope.body
-        # graph mode (plan b6b24aef step 3, ``pattern_graph``): no handler binding and a template body.
-        # The in-form approval (`API(approver=)`) replaces the gate handler, so `_gate` stays False.
+        # graph mode (``pattern_graph``): a template body or a private primitive
         self._graph = is_graph_pattern(envelope)
         if unsupported := [
             f
@@ -193,24 +185,17 @@ class PatternAgent(BaseAgent):
                 f"pattern {envelope.id!r} sets run fields {unsupported} that have no "
                 "seam in this version; they are refused, not ignored"
             )
-        bound = {binding.handler for binding in body.handlers}
-        self._gate = APPROVAL_GATE_HANDLER in bound
         # DECISION plan-2026-11-24T043150-a555dcfe/D-035
-        # "This file runs tools" is decided by what it BINDS (the library's `TOOL_RUNNING`) or by a
-        # `requires.tools` that is not "none" (a list of names or "some"), never by the claim "some"
-        # alone: a file that listed its tools by name and bound the old plan executor handler ran a flagged
-        # tool with no grant. A runner with no approval path refuses a flagged tool even beside the
-        # gate. Do NOT narrow this back to `== "some"`, and do NOT trust a claim over a binding.
-        # Only the ReAct loop (the executor with the think-turn limiter) takes the react context seed.
-        self._executes_tools = envelope.requires.tools != "none" or bool(
-            bound & TOOL_RUNNING
-        )
+        # "This file runs tools" is decided by a `requires.tools` that is not "none" (a list of
+        # names or "some"), never by the claim "some" alone, and by what its private primitive does
+        # (`runs_tools`). A runner with no approval path refuses a flagged tool. Do NOT narrow this
+        # back to `== "some"`, and do NOT trust a claim over what the file applies.
+        self._executes_tools = envelope.requires.tools != "none"
         # a private primitive of a graph runs tools with no approval path (`pattern_primitives`)
         self._primitives = applied_primitives(envelope)
         self._ungated_runner = runs_tools(self._primitives)
         # a hook that can ask for a retry needs the finished result: a stream goes through `run` (D-035)
         self._retrying = any(hook.hook in RETRY_HOOKS for hook in body.run.hooks)
-        self._react_loop = _TOOL_EXECUTOR in bound and _THINK_LIMITER in bound
         # a graph template that declares `without_tools` runs with no tool at all (D-001 of plan 791517ca): the
         # variant is selected for a `None` or empty registry (`pattern_fsm`); react and reflexion declare none
         toolless_ok = self._graph and TOOLLESS_VARIANT in body.variants
@@ -247,14 +232,10 @@ class PatternAgent(BaseAgent):
                 type(self).__name__,
                 {k: v for k, v in (("tools", tools), ("hitl", hitl)) if v is not None},
             )
-        if (
-            hitl is not None
-            and not self._gate
-            and (not self._graph or self._primitives)
-        ):
+        if hitl is not None and (not self._graph or self._primitives):
             raise AgentError(
-                f"pattern {envelope.id!r} binds no {APPROVAL_GATE_HANDLER} and asks no "
-                "approval: a HumanInTheLoop given to it could never be consulted"
+                f"pattern {envelope.id!r} asks no approval: a HumanInTheLoop given to "
+                "it could never be consulted"
             )
         # a context supplies the interface the config below reads (D-008 of plan 7efd5cb4)
         context = adopt_context(self, api_kwargs.pop("context", None), api_kwargs)
@@ -270,9 +251,9 @@ class PatternAgent(BaseAgent):
         self._callables = dict(callables or {})
         self._refuse_run_start()
         # DECISION plan-2026-09-12T065608-089d0ec7/D-014
-        # No `self._handlers` here (and none is ever assigned anywhere in this class): a
-        # per-instance handler object shared across concurrent run()/run_stream() calls is the
-        # D-004/D-014 race. Each call builds its own call-LOCAL HandlerContext (see `_run_inputs`).
+        # No per-run state on `self` (none is ever assigned anywhere in this class): an object
+        # shared across concurrent run()/run_stream() calls is the D-004/D-014 race. Each call
+        # builds its own call-LOCAL HookContext (see `run`).
         logger.info(
             LogMessages.AGENT_STARTED.format(
                 tool_count=len(tools) if tools is not None else 0,
@@ -290,10 +271,10 @@ class PatternAgent(BaseAgent):
         # so a flagged one is refused only for a file that CLAIMS tools (D-035) or a primitive that runs them
         private = self._graph and bool(self._primitives)
         if self._ungated_runner or (
-            self._executes_tools and not self._gate and (private or not self._graph)
+            self._executes_tools and (private or not self._graph)
         ):
             self._refuse_flagged_tools()
-        if self._gate or (self._graph and not private):
+        if self._graph and not private:
             self._refuse_unapprovable_flagged_tools()
         if self._graph:
             refuse_unsupported(self)
@@ -308,13 +289,11 @@ class PatternAgent(BaseAgent):
             self.envelope,
             tools=self.tools,
             task_description=task[: Defaults.MAX_TASK_PREVIEW_LENGTH],
-            approval=self._gate and self._hitl_active,
             options=self._options,
             output_schema=self.config.output_schema,
-            # the ReAct loop lists every caller key; the other patterns leave out their own outputs
+            # a pattern leaves its own outputs out of the caller's prompt keys
             context_keys=caller_prompt_keys(
-                initial_context,
-                () if self._react_loop else pattern_run_output_keys(self),
+                initial_context, pattern_run_output_keys(self)
             ),
             variables=self._text_variables(),
         )
@@ -390,58 +369,25 @@ class PatternAgent(BaseAgent):
             )
         return super()._step_ceiling(max_iterations)
 
-    # Graph mode asks the human exactly once, in the engine, after the turn committed
-    # (`engine/api/primitive_approval.py`). The between-step driver of the handler path would ask a
-    # second time before the step and write a second grant into the context. Do NOT call `super()` in
-    # graph mode, and do NOT leave the driver on "for safety": with it on, a flagged call asks twice.
-    def _handle_hitl_approval(self, api: API, conversation_id: str) -> None:
-        """The between-step HITL driver of the handler path; a no-op in graph mode (see above)."""
-        if self._graph:
-            return
-        super()._handle_hitl_approval(api, conversation_id)
-
-    def _handler_context(self) -> HandlerContext:
-        """A new per-run context: the agent's tools, its own ``hitl`` and its one predicate."""
-        return HandlerContext(
-            tools=self.tools,
-            config=self.config,
-            hitl=self.hitl,
-            hitl_active=self._hitl_active,
-            approval_predicate=self._approval_predicate,
-            options=self._options,
-            callables=self._callables,
+    def _hook_context(self) -> HookContext:
+        """A new per-attempt context for the run hooks."""
+        return HookContext(
+            config=self.config, options=self._options, callables=self._callables
         )
-
-    def _make_iteration_limiter(self) -> Callable[[dict[str, Any]], dict[str, Any]]:
-        """The closure ``agents.iteration_limiter`` registers for this agent (the file's binding).
-
-        Interface contract: the file must bind ``agents.iteration_limiter`` (``StopIteration``
-        otherwise); returns the limiter ``iteration_check`` builds from the agent's handler
-        context and that binding. A test seam: a run registers the same closure through the
-        handler library.
-        """
-        binding = next(
-            b
-            for b in self.envelope.body.handlers
-            if b.handler == "agents.iteration_limiter"
-        )
-        return iteration_check(self._handler_context(), binding)
 
     def _run_inputs(
         self,
         task: str,
         initial_context: dict[str, Any] | None,
-        handlers: HandlerContext | None = None,
-    ) -> tuple[dict[str, Any], dict[str, Any], HandlerContext]:
-        """The FSM, initial context and call-local handler context of one run, shared by ``run``
+        hooks: HookContext | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any], HookContext]:
+        """The FSM, initial context and call-local hook context of one run, shared by ``run``
         and ``run_stream`` so the two cannot drift.
 
-        The refusal comes first (a registry can gain a flagged tool after construction, D-052),
-        and the ``await_approval`` variant is chosen under the SAME predicate that registers the
-        gate (``BaseAgent._hitl_active``, D-001 of plan c1d5bfbc).
+        The refusal comes first (a registry can gain a flagged tool after construction, D-052).
         """
         self._refuse_run_start()
-        handlers = handlers or self._handler_context()
+        hooks = hooks or self._hook_context()
         if self._graph:
             # the keys the graph writes for itself are never a caller's to seed (`graph_run_output_keys`)
             initial_context = strip_caller_context(
@@ -451,11 +397,8 @@ class PatternAgent(BaseAgent):
             )
         fsm_def = self._fsm_for_run(task, initial_context)
         seed = self._context_seed() or None
-        if self._react_loop:
-            context = self._react_context(task, initial_context, extra=seed)
-        else:
-            context = self._init_context(task, initial_context, extra=seed)
-        return fsm_def, context, handlers
+        context = self._init_context(task, initial_context, extra=seed)
+        return fsm_def, context, hooks
 
     def _context_seed(self) -> dict[str, Any]:
         """The seed of one run: the file's, a deep copy (a pattern with a config-bound key adds it)."""
@@ -480,28 +423,27 @@ class PatternAgent(BaseAgent):
         self,
         task: str,
         initial_context: dict[str, Any] | None,
-        handlers: HandlerContext,
+        hooks: HookContext,
     ) -> AgentResult:
         """One attempt: the FSM of the file run on *task* with this attempt's call-local context
         (the seam a ``before_run`` or retry chain wraps, D-032)."""
-        fsm_def, context, _ = self._run_inputs(task, initial_context, handlers)
-        return self._for_attempt(handlers)._standard_run(
+        fsm_def, context, _ = self._run_inputs(task, initial_context, hooks)
+        return self._for_attempt(hooks)._standard_run(
             task,
             fsm_def,
             context,
             self._agent_type,
-            handlers=handlers,
             **self._run_kwargs(),
             **self._budget_kwargs(),
         )
 
-    def _for_attempt(self, handlers: HandlerContext) -> PatternAgent:
+    def _for_attempt(self, hooks: HookContext) -> PatternAgent:
         """``self``, or for a file with a private primitive a shallow copy that knows this attempt's
         scope, where the primitive keeps its error (and ``after_run`` hooks read a worker's)."""
         if not self._primitives:
             return self
         attempt = copy.copy(self)
-        attempt._scope = handlers.scope
+        attempt._scope = hooks.scope
         return attempt
 
     # DECISION plan-2026-11-24T043150-a555dcfe/D-032
@@ -511,27 +453,27 @@ class PatternAgent(BaseAgent):
     # wrapper around `run` (a class override that loops or persists is the pattern the file
     # replaced), do NOT cap the attempts here (the retry hook owns its bound), do NOT hand an
     # `on_iteration` hook the `api` (its writer refuses internal-prefixed keys: no grant path) and do
-    # NOT run an `on_iteration` hook before `super()._on_loop_iteration`, the HITL driver.
+    # NOT run an `on_iteration` hook before `super()._on_loop_iteration`.
     def run(
         self, task: str, initial_context: dict[str, Any] | None = None
     ) -> AgentResult:
-        """Run the pattern on *task* (one call-local ``HandlerContext`` per attempt; see the module docstring)."""
+        """Run the pattern on *task* (one call-local ``HookContext`` per attempt; see the module docstring)."""
         base = self._before_run(task)
         note: str | None = None
         attempt = 0
         while True:
-            handlers = self._handler_context()
-            handlers.scope.update({RUN_TASK: task, RUN_ATTEMPT: attempt})
+            hooks = self._hook_context()
+            hooks.scope.update({RUN_TASK: task, RUN_ATTEMPT: attempt})
             try:
-                handlers.scope[RUN_RESULT] = self._run_loop(
+                hooks.scope[RUN_RESULT] = self._run_loop(
                     base if note is None else f"{base}\n\n{note}",
                     initial_context,
-                    handlers,
+                    hooks,
                 )
             finally:
-                retry = self._after_run(handlers)
+                retry = self._after_run(hooks)
             if retry is None:
-                result: AgentResult = handlers.scope[
+                result: AgentResult = hooks.scope[
                     RUN_RESULT
                 ]  # a hook may have replaced it
                 return result
@@ -543,7 +485,7 @@ class PatternAgent(BaseAgent):
         """Run the pattern, streaming the reply of each speaking state (lazy, like ``run``).
 
         ``before_run`` applies; the ``after_run`` hooks run with an empty result slot (D-025, D-032). A
-        file that binds a hook which can ask for a retry (``library.RETRY_HOOKS``) is run whole and
+        file that binds a hook which can ask for a retry (``run_hooks.hooks.RETRY_HOOKS``) is run whole and
         yields its answer once, so it never ships an unverified one (D-035).
         """
         if self._retrying:
@@ -553,31 +495,30 @@ class PatternAgent(BaseAgent):
         # `run` does: storing the rewrite would have `agents.memory_remember` persist the recalled
         # memories as if the user had said them. Do NOT store `base` in the scope.
         base = self._before_run(task)
-        fsm_def, context, handlers = self._run_inputs(base, initial_context)
-        handlers.scope.update({RUN_TASK: task, RUN_ATTEMPT: 0})
+        fsm_def, context, hooks = self._run_inputs(base, initial_context)
+        hooks.scope.update({RUN_TASK: task, RUN_ATTEMPT: 0})
         try:
-            yield from self._for_attempt(handlers)._standard_run_stream(
+            yield from self._for_attempt(hooks)._standard_run_stream(
                 base,
                 fsm_def,
                 context,
                 self._agent_type,
-                handlers=handlers,
                 **self._budget_kwargs(),
             )
         finally:
-            self._after_run(handlers)
+            self._after_run(hooks)
 
     def _hook_calls(
-        self, at: str, handlers: HandlerContext | None = None
+        self, at: str, hooks: HookContext | None = None
     ) -> Iterator[Callable[..., Any]]:
-        """The hooks of the file at position *at*, each built when reached from the library entry
-        (a context is made only when some hook is bound there); a handler factory is no hook."""
+        """The hooks of the file at position *at*, each built when reached from its registered
+        factory (a context is made only when some hook is bound there)."""
         bound = [hook for hook in self.envelope.body.run.hooks if hook.at == at]
-        context = (handlers or self._handler_context()) if bound else None
+        context = (hooks or self._hook_context()) if bound else None
         for hook in bound:
             call = HANDLERS.resolve(hook.hook)(context, hook)
             if not callable(call):
-                raise AgentError(f"hook {hook.hook!r} is a handler, not a hook")
+                raise AgentError(f"{hook.hook!r} is not a hook")
             yield call
 
     def _before_run(self, task: str) -> str:
@@ -590,15 +531,15 @@ class PatternAgent(BaseAgent):
     # The `after_run` hooks run in a `finally`, in declared order: a worker's budget or timeout error
     # left in the run's holder must re-raise even when the loop itself raised (the `finally` the
     # orchestrator had). Do NOT run them only on success, do NOT swallow a hook error, do NOT accept a
-    # handler factory as a hook (or the reverse). A model-origin document never binds a hook (V7). A
-    # hook may replace the result of a finished run through `handlers.scope[RUN_RESULT]` (D-025 of
+    # non-callable as a hook. A model-origin document never binds a hook (V7). A
+    # hook may replace the result of a finished run through `hooks.scope[RUN_RESULT]` (D-025 of
     # this plan: REWOO's cut-off answer); on a raising loop or a stream the slot is empty. D-032 adds
     # the other two positions and the `Retry` verdict on top of this one seam.
-    def _after_run(self, handlers: HandlerContext) -> Retry | None:
+    def _after_run(self, hooks: HookContext) -> Retry | None:
         """Call the file's ``after_run`` hooks, in declared order, each built from this attempt's
         context; the first ``Retry`` ends the chain (the attempt is discarded), an error of a hook
         propagates (the hooks after it do not run), as the ``finally`` it replaced did."""
-        for call in self._hook_calls(_AFTER_RUN, handlers):
+        for call in self._hook_calls(_AFTER_RUN, hooks):
             verdict = call()
             if isinstance(verdict, Retry):
                 return verdict
@@ -609,8 +550,8 @@ class PatternAgent(BaseAgent):
     def _on_loop_iteration(
         self, api: API, conversation_id: str, iteration: int
     ) -> None:
-        """The HITL driver first and always, then the ``on_iteration`` hooks with the step number, a
-        reader of the conversation data and a writer that refuses an internal-prefixed key."""
+        """The ``on_iteration`` hooks with the step number, a reader of the conversation data and a
+        writer that refuses an internal-prefixed key."""
         super()._on_loop_iteration(api, conversation_id, iteration)
         for call in self._hook_calls(_ON_ITERATION):
             call(
@@ -633,26 +574,5 @@ class PatternAgent(BaseAgent):
             )
         api.update_context(conversation_id, dict(update))
 
-    # DECISION plan-2026-09-12T065608-089d0ec7/D-014
-    # `handlers` is REQUIRED in practice: `run()`/`run_stream()` always pass their own call-local
-    # `HandlerContext` through `_standard_run`'s `handlers=` parameter. The `| None = None` default
-    # exists only so this override's signature stays compatible with `BaseAgent._register_handlers`'s
-    # narrower abstract signature. Do NOT fall back to a context read from `self` when `handlers`
-    # is None: that attribute does not exist so this method cannot regress to the D-004 shared
-    # mutable slot. The factories are called here, once per run, in the order the file binds them
-    # (the handler order is part of the run: `test_pattern_handler_order`).
-    def _register_handlers(
-        self, api: API, handlers: HandlerContext | None = None
-    ) -> None:
-        """Register the handlers the file binds, built from the library for this run."""
-        context = self._require_handlers(handlers)
-        for binding in self.envelope.body.handlers:
-            if binding.handler not in HANDLERS:
-                raise AgentError(f"handler {binding.handler!r} is not in the library")
-            built = HANDLERS.resolve(binding.handler)(context, binding)
-            if not isinstance(built, list):
-                raise AgentError(
-                    f"handler {binding.handler!r} is a hook, not a handler"
-                )
-            for handler in built:
-                api.register_handler(handler)
+    def _register_handlers(self, api: API) -> None:
+        """A pattern binds no handler (only the lifecycle handlers of ``BaseAgent`` run)."""

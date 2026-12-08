@@ -17,14 +17,12 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import OrchestratorAgent, ReflexionAgent, create_agent
+from fsm_llm.agents import OrchestratorAgent, ReflexionAgent, create_agent, run_guards
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, Defaults, OrchestratorStates
 from fsm_llm.agents.definitions import AgentConfig, AgentResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
-from fsm_llm.agents.handlers import run_guards
-from fsm_llm.agents.handlers.context import HandlerContext
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_graph import graph_api_kwargs, graph_run_output_keys
 from fsm_llm.agents.pattern_primitives import (
@@ -32,16 +30,21 @@ from fsm_llm.agents.pattern_primitives import (
     applied_primitives,
     primitive_writes,
 )
+from fsm_llm.agents.run_hooks import HookContext
+from fsm_llm.agents.run_hooks import hooks as run_hooks
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import AgentError, FieldExtractionResponse
-from fsm_llm.core.definitions.executable import PatternEnvelope, parse_executable
+from fsm_llm.core.definitions.executable import (
+    ExecutableDocumentError,
+    PatternEnvelope,
+    parse_executable,
+)
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunBudget, RunCancelledError, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import HANDLERS, namespace_resolver
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_orchestrator_fsm
-from tests.test_fsm_llm_agents.support import _FakeApi
 
 
 def _worker(subtask: str) -> AgentResult:
@@ -193,7 +196,7 @@ class TestOrchestratorIsAPatternAgent:
         ] == [OrchestratorStates.SYNTHESIZE]
         assert not states[OrchestratorStates.COLLECT].get("extraction_instructions")
         assert states[OrchestratorStates.DELEGATE]["call"]["target"] == DELEGATE_TOOL
-        assert pf.load_envelope("orchestrator").body.handlers == []
+        assert "handlers" not in pf.load_document("orchestrator")["body"]
 
 
 class TestTheSeedAndTheRunAreCallLocal:
@@ -213,11 +216,11 @@ class TestTheSeedAndTheRunAreCallLocal:
         }
 
     def test_a_hook_reads_the_holder_the_scope_of_its_run_holds(self):
-        ctx = HandlerContext()
-        hook = run_guards.raise_run_ending_error(ctx)
+        ctx = HookContext()
+        hook = run_hooks.raise_run_ending_error(ctx)
 
         assert hook.__self__ is run_guards.run_holder(ctx.scope)
-        assert run_guards.run_holder(ctx.next_run().scope) is not hook.__self__
+        assert run_guards.run_holder(HookContext().scope) is not hook.__self__
         assert hook() is None
 
 
@@ -539,7 +542,7 @@ class TestAfterRunHooks:
         assert events == ["loop", "first", "second", "third"]
 
     def test_the_hooks_of_a_run_get_that_runs_own_handler_context(self, monkeypatch):
-        seen: list[HandlerContext] = []
+        seen: list[HookContext] = []
         for name in ("test.a", "test.b"):
             monkeypatch.setitem(
                 HANDLERS._objects, name, lambda ctx, binding: lambda: seen.append(ctx)
@@ -628,30 +631,23 @@ class TestAfterRunHooks:
         assert agent.run("go").answer == "ok"
         assert events == ["loop"]
 
-    def test_a_handler_bound_as_a_hook_and_a_hook_bound_as_a_handler_are_refused(self):
-        as_hook = PatternAgent(
-            _envelope(
-                _user_doc([{"hook": "agents.iteration_limiter", "at": "after_run"}])
-            ),
+    def test_a_name_that_builds_no_callable_is_no_hook(self, monkeypatch):
+        monkeypatch.setitem(HANDLERS._objects, "test.none", lambda ctx, binding: None)
+        agent = PatternAgent(
+            _envelope(_user_doc([{"hook": "test.none", "at": "after_run"}])),
             config=runs._config(),
             llm_interface=runs.ScriptedModel(),
         )
-        doc = _user_doc([])
-        doc["body"]["handlers"] = [
-            {
-                "handler": "agents.raise_run_ending_error",
-                "on": "entry",
-                "states": ["delegate"],
-            }
-        ]
-        as_handler = PatternAgent(
-            _envelope(doc), config=runs._config(), llm_interface=runs.ScriptedModel()
-        )
 
-        with pytest.raises(AgentError, match="is a handler, not a hook"):
-            as_hook._after_run(as_hook._handler_context())
-        with pytest.raises(AgentError, match="is a hook, not a handler"):
-            as_handler._register_handlers(_FakeApi(), as_handler._handler_context())
+        with pytest.raises(AgentError, match="is not a hook"):
+            agent._after_run(agent._hook_context())
+
+    def test_a_document_cannot_bind_a_handler(self):
+        doc = _user_doc([])
+        doc["body"]["handlers"] = []
+
+        with pytest.raises(ExecutableDocumentError, match=r"body\.handlers"):
+            _envelope(doc)
 
     def test_an_unknown_hook_name_fails_the_run_closed(self):
         agent = PatternAgent(
@@ -661,7 +657,7 @@ class TestAfterRunHooks:
         )
 
         with pytest.raises(Exception, match=r"agents\.nothing"):
-            agent._after_run(agent._handler_context())
+            agent._after_run(agent._hook_context())
 
 
 class TestAModelDocumentCannotBindAHook:

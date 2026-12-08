@@ -118,7 +118,7 @@ class TestPromptChainIsAPatternAgent:
         envelope = load_envelope("prompt_chain")
 
         assert is_graph_pattern(envelope)
-        assert envelope.body.handlers == [] and envelope.requires.handlers == []
+        assert envelope.requires.handlers == []
         assert envelope.requires.callables == ["chain"]
         assert _agent([_step(0)])._graph
 

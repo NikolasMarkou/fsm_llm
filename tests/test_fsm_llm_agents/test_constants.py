@@ -18,13 +18,13 @@ class TestAgentStates:
     def test_states_are_strings(self):
         assert isinstance(AgentStates.THINK, str)
         assert isinstance(AgentStates.ACT, str)
-        assert isinstance(AgentStates.AWAIT_APPROVAL, str)
+        assert isinstance(AgentStates.CONCLUDE, str)
 
     def test_states_are_unique(self):
         states = {
             AgentStates.THINK,
             AgentStates.ACT,
-            AgentStates.AWAIT_APPROVAL,
+            AgentStates.CONCLUDE,
         }
         assert len(states) == 3
 
@@ -66,9 +66,8 @@ class TestHandlerNames:
         names = {
             HandlerNames.TOOL_EXECUTOR,
             HandlerNames.ITERATION_LIMITER,
-            HandlerNames.HITL_GATE,
         }
-        assert len(names) == 3
+        assert len(names) == 2
 
 
 class TestErrorMessages:

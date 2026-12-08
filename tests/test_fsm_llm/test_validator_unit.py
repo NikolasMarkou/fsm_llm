@@ -2530,6 +2530,14 @@ def _fsm_with_handler_only(keys: list[str]) -> dict:
     return fsm
 
 
+def _one_tool():
+    from fsm_llm.tools import ToolRegistry
+
+    registry = ToolRegistry()
+    registry.register_function(lambda: "ok", name="search", description="Search")
+    return registry
+
+
 class TestHandlerOnlyKeysValidatorWarnings:
     def test_a_key_no_state_references_gets_one_info_line_naming_it(self):
         """An unreferenced listed key is what a handler-written key looks
@@ -2549,12 +2557,14 @@ class TestHandlerOnlyKeysValidatorWarnings:
     def test_agent_fsms_get_no_handler_only_keys_warning(self):
         """RED on a167edc: every agent FSM warned once per framework key."""
         from fsm_llm.core.definitions import FSMDefinition
-        from fsm_llm.tools import ToolRegistry
-        from tests.handler_react import build_react_fsm
-        from tests.pattern_fsms import build_debate_fsm, build_plan_execute_fsm
+        from tests.pattern_fsms import (
+            build_debate_fsm,
+            build_plan_execute_fsm,
+            build_react_fsm,
+        )
 
         built = (
-            build_react_fsm(ToolRegistry()),
+            build_react_fsm(_one_tool()),
             build_plan_execute_fsm(),
             build_debate_fsm("b", "c"),
         )
@@ -2624,8 +2634,7 @@ class TestHandlerOnlyKeysValidatorWarnings:
         from pathlib import Path
 
         from fsm_llm.core.verify import FSMValidator
-        from tests.handler_react import build_react_fsm
-        from tests.pattern_fsms import build_plan_execute_fsm
+        from tests.pattern_fsms import build_plan_execute_fsm, build_react_fsm
 
         root = Path(__file__).resolve().parents[2]
         checked = 0
@@ -2642,12 +2651,11 @@ class TestHandlerOnlyKeysValidatorWarnings:
             checked += 1
         assert checked >= 10
         from fsm_llm.agents.constants import FRAMEWORK_ONLY_KEYS
-        from fsm_llm.tools import ToolRegistry
 
         # Agent FSMs list the framework-written keys (D-051 of plan
         # 2026-09-29T103145-06a5ec0a); a key a state never reads is an INFO
         # line naming one of them. No handler_only_keys warning may appear.
-        for fsm in (build_react_fsm(ToolRegistry()), build_plan_execute_fsm()):
+        for fsm in (build_react_fsm(_one_tool()), build_plan_execute_fsm()):
             result = FSMValidator(fsm).validate()
             assert [w for w in result.warnings if "handler_only_keys" in w] == []
             info = [line for line in result.info if "handler_only_keys" in line]

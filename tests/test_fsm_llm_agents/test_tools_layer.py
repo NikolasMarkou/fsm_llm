@@ -196,10 +196,9 @@ class TestOldPathsAreGone:
             "normalize_tool_input",
             "tool_call_from_context",
             "recover_tool_input",  # plan bae35b90 D-005
-            "make_hitl_checker",  # step 86: the agent-side approval gate, D-037
             "refuse_execute_without_gated",
             "register_agent",
-            "flagged_tool_names",  # step 28.1: read by the handler factories
+            "flagged_tool_names",  # step 28.1: read by the flagged-tool refusals
             "has_tools",  # plan 276ef57a step 21: the one "this run has a tool" rule
         }
         assert not hasattr(mod, "ToolRegistry")  # annotation-only, under TYPE_CHECKING

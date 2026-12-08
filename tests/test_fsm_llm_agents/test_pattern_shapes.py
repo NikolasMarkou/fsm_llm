@@ -13,13 +13,9 @@ Anchors each rule replaces (the anchors stay in the builders until the builders 
 
 - ``fallback``: ``plan-2026-09-24T045559-3e4eb3e5/D-002`` (the unconditional lowest-priority edge
   of ``think``, ``generate``, ``check``, ``assess``, ``decompose``).
-- ``approval_edge``: ``plan-2026-09-24T091842-c1d5bfbc/D-005`` (the edge to ``await_approval`` at
-  150 with one predicate, ``approval_required`` True).
 - ``conclude_on_evidence``: ``plan-2026-09-24T091842-c1d5bfbc/D-008`` and
   ``plan-2026-09-29T103145-06a5ec0a/D-051`` (no conclude on the flag alone; a forced stop
   concludes on its own).
-- ``await_approval_silent``: ``plan-2026-09-30T062855-07ad3f8c/D-033`` (the state extracts
-  nothing and speaks nothing).
 - ``strict_flag``: ``plan-2026-10-01T093600-944e2692/D-022`` (a flag gate compares with ``===``).
 - ``field_types``: ``plan-2026-09-29T103145-06a5ec0a/D-050`` (``any`` for a whole artifact, ``str``
   for short prose).
@@ -36,36 +32,45 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents import ReactAgent, ToolRegistry
 from fsm_llm.core.expressions import evaluate_logic
 from tests.executables_corpus import fsm_cases
 
 _Definition = dict[str, Any]
 _Problems = list[str]
 
-#: Every HANDLER tool loop, with and without approval and classification. Plan b6b24aef step 5: the shipped
-#: ``react`` and ``reflexion`` are graph templates (no ``think`` -> ``act`` fallback edge: the call states are
-#: generated and the model's stop is the ``no_tool`` route; their shape is pinned by
-#: ``test_graph_pattern_bytes.py`` and the recorded rows); these rows read the private handler base, which
-#: the presets and ``parallel_react`` still run.
-_LOOPS = (
-    "react",
-    "react_approval",
-    "react_classification",
-    "react_classification_approval",
-    "parallel_react",
-)
-_APPROVAL = ("react_approval", "react_classification_approval")
+#: The one loop built in code that keeps the ``think`` / ``act`` shape. The shipped ``react`` and
+#: ``reflexion`` are graph templates (no ``think`` -> ``act`` fallback edge: the call states are generated
+#: and the model's stop is the ``no_tool`` route; their shape is pinned by ``test_graph_pattern_bytes.py``
+#: and ``test_premature_terminate_guard.py``). The ``think`` rules below read the graph instances too.
+_LOOPS = ("parallel_react",)
+
+
+def _graph_react(use_classification: bool) -> _Definition:
+    tools = ToolRegistry()
+    tools.register_function(lambda query="": "x", name="search", description="Search")
+    tools.register_function(lambda query="": "x", name="lookup", description="Look up")
+    agent = ReactAgent(
+        tools, llm_interface=object(), use_classification=use_classification
+    )
+    return agent._fsm_for_run("t", None)
 
 
 def definitions() -> dict[str, _Definition]:
-    """``case -> definition dict``: today the builders, after a conversion the file instances.
+    """``case -> definition dict``: the agents corpus cases, with ``react`` and
+    ``react_classification`` replaced by the graph instances a run uses.
 
     Takes nothing, builds each fresh (a caller may mutate a result). Failure mode: none.
     """
-    return {
+    cases = {
         k.removeprefix("agents/"): v
         for k, v in fsm_cases().items()
-        if k.startswith("agents/")
+        if k.startswith("agents/") and not k.startswith("agents/react")
+    }
+    return {
+        **cases,
+        "react": _graph_react(False),
+        "react_classification": _graph_react(True),
     }
 
 
@@ -113,41 +118,6 @@ def fallback_problems(
     return problems
 
 
-def approval_edge_problems(definition: _Definition) -> _Problems:
-    """``think -> await_approval`` at 150 with exactly one condition, the bare predicate
-    ``approval_required == True``; it sits between conclude (10) and the fallback (300)."""
-    edges = [
-        e for e in _edges(definition, "think") if e["target_state"] == "await_approval"
-    ]
-    if len(edges) != 1:
-        return [f"{len(edges)} approval edges on think"]
-    edge = edges[0]
-    problems = []
-    if edge["priority"] != 150:
-        problems.append(f"approval edge priority {edge['priority']}")
-    if len(edge.get("conditions") or []) != 1:
-        return [*problems, "approval edge is not exactly one condition"]
-    if _logic(edge) != {"==": [{"var": "approval_required"}, True]}:
-        problems.append(f"approval predicate is {_logic(edge)}")
-    conclude = [
-        e for e in _edges(definition, "think") if e["target_state"] == "conclude"
-    ]
-    if not all(c["priority"] < 150 for c in conclude):
-        problems.append("conclude does not beat the approval edge")
-    return problems
-
-
-def no_approval_problems(definition: _Definition) -> _Problems:
-    """A pattern with no approval has no ``await_approval`` state and no edge to it."""
-    problems = []
-    if "await_approval" in definition["states"]:
-        problems.append("await_approval state without approval")
-    for sid in definition["states"]:
-        if any(e["target_state"] == "await_approval" for e in _edges(definition, sid)):
-            problems.append(f"{sid} has an edge to await_approval")
-    return problems
-
-
 #: The context shapes a conclude edge is judged on: ``(context, passes)``. The flag is the
 #: edge's own (``should_terminate``, or ``evaluation_passed`` on Reflexion's ``evaluate``).
 def _evidence_witnesses(flag: str) -> list[tuple[dict[str, Any], bool]]:
@@ -180,29 +150,6 @@ def conclude_problems(
         for context, passes in _evidence_witnesses(flag):
             if bool(evaluate_logic(logic, context)) is not passes:
                 problems.append(f"{state}: conclude on {context} is not {passes}")
-    return problems
-
-
-def await_approval_problems(definition: _Definition) -> _Problems:
-    """``await_approval`` extracts nothing and speaks nothing: no instructions, no required keys,
-    no field, no classification (the driver asks the approver and writes the decision)."""
-    state = definition["states"].get("await_approval")
-    if state is None:
-        return ["no await_approval state"]
-    problems = [
-        f"await_approval has {key}"
-        for key in (
-            "extraction_instructions",
-            "required_context_keys",
-            "field_extractions",
-            "classification_extractions",
-            "response_instructions",
-        )
-        if state.get(key)
-    ]
-    targets = {e["target_state"] for e in state.get("transitions", [])}
-    if targets != {"conclude", "act", "think"}:
-        problems.append(f"await_approval edges go to {sorted(targets)}")
     return problems
 
 
@@ -308,7 +255,6 @@ def context_key_problems(definition: _Definition) -> _Problems:
 #: (case, state): a state that makes no state-level bulk call (``extraction_instructions`` empty).
 _SILENT_BULK = (
     ("react", "think"),
-    ("react_approval", "think"),
     ("rewoo", "plan_all"),
     ("orchestrator", "orchestrate"),
     ("orchestrator", "collect"),
@@ -323,9 +269,9 @@ def no_bulk_problems(definitions_: dict[str, _Definition]) -> _Problems:
     for case, state in _SILENT_BULK:
         if definitions_[case]["states"][state].get("extraction_instructions"):
             problems.append(f"{case}.{state} makes a bulk call")
-    for case in ("react_classification", "react_classification_approval"):
-        if not definitions_[case]["states"]["think"].get("extraction_instructions"):
-            problems.append(f"{case}.think lost its bulk instructions")
+    case = "react_classification"
+    if not definitions_[case]["states"]["think"].get("extraction_instructions"):
+        problems.append(f"{case}.think lost its bulk instructions")
     return problems
 
 
@@ -346,22 +292,10 @@ class TestRulesHoldToday:
     def test_the_fallback_edge_is_unconditional_and_lowest(self, defs, name):
         assert fallback_problems(defs[name], _FALLBACKS[name]) == []
 
-    @pytest.mark.parametrize("name", _APPROVAL)
-    def test_the_approval_edge_is_150_with_one_predicate(self, defs, name):
-        assert approval_edge_problems(defs[name]) == []
-
-    @pytest.mark.parametrize("name", [n for n in _LOOPS if n not in _APPROVAL])
-    def test_a_loop_without_approval_has_no_approval_state(self, defs, name):
-        assert no_approval_problems(defs[name]) == []
-
     @pytest.mark.parametrize("name", _LOOPS)
     def test_think_and_act_conclude_on_evidence_or_a_forced_stop(self, defs, name):
         edges = (("think", "should_terminate"), ("act", "should_terminate"))
         assert conclude_problems(defs[name], edges) == []
-
-    @pytest.mark.parametrize("name", _APPROVAL)
-    def test_await_approval_extracts_and_speaks_nothing(self, defs, name):
-        assert await_approval_problems(defs[name]) == []
 
     @pytest.mark.parametrize(
         ("name", "minimum"),
@@ -401,56 +335,31 @@ def _set_logic(definition: _Definition, state: str, target: str, logic: Any) -> 
 
 
 class TestEachRuleCanFail:
-    """A mutant on a copy of the react dict (or the one pattern that holds the rule) turns the
+    """A mutant on a copy of a loop dict (or the one pattern that holds the rule) turns the
     rule red. A row that cannot fail proves nothing (the lesson of d454fd62)."""
 
     def test_dropping_the_p300_edge_is_caught(self, defs):
-        copy_ = _copy(defs, "react")
+        copy_ = _copy(defs, "parallel_react")
         think = copy_["states"]["think"]
         think["transitions"] = [e for e in think["transitions"] if e["priority"] != 300]
-        assert fallback_problems(copy_, _FALLBACKS["react"])
+        assert fallback_problems(copy_, _FALLBACKS["parallel_react"])
 
     def test_gating_the_fallback_is_caught(self, defs):
-        copy_ = _copy(defs, "react")
+        copy_ = _copy(defs, "parallel_react")
         fallback = copy_["states"]["think"]["transitions"][-1]
         fallback["conditions"] = [
             {"description": "d", "logic": {"!=": [{"var": "tool_name"}, None]}}
         ]
-        assert fallback_problems(copy_, _FALLBACKS["react"])
-
-    def test_a_second_predicate_on_the_approval_edge_is_caught(self, defs):
-        copy_ = _copy(defs, "react_approval")
-        edge = next(
-            e for e in _edges(copy_, "think") if e["target_state"] == "await_approval"
-        )
-        edge["conditions"].append(
-            {"description": "d", "logic": {"==": [{"var": "tool_name"}, "danger"]}}
-        )
-        assert approval_edge_problems(copy_)
-
-    def test_the_approval_edge_below_the_fallback_is_caught(self, defs):
-        copy_ = _copy(defs, "react_approval")
-        edge = next(
-            e for e in _edges(copy_, "think") if e["target_state"] == "await_approval"
-        )
-        edge["priority"] = 400
-        assert approval_edge_problems(copy_)
-
-    def test_an_approval_state_in_a_pattern_without_approval_is_caught(self, defs):
-        copy_ = _copy(defs, "react")
-        copy_["states"]["await_approval"] = copy.deepcopy(
-            defs["react_approval"]["states"]["await_approval"]
-        )
-        assert no_approval_problems(copy_)
+        assert fallback_problems(copy_, _FALLBACKS["parallel_react"])
 
     def test_concluding_on_the_flag_alone_is_caught(self, defs):
-        copy_ = _copy(defs, "react")
+        copy_ = _copy(defs, "parallel_react")
         flag = {"==": [{"var": "should_terminate"}, True]}
         _set_logic(copy_, "think", "conclude", flag)
         assert conclude_problems(copy_, (("think", "should_terminate"),))
 
     def test_gating_the_forced_stop_on_the_flag_is_caught(self, defs):
-        copy_ = _copy(defs, "react")
+        copy_ = _copy(defs, "parallel_react")
         logic = {
             "and": [
                 {"==": [{"var": "should_terminate"}, True]},
@@ -464,23 +373,6 @@ class TestEachRuleCanFail:
         }
         _set_logic(copy_, "think", "conclude", logic)
         assert conclude_problems(copy_, (("think", "should_terminate"),))
-
-    def test_an_extraction_on_await_approval_is_caught(self, defs):
-        for key, value in (
-            ("extraction_instructions", "Extract the approval"),
-            ("required_context_keys", ["approval_granted"]),
-            ("response_instructions", "Say that approval is pending"),
-        ):
-            copy_ = _copy(defs, "react_approval")
-            copy_["states"]["await_approval"][key] = value
-            assert await_approval_problems(copy_), key
-
-    def test_a_field_on_await_approval_is_caught(self, defs):
-        copy_ = _copy(defs, "react_approval")
-        copy_["states"]["await_approval"]["field_extractions"] = [
-            copy_["states"]["think"]["field_extractions"][0]
-        ]
-        assert await_approval_problems(copy_)
 
     def test_double_equals_for_triple_equals_is_caught(self, defs):
         """The meta builder holds the strict gates (a react loop has no flag gate)."""

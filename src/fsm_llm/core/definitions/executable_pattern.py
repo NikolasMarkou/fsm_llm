@@ -2,7 +2,7 @@
 
 A pattern document (roadmap E4.1 and E4.2, plan a555dcfe D-011) is an envelope of kind
 ``pattern`` whose ``body`` is ``PatternBody``: exactly one of ``fsm`` (an object, the template)
-and ``generator`` (a name), ``handlers`` (bindings, resolved by name later), ``options_schema``
+and ``generator`` (a name), ``options_schema``
 and ``options`` (the typed values a caller may give, and their defaults), ``variants`` (named
 RFC 6902 patches) and ``run`` (how an agent runs the FSM). This module holds the models and the
 pure functions that turn a body and its options into a fresh FSM dict; the envelope classes
@@ -66,11 +66,8 @@ from .limits import EXECUTABLE_MAX_ITEMS, EXECUTABLE_NAME_MAX_LENGTH
 from .patch import JsonPatchError, apply_json_patch
 
 __all__ = [
-    "APPROVAL_GATE_HANDLER",
-    "APPROVAL_STATE",
     "HOLE_KEY",
     "PATTERN_FIELD_VERSIONS",
-    "HandlerBinding",
     "HookBinding",
     "ItemSpec",
     "OptionSpec",
@@ -87,13 +84,6 @@ __all__ = [
 
 #: The one key of a hole leaf.
 HOLE_KEY = "$hole"
-
-#: The two names the ``hitl`` rule of the verifier holds equal (D-012): the library handler that
-#: gates a tool on a grant, and the state a run waits in for one. ``APPROVAL_STATE`` equals
-#: ``fsm_llm.agents.constants.AgentStates.AWAIT_APPROVAL`` (a test holds it: core may not import
-#: agents), and the handler library of the agents package registers ``APPROVAL_GATE_HANDLER``.
-APPROVAL_GATE_HANDLER = "agents.approval_gate"
-APPROVAL_STATE = "await_approval"
 
 MAX_OPTIONS = 64
 MAX_VARIANTS = 16
@@ -365,18 +355,7 @@ def check_option(name: str, spec: OptionSpec, value: object) -> Any:
         ) from None
 
 
-# ---- bindings and the run block -------------------------------------------------------------
-
-
-class HandlerBinding(_Model):
-    """One handler a pattern binds: its library name, where it fires and what it is told."""
-
-    handler: _Name
-    on: Literal["entry", "exit", "state", "context_update"]
-    states: _Names = Field(default_factory=list)
-    keys: _Names | None = None
-    priority: int | None = Field(None, ge=0, le=100_000)
-    params: dict[_Name, _Scalar] = Field(default_factory=dict, max_length=64)
+# ---- the run block --------------------------------------------------------------------------
 
 
 class HookBinding(_Model):
@@ -418,7 +397,7 @@ class RunBlock(_Model):
 
 
 class PatternBody(_Model):
-    """``{fsm | generator | extends, handlers, options_schema, options, variants, run}`` (D-011, D-033)."""
+    """``{fsm | generator | extends, options_schema, options, variants, run}`` (D-011, D-033)."""
 
     fsm: dict[str, Any] | None = Field(
         None, description="The FSM template; holes and variants are applied to it"
@@ -428,9 +407,6 @@ class PatternBody(_Model):
     )
     extends: _Name | None = Field(
         None, description="A preset: the id of the pattern it builds on, instead of fsm"
-    )
-    handlers: list[HandlerBinding] = Field(
-        default_factory=list, max_length=EXECUTABLE_MAX_ITEMS
     )
     options_schema: OptionsSchema = Field(default_factory=OptionsSchema)
     options: dict[_OptionName, Any] = Field(
@@ -453,7 +429,7 @@ class PatternBody(_Model):
         if "model" in properties or "model" in self.options:
             raise ValueError("an option named 'model' is refused: one model resolver")
         if self.extends is not None:  # a preset (D-033): the base owns the template
-            if self.handlers or self.variants or self.run.model_fields_set - {"hooks"}:
+            if self.variants or self.run.model_fields_set - {"hooks"}:
                 raise ValueError("a preset adds only options and hooks")
             for name in set(self.options) & set(properties):
                 check_option(name, properties[name], self.options[name])
@@ -487,10 +463,7 @@ class PatternBody(_Model):
 #: model -> {envelope version it was introduced in -> its field names}: merged into the envelope
 #: table of ``executable`` (the pattern kind is part of format 1.0, which reserved it).
 PATTERN_FIELD_VERSIONS: dict[str, dict[str, str]] = {
-    "PatternBody": {
-        "1.0": "fsm generator extends handlers options_schema options variants run"
-    },
-    "HandlerBinding": {"1.0": "handler on states keys priority params"},
+    "PatternBody": {"1.0": "fsm generator extends options_schema options variants run"},
     "HookBinding": {"1.0": "hook at params"},
     "RunBlock": {
         "1.0": (

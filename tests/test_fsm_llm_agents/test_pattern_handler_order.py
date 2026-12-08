@@ -24,7 +24,6 @@ from tests import pattern_runs as runs
 from tests.executables_corpus import HANDLER_ORDER_PATH
 
 _GOLDEN = json.loads(HANDLER_ORDER_PATH.read_text(encoding="utf-8"))
-_APPROVAL_NAMES = {"AgentHITLGate", "AgentApprovalFreshKeys"}
 
 
 def _attempts(handlers: list) -> list[list]:
@@ -53,21 +52,6 @@ class TestGoldenFixture:
                 priorities = [row[5] for row in handlers]
                 assert priorities == sorted(priorities), name
 
-    def test_only_a_run_with_an_approval_policy_registers_the_approval_handlers(self):
-        for name, golden in _GOLDEN.items():
-            for handlers in _attempts(golden):
-                has = bool(_APPROVAL_NAMES & set(_names(handlers)))
-                # a denied row runs under an approval policy too (a human who says no)
-                assert has == (name.endswith(("_approval", "_denied"))), name
-
-    def test_the_gate_runs_before_everything_else_of_its_pattern(self):
-        # the handler loop only (``react_base``, which ``ReasoningReactAgent`` runs): the shipped ``react`` and
-        # ``reflexion`` and the five presets are graphs with no handler
-        for name in ("react_base_approval",):
-            first = _GOLDEN[name][0]
-            assert first[0] == "AgentHITLGate", name
-            assert first[5] == min(row[5] for row in _GOLDEN[name]), name
-
 
 class TestGoldenHandlers:
     @pytest.mark.parametrize("name", sorted(_GOLDEN))
@@ -94,7 +78,7 @@ class TestGoldenHandlers:
             return api
 
         model = runs.ScriptedModel()
-        agent = runs._cases()["react_base_approval"].build(model)
+        agent = runs._cases()["parallel_react"].build(model)
         monkeypatch.setattr(BaseAgent, "_prepare_run_api", spy)
         agent.run("first task")
         model.counts.clear()

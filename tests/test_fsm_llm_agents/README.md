@@ -66,9 +66,9 @@ To see what happened inside a run, several files wrap agent internals: `_on_loop
 - `test_forced_stop_flag.py` - a model cannot forge `max_iterations_reached`.
 - `test_grounded_patterns.py` - each pattern run through the real `API` with `PromptGroundedLLM`, a fake that only answers when the prompt contains the evidence.
 - `test_fsm_definitions.py` - ReAct FSM shape, required keys on planner states, typed `tool_name`/`tool_input`.
-- `test_handlers.py` - `AgentHandlers.execute_tool`, `make_iteration_limiter`, empty-input recovery.
-- `test_hitl.py` - `HumanInTheLoop` policy, callback, timeout and escalation; the base loop hook asks for approval.
-- `test_hitl_security.py` - a gated tool runs only on a driver grant bound to that exact call.
+- `test_agent_loop.py` - `StepTools.execute_tool`, the iteration limiters, empty-input recovery.
+- `test_hitl.py` - `HumanInTheLoop` policy, callback, timeout and escalation.
+- `test_hitl_security.py` - a gated tool runs only after the approver granted that exact call.
 - `test_integration_methods.py` - `to_classification_schema`, ReAct FSM used as a workflow step, reasoning key uniqueness.
 - `test_maker_checker.py` - MakerCheckerAgent, its FSM, re-judging each round, forced pass only on a check turn.
 - `test_limits.py` - `require_int_limit` and every `max_*` / `num_*` constructor limit: a bool, float (also 1.0, NaN, inf), string, `None`, a value below the minimum and an int past 2**63-1 are refused with a bounded message.
@@ -120,7 +120,7 @@ To see what happened inside a run, several files wrap agent internals: `_on_loop
 - `test_tools.py` - `ToolRegistry`, `@tool`, thread safety, `normalize_tool_input`, list and dict parameters, `register_function` shapes.
 - `test_tools_layer.py` - the tool layer `fsm_llm.tools`: the agents constants keep every attribute and share the tool-layer objects, `fsm_llm.agents` re-exports them, the old modules define none of the moved names, `AgentError` lives in core, importing the layer loads no subpackage.
 - `test_constants_mirror.py` - a shared constant has one value for every reader whichever class it is set on (review gate 2 concern 1, D-045): the names across the tool, policy and agents `ContextKeys`, `Defaults`, `ErrorMessages` and `LogMessages`; a probe per name over every reader, set one class versus all, undo restores, delete, the registry pinned against the AST of `agents/constants`, and concurrent overrides serialised by one lock (D-053: deterministic interleaving tests, an unlocked mutant, a stress test).
-- `test_policy_layer.py` - the policy layer `fsm_llm.policy`: the agents constants share the policy-layer objects, `fsm_llm.agents` re-exports the approval names, the old modules define none of them, importing the layer loads no agents module, the manager logs under `fsm_llm.policy.hitl`, and the `make_hitl_checker` gate handler is pinned.
+- `test_policy_layer.py` - the policy layer `fsm_llm.policy`: the agents constants share the policy-layer objects, `fsm_llm.agents` re-exports the approval names, the old modules define none of them, importing the layer loads no agents module, the manager logs under `fsm_llm.policy.hitl`, what the approver is shown, and only `True` approves.
 - `test_otel_exporter.py` - `OTELExporter` (monitor code, tested from this suite): thread-safe span handling and the exporter lifecycle.
 - `test_dependency_resolver.py` - `DependencyResolver` of `fsm_llm.workflows` (kept here to keep the pinned ids).
 - `test_truncation.py` - `smart_truncate`.

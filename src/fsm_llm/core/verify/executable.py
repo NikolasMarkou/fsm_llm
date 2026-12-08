@@ -19,11 +19,10 @@ default instance (every option at its default, every variant unselected) and the
 every variant applied once, each as an FSM body, and a template with a required option (no default)
 is one ``[body]`` error; V4 refuses a ``{{name}}`` that is not a declared variable and a hole of a
 free-text option under an instruction-text key; V3 resolves the handler, hook and generator names
-it uses and holds the ``hitl`` capability, an ``agents.approval_gate`` binding and an
-``await_approval`` state equal; V7 refuses what binds code. The rules live in
-``core.verify.executable_pattern``. NO name of a pattern resolves without a resolver: a pattern that
-uses any handler, hook or generator name and gets none is refused (the namespaces arrive with the
-agents handler library; until then nothing loads with a name it cannot resolve).
+it uses and holds the ``hitl`` capability and a ``call`` state that sets ``approval_required``
+equal; V7 refuses what binds code. The rules live in ``core.verify.executable_pattern``. NO name of a
+pattern resolves without a resolver: a pattern that uses any handler, hook or generator name and gets
+none is refused.
 
 Interface contract:
 

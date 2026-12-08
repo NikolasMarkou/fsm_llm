@@ -3,8 +3,7 @@
 The functions the agent patterns, ``create_agent`` and the meta-builder import by name: the
 ``AgentConfig.instructions`` prefixing and its overflow error, the one ``response_format`` builder,
 the caller-context strip (the driver-only approval grant and the run outputs a caller may not set),
-the flagged-tool policy (the reader ``flagged_tool_names`` lives in ``agents/tools.py``, which the handler factories read too) and the misplaced-keyword refusal. Bodies are the old ones. (``artifact_text`` moved
-to ``handlers/recording.py``: handler bodies read it and ``handlers`` imports no ``base`` module.)
+the misplaced-keyword refusal.
 """
 
 from __future__ import annotations
@@ -22,13 +21,11 @@ from fsm_llm.agents.constants import (
     ContextKeys,
     ErrorMessages,
 )
-from fsm_llm.agents.tools import flagged_tool_names
 from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.context import RunContext
 from fsm_llm.logging import logger
-from fsm_llm.policy import ApprovalPolicy, HumanInTheLoop
-from fsm_llm.tools import ToolCall
+from fsm_llm.policy import HumanInTheLoop
 
 
 def _with_instructions(
@@ -276,18 +273,6 @@ def caller_prompt_keys(
         and key != ContextKeys.AGENT_TRACE
         and key not in exclude
     )
-
-
-def _flagged_tool_policy(tools: Any) -> ApprovalPolicy:
-    """Default approval policy: the selected call names a flagged registered tool.
-
-    Read at call time, so a tool registered after construction is covered.
-    """
-
-    def policy(call: ToolCall, context: dict[str, Any]) -> bool:
-        return call.tool_name in flagged_tool_names(tools)
-
-    return policy
 
 
 # Every HumanInTheLoop constructor name (approval_policy, on_escalation, ...):

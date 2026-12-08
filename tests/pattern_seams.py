@@ -13,12 +13,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fsm_llm.agents.handlers import RunEndingErrorHolder
 from fsm_llm.agents.orchestrator_workers import (
     delegate_to_workers as _delegate_to_workers,
 )
 from fsm_llm.agents.plan_execute_steps import make_result_checker
 from fsm_llm.agents.rewoo_plan import execute_plans
+from fsm_llm.agents.run_guards import RunEndingErrorHolder
 
 
 def delegate_to_workers(

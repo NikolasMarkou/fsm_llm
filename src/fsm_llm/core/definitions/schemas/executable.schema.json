@@ -177,104 +177,6 @@
       "title": "FsmEnvelope",
       "type": "object"
     },
-    "HandlerBinding": {
-      "additionalProperties": false,
-      "description": "One handler a pattern binds: its library name, where it fires and what it is told.",
-      "properties": {
-        "handler": {
-          "maxLength": 128,
-          "minLength": 1,
-          "title": "Handler",
-          "type": "string"
-        },
-        "keys": {
-          "anyOf": [
-            {
-              "items": {
-                "maxLength": 128,
-                "minLength": 1,
-                "type": "string"
-              },
-              "maxItems": 256,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Keys"
-        },
-        "on": {
-          "enum": [
-            "entry",
-            "exit",
-            "state",
-            "context_update"
-          ],
-          "title": "On",
-          "type": "string"
-        },
-        "params": {
-          "additionalProperties": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "maxProperties": 64,
-          "propertyNames": {
-            "maxLength": 128,
-            "minLength": 1
-          },
-          "title": "Params",
-          "type": "object"
-        },
-        "priority": {
-          "anyOf": [
-            {
-              "maximum": 100000,
-              "minimum": 0,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Priority"
-        },
-        "states": {
-          "items": {
-            "maxLength": 128,
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 256,
-          "title": "States",
-          "type": "array"
-        }
-      },
-      "required": [
-        "handler",
-        "on"
-      ],
-      "title": "HandlerBinding",
-      "type": "object"
-    },
     "HookBinding": {
       "additionalProperties": false,
       "description": "One run hook of a pattern, bound by name (the seam is built later; a field here).",
@@ -602,7 +504,7 @@
     },
     "PatternBody": {
       "additionalProperties": false,
-      "description": "``{fsm | generator | extends, handlers, options_schema, options, variants, run}`` (D-011, D-033).",
+      "description": "``{fsm | generator | extends, options_schema, options, variants, run}`` (D-011, D-033).",
       "properties": {
         "extends": {
           "anyOf": [
@@ -647,14 +549,6 @@
           "default": null,
           "description": "A generator name, instead of fsm (not instantiable yet)",
           "title": "Generator"
-        },
-        "handlers": {
-          "items": {
-            "$ref": "#/$defs/HandlerBinding"
-          },
-          "maxItems": 256,
-          "title": "Handlers",
-          "type": "array"
         },
         "options": {
           "description": "The default value of each option that has one",

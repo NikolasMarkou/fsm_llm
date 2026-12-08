@@ -10,7 +10,7 @@ carrying success" branch (``base/outcome.py``). Before the fix, ``success`` was
 NARRATES a step (zero tool calls) produced an all-``success=True`` entry and the
 guard reported ``success=True`` on filler. The fix ties the per-entry flag to a
 REAL tool execution via ``ContextKeys.TOOL_STATUS == "success"`` (written by
-``AgentHandlers.execute_tool`` only when a tool genuinely ran)."""
+``StepTools.execute_tool`` only when a tool genuinely ran)."""
 
 import pytest
 

@@ -3,8 +3,7 @@
 A graph pattern passes a tool its inputs through the mapping form of ``call.inputs``, whose keys are
 PARAMETER names of a tool schema (``key``, ``password``), not host context keys. The handler path took
 such tools; the graph path must too, and must not put the value anywhere the handler path did not. The
-baseline of every "no more than" row is the live handler loop (``HandlerReactAgent`` over the private
-base ``react_base``).
+baseline of every "no more than" row is the deleted handler loop, frozen in ``_HANDLER_BASELINE``.
 
 Held here: the tools run (``ReactAgent``, ``AutoMemoryReactAgent``); the value is in no more model
 requests, log lines or context keys than on the handler path and never in a trace, an observation, a
@@ -50,7 +49,6 @@ from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
-from tests.handler_react import HandlerReactAgent
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.test_call_executor import _initial_call
 from tests.test_fsm_llm.test_call_state import _call, _parent
@@ -201,31 +199,37 @@ class TestATheToolRuns:
         assert "remember" in result.tools_used
 
 
-class TestNothingGrowsAgainstTheHandlerPath:
-    @pytest.mark.parametrize(
-        "options",
-        [
-            {},
-            {"fails": True},
-            {"flagged": True},
-            {"flagged": True, "answer": False},
-        ],
-        ids=["ran", "tool-failed", "approved", "denied"],
-    )
-    def test_requests_logs_context_and_event_log(self, tmp_path, options):
-        handler = _run(HandlerReactAgent, tmp_path / "handler", "password", **options)
-        graph = _run(ReactAgent, tmp_path / "graph", "password", **options)
+#: What the secret reached on the handler loop (measured at 1a6f1063, before it was deleted):
+#: ``(requests, event log files, log lines)`` that hold the value, per row. The graph never exceeds it.
+_HANDLER_BASELINE = {
+    "ran": (2, 1, 2),
+    "tool-failed": (3, 1, 3),
+    "approved": (2, 1, 2),
+    "denied": (3, 1, 3),
+}
+_ROWS: dict[str, dict[str, bool]] = {
+    "ran": {},
+    "tool-failed": {"fails": True},
+    "approved": {"flagged": True},
+    "denied": {"flagged": True, "answer": False},
+}
 
-        assert graph["requests"] <= handler["requests"]
-        # the handler path also holds it in its driver grant when it asked; the graph never adds one
-        assert graph["context"] == {"tool_input"} <= handler["context"]
-        assert handler["context"] <= {"tool_input", "_approval_granted"}
-        assert graph["files"] <= handler["files"]
-        # INFO and above never; the one DEBUG line is the engine's own extraction line, on both
-        for row in (handler, graph):
-            assert {level for level, _ in row["lines"]} <= {"DEBUG"}
-            assert all("Field 'tool_input'" in text for _, text in row["lines"])
-        assert len(graph["lines"]) <= len(handler["lines"])
+
+class TestNothingGrowsAgainstTheHandlerPath:
+    @pytest.mark.parametrize("row", _ROWS)
+    def test_requests_logs_context_and_event_log(self, tmp_path, row):
+        options = _ROWS[row]
+        graph = _run(ReactAgent, tmp_path, "password", **options)
+        requests, files, lines = _HANDLER_BASELINE[row]
+
+        assert graph["requests"] <= requests
+        # the value is in no context key but the model's own input: no grant is added
+        assert graph["context"] == {"tool_input"}
+        assert graph["files"] <= files
+        # INFO and above never; the one DEBUG line is the engine's own extraction line
+        assert {level for level, _ in graph["lines"]} <= {"DEBUG"}
+        assert all("Field 'tool_input'" in text for _, text in graph["lines"])
+        assert len(graph["lines"]) <= lines
 
         result = graph["result"]
         assert _SECRET not in result.answer
@@ -243,9 +247,7 @@ class TestNothingGrowsAgainstTheHandlerPath:
         for event in graph["events"]:
             if event["type"] in ("tool/call", "approval/request"):
                 assert event["arguments"] == {"password": "<redacted>"}
-        assert [a.parameters for a in graph["asks"]] == [
-            a.parameters for a in handler["asks"]
-        ]
+        assert bool(graph["asks"]) == options.get("flagged", False)
         assert all(a.parameters == {"password": _SECRET} for a in graph["asks"])
         for ask in graph["asks"]:
             assert _SECRET not in json.dumps(ask.context_summary, default=str)

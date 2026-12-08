@@ -8,10 +8,9 @@ name) and a real tool function.
 
 Step 11: the HITL approval driver, VerifiedReact's reflection note and
 AutoMemory's recall and persistence run through the same core loop
-(``before_step`` -> ``_on_loop_iteration`` -> ``_handle_hitl_approval``). The
-HITL tests use gated tools with typed signatures and assert the order of
-steps, asks, grant spends and tool runs. ``await_approval`` gives the model
-no channel (step 12.1, D-033).
+(``before_step`` -> ``_on_loop_iteration``). The HITL tests use gated tools
+with typed signatures and assert the order of steps, asks and tool runs; the
+engine asks inside the ``call`` state and asking makes no model call.
 
 Step 12: PlanExecute, REWOO and ParallelReact are pinned on the same loop
 with exact outcomes: which tool ran with which arguments inside which step,
@@ -26,7 +25,6 @@ return a ``[state]`` marker, and that ADaPT sub-runs share the parent's clock.
 
 from __future__ import annotations
 
-import json
 import re
 import threading
 import time
@@ -49,6 +47,7 @@ from fsm_llm.agents import (
     ParallelReactAgent,
     PlanExecuteAgent,
     PromptChainAgent,
+    ReflexionAgent,
     REWOOAgent,
     ToolRegistry,
     VerifiedReactAgent,
@@ -68,8 +67,7 @@ from fsm_llm.agents.fsm_definitions import (
     build_parallel_react_fsm,
     build_self_consistency_fsm,
 )
-from fsm_llm.agents.handlers import AgentHandlers, approval_grant
-from fsm_llm.agents.react import ReactAgent as GraphReactAgent
+from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.run_hooks.hooks import _REFLECTION_NOTE
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
@@ -78,22 +76,11 @@ from fsm_llm.core.definitions import (
     ClassificationResult,
     ConversationBusyError,
     DataExtractionResponse,
-    FSMDefinition,
     RunBudgetExceededError,
 )
-from fsm_llm.engine.turn import transitions
 from fsm_llm.policy import ApprovalRequest
 from fsm_llm.testing import PromptGroundedLLM, state_in_prompt
-from tests.conftest import EveryReadLater, bind_api_clock
-
-# Plan b6b24aef step 5: ``ReactAgent`` and ``ReflexionAgent`` are graphs. This file pins the HANDLER loop
-# (the driver hook, ``await_approval``, the refusal record, the grant), which the presets
-# (``verified_react``, ``auto_memory``, ``code-review``, ...) and ``ReasoningReactAgent`` still run: its
-# ``ReactAgent`` is the private handler base. The handler ``reflexion`` no longer exists (its rows are
-# deleted) and the graph twins of these boundaries are pinned in ``test_graph_mode_agent.py``,
-# ``test_graph_pattern_bytes.py`` and ``test_hitl_security.py``.
-from tests.handler_react import HandlerReactAgent as ReactAgent
-from tests.handler_react import build_react_fsm
+from tests.conftest import bind_api_clock
 from tests.pattern_fsms import (
     build_debate_fsm,
     build_evalopt_fsm,
@@ -293,6 +280,22 @@ class TestNoSyntheticTurns:
         assert seen == [[_ANSWER]]
 
 
+# (step number, field calls made before it, state it is about to run) of one tool
+# turn and the conclusion: the engine runs the tool inside the step that enters
+# ``run_lookup``.
+_HOOK_STEPS = [
+    (1, 0, "start"),
+    (2, 0, "think"),
+    (3, 3, "select"),
+    (4, 3, "run_lookup"),
+    (5, 3, "run_lookup"),
+    (6, 3, "tool_ran"),
+    (7, 3, "recorded_ok"),
+    (8, 3, "think"),
+    (9, 6, "conclude"),
+]
+
+
 class TestLoopHook:
     """``_on_loop_iteration`` is core's ``before_step``: same arguments, same
     moment (before the step), as the agents' own loop gave it."""
@@ -306,11 +309,7 @@ class TestLoopHook:
         assert {call[0] for call in probe.hook_calls} == {api}
         assert len({call[1] for call in probe.hook_calls}) == 1
         # (step number, field calls made before it, state it is about to run)
-        assert [call[2:] for call in probe.hook_calls] == [
-            (1, 0, "think"),
-            (2, 3, "act"),
-            (3, 3, "think"),
-        ]
+        assert [call[2:] for call in probe.hook_calls] == _HOOK_STEPS
         assert result.trace.total_iterations == 2
 
     def test_hook_runs_once_before_each_streamed_step(self):
@@ -318,11 +317,7 @@ class TestLoopHook:
 
         list(probe.agent.run_stream(_TASK))
 
-        assert [call[2:] for call in probe.hook_calls] == [
-            (1, 0, "think"),
-            (2, 3, "act"),
-            (3, 3, "think"),
-        ]
+        assert [call[2:] for call in probe.hook_calls] == _HOOK_STEPS
 
 
 def _endless_fsm() -> dict[str, Any]:
@@ -565,22 +560,11 @@ def _reasoning_react(**kwargs: Any) -> Any:
     return ReasoningReactAgent(**kwargs)
 
 
-# (builder, the two states stepped after the approved tool ran)
-_HITL_AGENTS = [
-    pytest.param(ReactAgent, ("act", "think"), id="react"),
-]
-# The handler loop (``ReactAgent`` here is the handler react of the library).
-_HITL_BUILDERS = [
-    pytest.param(ReactAgent, id="react"),
-]
-# ``ReasoningReactAgent`` is the graph ``react`` with one more tool: the rows of
-# the handler loop have graph twins in ``TestGraphHitlBoundary``.
+# ``ReasoningReactAgent`` is the graph ``react`` with one more tool.
 _GRAPH_BUILDERS = [
-    pytest.param(GraphReactAgent, id="graph_react"),
+    pytest.param(ReactAgent, id="graph_react"),
     pytest.param(_reasoning_react, id="reasoning_react"),
 ]
-# Rows that hold on the handler loop and on the graph alike.
-_BOTH_PATHS = [*_HITL_BUILDERS, *_GRAPH_BUILDERS]
 _GATES = ["flag", "policy"]
 
 
@@ -595,9 +579,7 @@ class _HitlProbe:
 
     ``events`` holds, in order: ``("step", state)`` for every core step,
     ``("ask", parameters)`` for every approval request the callback saw,
-    ``("spend", grant)`` when the executor spends a driver grant (``None``
-    for an ungated call), ``("refuse", parameters)`` when the executor
-    refuses a gated call, ``("transfer", account, amount)`` and
+    ``("transfer", account, amount)`` and
     ``("balance", account)`` when a tool ran. ``hooks`` holds, per
     ``_on_loop_iteration`` call, ``(step number, state, driver grant before
     the hook, driver grant after it)``. ``steps`` holds, per ``advance`` step,
@@ -670,8 +652,6 @@ class _HitlProbe:
         )
 
         advance, advance_stream = API.advance, API.advance_stream
-        spend_grant = AgentHandlers.spend_grant
-        approval_refusal = AgentHandlers.approval_refusal
 
         def _advance(api: API, conversation_id: str) -> Any:
             state = api.get_current_state(conversation_id)
@@ -690,21 +670,8 @@ class _HitlProbe:
             events.append(("step", api.get_current_state(conversation_id)))
             return advance_stream(api, conversation_id)
 
-        def _spend_grant(handlers: AgentHandlers, context: dict[str, Any]) -> Any:
-            events.append(("spend", context.get(_DRIVER_KEY)))
-            return spend_grant(handlers, context)
-
         monkeypatch.setattr(API, "advance", _advance)
         monkeypatch.setattr(API, "advance_stream", _advance_stream)
-
-        def _approval_refusal(handlers: AgentHandlers, context: dict[str, Any]) -> Any:
-            refusal = approval_refusal(handlers, context)
-            if refusal is not None:
-                events.append(("refuse", context.get(ContextKeys.TOOL_INPUT)))
-            return refusal
-
-        monkeypatch.setattr(AgentHandlers, "spend_grant", _spend_grant)
-        monkeypatch.setattr(AgentHandlers, "approval_refusal", _approval_refusal)
 
         create_api = self.agent._create_api
         hook = self.agent._on_loop_iteration
@@ -751,243 +718,7 @@ class _HitlProbe:
         ]
 
 
-class TestHitlThroughBeforeStep:
-    """The approval driver is core's ``before_step`` hook: the grant is
-    written before the step that runs the gated tool, names that one call and
-    is spent before the tool runs."""
-
-    @pytest.mark.parametrize("gate", _GATES)
-    @pytest.mark.parametrize(("build", "tail"), _HITL_AGENTS)
-    def test_approved_call_runs_once_on_a_grant_written_before_its_step(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any, tail: Any, gate: str
-    ):
-        probe = _HitlProbe(monkeypatch, build, gate=gate)
-
-        result = probe.agent.run(_HITL_TASK)
-
-        # The ask happens between two core steps; the tool runs inside the
-        # `await_approval` step (on `act` entry), after the grant is spent.
-        assert probe.events == [
-            ("step", "think"),
-            ("ask", _CALL),
-            ("step", "await_approval"),
-            ("spend", _GRANT),
-            ("transfer", "A-17", 250),
-            *[("step", state) for state in tail],
-        ]
-        # Hook 1 had nothing to ask; hook 2 wrote the grant before its step.
-        assert probe.hooks[:2] == [
-            (1, "think", None, None),
-            (2, "await_approval", None, _GRANT),
-        ]
-        assert _GRANT == approval_grant("transfer", _CALL)
-        (request,) = probe.requests
-        assert (request.tool_name, request.parameters) == ("transfer", _CALL)
-        assert (result.success, result.stop_reason) == (True, "answered")
-        assert result.answer == "Done."
-        # Spent: the executor's delta deleted the grant.
-        (final,) = probe.final
-        assert _DRIVER_KEY not in final
-        assert final[ContextKeys.APPROVALS_SPENT] == 1
-        assert final[ContextKeys.OBSERVATION_COUNT] == 1
-        (history,) = probe.histories
-        assert history == [{"system": "Done."}]
-
-    def test_approved_call_runs_once_on_the_streamed_loop(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
-        probe = _HitlProbe(monkeypatch, ReactAgent)
-
-        out = list(probe.agent.run_stream(_HITL_TASK))
-
-        assert "".join(out) == "Done."
-        assert probe.events == [
-            ("step", "think"),
-            ("ask", _CALL),
-            ("step", "await_approval"),
-            ("spend", _GRANT),
-            ("transfer", "A-17", 250),
-            ("step", "act"),
-            ("step", "think"),
-        ]
-        assert probe.hooks[1] == (2, "await_approval", None, _GRANT)
-        (final,) = probe.final
-        assert _DRIVER_KEY not in final
-
-    @pytest.mark.parametrize("gate", _GATES)
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_denial_writes_feedback_and_the_gated_tool_never_runs(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any, gate: str
-    ):
-        probe = _HitlProbe(monkeypatch, build, gate=gate, decide=lambda request: False)
-
-        result = probe.agent.run(_HITL_TASK)
-
-        assert probe.kinds("transfer") == []
-        assert probe.events[:6] == [
-            ("step", "think"),
-            ("ask", _CALL),
-            ("step", "await_approval"),
-            ("step", "think"),
-            ("spend", None),
-            ("balance", "A-17"),
-        ]
-        assert probe.kinds("ask") == [("ask", _CALL)]
-        # No grant on denial; the denial reached the next think prompt as
-        # feedback (the fake picks `check_balance` only when it reads it).
-        assert probe.hooks[1] == (2, "await_approval", None, None)
-        assert probe.feedback_prompts()[:2] == [None, _DENIAL]
-        assert (result.success, result.stop_reason) == (True, "answered")
-        (final,) = probe.final
-        assert _DRIVER_KEY not in final
-        assert ContextKeys.APPROVALS_SPENT not in final
-        # The denial is feedback, never an observation.
-        assert final[ContextKeys.OBSERVATION_COUNT] == 1
-        assert "denied" not in str(final[ContextKeys.OBSERVATIONS])
-
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_grant_for_a_different_call_is_refused(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any
-    ):
-        swapped: list[str] = []
-
-        def swap(api: API, conversation_id: str, state: str, grant: Any) -> None:
-            # The selection changes after the human approved it.
-            if grant is not None and not swapped:
-                swapped.append(state)
-                api.update_context(
-                    conversation_id, {ContextKeys.TOOL_INPUT: dict(_OTHER_CALL)}
-                )
-
-        probe = _HitlProbe(
-            monkeypatch,
-            build,
-            decide=lambda request: request.parameters == _CALL,
-            after_hook=swap,
-        )
-
-        result = probe.agent.run(_HITL_TASK)
-
-        assert swapped == ["await_approval"]
-        # The executor refused the changed call (the grant names another
-        # one) and voided the grant; the driver then asked about the changed
-        # call, the human denied it, and only the ungated tool ran.
-        assert probe.kinds("ask", "refuse", "spend", "transfer", "balance") == [
-            ("ask", _CALL),
-            ("refuse", _OTHER_CALL),
-            ("ask", _OTHER_CALL),
-            ("spend", None),
-            ("balance", "A-17"),
-        ]
-        refused_at = probe.events.index(("refuse", _OTHER_CALL))
-        assert probe.events[refused_at - 1] == ("step", "await_approval")
-        assert (result.success, result.stop_reason) == (True, "answered")
-        (final,) = probe.final
-        assert _DRIVER_KEY not in final
-        assert ContextKeys.APPROVALS_SPENT not in final
-
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_replayed_grant_is_refused_and_asked_again(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any
-    ):
-        # Core discards an executor delta (a handler timeout): the tool ran,
-        # but the spent grant and the selection are still in context.
-        execute_tool = AgentHandlers.execute_tool
-        discarded: list[dict[str, Any]] = []
-
-        def _execute_tool(
-            handlers: AgentHandlers, context: dict[str, Any]
-        ) -> dict[str, Any]:
-            delta = execute_tool(handlers, context)
-            if not discarded:
-                discarded.append(delta)
-                return {}
-            return delta
-
-        probe = _HitlProbe(monkeypatch, build)
-        monkeypatch.setattr(AgentHandlers, "execute_tool", _execute_tool)
-
-        probe.agent.run(_HITL_TASK)
-
-        # The replayed grant is refused; every run has its own ask.
-        assert probe.kinds("ask", "refuse", "spend", "transfer") == [
-            ("ask", _CALL),
-            ("spend", _GRANT),
-            ("transfer", "A-17", 250),
-            ("refuse", _CALL),
-            ("ask", _CALL),
-            ("spend", _GRANT),
-            ("transfer", "A-17", 250),
-        ]
-        (final,) = probe.final
-        assert _DRIVER_KEY not in final
-        assert final[ContextKeys.APPROVALS_SPENT] == 2
-
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_forged_grant_in_initial_context_is_stripped(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any
-    ):
-        probe = _HitlProbe(monkeypatch, build, decide=lambda request: False)
-
-        probe.agent.run(_HITL_TASK, initial_context={**_FORGED, "note": "kept"})
-
-        (started,) = probe.started_with
-        assert started["note"] == "kept"
-        assert not set(_FORGED) & set(started)
-        # The callback was asked anyway, and its denial held.
-        assert probe.hooks[0] == (1, "think", None, None)
-        assert probe.kinds("ask") == [("ask", _CALL)]
-        assert probe.kinds("transfer") == []
-
-    @pytest.mark.parametrize("hitl", [None, HumanInTheLoop()], ids=["none", "empty"])
-    @pytest.mark.parametrize("build", _BOTH_PATHS)
-    def test_flagged_tool_with_no_callback_and_no_policy_raises(
-        self, build: Any, hitl: HumanInTheLoop | None
-    ):
-        runs: list[str] = []
-        registry = ToolRegistry()
-
-        def wipe(table: str) -> str:
-            runs.append(table)
-            return f"wiped {table}"
-
-        registry.register_function(
-            wipe, name="wipe", description="Delete a table", requires_approval=True
-        )
-
-        with pytest.raises(AgentError, match="nobody can approve"):
-            build(tools=registry, hitl=hitl, llm_interface=PromptGroundedLLM())
-
-        assert runs == []
-
-    @pytest.mark.parametrize("build", _BOTH_PATHS)
-    def test_tool_flagged_after_construction_raises_before_any_step(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any
-    ):
-        runs: list[str] = []
-        registry = _registry(runs)
-        llm = PromptGroundedLLM(facts=_FACTS, default_response=_ANSWER)
-        agent = build(tools=registry, llm_interface=llm)
-        steps: list[str] = []
-        monkeypatch.setattr(
-            API, "advance", lambda api, conversation_id: steps.append(conversation_id)
-        )
-
-        def wipe(table: str) -> str:
-            runs.append(table)
-            return f"wiped {table}"
-
-        registry.register_function(
-            wipe, name="wipe", description="Delete a table", requires_approval=True
-        )
-
-        with pytest.raises(AgentError, match="nobody can approve"):
-            agent.run(_TASK)
-
-        assert (runs, steps, llm.requests) == ([], [], [])
-
-
-# What a model reply tried to write from ``await_approval``: keys of its own
+# What a model reply tries to write: keys of its own
 # (live, qwen3.5:4b wrote ``denied_tool_call``), another call, its own
 # approval and an early stop.
 _INVENTED = {
@@ -996,21 +727,6 @@ _INVENTED = {
     ContextKeys.TOOL_INPUT: dict(_OTHER_CALL),
     ContextKeys.APPROVAL_GRANTED: True,
     ContextKeys.SHOULD_TERMINATE: True,
-}
-# Core's own record of the transition out of the state.
-_TRANSITION_KEYS = {"_current_state", "_previous_state", "_transition_timestamp"}
-# What the executor writes on ``act`` entry when the approved call runs.
-_EXECUTOR_KEYS = {
-    _DRIVER_KEY,
-    ContextKeys.APPROVALS_SPENT,
-    ContextKeys.APPROVAL_GRANTED,
-    ContextKeys.TOOL_NAME,
-    ContextKeys.TOOL_INPUT,
-    ContextKeys.TOOL_RESULT,
-    ContextKeys.TOOL_STATUS,
-    ContextKeys.OBSERVATIONS,
-    ContextKeys.OBSERVATION_COUNT,
-    ContextKeys.AGENT_TRACE,
 }
 
 
@@ -1032,80 +748,6 @@ def _changed(before: dict[str, Any], after: dict[str, Any]) -> set[str]:
         for key in set(before) | set(after)
         if before.get(key, missing) != after.get(key, missing)
     }
-
-
-class TestAwaitApprovalExtractsNothing:
-    """plan 07ad3f8c step 12.1 (D-033): the driver writes the decision before
-    the ``await_approval`` step, so the state gives the model no channel.
-
-    RED on the parent 70f90df: the state carried bulk
-    ``extraction_instructions`` ("Wait for the user's response. Extract
-    approval_granted"), one LLM call per visit whose reply added keys to the
-    context, filled the ``tool_input`` a denial had cleared and set
-    ``should_terminate``.
-    """
-
-    @pytest.mark.parametrize("approve", [True, False], ids=["approve", "deny"])
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_step_makes_no_llm_call_and_a_model_reply_changes_no_key(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any, approve: bool
-    ):
-        # core writes ``_transition_timestamp = time.time()`` on every transition; the step is
-        # expected to rewrite it, which a clock that reads the same twice hides
-        monkeypatch.setattr(transitions, "time", EveryReadLater())
-        probe = _HitlProbe(
-            monkeypatch,
-            build,
-            decide=lambda request: approve,
-            llm=_InventingLLM(default_response="Done."),
-        )
-
-        result = probe.agent.run(_HITL_TASK)
-
-        visits = [step for step in probe.steps if step[0] == "await_approval"]
-        assert [kinds for _, kinds, _, _ in visits] == [[]]
-        assert probe.llm.calls("extract_bulk_data") == []
-        # The step changes what core's transition and the act-entry executor
-        # write, and nothing else.
-        ((_, _, before, after),) = visits
-        written = _TRANSITION_KEYS | (_EXECUTOR_KEYS if approve else set())
-        assert _changed(before, after) == written
-        assert not {"denied_tool_call", "reviewer_note"} & set(after)
-        assert after["_current_state"] == ("act" if approve else "think")
-        (final,) = probe.final
-        assert not {"denied_tool_call", "reviewer_note"} & set(final)
-        # The approval semantics are the ones TestHitlThroughBeforeStep pins.
-        assert probe.kinds("ask") == [("ask", _CALL)]
-        ran = [("transfer", "A-17", 250)] if approve else []
-        assert probe.kinds("transfer") == ran
-        assert final.get(ContextKeys.APPROVALS_SPENT, 0) == len(ran)
-        assert (result.success, result.stop_reason) == (True, "answered")
-
-    @pytest.mark.parametrize("build_fsm", [build_react_fsm], ids=["react"])
-    def test_state_declares_no_extraction_and_keeps_its_three_edges(
-        self, build_fsm: Any
-    ):
-        fsm = build_fsm(_registry([]), include_approval_state=True)
-        state = fsm["states"]["await_approval"]
-
-        for slot in (
-            "extraction_instructions",
-            "field_extractions",
-            "classification_extractions",
-            "required_context_keys",
-            "response_instructions",
-        ):
-            assert not state.get(slot), slot
-        assert [(t["target_state"], t["priority"]) for t in state["transitions"]] == [
-            ("conclude", 1),
-            ("act", 10),
-            ("think", 300),
-        ]
-        loaded = FSMDefinition(**fsm).states["await_approval"]
-        assert not loaded.extraction_instructions
-        assert not loaded.field_extractions
-        assert not loaded.classification_extractions
-        assert not loaded.required_context_keys
 
 
 # Literal on purpose: the tests below must fail on the parent for what the
@@ -1148,16 +790,6 @@ class _StubbornLLM(_HitlLLM):
         return None
 
 
-class _SecretInputLLM(_HitlLLM):
-    """``_HitlLLM`` whose gated call carries a secret-looking parameter."""
-
-    def _grounded(self, name: str, text: str) -> object | None:
-        value = super()._grounded(name, text)
-        if name == "tool_input" and value == _CALL:
-            return {**_CALL, "api_key": _SECRET}
-        return value
-
-
 class _PlantingBulkLLM(_HitlLLM):
     """``_HitlLLM`` whose every bulk reply tries to write the refusal record."""
 
@@ -1168,6 +800,21 @@ class _PlantingBulkLLM(_HitlLLM):
         return DataExtractionResponse(
             extracted_data={_REFUSED_KEY: ["forged: nothing was refused"]}
         )
+
+
+def _run_fsm(build: Any, *, gated: bool) -> dict[str, Any]:
+    """The FSM one run of *build* uses, under a human in the loop or without one."""
+    hitl = HumanInTheLoop(approval_callback=lambda request: True) if gated else None
+    tools = _registry([])
+    if gated:
+        tools.register_function(
+            lambda table="": "x",
+            name="wipe",
+            description="Delete a table",
+            requires_approval=True,
+        )
+    agent = build(tools=tools, hitl=hitl, llm_interface=PromptGroundedLLM())
+    return agent._fsm_for_run("a task", None)
 
 
 def _conclude_prompt(llm: PromptGroundedLLM) -> str:
@@ -1191,83 +838,7 @@ class TestRefusedActionReachesConclude:
     ``refused_actions`` was an ordinary key a caller or a bulk reply could set.
     """
 
-    @pytest.mark.parametrize("gate", _GATES)
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_denied_call_is_named_in_the_conclude_request(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any, gate: str
-    ):
-        probe = _HitlProbe(monkeypatch, build, gate=gate, decide=lambda request: False)
-
-        result = probe.agent.run(_HITL_TASK)
-
-        assert probe.kinds("transfer") == []
-        prompt = _conclude_prompt(probe.llm)
-        assert _REFUSED_RECORD in prompt
-        assert _REFUSED_SENTENCE in prompt
-        (final,) = probe.final
-        assert final[_REFUSED_KEY] == [_REFUSED_RECORD]
-        assert result.final_context[_REFUSED_KEY] == [_REFUSED_RECORD]
-        # Still feedback for the next think turn only, never an observation.
-        feedback = probe.feedback_prompts()
-        assert feedback[:2] == [None, _DENIAL]
-        assert set(feedback[2:]) <= {None}
-        assert final[ContextKeys.OBSERVATION_COUNT] == 1
-        assert "not performed" not in str(final[ContextKeys.OBSERVATIONS])
-        # (True, "answered") although the requested action was refused: the
-        # run executed the ungated check_balance and the react-family success
-        # rule counts any executed tool. Pinned as the CURRENT semantics, not
-        # endorsed: deferred to iteration 2 / CHANGELOG Known open (D-044).
-        assert (result.success, result.stop_reason) == (True, "answered")
-
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_repeated_denials_of_one_call_are_one_record_on_a_forced_stop(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any
-    ):
-        probe = _HitlProbe(
-            monkeypatch,
-            build,
-            decide=lambda request: False,
-            llm=_StubbornLLM(default_response="Done."),
-        )
-
-        result = probe.agent.run(_HITL_TASK)
-
-        assert len(probe.kinds("ask")) > 1
-        assert probe.kinds("transfer") == []
-        assert (result.success, result.stop_reason) == (False, "max_iterations")
-        (final,) = probe.final
-        assert final[_REFUSED_KEY] == [_REFUSED_RECORD]
-        assert final[ContextKeys.OBSERVATION_COUNT] == 0
-        assert _REFUSED_RECORD in _conclude_prompt(probe.llm)
-
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_secret_looking_parameter_is_redacted_in_the_record(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any
-    ):
-        probe = _HitlProbe(
-            monkeypatch,
-            build,
-            gate="policy",
-            decide=lambda request: False,
-            llm=_SecretInputLLM(default_response="Done."),
-        )
-
-        probe.agent.run(_HITL_TASK)
-
-        # The approver saw the exact call; the record shows a redacted copy.
-        (request,) = probe.requests
-        assert request.parameters["api_key"] == _SECRET
-        (final,) = probe.final
-        (record,) = final[_REFUSED_KEY]
-        assert record.startswith(
-            "transfer({'account': 'A-17', 'amount': 250, 'api_key': '<redacted>'})"
-        )
-        assert _SECRET not in record
-        prompt = _conclude_prompt(probe.llm)
-        assert record in prompt
-        assert _SECRET not in prompt
-
-    @pytest.mark.parametrize("build", _BOTH_PATHS)
+    @pytest.mark.parametrize("build", _GRAPH_BUILDERS)
     def test_caller_context_cannot_plant_the_record(
         self, monkeypatch: pytest.MonkeyPatch, build: Any
     ):
@@ -1315,10 +886,10 @@ class TestRefusedActionReachesConclude:
         assert (result.success, result.stop_reason) == (True, "answered")
 
     @pytest.mark.parametrize(
-        "build_fsm", [build_react_fsm, build_reflexion_fsm], ids=["react", "reflexion"]
+        "build", [ReactAgent, ReflexionAgent], ids=["react", "reflexion"]
     )
-    def test_no_state_lets_the_model_write_the_record(self, build_fsm: Any):
-        fsm = build_fsm(_registry([]), include_approval_state=True)
+    def test_no_state_lets_the_model_write_the_record(self, build: Any):
+        fsm = _run_fsm(build, gated=True)
 
         assert _REFUSED_KEY in fsm["handler_only_keys"]
         assert _REFUSED_KEY in RUN_OUTPUT_KEYS
@@ -1328,7 +899,7 @@ class TestRefusedActionReachesConclude:
                 names = [entry["field_name"] for entry in state.get(slot) or []]
                 assert _REFUSED_KEY not in names
 
-    @pytest.mark.parametrize("build", _BOTH_PATHS)
+    @pytest.mark.parametrize("build", _GRAPH_BUILDERS)
     def test_approved_run_has_no_record(self, monkeypatch: pytest.MonkeyPatch, build):
         probe = _HitlProbe(monkeypatch, build)
 
@@ -1344,12 +915,11 @@ class TestRefusedActionReachesConclude:
         assert "was refused by the human approver" not in prompt
 
     @pytest.mark.parametrize(
-        "build_fsm", [build_react_fsm, build_reflexion_fsm], ids=["react", "reflexion"]
+        "build", [ReactAgent, ReflexionAgent], ids=["react", "reflexion"]
     )
-    def test_conclude_instructions_without_hitl_are_the_parents(self, build_fsm: Any):
-        plain = build_fsm(_registry([]))["states"]["conclude"]
-        gated = build_fsm(_registry([]), include_approval_state=True)
-        gated = gated["states"]["conclude"]
+    def test_conclude_instructions_without_hitl_are_the_parents(self, build: Any):
+        plain = _run_fsm(build, gated=False)["states"]["conclude"]
+        gated = _run_fsm(build, gated=True)["states"]["conclude"]
 
         assert plain["response_instructions"] == _PARENT_CONCLUDE
         assert gated["response_instructions"] == _PARENT_CONCLUDE + _REFUSED_SENTENCE
@@ -1430,8 +1000,65 @@ def _with_flagged(build: Any, ran: list[str]) -> Any:
 
 @pytest.mark.parametrize("build", _GRAPH_BUILDERS)
 class TestGraphHitlBoundary:
-    """The graph twins of the handler HITL rows above: the engine asks once per
-    visit of a flagged call and nothing else lets that call run."""
+    """The engine asks once per visit of a flagged call and nothing else lets
+    that call run."""
+
+    @pytest.mark.parametrize("hitl", [None, HumanInTheLoop()], ids=["none", "empty"])
+    def test_flagged_tool_with_no_callback_and_no_policy_raises(
+        self, build: Any, hitl: HumanInTheLoop | None
+    ):
+        runs: list[str] = []
+        registry = ToolRegistry()
+
+        def wipe(table: str) -> str:
+            runs.append(table)
+            return f"wiped {table}"
+
+        registry.register_function(
+            wipe, name="wipe", description="Delete a table", requires_approval=True
+        )
+
+        with pytest.raises(AgentError, match="nobody can approve"):
+            build(tools=registry, hitl=hitl, llm_interface=PromptGroundedLLM())
+
+        assert runs == []
+
+    def test_tool_flagged_after_construction_raises_before_any_step(
+        self, monkeypatch: pytest.MonkeyPatch, build: Any
+    ):
+        runs: list[str] = []
+        registry = _registry(runs)
+        llm = PromptGroundedLLM(facts=_FACTS, default_response=_ANSWER)
+        agent = build(tools=registry, llm_interface=llm)
+        steps: list[str] = []
+        monkeypatch.setattr(
+            API, "advance", lambda api, conversation_id: steps.append(conversation_id)
+        )
+
+        def wipe(table: str) -> str:
+            runs.append(table)
+            return f"wiped {table}"
+
+        registry.register_function(
+            wipe, name="wipe", description="Delete a table", requires_approval=True
+        )
+
+        with pytest.raises(AgentError, match="nobody can approve"):
+            agent.run(_TASK)
+
+        assert (runs, steps, llm.requests) == ([], [], [])
+
+    def test_an_approved_call_of_a_streamed_run_is_asked_once_and_runs_after_the_ask(
+        self, monkeypatch: pytest.MonkeyPatch, build: Any
+    ):
+        probe = _HitlProbe(monkeypatch, build)
+
+        list(probe.agent.run_stream(_HITL_TASK))
+
+        assert probe.kinds("ask", "transfer", "balance") == [
+            ("ask", _CALL),
+            ("transfer", "A-17", 250),
+        ]
 
     @pytest.mark.parametrize("gate", _GATES)
     def test_an_approved_call_is_asked_once_and_runs_after_the_ask(
@@ -1500,8 +1127,8 @@ class TestGraphHitlBoundary:
 
     @pytest.mark.parametrize(
         "answers",
-        [(True,), (False, True), (True, False), (False, True, False)],
-        ids=["yes", "no-yes", "yes-no", "no-yes-no"],
+        [(), (True,), (False, True), (True, False), (False, True, False)],
+        ids=["never", "yes", "no-yes", "yes-no", "no-yes-no"],
     )
     def test_a_yes_is_never_remembered_and_the_record_stays(
         self,
@@ -3097,124 +2724,6 @@ class _NestedSecretLLM(_HitlLLM):
         return value
 
 
-class TestRefusalRecordStaysTrue:
-    """D-045. RED on the parent 097cb6f: the record said "NOT performed ...
-    the refusal is final for this run" and stayed after the same call was
-    approved on the next ask and ran (``probe_k.py``)."""
-
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_deny_then_approve_of_the_same_call_leaves_no_record(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any
-    ):
-        asks: list[dict[str, Any]] = []
-        probe = _HitlProbe(
-            monkeypatch,
-            build,
-            decide=_deny_first(asks),
-            llm=_RetryLLM(default_response="Done."),
-        )
-
-        result = probe.agent.run(_HITL_TASK)
-
-        assert asks == [_CALL, _CALL]
-        assert probe.kinds("transfer") == [("transfer", "A-17", 250)]
-        (final,) = probe.final
-        assert _REFUSED_KEY not in final
-        assert _REFUSED_KEY not in result.final_context
-        prompt = _conclude_prompt(probe.llm)
-        assert "was refused by the human approver" not in prompt
-        assert "Transferred 250 from A-17" in prompt
-        assert (result.success, result.stop_reason) == (True, "answered")
-
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_approving_a_different_call_keeps_the_refused_ones_record(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any
-    ):
-        probe = _HitlProbe(
-            monkeypatch,
-            build,
-            decide=lambda request: request.parameters != _CALL,
-            llm=_SwitchCallLLM(default_response="Done."),
-        )
-
-        probe.agent.run(_HITL_TASK)
-
-        assert probe.kinds("transfer") == [("transfer", "X-99", 9999)]
-        (final,) = probe.final
-        assert final[_REFUSED_KEY] == [_RECORD]
-        assert _RECORD in _conclude_prompt(probe.llm)
-
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_two_refused_calls_are_two_records_in_order(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any
-    ):
-        # Kills mutant R6 (the driver overwrote the list instead of appending).
-        probe = _HitlProbe(
-            monkeypatch,
-            build,
-            decide=lambda request: False,
-            llm=_SwitchCallLLM(default_response="Done."),
-        )
-
-        probe.agent.run(_HITL_TASK)
-
-        assert [event[1] for event in probe.kinds("ask")] == [_CALL, _OTHER_CALL]
-        assert probe.kinds("transfer") == []
-        (final,) = probe.final
-        assert final[_REFUSED_KEY] == [_RECORD, _OTHER_RECORD]
-        prompt = _conclude_prompt(probe.llm)
-        assert _RECORD in prompt and _OTHER_RECORD in prompt
-
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_nested_and_list_secrets_are_redacted_in_the_record(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any
-    ):
-        probe = _HitlProbe(
-            monkeypatch,
-            build,
-            gate="policy",
-            decide=lambda request: False,
-            llm=_NestedSecretLLM(default_response="Done."),
-        )
-
-        probe.agent.run(_HITL_TASK)
-
-        (final,) = probe.final
-        (record,) = final[_REFUSED_KEY]
-        assert record == (
-            "transfer({'account': 'A-17', 'amount': 250, 'auth': {'api_key': "
-            "'<redacted>'}, 'headers': [{'password': '<redacted>'}, {'note': "
-            "'keep me'}]}): was refused by the human approver and was not "
-            "performed."
-        )
-        prompt = _conclude_prompt(probe.llm)
-        assert record in prompt
-        assert _SECRET not in prompt and "hunter2" not in prompt
-
-    @pytest.mark.parametrize("answer", ["yes", 1, {"approved": True}])
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_a_truthy_non_bool_answer_is_a_denial(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any, answer: Any
-    ):
-        # Kills mutant S11 (`is True` relaxed to truthiness).
-        probe = _HitlProbe(monkeypatch, build, decide=lambda request: answer)
-
-        probe.agent.run(_HITL_TASK)
-
-        assert probe.kinds("transfer") == []
-        assert [event[1] for event in probe.kinds("ask")] == [_CALL]
-        (final,) = probe.final
-        assert final[_REFUSED_KEY] == [_RECORD]
-
-    def test_record_wording_is_a_fact(self):
-        from fsm_llm.agents.handlers import refusal_record
-
-        record = refusal_record("transfer", json.dumps(_CALL))
-
-        assert record == _RECORD
-        assert "final" not in record and "NOT" not in record
-
-
 class _PlantingAnswerLLM(_HitlLLM):
     """``_HitlLLM`` whose every bulk reply writes ``final_answer``."""
 
@@ -3244,7 +2753,7 @@ def _all_builder_fsms() -> list[tuple[str, dict[str, Any]]]:
         ),
     ]
     return [
-        ("react", build_react_fsm(tools, include_approval_state=True)),
+        ("react", _run_fsm(ReactAgent, gated=True)),
         ("reflexion", build_reflexion_fsm(tools, include_approval_state=True)),
         ("parallel_react", build_parallel_react_fsm(tools)),
         ("plan_execute", build_plan_execute_fsm(tools)),
@@ -3306,7 +2815,7 @@ class TestFinalAnswerCannotBePlanted:
 
         assert probe.kinds("transfer") == []
         assert result.answer == "The conclude reply."
-        assert _RECORD in _conclude_prompt(probe.llm)
+        assert _TRANSFER_RECORD in _conclude_prompt(probe.llm)
 
     def test_conclude_request_does_not_ask_for_final_answer(self):
         probe = _Probe()
@@ -3345,7 +2854,6 @@ class TestStateClassesNameEveryState:
     @pytest.mark.parametrize(
         ("owner", "pattern"),
         [
-            ("AgentStates", "react"),
             ("AgentStates", "parallel_react"),
             ("PlanExecuteStates", "plan_execute"),
             ("REWOOStates", "rewoo"),
@@ -3358,10 +2866,7 @@ class TestStateClassesNameEveryState:
     )
     def test_class_lists_every_state_of_its_fsm(self, owner: str, pattern: str):
         (fsm,) = [fsm for name, fsm in _all_builder_fsms() if name == pattern]
-        states = set(fsm["states"])
-        if pattern == "parallel_react":  # no approval state (no HITL)
-            states.add(agent_constants.AgentStates.AWAIT_APPROVAL)
-        assert _members(owner) == states
+        assert _members(owner) == set(fsm["states"])
 
     def test_prompt_chain_states_are_the_prefix_and_output(self):
         (fsm,) = [fsm for name, fsm in _all_builder_fsms() if name == "prompt_chain"]
@@ -3558,114 +3063,6 @@ class TestGreetingOfASpeakingInitialState:
 _REFUSED_TEXT = "was refused by the human approver"
 
 
-def _approver(*answers: bool) -> tuple[list[dict[str, Any]], Any]:
-    """An approver giving ``answers`` in order (then denying); records asks."""
-    asks: list[dict[str, Any]] = []
-
-    def decide(request: Any) -> bool:
-        asks.append(dict(request.parameters))
-        return answers[len(asks) - 1] if len(asks) <= len(answers) else False
-
-    return asks, decide
-
-
-class _RepeatLLM(_HitlLLM):
-    """Re-selects ``transfer(_CALL)`` even after it ran (the live over-call
-    pattern, 3-4 asks per run); concludes once a denial follows a transfer
-    that ran."""
-
-    def _grounded(self, name: str, text: str) -> object | None:
-        done = "Result: Transferred" in text and "denied the call transfer" in text
-        if name == "tool_name":
-            return None if done else "transfer"
-        if name == "tool_input":
-            return None if done else dict(_CALL)
-        if name == "should_terminate":
-            return True if done else None
-        return None
-
-
-class _ThenOtherLLM(_HitlLLM):
-    """``transfer(_CALL)``; once it ran, ``transfer(_OTHER_CALL)``; concludes
-    on that call's denial."""
-
-    def _grounded(self, name: str, text: str) -> object | None:
-        done = "denied the call transfer({'account': 'X-99'" in text
-        call = _OTHER_CALL if "Result: Transferred" in text else _CALL
-        if name == "tool_name":
-            return None if done else "transfer"
-        if name == "tool_input":
-            return None if done else dict(call)
-        if name == "should_terminate":
-            return True if done else None
-        return None
-
-
-class TestRefusalRecordInEveryOrder:
-    """D-049. RED on the parent 086e0aa: approve then deny the identical
-    re-ask left ``transfer(...): was refused by the human approver and was
-    not performed.`` in ``refused_actions`` and in the conclude prompt,
-    although the transfer ran (``review_r2/probe_ad.py``)."""
-
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_approve_then_deny_of_the_same_call_leaves_no_record(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any
-    ):
-        asks, decide = _approver(True, False)
-        probe = _HitlProbe(
-            monkeypatch, build, decide=decide, llm=_RepeatLLM(default_response="Done.")
-        )
-
-        result = probe.agent.run(_HITL_TASK)
-
-        assert asks == [_CALL, _CALL]
-        assert probe.kinds("transfer") == [("transfer", "A-17", 250)]
-        (final,) = probe.final
-        assert _REFUSED_KEY not in final
-        assert _REFUSED_KEY not in result.final_context
-        prompt = _conclude_prompt(probe.llm)
-        assert _REFUSED_TEXT not in prompt
-        assert "Transferred 250 from A-17" in prompt
-        assert (result.success, result.stop_reason) == (True, "answered")
-
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_deny_approve_deny_of_the_same_call_leaves_no_record(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any
-    ):
-        asks, decide = _approver(False, True, False)
-        probe = _HitlProbe(
-            monkeypatch, build, decide=decide, llm=_RepeatLLM(default_response="Done.")
-        )
-
-        probe.agent.run(_HITL_TASK)
-
-        assert asks == [_CALL, _CALL, _CALL]
-        assert probe.kinds("transfer") == [("transfer", "A-17", 250)]
-        (final,) = probe.final
-        assert _REFUSED_KEY not in final
-        assert _REFUSED_TEXT not in _conclude_prompt(probe.llm)
-
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
-    def test_a_different_call_denied_after_one_ran_is_still_recorded(
-        self, monkeypatch: pytest.MonkeyPatch, build: Any
-    ):
-        asks, decide = _approver(True, False)
-        probe = _HitlProbe(
-            monkeypatch,
-            build,
-            decide=decide,
-            llm=_ThenOtherLLM(default_response="Done."),
-        )
-
-        probe.agent.run(_HITL_TASK)
-
-        assert asks == [_CALL, _OTHER_CALL]
-        assert probe.kinds("transfer") == [("transfer", "A-17", 250)]
-        (final,) = probe.final
-        assert final[_REFUSED_KEY] == [_OTHER_RECORD]
-        assert _OTHER_RECORD in _conclude_prompt(probe.llm)
-
-
 # Selects the lookup tool forever: only the iteration budget or an outside
 # end stops the run.
 _LOOKUP_FOREVER: dict[str, tuple[object, str]] = {
@@ -3678,7 +3075,7 @@ class _EndsItsConversation(ReactAgent):
     """Ends its own conversation from the hook before step ``end_at`` (as a
     monitor "end conversation" click or another thread would)."""
 
-    end_at = 3
+    end_at = 5
 
     def _on_loop_iteration(
         self, api: API, conversation_id: str, iteration: int
@@ -3708,7 +3105,7 @@ class TestRunEndedFromOutside:
 
         result = _ending_agent(runs).run(_TASK)
 
-        assert runs == ["capital of France"]  # step 2 ran the tool; step 3 never ran
+        assert runs == ["capital of France"]  # step 4 ran the tool; step 5 never ran
         assert (result.success, result.stop_reason) == (False, StopReason.ENDED)
         assert StopReason.ENDED in FORCED_STOP_REASONS
 

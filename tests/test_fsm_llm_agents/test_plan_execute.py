@@ -100,8 +100,7 @@ class TestPlanExecuteAgentCreation:
         assert callable(agent.run)
 
     def test_no_persistent_handlers_attribute(self):
-        """AgentHandlers is call-local (built inside run()), never stored on
-        self — see decisions.md D-012 (race fix mirroring react.py's D-014)."""
+        """Per-run objects are call-local, never stored on self (D-014 of plan 089d0ec7)."""
         registry = _make_registry()
         agent = PlanExecuteAgent(tools=registry)
         assert not hasattr(agent, "_handlers")
@@ -111,7 +110,7 @@ class TestPlanExecuteAgentCreation:
 
         agent = PlanExecuteAgent(tools=_make_registry())
         api = Mock()
-        agent._register_handlers(api, agent._handler_context())
+        agent._register_handlers(api)
         assert api.register_handler.call_args_list == []
 
     def test_stores_tools_reference(self):

@@ -21,8 +21,8 @@ from fsm_llm.agents import SemanticMemoryStore, create_agent, run_hooks
 from fsm_llm.agents import __main__ as agents_main
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.handlers import library as lib
 from fsm_llm.agents.pattern_agent import PatternAgent
+from fsm_llm.agents.run_hooks import hooks as lib
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope, parse_executable
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -141,7 +141,7 @@ class TestAStreamThroughARetryHook:
         assert list(agent.run_stream("q"))
         assert ran == []
 
-    def test_the_library_names_the_hooks_that_can_retry(self):
+    def test_the_hook_table_names_the_hooks_that_can_retry(self):
         assert lib.RETRY_HOOKS == {"agents.verify_retry"}
         assert lib.RETRY_HOOKS <= {name for name, _ in lib.HOOKS}
 
@@ -231,7 +231,7 @@ class TestAnOptionNamedLikeATextOrToolConfigField:
         )
 
         assert getattr(agent.config, option) is None
-        assert agent._handler_context().options[option] == default
+        assert agent._hook_context().options[option] == default
 
     @pytest.mark.parametrize("option", ["instructions", "force_final_tool"])
     def test_a_caller_option_of_that_name_never_reaches_the_config_either(

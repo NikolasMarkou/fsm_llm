@@ -1003,7 +1003,6 @@ fsm_llm.core.definitions.executable.PatternBody class(BaseModel)
   field fsm: dict[str, Any] | None = None
   field generator: Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])] | None = None
   field extends: Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])] | None = None
-  field handlers: list[HandlerBinding] = factory
   field options_schema: OptionsSchema = factory
   field options: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])], Any] = factory
   field variants: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])], list[dict[str, Any]]] = factory
@@ -1104,16 +1103,7 @@ fsm_llm.core.definitions.executable_instance.rebuild_instance def(envelope: Exec
 fsm_llm.core.definitions.executable_instance.substitute_variables def(node: Any, values: Mapping[str, str]) -> Any
 fsm_llm.core.definitions.executable_instance.variable_problems def(envelope: ExecutableEnvelope, values: Mapping[str, Any]) -> list[str]
 # fsm_llm.core.definitions.executable_pattern
-fsm_llm.core.definitions.executable_pattern.APPROVAL_GATE_HANDLER = 'agents.approval_gate'
-fsm_llm.core.definitions.executable_pattern.APPROVAL_STATE = 'await_approval'
 fsm_llm.core.definitions.executable_pattern.HOLE_KEY = '$hole'
-fsm_llm.core.definitions.executable_pattern.HandlerBinding class(BaseModel)
-  field handler: str required
-  field on: Literal['entry', 'exit', 'state', 'context_update'] required
-  field states: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
-  field keys: Annotated[list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]], FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=256)])] | None = None
-  field priority: int | None = None
-  field params: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], str | int | float | bool | None] = factory
 fsm_llm.core.definitions.executable_pattern.HookBinding class(BaseModel)
   field hook: str required
   field at: Literal['before_run', 'on_iteration', 'after_run'] required
@@ -1146,7 +1136,6 @@ fsm_llm.core.definitions.executable_pattern.PatternBody class(BaseModel)
   field fsm: dict[str, Any] | None = None
   field generator: Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])] | None = None
   field extends: Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])] | None = None
-  field handlers: list[HandlerBinding] = factory
   field options_schema: OptionsSchema = factory
   field options: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])], Any] = factory
   field variants: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])], list[dict[str, Any]]] = factory

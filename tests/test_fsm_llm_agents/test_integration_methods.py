@@ -65,43 +65,11 @@ class TestToClassificationSchema:
         registry = ToolRegistry()
         registry.register_function(_noop, name="search", description="Search")
 
-        import pytest
-
         with pytest.raises(ValueError, match="reserved"):
             registry.register_function(_noop, name="none", description="No tool")
 
 
-class TestBuildReactFsmForWorkflow:
-    """Tests for using build_react_fsm() output with workflow steps."""
-
-    def test_react_fsm_is_valid_dict(self):
-        """build_react_fsm() should produce a valid FSM definition dict."""
-        from tests.handler_react import build_react_fsm
-
-        registry = ToolRegistry()
-        registry.register_function(_noop, name="search", description="Search")
-
-        fsm_def = build_react_fsm(registry, task_description="test task")
-
-        assert isinstance(fsm_def, dict)
-        assert "name" in fsm_def
-        assert "initial_state" in fsm_def
-        assert "states" in fsm_def
-        assert "think" in fsm_def["states"]
-        assert "act" in fsm_def["states"]
-        assert "conclude" in fsm_def["states"]
-
-    def test_react_fsm_has_persona(self):
-        """Generated FSM should have a persona."""
-        from tests.handler_react import build_react_fsm
-
-        registry = ToolRegistry()
-        registry.register_function(_noop, name="search", description="Search")
-
-        fsm_def = build_react_fsm(registry, task_description="test task")
-        assert "persona" in fsm_def
-        assert isinstance(fsm_def["persona"], str)
-
+class TestSelfConsistencyFsmShape:
     def test_self_consistency_fsm_is_valid_dict(self):
         """build_self_consistency_fsm() should produce a valid FSM definition."""
         from fsm_llm.agents.fsm_definitions import build_self_consistency_fsm
@@ -112,44 +80,6 @@ class TestBuildReactFsmForWorkflow:
         assert "name" in fsm_def
         assert "initial_state" in fsm_def
         assert "states" in fsm_def
-
-    def test_react_fsm_accepted_by_fsm_definition(self):
-        """Generated FSM dict should be accepted by FSMDefinition validator."""
-        from fsm_llm.core.definitions import FSMDefinition
-        from tests.handler_react import build_react_fsm
-
-        registry = ToolRegistry()
-        registry.register_function(_noop, name="search", description="Search")
-
-        fsm_dict = build_react_fsm(registry, task_description="test")
-        fsm_def = FSMDefinition(**fsm_dict)
-
-        assert fsm_def.initial_state == "think"
-        assert "think" in fsm_def.states
-        assert "conclude" in fsm_def.states
-
-    def test_react_fsm_accepted_by_conversation_step(self):
-        """Generated FSM dict should be accepted as ConversationStep input."""
-        workflows = pytest.importorskip("fsm_llm.workflows")
-
-        from tests.handler_react import build_react_fsm
-
-        registry = ToolRegistry()
-        registry.register_function(_noop, name="search", description="Search")
-
-        fsm_def = build_react_fsm(registry, task_description="test")
-
-        step = workflows.conversation_step(
-            step_id="agent",
-            name="Agent Step",
-            fsm_definition=fsm_def,
-            success_step_id="done",
-            auto_messages=["Continue."],
-            max_turns=5,
-        )
-
-        assert step.step_id == "agent"
-        assert step.fsm_definition == fsm_def
 
 
 class TestReasoningIntegrationKeysUniqueness:

@@ -9,18 +9,16 @@ meta-builder can reuse a rule without the whole load. Each rule says which step 
   validates an FSM body. An option with no default, a refused variant patch or a hole of the
   wrong type is one line each (``InstantiationError`` text, which never holds a value).
 - V3 ``pattern_names`` and ``hitl_problems``: the handler, hook and generator names a pattern
-  uses, for the caller's resolver (the seam step 7 fills), and the rule that holds three things
-  equal: the ``hitl`` capability, the ``agents.approval_gate`` binding and an ``await_approval``
-  state.
+  uses, for the caller's resolver, and the rule that holds two things equal: the ``hitl``
+  capability and a ``call`` state that sets ``approval_required``.
 - V4 ``hole_text_problems``: a hole whose option is free text may not stand where instruction
   text is read; only a declared ``{{variable}}`` is the text channel of a template. The same rule
   holds for an expression of a template body (``{"$": ...}``, the ``over`` and ``$key`` of a
   ``$each``) that reads such an option. ``template_problems``: a template header that is not
   ``{id}`` and an expression that reads an option the schema does not declare (statically, so it
   needs no default instance).
-- V7 ``model_problems``: what a document written by a model may not carry (handlers, hooks,
-  variants, a generator, an options schema, and the run fields that name code or the driver
-  channel).
+- V7 ``model_problems``: what a document written by a model may not carry (hooks, variants, a
+  generator, an options schema, and the run fields that name code or the driver channel).
 
 Interface contract: ``build_instances(envelope, variables, generators=None) -> PatternInstances`` (never raises;
 ``problems`` are ``[body]`` error lines, ``notes`` info lines); ``pattern_names(envelope) ->
@@ -47,8 +45,6 @@ from fsm_llm.core.definitions.executable_instance import (
     instantiate_body,
 )
 from fsm_llm.core.definitions.executable_pattern import (
-    APPROVAL_GATE_HANDLER,
-    APPROVAL_STATE,
     HOLE_KEY,
     PatternBody,
 )
@@ -156,34 +152,18 @@ def build_instances(
 def pattern_names(envelope: PatternEnvelope) -> dict[str, list[str]]:
     """The names *envelope* uses that a resolver must know (V3), each once, in document order.
 
-    ``handlers``: ``requires.handlers``, the bindings and the run hooks (hooks live in the same
-    namespace, D-004); ``generators``: the generator, when the body has one.
+    ``handlers``: ``requires.handlers`` and the run hooks (hooks live in that namespace, D-004);
+    ``generators``: the generator, when the body has one.
     """
     body = envelope.body
     handlers = [
         *envelope.requires.handlers,
-        *(binding.handler for binding in body.handlers),
         *(hook.hook for hook in body.run.hooks),
     ]
     return {
         "handlers": list(dict.fromkeys(handlers)),
         "generators": [] if body.generator is None else [body.generator],
     }
-
-
-def _state_ids(fsm: Mapping[str, Any] | None) -> set[str]:
-    states = fsm.get("states") if isinstance(fsm, Mapping) else None
-    return (
-        {k for k in states if isinstance(k, str)} if isinstance(states, dict) else set()
-    )
-
-
-def _is_graph_pattern(envelope: PatternEnvelope) -> bool:
-    """A pattern with no handler binding whose body is a template (graph mode, plan b6b24aef step 3)."""
-    body = envelope.body
-    return (
-        not body.handlers and isinstance(body.fsm, Mapping) and TEMPLATE_KEY in body.fsm
-    )
 
 
 def _has_gate_call(fsm: Mapping[str, Any] | None) -> bool:
@@ -206,64 +186,35 @@ def _has_gate_call(fsm: Mapping[str, Any] | None) -> bool:
 def hitl_problems(
     envelope: PatternEnvelope, bodies: Sequence[Mapping[str, Any] | None]
 ) -> list[str]:
-    """V3: the ``hitl`` capability, the approval gate binding and the gate state agree.
+    """V3: the ``hitl`` capability and a gate ``call`` state agree.
 
     *bodies* are the template, the default instance and the every-variant instance (``None``
-    entries are skipped): the state counts when ANY of them has it. A generator body has no
-    template, so its state side is not checked here. Each broken side is one line.
+    entries are skipped): the state counts when ANY of them has it, so a body with no instance
+    (a generator) can claim no ``hitl``. Each broken side is one line.
     """
-    # DECISION plan-2026-11-24T043150-a555dcfe/D-012: the three are judged against each other
-    # and never against a claim alone. Do NOT trust `capabilities` (a claim; LESSONS, the V7 bug
-    # of ace7a8c8), do NOT accept a gate with no `await_approval` state (a gate that never
-    # fires), do NOT accept the state with no gate bound (a wait nothing ends and no grant
-    # check), and do NOT let a variant or an option decide whether the gate is bound (approval
-    # is chosen by the run, never by data).
-    body = envelope.body
-    bound = any(b.handler == APPROVAL_GATE_HANDLER for b in body.handlers)
+    # DECISION plan-2026-11-24T043150-a555dcfe/D-012: judged on the BODIES and never on a claim
+    # alone. Do NOT trust `capabilities` (a claim; LESSONS, the V7 bug of ace7a8c8), do NOT read
+    # the claim as the gate, and do NOT let an option decide whether the gate exists (approval is
+    # chosen by the run, never by data).
+    # DECISION plan-2026-12-08T081741-86494fb1/D-011
+    # The one gate of a pattern is the `approval_required` flag of a `call` state, asked by the
+    # engine after the turn (`API(approver=)`). Do NOT drop this rule with the handler gate it
+    # replaced (a document that claims hitl and flags no call would be listed and launched as
+    # gated), and do NOT apply it to template bodies only: it holds for every pattern body. The
+    # boundary itself is the engine's (`engine/api/primitive_approval.py`), which reads no claim.
+    # See decisions.md D-011.
     claimed = Capability.HITL in envelope.capabilities
-    problems = []
-    graph = _is_graph_pattern(envelope)
-    if graph and any(b is not None for b in bodies):
-        # Graph mode (plan b6b24aef, D-007 of its decisions.md; anchor placed at the plan's close)
-        # A GRAPH-mode pattern (no handler, a template body) has no gate to bind: its approval is the
-        # `approval_required` flag of a `call` state, asked by the engine after the turn (`API(approver=)`).
-        # The two sides still have to agree, judged on the BODIES and never on the claim alone: `hitl`
-        # is claimed exactly when some instance holds a `call` state that sets `approval_required`.
-        # Do NOT accept the claim with no such state (a claim nothing honours), do NOT read the claim
-        # as the gate (an unflagged call state is no gate), and do NOT drop the model-origin refusal of
-        # a template body: only an operator document reaches here.
-        gated = any(_has_gate_call(b) for b in bodies)
-        if claimed and not gated:
-            problems.append(
-                "capabilities claims hitl but no instance of the graph pattern has a call "
-                "state that sets approval_required"
-            )
-        if gated and not claimed:
-            problems.append(
-                "a call state sets approval_required but capabilities does not claim hitl"
-            )
-    elif claimed and not bound and not graph:
-        problems.append(
-            f"capabilities claims hitl but {APPROVAL_GATE_HANDLER!r} is not bound in "
-            "body.handlers"
-        )
-    if bound and not claimed:
-        problems.append(
-            f"{APPROVAL_GATE_HANDLER!r} is bound but capabilities does not claim hitl"
-        )
-    if any(b is not None for b in bodies):
-        has_state = any(APPROVAL_STATE in _state_ids(b) for b in bodies)
-        if bound and not has_state:
-            problems.append(
-                f"{APPROVAL_GATE_HANDLER!r} is bound but no instance has an "
-                f"{APPROVAL_STATE!r} state"
-            )
-        if has_state and not bound:
-            problems.append(
-                f"an {APPROVAL_STATE!r} state is present but {APPROVAL_GATE_HANDLER!r} "
-                "is not bound in body.handlers"
-            )
-    return problems
+    gated = any(_has_gate_call(b) for b in bodies)
+    if claimed and not gated:
+        return [
+            "capabilities claims hitl but no instance of the pattern has a call state "
+            "that sets approval_required"
+        ]
+    if gated and not claimed:
+        return [
+            "a call state sets approval_required but capabilities does not claim hitl"
+        ]
+    return []
 
 
 def _holes_with_parent_key(
@@ -426,7 +377,7 @@ def model_problems(envelope: ExecutableEnvelope) -> list[str]:
     # here: `requires`, `capabilities`, `lifecycle` and `contract` never lift a refusal and there
     # is NO early return (the ace7a8c8 bug skipped the body check when `requires.tools` said
     # "none"). Do NOT refuse the kind as a whole (each field below is its own proof) and do NOT
-    # drop a field because another one was refused. A binding, a hook, a variant selection, a
+    # drop a field because another one was refused. A hook, a variant selection, a
     # generator and an options schema come from a template a person wrote; `agent_type` names a
     # class, `run_output_keys` and `context_seed` reach the driver.
     if not isinstance(envelope, PatternEnvelope):
@@ -434,11 +385,6 @@ def model_problems(envelope: ExecutableEnvelope) -> list[str]:
     body = envelope.body
     run = body.run
     problems: list[str] = []
-    if body.handlers:
-        problems.append(
-            f"body.handlers binds {_shown(body.handlers[0].handler)}: a handler binding "
-            "comes from a template, never from a model"
-        )
     if run.hooks:
         problems.append(
             f"body.run.hooks binds {_shown(run.hooks[0].hook)}: a hook comes from a "

@@ -3,10 +3,9 @@
 The Phase P1 review found that ``PatternAgent`` decided "this file runs tools" from the CLAIM
 ``requires.tools == "some"`` or from the binding ``agents.tool_executor`` alone, so a file (or a
 model-origin preset on the allow-list) that lists tools by NAME and binds an ungated runner ran a flagged
-tool with no grant. Three layers now hold it: the library declares which factories run tools
-(``TOOL_RUNNING``) and the agent refuses from the bindings (for the ``rewoo`` graph: from the private
-primitive its ``call`` state names), the ungated runners fail closed themselves, and V7 refuses a model
-preset that rewrites its base's tool claim to ``"none"``.
+tool with no grant. Three layers hold it: the agent refuses from the tool claim of the file and from the
+private primitive a ``call`` state names (``runs_tools``), the ungated runners fail closed themselves, and
+V7 refuses a model preset that rewrites its base's tool claim to ``"none"``.
 """
 
 from __future__ import annotations
@@ -19,8 +18,8 @@ import pytest
 
 from fsm_llm.agents import create_agent
 from fsm_llm.agents import pattern_files as pf
+from fsm_llm.agents import pattern_primitives as pp
 from fsm_llm.agents.base import accepts_tools
-from fsm_llm.agents.handlers import library as lib
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.rewoo_plan import execute_plans
 from fsm_llm.core.definitions import AgentError
@@ -34,7 +33,7 @@ from fsm_llm.engine.executables.namespaces import (
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 
-_HANDLERS_DIR = Path(lib.__file__).parent
+_AGENTS_DIR = Path(pp.__file__).parent
 _WORDING = "no human-in-the-loop approval"
 _ALLOW = {"tools": ["danger"], "executables": ["rewoo"]}
 
@@ -184,24 +183,44 @@ class TestTheRewooGraphHasNoApprovalPath:
         assert result.final_context["evidence"] == {"E1": "result"}
 
 
-class TestTheLibraryDeclaresWhoRunsTools:
-    def test_the_set_names_exactly_the_factories_that_call_execute(self):
-        assert lib.TOOL_RUNNING == {"agents.tool_executor"}
-        assert lib.TOOL_RUNNING <= {name for name, _ in lib.LIBRARY}
+class TestTheUngatedRunnersAreKnown:
+    """A tool run with no grant is code the agent refuses a flagged tool before."""
 
-    def test_no_other_handler_module_calls_a_registry_execute(self):
-        """A module under ``handlers/`` that runs a tool must be the one above."""
+    def test_the_primitives_that_run_tools_are_declared(self):
+        assert {name for name, p in pp._PRIMITIVES.items() if p.runs_tools} == {
+            "native_fc_turn",
+            "native_fc_forced",
+            "rewoo_execute",
+            "plan_execute_describe",
+            "plan_execute_check",
+        }
+
+    def test_no_other_agents_module_reaches_a_registry_execute_without_a_grant(self):
+        """``.execute`` with no ``gated=``: the three primitive bodies and ParallelReact, each of
+        which refuses a flagged tool itself or through its agent."""
         callers = set()
-        for path in sorted(_HANDLERS_DIR.glob("*.py")):
+        for path in sorted(_AGENTS_DIR.rglob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"))
+            forwarded = {
+                id(node.func)
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Call)
+                and any(k.arg == "gated" for k in node.keywords)
+            }
             if any(
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "execute"
+                isinstance(node, ast.Attribute)
+                and node.attr == "execute"
+                and not (isinstance(node.value, ast.Name) and node.value.id == "self")
+                and id(node) not in forwarded
                 for node in ast.walk(tree)
             ):
                 callers.add(path.stem)
-        assert callers == {"executor"}
+        assert callers == {
+            "native_fc_turns",
+            "parallel_react",
+            "plan_execute_steps",
+            "rewoo_plan",
+        }
 
 
 class TestAModelOriginPreset:

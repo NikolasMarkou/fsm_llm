@@ -47,14 +47,9 @@ from fsm_llm.tools import (
 )
 
 from .base import BaseAgent, caller_prompt_keys
+from .base.loop import ThinkTurnLimiter, forced_stop_skip
+from .base.recording import call_label, record_tool_step, with_feedback
 from .definitions import AgentConfig, AgentResult
-from .handlers import (
-    ThinkTurnLimiter,
-    call_label,
-    forced_stop_skip,
-    record_tool_step,
-    with_feedback,
-)
 from .tools import normalize_tool_input
 
 
@@ -82,10 +77,9 @@ class ParallelReactAgent(BaseAgent):
         self.max_parallel = max_parallel
         # DECISION plan-2026-09-12T065608-089d0ec7/D-014
         # No `self._handlers` here (and none is ever assigned anywhere in this
-        # class) — see the identical note in react.py's ReactAgent.__init__.
-        # A per-instance AgentHandlers shared across concurrent run() calls
+        # class). A per-instance limiter shared across concurrent run() calls
         # is the D-004/D-014 race; each call builds and uses its own
-        # call-LOCAL AgentHandlers (see run() below). See decisions.md D-014.
+        # call-LOCAL ThinkTurnLimiter (see run() below). See decisions.md D-014.
 
         logger.info(
             LogMessages.AGENT_STARTED.format(
@@ -99,19 +93,14 @@ class ParallelReactAgent(BaseAgent):
         initial_context: dict[str, Any] | None = None,
     ) -> AgentResult:
         # DECISION plan-2026-09-12T065608-089d0ec7/D-014 (supersedes D-004)
-        # A call-LOCAL AgentHandlers, threaded explicitly into
-        # `_register_handlers` via `_standard_run`'s `handlers=` parameter —
-        # see the identical, fuller note in react.py's ReactAgent.run(). Two
-        # overlapping run() calls on the SAME agent (AgentServer's
-        # asyncio.to_thread dispatch) must never share one AgentHandlers
-        # instance; D-004's `self._handlers = AgentHandlers(...)` reassignment
+        # A call-LOCAL limiter, threaded explicitly into `_register_handlers`
+        # via `_standard_run`'s `handlers=` parameter. Two overlapping run()
+        # calls on the SAME agent (AgentServer's asyncio.to_thread dispatch)
+        # must never share one instance; a `self._handlers = ...` reassignment
         # did not achieve that (both calls could still read back the SAME,
-        # most-recently-assigned instance). Do NOT reintroduce
-        # `self._handlers = AgentHandlers(...)` here. See decisions.md D-014.
+        # most-recently-assigned instance). Do NOT reintroduce it here.
+        # See decisions.md D-014.
         self._refuse_flagged_tools()
-        # plan-2026-10-01T093600-944e2692/D-042: the limiter only. This agent
-        # calls `execute(call)` without `gated`, so an older registry
-        # override still runs here.
         handlers = ThinkTurnLimiter()
         fsm_def = build_parallel_react_fsm(
             self.tools,
@@ -125,7 +114,6 @@ class ParallelReactAgent(BaseAgent):
         )
 
     # DECISION plan-2026-09-12T065608-089d0ec7/D-014
-    # See the identical note on ReactAgent._register_handlers (react.py) —
     # `handlers` is required in practice; the `| None = None` default only
     # satisfies BaseAgent's narrower abstract signature. Do NOT fall back to
     # `self._handlers` if `handlers` is None. See decisions.md D-014.

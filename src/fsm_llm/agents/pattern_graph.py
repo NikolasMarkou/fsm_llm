@@ -1,24 +1,23 @@
 """Graph mode of ``PatternAgent``: a handler-free pattern run on the standard run (plan b6b24aef, step 3).
 
-A ``pattern`` document whose ``body.handlers`` is empty and whose ``body.fsm`` is a TEMPLATE (a
-``template`` header, ``core.definitions.expand``) is a GRAPH pattern (``react`` and ``reflexion`` as
-graphs): the whole loop is states, edges, ``set`` and ``call`` states of the one graph, so the agent
-binds no handler, registers none and runs no between-step driver of its own. ``PatternAgent`` runs it on
-``BaseAgent._standard_run`` (stream, hooks, cancel token, ``initial_context``, the full final context and
-the ``AgentResult`` assembly all stay) and this module holds what differs from the handler path:
+A ``pattern`` document whose ``body.fsm`` is a TEMPLATE (a ``template`` header,
+``core.definitions.expand``) or applies a private primitive is a GRAPH pattern (``react`` and
+``reflexion`` as graphs): the whole loop is states, edges, ``set`` and ``call`` states of the one graph.
+``PatternAgent`` runs it on ``BaseAgent._standard_run`` (stream, hooks, cancel token,
+``initial_context``, the full final context and the ``AgentResult`` assembly all stay) and this module
+holds what such a run adds:
 
-- Detection: ``is_graph_pattern(envelope)``. A document with a handler binding, or whose body is no
-  template and applies no private primitive, is the handler path and is untouched.
+- Detection: ``is_graph_pattern(envelope)``. Any other pattern body is a plain FSM run as it stands:
+  no tools or approver reach its ``API``.
 - The API of a run gets ``tools=<the agent's registry>`` and ``approver=<the agent's HumanInTheLoop>``
   through ``BaseAgent._create_api`` (``graph_api_kwargs``, the one construction seam). The engine asks the
   approver ONCE per flagged call, after the turn committed, and mints the digest-bound grant itself
-  (``engine/api/primitive_approval.py``); the between-step driver of the handler path
-  (``_handle_hitl_approval``) is off in this mode, so the human is never asked twice.
+  (``engine/api/primitive_approval.py``); no agent code asks, so the human is never asked twice.
 - The instantiated FSM (``graph_fsm``) is ``pattern_fsm`` over the options the agent derives: ``tools``
   (``pattern_tools.tool_options``), ``max_iterations`` (the config's), ``max_reflections`` and
   ``context_keys`` (the lead keys of the file, then the caller's); the ``approval`` variant is chosen under
   the agent's one predicate (``BaseAgent._hitl_active``), never from an option.
-- The step ceiling of the run (``graph_step_ceiling``): the handler path's ``max_iterations * 3`` is below
+- The step ceiling of the run (``graph_step_ceiling``): the base ``max_iterations * 3`` is below
   what a healthy graph costs, so graph mode has its own rule, below.
 
 Interface contract:
@@ -56,7 +55,7 @@ Interface contract:
   that records tool results; writes nothing when nothing is over a limit.
 - ``graph_run_output_keys(envelope) -> frozenset[str]``: the keys the graph writes for itself: the
   document's ``handler_only_keys``, the ``call_result`` record and what a private primitive writes. A caller's ``initial_context`` may
-  not seed them (dropped with a WARNING by ``strip_caller_context``, as the handler path drops its
+  not seed them (dropped with a WARNING by ``strip_caller_context``, as ``BaseAgent`` drops
   ``_run_output_keys``): a forged ``call_result`` would stand for a tool result nobody ran, a forged
   ``forced_stop_reason`` or ``refused_actions`` would write into the verdict and the closing prompt.
 - ``carry_cut_off(api, conversation_id, step)`` and ``carried_cut_off(api, conversation_id) -> dict``: a graph
@@ -65,22 +64,22 @@ Interface contract:
   reply. The before-step hook calls ``carry_cut_off`` first: when the state the previous step ended in is a
   speaking one, its record (possibly empty) is copied under ``CARRIED_CUT_OFF``; step 1 resets it. The run
   loop reads it back with ``carried_cut_off`` when its last turn has no record, so a cut reply is judged
-  exactly as the handler path judges it (any cut of the last speaking turn), never an earlier turn's.
+  as any agent run judges it (any cut of the last speaking turn), never an earlier turn's.
 - ``refuse_unsupported(agent)``: ``AgentError`` for an ``approver`` keyword or a ``RoleCatalog`` with
   tools on a graph that applies ``debate_position``, and for what a graph run has no form for: a host callable
   (``callables=``) that is neither wrapped as a tool (``pattern_callables``: ``evaluation_fn`` of a pattern
   that names it in ``requires.callables``), read by an applied private primitive (``worker_factory``), nor declared by a bound run hook (``run_hooks.hooks.HOOK_CALLABLES``: ``memory`` for the two
-  memory hooks; ``ReflexionAgent(evaluation_fn=)`` is the one the handler path took, removed in graph
-  mode by D-002 of plan b6b24aef: a graph holds no callable, the evaluate state is the model's own).
+  memory hooks; ``ReflexionAgent(evaluation_fn=)`` is refused
+  (D-002 of plan b6b24aef: a graph holds no callable, the evaluate state is the model's own).
   The run hooks of the document (``body.run.hooks``) are NOT refused any more (plan 791517ca step 2, D1):
-  ``PatternAgent.run`` is the one seam of both modes, so ``before_run``, ``after_run`` and ``on_iteration`` run
-  around the standard run of a graph exactly as they do around a handler run, with the write guard of
+  ``PatternAgent.run`` is their one seam, so ``before_run``, ``after_run`` and ``on_iteration`` run
+  around the standard run, with the write guard of
   ``PatternAgent._hook_write`` and V7 (a model-origin document binds none) unchanged. The agent's own text
   variables (``PatternAgent._text_variables``) fill the instantiation, merged after ``tool_names``.
   A template that declares the ``without_tools`` variant is built with no tool (``pattern_tools.tool_options``);
   one that does not keeps refusing an empty registry.
   Structured output is NOT refused: ``config.output_schema`` reaches the run as the response format of the
-  context (``BaseAgent._init_context``, as on the handler path) and its field names as the derived option
+  context (``BaseAgent._init_context``) and its field names as the derived option
   ``schema_field_names`` that a template reads into ``conclude`` (``graph_fsm`` passes the schema).
   A react-style template twins ``use_classification`` as the ``classification`` option (a variant);
   a run with no tools is refused at construction (``_require_tools``) unless the template declares the
@@ -156,12 +155,11 @@ _SHOWN_VALUE_MAX = 200
 
 
 def is_graph_pattern(envelope: PatternEnvelope) -> bool:
-    """True for a pattern with no handler binding whose ``body.fsm`` is a template or applies a
-    private primitive (graph mode)."""
+    """True for a pattern whose ``body.fsm`` is a template or applies a private primitive (graph
+    mode)."""
     body = envelope.body
     return (
-        not body.handlers
-        and isinstance(body.fsm, Mapping)
+        isinstance(body.fsm, Mapping)
         # native_fc is no template: its tool schemas are option values, and the expander refuses
         # a ``$ref`` or ``{{`` inside one
         and (is_template(body.fsm) or bool(applied_primitives(envelope)))
@@ -249,7 +247,7 @@ def _refuse_beside_position_tool(agent: PatternAgent) -> None:
 def refuse_unsupported(agent: PatternAgent) -> None:
     """Raise ``AgentError`` for what a graph run has no form for (see the module text)."""
     # The run hooks are not refused (plan 791517ca step 2, D1): they run in `PatternAgent.run` around the
-    # standard run, in graph mode as on the handler path. What a graph still holds no form for is a host
+    # standard run. What a graph still holds no form for is a host
     # object nobody declared: the one a bound hook reads (`memory`) is the exception.
     check_wrapped(agent.envelope, agent._options)
     _refuse_beside_position_tool(agent)
@@ -321,7 +319,7 @@ def carried_cut_off(api: Any, conversation_id: str) -> dict[str, Any]:
 
 
 def cut_observations(api: Any, conversation_id: str) -> None:
-    """Keep the recorded tool results within the handler path's limits (see the module text)."""
+    """Keep the recorded tool results within the limits of ``record_tool_step`` (see the module text)."""
     raw = api.fsm_manager.copy_raw_context_data(
         api.get_sub_conversation_id(conversation_id)
     )
@@ -370,8 +368,8 @@ def graph_fsm(
     """The instantiated FSM of one graph run: ``pattern_fsm`` over the options the agent derives."""
     refuse_unsupported(agent)
     # The engine passes ``gated=True`` to the registry for a call the approver granted: a registry whose
-    # ``execute`` cannot take it is refused here, before any model call, as the handler executor did when
-    # it was built (an old override failed deep in the first approved call otherwise).
+    # ``execute`` cannot take it is refused here, before any model call (an old override failed deep in
+    # the first approved call otherwise).
     # a private primitive calls `execute(call)` with no grant: nothing passes `gated=` to the registry
     if not applied_primitives(agent.envelope):
         refuse_execute_without_gated(agent.tools)
@@ -379,11 +377,11 @@ def graph_fsm(
     variables: dict[str, str] = {}
     if "tool_names" in envelope.variables and agent.tools is not None:
         variables["tool_names"] = ", ".join(t.name for t in agent.tools.list_tools())
-    # the agent's own texts (a pattern's system message, D-027 of plan a555dcfe), merged after, as on the handler path
+    # the agent's own texts (a pattern's system message, D-027 of plan a555dcfe), merged after
     variables.update(agent._text_variables() or {})
     hidden = graph_run_output_keys(envelope)
     if applied_primitives(envelope):
-        # as the handler pattern left its outputs out of the field prompt keys
+        # the pattern's own outputs stay out of the field prompt keys
         hidden |= pattern_run_output_keys(agent)
     return pattern_fsm(
         envelope,
