@@ -168,7 +168,6 @@ class TestTheNamespaces:
             "agents.think_fresh_keys",
             "agents.feedback_consumed",
             "agents.approval_fresh_keys",
-            "agents.native_fc",
             "agents.approval_gate",
         ]
         assert [name for name, _ in library.HOOKS] == [

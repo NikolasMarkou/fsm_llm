@@ -84,9 +84,9 @@ class TestEveryDrawableIdDrawsTheParentGolden:
         assert drawn == real.replace("run_lookup", "run_example_tool")
         assert body["fsm"]["state_count"] + extra == GOLDEN[agent_id]["real"]["states"]
 
-    def test_native_fc_draws_the_five_state_file_machine(self):
+    def test_native_fc_draws_the_seven_state_file_machine(self):
         body = _client().get(URL, params={"agent_type": "native_fc"}).json()
-        assert body["fsm"]["state_count"] == 5
+        assert body["fsm"]["state_count"] == 7
         assert GOLDEN["native_fc"]["real"]["states"] == 3
 
     def test_the_default_id_is_react(self):

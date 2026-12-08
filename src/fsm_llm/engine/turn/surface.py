@@ -144,6 +144,6 @@ class _PipelineSurface:
             self, instance: FSMInstance, conversation_id: str
         ) -> None: ...
 
-        def blank_stale_call_record(
+        def blank_stale_record(
             self, instance: FSMInstance, conversation_id: str
         ) -> None: ...

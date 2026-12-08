@@ -63,6 +63,7 @@ REACT_FAMILY = (
     "data-extraction",
 )
 GRAPHS = (
+    "native_fc",
     *REACT_FAMILY,
     "reflexion",
     "maker_checker",

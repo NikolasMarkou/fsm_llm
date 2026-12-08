@@ -106,13 +106,17 @@ class NativeFCStates:
     CALL_MODEL = "call_model"
     RUN_TOOLS = "run_tools"
     FORCE_FINAL = "force_final"
+    RUN_FORCED = "run_forced"
     REPAIR = "repair"
+    CHECK_REPAIR = "check_repair"
     CONCLUDE = "conclude"
     # States past the model loop's deadline check: a run that reached one
     # finishes even when the wall clock is spent (core's
     # ``seconds_exempt_states``, D-032). Only ``call_model`` starts a loop
     # model turn, so the clock is checked before each one, as before.
-    SECONDS_EXEMPT = frozenset({RUN_TOOLS, FORCE_FINAL, REPAIR, CONCLUDE})
+    SECONDS_EXEMPT = frozenset(
+        {RUN_TOOLS, FORCE_FINAL, RUN_FORCED, REPAIR, CHECK_REPAIR, CONCLUDE}
+    )
 
 
 class NativeFCContextKeys:
@@ -122,7 +126,7 @@ class NativeFCContextKeys:
     of the three llm states (core treats them as handler-only). The
     three message keys are the transcripts those states send (internal: no
     prompt, extraction or ``get_data`` reaches them). Every other key is
-    written only by the native handlers (``NATIVE_FC_HANDLER_ONLY_KEYS``).
+    written only by the native primitives (``agents/native_fc_turns.py``).
     """
 
     # The run's transcript: the task as a user turn, then one paired
@@ -136,15 +140,18 @@ class NativeFCContextKeys:
     MODEL_REPLY = "model_reply"
     FORCED_REPLY = "forced_reply"
     REPAIR_REPLY = "repair_reply"
-    # Tool turns run so far (a turn whose calls ran).
-    TOOL_TURNS = "_native_tool_turns"
     # The run's answer: the final turn's text, or a repair that parsed.
     ANSWER = "native_answer"
-    # How the model loop ended (a ``NativeLoopEnd`` value); unset while it runs.
+    # How the model loop ended (a ``NativeLoopEnd`` value); "" while it runs.
     LOOP_END = "loop_end"
     # Post-loop routing, written when the loop ends.
     FORCE_PENDING = "force_final_pending"
     REPAIR_PENDING = "repair_pending"
+    # Carried to ``conclude`` and left out of ``final_context``: the trace being built, the
+    # stop reason and the cut-off record of the answering turn.
+    TRACE = "native_trace"
+    STOP = "native_stop"
+    CUT = "native_cut"
 
 
 class NativeLoopEnd:
@@ -160,24 +167,9 @@ class NativeLoopEnd:
     ALL: tuple[str, ...] = (FINAL, MALFORMED, EXHAUSTED)
 
 
-class NativeFCHandlerNames:
-    """Names of the handlers ``NativeFCHandlers`` registers on its API."""
-
-    SEED = "native_seed"
-    MODEL_REPLY = "native_model_reply"
-    RUN_TOOLS = "native_run_tools"
-    FORCE_ENTRY = "native_force_entry"
-    FORCED_REPLY = "native_forced_reply"
-    REPAIR_ENTRY = "native_repair_entry"
-    REPAIR_REPLY = "native_repair_reply"
-    CONCLUDE = "native_conclude"
-
-
-# Keys of the native FSM that only its handlers write: listed as core
-# ``handler_only_keys`` beside ``FRAMEWORK_ONLY_KEYS``, so no extraction
-# channel can plant a routing flag, a loop verdict or an answer. The result
-# keys are handler-only in core already (D-021) and listed for the record; the
-# internal-prefixed keys need no entry.
+# Keys a native run owns, which a caller's context never seeds. The result keys
+# are listed as core ``handler_only_keys`` too; the others are `returns` of the
+# graph and cannot be (the file's primitives write them).
 NATIVE_FC_HANDLER_ONLY_KEYS: tuple[str, ...] = (
     NativeFCContextKeys.MODEL_REPLY,
     NativeFCContextKeys.FORCED_REPLY,

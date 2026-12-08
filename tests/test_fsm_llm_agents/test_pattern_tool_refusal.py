@@ -21,8 +21,6 @@ from fsm_llm.agents import create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import accepts_tools
 from fsm_llm.agents.handlers import library as lib
-from fsm_llm.agents.handlers import library_react
-from fsm_llm.agents.handlers.context import HandlerContext
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.rewoo_plan import execute_plans
 from fsm_llm.core.definitions import AgentError
@@ -124,44 +122,12 @@ class TestAFileThatListsToolsByName:
             )
         assert model.log == []
 
-    def test_a_gate_beside_an_ungated_runner_is_still_refused(self):
-        """The gate is consulted by ``agents.tool_executor`` only: ``native_fc`` never asks."""
-        doc = pf.load_document("react_base")
-        doc["id"] = "user.mixed"
-        swap = {"agents.tool_executor": "agents.native_fc"}
-        for binding in doc["body"]["handlers"]:
-            binding["handler"] = swap.get(binding["handler"], binding["handler"])
-        doc["requires"]["handlers"] = [
-            swap.get(n, n) for n in doc["requires"]["handlers"]
-        ]
-        with pytest.raises(AgentError, match=_WORDING):
-            _make(doc, _danger_registry(), hitl=runs._hitl())
-
 
 class TestTheFactoriesFailClosedThemselves:
-    def _ctx(self, tools: ToolRegistry | None, *, hitl: bool = False) -> HandlerContext:
-        if not hitl:
-            return HandlerContext(tools=tools, config=runs._config())
-        return HandlerContext(
-            tools=tools,
-            config=runs._config(),
-            hitl=runs._hitl(),
-            hitl_active=True,
-            approval_predicate=lambda call, context: True,
-        )
-
     def test_the_plan_executor_of_rewoo_refuses_a_flagged_tool(self):
         plan = [{"tool_name": "danger"}]
         with pytest.raises(AgentError, match="danger"):
             execute_plans({"plan_blueprint": plan}, _danger_registry())
-
-    @pytest.mark.parametrize("hitl", [False, True])
-    def test_native_fc_refuses_a_flagged_tool(self, hitl: bool):
-        with pytest.raises(AgentError, match="danger"):
-            library_react.native_fc(self._ctx(_danger_registry(), hitl=hitl))
-
-    def test_an_unflagged_registry_still_builds(self):
-        assert library_react.native_fc(self._ctx(runs._tools()))
 
 
 class TestTheRewooGraphHasNoApprovalPath:
@@ -220,12 +186,11 @@ class TestTheRewooGraphHasNoApprovalPath:
 
 class TestTheLibraryDeclaresWhoRunsTools:
     def test_the_set_names_exactly_the_factories_that_call_execute(self):
-        assert lib.TOOL_RUNNING == {"agents.tool_executor", "agents.native_fc"}
-        assert lib.UNGATED_TOOL_RUNNING == lib.TOOL_RUNNING - {"agents.tool_executor"}
+        assert lib.TOOL_RUNNING == {"agents.tool_executor"}
         assert lib.TOOL_RUNNING <= {name for name, _ in lib.LIBRARY}
 
     def test_no_other_handler_module_calls_a_registry_execute(self):
-        """A module under ``handlers/`` that runs a tool must be one of the two above."""
+        """A module under ``handlers/`` that runs a tool must be the one above."""
         callers = set()
         for path in sorted(_HANDLERS_DIR.glob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -236,7 +201,7 @@ class TestTheLibraryDeclaresWhoRunsTools:
                 for node in ast.walk(tree)
             ):
                 callers.add(path.stem)
-        assert callers == {"executor", "native_fc"}
+        assert callers == {"executor"}
 
 
 class TestAModelOriginPreset:

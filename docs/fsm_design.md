@@ -250,7 +250,7 @@ Design rules:
 - The transcript (`messages_key`, default `_completion_messages`) belongs to you: seed it with the task as a `user` message, and after running the calls append `fsm_llm.tool_exchange(text, calls, results)`. Core refuses an unpaired transcript and a tool-calling turn with no user message.
 - The call runs only while `result_key` is unset: the handler that acts on a result clears it, otherwise the state makes no new call.
 - An llm state has no other extraction (`field_extractions`, `classification_extractions`, `required_context_keys`, `extraction_instructions`) and cannot be terminal. Leave its `response_instructions` empty unless it should also speak.
-- Core runs no tool. Run tools in a handler on the next state (the `native_fc` agent does exactly this).
+- Core runs no tool. Run tools on the next state: in a handler, or in a `call` state whose `returns` writes the grown transcript back (the `native_fc` agent does the latter).
 - A definition that declares an explicit `version` below 5.0 and holds `completion` still loads (the reader renames it to `llm`, and the validator warns that the file needs 5.0); under 5.0 or with no `version` the field `completion` is refused. `fsm-llm-validate --upgrade FILE` rewrites the file.
 
 ## Procedures Written on Demand (`synthesize`)

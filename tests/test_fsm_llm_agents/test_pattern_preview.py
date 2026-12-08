@@ -116,12 +116,12 @@ class TestEveryIdDraws:
             compared += 1
         assert compared == 15
 
-    def test_native_fc_draws_the_file_machine_of_5_states_against_3_in_a_run(
+    def test_native_fc_draws_the_file_machine_of_7_states_against_3_in_a_run(
         self, golden
     ):
         preview = _all()["native_fc"].preview_definition()
 
-        assert len(preview["states"]) == 5
+        assert len(preview["states"]) == 7
         assert golden["native_fc"]["real"]["states"] == 3
 
 

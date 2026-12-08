@@ -216,28 +216,28 @@
   "none/plain": "9c9e0be0a91206506d4ce25484f24d119ac52282f9b4db10aa3163d1a2fc81b8"
  },
  "tests/fixtures/executables/agents/native_fc_forced.json": {
-  "''/json": "f284b0ce7c482309c3c2ebadf85897bdb6604ecf65b7038428d75c9cd0776795",
-  "''/plain": "e24c8944bb42eb4ff45923d7b5d12425a7d6fb50ec2cbb20aec2cf121f10f8ea",
-  "'hello'/json": "fd4c5a3872120055bb581e6da5dddcc7b0ae96c0fcf0163d27df20c7bfcd8071",
-  "'hello'/plain": "45384a461530183b9892519b59ab2e511fe9ff00af9ddd3427d2db923d20458a",
-  "none/json": "2efdd4bcdd72fb077553f8a410214d41f9b1c7f277f781fa4b1af3e6cc8bb6fa",
-  "none/plain": "748057f21a051c903c9a6e7a60a8857d3bdb29ac8f7e5912c09059a29291a5fb"
+  "''/json": "cb09a7b95d5a98c5fe530d96fc29848d360ff5f0d8e2b107831a5f3badcf6437",
+  "''/plain": "fe5aa7c2aa2472cac6ea6dccf826c36c07a4b0801a10fa566a4750da136888b5",
+  "'hello'/json": "01e4dc24b6cd676585e29a5cc6ac8ae23ab9d1a57264b0be6101ee642bfdd2d6",
+  "'hello'/plain": "f6f4f835a2174a4680eba5e4c1cd7838c3765dad2278c29bc97aa2fe4beb5633",
+  "none/json": "a49e37e339ecb07c5793df4f5bd8e7ddf0f1f8f49be711cbc7fba523efe54573",
+  "none/plain": "49b2b1f518651d343138ccbf591e6c9a1684fe13bc5466904503718d244bfd3b"
  },
  "tests/fixtures/executables/agents/native_fc_forced_repair.json": {
-  "''/json": "c086eb156303c6444e61dd036872f76f6c0d46c51a938369a0a0c700f5482183",
-  "''/plain": "6905098025a45559a3c8504d7eccc0fc1628257780f3c6f56201ef8987c26ddd",
-  "'hello'/json": "e07606680afddacfc00a7ba56b5ec4ccd2e63909ad471918def787f9fe89ae6a",
-  "'hello'/plain": "a948e384eab4e0e0c21f64d4dbd50fbcdcf7b3bed1fed54de45b8138d6f7d1f8",
-  "none/json": "ed8e51b8fdb6239f23fdad6b773d0c2fa00fc0edbc8a17899ea44928d5c8cc0f",
-  "none/plain": "200c3a1599626c31ffc7c51181bf452f13650eb7a32a5aba38b5b89c2f733210"
+  "''/json": "31fcc8344c54c89eba50e266cae013ea0a23670a971d72e230004031b000c23a",
+  "''/plain": "cad9122686118351581b921a026989b52c29fb1b646283b4d75ed6fc26abdc3b",
+  "'hello'/json": "1fc57fbbf73214d58aeb8da2385758de3e1ce8ec2f2a2cc628b1bc9fd2a0d723",
+  "'hello'/plain": "47491a033275c3e2ac90cd4afbb8cd08768f9135b54c4cff91a8382aa5c0f452",
+  "none/json": "bd98fb191865d7db24f2623f1a914be25c3e09c2d5442a2d25863b0457d7cef1",
+  "none/plain": "d53f2996061de391e702441ac2b3b3ce5930ae878a3a29effa88617bcc52afed"
  },
  "tests/fixtures/executables/agents/native_fc_repair.json": {
-  "''/json": "ea70b9cbb0224286524006077aaddd62565f0e4204ca0ec6d137930dbf056557",
-  "''/plain": "c539537b5b7bc2c5f69b21628c70b65057dd230b6379b85432ba4a8fd45bd934",
-  "'hello'/json": "ee4cefd3a86afc2bc518c4da489bba190d5ccc598551d76ba3b9da081413de10",
-  "'hello'/plain": "558dfb83e500467e90122271f1ef220578f80ac7afcb1aa6e577fa480828eeae",
-  "none/json": "eef966d498391b1193800c54090d64888fc5c440fdee3ca8364837390401ad67",
-  "none/plain": "4722d03d340e612e28d9492a6c2fb5706c60afc83d5b01399ebc75ccb8cdb13a"
+  "''/json": "de3397bf9ecacbdfc48a3d9c9ea35eb2b54a4738315d34dc4541173c394e8798",
+  "''/plain": "2e3b53d9f2dd1c2f9cd2369e7fc75a359a007fec05b7ab86e316d9e02d3858c0",
+  "'hello'/json": "432d92a1fac6c7510fbccdb8d56d7f26b3a62355c6a4a31d0e8a0f0f323d03f1",
+  "'hello'/plain": "2d940f584029df86cec53cccecf3f4f3aaf37c655f93504cbcd586c3467cf669",
+  "none/json": "06b272989f998883bb53bb7827904c2713eb8d42e090940a4a03a2d7634a22ec",
+  "none/plain": "96c059b2e86fe58c1e9743c83aaf4b8792cb9acd7dcf770497ff5050ac316da4"
  },
  "tests/fixtures/executables/agents/native_fc_undeclared_forced.json": {
   "''/json": "853b70aa5dcd836cd7115816e4f481fef9b3e01f245fb2a229627eb8045b0854",

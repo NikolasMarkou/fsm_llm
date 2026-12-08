@@ -1,8 +1,9 @@
 """Private primitives: a handler-shaped function applied by one ``call`` state of a graph pattern.
 
 A graph document holds no code. The private primitives are ``rewoo_execute`` (``rewoo_plan``),
-``plan_execute_describe`` and ``plan_execute_check`` (``plan_execute_steps``) and ``orchestrator_delegate``
-(``orchestrator_workers``). What a pattern did in a handler (read context keys, compute, write
+``plan_execute_describe`` and ``plan_execute_check`` (``plan_execute_steps``), ``orchestrator_delegate``
+(``orchestrator_workers``) and ``native_fc_turn``, ``native_fc_forced`` and ``native_fc_repair``
+(``native_fc_turns``). What a pattern did in a handler (read context keys, compute, write
 context keys) it does as a TOOL that one ``call`` state applies after the turn committed
 (``engine/api/primitive_run.py``). Such a tool is private: it lives in a registry of the run's own
 ``API`` and nowhere a model picks tools from.
@@ -16,6 +17,9 @@ Interface contract:
   *body* returned, else the value it read. The document writes both sides:
   ``inputs: {key: {"obj": ["v", {"var": key}]}}`` and ``returns: {key: "value.<key>"}``. A write with
   neither (``None``) fails the whole call and nothing is merged. A *body* that raises fails the call.
+  An internal key (a transcript) goes by its name without the leading ``_`` as parameter and as field.
+  A read that holds raw tool arguments is wrapped as ``{"secret": ...}`` instead, so the event log's
+  built-in redaction writes ``<redacted>`` for it in ``tool/call`` (the model calls already log it).
 - ``applied_primitives(envelope) -> tuple[str, ...]``: the private primitives a ``call`` state of the
   file names as its literal ``target`` (``()`` for every other file). Pure, never raises. None of them
   asks an approval, so ``PatternAgent`` refuses a ``HumanInTheLoop`` for such a file, and none can name a
@@ -30,6 +34,9 @@ Interface contract:
 - ``primitive_registry(agent, *, timeout_seconds=None) -> ToolRegistry``: a NEW registry of exactly
   those tools, bound to the agent of one run. ``AgentError`` when a primitive needs the run's tools
   and the agent has none.
+- ``failed_critical_call(api, conversation_id, names, scope) -> Exception | None``: for a finished call of a
+  CRITICAL primitive of *names* that did not end ``ok``, the error the run ends with: the one its body
+  raised (kept in the attempt's scope) or an ``AgentError`` naming the target and the reason.
 - ``drop_record_value(api, conversation_id, names)``: removes ``value`` from the ``call_result`` record
   of a finished call of one of *names*. What the primitive returned is already in the context keys of
   ``returns``; the record would hold a second copy in the result's final context. Writes nothing else
@@ -42,9 +49,10 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from fsm_llm.agents.constants import ContextKeys, Defaults
+from fsm_llm.agents.constants import ContextKeys, Defaults, NativeFCContextKeys
 from fsm_llm.agents.handlers.executor import AgentHandlers
 from fsm_llm.agents.handlers.run_guards import run_holder
+from fsm_llm.agents.native_fc_turns import check_repair, run_forced, run_turn
 from fsm_llm.agents.orchestrator_workers import delegate_to_workers
 from fsm_llm.agents.plan_execute_steps import (
     PLAN_RUN,
@@ -56,7 +64,11 @@ from fsm_llm.agents.plan_execute_steps import (
 )
 from fsm_llm.agents.rewoo_plan import execute_plans
 from fsm_llm.agents.tools import has_tools
-from fsm_llm.core.definitions import DEFAULT_CALL_RESULT_KEY, AgentError
+from fsm_llm.core.definitions import (
+    CONTEXT_KEY_CUT_OFF,
+    DEFAULT_CALL_RESULT_KEY,
+    AgentError,
+)
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.tools import ToolDefinition, ToolRegistry, require_int_limit
 
@@ -67,9 +79,13 @@ __all__ = [
     "CHECK_TOOL",
     "DELEGATE_TOOL",
     "DESCRIBE_TOOL",
+    "NATIVE_FORCED_TOOL",
+    "NATIVE_REPAIR_TOOL",
+    "NATIVE_TURN_TOOL",
     "PLAN_TOOL",
     "applied_primitives",
     "drop_record_value",
+    "failed_critical_call",
     "handler_tool",
     "plan_step_ceiling",
     "primitive_callables",
@@ -85,9 +101,13 @@ DESCRIBE_TOOL = "plan_execute_describe"
 CHECK_TOOL = "plan_execute_check"
 #: The primitive of ``patterns/orchestrator.json``: every subtask of a round, through the host's workers.
 DELEGATE_TOOL = "orchestrator_delegate"
+#: The primitives of ``patterns/native_fc.json``: apply the reply of each of its three model turns.
+NATIVE_TURN_TOOL = "native_fc_turn"
+NATIVE_FORCED_TOOL = "native_fc_forced"
+NATIVE_REPAIR_TOOL = "native_fc_repair"
 
-#: The one key of the wrapper object a read value travels in.
-_VALUE = "v"
+#: Where the error a critical primitive's body raised is kept, in the attempt's scope.
+_RAISED = "primitive_error"
 
 _Body = Callable[[dict[str, Any]], dict[str, Any]]
 
@@ -104,19 +124,19 @@ def handler_tool(
     """The tool form of the handler-shaped *body* (see the module text)."""
 
     def apply(**inputs: Any) -> dict[str, Any]:
-        context = {
-            key: inputs[key][_VALUE] for key in reads if inputs[key][_VALUE] is not None
-        }
+        # one-entry wrapper objects; the entry's name only matters to the event log
+        values = {key: next(iter(inputs[key.lstrip("_")].values())) for key in reads}
+        context = {key: value for key, value in values.items() if value is not None}
         updates = body(dict(context))
-        return {key: updates.get(key, context.get(key)) for key in writes}
+        return {key.lstrip("_"): updates.get(key, context.get(key)) for key in writes}
 
     return ToolDefinition(
         name=name,
         description=description,
         parameter_schema={
             "type": "object",
-            "properties": {key: {"type": "object"} for key in reads},
-            "required": list(reads),
+            "properties": {key.lstrip("_"): {"type": "object"} for key in reads},
+            "required": [key.lstrip("_") for key in reads],
         },
         execute_fn=apply,
         timeout_seconds=timeout_seconds,
@@ -132,12 +152,18 @@ class _Primitive(NamedTuple):
     runs_tools: bool = True
     #: the host objects (``callables=``) its body reads
     callables: tuple[str, ...] = ()
+    #: a call of it that does not end ``ok`` ends the run with its error
+    critical: bool = False
+
+
+def _tools_of(agent: PatternAgent, name: str) -> ToolRegistry:
+    if agent.tools is None:
+        raise AgentError(f"{name} needs the run's tools and the agent has none")
+    return agent.tools
 
 
 def _bind_plan(agent: PatternAgent) -> _Body:
-    if agent.tools is None:
-        raise AgentError(f"{PLAN_TOOL} needs the run's tools and the agent has none")
-    return partial(execute_plans, tools=agent.tools)
+    return partial(execute_plans, tools=_tools_of(agent, PLAN_TOOL))
 
 
 def _bind_check(agent: PatternAgent) -> _Body:
@@ -168,7 +194,74 @@ def _bind_delegate(agent: PatternAgent) -> _Body:
     )
 
 
+def _parser(agent: PatternAgent) -> Callable[[str], Any] | None:
+    """The output schema parser of a run, ``None`` with no schema (no repair is then flagged)."""
+    if agent.config.output_schema is None:
+        return None
+    return agent._callables.get("parse_structured")
+
+
+def _bind_native_turn(agent: PatternAgent) -> _Body:
+    return partial(
+        run_turn,
+        tools=_tools_of(agent, NATIVE_TURN_TOOL),
+        max_tool_turns=agent.config.max_iterations,
+        force_final_tool=agent.config.force_final_tool,
+        parse_structured=_parser(agent),
+    )
+
+
+_NATIVE = NativeFCContextKeys
+
 _PRIMITIVES: Mapping[str, _Primitive] = {
+    NATIVE_TURN_TOOL: _Primitive(
+        reads=(
+            _NATIVE.MODEL_REPLY,
+            _NATIVE.TRANSCRIPT,
+            _NATIVE.TRACE,
+            "turns",
+            CONTEXT_KEY_CUT_OFF,
+        ),
+        writes=(
+            _NATIVE.TRANSCRIPT,
+            _NATIVE.FORCE_MESSAGES,
+            _NATIVE.REPAIR_MESSAGES,
+            _NATIVE.TRACE,
+            _NATIVE.ANSWER,
+            _NATIVE.LOOP_END,
+            _NATIVE.FORCE_PENDING,
+            _NATIVE.REPAIR_PENDING,
+            _NATIVE.STOP,
+            _NATIVE.CUT,
+        ),
+        bind=_bind_native_turn,
+        description="Run the calls of the model's reply.",
+        callables=("parse_structured",),
+        critical=True,
+    ),
+    NATIVE_FORCED_TOOL: _Primitive(
+        reads=(_NATIVE.FORCED_REPLY, _NATIVE.TRACE, CONTEXT_KEY_CUT_OFF),
+        writes=(_NATIVE.TRACE, _NATIVE.FORCE_PENDING, _NATIVE.CUT),
+        bind=lambda agent: partial(
+            run_forced, tools=_tools_of(agent, NATIVE_FORCED_TOOL)
+        ),
+        description="Run the calls of the forced turn.",
+        critical=True,
+    ),
+    NATIVE_REPAIR_TOOL: _Primitive(
+        reads=(
+            _NATIVE.REPAIR_REPLY,
+            _NATIVE.ANSWER,
+            _NATIVE.LOOP_END,
+            CONTEXT_KEY_CUT_OFF,
+        ),
+        writes=(_NATIVE.ANSWER, _NATIVE.REPAIR_PENDING, _NATIVE.STOP, _NATIVE.CUT),
+        bind=lambda agent: partial(check_repair, parse_structured=_parser(agent)),
+        description="Check the repaired answer.",
+        runs_tools=False,
+        callables=("parse_structured",),
+        critical=True,
+    ),
     PLAN_TOOL: _Primitive(
         reads=(ContextKeys.PLAN_BLUEPRINT,),
         writes=(
@@ -305,10 +398,13 @@ def primitive_registry(
     registry = ToolRegistry()
     for name in applied_primitives(agent.envelope):
         primitive = _PRIMITIVES[name]
+        body = primitive.bind(agent)
+        if primitive.critical and agent._scope is not None:
+            body = _keeping_error(body, agent._scope)
         registry.register(
             handler_tool(
                 name,
-                primitive.bind(agent),
+                body,
                 reads=primitive.reads,
                 writes=primitive.writes,
                 description=primitive.description,
@@ -318,13 +414,53 @@ def primitive_registry(
     return registry
 
 
-def drop_record_value(api: Any, conversation_id: str, names: Sequence[str]) -> None:
-    """Remove the returned value from the record of a private call (see the module text)."""
+def _keeping_error(body: _Body, scope: dict[str, Any]) -> _Body:
+    """*body*, with what it raises kept in the attempt's *scope* (a tool never raises)."""
+
+    def run(context: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return body(context)
+        except Exception as error:
+            scope[_RAISED] = error
+            raise
+
+    return run
+
+
+def _record(
+    api: Any, conversation_id: str, names: Sequence[str]
+) -> dict[str, Any] | None:
+    """The ``call_result`` record of a call of one of *names*, else ``None``."""
     raw = api.fsm_manager.copy_raw_context_data(
         api.get_sub_conversation_id(conversation_id)
     )
     record = raw.get(DEFAULT_CALL_RESULT_KEY) if raw else None
-    if isinstance(record, dict) and record.get("target") in names and "value" in record:
+    return (
+        record if isinstance(record, dict) and record.get("target") in names else None
+    )
+
+
+def failed_critical_call(
+    api: Any,
+    conversation_id: str,
+    names: Sequence[str],
+    scope: Mapping[str, Any] | None,
+) -> Exception | None:
+    """The error of a critical private call that did not end ``ok`` (see the module text)."""
+    critical = [name for name in names if _PRIMITIVES[name].critical]
+    record = _record(api, conversation_id, critical)
+    if record is None or record.get("status") not in ("failed", "aborted"):
+        return None
+    raised: Exception | None = (scope or {}).get(_RAISED)
+    return raised or AgentError(
+        f"the step {record['target']!r} failed ({record.get('reason')})"
+    )
+
+
+def drop_record_value(api: Any, conversation_id: str, names: Sequence[str]) -> None:
+    """Remove the returned value from the record of a private call (see the module text)."""
+    record = _record(api, conversation_id, names)
+    if record is not None and "value" in record:
         api.update_context(
             conversation_id,
             {

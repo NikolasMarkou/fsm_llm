@@ -41,78 +41,81 @@
       "transitions": [
         {
           "target_state": "run_tools",
-          "description": "The model asked for tools",
-          "priority": 10,
-          "conditions": [
-            {
-              "description": "The model turn was calls",
-              "requires_context_keys": [
-                "model_reply"
-              ],
-              "logic": {
-                "===": [
-                  {
-                    "var": "model_reply.kind"
-                  },
-                  "calls"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "target_state": "force_final",
-          "description": "Force one call of the final tool",
-          "priority": 20,
-          "conditions": [
-            {
-              "description": "The run must still call its forced final tool",
-              "requires_context_keys": [
-                "force_final_pending"
-              ],
-              "logic": {
-                "===": [
-                  {
-                    "var": "force_final_pending"
-                  },
-                  true
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "target_state": "repair",
-          "description": "Repair the answer into the output schema",
-          "priority": 30,
-          "conditions": [
-            {
-              "description": "The answer did not parse against the output schema",
-              "requires_context_keys": [
-                "repair_pending"
-              ],
-              "logic": {
-                "===": [
-                  {
-                    "var": "repair_pending"
-                  },
-                  true
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "target_state": "conclude",
-          "description": "The model answered or garbled its turn",
-          "priority": 900
+          "description": "Apply the model's reply"
         }
       ]
     },
     "run_tools": {
       "id": "run_tools",
-      "description": "Run the model's tool calls",
+      "description": "Run the model's tool calls or end the loop",
       "purpose": "Run each call through the tool registry and record the results",
+      "call": {
+        "target": "native_fc_turn",
+        "inputs": {
+          "model_reply": {
+            "obj": [
+              "secret",
+              {
+                "var": "model_reply"
+              }
+            ]
+          },
+          "native_messages": {
+            "obj": [
+              "secret",
+              {
+                "var": [
+                  "_native_messages",
+                  null
+                ]
+              }
+            ]
+          },
+          "native_trace": {
+            "obj": [
+              "v",
+              {
+                "var": [
+                  "native_trace",
+                  null
+                ]
+              }
+            ]
+          },
+          "turns": {
+            "obj": [
+              "v",
+              {
+                "var": "visits.run_tools"
+              }
+            ]
+          },
+          "cut_off": {
+            "obj": [
+              "v",
+              {
+                "var": [
+                  "_cut_off",
+                  null
+                ]
+              }
+            ]
+          }
+        },
+        "returns": {
+          "_native_messages": "value.native_messages",
+          "_native_force_messages": "value.native_force_messages",
+          "_native_repair_messages": "value.native_repair_messages",
+          "native_trace": "value.native_trace",
+          "native_answer": "value.native_answer",
+          "loop_end": "value.loop_end",
+          "force_final_pending": "value.force_final_pending",
+          "repair_pending": "value.repair_pending",
+          "native_stop": "value.native_stop",
+          "native_cut": "value.native_cut"
+        },
+        "on_failure": "conclude"
+      },
       "response_instructions": "",
       "transitions": [
         {
@@ -121,6 +124,17 @@
           "priority": 20,
           "conditions": [
             {
+              "description": "The call ran",
+              "logic": {
+                "==": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  "ok"
+                ]
+              }
+            },
+            {
               "description": "The run must still call its forced final tool",
               "requires_context_keys": [
                 "force_final_pending"
@@ -141,6 +155,17 @@
           "description": "Repair the answer into the output schema",
           "priority": 30,
           "conditions": [
+            {
+              "description": "The call ran",
+              "logic": {
+                "==": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  "ok"
+                ]
+              }
+            },
             {
               "description": "The answer did not parse against the output schema",
               "requires_context_keys": [
@@ -163,20 +188,44 @@
           "priority": 40,
           "conditions": [
             {
-              "description": "The loop ended",
-              "requires_context_keys": [
-                "loop_end"
-              ],
+              "description": "The loop ended or the step failed",
               "logic": {
-                "in": [
+                "or": [
                   {
-                    "var": "loop_end"
+                    "in": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      [
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
                   },
-                  [
-                    "final",
-                    "malformed",
-                    "exhausted"
-                  ]
+                  {
+                    "and": [
+                      {
+                        "==": [
+                          {
+                            "var": "call_result.status"
+                          },
+                          "ok"
+                        ]
+                      },
+                      {
+                        "in": [
+                          {
+                            "var": "loop_end"
+                          },
+                          [
+                            "final",
+                            "malformed",
+                            "exhausted"
+                          ]
+                        ]
+                      }
+                    ]
+                  }
                 ]
               }
             }
@@ -185,7 +234,20 @@
         {
           "target_state": "call_model",
           "description": "Give the model the tool results",
-          "priority": 900
+          "priority": 900,
+          "conditions": [
+            {
+              "description": "The tools ran",
+              "logic": {
+                "==": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  "ok"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -215,10 +277,71 @@
       "response_instructions": "",
       "transitions": [
         {
+          "target_state": "run_forced",
+          "description": "Apply the forced turn"
+        }
+      ]
+    },
+    "run_forced": {
+      "id": "run_forced",
+      "description": "Run the forced turn's calls",
+      "purpose": "Run the forced call through the tool registry",
+      "call": {
+        "target": "native_fc_forced",
+        "inputs": {
+          "forced_reply": {
+            "obj": [
+              "secret",
+              {
+                "var": "forced_reply"
+              }
+            ]
+          },
+          "native_trace": {
+            "obj": [
+              "v",
+              {
+                "var": "native_trace"
+              }
+            ]
+          },
+          "cut_off": {
+            "obj": [
+              "v",
+              {
+                "var": [
+                  "_cut_off",
+                  null
+                ]
+              }
+            ]
+          }
+        },
+        "returns": {
+          "native_trace": "value.native_trace",
+          "force_final_pending": "value.force_final_pending",
+          "native_cut": "value.native_cut"
+        },
+        "on_failure": "conclude"
+      },
+      "response_instructions": "",
+      "transitions": [
+        {
           "target_state": "repair",
           "description": "Repair the answer into the output schema",
           "priority": 30,
           "conditions": [
+            {
+              "description": "The call ran",
+              "logic": {
+                "==": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  "ok"
+                ]
+              }
+            },
             {
               "description": "The answer did not parse against the output schema",
               "requires_context_keys": [
@@ -238,7 +361,24 @@
         {
           "target_state": "conclude",
           "description": "The forced turn is done",
-          "priority": 900
+          "priority": 900,
+          "conditions": [
+            {
+              "description": "The call ended",
+              "logic": {
+                "in": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  [
+                    "ok",
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -255,9 +395,84 @@
       "response_instructions": "",
       "transitions": [
         {
+          "target_state": "check_repair",
+          "description": "Apply the repair turn"
+        }
+      ]
+    },
+    "check_repair": {
+      "id": "check_repair",
+      "description": "Keep the repair only if it parses",
+      "purpose": "Take the repaired answer when it matches the output schema",
+      "call": {
+        "target": "native_fc_repair",
+        "inputs": {
+          "repair_reply": {
+            "obj": [
+              "v",
+              {
+                "var": "repair_reply"
+              }
+            ]
+          },
+          "native_answer": {
+            "obj": [
+              "v",
+              {
+                "var": "native_answer"
+              }
+            ]
+          },
+          "loop_end": {
+            "obj": [
+              "v",
+              {
+                "var": "loop_end"
+              }
+            ]
+          },
+          "cut_off": {
+            "obj": [
+              "v",
+              {
+                "var": [
+                  "_cut_off",
+                  null
+                ]
+              }
+            ]
+          }
+        },
+        "returns": {
+          "native_answer": "value.native_answer",
+          "repair_pending": "value.repair_pending",
+          "native_stop": "value.native_stop",
+          "native_cut": "value.native_cut"
+        },
+        "on_failure": "conclude"
+      },
+      "response_instructions": "",
+      "transitions": [
+        {
           "target_state": "conclude",
           "description": "The repair turn is done",
-          "priority": 900
+          "conditions": [
+            {
+              "description": "The call ended",
+              "logic": {
+                "in": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  [
+                    "ok",
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -265,6 +480,25 @@
       "id": "conclude",
       "description": "The run is over",
       "purpose": "Hold the answer, the trace and the run's outcome",
+      "set": {
+        "agent_trace": {
+          "var": "native_trace"
+        },
+        "iteration_count": {
+          "var": "visits.run_tools"
+        },
+        "forced_stop_reason": {
+          "if": [
+            {
+              "var": "native_stop"
+            },
+            {
+              "var": "native_stop"
+            },
+            null
+          ]
+        }
+      },
       "response_instructions": "",
       "transitions": []
     }
@@ -277,10 +511,6 @@
     "refused_actions",
     "model_reply",
     "forced_reply",
-    "repair_reply",
-    "native_answer",
-    "loop_end",
-    "force_final_pending",
-    "repair_pending"
+    "repair_reply"
   ]
 }

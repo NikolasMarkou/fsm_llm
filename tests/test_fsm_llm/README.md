@@ -50,6 +50,7 @@ The `fixtures/` package holds hand-written lists of context key names and values
 - `test_llm_request_path.py` - the classifier sends through `fsm_llm.llm`, and no provider request carries an empty user turn.
 - `test_llm_usage.py` - the per-call-kind usage counters of `LiteLLMInterface` (`usage()`, `reset_usage()`), including errors, streams and concurrency.
 - `test_embedder.py` - `LiteLLMEmbedder`: request shape, construction, reply shapes, usage.
+- `test_llm_loop_transcript.py` - an `llm` state entered again asks the model again; the `returns` of a `call` state may write only the transcript key of an llm state (plan 86494fb1 step 5).
 - `test_llm_state.py` - the optional `llm` state field: definition rules, `tool_exchange`, one `complete` call per Pass 1, structured turns, failures that roll the turn back.
 - `test_advance.py`, `test_run_until_terminal.py` - the message-free step `API.advance` (and its stream form) and the bounded loops `run_until_terminal` and `run_until_terminal_stream` (budgets, `before_step`, FSM stack).
 - `test_typed_field_extraction.py` - the core `typed_field_extraction` builder and its prompt-context narrowing through a real `API` turn.

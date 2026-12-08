@@ -214,8 +214,8 @@ def flagged_tool_names(tools: Any) -> list[str]:
     """Names of the tools in *tools* registered with ``requires_approval=True``.
 
     Interface contract (callers: ``BaseAgent._hitl_active``, the construction
-    warning, ``BaseAgent._refuse_flagged_tools``, the library factory ``agents.native_fc`` and
-    the plan executor of ``rewoo``, which run tools with no approval path):
+    warning, ``BaseAgent._refuse_flagged_tools``, the plan executor of ``rewoo`` and the
+    turns of ``native_fc``, which run tools with no approval path):
 
     Args:
         tools: a ``ToolRegistry``, or ``None``/any object without

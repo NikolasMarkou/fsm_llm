@@ -1,19 +1,11 @@
-"""The native function-calling FSM and its handlers (plan 944e2692 step 15, D-009).
+"""The native function-calling graph (plan 944e2692 step 15, D-009; handler-free since plan
+86494fb1 step 5).
 
-``build_native_fc_fsm`` turns ``NativeFunctionCallingReactAgent``'s private
-loop into an FSM run by core: ``call_model`` (completion state with tools),
-``run_tools`` (handlers run each call through ``ToolRegistry.execute``),
-optional ``force_final`` and ``repair`` completion states, ``conclude``.
-``NativeFCHandlers`` holds the handlers. Nothing here is wired into the agent
-yet (step 16 does that and deletes the loop).
-
-``TestGoldenRequestsThroughCore`` runs the definition through core with the
-recording stub of ``test_native_fc_golden.py`` on the provider binding and
-compares every request with the fixture captured from the old loop at
-e1f63a9 (transport keys excluded, as there): the FSM sends the same bytes.
-
-On the parent commit (eb07e53) none of the names under test exist, so every
-test here fails at import.
+``build_native_fc_fsm`` is the graph of ``NativeFunctionCallingReactAgent``: ``call_model`` (llm
+state with tools), ``run_tools`` (a ``call`` state applying a private primitive of
+``native_fc_turns``), optional ``force_final``/``run_forced`` and ``repair``/``check_repair``,
+``conclude``. ``_run`` drives it on a bare ``API`` with the agent's own context and primitives;
+the request bytes are pinned by ``test_native_fc_golden.py`` through the agent.
 """
 
 from __future__ import annotations
@@ -25,7 +17,7 @@ import pytest
 from pydantic import BaseModel
 
 from fsm_llm import API
-from fsm_llm.agents import ToolRegistry
+from fsm_llm.agents import AgentConfig, NativeFunctionCallingReactAgent, ToolRegistry
 from fsm_llm.agents.base.helpers import _output_response_format
 from fsm_llm.agents.constants import (
     FRAMEWORK_ONLY_KEYS,
@@ -41,17 +33,15 @@ from fsm_llm.agents.native_fc import (
     _FORCE_WRITE_PROMPT,
     _REPAIR_PROMPT,
     _SYSTEM_PROMPT,
-    NativeFCHandlers,
 )
+from fsm_llm.agents.native_fc_turns import run_turn
 from fsm_llm.constants import CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
-from fsm_llm.core.definitions import CompletionResponse, FSMDefinition, LLMResponseError
+from fsm_llm.core.definitions import AgentError, CompletionResponse, FSMDefinition
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.visualize import build_fsm_graph, to_mermaid
 from fsm_llm.llm import check_tool_transcript
-from fsm_llm.llm.json_extraction import extract_json_from_text
 from fsm_llm.testing import final_reply, tool_call_reply
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
-from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 
 _K = NativeFCContextKeys
 _S = NativeFCStates
@@ -107,16 +97,6 @@ class _Answer(BaseModel):
     answer: str
 
 
-def _parse_answer(text: str) -> _Answer | None:
-    data = extract_json_from_text(text)
-    if not isinstance(data, dict):
-        return None
-    try:
-        return _Answer(**data)
-    except ValueError:
-        return None
-
-
 _MALFORMED = CompletionResponse(kind="malformed")
 
 
@@ -130,24 +110,19 @@ def _run(
     repair: bool = False,
     extra_context: dict[str, Any] | None = None,
 ) -> tuple[API, str, list[Any]]:
-    """Run the native FSM through core to its terminal; return the run."""
-    fsm = build_native_fc_fsm(
-        tools.registry.get_json_schemas(),
-        instructions=_SYSTEM_PROMPT,
-        force_final_tool=force_final_tool,
-        repair=repair,
-    )
-    api = API.from_definition(fsm, llm_interface=llm)
-    NativeFCHandlers(
+    """Run the graph through core to its terminal; return the run."""
+    agent = NativeFunctionCallingReactAgent(
         tools.registry,
-        max_tool_turns=max_tool_turns,
-        force_final_tool=force_final_tool,
-        parse_structured=_parse_answer if repair else None,
-    ).register(api)
-    context: dict[str, Any] = {ContextKeys.TASK: task, ContextKeys.AGENT_TRACE: []}
-    if repair:
-        context[CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT] = _output_response_format(_Answer)
-    context.update(extra_context or {})
+        AgentConfig(
+            model="m",
+            max_iterations=max_tool_turns,
+            force_final_tool=force_final_tool,
+            output_schema=_Answer if repair else None,
+        ),
+        llm_interface=llm,
+    )
+    fsm, context, _ = agent._run_inputs(task, extra_context)
+    api = API.from_definition(fsm, llm_interface=llm, **agent._extra_api_kwargs())
     conv_id, greeting = api.start_conversation(context)
     assert greeting == ""
     steps = list(api.run_until_terminal(conv_id, max_steps=40))
@@ -191,7 +166,8 @@ class TestDefinition:
         assert definition.initial_state == _S.CALL_MODEL
         result = FSMValidator(fsm).validate()
         assert result.is_valid, result.errors
-        assert result.warnings == []
+        # the call states share one result key on purpose: each reads only its own record
+        assert all("also writes" in warning for warning in result.warnings)
 
     @pytest.mark.parametrize("options", _SHAPES)
     def test_graph_export(self, options: dict[str, Any]) -> None:
@@ -218,7 +194,9 @@ class TestDefinition:
             _S.CALL_MODEL,
             _S.RUN_TOOLS,
             _S.FORCE_FINAL,
+            _S.RUN_FORCED,
             _S.REPAIR,
+            _S.CHECK_REPAIR,
             _S.CONCLUDE,
         }
 
@@ -237,21 +215,25 @@ class TestDefinition:
         fsm = build_native_fc_fsm(_schemas(), instructions="s", **options)
         for state in fsm["states"].values():
             assert state["response_instructions"] == ""
-            priorities = [t["priority"] for t in state["transitions"]]
+            priorities = [t.get("priority", 100) for t in state["transitions"]]
             assert len(priorities) == len(set(priorities)), state["id"]
 
     @pytest.mark.parametrize("options", _SHAPES)
-    def test_every_non_terminal_state_has_an_unconditional_fallback(
-        self, options: dict[str, Any]
-    ) -> None:
-        """D-002 of 3e4eb3e5: a BLOCKED turn runs no handler, so no state may
-        block: its lowest-priority edge has no condition."""
+    def test_no_state_can_block(self, options: dict[str, Any]) -> None:
+        """A model turn leaves unconditionally; a call state's last edge reads only the
+        call status, and a failed call goes to ``conclude``."""
         fsm = build_native_fc_fsm(_schemas(), instructions="s", **options)
         for state in fsm["states"].values():
             if not state["transitions"]:
                 continue
-            last = max(state["transitions"], key=lambda t: t["priority"])
-            assert not last.get("conditions"), state["id"]
+            last = max(state["transitions"], key=lambda t: t.get("priority", 100))
+            if "llm" in state:
+                assert not last.get("conditions"), state["id"]
+                continue
+            assert state["call"]["on_failure"] == _S.CONCLUDE
+            (condition,) = last["conditions"]
+            reads = json.dumps(condition["logic"])
+            assert reads.count('"var"') == 1 and '"call_result.status"' in reads
 
     def test_llm_states_send_the_instructions_and_their_own_transcript(
         self,
@@ -279,11 +261,11 @@ class TestDefinition:
         assert {call["instructions"], forced["instructions"]} == {policy}
         assert repair["instructions"] == policy
 
-    def test_handler_written_keys_are_handler_only(self) -> None:
+    def test_framework_and_reply_keys_are_handler_only(self) -> None:
         fsm = build_native_fc_fsm(_schemas(), instructions="s")
-        assert set(fsm["handler_only_keys"]) == set(FRAMEWORK_ONLY_KEYS) | set(
-            NATIVE_FC_HANDLER_ONLY_KEYS
-        )
+        replies = {_K.MODEL_REPLY, _K.FORCED_REPLY, _K.REPAIR_REPLY}
+        assert set(fsm["handler_only_keys"]) == set(FRAMEWORK_ONLY_KEYS) | replies
+        assert replies <= set(NATIVE_FC_HANDLER_ONLY_KEYS)
 
     def test_no_tools_is_refused(self) -> None:
         with pytest.raises(ValueError, match="at least one tool schema"):
@@ -291,98 +273,7 @@ class TestDefinition:
 
 
 # --------------------------------------------------------------
-# Golden requests through core
-# --------------------------------------------------------------
-
-
-def _parser(schema: type[BaseModel]) -> Any:
-    def parse(text: str) -> BaseModel | None:
-        data = extract_json_from_text(text)
-        if not isinstance(data, dict):
-            return None
-        try:
-            return schema(**data)
-        except ValueError:
-            return None
-
-    return parse
-
-
-class TestGoldenRequestsThroughCore:
-    """Every request of the old loop, byte for byte, from the FSM on core."""
-
-    @pytest.mark.parametrize("name", golden._scenario_names())
-    def test_requests_equal_the_golden_capture(
-        self, name: str, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        base, label = name.split("/")
-        spec = golden._scenario_specs()[base]
-        recorder = golden._Recorder(spec["script"]())
-        for binding in golden._BINDINGS:
-            monkeypatch.setattr(binding, recorder)
-        registry = golden._registry()
-        options = spec.get("config", {})
-        schema = options.get("output_schema")
-        force = options.get("force_final_tool")
-        policy = spec.get("system_policy")
-        instructions = f"{_SYSTEM_PROMPT}\n\n{policy}" if policy else _SYSTEM_PROMPT
-        fsm = build_native_fc_fsm(
-            registry.get_json_schemas(),
-            instructions=instructions,
-            force_final_tool=force,
-            repair=schema is not None,
-        )
-        seed = {"seed": spec["seed"]} if spec.get("seed") is not None else {}
-        api = API.from_definition(
-            fsm,
-            model=golden._MODELS[label],
-            temperature=0.5,
-            max_tokens=1000,
-            **seed,
-        )
-        NativeFCHandlers(
-            registry,
-            max_tool_turns=options.get("max_iterations", 5),
-            force_final_tool=force,
-            parse_structured=_parser(schema) if schema is not None else None,
-        ).register(api)
-        context: dict[str, Any] = {
-            ContextKeys.TASK: spec["task"],
-            ContextKeys.AGENT_TRACE: [],
-        }
-        if schema is not None:
-            context[CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT] = _output_response_format(
-                schema
-            )
-        conv_id, _ = api.start_conversation(context)
-        if spec.get("raises"):
-            # A provider error fails the step (core's LLMResponseError).
-            with pytest.raises(LLMResponseError):
-                api.run_until_terminal(conv_id, max_steps=20)
-        else:
-            api.run_until_terminal(conv_id, max_steps=20)
-
-        expected = golden._golden()["scenarios"][name]
-        assert recorder.script == [], "a scripted reply was never requested"
-        assert len(recorder.requests) == len(expected["requests"])
-        for index, (got, want) in enumerate(
-            zip(recorder.requests, expected["requests"], strict=True)
-        ):
-            assert got == want, f"{name} request {index} differs"
-        if spec.get("raises"):
-            return
-        data = api.get_data(conv_id)
-        outcome = expected["outcome"]
-        assert data[_K.ANSWER] == outcome["answer"]
-        assert [
-            [step["action"].split("(")[0], step["tool_input"]]
-            for step in data[ContextKeys.AGENT_TRACE]
-        ] == outcome["tool_calls"]
-        assert (ContextKeys.FORCED_STOP_REASON not in data) == outcome["success"]
-
-
-# --------------------------------------------------------------
-# Handlers, through a scripted interface
+# The turns, through a scripted interface
 # --------------------------------------------------------------
 
 
@@ -391,7 +282,7 @@ class TestModelLoop:
         tools = _Tools()
         llm = _ScriptedLLM(final_reply("5"))
         api, conv_id, steps = _run(tools, llm)
-        assert [s.state_after for s in steps] == [_S.CONCLUDE]
+        assert [s.state_after for s in steps] == [_S.RUN_TOOLS, _S.CONCLUDE]
         assert tools.log == []
         data = api.get_data(conv_id)
         assert data[_K.ANSWER] == "5"
@@ -414,6 +305,7 @@ class TestModelLoop:
         assert [s.state_after for s in steps] == [
             _S.RUN_TOOLS,
             _S.CALL_MODEL,
+            _S.RUN_TOOLS,
             _S.CONCLUDE,
         ]
         assert tools.names() == ["lookup", "add"]
@@ -435,7 +327,7 @@ class TestModelLoop:
             ("lookup", {"word": "five"}),
             ("add", {"a": 2, "b": 3}),
         ]
-        assert context[_K.TOOL_TURNS] == 1
+        assert context[ContextKeys.ITERATION_COUNT] == 2
         assert api.get_data(conv_id)[_K.ANSWER] == "2 + 3 = 5"
 
     def test_text_beside_the_calls_stays_in_the_transcript(self) -> None:
@@ -511,7 +403,7 @@ class TestModelLoop:
         data = api.get_data(conv_id)
         assert data[_K.LOOP_END] == NativeLoopEnd.EXHAUSTED
         assert data[ContextKeys.FORCED_STOP_REASON] == StopReason.MAX_ITERATIONS
-        assert _context(api, conv_id)[_K.TOOL_TURNS] == turns
+        assert data[ContextKeys.ITERATION_COUNT] == turns
 
     def test_caller_context_cannot_preset_the_run(self) -> None:
         """A planted result key would skip the first model turn; a planted
@@ -534,11 +426,27 @@ class TestModelLoop:
         assert api.get_data(conv_id)[_K.ANSWER] == "5"
 
 
-class TestRunToolsHandler:
-    """``run_tools`` checks the whole turn before any call runs."""
+class TestRunTurn:
+    """``run_turn`` checks the whole turn before any call runs."""
 
-    def _handlers(self, tools: _Tools, **kw: Any) -> NativeFCHandlers:
-        return NativeFCHandlers(tools.registry, max_tool_turns=kw.pop("turns", 5), **kw)
+    def _context(self, *calls: Any, turns: int = 1) -> dict[str, Any]:
+        return {
+            _K.MODEL_REPLY: {"kind": "calls", "text": None, "calls": list(calls)},
+            _K.TRANSCRIPT: [{"role": "user", "content": "task"}],
+            _K.TRACE: [],
+            "turns": turns,
+        }
+
+    def _turn(
+        self, tools: ToolRegistry, context: dict[str, Any], limit: int = 5
+    ) -> dict[str, Any]:
+        return run_turn(
+            context,
+            tools=tools,
+            max_tool_turns=limit,
+            force_final_tool=None,
+            parse_structured=None,
+        )
 
     @pytest.mark.parametrize(
         "bad",
@@ -551,46 +459,35 @@ class TestRunToolsHandler:
     )
     def test_one_unrunnable_call_runs_none_of_the_turn(self, bad: Any) -> None:
         tools = _Tools()
-        context = {
-            _K.MODEL_REPLY: {
-                "kind": "calls",
-                "text": None,
-                "calls": [
-                    {"id": "c1", "name": "lookup", "arguments": {"word": "x"}},
-                    bad,
-                ],
-            },
-            _K.TRANSCRIPT: [{"role": "user", "content": "task"}],
-            ContextKeys.AGENT_TRACE: [],
-        }
-        delta = self._handlers(tools).run_tools(context)
+        good = {"id": "c1", "name": "lookup", "arguments": {"word": "x"}}
+        context = self._context(good, bad)
+        delta = self._turn(tools.registry, context)
         assert tools.log == []
         assert delta[_K.LOOP_END] == NativeLoopEnd.MALFORMED
-        assert _K.TRANSCRIPT not in delta
-        assert ContextKeys.AGENT_TRACE not in delta
+        assert delta[_K.TRANSCRIPT] == context[_K.TRANSCRIPT]
+        assert delta[_K.TRACE] == []
 
-    def test_turns_are_counted_from_context(self) -> None:
+    def test_the_turn_limit_ends_the_loop(self) -> None:
         tools = _Tools()
-        context = {
-            _K.MODEL_REPLY: {
-                "kind": "calls",
-                "text": None,
-                "calls": [{"id": "c1", "name": "add", "arguments": {"a": 1, "b": 1}}],
-            },
-            _K.TRANSCRIPT: [{"role": "user", "content": "task"}],
-            _K.TOOL_TURNS: 3,
-            ContextKeys.AGENT_TRACE: [],
-        }
-        delta = self._handlers(tools, turns=5).run_tools(context)
-        assert delta[_K.TOOL_TURNS] == 4
-        assert _K.LOOP_END not in delta
-        assert delta[_K.MODEL_REPLY] is None
-        delta = self._handlers(tools, turns=4).run_tools(context)
+        call = {"id": "c1", "name": "add", "arguments": {"a": 1, "b": 1}}
+        delta = self._turn(tools.registry, self._context(call, turns=4), limit=5)
+        assert delta[_K.LOOP_END] == "" and delta[_K.STOP] == ""
+        delta = self._turn(tools.registry, self._context(call, turns=4), limit=4)
         assert delta[_K.LOOP_END] == NativeLoopEnd.EXHAUSTED
+        assert delta[_K.STOP] == StopReason.MAX_ITERATIONS.value
 
-    def test_zero_tool_turns_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="max_tool_turns"):
-            NativeFCHandlers(_Tools().registry, max_tool_turns=0)
+    def test_a_flagged_tool_stops_the_turn_before_any_call(self) -> None:
+        tools = _Tools()
+        tools.registry.register_function(
+            lambda p: tools.log.append(("danger", {})),
+            name="danger",
+            description="d",
+            requires_approval=True,
+        )
+        call = {"id": "c1", "name": "add", "arguments": {"a": 1, "b": 1}}
+        with pytest.raises(AgentError, match="danger"):
+            self._turn(tools.registry, self._context(call))
+        assert tools.log == []
 
 
 class TestForcedFinalTool:
@@ -602,7 +499,11 @@ class TestForcedFinalTool:
             tool_call_reply(("write_note", {"text": "Paris: a word"})),
         )
         api, conv_id, steps = _run(tools, llm, force_final_tool="write_note")
-        assert [s.state_after for s in steps][-2:] == [_S.FORCE_FINAL, _S.CONCLUDE]
+        assert [s.state_after for s in steps][-3:] == [
+            _S.FORCE_FINAL,
+            _S.RUN_FORCED,
+            _S.CONCLUDE,
+        ]
         assert tools.names() == ["lookup", "write_note"]
         forced = llm.requests[2]
         assert forced.tool_choice == {
@@ -656,7 +557,12 @@ class TestRepairTurn:
         tools = _Tools()
         llm = _ScriptedLLM(final_reply("It is five."), final_reply('{"answer": "5"}'))
         api, conv_id, steps = _run(tools, llm, repair=True)
-        assert [s.state_after for s in steps] == [_S.REPAIR, _S.CONCLUDE]
+        assert [s.state_after for s in steps] == [
+            _S.RUN_TOOLS,
+            _S.REPAIR,
+            _S.CHECK_REPAIR,
+            _S.CONCLUDE,
+        ]
         repair = llm.requests[1]
         assert repair.tools is None
         assert repair.response_format == _output_response_format(_Answer)

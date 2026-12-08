@@ -42,9 +42,11 @@ def build_native_fc_fsm(
 ) -> dict[str, Any]:
     """Build the native function-calling FSM (``NativeFunctionCallingReactAgent``).
 
-    Contract: returns a v4.1 FSM definition dict that loads as ``FSMDefinition``. Every state is
+    Contract: returns an FSM definition dict that loads as ``FSMDefinition``. Every state is
     silent (no Pass 2); every model call is a core llm state sending
-    ``[system(instructions)] + transcript``. ``ValueError`` for no tool schema.
+    ``[system(instructions)] + transcript``. Its ``call`` states name the private primitives of
+    ``native_fc_turns``, which only ``NativeFunctionCallingReactAgent`` serves.
+    ``ValueError`` for no tool schema.
 
     Args:
         tool_schemas: OpenAI function schemas (``ToolRegistry.get_json_schemas``), at least one.
@@ -55,17 +57,17 @@ def build_native_fc_fsm(
             ``CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT``).
 
     States (``NativeFCStates``): ``call_model`` (initial, the tools, ``tool_choice`` auto),
-    ``run_tools`` (handler state), ``force_final`` (optional: only the forced tool, a named
-    ``tool_choice``), ``repair`` (optional: structured, no tools), ``conclude`` (terminal). The
-    edges, their priorities and the handlers that flag the post-loop turns are in the file and in
-    ``handlers/native_fc.py``; the handler-only keys are the file's too.
+    ``run_tools``, ``force_final`` (optional: only the forced tool, a named ``tool_choice``) with
+    ``run_forced``, ``repair`` (optional: structured, no tools) with ``check_repair``, and
+    ``conclude`` (terminal). The edges and their priorities are in the file; the post-loop turns
+    are flagged in ``native_fc_turns.py``.
     """
     # DECISION plan-2026-10-01T093600-944e2692/D-009: native_fc is this FSM run by core; each model
     # turn is an llm state, never an LLM call in a handler or a loop in the agent. Do NOT
     # append the forced-tool or repair nudge to the shared transcript: each post-loop turn sends its
     # own copy (transcript + nudge) under its own messages key, so the repair turn never sees the
     # forced turn's nudge and the final answer is never appended (the golden requests pin both). Do
-    # NOT decide here whether a post-loop turn is due: the handlers flag it when the loop ends; this
+    # NOT decide here whether a post-loop turn is due: the turn flags it when the loop ends; this
     # wrapper only decides whether the state exists (an undeclared forced tool gets no state, so no
     # forced turn: the removal variants). See decisions.md D-009, D-026.
     if not tool_schemas:

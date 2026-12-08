@@ -134,7 +134,8 @@ def _outcome(
     if config.returns:
         for parent_key, child_key in config.returns.items():
             value = child_data.get(child_key)
-            if value is None:
+            # a transcript (the one internal return) is written by a tool, never by a child frame
+            if value is None or has_internal_prefix(parent_key):
                 return settled(Status.FAILED, Reason.RETURN_KEYS_MISSING)
             merged[parent_key] = value
     elif pushed is not None and pushed.returns:

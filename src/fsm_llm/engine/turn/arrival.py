@@ -17,11 +17,12 @@ value), and whatever a failing CONTEXT_UPDATE handler raises; the caller rolls i
 so a failed arrival is a failed transition. Nothing is written when an expression fails: the
 evaluation of every expression comes before the first write.
 
-A ``call`` state entered by a TRANSITION starts a new call (plan b6b24aef D-011 and D-012;
-``blank_stale_call_record``, called by the state transition AFTER its POST_TRANSITION handlers): a
+A ``call`` or ``llm`` state entered by a TRANSITION starts a new call (plan b6b24aef D-011 and D-012;
+``blank_stale_record``, called by the state transition AFTER its POST_TRANSITION handlers): a
 record the state itself stamped on an earlier visit, at its result key, is set to ``None`` IN PLACE
 (the key keeps its slot, so a prompt that shows the context keeps its bytes; no handler is told: it is a
-framework key), so the executor decides again and ``settle`` applies the call again. It runs after the
+framework key), so the executor decides again (an llm state asks the model again) and ``settle``
+applies the call again. It runs after the
 handlers so a handler that already cleared the key (the retry handlers of the reasoning engine) leaves
 nothing to blank and the run is what it was. A record of another state, an unstamped one and a record
 met by a turn that begins in the state (a start, a restore, a fork) are untouched. The visit counter
@@ -86,15 +87,13 @@ def _refuse_unsafe(state: State, key: str, value: Any = _NOTHING) -> None:
 class ArrivalMixin(_PipelineSurface):
     """``clear``, ``set`` and the visit counter of the state an instance has just entered."""
 
-    def blank_stale_call_record(
-        self, instance: FSMInstance, conversation_id: str
-    ) -> None:
-        """Start a new call: blank the record the call state *instance* is in now stamped on an
+    def blank_stale_record(self, instance: FSMInstance, conversation_id: str) -> None:
+        """Start a new call: blank the record the call or llm state *instance* is in now stamped on an
         earlier visit (see the module doc). A state of another kind, no record and a record of no
         stamp or of another state are left alone. Never raises for a loaded state."""
         state = self.get_state(instance, conversation_id)
         spec = kind_of(state)
-        if spec.name != StateKindName.CALL.value:
+        if spec.name not in (StateKindName.CALL.value, StateKindName.LLM.value):
             return
         key = spec.result_key(state)
         data = instance.context.data

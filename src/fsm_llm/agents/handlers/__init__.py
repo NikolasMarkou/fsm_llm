@@ -17,8 +17,6 @@ became this package at the same dotted path; the import surface is unchanged):
 - ``freshness`` -- ``make_fresh_keys_handler``
 - ``run_guards`` -- ``run_evaluation_fn``, ``RUN_ENDING_ERRORS``,
   ``RunEndingErrorHolder``, ``run_holder`` and the hook ``agents.raise_run_ending_error``
-- ``native_fc`` -- ``NativeFCHandlers`` (the eight handlers of a native function-calling run, built by the library
-  group ``agents.native_fc``; not in ``__all__``)
 - the four run hooks of the react presets (``agents.verify_retry``, ``agents.periodic_reflection``,
   ``agents.memory_recall``, ``agents.memory_remember``) and the memory helpers their bodies call are NOT here: they
   are ``fsm_llm.agents.run_hooks`` (plan 791517ca, step 1), registered in ``HANDLERS`` by ``library``

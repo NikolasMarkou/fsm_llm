@@ -8,11 +8,11 @@ registry's tools to the provider (``tools=registry.get_json_schemas()``) and
 reads the structured ``tool_calls`` the model returns, through core's
 llm state (``State.llm``, ``LLMInterface.complete``).
 
-``build_native_fc_fsm`` (``fsm_definitions/native_fc.py``) is the FSM: ``call_model``
-(one model turn with the tools) -> ``run_tools`` (``NativeFCHandlers`` run
-each call through ``ToolRegistry.execute``) -> ``call_model``, then at most
-one forced final-tool turn, at most one ``output_schema`` repair turn, and
-``conclude``. ``BaseAgent._standard_run`` drives it on core's bounded run;
+``build_native_fc_fsm`` (``fsm_definitions/native_fc.py``) is the graph, with no
+handler: ``call_model`` (one model turn with the tools) -> ``run_tools`` (a private
+primitive, ``native_fc_turns``, runs each call through ``ToolRegistry.execute``) ->
+``call_model``, then at most one forced final-tool turn, at most one
+``output_schema`` repair turn, and ``conclude``. ``BaseAgent._standard_run`` drives it on core's bounded run;
 every model request goes through the run's ``LLMInterface`` (inject one with
 ``llm_interface=``, the test and metering seam).
 
@@ -40,17 +40,19 @@ from typing import Any, ClassVar
 
 from fsm_llm.agents.constants import (
     NATIVE_FC_HANDLER_ONLY_KEYS,
+    ContextKeys,
     Defaults,
     NativeFCContextKeys,
     NativeFCStates,
 )
+from fsm_llm.constants import CONTEXT_KEY_VISITS_INTERNAL
+from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF, DEFAULT_CALL_RESULT_KEY
 from fsm_llm.tools import ToolRegistry
 
-from .definitions import AgentConfig
+from .definitions import AgentConfig, AgentTrace
 from .fsm_definitions.native_fc import build_native_fc_fsm
-from .handlers.native_fc import _FORCE_WRITE_PROMPT as _FORCE_WRITE_PROMPT
-from .handlers.native_fc import _REPAIR_PROMPT as _REPAIR_PROMPT
-from .handlers.native_fc import NativeFCHandlers as NativeFCHandlers
+from .native_fc_turns import _FORCE_WRITE_PROMPT as _FORCE_WRITE_PROMPT
+from .native_fc_turns import _REPAIR_PROMPT as _REPAIR_PROMPT
 from .pattern_agent import PatternAgent
 
 _K = NativeFCContextKeys
@@ -83,7 +85,7 @@ class NativeFunctionCallingReactAgent(PatternAgent):
     tools: ToolRegistry  # always set (``PatternAgent.tools`` may be None)
 
     # Keys the run writes for itself; a caller's ``initial_context`` never
-    # seeds them (``strip_caller_context``; the seed handler resets them too).
+    # seeds them (``strip_caller_context``; ``_init_context`` resets the transcript).
     _run_output_keys: ClassVar[frozenset[str]] = frozenset(NATIVE_FC_HANDLER_ONLY_KEYS)
     # DECISION plan-2026-10-01T093600-944e2692/D-032: past the model loop the
     # run finishes even when the clock is spent, so a final answer in hand is
@@ -210,6 +212,53 @@ class NativeFunctionCallingReactAgent(PatternAgent):
             repair=self.config.output_schema is not None,
         )
 
+    # DECISION plan-2026-12-08T081741-86494fb1/D-009
+    # The run's context carries NO `agent_trace` until `conclude` sets it: with the key present the
+    # engine runs no arrival of a `call` state, so every tool turn and the end would cost one more
+    # core step than the handler loop did. Do NOT seed it. The trace lives under `native_trace`.
+    def _init_context(
+        self,
+        task: str,
+        initial_context: dict[str, Any] | None = None,
+        extra: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """The standard context plus the transcript, which is the task as the one user turn."""
+        context = super()._init_context(task, initial_context, extra)
+        del context[ContextKeys.AGENT_TRACE]
+        # DECISION plan-2026-10-01T093600-944e2692/D-026: the transcript is written from the task
+        # alone. Do NOT keep a caller's: a planted transcript speaks for the model. Do NOT seed the
+        # task through the llm state's instructions either: the golden requests send it as the one
+        # user turn. See decisions.md D-026.
+        context[_K.TRANSCRIPT] = [{"role": "user", "content": str(task)}]
+        context[_K.TRACE] = []
+        context.pop(CONTEXT_KEY_VISITS_INTERNAL, None)  # the turn count is the engine's
+        return context
+
+    # The one pass over the final context before it is returned and judged.
+    def _build_trace(self, final_context: dict[str, Any], iteration: int) -> AgentTrace:
+        """The base trace, after: the forced reply and a reply that holds calls are removed (raw
+        arguments never reach the result, D-027 of plan 944e2692), the carried trace becomes
+        ``agent_trace`` (a run ended from outside never reached ``conclude``), the carried cut-off
+        record of the answering turn is the run's (the last step makes no model call) and the
+        graph's own keys leave the result."""
+        reply = final_context.get(_K.MODEL_REPLY)
+        if isinstance(reply, dict) and reply.get("calls"):
+            del final_context[_K.MODEL_REPLY]
+        final_context.setdefault(
+            ContextKeys.AGENT_TRACE, final_context.get(_K.TRACE, [])
+        )
+        if cut := final_context.get(_K.CUT):
+            final_context[CONTEXT_KEY_CUT_OFF] = cut
+        for key in (
+            _K.FORCED_REPLY,
+            _K.TRACE,
+            _K.STOP,
+            _K.CUT,
+            DEFAULT_CALL_RESULT_KEY,
+        ):
+            final_context.pop(key, None)
+        return super()._build_trace(final_context, iteration)
+
     def _step_ceiling(self, max_iterations: int) -> tuple[int, str]:
         """Two core steps per model loop turn plus the post-loop turns."""
         per_turn = Defaults.NATIVE_FC_STEPS_PER_TURN
@@ -226,7 +275,7 @@ class NativeFunctionCallingReactAgent(PatternAgent):
         responses: list[str],
         extra_keys: list[str] | None = None,
     ) -> str:
-        """The run's answer, exactly as the handlers recorded it (``""`` if none).
+        """The run's answer, exactly as the turns recorded it (``""`` if none).
 
         Every state is silent, so there is no reply to fall back to.
         """

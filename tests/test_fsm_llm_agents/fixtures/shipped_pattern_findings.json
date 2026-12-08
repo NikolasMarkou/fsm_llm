@@ -148,11 +148,13 @@
  },
  "native_fc": {
   "default": {
-   "error undeclared-read": "call_model:force_final_pending call_model:repair_pending force_final:repair_pending run_tools:force_final_pending run_tools:loop_end run_tools:repair_pending",
-   "warning silent-state": "conclude run_tools"
+   "error undeclared-input": "check_repair:_cut_off run_forced:_cut_off run_tools:_cut_off run_tools:_native_messages run_tools:native_trace",
+   "warning silent-state": "conclude",
+   "warning validator-warning": "check_repair run_forced"
   },
   "document": {
-   "warning contract/undeclared-read": "call_model:force_final_pending call_model:repair_pending force_final:repair_pending run_tools:force_final_pending run_tools:loop_end run_tools:repair_pending"
+   "warning body": "check_repair run_forced",
+   "warning contract/undeclared-input": "check_repair:_cut_off run_forced:_cut_off run_tools:_cut_off run_tools:_native_messages run_tools:native_trace"
   }
  },
  "orchestrator": {

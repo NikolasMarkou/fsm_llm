@@ -2059,6 +2059,21 @@
       "delta": 1,
       "reason": "plan 86494fb1 step 4: orchestrator decision reset handler removed (its comment held the 3e4eb3e5/D-013 and c1d5bfbc/D-009 tokens; the clear is in orchestrator.json), D-007 added",
       "token": "plan-2026-12-08T081741-86494fb1/D-007"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 86494fb1 step 5: D-008 and D-009 added with the native_fc graph; the D-009 token of plan 944e2692 moved with the turn bodies to agents/native_fc_turns.py",
+      "token": "plan-2026-10-01T093600-944e2692/D-009"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 86494fb1 step 5: D-008 and D-009 added with the native_fc graph; the D-009 token of plan 944e2692 moved with the turn bodies to agents/native_fc_turns.py",
+      "token": "plan-2026-12-08T081741-86494fb1/D-008"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 86494fb1 step 5: D-008 and D-009 added with the native_fc graph; the D-009 token of plan 944e2692 moved with the turn bodies to agents/native_fc_turns.py",
+      "token": "plan-2026-12-08T081741-86494fb1/D-009"
     }
   ]
 }

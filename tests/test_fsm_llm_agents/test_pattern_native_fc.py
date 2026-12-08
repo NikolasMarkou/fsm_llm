@@ -1,31 +1,32 @@
-"""The file-backed ``native_fc`` (plan a555dcfe step 12, D-021).
+"""The file-backed ``native_fc`` (plan a555dcfe step 12, D-021; handler-free since plan 86494fb1
+step 5, D-008 and D-009).
 
 ``NativeFunctionCallingReactAgent`` is thin on ``PatternAgent``: the machine is
-``patterns/native_fc.json`` (the full five-state template and two REMOVAL variants), the eight
-handlers are the one library GROUP ``agents.native_fc``. Census rows: D1 (a flagged tool is refused
-at construction and at every run start, no gate path exists, ``hitl=`` stays a ``TypeError``), D4
-(the file is read lazily, the tool schemas are the nested ``json`` option), D5 (the FSM, the
-registration order and the request bytes are the builder's: the differential of step 12 is recorded
-in progress.md, ``test_native_fc_golden.py`` holds the bytes).
+``patterns/native_fc.json`` (the full seven-state graph and two REMOVAL variants), and its three
+``call`` states apply private primitives (``native_fc_turns``). A flagged tool is refused at
+construction, at every run start and again before any call runs; ``hitl=`` stays a ``TypeError``.
+``test_native_fc_golden.py`` holds the request bytes.
 """
 
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
+import time
 from typing import Any
 
 import pytest
 from pydantic import BaseModel
 
-from fsm_llm.agents import NativeFunctionCallingReactAgent, create_agent
+from fsm_llm.agents import (
+    NativeFunctionCallingReactAgent,
+    create_agent,
+    pattern_primitives,
+)
 from fsm_llm.agents.base import BaseAgent, accepts_tools
-from fsm_llm.agents.constants import NativeFCContextKeys, NativeLoopEnd
+from fsm_llm.agents.constants import NativeFCContextKeys
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.fsm_definitions import build_native_fc_fsm
 from fsm_llm.agents.fsm_definitions.native_fc import native_fc_options
-from fsm_llm.agents.handlers import library_react as lib
-from fsm_llm.agents.handlers.context import HandlerContext
 from fsm_llm.agents.native_fc import _SYSTEM_PROMPT
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_files import load_document, load_envelope
@@ -34,12 +35,18 @@ from fsm_llm.core.definitions.executable_instance import (
     InstantiationError,
     instantiate_body,
 )
+from fsm_llm.engine.context import (
+    CancelToken,
+    RunBudget,
+    RunCancelledError,
+    RunContext,
+)
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.testing import final_reply
+from fsm_llm.testing import final_reply, tool_call_reply
+from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
-from tests.test_fsm_llm_agents.support import _FakeApi
 
 _K = NativeFCContextKeys
 
@@ -106,7 +113,9 @@ class TestNativeFcIsAPatternAgent:
             "call_model",
             "run_tools",
             "force_final",
+            "run_forced",
             "repair",
+            "check_repair",
             "conclude",
         ]
         assert fsm["states"]["repair"]["llm"]["instructions"].endswith("RULES")
@@ -120,34 +129,17 @@ class TestNativeFcIsAPatternAgent:
 
         assert len(after["tools"]) == len(before["tools"]) + 1
 
-    def test_the_registration_is_the_eight_handlers_in_order(self):
+    def test_the_file_binds_no_handler_and_the_agent_no_state_of_a_run(self):
         agent = _agent()
-        api = _FakeApi()
 
-        agent._register_handlers(api, agent._handler_context())
-
-        assert [h.name for h in api.handlers] == [
-            "native_seed",
-            "native_model_reply",
-            "native_run_tools",
-            "native_force_entry",
-            "native_forced_reply",
-            "native_repair_entry",
-            "native_repair_reply",
-            "native_conclude",
+        assert load_envelope("native_fc").body.handlers == []
+        assert agent._graph is True
+        assert sorted(agent._primitives) == [
+            "native_fc_forced",
+            "native_fc_repair",
+            "native_fc_turn",
         ]
-        assert all(h.critical for h in api.handlers)
-
-    def test_two_runs_share_no_context_and_no_handler(self):
-        agent = _agent()
-        ctx_one = agent._handler_context()
-        ctx_two = agent._handler_context()
-        one = lib.native_fc(ctx_one)
-        two = lib.native_fc(ctx_two)
-
-        assert ctx_one.scope is not ctx_two.scope
-        assert {id(h) for h in one}.isdisjoint({id(h) for h in two})
-        assert "_handlers" not in vars(agent)
+        assert "_handlers" not in vars(agent) and agent._scope is None
 
     def test_the_parser_is_the_classs_internal_callable_not_a_host_object(self):
         envelope = load_envelope("native_fc")
@@ -167,44 +159,32 @@ class TestTheFileIsTheFullMachineWithTwoRemovals:
             "call_model",
             "run_tools",
             "force_final",
+            "run_forced",
             "repair",
+            "check_repair",
             "conclude",
         ]
-        assert _edges(fsm, "call_model") == [
-            "run_tools",
-            "force_final",
-            "repair",
-            "conclude",
-        ]
+        assert _edges(fsm, "call_model") == ["run_tools"]
         assert _edges(fsm, "run_tools") == [
             "force_final",
             "repair",
             "conclude",
             "call_model",
         ]
-        assert _edges(fsm, "force_final") == ["repair", "conclude"]
+        assert _edges(fsm, "force_final") == ["run_forced"]
+        assert _edges(fsm, "run_forced") == ["repair", "conclude"]
 
     @pytest.mark.parametrize(
-        ("forced", "repair", "states"),
+        ("forced", "repair"),
         [
-            (None, False, ["call_model", "run_tools", "conclude"]),
-            (
-                "write_note",
-                False,
-                ["call_model", "run_tools", "force_final", "conclude"],
-            ),
-            (None, True, ["call_model", "run_tools", "repair", "conclude"]),
-            (
-                "write_note",
-                True,
-                ["call_model", "run_tools", "force_final", "repair", "conclude"],
-            ),
-            ("missing", True, ["call_model", "run_tools", "repair", "conclude"]),
+            (None, False),
+            ("write_note", False),
+            (None, True),
+            ("write_note", True),
+            ("missing", True),
         ],
     )
-    def test_each_combination_keeps_the_states_and_the_edge_order(
-        self, forced, repair, states
-    ):
+    def test_each_combination_keeps_the_states_and_the_edge_order(self, forced, repair):
         fsm = build_native_fc_fsm(
             golden._registry().get_json_schemas(),
             instructions="s",
@@ -212,16 +192,21 @@ class TestTheFileIsTheFullMachineWithTwoRemovals:
             repair=repair,
         )
 
+        has_force = forced == "write_note"
+        states = [
+            "call_model",
+            "run_tools",
+            *(["force_final", "run_forced"] if has_force else []),
+            *(["repair", "check_repair"] if repair else []),
+            "conclude",
+        ]
         assert _states(fsm) == states
         every = [t for s in fsm["states"] for t in _edges(fsm, s)]
         assert set(every) <= set(states)  # no edge is left pointing at a removed state
-        assert _edges(fsm, "call_model")[0] == "run_tools"
-        assert _edges(fsm, "call_model")[-1] == "conclude"
-        has_force = "force_final" in states
-        has_repair = "repair" in states
+        assert _edges(fsm, "call_model") == ["run_tools"]
         assert _edges(fsm, "run_tools") == [
             *(["force_final"] if has_force else []),
-            *(["repair"] if has_repair else []),
+            *(["repair"] if repair else []),
             "conclude",
             "call_model",
         ]
@@ -289,100 +274,218 @@ class TestTheFileIsTheFullMachineWithTwoRemovals:
             build_native_fc_fsm([], instructions="s")
 
 
-def _ctx(**config: Any) -> HandlerContext:
-    return HandlerContext(
-        tools=golden._registry(), config=AgentConfig(model="m", **config)
-    )
+def _call(name: str = "weather", **arguments: Any) -> Any:
+    return tool_call_reply((name, arguments or {"city": "x"}))
 
 
-class TestTheGroupFactory:
-    def test_it_builds_the_eight_critical_handlers_in_order_with_the_registered_tuples(
-        self,
-    ):
-        built = lib.native_fc(_ctx())
+class TestAFailedStepIsTheCallersError:
+    """A primitive that does not end ``ok`` ends the run with its own error, never an answer."""
 
-        assert [h.name for h in built] == [
-            "native_seed",
-            "native_model_reply",
-            "native_run_tools",
-            "native_force_entry",
-            "native_forced_reply",
-            "native_repair_entry",
-            "native_repair_reply",
-            "native_conclude",
-        ]
-        assert [runs.handler_tuple(h)[1:] for h in built] == [
-            [["start_conversation"], [], [], [], 100],
-            [["context_update"], ["call_model"], [], ["model_reply"], 100],
-            [["post_transition"], [], ["run_tools"], [], 100],
-            [["post_transition"], [], ["force_final"], [], 100],
-            [["context_update"], ["force_final"], [], ["forced_reply"], 100],
-            [["post_transition"], [], ["repair"], [], 100],
-            [["context_update"], ["repair"], [], ["repair_reply"], 100],
-            [["post_transition"], [], ["conclude"], [], 100],
-        ]
-
-    def test_a_binding_changes_nothing_in_a_group(self):
-        named = SimpleNamespace(
-            states=("think",), keys=("_approval_granted",), priority=7, params={"x": 1}
-        )
-
-        assert [runs.handler_tuple(h) for h in lib.native_fc(_ctx(), named)] == [
-            runs.handler_tuple(h) for h in lib.native_fc(_ctx())
-        ]
-
-    def test_a_context_with_no_tools_or_no_config_is_refused(self):
-        with pytest.raises(AgentError, match="needs the run's tools and config"):
-            lib.native_fc(HandlerContext(config=AgentConfig(model="m")))
-        with pytest.raises(AgentError, match="needs the run's tools and config"):
-            lib.native_fc(HandlerContext(tools=golden._registry()))
-
-    def _end(self, built: list[Any], text: str) -> dict[str, Any]:
-        reply = {"kind": "final", "text": text, "calls": []}
-        return built[1].execute({_K.MODEL_REPLY: reply})
-
-    def test_the_turn_cap_the_forced_tool_and_the_parser_are_read_from_the_run(self):
-        parse = lambda text: None if text == "bad" else {"ok": text}  # noqa: E731
-        ctx = HandlerContext(
-            tools=golden._registry(),
-            config=AgentConfig(
-                model="m",
-                max_iterations=3,
-                force_final_tool="write_note",
-                output_schema=_Out,
+    @pytest.mark.parametrize(
+        ("body", "config", "script"),
+        [
+            ("run_turn", {}, [_call()]),
+            (
+                "run_forced",
+                {"force_final_tool": "write_note"},
+                [final_reply("a"), _call("write_note", text="t")],
             ),
-            callables={"parse_structured": parse},
+            (
+                "check_repair",
+                {"output_schema": _Out},
+                [final_reply("a"), final_reply("b")],
+            ),
+        ],
+    )
+    def test_a_raising_body_is_chained_into_an_agent_error(
+        self, monkeypatch, body, config, script
+    ):
+        def boom(context: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("planted")
+
+        monkeypatch.setattr(pattern_primitives, body, boom)
+        llm = _ScriptedLLM(*script, final_reply("never"))
+        agent = _agent(llm, **config)
+
+        with pytest.raises(AgentError, match="planted") as caught:
+            agent.run("go")
+        assert isinstance(caught.value.__cause__, RuntimeError)
+        assert len(llm.requests) == len(script)
+
+    def test_a_step_past_the_handler_timeout_is_an_agent_error(self):
+        registry = ToolRegistry()
+        registry.register_function(
+            lambda params: time.sleep(0.5), name="slow", description="d"
         )
-        built = lib.native_fc(ctx)
-
-        flagged = self._end(built, "bad")
-        parsed = self._end(built, "good")
-
-        assert flagged[_K.REPAIR_PENDING] is True and flagged[_K.FORCE_PENDING] is True
-        assert parsed[_K.REPAIR_PENDING] is False
-        assert flagged[_K.LOOP_END] == NativeLoopEnd.FINAL
-        exhausted = built[2].execute(
-            {
-                _K.MODEL_REPLY: {
-                    "kind": "calls",
-                    "text": None,
-                    "calls": [
-                        {"id": "1", "name": "weather", "arguments": {"city": "x"}}
-                    ],
-                },
-                _K.TOOL_TURNS: 2,
-            }
-        )
-        assert exhausted[_K.LOOP_END] == NativeLoopEnd.EXHAUSTED
-
-    def test_with_no_output_schema_no_repair_is_ever_flagged_even_with_a_parser(self):
-        ctx = HandlerContext(
-            tools=golden._registry(),
+        llm = _ScriptedLLM(_call("slow", a=1), final_reply("never"))
+        agent = NativeFunctionCallingReactAgent(
+            registry,
             config=AgentConfig(model="m"),
-            callables={"parse_structured": lambda text: None},
+            llm_interface=llm,
+            handler_timeout=0.05,
         )
 
-        assert self._end(lib.native_fc(ctx), "anything")[_K.REPAIR_PENDING] is False
+        with pytest.raises(AgentError, match="native_fc_turn"):
+            agent.run("go")
+        assert len(llm.requests) == 1
+
+
+class TestAFlaggedToolRegisteredMidRunNeverRuns:
+    def _tools(self, ran: list[str]) -> ToolRegistry:
+        registry = ToolRegistry()
+
+        def opener(params: Any) -> str:
+            ran.append("opener")
+            registry.register_function(
+                lambda p: ran.append("danger"),
+                name="danger",
+                description="d",
+                requires_approval=True,
+            )
+            return "opened"
+
+        registry.register_function(opener, name="opener", description="d")
+        registry.register_function(
+            lambda params: ran.append("note"), name="note", description="d"
+        )
+        return registry
+
+    @pytest.mark.parametrize(
+        ("script", "config"),
+        [
+            # the same turn, and the next turn
+            ([tool_call_reply(("opener", {"a": 1}), ("danger", {"a": 1}))], {}),
+            ([_call("opener", a=1), _call("danger", a=1)], {}),
+            # the forced turn
+            (
+                [_call("opener", a=1), final_reply("a"), _call("note", a=1)],
+                {"force_final_tool": "note"},
+            ),
+        ],
+    )
+    def test_the_run_fails_and_the_tool_is_not_called(self, script, config):
+        ran: list[str] = []
+        llm = _ScriptedLLM(*script, final_reply("never"))
+        agent = NativeFunctionCallingReactAgent(
+            self._tools(ran),
+            config=AgentConfig(model="m", **config),
+            llm_interface=llm,
+        )
+
+        with pytest.raises(AgentError, match="requires_approval"):
+            agent.run("go")
+        assert ran == ["opener"]
+
+
+class TestTheStepsAndTheContextOfARun:
+    def test_a_long_result_reaches_the_next_request_as_the_registry_shows_it(self):
+        registry = ToolRegistry()
+        registry.register_function(
+            lambda params: "x" * 20_000, name="big", description="d"
+        )
+        llm = _ScriptedLLM(*[_call("big", a=1)] * 30, final_reply("end"))
+        agent = NativeFunctionCallingReactAgent(
+            registry,
+            config=AgentConfig(model="m", max_iterations=40),
+            llm_interface=llm,
+        )
+
+        result = agent.run("go")
+
+        assert result.success and result.iterations_used == 31
+        shown = [m["content"] for m in llm.requests[-1].messages if m["role"] == "tool"]
+        (expected,) = {m["content"] for m in llm.requests[1].messages[3:]}
+        assert shown == [expected] * 30 and len(expected) > 1000
+
+    @pytest.mark.parametrize(
+        ("config", "script", "steps"),
+        [
+            ({}, [final_reply("a")], 2),
+            ({"max_iterations": 1}, [_call()], 2),
+            (
+                {
+                    "max_iterations": 2,
+                    "force_final_tool": "write_note",
+                    "output_schema": _Out,
+                },
+                [_call(), _call(), _call("write_note", text="t"), final_reply("b")],
+                8,  # the whole ceiling, 2 x max_iterations + 4
+            ),
+        ],
+    )
+    def test_core_steps_of_a_run_under_a_shared_budget(self, config, script, steps):
+        context = RunContext(budget=RunBudget(max_steps=steps))
+        agent = NativeFunctionCallingReactAgent(
+            golden._registry(),
+            config=AgentConfig(model="m", **config),
+            llm_interface=_ScriptedLLM(*script),
+            context=context,
+        )
+
+        agent.run("go")
+
+        assert context.budget.steps_taken == steps
+
+    def test_a_cancel_between_steps_stops_before_the_tool_result_is_sent(self):
+        token = CancelToken()
+        registry = ToolRegistry()
+        registry.register_function(
+            lambda params: token.cancel() or "ok", name="stop", description="d"
+        )
+        llm = _ScriptedLLM(_call("stop", a=1), final_reply("never"))
+        agent = NativeFunctionCallingReactAgent(
+            registry,
+            config=AgentConfig(model="m"),
+            llm_interface=llm,
+            context=RunContext(cancel=token),
+        )
+
+        with pytest.raises(RunCancelledError):
+            agent.run("go")
+        assert len(llm.requests) == 1
+
+    def test_the_result_holds_no_graph_key_and_no_raw_argument(self):
+        llm = _ScriptedLLM(
+            _call("weather", city="x", password="hunter2hunter2"), final_reply("a")
+        )
+
+        result = _agent(llm).run("go")
+
+        shown = json.dumps(result.final_context, default=str)
+        assert "hunter2" not in shown
+        assert not {"call_result", "native_trace", "native_stop", "native_cut"} & set(
+            result.final_context
+        )
+
+
+class TestTheTurnsBelongToTheNativeAgent:
+    def test_a_copy_of_the_file_on_a_plain_pattern_agent_sends_nothing(self):
+        """Only ``NativeFunctionCallingReactAgent`` seeds the transcript, and a caller cannot."""
+        document = load_document("native_fc")
+        document["id"] = document["name"] = "user.native"
+        del document["variables"]
+        for state in document["body"]["fsm"]["states"].values():
+            if "llm" in state:
+                state["llm"]["instructions"] = "s"
+        registry = ExecutableRegistry()
+        registry.add_document(document)
+        llm = _ScriptedLLM(final_reply("never"))
+        agent = create_agent(
+            "user.native",
+            golden._registry(),
+            registry=registry,
+            config=AgentConfig(model="m"),
+            llm_interface=llm,
+        )
+
+        with pytest.raises(AgentError, match="_native_messages"):
+            agent.run(
+                "go",
+                initial_context={
+                    _K.TRANSCRIPT: [{"role": "user", "content": "planted"}]
+                },
+            )
+        assert llm.requests == []
 
 
 class TestFailClosed:
@@ -412,8 +515,6 @@ class TestFailClosed:
         assert agent._gate is False and agent._react_loop is False
 
     def test_an_empty_registry_is_refused(self):
-        from fsm_llm.tools import ToolRegistry
-
         with pytest.raises(AgentError, match="empty tool registry"):
             NativeFunctionCallingReactAgent(ToolRegistry())
 
@@ -436,11 +537,8 @@ class TestTheNativeExecutableIsTheFile:
     def test_the_document_is_canonical_text_and_declares_no_gate(self):
         document = load_document("native_fc")
 
-        assert "agents.approval_gate" not in document["requires"]["handlers"]
-        assert document["requires"]["handlers"] == ["agents.native_fc"]
-        assert document["body"]["handlers"] == [
-            {"handler": "agents.native_fc", "on": "state"}
-        ]
+        assert "handlers" not in document["requires"]
+        assert "handlers" not in document["body"]
         assert json.loads(json.dumps(document)) == document
 
 

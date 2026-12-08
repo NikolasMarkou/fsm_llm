@@ -599,8 +599,8 @@ class TransitionsMixin(_PipelineSurface):
             snapshot.restore(instance)
             raise
 
-        # A call state entered again starts a new call (plan b6b24aef D-012): after the handlers,
-        # so a handler that cleared the record leaves nothing to blank.
-        self.blank_stale_call_record(instance, conversation_id)
+        # A call or llm state entered again starts a new call (plan b6b24aef D-012): after the
+        # handlers, so a handler that cleared the record leaves nothing to blank.
+        self.blank_stale_record(instance, conversation_id)
 
         log.info(f"State transition executed: {old_state} -> {target_state}")

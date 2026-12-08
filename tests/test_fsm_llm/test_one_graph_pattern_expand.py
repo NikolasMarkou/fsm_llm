@@ -322,7 +322,8 @@ class TestIdentity:
 # dropped their `max_iterations` schema entry), a deliberate change of the file; no other row moved.
 # Step 4 re-took `maker_checker` and step 6 `evaluator_optimizer`, which became graph templates (both
 # identities moved). `debate` was re-taken the same way when it became one, and again when its round
-# clear moved to the `clear` field (plan 45124f77 step 1.1), and `rewoo`, `plan_execute` and `orchestrator` when they became one (plan 86494fb1).
+# clear moved to the `clear` field (plan 45124f77 step 1.1), and `rewoo`, `plan_execute` and `orchestrator` when they became one (plan 86494fb1), and `native_fc`
+# when it became a handler-free graph (step 5 of that plan).
 _BUILTIN_DIGESTS = {
     "auto_memory": (
         "f546b58ccd6ce8439e6aa5c718ef6600b0b1a9e1e532dda3b740bd20a543fc8d",
@@ -349,8 +350,8 @@ _BUILTIN_DIGESTS = {
         "76e24553f3d586034a24bf8ab00d43a3298b59a0884fa7238c3e0cacd7e04b97",
     ),
     "native_fc": (
-        "eb0c0219e456913f5fe67e6cf2be2add9eb19fdc5bb0901909fd1ed0bc0d52f2",
-        "d1554f75fa9d730d7eb9b250c6cecc6e92300fd0c2470b78b65f2ee4b0b264a1",
+        "adff3373160cb4b84c5fcdf5eefef3343456cc34284648b1091eaa925f6338a5",
+        "d7e128d74a5734db67faefeedfc1f2b90862f3d2987ae8fdb6d0353343c62683",
     ),
     "orchestrator": (
         "507e35830841c33398036e805ad67f7c21e3ccda4c7883625eb313a5f3b8d726",

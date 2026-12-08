@@ -1818,38 +1818,33 @@
         "edges": [
           [
             "call_model",
-            "conclude",
-            900
-          ],
-          [
-            "call_model",
-            "force_final",
-            20
-          ],
-          [
-            "call_model",
-            "repair",
-            30
-          ],
-          [
-            "call_model",
             "run_tools",
-            10
+            100
+          ],
+          [
+            "check_repair",
+            "conclude",
+            100
           ],
           [
             "force_final",
+            "run_forced",
+            100
+          ],
+          [
+            "repair",
+            "check_repair",
+            100
+          ],
+          [
+            "run_forced",
             "conclude",
             900
           ],
           [
-            "force_final",
+            "run_forced",
             "repair",
             30
-          ],
-          [
-            "repair",
-            "conclude",
-            900
           ],
           [
             "run_tools",
@@ -1879,6 +1874,11 @@
             false
           ],
           [
+            "check_repair",
+            false,
+            false
+          ],
+          [
             "conclude",
             false,
             true
@@ -1890,6 +1890,11 @@
           ],
           [
             "repair",
+            false,
+            false
+          ],
+          [
+            "run_forced",
             false,
             false
           ],
@@ -1908,13 +1913,8 @@
           "edges": [
             [
               "call_model",
-              "conclude",
-              900
-            ],
-            [
-              "call_model",
               "run_tools",
-              10
+              100
             ],
             [
               "run_tools",

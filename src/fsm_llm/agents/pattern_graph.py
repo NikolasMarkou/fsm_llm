@@ -7,8 +7,8 @@ binds no handler, registers none and runs no between-step driver of its own. ``P
 ``BaseAgent._standard_run`` (stream, hooks, cancel token, ``initial_context``, the full final context and
 the ``AgentResult`` assembly all stay) and this module holds what differs from the handler path:
 
-- Detection: ``is_graph_pattern(envelope)``. A document with a handler binding, or whose body is not a
-  template, is the handler path and is untouched.
+- Detection: ``is_graph_pattern(envelope)``. A document with a handler binding, or whose body is no
+  template and applies no private primitive, is the handler path and is untouched.
 - The API of a run gets ``tools=<the agent's registry>`` and ``approver=<the agent's HumanInTheLoop>``
   through ``BaseAgent._create_api`` (``graph_api_kwargs``, the one construction seam). The engine asks the
   approver ONCE per flagged call, after the turn committed, and mints the digest-bound grant itself
@@ -156,9 +156,16 @@ _SHOWN_VALUE_MAX = 200
 
 
 def is_graph_pattern(envelope: PatternEnvelope) -> bool:
-    """True for a pattern with no handler binding whose ``body.fsm`` is a template (graph mode)."""
+    """True for a pattern with no handler binding whose ``body.fsm`` is a template or applies a
+    private primitive (graph mode)."""
     body = envelope.body
-    return not body.handlers and isinstance(body.fsm, Mapping) and is_template(body.fsm)
+    return (
+        not body.handlers
+        and isinstance(body.fsm, Mapping)
+        # native_fc is no template: its tool schemas are option values, and the expander refuses
+        # a ``$ref`` or ``{{`` inside one
+        and (is_template(body.fsm) or bool(applied_primitives(envelope)))
+    )
 
 
 def graph_step_ceiling(

@@ -29,7 +29,7 @@ Interface contract:
   ``_refuse_unapprovable_flagged_tools`` at construction and at the start of every run and selects the
   ``approval`` variant exactly under ``_hitl_active``; a file that runs tools (its ``requires.tools`` is not ``none``, or it
   binds a factory of ``library.TOOL_RUNNING``) and binds no gate runs ``_refuse_flagged_tools`` at both places (D-021), and so
-  does a file that binds a runner with no approval path (``agents.native_fc``) even beside the gate (D-035) or a graph
+  does a graph
   that applies a private primitive which runs tools (``pattern_primitives``); a ``HumanInTheLoop`` given to a graph
   that applies any private primitive, or to a handler file with no gate, is refused at construction (a file whose ``requires.tools`` is ``none`` refuses ``tools=`` and ``hitl=``
   with the base ``TypeError`` of ``reject_misplaced_kwargs``). The grant check stays in ``AgentHandlers.approval_refusal``.
@@ -51,7 +51,6 @@ from fsm_llm.agents.handlers.context import HandlerContext
 from fsm_llm.agents.handlers.library import (
     RETRY_HOOKS,
     TOOL_RUNNING,
-    UNGATED_TOOL_RUNNING,
 )
 from fsm_llm.agents.handlers.library_react import iteration_check
 from fsm_llm.agents.pattern_callables import GATE_CALLABLES, wrapped_callables
@@ -75,9 +74,9 @@ from fsm_llm.agents.pattern_inputs import (
 )
 from fsm_llm.agents.pattern_primitives import (
     CHECK_TOOL,
-    DELEGATE_TOOL,
     applied_primitives,
     drop_record_value,
+    failed_critical_call,
     plan_step_ceiling,
     runs_tools,
 )
@@ -208,9 +207,7 @@ class PatternAgent(BaseAgent):
         )
         # a private primitive of a graph runs tools with no approval path (`pattern_primitives`)
         self._primitives = applied_primitives(envelope)
-        self._ungated_runner = bool(bound & UNGATED_TOOL_RUNNING) or runs_tools(
-            self._primitives
-        )
+        self._ungated_runner = runs_tools(self._primitives)
         # a hook that can ask for a retry needs the finished result: a stream goes through `run` (D-035)
         self._retrying = any(hook.hook in RETRY_HOOKS for hook in body.run.hooks)
         self._react_loop = _TOOL_EXECUTOR in bound and _THINK_LIMITER in bound
@@ -349,11 +346,16 @@ class PatternAgent(BaseAgent):
                 cut_observations(api, conversation_id)
             if self._primitives:
                 drop_record_value(api, conversation_id, self._primitives)
+            failed = self._primitives and failed_critical_call(
+                api, conversation_id, self._primitives, self._scope
+            )
             if gates:
                 keep_gate_turn(api, conversation_id, raise_errors=raising)
             else:
                 carry_cut_off(api, conversation_id, step)
-            await hook(step)
+            await hook(step)  # a cancel or a spent budget outranks a failed primitive
+            if failed:
+                raise failed
 
         return graph_hook
 
@@ -494,9 +496,9 @@ class PatternAgent(BaseAgent):
         )
 
     def _for_attempt(self, handlers: HandlerContext) -> PatternAgent:
-        """``self``, or for a file that delegates to workers a shallow copy that knows this attempt's
-        scope, so the private primitive and the ``after_run`` hook share the run's error holder."""
-        if DELEGATE_TOOL not in self._primitives:
+        """``self``, or for a file with a private primitive a shallow copy that knows this attempt's
+        scope, where the primitive keeps its error (and ``after_run`` hooks read a worker's)."""
+        if not self._primitives:
             return self
         attempt = copy.copy(self)
         attempt._scope = handlers.scope

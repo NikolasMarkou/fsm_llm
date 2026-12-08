@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Annotated, Any
 
 from pydantic import (
@@ -132,12 +133,12 @@ class LLMStateConfig(BaseModel):
     "calls": [{"id", "name", "arguments"}]}`` followed by the uniform form record
     (``status``, ``state`` and, only when set, ``reason`` and ``value``; see
     ``engine/kinds/llm.py``); transitions read ``<result_key>.kind``. The call is made
-    only while ``result_key`` is unset (skip-if-set), so the consumer clears it once it has
-    acted on the result.
+    only while ``result_key`` is unset (skip-if-set): the consumer clears it once it has
+    acted on the result, and a transition INTO the state blanks the record it wrote itself.
 
     The transcript under ``messages_key`` is owned by the consumer (handlers
-    append to it, for example with ``fsm_llm.llm.tool_exchange``); core never
-    writes it and never runs a tool. A turn is refused with
+    append to it, for example with ``fsm_llm.llm.tool_exchange``, or a ``call`` state
+    writes it through ``returns``); an llm state never writes it and never runs a tool. A turn is refused with
     ``LLMResponseError`` and nothing is sent when:
       - the transcript is not a list, or ``fsm_llm.llm.check_tool_transcript``
         rejects it (an assistant tool-call message without exactly one tool
@@ -251,6 +252,30 @@ class LLMStateConfig(BaseModel):
                 "non-reserved context key (transitions read it)"
             )
         return self
+
+
+# DECISION plan-2026-12-08T081741-86494fb1/D-008
+# The ONE internal key a `returns` may name is the transcript an llm state of the SAME definition
+# declares. Do NOT widen it to other internal keys, to `set`, to a reserved name or to a value that
+# is no list (the flags a prefix protects, the approval grant among them, are not lists), do NOT let
+# a child FRAME write it (`engine/api/pop_outcome.py`) and do NOT allow it at model origin (V7).
+def transcript_return_problem(states: Mapping[str, Any]) -> str | None:
+    """The first ``call.returns`` key that is internal and no llm transcript of *states*, as a
+    message; else ``None``. *states* are loaded ``State`` objects by id."""
+    transcripts = {
+        name
+        for state in states.values()
+        if (name := getattr(state.llm, "messages_key", None))
+        and name not in RESERVED_CONTEXT_KEYS
+    }
+    for state_id, state in states.items():
+        for key in state.call.returns if state.call is not None else ():
+            if has_internal_prefix(key) and key not in transcripts:
+                return (
+                    f"State '{state_id}': call returns may hold only public key names, or the "
+                    f"messages_key of an llm state of this definition, not {key[:60]!r}"
+                )
+    return None
 
 
 class SynthesizeConfig(BaseModel):
@@ -502,8 +527,16 @@ class CallStateConfig(BaseModel):
             raise ValueError(
                 f"call returns must be a mapping, not {type(value).__name__}"
             )
-        # both sides are host or child key names: public, non-secret, bounded
-        checked_public_names(list(value.keys()), argument="call returns")
+        # both sides are host or child key names: public, non-secret, bounded. An internal parent
+        # key passes here and is judged by the definition (`transcript_return_problem`)
+        checked_public_names(
+            [
+                key
+                for key in value
+                if not (isinstance(key, str) and has_internal_prefix(key))
+            ],
+            argument="call returns",
+        )
         checked_public_names(list(value.values()), argument="call returns")
         return value
 

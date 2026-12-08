@@ -37,7 +37,9 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
      (``max_steps`` and ``max_seconds`` of the call do not apply to a primitive).
   6. ONE ``update_context`` writes the declared ``returns`` and the final record. ``returns`` maps
      a parent key to a child output, and the outputs of a primitive are ``value`` and
-     ``value.<field>`` (the rest of the name is one key of a dict result, not a path). A declared
+     ``value.<field>`` (the rest of the name is one key of a dict result, not a path). A parent key
+     may be internal only as the ``messages_key`` of an llm state of the definition: it takes a list
+     alone, and the record of such a call holds no ``value``. A declared
      entry naming another output, a tool that returned ``None``, a field path on a result that is
      no dict, and a field that is absent or ``None`` end ``failed/return_keys_missing`` and merge
      nothing. A declared return takes the WHOLE JSON-safe value; one over
@@ -63,6 +65,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any, TypeGuard
 
 from fsm_llm.aio import aoffload
+from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import CallStateConfig, State
 from fsm_llm.core.names import NameCollisionError
@@ -220,6 +223,9 @@ async def settle_primitive(
     final = final_record(
         state.id, status, reason, target, primitive.template_identity, None
     )
+    # the record is public: it never holds a second copy of what went into a transcript
+    if any(has_internal_prefix(name) for name in config.returns):
+        value = None
     if value is not None and status is Status.OK:
         final[PRIMITIVE_OUTPUT] = value
     api.update_context(root_id, {**merged, key: final})
@@ -247,7 +253,10 @@ def _returned(
         part = safe
         if dot:
             part = safe.get(field) if isinstance(safe, dict) else None
-        if part is None:
+        # an internal parent key is a transcript (`transcript_return_problem`): a list or nothing
+        if part is None or (
+            has_internal_prefix(parent_key) and not isinstance(part, list)
+        ):
             return None
         size = len(json.dumps(part, ensure_ascii=False, separators=(",", ":")))
         if size > MAX_PRIMITIVE_RETURN_CHARS:

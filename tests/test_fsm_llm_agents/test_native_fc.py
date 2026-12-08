@@ -36,7 +36,7 @@ from fsm_llm.agents.constants import (
 )
 from fsm_llm.agents.definitions import AgentTrace
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
-from fsm_llm.agents.native_fc import _SYSTEM_PROMPT, NativeFCHandlers
+from fsm_llm.agents.native_fc import _SYSTEM_PROMPT
 from fsm_llm.core.definitions import (
     AgentError,
     CompletionResponse,
@@ -955,19 +955,13 @@ class TestRawArgumentsStayOut:
         shown = result.trace.tool_calls[-1].parameters
         assert shown["api_key"] == "<redacted>"
 
-    def test_a_refused_turn_clears_its_reply(self):
-        handlers = NativeFCHandlers(golden._registry(), max_tool_turns=5)
-        context = {
-            ContextKeys.AGENT_TRACE: [],
-            _K.MODEL_REPLY: {
-                "kind": "calls",
-                "text": None,
-                "calls": [{"id": "c", "name": "", "arguments": {"api_key": _SECRET}}],
-            },
-        }
-        delta = handlers.run_tools(context)
-        assert delta[_K.MODEL_REPLY] is None
-        assert delta[_K.LOOP_END] == "malformed"
+    def test_a_refused_turn_keeps_no_reply(self, monkeypatch):
+        recorder = golden._Recorder([golden._calls(("c", "", {"api_key": _SECRET}))])
+        for binding in golden._BINDINGS:
+            monkeypatch.setattr(binding, recorder)
+        result = _native().run("t")
+        assert result.stop_reason == "no_result"
+        assert _SECRET not in json.dumps(result.final_context, default=str)
 
 
 class TestSystemPolicyType:

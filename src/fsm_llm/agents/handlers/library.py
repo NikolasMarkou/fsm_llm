@@ -3,8 +3,7 @@
 ``agents.<name>`` -> ``factory(ctx, binding=None) -> list[Handler]``, registered at import in the
 ``HANDLERS`` namespace of ``fsm_llm.engine.executables.namespaces``. This module holds the two tables
 (``LIBRARY``, ``HOOKS``) and ``register_library``; the factories live in these modules by family:
-``library_react`` (the react family, ``agents.approval_gate`` and
-the native function-calling group ``agents.native_fc``), ``run_guards`` (the HOOK
+``library_react`` (the react family and ``agents.approval_gate``), ``run_guards`` (the HOOK
 ``agents.raise_run_ending_error``), ``run_hooks`` (the cut-plan answer of REWOO and the four hooks of the react
 presets, D-032)
 and ``library_support`` (the
@@ -52,7 +51,6 @@ from .library_react import (
     approval_gate,
     feedback_consumed,
     iteration_limiter,
-    native_fc,
     think_fresh_keys,
     think_turn_limiter,
     tool_executor,
@@ -67,7 +65,6 @@ __all__ = [
     "LIBRARY",
     "RETRY_HOOKS",
     "TOOL_RUNNING",
-    "UNGATED_TOOL_RUNNING",
     "register_library",
 ]
 
@@ -80,19 +77,14 @@ LIBRARY: tuple[tuple[str, Callable[..., list[BaseHandler]]], ...] = (
     ("agents.think_fresh_keys", think_fresh_keys),
     ("agents.feedback_consumed", feedback_consumed),
     ("agents.approval_fresh_keys", approval_fresh_keys),
-    ("agents.native_fc", native_fc),
     ("agents.approval_gate", approval_gate),
 )
 
 #: The library names whose handlers RUN the run's tools (one source, D-035): ``agents.tool_executor``
-#: asks the run's one approval predicate before it runs a flagged tool, the other has no approval
-#: path (it refuses a flagged tool itself). ``PatternAgent`` decides "this file runs tools" from
-#: these bindings, never from a claim in the document; a new factory that calls a registry's
-#: ``execute`` joins this set (a test scans ``handlers/`` for the call).
-TOOL_RUNNING: frozenset[str] = frozenset({"agents.tool_executor", "agents.native_fc"})
-#: The tool-running names that never consult an approval predicate: a flagged tool is refused for them
-#: even when the file also binds ``agents.approval_gate``.
-UNGATED_TOOL_RUNNING: frozenset[str] = TOOL_RUNNING - {"agents.tool_executor"}
+#: asks the run's one approval predicate before it runs a flagged tool. ``PatternAgent`` decides "this
+#: file runs tools" from these bindings, never from a claim in the document; a new factory that calls
+#: a registry's ``execute`` joins this set (a test scans ``handlers/`` for the call).
+TOOL_RUNNING: frozenset[str] = frozenset({"agents.tool_executor"})
 
 #: The hooks of the same namespace (``run.hooks``): ``factory(ctx, binding) -> Callable``.
 HOOKS: tuple[tuple[str, Callable[..., Callable[..., Any]]], ...] = (

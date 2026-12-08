@@ -359,9 +359,10 @@ class TestCallRefusals:
         ],
     )
     def test_bad_return_names_on_both_sides(self, bad_name):
-        """D2: the parent key and the child output are both public, non-secret names."""
+        """D2: the parent key and the child output are both public, non-secret names. An
+        internal PARENT key is judged by the definition (plan 86494fb1 D-008)."""
         with pytest.raises(ValidationError, match="public key names"):
-            CallStateConfig(**_call(returns={"fine": "ok", bad_name: "ok"}))
+            FSMDefinition(**_parent(_call(returns={"fine": "ok", bad_name: "ok"})))
         with pytest.raises(ValidationError, match="public key names"):
             CallStateConfig(**_call(returns={"fine": "ok", "also": bad_name}))
 
@@ -650,7 +651,7 @@ class TestTheModelsAreOneSourceOfTruth:
                 CallStateConfig(**_call(inputs=[name]))
             assert "may hold only public key names" in str(caught.value)
             with pytest.raises(ValidationError) as caught:
-                CallStateConfig(**_call(returns={name: "x"}))
+                FSMDefinition(**_parent(_call(returns={name: "x"})))
             assert "may hold only public key names" in str(caught.value)
             with pytest.raises(ValidationError) as caught:
                 CallStateConfig(**_call(returns={"x": name}))

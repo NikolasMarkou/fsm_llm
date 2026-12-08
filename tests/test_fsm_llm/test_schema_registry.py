@@ -832,7 +832,7 @@ class TestShippedDefinitionsUseNoNewerField:
             # The `reflexion`, `maker_checker`, `evalopt`, `debate`, `rewoo`, `plan_execute` and `orchestrator` builders instantiate a graph template (plans
             # b6b24aef and 791517ca), a 5.0 document by design (the `call` state and the arrival fields `set` and
             # `clear` are what makes it a graph of pure states); it never declares 4.1, so those fields
-            # are expected.
+            # are expected. `native_fc` is a graph too (plan 86494fb1), though no template.
             findings = [
                 f
                 for f in newer_fields(FSMDefinition(**{**body, "version": "4.1"}))
@@ -840,6 +840,7 @@ class TestShippedDefinitionsUseNoNewerField:
                 and not (
                     label
                     in {
+                        "native_fc",
                         "orchestrator",
                         "reflexion",
                         "maker_checker",
