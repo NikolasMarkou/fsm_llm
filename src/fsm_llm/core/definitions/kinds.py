@@ -391,10 +391,15 @@ class CallStateConfig(BaseModel):
     secret, ``password`` or ``key``, because it names a parameter of the target and not a host
     context key; a model-written document may not use such a name, G5 and V7; an
     expression is well-formed JsonLogic over the gate allow-list that reads no key by a
-    computed name). A value that is missing (``None``) fails the call closed with
-    ``inputs_missing``. ``returns`` maps a parent key to a child output name
-    (``{parent_key: child_output}``, empty is allowed), ``on_failure`` is a state id one
-    transition reaches. The engine writes ``context[result_key]`` (a dict with a
+    computed name), or a string: the key that holds the whole argument object, read as
+    ``{"var": <string>}`` reads it (a dotted path reads a nested value; the string and its
+    first segment are public, non-secret names). An absent or ``None`` object is no
+    arguments; anything but an object of at most as many parameter names as the mapping form
+    may declare fails the call with ``inputs_missing``. A listed or mapped value that is
+    missing (``None``) fails the call closed with ``inputs_missing``. ``returns`` maps a
+    parent key to a child output name (``{parent_key: child_output}``, empty is allowed; the
+    outputs of a tool are ``value`` and ``value.<field>``, a field of a dict result),
+    ``on_failure`` is a state id one transition reaches. The engine writes ``context[result_key]`` (a dict with a
     ``status`` and, once known, a ``reason``, the ``target`` and both identities), which the
     pipeline makes handler-only; the loader runs the state's edges on sample results
     (``kind_call.check_result_edges``): no edge may pass before the engine wrote a result
@@ -412,7 +417,7 @@ class CallStateConfig(BaseModel):
 
     target: _TargetId | None = None
     choose: CallChoose | None = None
-    inputs: tuple[str, ...] | dict[str, Any] = ()
+    inputs: tuple[str, ...] | str | dict[str, Any] = ()
     returns: dict[str, str] = Field(default_factory=dict)
     on_failure: str = Field(
         min_length=1, max_length=100, pattern=ASCII_IDENTIFIER_PATTERN
@@ -427,7 +432,14 @@ class CallStateConfig(BaseModel):
 
     @field_validator("inputs", mode="before")
     @classmethod
-    def _validate_inputs(cls, value: object) -> tuple[str, ...] | dict[str, Any]:
+    def _validate_inputs(cls, value: object) -> tuple[str, ...] | str | dict[str, Any]:
+        if isinstance(value, str):
+            # the key of the argument object: the path and the key it starts at
+            checked_public_names(
+                list(dict.fromkeys((value, value.split(".", 1)[0]))),
+                argument="call inputs",
+            )
+            return value
         if not isinstance(value, dict):
             return checked_public_names(value, argument="call inputs")
         if not value:
@@ -462,14 +474,18 @@ class CallStateConfig(BaseModel):
 
     @property
     def input_names(self) -> tuple[str, ...]:
-        """The names the target receives: the list form, or the parameters of the mapping."""
-        return tuple(self.inputs)
+        """The names the target receives: the list form, or the parameters of the mapping.
+        Empty for the string form: its names are those of the object, known when it runs."""
+        return () if isinstance(self.inputs, str) else tuple(self.inputs)
 
     @property
     def input_reads(self) -> tuple[str, ...]:
         """The parent context keys the inputs read (``visits`` excluded: it is the engine's
-        overlay): the list form names them, the mapping form reads them in its expressions.
+        overlay): the list form names them, the mapping form reads them in its expressions,
+        the string form reads the first segment of its path.
         Order of first appearance, no duplicates."""
+        if isinstance(self.inputs, str):
+            return (self.inputs.split(".", 1)[0],)
         if not isinstance(self.inputs, dict):
             return self.inputs
         keys: list[str] = []
@@ -505,7 +521,11 @@ class CallStateConfig(BaseModel):
                 f"call result_key {self.result_key!r} must be a public, "
                 "non-reserved context key"
             )
-        taken = {*self.inputs, *self.returns}
+        taken = {*self.returns}
+        # the string form is one key: iterating it would take its characters as names
+        taken.update(
+            self.input_reads if isinstance(self.inputs, str) else tuple(self.inputs)
+        )
         if self.choose is not None:
             taken.add(self.choose.key)
         if self.result_key in taken:

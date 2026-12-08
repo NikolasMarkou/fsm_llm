@@ -32,7 +32,8 @@ Interface contract:
   kind's ``check_definition``: ``check_result_edges`` in the call wording over the state's
   ``call`` config (read by ``getattr``; its ``choose`` key is a read, not a result key).
 - ``call_read_keys(state)``: the call kind's ``read_keys``: the keys its ``inputs`` read (the list
-  form names them, a mapping of expressions reads them: ``CallStateConfig.input_reads``) then its
+  form names them, a mapping of expressions reads them, a string names the key of the argument
+  object: ``CallStateConfig.input_reads``) then its
   ``choose`` key (duplicates dropped), the keys G3 must find declared on arrival.
 - ``call_raw_declared_targets(state)``: the call kind's ``raw_declared_targets``: the executable ids a
   RAW call state names (its ``target``, every ``choose.targets`` entry, the ``choose.fallback``),
@@ -275,9 +276,14 @@ def call_check_definition(
         outcome="the call",
         result_key=config.result_key,
         on_failure=config.on_failure,
-        # the list form names parent keys the engine would never overwrite; the mapping form
-        # names parameters of the target, which are no parent keys, so it has none to collide
-        inputs=config.inputs if not isinstance(config.inputs, dict) else (),
+        # the list and the string form name parent keys the engine would never overwrite; the
+        # mapping form names parameters of the target, which are no parent keys. A dotted
+        # string reads INTO a value (as an expression does), so only the bare key collides
+        inputs=(config.inputs,)
+        if isinstance(config.inputs, str)
+        else config.inputs
+        if not isinstance(config.inputs, dict)
+        else (),
         return_names=tuple(config.returns),
         return_entry="returns",
         samples=CALL_SAMPLES,

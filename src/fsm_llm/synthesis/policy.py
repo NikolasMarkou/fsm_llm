@@ -290,6 +290,8 @@ def _arrival_key_names(state: dict[str, Any]) -> Iterator[str]:
     yield from _strs(state.get("clear"))
     call = state.get("call")
     inputs = call.get("inputs") if isinstance(call, dict) else None
+    if isinstance(inputs, str):  # the key of the argument object is a read too
+        yield inputs.split(".", 1)[0]
     for name, expression in inputs.items() if isinstance(inputs, dict) else ():
         yield from _strs([name])  # a model may not write a secret one (791517ca D-004)
         try:  # the keys a `call` input expression reads (schema 5.0 mapping form)

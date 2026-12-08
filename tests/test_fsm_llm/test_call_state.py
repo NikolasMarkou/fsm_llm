@@ -298,11 +298,40 @@ class TestCallRefusals:
             CallChoose(**_choose(targets_from={"capability": bad}))
 
     # `{"a": 1}` is a valid MAPPING since definition version 5.0 (parameter `a`, the literal 1);
-    # an empty mapping stays refused (a list says "no inputs")
-    @pytest.mark.parametrize("bad", [None, 5, 1.5, True, "", "abc", {}])
+    # an empty mapping stays refused (a list says "no inputs"); a STRING names the key of the
+    # argument object
+    @pytest.mark.parametrize("bad", [None, 5, 1.5, True, "", {}])
     def test_bad_input_collections(self, bad):
         with pytest.raises(ValidationError):
             CallStateConfig(**_call(inputs=bad))
+
+    @pytest.mark.parametrize("name", ["args", "plan.args", "abc", "tool_input"])
+    def test_a_string_names_the_key_of_the_argument_object(self, name):
+        config = CallStateConfig(**_call(inputs=name))
+        assert config.inputs == name and config.input_names == ()
+        assert config.input_reads == (name.split(".", 1)[0],)
+        assert CallStateConfig(**config.model_dump()) == config
+
+    @pytest.mark.parametrize(
+        "bad_name",
+        [
+            *["", "   ", "x" * 100_000, ".a", "visits", "visits.work"],
+            *["_hidden", "_hidden.a", "system_x.a", "agent_trace", "agent_trace.a"],
+            *["password", "api_key.value", "session_token"],
+        ],
+    )
+    def test_the_key_of_the_argument_object_is_a_public_name(self, bad_name):
+        with pytest.raises(ValidationError, match=r"public key names"):
+            CallStateConfig(**_call(inputs=bad_name))
+
+    @pytest.mark.parametrize("name", ["call_result", "call_result.value"])
+    def test_the_result_key_cannot_hold_the_argument_object(self, name):
+        with pytest.raises(ValidationError, match="result_key cannot be"):
+            CallStateConfig(**_call(inputs=name))
+
+    def test_a_one_letter_result_key_does_not_collide_with_a_longer_name(self):
+        """The string is one name: its characters are not names."""
+        CallStateConfig(**_call(inputs="args", result_key="a"))
 
     @pytest.mark.parametrize("bad", [None, 5, "", "abc", ["a"], {"a": 5}, {"a": None}])
     def test_bad_returns_shapes(self, bad):
@@ -579,6 +608,36 @@ class TestHostKeysMayNotBeResultOwned:
             )
         )
         assert "collides with result_key of a llm state" in message
+
+    def test_the_argument_object_key_is_not_another_states_result_key(self):
+        other = _call_state(
+            _call(result_key="other_result"),
+            id="nested",
+            transitions=[
+                _edge(
+                    "done",
+                    1,
+                    {"==": [{"var": "other_result.status"}, "ok"]},
+                    ("other_result",),
+                ),
+                _edge(
+                    "apology",
+                    2,
+                    {"in": [{"var": "other_result.status"}, ["failed", "aborted"]]},
+                    ("other_result",),
+                ),
+            ],
+        )
+        message = _refusal(
+            _parent(_call(inputs="other_result"), extra_states={"nested": other})
+        )
+        assert "call inputs entry 'other_result' collides with result_key" in message
+        # a path INTO a result is a read, as in an expression
+        FSMDefinition(
+            **_parent(
+                _call(inputs="other_result.value"), extra_states={"nested": other}
+            )
+        )
 
 
 class TestTheModelsAreOneSourceOfTruth:

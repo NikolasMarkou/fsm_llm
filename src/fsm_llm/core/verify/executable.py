@@ -228,6 +228,8 @@ def _arrival_key_problems(
             pass  # malformed logic is V3's finding (the body does not load)
     call = state.get("call")
     inputs = call.get("inputs") if isinstance(call, dict) else None
+    if isinstance(inputs, str):  # the key of the argument object is a read too
+        names.append(inputs.split(".", 1)[0])
     for expression in inputs.values() if isinstance(inputs, dict) else ():
         try:  # the keys a call input expression reads, as a `set` expression's
             names.extend(sorted(logic_referenced_keys(expression)))

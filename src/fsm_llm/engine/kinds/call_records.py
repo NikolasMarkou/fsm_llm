@@ -10,7 +10,8 @@ Interface contract:
 
 - ``bounded_value(value)``: a JSON-safe copy of a value a primitive (a tool) returns, capped at
   ``MAX_RETURN_VALUE_CHARS`` (8000: a text is cut with a marker, a larger container becomes a
-  one-line marker).
+  one-line marker). It is what the RECORD of a primitive call holds (prompts show it); the
+  declared ``returns`` take the whole value, up to ``MAX_PRIMITIVE_RETURN_CHARS``.
 - ``record_belongs(record, state_id)``: whether a value at a call state's result key is a record of
   ``state_id`` (the one ownership rule of the executor and of ``settle``).
 - ``is_own_record(record, state_id)``: whether a value at a call state's result key is a record
@@ -45,11 +46,16 @@ from fsm_llm.runtime import to_jsonable
 from .services import _PipelineServices
 from .targets import ResolvedPrimitive, ResolvedTarget
 
-#: The most characters of one value a tool merges into the parent: a text is cut at it (and ends
-#: with a marker), a container over it becomes a one-line marker (was ``MAX_RETURN_VALUE_CHARS``).
+#: The most characters of the value in the RECORD of a primitive call: a text is cut at it (and
+#: ends with a marker), a container over it becomes a one-line marker.
 MAX_RETURN_VALUE_CHARS = 8_000
 
+#: The most characters of JSON of one value a tool merges into the parent through ``returns``.
+#: Over it nothing is merged and the call fails: a returned value is whole or absent, never cut.
+MAX_PRIMITIVE_RETURN_CHARS = 1_000_000
+
 __all__ = [
+    "MAX_PRIMITIVE_RETURN_CHARS",
     "MAX_RETURN_VALUE_CHARS",
     "bounded_value",
     "chosen_target",

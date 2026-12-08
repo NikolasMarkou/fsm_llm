@@ -2,7 +2,8 @@
 
 Layer ``engine`` (plan 31d45e86, step 7, roadmap Phase 1.3). A call state declares ``inputs`` as
 a list of parent context key names (each handed over under its own name) or, since definition
-version 5.0, as a mapping ``{parameter: JsonLogic expression}``. The three sites that gather the
+version 5.0, as a mapping ``{parameter: JsonLogic expression}`` or as a string naming the key
+that holds the whole argument object. The three sites that gather the
 inputs (``CallExecutor`` at the decision, ``settle`` at the push of a frame, ``settle_primitive``
 and the run of a primitive) all call ``call_inputs`` here, so there is one rule.
 
@@ -17,7 +18,12 @@ Interface contract:
   a COPY of ``data`` plus the ``visits`` overlay (``visits.<state_id>``, the counts as they are
   now); an expression that yields ``None``, or that the evaluator refuses (a bad operand, the work
   bound), is a missing input, and so is the redaction placeholder ``"<redacted>"`` for a parameter
-  whose NAME looks like a secret. Nothing is written and nothing is logged: the caller records the
+  whose NAME looks like a secret. The string form reads what ``{"var": <string>}`` reads: the
+  argument object. An absent or ``None`` object is no arguments (``{}``); anything but a mapping
+  whose keys are parameter names the mapping form could declare (public, non-reserved, secret-looking
+  allowed, at most ``ARRIVAL_MAX_KEYS``) is ``None``, and so is a redaction placeholder under a
+  secret-looking name; a ``None`` ENTRY is a value (the schema of a tool judges it). Nothing is
+  written and nothing is logged: the caller records the
   refusal (``inputs_missing``), and the text of an evaluator error never reaches a record.
   ``copy_values`` deep-copies each value (the push of a frame and the run of a primitive hand the
   target a private copy; the decision records its own JSON-safe copy).
@@ -46,6 +52,8 @@ from fsm_llm.constants import (
 )
 from fsm_llm.core.definitions import CallStateConfig, FSMDefinition, result_key_names
 from fsm_llm.core.definitions.arrival import visit_overlay
+from fsm_llm.core.definitions.kinds import checked_public_names
+from fsm_llm.core.definitions.limits import ARRIVAL_MAX_KEYS
 from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.core.redaction import REDACTED
 from fsm_llm.logging import logger
@@ -59,7 +67,12 @@ def call_inputs(
     """The input values of a call, or ``None`` when one is missing (see the module docstring)."""
     declared = config.inputs
     values: dict[str, Any] = {}
-    if isinstance(declared, dict):
+    if isinstance(declared, str):
+        found = _argument_object(declared, data)
+        if found is None:
+            return None
+        values = found
+    elif isinstance(declared, dict):
         working = dict(data)
         working[CONTEXT_KEY_VISITS] = visit_overlay(data)
         for name, expression in declared.items():
@@ -69,14 +82,7 @@ def call_inputs(
                 Exception
             ):  # the evaluator's own bound, a bad operand: a missing input
                 return None
-            # Plan 791517ca D-005 (prose, no anchor token). A state rebuilt from the event log
-            # (``fork``, ``resume``) holds the placeholder where the secret was: do NOT hand it
-            # to a tool or an approver as if it were the value.
-            if value is None or (
-                isinstance(value, str)
-                and value == REDACTED
-                and is_forbidden_context_entry(name, "")
-            ):
+            if value is None or _is_placeholder(name, value):
                 return None
             values[name] = value
     else:
@@ -88,6 +94,39 @@ def call_inputs(
     if not copy_values:
         return values
     return {name: copy.deepcopy(value) for name, value in values.items()}
+
+
+# Plan 791517ca D-005 (prose, no anchor token). A state rebuilt from the event log
+# (``fork``, ``resume``) holds the placeholder where the secret was: do NOT hand it
+# to a tool or an approver as if it were the value.
+def _is_placeholder(name: str, value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and value == REDACTED
+        and is_forbidden_context_entry(name, "")
+    )
+
+
+def _argument_object(key: str, data: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The argument object at *key* as a new dict, ``{}`` when there is none, ``None`` when what
+    is there cannot be the arguments of a call (see the module docstring)."""
+    try:
+        found = evaluate_logic({"var": key}, dict(data))
+    except Exception:  # the evaluator's own bound: a missing input
+        return None
+    if found is None:
+        return {}
+    if not isinstance(found, Mapping) or len(found) > ARRIVAL_MAX_KEYS:
+        return None
+    # the names are chosen at run time (often by a model): the loader's rule for the mapping
+    # form is applied here, so no name a document could not declare reaches a target
+    try:
+        checked_public_names(list(found), argument="call inputs", secret_ok=True)
+    except ValueError:
+        return None
+    if any(_is_placeholder(name, value) for name, value in found.items()):
+        return None
+    return dict(found)
 
 
 # DECISION plan-2026-12-07T214800-102f5b4a/D-003

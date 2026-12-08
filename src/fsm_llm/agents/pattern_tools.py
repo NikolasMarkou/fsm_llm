@@ -188,9 +188,9 @@ def records_results(envelope: PatternEnvelope) -> bool:
 
 
 # DECISION plan-2026-12-08T040530-29e5f9c5/D-002
-# The graph gets this view, never the caller's registry. Do NOT hand it the raw values: the engine
-# replaces a container over its limit with a size marker while the run ends ok, and long texts overflow
-# the prompt. Do NOT wrap the tool functions instead (calling convention, timeout, cache, retry and the
+# The graph gets this view, never the caller's registry. Do NOT hand it the raw values: the call
+# record holds a size marker for a container over its limit while the run ends ok, and long texts
+# overflow the prompt. Do NOT wrap the tool functions instead (calling convention, timeout, cache, retry and the
 # event log would change) and do NOT turn a failed result into a successful one to carry its text.
 class ShownResults:
     """A tool source that records each successful value as its ``summary`` (see the module docstring)."""

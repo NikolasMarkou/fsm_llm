@@ -36,7 +36,7 @@ Interface contract (callers: ``pattern_graph``):
   *registry* as it is. The tool is pure and read-only:
   ``(proposition={"v": text}, rounds=debate_rounds)`` gives ``0``, or, when the text is empty after
   ``strip()``, the ``round_num`` of the last recorded round whose proposition is not. It returns a number
-  and not the text: a primitive's value is cut at ``MAX_RETURN_VALUE_CHARS``.
+  and not the text: the value in a primitive's record is cut at ``MAX_RETURN_VALUE_CHARS``.
 
 The ``evaluation_fn`` tool takes ``output``, ``task`` and one parameter per extra key (``{"v": value}``,
 so that an absent key is a value like any other and never ``inputs_missing``). The callable receives
@@ -46,8 +46,8 @@ the context; an internal or secret-looking entry inside such a value is dropped 
 (``run_evaluation_fn``), and so is one that outlives the timeout (the call ends
 ``failed/tool_timeout``). The tool returns the DECLARED fields of ``EvaluationResult`` alone (a
 subclass's own fields are dropped) as JSON data of at most ``MAX_RETURN_VALUE_CHARS`` characters (the
-feedback is shortened, never the verdict): a larger value would be replaced by a marker by the
-engine, and a pass would read as a failure.
+feedback is shortened, never the verdict): the document reads the verdict from the call record,
+where the engine replaces a larger value by a marker, and a pass would read as a failure.
 
 A gate tool takes ``chain_step_result`` (``{"v": value}``), ``task`` and one parameter per extra key.
 The validation function receives a dict of those that have a value and nothing else of the context; the
@@ -455,7 +455,7 @@ def applies_position_tool(envelope: PatternEnvelope) -> bool:
 # DECISION plan-2026-12-08T020008-45124f77/D-002
 # `debate_position` goes into a registry of the run's own `API` only. Do NOT register it on a
 # registry a caller gave or a model picks tools from (hence `requires.tools` must be "none"), do NOT
-# return the proposition text from it (a tool value is cut at 8,000 characters), and do NOT route its
+# return the proposition text from it (a call record cuts a value at 8,000 characters), and do NOT route its
 # `on_failure` back into the debate: a lost restore must end the run failed, never ok. See
 # decisions.md D-002.
 # DECISION plan-2026-12-08T020008-45124f77/D-003

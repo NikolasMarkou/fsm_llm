@@ -816,3 +816,371 @@ class TestByteIdentity:
         )
         done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True)
         assert done.returncode == 0, done.stderr.decode()
+
+
+def _object_config(target: str = "add", **overrides: Any) -> dict[str, Any]:
+    return _config(target, inputs="args", **overrides)
+
+
+class TestArgumentObject:
+    """``inputs`` as a string: the name of the context key that holds the arguments."""
+
+    async def test_the_object_is_the_arguments_of_the_tool(self):
+        api, cid, frame = await _api(
+            _object_config(), context={"args": {"a": 2, "b": 3}}
+        )
+        await api.aadvance(cid)
+        assert CALLS == [{"tool": "add", "a": 2, "b": 3}]
+        assert _record(api, frame)["value"] == 5
+
+    async def test_a_dotted_path_reads_a_nested_object(self):
+        api, cid, _frame = await _api(
+            _config("add", inputs="plan.args"), context={"plan": {"args": {"a": 4}}}
+        )
+        await api.aadvance(cid)
+        assert CALLS == [{"tool": "add", "a": 4, "b": 1}]
+
+    @pytest.mark.parametrize("context", [{}, {"args": None}, {"args": {}}])
+    async def test_no_object_is_no_arguments(self, context):
+        def ping() -> str:
+            """No parameters."""
+            CALLS.append({"tool": "ping"})
+            return "pong"
+
+        tools = ToolRegistry()
+        tools.register_function(ping, name="ping", description="ping")
+        api, cid, frame = await _api(
+            _object_config("ping"), context=context, tools=tools
+        )
+        await api.aadvance(cid)
+        assert CALLS == [{"tool": "ping"}]
+        assert _record(api, frame)["status"] == "ok"
+
+    async def test_no_object_for_a_tool_with_a_required_parameter_runs_nothing(self):
+        api, cid, frame = await _api(_object_config())
+        await api.aadvance(cid)
+        assert _record(api, frame)["reason"] == "inputs_missing"
+        assert CALLS == []
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "a text",
+            '{"a": 1}',
+            [1, 2],
+            7,
+            True,
+            {1: 2, "a": 1},
+            {"a": 1, "_x": 2},
+            {"a": 1, "system_x": 2},
+            {"a": 1, "visits": 2},
+            {"a": 1, "": 2},
+            {f"p{i}": i for i in range(65)},
+            {"a": "not an integer"},
+            {"a": None},
+            {"a": 1, "extra": 2},
+            {"b": 2},
+        ],
+    )
+    async def test_what_cannot_be_the_arguments_never_reaches_the_tool(self, value):
+        api, cid, frame = await _api(_object_config(), context={"args": value})
+        await api.aadvance(cid)
+        record = _record(api, frame)
+        assert (record["status"], record["reason"]) == ("failed", "inputs_missing")
+        assert CALLS == []
+
+    async def test_a_secret_looking_argument_is_redacted_in_the_request_only(self):
+        seen: list[Any] = []
+
+        def login(user: str, password: str) -> str:
+            """Log in."""
+            seen.append((user, password))
+            return "ok"
+
+        tools = ToolRegistry()
+        tools.register_function(login, name="login", description="login")
+        records: list[Any] = []
+        api, cid, frame = await _api(
+            _object_config("login"),
+            context={"args": {"user": "ada", "password": "hunter2"}},
+            tools=tools,
+        )
+        original = api.update_context
+
+        def spy(conversation_id: str, update: dict[str, Any]) -> None:
+            records.append(update.get("call_result"))
+            original(conversation_id, update)
+
+        from fsm_llm.engine.api import calls
+
+        async def never(*args: Any, **kwargs: Any) -> bool:
+            return False
+
+        with patch.object(calls, "settle_primitive", never):
+            await api.aadvance(cid)
+        assert _record(api, frame)["request"]["inputs"] == {
+            "user": "ada",
+            "password": "<redacted>",
+        }
+        api.update_context = spy  # type: ignore[method-assign]
+        await api.aadvance(cid)
+        assert seen == [("ada", "hunter2")]
+        assert "hunter2" not in str(records)
+
+    async def test_the_tool_gets_a_private_copy_of_the_object(self):
+        def keep(items: list) -> int:
+            """Mutate its argument."""
+            items.append("mutated")
+            return len(items)
+
+        tools = ToolRegistry()
+        tools.register_function(keep, name="keep", description="keep")
+        api, cid, frame = await _api(
+            _object_config("keep"), context={"args": {"items": ["a"]}}, tools=tools
+        )
+        await api.aadvance(cid)
+        assert api.fsm_manager.copy_raw_context_data(frame)["args"] == {"items": ["a"]}
+
+    async def test_the_picked_tool_of_a_choose_gets_the_object(self):
+        config = _call(
+            inputs="args",
+            returns={"answer": "value"},
+            choose=_choose(key="picked", targets=["shout", "add"]),
+        )
+        config.pop("target")
+        api, cid, frame = await _api(
+            config, context={"picked": "add", "args": {"a": 1, "b": 1}}
+        )
+        await api.aadvance(cid)
+        assert CALLS == [{"tool": "add", "a": 1, "b": 1}]
+        assert api.fsm_manager.copy_raw_context_data(frame)["answer"] == 2
+
+    async def test_a_child_graph_is_handed_the_object_through_the_input_filter(self):
+        from tests.test_fsm_llm.test_call_executor import _Resolver
+
+        config = _call(inputs="args", returns={"answer": "solution"})
+        api = API.from_definition(
+            _definition(config),
+            llm_interface=ScriptedLLM(default_response="r"),
+            targets=_Resolver(),
+        )
+        args = {"topic": "why", "password": "x", "call_result": {"status": "ok"}}
+        cid, _ = await api.astart_conversation({"args": args})
+        await api.aadvance(cid)
+        assert api.get_stack_depth(cid) == 2
+        child = api.conversation_stacks[cid][-1].conversation_id
+        data = api.fsm_manager.copy_raw_context_data(child)
+        assert data["topic"] == "why"
+        assert "password" not in data and "args" not in data
+
+    async def test_a_child_graph_takes_no_non_object(self):
+        from tests.test_fsm_llm.test_call_executor import _Resolver
+
+        api = API.from_definition(
+            _definition(_call(inputs="args")),
+            llm_interface=ScriptedLLM(default_response="r"),
+            targets=_Resolver(),
+        )
+        cid, _ = await api.astart_conversation({"args": ["topic"]})
+        frame = api.conversation_stacks[cid][0].conversation_id
+        await api.aadvance(cid)
+        assert api.get_stack_depth(cid) == 1
+        assert _record(api, frame)["reason"] == "inputs_missing"
+
+    def test_the_key_counts_as_a_read_of_the_state(self):
+        definition = FSMDefinition(**_parent(_call(target="shout", inputs="plan.args")))
+        findings = analyze_data_flow(definition, inputs=("topic",))
+        assert any("plan" in str(finding) for finding in findings)
+        assert not any(
+            "'p'" in str(finding) or "'l'" in str(finding) for finding in findings
+        )
+
+    def test_a_model_may_not_name_a_handler_only_key_of_the_arguments(self):
+        from fsm_llm.core.verify.executable import _arrival_key_problems
+
+        state = {"call": {"target": "t", "inputs": "flag.args"}}
+        assert _arrival_key_problems("state 's'", state, frozenset({"flag"})) == [
+            "state 's': key 'flag' is handler-only: a model may not use it"
+        ]
+        from fsm_llm.synthesis.policy import _arrival_key_names
+
+        assert list(_arrival_key_names(state)) == ["flag"]
+
+
+class TestReturnedFields:
+    """``returns`` of a tool may name ``value.<field>``, a key of a dict result."""
+
+    @staticmethod
+    def _tools(result: Any) -> ToolRegistry:
+        def make(topic: str) -> Any:
+            """Make."""
+            CALLS.append({"tool": "make"})
+            return result
+
+        tools = ToolRegistry()
+        tools.register_function(make, name="make", description="make")
+        return tools
+
+    async def _run(self, result: Any, returns: dict[str, str]):
+        api, cid, frame = await _api(
+            _config("make", returns=returns), tools=self._tools(result)
+        )
+        await api.aadvance(cid)
+        return _record(api, frame), api.fsm_manager.copy_raw_context_data(frame)
+
+    async def test_fields_and_the_whole_value_are_merged(self):
+        result = {"plan": [{"step": 1}], "count": 0, "done": False, "a.b": "dotted"}
+        record, data = await self._run(
+            result,
+            {
+                "steps": "value.plan",
+                "n": "value.count",
+                "finished": "value.done",
+                "odd": "value.a.b",
+                "all": "value",
+            },
+        )
+        assert record["status"] == "ok"
+        assert data["steps"] == [{"step": 1}]
+        assert data["n"] == 0 and data["finished"] is False
+        assert data["odd"] == "dotted"  # the rest of the name is ONE key, not a path
+        assert data["all"] == result
+
+    @pytest.mark.parametrize(
+        ("result", "output"),
+        [
+            ({"other": 1}, "value.plan"),
+            ({"plan": None}, "value.plan"),
+            ({"plan": {"x": 1}}, "value.plan.x"),
+            (["plan"], "value.plan"),
+            ("plan", "value.plan"),
+            (None, "value.plan"),
+            ({"plan": 1}, "values.plan"),
+            ({"plan": 1}, "value."),
+        ],
+    )
+    async def test_a_field_that_is_not_there_merges_nothing(self, result, output):
+        record, data = await self._run(result, {"whole": "value", "part": output})
+        assert (record["status"], record["reason"]) == ("failed", "return_keys_missing")
+        assert "whole" not in data and "part" not in data
+        assert "value" not in record
+
+
+class TestWholeReturnedValues:
+    """A declared return takes the whole value; the record keeps its own bound."""
+
+    _run = TestReturnedFields._run
+    _tools = staticmethod(TestReturnedFields._tools)
+
+    async def test_a_long_text_arrives_whole_and_the_record_stays_bounded(self):
+        text = "x" * 20_000
+        record, data = await self._run(text, {"answer": "value"})
+        assert data["answer"] == text
+        assert record["value"] == "x" * 8_000 + " [cut at 8000 characters]"
+
+    async def test_a_large_container_and_a_large_field_arrive_whole(self):
+        result = {"rows": ["y" * 100] * 300, "note": "z" * 20_000}
+        record, data = await self._run(
+            result, {"rows": "value.rows", "note": "value.note", "all": "value"}
+        )
+        assert data["rows"] == result["rows"] and data["note"] == result["note"]
+        assert data["all"] == result
+        assert record["value"].startswith("<dict, ")
+
+    async def test_the_limit_is_per_merged_value_of_json(self):
+        from fsm_llm.engine.kinds.call_records import MAX_PRIMITIVE_RETURN_CHARS
+
+        assert MAX_PRIMITIVE_RETURN_CHARS == 1_000_000
+        at_limit = "x" * (MAX_PRIMITIVE_RETURN_CHARS - 2)  # two quotes of JSON
+        record, data = await self._run(
+            {"a": at_limit, "b": at_limit}, {"a": "value.a", "b": "value.b"}
+        )
+        assert record["status"] == "ok" and data["a"] == data["b"] == at_limit
+
+    async def test_over_the_limit_nothing_is_merged_and_one_warning_names_the_sizes(
+        self,
+    ):
+        from fsm_llm.logging import logger
+
+        seen: list[str] = []
+        logger.enable("fsm_llm")
+        sink = logger.add(lambda message: seen.append(str(message)), level="WARNING")
+        try:
+            record, data = await self._run(
+                {"small": "s", "big": "x" * 999_999},
+                {"s": "value.small", "b": "value.big"},
+            )
+        finally:
+            logger.remove(sink)
+            logger.disable("fsm_llm")
+        assert (record["status"], record["reason"]) == ("failed", "return_keys_missing")
+        assert "s" not in data and "b" not in data and "value" not in record
+        warnings = [line for line in seen if "over the limit" in line]
+        assert len(warnings) == 1
+        assert "1000001" in warnings[0] and "1000000" in warnings[0]
+
+    async def test_over_the_limit_with_no_returns_is_still_ok(self):
+        record, _data = await self._run("x" * 1_000_100, {})
+        assert record["status"] == "ok"
+        assert record["value"].endswith("[cut at 8000 characters]")
+
+
+class TestAcrossTheEventLog:
+    """A state rebuilt from the log (``fork``) holds whole returns and no secret argument."""
+
+    @staticmethod
+    def _api_on(log: Any, config: dict[str, Any], tools: ToolRegistry) -> API:
+        return API.from_definition(
+            _definition(config),
+            llm_interface=ScriptedLLM(default_response="r"),
+            tools=tools,
+            event_log=log,
+        )
+
+    async def test_a_long_returned_value_is_whole_in_a_fork(self, tmp_path):
+        from fsm_llm.runtime import EventLog
+
+        text = "x" * 20_000
+        tools = TestReturnedFields._tools(text)
+        with EventLog(tmp_path / "log") as log:
+            api = self._api_on(log, _config("make"), tools)
+            cid, _ = await api.astart_conversation({"topic": "why"})
+            await api.aadvance(cid)
+            await api.aadvance(cid)
+            forked, _ = api.fork(cid, at_turn=2)
+            assert api.get_data(forked)["answer"] == text
+        assert len(CALLS) == 1
+
+    async def test_a_fork_never_hands_the_tool_what_the_log_left_of_a_secret(
+        self, tmp_path
+    ):
+        """The fork of the arrival turn holds the running request and no ``started`` marker:
+        settle derives the arguments again, from a context whose secret the log redacted."""
+        from fsm_llm.runtime import EventLog
+
+        seen: list[str] = []
+
+        def login(password: str) -> str:
+            """Log in."""
+            seen.append(password)
+            return "ok"
+
+        tools = ToolRegistry()
+        tools.register_function(login, name="login", description="login")
+        with EventLog(tmp_path / "log") as log:
+            api = API.from_definition(
+                _parent(_object_config("login"), response_instructions=""),
+                llm_interface=ScriptedLLM(default_response="r"),
+                tools=tools,
+                event_log=log,
+            )
+            cid, _ = await api.astart_conversation({"args": {"password": "hunter2"}})
+            await api.aadvance(cid)
+            assert seen == ["hunter2"]
+            forked, _ = api.fork(cid, at_turn=1)
+            frame = api.conversation_stacks[forked][0].conversation_id
+            args = api.fsm_manager.copy_raw_context_data(frame)["args"]
+            assert "hunter2" not in str(args)
+            await api.aadvance(forked)
+            assert seen == ["hunter2"]
+            assert _record(api, frame)["reason"] == "inputs_missing"

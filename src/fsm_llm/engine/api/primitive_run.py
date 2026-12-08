@@ -36,10 +36,14 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
      there is no second event path. The tool's own ``timeout_seconds`` is the only bound
      (``max_steps`` and ``max_seconds`` of the call do not apply to a primitive).
   6. ONE ``update_context`` writes the declared ``returns`` and the final record. ``returns`` maps
-     a parent key to a child output, and the one output of a primitive is ``value``: a declared
-     entry naming another output, or a tool that returned ``None``, ends ``failed/return_keys_missing``
-     and merges nothing. A value is cut to ``MAX_RETURN_VALUE_CHARS`` (``bounded_value``) in
-     the record and in the merge. A failed tool ends ``failed`` with ``tool_timeout`` (it stopped
+     a parent key to a child output, and the outputs of a primitive are ``value`` and
+     ``value.<field>`` (the rest of the name is one key of a dict result, not a path). A declared
+     entry naming another output, a tool that returned ``None``, a field path on a result that is
+     no dict, and a field that is absent or ``None`` end ``failed/return_keys_missing`` and merge
+     nothing. A declared return takes the WHOLE JSON-safe value; one over
+     ``MAX_PRIMITIVE_RETURN_CHARS`` characters of JSON ends the call the same way, with one WARNING
+     naming the sizes. The record's ``value`` is cut to ``MAX_RETURN_VALUE_CHARS``
+     (``bounded_value``). A failed tool ends ``failed`` with ``tool_timeout`` (it stopped
      waiting: the outcome is unknown), ``inputs_missing`` (the arguments did not bind) or
      ``unexpected_error``; the exception text never reaches the record.
 - A ``CancelledError`` (or any ``BaseException``) in step 5 propagates and leaves the record
@@ -54,6 +58,7 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any, TypeGuard
 
@@ -63,6 +68,7 @@ from fsm_llm.core.definitions import CallStateConfig, State
 from fsm_llm.core.names import NameCollisionError
 from fsm_llm.engine.kinds.call_inputs import call_inputs
 from fsm_llm.engine.kinds.call_records import (
+    MAX_PRIMITIVE_RETURN_CHARS,
     bounded_value,
     chosen_target,
     final_record,
@@ -78,6 +84,7 @@ from fsm_llm.engine.kinds.targets import (
     ResolvedPrimitive,
 )
 from fsm_llm.logging import logger
+from fsm_llm.runtime import to_jsonable
 
 from .events import event_scope
 from .primitive_approval import review
@@ -200,12 +207,11 @@ async def settle_primitive(
     status, reason = Status.OK, None
     if outcome.success:
         value = None if outcome.result is None else bounded_value(outcome.result)
-        for parent_key, child_key in (config.returns or {}).items():
-            if child_key != PRIMITIVE_OUTPUT or value is None:
-                merged.clear()  # a declared return is required: merge nothing
-                status, reason = Status.FAILED, Reason.RETURN_KEYS_MISSING
-                break
-            merged[parent_key] = value
+        returned = _returned(state.id, target, config.returns, outcome.result)
+        if returned is None:
+            status, reason = Status.FAILED, Reason.RETURN_KEYS_MISSING
+        else:
+            merged = returned
     else:
         status, reason = Status.FAILED, _failure_reason(outcome)
         logger.warning(
@@ -218,6 +224,41 @@ async def settle_primitive(
         final[PRIMITIVE_OUTPUT] = value
     api.update_context(root_id, {**merged, key: final})
     return True
+
+
+# DECISION plan-2026-12-08T081741-86494fb1/D-003
+# A declared return takes the WHOLE value of a tool, as a compound call merges its child's values.
+# Do NOT merge `bounded_value` here (the record's 8000 character cut lost results silently and made
+# a tool and a graph behave differently), do NOT cut or mark a value over the hard cap (fail the
+# call and merge nothing), and do NOT raise the bound of the RECORD: prompts show it.
+def _returned(
+    state_id: str, target: str, returns: Mapping[str, str], result: Any
+) -> dict[str, Any] | None:
+    """What the declared *returns* of a successful tool merge into the parent, or ``None`` when
+    one of them cannot be given (nothing is merged then). ``{}`` for no declared return."""
+    if not returns:
+        return {}
+    safe = to_jsonable(result)
+    merged: dict[str, Any] = {}
+    for parent_key, output in returns.items():
+        name, dot, field = output.partition(".")
+        if name != PRIMITIVE_OUTPUT:
+            return None
+        part = safe
+        if dot:
+            part = safe.get(field) if isinstance(safe, dict) else None
+        if part is None:
+            return None
+        size = len(json.dumps(part, ensure_ascii=False, separators=(",", ":")))
+        if size > MAX_PRIMITIVE_RETURN_CHARS:
+            logger.warning(
+                f"Call state {state_id!r}: return {parent_key!r} of tool {target!r} is "
+                f"{size} characters of JSON, over the limit of "
+                f"{MAX_PRIMITIVE_RETURN_CHARS}; nothing is merged"
+            )
+            return None
+        merged[parent_key] = part
+    return merged
 
 
 def _failure_reason(outcome: Any) -> Reason:

@@ -2029,6 +2029,11 @@
       "delta": 1,
       "reason": "29e5f9c5 step 1: one new anchor D-002 on ShownResults (agents/pattern_tools.py)",
       "token": "plan-2026-12-08T040530-29e5f9c5/D-002"
+    },
+    {
+      "delta": 1,
+      "reason": "86494fb1 step 1: one new anchor D-003 on the whole-value merge of a tool return (engine/api/primitive_run.py)",
+      "token": "plan-2026-12-08T081741-86494fb1/D-003"
     }
   ]
 }
