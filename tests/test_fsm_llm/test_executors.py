@@ -162,12 +162,14 @@ class TestNoKindBranchInTheEngine:
 _CONVERSATION_PASS_1 = frozenset(
     {
         "_extract_after_transition",
+        "_aextract_after_transition",
         "_execute_data_extraction",
+        "_aexecute_data_extraction",
         "_build_field_configs_from_state",
-        "_bulk_extract_from_instructions",
-        "_execute_field_extractions",
+        "_abulk_extract_from_instructions",
+        "_aexecute_field_extractions",
         "_validate_field_extraction",
-        "_execute_classification_extractions",
+        "_aexecute_classification_extractions",
         "_handler_only_keys",
     }
 )
@@ -179,6 +181,9 @@ _EXTRACTION_CONFIG = {
 }
 
 
+_DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
 def _readers_of(source: str, names: frozenset[str]) -> dict[str, set[str]]:
     """``{method: names it reads}``: every method of ``MessagePipeline`` or of one of its
     mixins (``<Group>Mixin``, step 79) in *source* that reaches one of *names* through
@@ -187,7 +192,7 @@ def _readers_of(source: str, names: frozenset[str]) -> dict[str, set[str]]:
     tree = ast.parse(source)
     for top in tree.body:
         owners = (
-            [(f.name, f) for f in top.body if isinstance(f, ast.FunctionDef)]
+            [(f.name, f) for f in top.body if isinstance(f, _DEFS)]
             if isinstance(top, ast.ClassDef)
             and (top.name == "MessagePipeline" or top.name.endswith("Mixin"))
             else [("<module>", top)]
@@ -225,10 +230,7 @@ class TestNoConversationExtractionInTheTurn:
         for name in _TURN_FILES:
             tree = ast.parse((_SRC / name).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
-                if (
-                    isinstance(node, ast.FunctionDef)
-                    and node.name in _CONVERSATION_PASS_1
-                ):
+                if isinstance(node, _DEFS) and node.name in _CONVERSATION_PASS_1:
                     defined.setdefault(name, []).append(node.name)
         assert defined == {}
 
@@ -238,11 +240,7 @@ class TestNoConversationExtractionInTheTurn:
             if not name.startswith(_CONVERSATION_DIR):
                 continue
             tree = ast.parse((_SRC / name).read_text(encoding="utf-8"))
-            defined |= {
-                node.name
-                for node in ast.walk(tree)
-                if isinstance(node, ast.FunctionDef)
-            }
+            defined |= {node.name for node in ast.walk(tree) if isinstance(node, _DEFS)}
         assert _CONVERSATION_PASS_1 <= defined
 
     def test_the_scan_sees_a_violation(self):
@@ -281,7 +279,12 @@ class TestConversationMachineryIsReachedThroughTheExecutor:
             _CONVERSATION_PASS_1,
         )
         assert readers == {
-            "<module>": {"_execute_data_extraction", "_extract_after_transition"}
+            "<module>": {
+                "_execute_data_extraction",
+                "_aexecute_data_extraction",
+                "_extract_after_transition",
+                "_aextract_after_transition",
+            }
         }
 
     def test_the_scan_sees_a_violation(self):
@@ -289,12 +292,12 @@ class TestConversationMachineryIsReachedThroughTheExecutor:
             "class MessagePipeline:\n"
             "    def _run_turn(self):\n"
             "        return self._execute_data_extraction()\n"
-            "    def _execute_data_extraction(self):\n"
-            "        return self._bulk_extract_from_instructions()\n"
+            "    async def _execute_data_extraction(self):\n"
+            "        return await self._abulk_extract_from_instructions()\n"
         )
         assert _readers_of(snippet, _CONVERSATION_PASS_1) == {
             "_run_turn": {"_execute_data_extraction"},
-            "_execute_data_extraction": {"_bulk_extract_from_instructions"},
+            "_execute_data_extraction": {"_abulk_extract_from_instructions"},
         }
 
     def test_the_scan_reads_the_mixins_of_the_pipeline(self):
@@ -306,12 +309,12 @@ class TestConversationMachineryIsReachedThroughTheExecutor:
             "    def _run_turn(self):\n"
             "        return self._execute_data_extraction()\n"
             "class ConversationBulkMixin:\n"
-            "    def _bulk_extract_from_instructions(self):\n"
+            "    def _abulk_extract_from_instructions(self):\n"
             "        return self._handler_only_keys()\n"
         )
         assert _readers_of(snippet, _CONVERSATION_PASS_1) == {
             "_run_turn": {"_execute_data_extraction"},
-            "_bulk_extract_from_instructions": {"_handler_only_keys"},
+            "_abulk_extract_from_instructions": {"_handler_only_keys"},
         }
 
     def test_the_executor_is_bound_to_the_services_of_the_calling_pipeline(self):
@@ -360,7 +363,6 @@ class TestExecutorModule:
             "turn",
             "pipeline",
             "api",
-            "builders",
             "session",
             "fsm",
         }

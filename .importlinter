@@ -46,7 +46,7 @@ exclude_type_checking_imports = True
 #   serve | monitor | eval                      L7  consumers
 #   agents | synthesis | workflows | reasoning  L6  patterns and runtimes
 #   simulation | oo                             L5  (`oo` absent)
-#   engine                                      L4  API, manager, turn, kinds, builders, session
+#   engine                                      L4  API, manager, turn, kinds, session
 #   handlers                                    L4  below the engine: the engine imports it, never the reverse
 #                                                   (D-016 wrote `engine : handlers`; this is stricter and holds)
 #   policy                                      L3  above `tools` (D-037, D-042): it gates a tool call
@@ -292,7 +292,7 @@ ignore_imports =
 # Step 78 (fsm.py split into the layer package `engine/fsm/`, the first module of the `engine`
 # layer, L4 of D-016): `engine` reads the kernel (`constants`, `logging`, `security`), `core`, `llm`,
 # `context`, `handlers` and `policy`, plus the modules that moved into it (`api` is `engine/api/`
-# since step 81; `classification`, `session` and `builders` are `engine/*.py` since step 82). Step 95:
+# since step 81; `classification` and `session` are `engine/*.py` since step 82). Step 95:
 # the layers contract keeps the engine off every subpackage and the entry modules; this contract
 # keeps it off `okf` and `skills`, which the layers contract would allow (they sit below the
 # engine). Step 83 moved `okf_bridge` into `engine/`: it is the engine's one module on `okf` (two
@@ -316,71 +316,57 @@ ignore_imports =
 
 # Step 79 (pipeline.py split into the layer package `engine/turn/`): the per-turn engine sits
 # below the conversation manager (`engine/fsm`, which builds a `MessagePipeline`), the `API`
-# that wraps the manager, the builders and the session store; it imports none of them, directly
+# that wraps the manager and the session store; it imports none of them, directly
 # or through another module. The layers contract orders the packages, not the modules inside
 # `engine`, so this contract stays (the internal order of the engine).
 [importlinter:contract:engine-turn-imports-no-manager-or-api]
-name = fsm_llm.engine.turn imports no manager, API, builder or session module
+name = fsm_llm.engine.turn imports no manager, API or session module
 type = forbidden
 source_modules =
     fsm_llm.engine.turn
 forbidden_modules =
     fsm_llm.engine.api
-    fsm_llm.engine.builders
     fsm_llm.engine.fsm
     fsm_llm.engine.session
 
 # Step 80 (executors.py became the layer package `engine/kinds/`; the conversation Pass-1
 # machinery moved out of `engine/turn/` into it): the kind executors sit BELOW the turn pipeline
-# (the pipeline imports them, never the reverse) and below the manager, the API, the builders
+# (the pipeline imports them, never the reverse) and below the manager, the API
 # and the session store. They reach the pipeline only through the `_PipelineServices` protocol
 # of `engine/kinds/services.py`. The contract does not see an import under `TYPE_CHECKING`
 # (`exclude_type_checking_imports`); `test_executors.py` scans every module of the package for
 # one. The `engine-turn` contract above does not forbid `engine.kinds` (the turn calls it).
 # Kept at step 95: the layers contract does not order the modules inside `engine`.
 [importlinter:contract:engine-kinds-imports-no-turn-or-manager-or-api]
-name = fsm_llm.engine.kinds imports no turn, manager, API, builder or session module
+name = fsm_llm.engine.kinds imports no turn, manager, API or session module
 type = forbidden
 source_modules =
     fsm_llm.engine.kinds
 forbidden_modules =
     fsm_llm.engine.api
-    fsm_llm.engine.builders
     fsm_llm.engine.fsm
     fsm_llm.engine.session
     fsm_llm.engine.turn
 
 # Step 81 (api.py split into the layer package `engine/api/`): the API is the top of the engine
 # layer. It sits ABOVE the manager (`engine/fsm`), the turn (`engine/turn`) and the kinds
-# (`engine/kinds`), which it reaches through `FSMManager` and the per-API `executors` map, and
-# below the builders (`engine/builders.py` builds an `API`). So the three lower engine packages import it
-# nowhere (the turn and the kinds contracts above name it; this contract holds the manager), and it
-# imports no builder. The `core`, `llm`, `context` and `handlers` contracts forbid `fsm_llm.engine`
+# (`engine/kinds`), which it reaches through `FSMManager` and the per-API `executors` map. So the
+# three lower engine packages import it nowhere (the turn and the kinds contracts above name it;
+# this contract holds the manager). The `core`, `llm`, `context` and `handlers` contracts forbid `fsm_llm.engine`
 # as a whole, so the lower layers never import it either (the layers contract now says so for the
 # whole engine). Kept at step 95: it does not order the modules inside `engine`.
-[importlinter:contract:engine-fsm-imports-no-api-or-builder]
-name = fsm_llm.engine.fsm imports no API or builder module
+[importlinter:contract:engine-fsm-imports-no-api]
+name = fsm_llm.engine.fsm imports no API module
 type = forbidden
 source_modules =
     fsm_llm.engine.fsm
 forbidden_modules =
     fsm_llm.engine.api
-    fsm_llm.engine.builders
 
-[importlinter:contract:engine-api-imports-no-builder]
-name = fsm_llm.engine.api imports no builder module
-type = forbidden
-source_modules =
-    fsm_llm.engine.api
-forbidden_modules =
-    fsm_llm.engine.builders
-
-# Step 82 (classification.py, session.py and builders.py moved into `engine/` as single modules):
+# Step 82 (classification.py and session.py moved into `engine/` as single modules):
 # the classifier and the session store are leaves of the engine layer. They read the kernel, `core`,
 # `llm` and `context` only; the turn, the kinds, the manager and the API import them, never the
-# reverse, and neither reaches the builders. (`engine/builders.py` sits on top: it builds an `API` and
-# an `FSMManager`, held by the two contracts above.) Plan 32019baf step 7: `engine/roles.py`, the host
-# role catalog, is a leaf too (core, `llm`, and `tools` and `policy` imported inside a function).
+# reverse. Plan 32019baf step 7: `engine/roles.py`, the host role catalog, is a leaf too (core, `llm`, and `tools` and `policy` imported inside a function).
 # Kept at step 95: the layers contract does not order the modules inside `engine`.
 [importlinter:contract:engine-classification-and-session-are-leaves]
 name = fsm_llm.engine classification, session and roles import no engine peer
@@ -392,7 +378,6 @@ source_modules =
     fsm_llm.engine.session
 forbidden_modules =
     fsm_llm.engine.api
-    fsm_llm.engine.builders
     fsm_llm.engine.fsm
     fsm_llm.engine.kinds
     fsm_llm.engine.turn
@@ -408,7 +393,6 @@ source_modules =
     fsm_llm.engine.okf_bridge
 forbidden_modules =
     fsm_llm.engine.api
-    fsm_llm.engine.builders
     fsm_llm.engine.classification
     fsm_llm.engine.fsm
     fsm_llm.engine.intent_router
@@ -421,7 +405,6 @@ name = no engine peer imports fsm_llm.engine.okf_bridge
 type = forbidden
 source_modules =
     fsm_llm.engine.api
-    fsm_llm.engine.builders
     fsm_llm.engine.classification
     fsm_llm.engine.fsm
     fsm_llm.engine.intent_router
@@ -442,7 +425,6 @@ name = engine peers import no executables or run context
 type = forbidden
 source_modules =
     fsm_llm.engine.api
-    fsm_llm.engine.builders
     fsm_llm.engine.classification
     fsm_llm.engine.events
     fsm_llm.engine.fsm
@@ -471,7 +453,6 @@ forbidden_modules =
     fsm_llm.agents.agent_graph
     fsm_llm.agents.agent_skills
     fsm_llm.agents.auto_memory
-    fsm_llm.agents.builders
     fsm_llm.agents.composition
     fsm_llm.agents.debate
     fsm_llm.agents.evaluator_optimizer
@@ -534,7 +515,6 @@ forbidden_modules =
     fsm_llm.agents.agent_skills
     fsm_llm.agents.auto_memory
     fsm_llm.agents.base
-    fsm_llm.agents.builders
     fsm_llm.agents.composition
     fsm_llm.agents.debate
     fsm_llm.agents.evaluator_optimizer
@@ -586,7 +566,7 @@ forbidden_modules =
 # Step 90 (agents/meta_builder.py became the package agents/meta_builder/, MetaBuilderAgent as mixins over
 # a shell). The meta-builder agent drives the meta FSM on a core `API` and assembles each build reply on
 # the artifact builders, so the package imports no pattern module, no transport and no consumer of the
-# agent (`meta_cli`, `meta_tools`, `builders`: the reverse would be a cycle); it reads `agents.base` (the
+# agent (`meta_cli`, `meta_tools`: the reverse would be a cycle); it reads `agents.base` (the
 # misplaced-keyword refusal), `meta_builders`, `meta_output`, `meta_prompts` and the sibling support
 # modules (`constants`, `definitions`, `exceptions`, `fsm_definitions`) and the layers below `agents`.
 [importlinter:contract:agents-meta-builder-imports-no-pattern]
@@ -599,7 +579,6 @@ forbidden_modules =
     fsm_llm.agents.agent_graph
     fsm_llm.agents.agent_skills
     fsm_llm.agents.auto_memory
-    fsm_llm.agents.builders
     fsm_llm.agents.composition
     fsm_llm.agents.debate
     fsm_llm.agents.evaluator_optimizer
@@ -661,7 +640,6 @@ forbidden_modules =
     fsm_llm.agents.agent_graph
     fsm_llm.agents.agent_skills
     fsm_llm.agents.auto_memory
-    fsm_llm.agents.builders
     fsm_llm.agents.composition
     fsm_llm.agents.debate
     fsm_llm.agents.evaluator_optimizer

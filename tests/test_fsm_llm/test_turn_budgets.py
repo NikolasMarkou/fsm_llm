@@ -18,8 +18,8 @@ from unittest.mock import patch
 
 import pytest
 
-from fsm_llm import API, APIBuilder, FileSessionStore
-from fsm_llm.core.definitions import BuildError, FSMDefinition, FSMError
+from fsm_llm import API, FileSessionStore
+from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.core.definitions import RunBudgetExceededError as Spent
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.handlers import HandlerTiming
@@ -461,22 +461,16 @@ class TestSurface:
         assert list(manager.instances) == [cid] and api.get_stack_depth(cid) == 1
         assert api._temp_fsm_definitions == {} and api._pending_push_ids == {}
 
-    def test_the_builder_sets_the_defaults_and_build_refuses_a_bad_one(self) -> None:
-        builder = APIBuilder().set_definition(_CHAT).set_llm_interface(_llm())
-        api = builder.set_max_steps(2).set_max_seconds(30.0).build()
+    def test_the_constructor_limits_are_the_defaults_of_a_conversation(self) -> None:
+        api = API(
+            copy.deepcopy(_CHAT), llm_interface=_llm(), max_steps=2, max_seconds=30.0
+        )
         cid, _ = api.start_conversation()
         api.converse("a", cid)
         api.converse("b", cid)
         with pytest.raises(Spent):
             api.converse("c", cid)
         assert api.fsm_manager._turn_budgets[cid].max_seconds == 30.0
-        for bad in (
-            builder.set_max_steps(0),
-            builder.set_max_steps(2).set_max_seconds(0),
-        ):
-            with pytest.raises(BuildError):
-                bad.build()
-        builder.set_max_steps(None).set_max_seconds(None).build()
 
 
 class TestEventLog:

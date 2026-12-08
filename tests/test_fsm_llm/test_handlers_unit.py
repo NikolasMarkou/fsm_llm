@@ -10,7 +10,6 @@ from __future__ import annotations
 import copy
 import json
 import threading
-from contextlib import contextmanager
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -2399,36 +2398,6 @@ def _c8_run(api: MagicMock) -> Any:
         return main("/tmp/c8.json", 5, 1000)
 
 
-class _C10RaisingFinder:
-    """A meta-path finder that fails the import of one (dotted) module."""
-
-    def __init__(self, target: str, missing: str) -> None:
-        self.target, self.missing = target, missing
-
-    def find_spec(self, fullname: str, path: Any = None, target: Any = None) -> Any:
-        if fullname == self.target:
-            raise ModuleNotFoundError(
-                f"No module named {self.missing!r}", name=self.missing
-            )
-        return None
-
-
-@contextmanager
-def _c10_failing_import(missing: str):
-    import sys
-
-    import fsm_llm.workflows  # noqa: F401  (ensure the key exists to pop)
-
-    saved = sys.modules.pop("fsm_llm.workflows")
-    finder = _C10RaisingFinder("fsm_llm.workflows", missing)
-    sys.meta_path.insert(0, finder)
-    try:
-        yield
-    finally:
-        sys.meta_path.remove(finder)
-        sys.modules["fsm_llm.workflows"] = saved
-
-
 def _c11_sub_fsm() -> FSMDefinition:
     return FSMDefinition(
         name="c11_sub",
@@ -2598,25 +2567,6 @@ class TestStep14C6C12:
             assert len(lines[1]) == len(lines[0]) == 62
 
     # -- C10 --------------------------------------------------------------
-    def test_c10_inner_import_error_not_rewritten(self):
-        from fsm_llm import get_workflows
-
-        with _c10_failing_import("yaml"):
-            with pytest.raises(ImportError) as exc_info:
-                get_workflows()
-        assert exc_info.value.name == "yaml"
-        assert "workflows extra" not in str(exc_info.value)
-
-    def test_c10_missing_package_still_gets_install_hint(self):
-        from fsm_llm import get_workflows
-
-        with _c10_failing_import("fsm_llm.workflows"):
-            with pytest.raises(
-                ImportError,
-                match=r'pip install --force-reinstall "llm-fsm\[workflows\]"',
-            ):
-                get_workflows()
-
     def test_c10_disable_warnings_scoped_to_fsm_llm(self):
         import warnings
 

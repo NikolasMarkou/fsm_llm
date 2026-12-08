@@ -143,17 +143,17 @@ class TestTheRealReadme:
             "the bot passes ('ask_name', 'goodbye')",
         ]
 
-    def test_the_builder_and_workflow_examples_run_offline(
+    def test_the_handler_and_workflow_examples_run_offline(
         self, readme, tmp_path, monkeypatch, capsys
     ):
-        """The builder, `BuildError` and workflow blocks need no model: run them."""
+        """The handler and workflow blocks need no model: run them."""
         full = [b for i, b in _blocks(readme) if i == "json" and '"initial_state"' in b]
         (tmp_path / "greeter.json").write_text(full[0], encoding="utf-8")
         monkeypatch.chdir(tmp_path)
         chosen = [
             b
             for i, b in _blocks(readme)
-            if i == "python" and ("APIBuilder" in b or "WorkflowEngine" in b)
+            if i == "python" and ("HandlerTiming" in b or "WorkflowEngine" in b)
         ]
         assert len(chosen) == 2
         for body in chosen:
@@ -403,7 +403,7 @@ class TestWhatTheReadmePointsToIsThere:
     def test_quickstart_holds_the_four_moved_sections(self):
         text = (ROOT / "docs" / "quickstart.md").read_text(encoding="utf-8")
         for heading in (
-            "Assemble It Step by Step",
+            "Settings, Hooks and Mistakes",
             "Create an Agent in One Line",
             "Run a Workflow (No LLM Needed)",
             "Solve a Problem with the Reasoning Engine",

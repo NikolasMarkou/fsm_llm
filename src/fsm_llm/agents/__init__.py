@@ -332,9 +332,6 @@ def _pattern_file(
     return envelope if isinstance(envelope, PatternEnvelope) else None
 
 
-from .builders import ConfiguredAgentBuilder
-
-
 def _builtin_executables() -> list:
     """The ``agents`` source of ``executable_sources``: one executable per pattern.
 
@@ -401,7 +398,6 @@ __all__ = [
     # Phase 2: Graph, MCP, Remote
     "AgentGraph",
     "AgentGraphBuilder",
-    "ConfiguredAgentBuilder",
     "MCPToolProvider",
     "AgentServer",
     "RemoteAgentTool",

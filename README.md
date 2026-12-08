@@ -48,7 +48,7 @@ It is one package, `fsm_llm`, with a small core and subpackages on top: reasonin
 1.  [**Key Features**](#key-features): What it can do, with code.
 2.  [**Why FSM-LLM?**](#why-fsm-llm): Where it fits and where it does not.
 3.  [**Installation**](#installation): `pip install llm-fsm`, extras, picking a model.
-4.  [**Quick Start**](#quick-start): A conversation, a fake model, a builder, an agent, a workflow.
+4.  [**Quick Start**](#quick-start): A conversation, a fake model, a handler, an agent, a workflow.
 5.  [**Build FSMs, Workflows and Agents with a Local Model**](#build-fsms-workflows-and-agents-with-a-local-model): Describe it, get it, save it, run it.
 6.  [**How It Works**](#how-it-works): The two-pass turn, the state kinds, the layers.
 7.  [**In-Depth Documentation**](#in-depth-documentation): The docs site, the guides and per-package READMEs.
@@ -389,12 +389,12 @@ assert_path(run, ["ask_name", "goodbye"])
 print("the bot passes", run.states)                           # the bot passes ('ask_name', 'goodbye')
 ```
 
-### 3. Assemble It Step by Step
+### 3. Add a Hook and a Model
 
-Anything with more than a couple of settings can be put together by chaining calls. While you chain, nothing is checked; the final `.build()` checks everything at once and hands back a private copy, so one recipe can make many independent objects.
+A handler is built by chaining calls and handed to the `API` with the other settings:
 
 ```python
-from fsm_llm import APIBuilder, HandlerTiming, create_handler
+from fsm_llm import API, HandlerTiming, create_handler
 
 audit = (
     create_handler("audit")
@@ -402,17 +402,15 @@ audit = (
     .do(lambda context: {"audited": True})
 )
 
-api = (
-    APIBuilder()
-    .set_definition("greeter.json")
-    .set_model("ollama_chat/qwen3.5:4b")
-    .set_temperature(0.2)
-    .add_handler(audit)
-    .build()
+api = API.from_file(
+    "greeter.json",
+    model="ollama_chat/qwen3.5:4b",
+    temperature=0.2,
+    handlers=[audit],
 )
 ```
 
-Mistakes come back together: `build()` raises one `BuildError` (a `ValueError`) that lists every problem in `.errors`. The result is a private copy, and the plain constructors and `from_file` still work everywhere. The same shape builds conversations, agents of any pattern, workflows, agent graphs and handlers (see the [API reference](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/api_reference.md)).
+Handlers, workflows and agent graphs are assembled step by step with builders, and a bad `build()` raises one `BuildError` (a `ValueError`) with the problems in `.errors` (see the [API reference](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/api_reference.md)).
 
 ### 4. Create an Agent in One Line
 
@@ -474,7 +472,7 @@ print(solution)
 print(trace["summary"])
 ```
 
-More (handlers, streaming, sessions, every builder) is in the [Quick Start guide](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/quickstart.md).
+More (handlers, streaming, sessions) is in the [Quick Start guide](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/quickstart.md).
 
 ---
 
@@ -583,7 +581,7 @@ Maturity differs by subpackage: reasoning, agents and synthesis are tested offli
 ## In-Depth Documentation
 
 -   **Documentation site:** [https://nikolasmarkou.github.io/fsm_llm/](https://nikolasmarkou.github.io/fsm_llm/) (the guides below, built with MkDocs on every pull request and versioned per release).
--   **Start here, in this order:** [Quick Start](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/quickstart.md) (zero to a running conversation, then builders, an agent, a workflow and the reasoning engine), [Concepts](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/concepts.md) (what is in the box, where it fits), [FSM Design](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/fsm_design.md) (states, transitions, priorities, classification, `completion` and `synthesize`) and [Handlers](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/handlers.md) (the hook points).
+-   **Start here, in this order:** [Quick Start](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/quickstart.md) (zero to a running conversation, then handlers, an agent, a workflow and the reasoning engine), [Concepts](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/concepts.md) (what is in the box, where it fits), [FSM Design](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/fsm_design.md) (states, transitions, priorities, classification, `completion` and `synthesize`) and [Handlers](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/handlers.md) (the hook points).
 -   **Going deeper:** [Architecture](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/architecture.md) (the pipeline, the layers, the step driver), [Testing](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/testing.md) (test your own bot offline), [Agents in an FSM](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/agents_in_fsm.md) (roles per phase), [Runtime FSM synthesis](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/synthesis.md), [API Reference](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/api_reference.md) and the [command-line tools](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/cli.md).
 -   **Per-package READMEs:** [core](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/README.md), [reasoning](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/reasoning/README.md), [workflows](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/workflows/README.md), [agents](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/agents/README.md), [monitor](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/monitor/README.md), [eval](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/eval/README.md), [synthesis](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/synthesis/README.md) and [testing](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/testing/README.md).
 -   **Project records:** [CHANGELOG](https://github.com/NikolasMarkou/fsm_llm/blob/main/CHANGELOG.md), [EVALUATE](https://github.com/NikolasMarkou/fsm_llm/blob/main/EVALUATE.md) (method and run log), [CONTRIBUTING](https://github.com/NikolasMarkou/fsm_llm/blob/main/CONTRIBUTING.md), [SECURITY](https://github.com/NikolasMarkou/fsm_llm/blob/main/SECURITY.md) and the [2026 roadmap](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/2026_roadmap.md).

@@ -44,7 +44,7 @@ class LLMExecutor(AsyncExtractExecutor):
 
     # Why False: an llm state's data is its one typed result and is
     # committed as is (the D-021 anchor at the call site in ``engine/turn/pass1.py``,
-    # ``_execute_extraction_and_transition_pass``, holds the rule). Do NOT set it
+    # ``_aexecute_extraction_and_transition_pass``, holds the rule). Do NOT set it
     # to True and do NOT clean the data elsewhere: ``clean_context_keys`` would
     # drop ``text: None`` and a tool argument such as ``{"_id": 1}`` from the
     # calls the consumer runs.

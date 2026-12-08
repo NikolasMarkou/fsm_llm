@@ -311,7 +311,7 @@ def default_agent_config(
     """The config an agent gets when the caller passed none.
 
     Interface contract (callers: ``BaseAgent.__init__``, ``create_agent``,
-    ``ConfiguredAgentBuilder``, ``MetaBuilderAgent``):
+    ``MetaBuilderAgent``):
         - ``llm_interface``: the interface injected into the agent, or ``None``.
         - ``config_cls``: ``AgentConfig`` or a subclass.
         - ``model_owned_elsewhere``: the caller holds an interface it has not
@@ -336,8 +336,8 @@ def default_agent_config(
 def config_with(base: AgentConfig, **updates: Any) -> AgentConfig:
     """A validated copy of *base* (same class) with *updates* applied.
 
-    Interface contract (callers: ``create_agent``'s ``system_prompt=``,
-    ``ConfiguredAgentBuilder``): *updates* are ``base``'s own field names and
+    Interface contract (callers: ``create_agent``'s ``system_prompt=``, the
+    agents that override one field): *updates* are ``base``'s own field names and
     are validated again, unlike ``model_copy(update=)``; a bad value raises
     ``ValidationError``. *base* is not modified. The copy's ``model_fields_set``
     is *base*'s plus the updated names: only what the host set counts as set
@@ -611,7 +611,7 @@ class MetaBuilderConfig(AgentConfig):
         """
         # DECISION plan-2026-11-05T134105-5ed71cf2/D-013: the meta pattern
         # needs ``max_turns`` and the 0.7/4096 defaults, which a plain
-        # AgentConfig (what create_agent / the builder pass) lacks. Do NOT
+        # AgentConfig (what create_agent passes) lacks. Do NOT
         # relax MetaBuilderConfig's extra="forbid" or copy every field of the
         # plain config: that would turn its unset defaults into explicit values.
         if isinstance(config, cls):

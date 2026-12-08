@@ -1,15 +1,14 @@
-"""A model set on the builder, or an LLM factory on a context, needs no LLM_MODEL.
+"""A model named on the config, or an LLM factory on a context, needs no LLM_MODEL.
 
-Plan bae35b90 step 1: ``ConfiguredAgentBuilder.set_model`` and
-``create_agent(system_prompt=, context=RunContext(llm_factory=...))`` used to
-raise ``ModelNotConfiguredError`` when ``LLM_MODEL`` was unset.
+Plan bae35b90 step 1: ``create_agent(system_prompt=, context=RunContext(llm_factory=...))``
+used to raise ``ModelNotConfiguredError`` when ``LLM_MODEL`` was unset.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from fsm_llm.agents import ConfiguredAgentBuilder, create_agent, tool
+from fsm_llm.agents import AgentConfig, create_agent, tool
 from fsm_llm.engine.context import RunContext
 from fsm_llm.testing import ScriptedLLM
 
@@ -25,23 +24,16 @@ def _no_model_env(monkeypatch):
     monkeypatch.delenv("LLM_MODEL", raising=False)
 
 
-class TestBuilderSetModelWithoutEnv:
-    def test_readme_chain_builds_with_set_model_only(self):
-        agent = (
-            ConfiguredAgentBuilder()
-            .set_pattern("react")
-            .add_tool(_noop)
-            .set_model("ollama_chat/qwen3.5:4b")
-            .build()
+class TestAConfigModelWithoutEnv:
+    def test_the_named_model_is_the_model(self):
+        agent = create_agent(
+            "react", [_noop], config=AgentConfig(model="ollama_chat/qwen3.5:4b")
         )
         assert agent.config.model == "ollama_chat/qwen3.5:4b"
 
-    def test_meta_builder_branch_takes_the_model_too(self):
-        agent = (
-            ConfiguredAgentBuilder()
-            .set_pattern("meta_builder")
-            .set_model("ollama_chat/qwen3.5:4b")
-            .build()
+    def test_meta_builder_takes_the_model_too(self):
+        agent = create_agent(
+            "meta_builder", config=AgentConfig(model="ollama_chat/qwen3.5:4b")
         )
         assert agent.meta_config.model == "ollama_chat/qwen3.5:4b"
 

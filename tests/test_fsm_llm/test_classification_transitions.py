@@ -18,6 +18,7 @@ import pytest
 from loguru import logger
 
 import fsm_llm.engine.classification as classification_module
+from fsm_llm.aio import run_sync
 from fsm_llm.constants import (
     DEFAULT_TRANSITION_CLASSIFICATION_CONFIDENCE,
     MAX_CLASSIFIER_CACHE_SIZE,
@@ -305,11 +306,13 @@ class TestClassificationAutoMode:
             mock_classifier_instance.classify.return_value = mock_result
             mock_cls_cls.return_value = mock_classifier_instance
 
-            result = pipeline._resolve_ambiguous_transition(
-                evaluation,
-                "I have a billing question",
-                instance,
-                "conv-1",
+            result = run_sync(
+                pipeline._aresolve_ambiguous_transition(
+                    evaluation,
+                    "I have a billing question",
+                    instance,
+                    "conv-1",
+                )
             )
 
         assert result == "billing"
@@ -490,8 +493,10 @@ class TestClassificationFallbackBehavior:
             mock_classifier_instance.classify.return_value = mock_result
             mock_cls.return_value = mock_classifier_instance
 
-            result = pipeline._resolve_ambiguous_transition(
-                evaluation, "message", instance, "conv-1"
+            result = run_sync(
+                pipeline._aresolve_ambiguous_transition(
+                    evaluation, "message", instance, "conv-1"
+                )
             )
 
         assert result == "a"
@@ -533,11 +538,13 @@ class TestClassificationContextStorage:
             mock_classifier_instance.classify.return_value = mock_result
             mock_cls.return_value = mock_classifier_instance
 
-            result = pipeline._resolve_ambiguous_transition(
-                evaluation,
-                "billing question",
-                instance,
-                "conv-1",
+            result = run_sync(
+                pipeline._aresolve_ambiguous_transition(
+                    evaluation,
+                    "billing question",
+                    instance,
+                    "conv-1",
+                )
             )
 
         assert result == "billing"
@@ -598,7 +605,7 @@ def _api_with_failing_classifier(exc: BaseException):
 
 
 class TestAmbiguousTransitionExceptionDiscipline:
-    """``_resolve_ambiguous_transition`` degrades to a stay ONLY for the shared
+    """``_aresolve_ambiguous_transition`` degrades to a stay ONLY for the shared
     soft-fail tuple; programming errors and BaseException propagate out of
     ``API.converse``. Pins plan-2026-09-20T165703-0d9c218e D-001.
     """
@@ -775,8 +782,10 @@ class TestClassifierCache:
                 _make_ambiguous_evaluation("a", "b", "c"),
                 _make_ambiguous_evaluation("a", "b"),
             ):
-                pipeline._resolve_ambiguous_transition(
-                    evaluation, "msg", instance, "conv-1"
+                run_sync(
+                    pipeline._aresolve_ambiguous_transition(
+                        evaluation, "msg", instance, "conv-1"
+                    )
                 )
 
         assert mock_cls.call_count == 2
@@ -812,11 +821,15 @@ class TestClassifierCache:
             mock_cls.return_value.classify.return_value = ClassificationResult(
                 reasoning="mock", intent="yes", confidence=0.9
             )
-            ConversationPass1(pipeline)._execute_classification_extractions(
-                state, "yes", instance, "c"
+            run_sync(
+                ConversationPass1(pipeline)._aexecute_classification_extractions(
+                    state, "yes", instance, "c"
+                )
             )
-            ConversationPass1(pipeline)._execute_classification_extractions(
-                state, "yes", instance, "c"
+            run_sync(
+                ConversationPass1(pipeline)._aexecute_classification_extractions(
+                    state, "yes", instance, "c"
+                )
             )
 
         assert mock_cls.call_count == 2
@@ -1116,11 +1129,13 @@ class TestAmbiguousTransitionWithoutUserMessage:
             classifier = MagicMock()
             classifier.classify.return_value = _mock_classifier_result("billing")
             mock_cls_cls.return_value = classifier
-            result = pipeline._resolve_ambiguous_transition(
-                _make_ambiguous_evaluation("billing", "support"),
-                None,
-                instance,
-                "conv-1",
+            result = run_sync(
+                pipeline._aresolve_ambiguous_transition(
+                    _make_ambiguous_evaluation("billing", "support"),
+                    None,
+                    instance,
+                    "conv-1",
+                )
             )
 
         assert result == "billing"
@@ -1149,11 +1164,13 @@ class TestAmbiguousTransitionWithoutUserMessage:
         instance = self._instance()
 
         with _StructuredProvider("billing") as provider:
-            result = pipeline._resolve_ambiguous_transition(
-                _make_ambiguous_evaluation("billing", "support"),
-                None,
-                instance,
-                "conv-1",
+            result = run_sync(
+                pipeline._aresolve_ambiguous_transition(
+                    _make_ambiguous_evaluation("billing", "support"),
+                    None,
+                    instance,
+                    "conv-1",
+                )
             )
 
         assert result == "billing"
@@ -1177,11 +1194,13 @@ class TestAmbiguousTransitionWithoutUserMessage:
         pipeline = _make_pipeline(mock_llm, fsm_def)
 
         with _StructuredProvider(TRANSITION_CLASSIFICATION_FALLBACK_INTENT) as provider:
-            result = pipeline._resolve_ambiguous_transition(
-                _make_ambiguous_evaluation("billing", "support"),
-                None,
-                self._instance(),
-                "conv-1",
+            result = run_sync(
+                pipeline._aresolve_ambiguous_transition(
+                    _make_ambiguous_evaluation("billing", "support"),
+                    None,
+                    self._instance(),
+                    "conv-1",
+                )
             )
 
         assert result is None
@@ -1234,8 +1253,10 @@ class TestClassificationExtractionWithoutUserMessage:
         instance.context.data["task"] = "sum 2 and 3"
 
         with _StructuredProvider("act") as provider:
-            data = ConversationPass1(pipeline)._execute_classification_extractions(
-                state, None, instance, "conv-1"
+            data = run_sync(
+                ConversationPass1(pipeline)._aexecute_classification_extractions(
+                    state, None, instance, "conv-1"
+                )
             )
 
         assert data == {"next_move": "act"}
@@ -1601,11 +1622,13 @@ class TestOversizedTieSets:
         instance = _make_instance(current_state="route")
         targets = [f"t{i}" for i in range(15)]
 
-        result = pipeline._resolve_ambiguous_transition(
-            _make_ambiguous_evaluation(*targets),
-            "hello",
-            instance,
-            "conv-1",
+        result = run_sync(
+            pipeline._aresolve_ambiguous_transition(
+                _make_ambiguous_evaluation(*targets),
+                "hello",
+                instance,
+                "conv-1",
+            )
         )
 
         assert result is None

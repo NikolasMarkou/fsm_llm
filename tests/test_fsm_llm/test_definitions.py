@@ -126,12 +126,7 @@ class TestStep7SharedEntityCoercer:
         assert _coerce_entity_values("junk") == {}
 
 
-class TestStep7VersionAndSessionDocs:
-    def test_architecture_is_2_pass(self):
-        from fsm_llm import get_version_info
-
-        assert get_version_info()["architecture"] == "2-pass"
-
+class TestStep7SessionDocs:
     def test_p1_6_stack_depth_documented_as_advisory(self):
         from fsm_llm.engine.session import SessionState
 

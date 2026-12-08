@@ -671,8 +671,7 @@ class ToolRegistry:
 def registry_from(tools: Iterable[Any]) -> ToolRegistry:
     """A new ``ToolRegistry`` holding *tools*, however each one is given.
 
-    Interface contract (callers: ``create_agent(tools=[...])``,
-    ``ConfiguredAgentBuilder.build``): each item is a ``ToolDefinition``, a
+    Interface contract (caller: ``create_agent(tools=[...])``): each item is a ``ToolDefinition``, a
     ``@tool`` function (its ``_tool_definition``) or a plain function
     (``register_function``). Raises what ``register`` / ``register_function``
     raise (a duplicate name: ``NameCollisionError``, a bad signature, ``TypeError`` for a non-callable).

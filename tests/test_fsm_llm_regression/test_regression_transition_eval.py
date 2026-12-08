@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from fsm_llm.aio import run_sync
 from fsm_llm.core.definitions import (
     DataExtractionResponse,
     State,
@@ -251,8 +252,10 @@ class TestContextCleaningEmptyHandlers:
 
         # Call the actual code path that has the bug
         with extract as spy:
-            manager._pipeline._execute_extraction_and_transition_pass(
-                instance, "hello", "conv1"
+            run_sync(
+                manager._pipeline._aexecute_extraction_and_transition_pass(
+                    instance, "hello", "conv1"
+                )
             )
         spy.assert_called_once()
         assert spy.call_args.args[1:4] == (instance, "hello", "conv1")

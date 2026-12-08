@@ -19,7 +19,6 @@ from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
-from fsm_llm import APIBuilder
 from fsm_llm.core.definitions import (
     ConversationBusyError,
     FSMDefinition,
@@ -2423,12 +2422,8 @@ class TestPathDefinitionIsAcceptedEverywhere:
         definition, _ = API.process_fsm_definition(fsm_path)
         assert definition.initial_state == "s"
 
-    def test_from_file_and_builder_still_take_a_path(self, fsm_path):
+    def test_from_file_still_takes_a_path(self, fsm_path):
         assert API.from_file(fsm_path, llm_interface=MockLLM2Interface()).fsm_id
-        built = (
-            APIBuilder().set_definition(fsm_path).set_llm_interface(MockLLM2Interface())
-        )
-        assert built.build().fsm_definition.name == "b"
 
 
 class TestApiRefusesSettingsBesideAnInjectedInterface:

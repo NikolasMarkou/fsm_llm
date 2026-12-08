@@ -44,7 +44,6 @@ from fsm_llm.agents import (
     AgentError,
     AgentGraphBuilder,
     ChainStep,
-    ConfiguredAgentBuilder,
     EvaluationResult,
     MetaBuilderAgent,
     SemanticToolRegistry,
@@ -297,12 +296,6 @@ _TOOL_PATTERNS = frozenset(
 )
 
 
-def _agents_configured_builder(tmp_path: Path) -> None:
-    ConfiguredAgentBuilder().set_pattern("react").add_tool(_echo).set_option(
-        "llm_interface", _double()
-    ).build()
-
-
 def _eval_run_cases_factory(tmp_path: Path) -> None:
     case = ConversationCase(id="c", fsm=_FSM, turns=["hi"], expect={"final_state": "b"})
     run_dir = tmp_path / "run"
@@ -431,9 +424,6 @@ _NO_MODEL_NEEDED: dict[str, Any] = {
     "agents: a preset from a dict and from a file": _preset_from_dict_and_file,
     "agents: a preset agent with an injected interface": _preset_agent_injected,
     "agents: a preset agent with a named model": _preset_agent_named,
-    "agents: ConfiguredAgentBuilder with an injected interface": (
-        _agents_configured_builder
-    ),
     "eval: run_cases(llm_interface_factory=)": _eval_run_cases_factory,
     "eval: run_dataset(llm_interface_factory=)": _eval_run_dataset_factory,
     "reasoning: ReasoningEngine(llm_interface=)": _reasoning_engine_injected,

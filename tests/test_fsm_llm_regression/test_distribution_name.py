@@ -6,7 +6,7 @@
 
 `tests/test_packaging.py` holds the build-level facts (wheel, sdist and `.dist-info` names, the
 `all` extra extraction, the ban of the other project's install hint). This file holds the
-rest: the name in `pyproject.toml`, what did NOT change, and the nine install hints that
+rest: the name in `pyproject.toml`, what did NOT change, and the install hints that
 said "From a clone" and now name the PyPI distribution with the extra the module needs.
 """
 
@@ -41,7 +41,6 @@ SCRIPTS = {
 #: the module needs (the `testing`, `eval` and `synthesis` extras add no dependency, but a
 #: user asked for the subpackage by that name).
 HINTS: list[tuple[str, tuple[str, ...]]] = [
-    ("src/fsm_llm/__init__.py", ("workflows", "reasoning", "agents")),
     ("src/fsm_llm/monitor/__init__.py", ("monitor",)),
     ("src/fsm_llm/monitor/__main__.py", ("monitor",)),
     ("src/fsm_llm/agents/mcp.py", ("mcp",)),
@@ -160,18 +159,6 @@ class TestTheInstallHints:
 
 class TestTheHintsAreWhatTheCodeRaises:
     """The error texts, run: a missing optional package names the extra to install."""
-
-    @pytest.mark.parametrize("name", ["workflows", "reasoning", "agents"])
-    def test_a_missing_extension_package_names_its_extra(self, name, monkeypatch):
-        import fsm_llm
-
-        def refuse(module: str, *args, **kwargs):
-            raise ModuleNotFoundError(f"No module named {module!r}", name=module)
-
-        monkeypatch.setattr(importlib, "import_module", refuse)
-        with pytest.raises(ImportError) as caught:
-            getattr(fsm_llm, f"get_{name}")()
-        assert _hint(name).search(str(caught.value)), str(caught.value)
 
     @pytest.mark.parametrize(
         "module,flag,function,extra",

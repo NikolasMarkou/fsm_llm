@@ -44,7 +44,7 @@ pytest -m "not slow"                  # skip the slow tests
 - Naming for new code (ids, units, constants, enums, builders, exceptions, verbs) follows the `Naming conventions` section of [AGENTS.md](https://github.com/NikolasMarkou/fsm_llm/blob/main/AGENTS.md).
 - litellm is imported in exactly one module, `src/fsm_llm/llm/providers/litellm.py`. Do not add a second request builder or provider call elsewhere.
 - Internal-key and secret-key checks go through `fsm_llm.constants.has_internal_prefix` and `is_forbidden_context_entry`. Do not re-inline them.
-- Anything new that is configured with many settings gets a step-by-step builder that follows the convention in [src/fsm_llm/AGENTS.md](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/AGENTS.md): setters only record, `build()` is the only validator.
+- A constructor or factory takes keyword arguments and needs no builder. A step-by-step builder, where one assembles a thing out of many parts (handlers, workflows, agent graphs), follows the convention in [src/fsm_llm/AGENTS.md](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/AGENTS.md): setters only record, `build()` is the only validator.
 - Commit messages follow `<type>(<scope>): <summary>`.
 
 ## Project structure
@@ -63,7 +63,7 @@ fsm_llm/
 │   ├── llm/                   # LLMInterface and LiteLLMInterface (llm/providers/litellm.py is the only litellm import), reply parsing
 │   ├── runtime/               # The opt-in durable event log: EventLog, JSONL and blob stores, turn scope, session and stack projections (API.fork and API.resume read them), privacy levels, retention, usage fold (imports core, llm and the kernel only)
 │   ├── context/               # Context cleaning, compaction, filtering and the prompt builders (context/layout/)
-│   ├── engine/classification.py, session.py, builders.py   # Classifier, session store, API/FSMManager builders
+│   ├── engine/classification.py, session.py          # Classifier, session store
 │   ├── security/, constants.py, logging.py, memory.py, env.py   # Key filtering, path confinement, limits, logging, working memory, .env loader
 │   ├── okf/, text.py                       # Open Knowledge Format, text helpers (okf_bridge is engine/okf_bridge.py)
 │   ├── skills/                # Agent Skills (read-only), the fsm-llm-skills command

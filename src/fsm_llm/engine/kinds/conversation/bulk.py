@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fsm_llm.aio import acall, run_sync
+from fsm_llm.aio import acall
 from fsm_llm.constants import (
     CONTEXT_KEY_AGENT_TRACE,
     has_internal_prefix,
@@ -27,7 +27,7 @@ from .surface import _ConversationSurface
 
 
 class _BulkFailed(dict):
-    """Empty marker returned by ``_bulk_extract_from_instructions`` when the
+    """Empty marker returned by ``_abulk_extract_from_instructions`` when the
     bulk call raised. It compares equal to ``{}`` and is falsy, so every caller
     and the two pinned private call shapes still see "nothing extracted"; the
     two ``_execute_data_extraction`` call sites read ``isinstance`` first.
@@ -46,20 +46,6 @@ class ConversationBulkMixin(_ConversationSurface):
     # ----------------------------------------------------------
     # Pass 1: Field-based extraction (replaces bulk extract_data)
     # ----------------------------------------------------------
-
-    def _bulk_extract_from_instructions(
-        self,
-        instance: FSMInstance,
-        user_message: str | None,
-        state: State,
-        conversation_id: str,
-    ) -> dict[str, Any]:
-        """``run_sync`` over ``_abulk_extract_from_instructions``, the one body."""
-        return run_sync(
-            self._abulk_extract_from_instructions(
-                instance, user_message, state, conversation_id
-            )
-        )
 
     async def _abulk_extract_from_instructions(
         self,

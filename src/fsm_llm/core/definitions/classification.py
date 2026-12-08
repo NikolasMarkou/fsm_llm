@@ -90,7 +90,7 @@ class ClassificationSchema(BaseModel):
     # DECISION plan-2026-07-19T191147-4b664252/D-013 [STALE]: the 15-intent cap
     # is declared HERE, once. `ClassificationExtractionConfig` (a state's
     # `classification_extractions` entry) inherits this class, so what loads
-    # and what `MessagePipeline._execute_classification_extractions` builds at
+    # and what `ConversationPass1._aexecute_classification_extractions` builds at
     # runtime cannot disagree: an uncapped config used to pass `API.from_file`
     # and `fsm-llm-validate` and then fail on first ENTRY to the state (F-09).
     # Do NOT re-declare `intents` / `fallback_intent` on a subclass or copy the

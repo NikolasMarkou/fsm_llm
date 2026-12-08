@@ -1,4 +1,4 @@
-"""Loading and summarising FSM definition files.
+"""Loading FSM definition files.
 
 Layer ``core`` (plan d454fd62, step 72): split out of the old ``fsm_llm.utilities``.
 """
@@ -136,55 +136,3 @@ def load_fsm_definition(
     error = FSMDefinitionNotFoundError(fsm_id_or_path)
     logger.error(str(error))
     raise error
-
-
-# --------------------------------------------------------------
-# Debug and Development Utilities
-# --------------------------------------------------------------
-
-
-def get_fsm_summary(fsm_definition: FSMDefinition) -> dict[str, Any]:
-    """
-    Generate summary information about an FSM definition.
-
-    Args:
-        fsm_definition: FSM definition to summarize
-
-    Returns:
-        Dictionary with summary information
-    """
-    states = fsm_definition.states
-
-    # Count transitions
-    total_transitions = sum(len(state.transitions) for state in states.values())
-
-    # Find terminal states
-    terminal_states = [
-        state_id for state_id, state in states.items() if not state.transitions
-    ]
-
-    # Find states with conditions
-    states_with_conditions = [
-        state_id
-        for state_id, state in states.items()
-        if any(transition.conditions for transition in state.transitions)
-    ]
-
-    # Find required context keys
-    all_required_keys = set()
-    for state in states.values():
-        if state.required_context_keys:
-            all_required_keys.update(state.required_context_keys)
-
-    return {
-        "name": fsm_definition.name,
-        "version": fsm_definition.version,
-        "state_count": len(states),
-        "initial_state": fsm_definition.initial_state,
-        "terminal_states": terminal_states,
-        "terminal_count": len(terminal_states),
-        "total_transitions": total_transitions,
-        "states_with_conditions": len(states_with_conditions),
-        "unique_required_keys": sorted(all_required_keys),
-        "has_persona": bool(fsm_definition.persona),
-    }

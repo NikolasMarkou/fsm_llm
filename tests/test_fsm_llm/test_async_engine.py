@@ -316,11 +316,11 @@ class TestGreetingAndPass1:
         assert suspended == calls
 
     @pytest.mark.parametrize("name", ["plain", "tie"])
-    async def test_pass1_answers_like_its_sync_wrapper(self, name):
+    async def test_pass1_answers_the_same_driven_by_run_sync(self, name):
         """Pass 1 end to end: the executor extraction, the transition (a classifier tie
         included) and the extraction after the transition. Kills: any hop of those that
-        takes the sync name in async mode (suspensions), the sync wrapper and the async
-        body disagreeing."""
+        takes the sync name in async mode (suspensions), the sync mode and the async
+        mode of the one body disagreeing."""
         message = _SCENARIOS[name].turns[0]
 
         def flat(result):
@@ -338,7 +338,7 @@ class TestGreetingAndPass1:
         suspended = await _parity(
             name,
             lambda b: flat(
-                b.pipeline._execute_extraction_and_transition_pass(*args(b))
+                run_sync(b.pipeline._aexecute_extraction_and_transition_pass(*args(b)))
             ),
             run_async,
         )
@@ -359,8 +359,10 @@ class TestGreetingAndPass1:
                 return_value=(False, None),
             ) as transition,
         ):
-            result = bound.pipeline._execute_extraction_and_transition_pass(
-                bound.instance, "I am Ada", bound.cid
+            result = run_sync(
+                bound.pipeline._aexecute_extraction_and_transition_pass(
+                    bound.instance, "I am Ada", bound.cid
+                )
             )
         assert result == (found, False, None)
         extract.assert_called_once()

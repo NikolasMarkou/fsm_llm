@@ -2184,6 +2184,21 @@
       "delta": 1,
       "reason": "plan e2f26d0e step 1: one new anchor, D-004, at the field result log line",
       "token": "plan-2026-12-08T223831-e2f26d0e/D-004"
+    },
+    {
+      "delta": -2,
+      "reason": "plan e2f26d0e step 2: engine/builders.py and agents/builders.py are deleted (APIBuilder, FSMManagerBuilder, ConfiguredAgentBuilder); the rules of 89b03f61 D-008 and D-014 and of 5ed71cf2 D-013 bound only those classes (the D-013 rule on AgentConfig defaults stays anchored in agents/definitions.py)",
+      "token": "plan-2026-10-02T052921-89b03f61/D-008"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 2: engine/builders.py and agents/builders.py are deleted (APIBuilder, FSMManagerBuilder, ConfiguredAgentBuilder); the rules of 89b03f61 D-008 and D-014 and of 5ed71cf2 D-013 bound only those classes (the D-013 rule on AgentConfig defaults stays anchored in agents/definitions.py)",
+      "token": "plan-2026-10-02T052921-89b03f61/D-014"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 2: engine/builders.py and agents/builders.py are deleted (APIBuilder, FSMManagerBuilder, ConfiguredAgentBuilder); the rules of 89b03f61 D-008 and D-014 and of 5ed71cf2 D-013 bound only those classes (the D-013 rule on AgentConfig defaults stays anchored in agents/definitions.py)",
+      "token": "plan-2026-11-05T134105-5ed71cf2/D-013"
     }
   ]
 }

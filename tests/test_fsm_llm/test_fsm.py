@@ -987,6 +987,14 @@ class TestFsmHandlerContractTwins:
         assert data["profile"]["injected"] == "leaked"
 
 
+class TestManagerNeedsAnInterface:
+    def test_no_llm_interface_is_refused_at_construction(self):
+        from fsm_llm.engine.fsm.manager import FSMManager
+
+        with pytest.raises(ValueError, match="llm_interface is required"):
+            FSMManager(llm_interface=None)
+
+
 class TestStep4CacheSizeValidation:
     """Review concern 4: a cache bound below 1 made every start fail with a
     cryptic popitem error; it is now rejected at construction."""

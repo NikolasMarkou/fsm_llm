@@ -90,7 +90,7 @@ To see what happened inside a run, several files wrap agent internals: `_on_loop
 - `test_premature_terminate_guard.py` - ReAct cannot conclude on turn 1 with no tool.
 - `test_prompt_chain.py` - PromptChainAgent, `ChainStep`, its FSM, gate checker.
 - `test_prompts.py` - prompt builder functions.
-- `test_public_api.py` - `create_agent` (pattern first, `system_prompt=` keyword fills `instructions`), `AgentConfig` strict fields, `LLM_MODEL`, static `__all__`, core owning typed fields and key clearing, and `TestConfiguredAgentBuilder` (`ConfiguredAgentBuilder`: mutators return the same builder, a default build equals `create_agent`, config isolation and independent builds, shared callables, named-option refusal, tool registration).
+- `test_public_api.py` - `create_agent` (pattern first, `system_prompt=` keyword fills `instructions`), `AgentConfig` strict fields, `LLM_MODEL`, static `__all__` and core owning typed fields and key clearing.
 - `test_removed_timeout_keyword.py` - the removed `timeout_s` spelling raises on `ToolDefinition` (any unknown keyword does), `PythonToolDefinition` and `@tool`, and a tool file still using it lands in `PythonToolLoadReport.errors`.
 - `test_react.py` - ReactAgent creation, HITL gating, concurrent runs, single-use approval, the ReAct family's shared run skeleton.
 - `test_reasoning_react.py` - ReasoningReactAgent export, `reason` tool (its input, a caller's own `reason`, failures).

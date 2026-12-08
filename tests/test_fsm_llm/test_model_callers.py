@@ -15,7 +15,6 @@ import pytest
 from fsm_llm import Classifier, HierarchicalClassifier, ModelNotConfiguredError
 from fsm_llm.agents import (
     AgentConfig,
-    ConfiguredAgentBuilder,
     ReactAgent,
     ToolRegistry,
     create_agent,
@@ -134,17 +133,6 @@ class TestInjectedInterfaceNeedsNoAgentModel:
             ReactAgent(tools=_registry(), llm_interface=llm).config.model
             == "iface/model"
         )
-
-    def test_the_builder_with_a_double_and_a_config_option(self, unset):
-        agent = (
-            ConfiguredAgentBuilder()
-            .set_pattern("react")
-            .add_tool(_noop)
-            .set_max_iterations(3)
-            .set_option("llm_interface", _Double())
-            .build()
-        )
-        assert agent.config.max_iterations == 3
 
     def test_without_an_interface_the_agent_still_raises(self, unset):
         with pytest.raises(ModelNotConfiguredError):

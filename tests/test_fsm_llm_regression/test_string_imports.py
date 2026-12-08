@@ -1,15 +1,11 @@
-"""No module of the library imports another module by a string, outside two files.
+"""No module of the library imports another module by a string, outside one file.
 
 Plan d454fd62, review gate 2 blind spot. The import contracts of ``.importlinter`` read
 ``import`` statements; ``importlib.import_module("fsm_llm.engine")`` (or ``__import__``) is
 invisible to them (a plant of such a call in ``llm/text.py`` left every contract kept). Today
-``src/fsm_llm`` has exactly two places that load by a name computed at run time, both on purpose:
-
-* ``fsm_llm/__init__.py``: the ``has_*`` / ``get_*`` probes of the subpackages
-  (``find_spec("fsm_llm.agents")``, ``import_module(package)``), which must not import the
-  subpackage eagerly;
-* ``fsm_llm/agents/python_tools.py``: it loads the Python files of a user's tool folder
-  (``spec_from_file_location``, ``module_from_spec``, ``exec_module``).
+``src/fsm_llm`` has exactly one place that loads by a name computed at run time, on purpose:
+``fsm_llm/agents/python_tools.py`` loads the Python files of a user's tool folder
+(``spec_from_file_location``, ``module_from_spec``, ``exec_module``).
 
 This test reads every module of the package with ``ast`` and fails on a call of one of the
 string-import functions anywhere else, and on an allowlist entry that no longer holds such a
@@ -39,10 +35,6 @@ STRING_IMPORTS = frozenset(
 
 #: module path (relative to ``src/fsm_llm``) -> the string-import names it may call, and why
 ALLOWED: dict[str, tuple[frozenset[str], str]] = {
-    "__init__.py": (
-        frozenset({"find_spec", "import_module"}),
-        "subpackage probes: has_workflows, has_reasoning, has_agents and their get_*",
-    ),
     "agents/python_tools.py": (
         frozenset({"spec_from_file_location", "module_from_spec", "exec_module"}),
         "PythonToolLoader executes the Python files of a trusted tool folder",

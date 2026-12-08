@@ -103,7 +103,7 @@ class TransitionsMixin(_PipelineSurface):
 
         # DECISION plan-2026-11-05T134105-5ed71cf2/D-005
         # The gate reads the COMMITTED context only. Everything extracted this
-        # turn was committed by `_execute_extraction_and_transition_pass`
+        # turn was committed by `_aexecute_extraction_and_transition_pass`
         # (None and empty values dropped first), and the CONTEXT_UPDATE
         # handlers have run on it, so `instance.context` is the one source of
         # truth. Do NOT pass `extraction_response.extracted_data` as a third
@@ -270,20 +270,6 @@ class TransitionsMixin(_PipelineSurface):
                 cache.pop(next(iter(cache)), None)
             cache[key] = classifier
         return classifier
-
-    def _resolve_ambiguous_transition(
-        self,
-        evaluation: TransitionEvaluation,
-        user_message: str | None,
-        instance: FSMInstance,
-        conversation_id: str,
-    ) -> str | None:
-        """``run_sync`` over ``_aresolve_ambiguous_transition``, the one body."""
-        return run_sync(
-            self._aresolve_ambiguous_transition(
-                evaluation, user_message, instance, conversation_id
-            )
-        )
 
     async def _aresolve_ambiguous_transition(
         self,

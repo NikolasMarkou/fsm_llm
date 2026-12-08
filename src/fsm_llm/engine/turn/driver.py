@@ -203,7 +203,7 @@ class DriverMixin(_PipelineSurface):
                 # exception block (reusing the D-012 `_TurnSnapshot` of records.py, no
                 # new snapshot logic). Two SEPARATE try/except blocks, not one block
                 # spanning PRE_PROCESSING through Pass 2: Pass 1
-                # (_execute_extraction_and_transition_pass) deliberately stays
+                # (_aexecute_extraction_and_transition_pass) deliberately stays
                 # OUTSIDE both — it owns its own internal partial-commit contracts
                 # (D-005 scoped CONTEXT_UPDATE rollback, D-006 handler re-raise,
                 # _execute_state_transition's POST_TRANSITION rollback), and folding

@@ -8,7 +8,6 @@ Tests cover:
 - load_fsm_from_file: file loading and validation
 - load_fsm_definition: path vs ID dispatch
 - truncate_text: truncation logic
-- get_fsm_summary: summary generation
 """
 
 from __future__ import annotations
@@ -19,11 +18,7 @@ import pytest
 
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
-from fsm_llm.core.loaders import (
-    get_fsm_summary,
-    load_fsm_definition,
-    load_fsm_from_file,
-)
+from fsm_llm.core.loaders import load_fsm_definition, load_fsm_from_file
 from fsm_llm.llm.json_extraction import extract_json_from_text
 from tests.conftest import cpu_timer
 
@@ -366,25 +361,6 @@ class TestLoadFsmDefinition:
     def test_unknown_id_raises(self):
         with pytest.raises(ValueError, match="Unknown FSM ID"):
             load_fsm_definition("some_nonexistent_id")
-
-
-# ==================================================================
-# get_fsm_summary
-# ==================================================================
-
-
-class TestGetFsmSummary:
-    def test_basic_summary_content(self):
-        """Verify get_fsm_summary returns correct structure and content."""
-        fsm = FSMDefinition(**_minimal_fsm_dict())
-        summary = get_fsm_summary(fsm)
-
-        assert summary["name"] == "mini"
-        assert summary["state_count"] == 2
-        assert summary["initial_state"] == "start"
-        assert "end" in summary["terminal_states"]
-        assert summary["terminal_count"] == 1
-        assert summary["total_transitions"] == 1
 
 
 # ==================================================================

@@ -271,7 +271,6 @@
       "handle_conversation_errors": "fsm_llm.engine.api.helpers",
       "llm_settings_for": "fsm_llm.engine.api.helpers"
     },
-    "fsm_llm.builders": "fsm_llm.engine.builders",
     "fsm_llm.classification": "fsm_llm.engine.classification",
     "fsm_llm.codes": "fsm_llm.core.codes",
     "fsm_llm.context": {
@@ -855,7 +854,6 @@
       "coerce_int": "fsm_llm.core.coerce",
       "extract_json_from_text": "fsm_llm.llm.json_extraction",
       "filter_context_tree": "fsm_llm.context.filtering",
-      "get_fsm_summary": "fsm_llm.core.loaders",
       "load_fsm_definition": "fsm_llm.core.loaders",
       "load_fsm_from_file": "fsm_llm.core.loaders",
       "parse_bool_word": "fsm_llm.core.coerce",
@@ -986,7 +984,6 @@
     "fsm_llm.agents.base.registration",
     "fsm_llm.agents.base.runs",
     "fsm_llm.agents.base.surface",
-    "fsm_llm.agents.builders",
     "fsm_llm.agents.composition",
     "fsm_llm.agents.debate",
     "fsm_llm.agents.evaluator_optimizer",

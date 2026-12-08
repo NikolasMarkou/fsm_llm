@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 import pytest
 
-from fsm_llm import API, APIBuilder
+from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.core.redaction import REDACTED
 from fsm_llm.handlers import HandlerTiming, create_handler
@@ -492,18 +492,6 @@ class TestOptIn:
         api = API(_FSM, llm_interface=_llm(), event_log=log)
         cid, _ = api.start_conversation()
         assert api.converse("hi", cid) == "ok"
-
-    def test_the_builder_sets_the_log(self, log: EventLog):
-        api = (
-            APIBuilder()
-            .set_definition(_FSM)
-            .set_llm_interface(_llm())
-            .set_event_log(log)
-            .build()
-        )
-        cid, _ = api.start_conversation()
-        # the builder's log is the log of the greeting too: its pair, then the start record
-        assert _types(log, cid) == ["llm/request", "llm/response", RECORD]
 
     def test_a_pushed_child_turn_carries_the_root_id_and_a_frame(self, log: EventLog):
         api = _api(log)

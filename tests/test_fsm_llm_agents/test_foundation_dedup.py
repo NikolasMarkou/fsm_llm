@@ -267,7 +267,7 @@ class TestFromFunctionsWithoutAName:
 
 
 class TestOneToolNormaliser:
-    """F-AB-06 / F-AP-14: ``create_agent`` and the builder take the same tools."""
+    """F-AB-06 / F-AP-14: ``create_agent`` takes a tool in every form."""
 
     @staticmethod
     def _td():
@@ -284,8 +284,8 @@ class TestOneToolNormaliser:
         agent = create_agent("react", [self._td()])
         assert "lookup" in agent.tools
 
-    def test_builder_and_create_agent_register_the_same_tools(self):
-        from fsm_llm.agents import ConfiguredAgentBuilder, create_agent, tool
+    def test_create_agent_takes_every_tool_form(self):
+        from fsm_llm.agents import create_agent, tool
 
         @tool
         def plain(query: str) -> str:
@@ -296,13 +296,8 @@ class TestOneToolNormaliser:
             """Bare."""
             return "x"
 
-        tools = [self._td(), plain, bare]
-        builder = ConfiguredAgentBuilder()
-        for item in tools:
-            builder.add_tool(item)
-        built = builder.build()
-        made = create_agent("react", tools)
-        assert built.tools.tool_names == made.tools.tool_names
+        agent = create_agent("react", [self._td(), plain, bare])
+        assert agent.tools.tool_names == ["lookup", "plain", "bare"]
 
     def test_an_empty_tool_list_is_no_tools(self):
         from fsm_llm.agents import create_agent

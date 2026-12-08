@@ -68,7 +68,7 @@ The core is itself layered, and a layer imports only the layers below it: `engin
 | --- | --- | --- |
 | `reasoning/` | Solves a problem step by step: an orchestrator FSM picks one of the reasoning strategies (calculator, deductive, analogical, ...), runs it as a pushed FSM of a `call` state, checks the answer and retries up to 3 times | `ReasoningEngine(model).solve_problem(problem) -> (solution, trace)`, `python -m fsm_llm.reasoning "problem"` |
 | `workflows/` | Async, in-memory workflow engine: named steps over a shared context, with step types (Python function, API call, branch, LLM prompt, FSM conversation, agent, timer, wait for event, parallel, retry, ...) and a Python DSL | `WorkflowEngine`, `create_workflow`, `WorkflowBuilder`, `auto_step`, `condition_step`, ... |
-| `agents/` | Agent patterns (ReAct, ReWOO, Reflexion, plan and execute, debate, swarm, agent graph, ...), mostly JSON pattern files (`agents/patterns/`) that one `PatternAgent` runs, with presets and a user directory for your own; tools, human approval, memory, MCP and HTTP integration, OKF knowledge-bundle tools, a memory backend and exporters, Agent Skills read tools, and a meta-builder that designs an FSM, workflow or agent from a chat | `create_agent`, `ConfiguredAgentBuilder`, `ReactAgent`, `ToolRegistry`, `@tool`, `create_okf_tools`, `create_skill_tools`, `fsm-llm-meta` |
+| `agents/` | Agent patterns (ReAct, ReWOO, Reflexion, plan and execute, debate, swarm, agent graph, ...), mostly JSON pattern files (`agents/patterns/`) that one `PatternAgent` runs, with presets and a user directory for your own; tools, human approval, memory, MCP and HTTP integration, OKF knowledge-bundle tools, a memory backend and exporters, Agent Skills read tools, and a meta-builder that designs an FSM, workflow or agent from a chat | `create_agent`, `ReactAgent`, `ToolRegistry`, `@tool`, `create_okf_tools`, `create_skill_tools`, `fsm-llm-meta` |
 | `monitor/` | FastAPI web dashboard to launch, watch and talk to FSMs, agents and workflows; optional OpenTelemetry export | `fsm-llm-monitor` (http://127.0.0.1:8420), `InstanceManager.attach_api`, `OTELExporter` |
 | `eval/` | Runs the repository examples and scores them 0 to 4, or runs scripted conversations against any FSM over several trials and reports pass rates with confidence intervals | `fsm-llm-eval examples`, `fsm-llm-eval run cases.json`, `run_dataset` |
 | `synthesis/` | Runtime FSM synthesis: a state names a goal, a model writes a child FSM for it, static checks and a bounded simulation judge it, a file-backed library stores it and a `SynthesizeExecutor` runs it as a child of the host conversation; agent tools | `FSMSynthesizer`, `SynthesizeExecutor`, `FSMLibrary`, `SynthesisPolicy`, `create_procedure_tools` |
@@ -80,7 +80,6 @@ The core is itself layered, and a layer imports only the layers below it: `engin
 - `engine/fsm/` - `FSMManager`: keeps conversations, their locks, and a cache of FSM definitions (`manager.py` the class, `starts.py` the start path, `turns.py` the turn path, `snapshots.py` the reads and snapshots, `helpers.py`).
 - `engine/turn/` - `MessagePipeline`: the two-pass processing for each message (`message_pipeline.py` the class, `driver.py` the turn drivers, `pass1.py` the Pass-1 seam, `transitions.py` the transition evaluation, `pass2.py` the reply, `records.py`, `surface.py`). The conversation kind's extraction is in `engine/kinds/conversation/` since step 80.
 - `core/definitions/` - Pydantic data models (states, transitions, FSM definition, context, classification results) and the error classes, including `BuildError`.
-- `engine/builders.py` - `APIBuilder` and `FSMManagerBuilder`: fluent builders over `API` and `FSMManager` (see "Builders" below).
 - `core/transition_evaluator.py` - decides whether a transition is certain, ambiguous, or blocked.
 - `core/expressions/` - the JsonLogic rule evaluator (a package: one module per operator group).
 - `engine/classification.py` - intent classification with an LLM (`Classifier`, `HierarchicalClassifier`); `engine/intent_router.py` - `IntentRouter`. Inside a conversation the classifier uses the conversation's own LLM interface, so a custom `llm_interface` is honoured.
@@ -191,30 +190,21 @@ api.register_handler(
 )
 ```
 
-### Builders
+### Settings and builders
 
-`APIBuilder` and `FSMManagerBuilder` (in `fsm_llm.engine.builders`, also exported from `fsm_llm`) build the same objects as the constructors, one call at a time. Every `set_*` or `add_*` call only records a value and returns the builder; `build()` is the only place that checks anything. It hands the real constructor just the values you set, so defaults and rules stay in one place:
+`API` and `FSMManager` take every setting as a keyword argument; there is no builder for them:
 
 ```python
-from fsm_llm import APIBuilder, BuildError, HandlerTiming, create_handler
-
-api = (
-    APIBuilder()
-    .set_definition("greeter.json")                  # a path, a dict or an FSMDefinition
-    .set_model("ollama_chat/qwen3.5:4b")
-    .set_max_history_size(10)
-    .set_llm_option("seed", 7)                       # any other litellm keyword
-    .add_handler(create_handler("audit").at(HandlerTiming.POST_TRANSITION).do(lambda ctx: {}))
-    .build()
+api = API.from_file(
+    "greeter.json",                                  # or API(a path, a dict or an FSMDefinition)
+    model="ollama_chat/qwen3.5:4b",
+    max_history_size=10,
+    seed=7,                                          # any other litellm keyword
+    handlers=[create_handler("audit").at(HandlerTiming.POST_TRANSITION).do(lambda ctx: {})],
 )
-
-try:
-    APIBuilder().build()                             # no definition
-except BuildError as err:
-    print(err.errors)
 ```
 
-`build()` raises `BuildError` (a `FSMError` and a `ValueError`, with `.errors` listing the problems and the constructor's own error chained as the cause). Dictionaries, lists and definitions you pass in are copied at `build()`; interfaces, stores and handlers stay shared with you. `set_llm_option` refuses a name that is a named `API` parameter (for example `model`) and tells you which setter to use. `FSMManagerBuilder` works the same way and needs `set_llm_interface(...)`. The subpackages follow the same convention: `ConfiguredAgentBuilder` and `AgentGraphBuilder` (agents), `WorkflowBuilder` (workflows). The meta-builder's `FSMArtifactBuilder`, `WorkflowArtifactBuilder` and `AgentArtifactBuilder` are the one exception: they refuse a bad call immediately.
+What is assembled out of many parts has a builder: `HandlerBuilder` (core), `AgentGraphBuilder` (agents), `WorkflowBuilder` (workflows). Their setters only record and `build()` is the only check; it raises `BuildError` (a `FSMError` and a `ValueError`, with `.errors` listing the problems). The meta-builder's `FSMArtifactBuilder`, `WorkflowArtifactBuilder` and `AgentArtifactBuilder` are the one exception: they refuse a bad call immediately.
 
 The subpackages have their own commands:
 

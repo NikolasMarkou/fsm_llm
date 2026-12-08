@@ -107,7 +107,7 @@ The fluent API returned by `api.create_handler(name)`:
 
 ## Error Handling
 
-The `HandlerSystem` takes a `handler_error_mode`, a `HandlerErrorMode` (importable from `fsm_llm`) or its string value. `API`, `FSMManager` and the builders' `set_handler_error_mode` take the same value under the same name, and an unknown value raises `ValueError` naming `handler_error_mode`. `FSMManager` takes `handler_error_mode=None` (its own system then runs in `continue`) and refuses a value beside a `handler_system`, because the system carries its own mode: set it on the `HandlerSystem`:
+The `HandlerSystem` takes a `handler_error_mode`, a `HandlerErrorMode` (importable from `fsm_llm`) or its string value. `API` and `FSMManager` take the same value under the same name, and an unknown value raises `ValueError` naming `handler_error_mode`. `FSMManager` takes `handler_error_mode=None` (its own system then runs in `continue`) and refuses a value beside a `handler_system`, because the system carries its own mode: set it on the `HandlerSystem`:
 - **`HandlerErrorMode.CONTINUE`** / `"continue"` (default) -- Log error, skip failed handler, continue with others
 - **`HandlerErrorMode.RAISE`** / `"raise"` -- Stop execution, propagate exception
 

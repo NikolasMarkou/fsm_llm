@@ -321,7 +321,7 @@ class _StateScopedExplodingHandler(BaseHandler):
     """Raises at ``timing``, but only when ``current_state`` matches ``only_state``.
 
     CONTEXT_UPDATE fires at two distinct call sites in one turn
-    (``_execute_extraction_and_transition_pass``: once before the transition with
+    (``_aexecute_extraction_and_transition_pass``: once before the transition with
     ``current_state`` still the OLD state, once after it during post-transition
     re-extraction with ``current_state`` already the NEW state).  Scoping on
     ``current_state`` is what lets a test target the second site specifically.

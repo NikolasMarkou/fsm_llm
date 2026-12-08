@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from fsm_llm import FileSessionStore
+from fsm_llm.aio import run_sync
 from fsm_llm.core.definitions import BulkExtractionRequest
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
@@ -1100,8 +1101,10 @@ class TestFailedBulkIsSurfacedToPassTwo:
         pipe.llm_interface.extract_bulk_data.side_effect = RuntimeError("down")
         # a state with no role (a bare MagicMock attribute would read as a role name)
         state = MagicMock(extraction_instructions="anything", role=None)
-        out = ConversationPass1(pipe)._bulk_extract_from_instructions(
-            MagicMock(), "hi", state, "cid"
+        out = run_sync(
+            ConversationPass1(pipe)._abulk_extract_from_instructions(
+                MagicMock(), "hi", state, "cid"
+            )
         )
         assert out == {}
         assert not out

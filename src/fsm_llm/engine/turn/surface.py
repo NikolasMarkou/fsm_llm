@@ -75,15 +75,6 @@ class _PipelineSurface:
             user_message: str | None,
         ) -> dict[str, Any]: ...
 
-        def _execute_extraction_and_transition_pass(
-            self,
-            instance: FSMInstance,
-            user_message: str | None,
-            conversation_id: str,
-            *,
-            turn: _TurnRecord | None = None,
-        ) -> tuple[DataExtractionResponse, bool, str | None]: ...
-
         async def _aexecute_extraction_and_transition_pass(
             self,
             instance: FSMInstance,

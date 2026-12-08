@@ -642,30 +642,13 @@ class TestMetaBuilderThroughCreateAgent:
         config = MetaBuilderConfig(model="x", max_turns=3)
         assert MetaBuilderAgent(config=config).meta_config is config
 
-    def test_builder_start_and_send_do_not_raise_attribute_error(self):
-        from fsm_llm.agents import ConfiguredAgentBuilder
+    def test_start_and_send_do_not_raise_attribute_error(self):
+        from fsm_llm.agents import create_agent
+        from fsm_llm.agents.definitions import AgentConfig
 
-        agent = (
-            ConfiguredAgentBuilder().set_pattern("meta_builder").set_model("m").build()
-        )
-        assert agent.meta_config.temperature == 0.7
-        assert agent.meta_config.max_tokens == 4096
+        agent = create_agent("meta_builder", config=AgentConfig(model="m"))
         agent.start()
         agent.send("a chatbot")
-
-    def test_builder_accepts_max_turns_and_keeps_explicit_temperature(self):
-        from fsm_llm.agents import ConfiguredAgentBuilder
-
-        agent = (
-            ConfiguredAgentBuilder()
-            .set_pattern(" Meta_Builder ")
-            .set_temperature(0.2)
-            .set_config_option("max_turns", 3)
-            .build()
-        )
-        assert agent.meta_config.max_turns == 3
-        assert agent.meta_config.temperature == 0.2
-        assert agent.meta_config.max_tokens == 4096
 
     def test_create_agent_meta_builder_with_prompt_cache_is_refused(self):
         """F-AM-05: the plain config's non-default unread field reaches
@@ -680,32 +663,16 @@ class TestMetaBuilderThroughCreateAgent:
                 "meta_builder", config=AgentConfig(model="x", enable_prompt_cache=True)
             )
 
-    def test_configured_builder_default_meta_build_still_works(self):
+    def test_an_unread_field_at_its_default_is_accepted(self):
         """Guard: the meta-builder refusal compares values, never ``model_fields_set``
-        (a host may set an unread field at its default); the builder still builds."""
-        from fsm_llm.agents import ConfiguredAgentBuilder
+        (a host may set an unread field at its default)."""
+        from fsm_llm.agents import create_agent
+        from fsm_llm.agents.definitions import AgentConfig
 
-        agent = (
-            ConfiguredAgentBuilder()
-            .set_pattern("meta_builder")
-            .set_model("m")
-            .set_config_option("max_turns", 3)
-            .build()
+        agent = create_agent(
+            "meta_builder", config=AgentConfig(model="m", enable_prompt_cache=False)
         )
-        assert agent.meta_config.max_turns == 3
         assert agent.meta_config.enable_prompt_cache is False
-
-    def test_builder_other_patterns_still_reject_max_turns(self):
-        from fsm_llm.agents import ConfiguredAgentBuilder
-        from fsm_llm.core.definitions import BuildError
-
-        with pytest.raises(BuildError):
-            (
-                ConfiguredAgentBuilder()
-                .set_pattern("react")
-                .set_config_option("max_turns", 3)
-                .build()
-            )
 
 
 def _trigger(message: str) -> bool:

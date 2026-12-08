@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm import API, APIBuilder, FSMManager, RoleCatalog
+from fsm_llm import API, FSMManager, RoleCatalog
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import MissingExecutorError
 from fsm_llm.core.names import NameCollisionError
@@ -166,8 +166,9 @@ class TestAToolResolvesByName:
         manager = FSMManager(llm_interface=ScriptedLLM(), tools=tools)
         assert manager._pipeline.tools is tools
         assert is_primitive_resolver(manager._pipeline.target_resolver)
-        api = APIBuilder().set_definition(_definition()).set_tools(tools)
-        api = api.set_llm_interface(ScriptedLLM()).build()
+        api = API.from_definition(
+            _definition(), llm_interface=ScriptedLLM(), tools=tools
+        )
         assert api._tools is tools
 
     def test_a_value_that_is_not_a_tool_source_is_refused(self):

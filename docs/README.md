@@ -9,7 +9,7 @@ The pages in the table below are current guides for version 0.15.0, and each sta
 | Page | What it covers |
 | --- | --- |
 | `index.md` | The landing page of the site: what the library is, the install, a no-model example, where to go next |
-| `quickstart.md` | Install, the model setting, a first bot, a handler, streaming, sessions, the builders, an agent, a workflow, the reasoning engine |
+| `quickstart.md` | Install, the model setting, a first bot, a handler, streaming, sessions, an agent, a workflow, the reasoning engine |
 | `concepts.md` | Why and where it fits, how a turn works, what each subpackage adds, status, references |
 | `fsm_design.md` | How to design states, transitions, priorities, context, classification, `completion`, `synthesize` and `call` states |
 | `executables.md` | Executables: the envelope (header and body, the two identities, the caller-input rule, the `pattern` kind with its holes, variants, options, hooks and presets, the load sequence V1 to V5 and V7, `fsm-llm-validate`), running one (`RunContext` with its shared ledger and cooperative cancel per runner, the protocol, the FSM-body adapter), the registry (retention, aliases, namespaces), agents from pattern files and user directories, the built-in patterns and strategies, the workflow step and the known limits |

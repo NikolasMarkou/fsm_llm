@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from litellm.exceptions import RateLimitError
 
+from fsm_llm.aio import run_sync
 from fsm_llm.constants import (
     MAX_MULTI_INTENTS,
     METADATA_KEY_CLASSIFICATION_RESULTS,
@@ -230,7 +231,7 @@ class TestIntentsCapMatchesRuntimeSibling:
     """F-09 / SC-13.
 
     `ClassificationExtractionConfig.intents` had no upper bound while the
-    `ClassificationSchema` that `ConversationPass1._execute_classification_extractions`
+    `ClassificationSchema` that `ConversationPass1._aexecute_classification_extractions`
     builds FROM it at runtime caps at 15. A 16-intent state therefore loaded
     clean and failed on first ENTRY to the state.
     """
@@ -331,7 +332,7 @@ class TestStateIntegration:
 
 
 # ----------------------------------------------------------
-# Pipeline _execute_classification_extractions tests
+# Pipeline _aexecute_classification_extractions tests
 # ----------------------------------------------------------
 
 
@@ -346,8 +347,10 @@ class TestExecuteClassificationExtractions:
         result = _mock_classify_result("negative", 0.9)
 
         with patch.object(Classifier, "classify", return_value=result):
-            data = ConversationPass1(pipeline)._execute_classification_extractions(
-                state, "I'm so frustrated!", instance, "conv1"
+            data = run_sync(
+                ConversationPass1(pipeline)._aexecute_classification_extractions(
+                    state, "I'm so frustrated!", instance, "conv1"
+                )
             )
 
         # A4 (D-005): the returned delta carries only the intent; the full
@@ -366,8 +369,10 @@ class TestExecuteClassificationExtractions:
         result = _mock_classify_result("negative", 0.5)
 
         with patch.object(Classifier, "classify", return_value=result):
-            data = ConversationPass1(pipeline)._execute_classification_extractions(
-                state, "hmm", instance, "conv1"
+            data = run_sync(
+                ConversationPass1(pipeline)._aexecute_classification_extractions(
+                    state, "hmm", instance, "conv1"
+                )
             )
 
         assert "sentiment" not in data
@@ -382,8 +387,10 @@ class TestExecuteClassificationExtractions:
         result = _mock_classify_result("neutral", 0.95)  # neutral is fallback
 
         with patch.object(Classifier, "classify", return_value=result):
-            data = ConversationPass1(pipeline)._execute_classification_extractions(
-                state, "what time is it", instance, "conv1"
+            data = run_sync(
+                ConversationPass1(pipeline)._aexecute_classification_extractions(
+                    state, "what time is it", instance, "conv1"
+                )
             )
 
         assert data["sentiment"] == "neutral"
@@ -397,8 +404,10 @@ class TestExecuteClassificationExtractions:
         with patch.object(
             Classifier, "classify", side_effect=ClassificationError("boom")
         ):
-            data = ConversationPass1(pipeline)._execute_classification_extractions(
-                state, "test", instance, "conv1"
+            data = run_sync(
+                ConversationPass1(pipeline)._aexecute_classification_extractions(
+                    state, "test", instance, "conv1"
+                )
             )
 
         assert data == {}
@@ -418,8 +427,10 @@ class TestExecuteClassificationExtractions:
             patch.object(Classifier, "classify", side_effect=error),
             pytest.raises(type(error)),
         ):
-            ConversationPass1(pipeline)._execute_classification_extractions(
-                state, "test", instance, "conv1"
+            run_sync(
+                ConversationPass1(pipeline)._aexecute_classification_extractions(
+                    state, "test", instance, "conv1"
+                )
             )
 
     @pytest.mark.parametrize("required", [False, True])
@@ -441,13 +452,21 @@ class TestExecuteClassificationExtractions:
         with patch("fsm_llm.llm.providers.litellm.completion") as provider:
             if required:
                 with pytest.raises(ClassificationError, match="complete"):
-                    ConversationPass1(pipeline)._execute_classification_extractions(
-                        state, "test", instance, "conv1"
+                    run_sync(
+                        ConversationPass1(
+                            pipeline
+                        )._aexecute_classification_extractions(
+                            state, "test", instance, "conv1"
+                        )
                     )
             else:
                 assert (
-                    ConversationPass1(pipeline)._execute_classification_extractions(
-                        state, "test", instance, "conv1"
+                    run_sync(
+                        ConversationPass1(
+                            pipeline
+                        )._aexecute_classification_extractions(
+                            state, "test", instance, "conv1"
+                        )
                     )
                     == {}
                 )
@@ -466,8 +485,10 @@ class TestExecuteClassificationExtractions:
             with patch.object(Classifier, "classify", return_value=result):
                 # Need to set up the mock so __init__ doesn't fail
                 mock_init.return_value = None
-                ConversationPass1(pipeline)._execute_classification_extractions(
-                    state, "test", instance, "conv1"
+                run_sync(
+                    ConversationPass1(pipeline)._aexecute_classification_extractions(
+                        state, "test", instance, "conv1"
+                    )
                 )
 
             # Verify model override was used
@@ -486,8 +507,10 @@ class TestExecuteClassificationExtractions:
         result = _mock_classify_result("positive", 0.9)
 
         with patch.object(Classifier, "classify", return_value=result):
-            data = ConversationPass1(pipeline)._execute_classification_extractions(
-                state, "test", instance, "conv1"
+            data = run_sync(
+                ConversationPass1(pipeline)._aexecute_classification_extractions(
+                    state, "test", instance, "conv1"
+                )
             )
 
         assert data == {"sentiment": "positive"}
@@ -517,8 +540,10 @@ class TestExecuteClassificationExtractions:
         with patch.object(
             Classifier, "classify", side_effect=lambda msg, context=None: next(results)
         ):
-            data = ConversationPass1(pipeline)._execute_classification_extractions(
-                state, "urgent complaint", instance, "conv1"
+            data = run_sync(
+                ConversationPass1(pipeline)._aexecute_classification_extractions(
+                    state, "urgent complaint", instance, "conv1"
+                )
             )
 
         assert data["sentiment"] == "negative"
@@ -529,8 +554,10 @@ class TestExecuteClassificationExtractions:
         pipeline = _make_pipeline()
         instance = _make_instance()
 
-        data = ConversationPass1(pipeline)._execute_classification_extractions(
-            state, "test", instance, "conv1"
+        data = run_sync(
+            ConversationPass1(pipeline)._aexecute_classification_extractions(
+                state, "test", instance, "conv1"
+            )
         )
         assert data == {}
 
@@ -731,8 +758,10 @@ class TestClassifierLLMBoundary:
         with patch(
             "fsm_llm.llm.providers.litellm.completion", side_effect=_rate_limit_error()
         ):
-            data = ConversationPass1(pipeline)._execute_classification_extractions(
-                state, "test", instance, "conv1"
+            data = run_sync(
+                ConversationPass1(pipeline)._aexecute_classification_extractions(
+                    state, "test", instance, "conv1"
+                )
             )
 
         assert data == {}

@@ -16,6 +16,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from fsm_llm.aio import run_sync
 from fsm_llm.context import clean_context_keys
 from fsm_llm.context.layout import (
     DataExtractionPromptBuilder,
@@ -1731,8 +1732,10 @@ class TestAdditiveBulkExtraction:
 
         overlong_message = "y" * 10001
 
-        result = ConversationPass1(pipeline)._bulk_extract_from_instructions(
-            instance, overlong_message, state, "conv-1"
+        result = run_sync(
+            ConversationPass1(pipeline)._abulk_extract_from_instructions(
+                instance, overlong_message, state, "conv-1"
+            )
         )
 
         assert result == {}
@@ -1891,7 +1894,7 @@ class _RecordingBulk:
 
 
 class TestBulkPromptWithoutUserMessage:
-    """``_bulk_extract_from_instructions(instance, None, ...)`` builds its
+    """``_abulk_extract_from_instructions(instance, None, ...)`` builds its
     prompt from the scoped, security-filtered context."""
 
     def _run(self, context_data, *, read_keys=None, exchanges=None, message=None):
@@ -1905,8 +1908,10 @@ class TestBulkPromptWithoutUserMessage:
                 instance.context.conversation.add_user_message(text)
             else:
                 instance.context.conversation.add_system_message(text)
-        result = ConversationPass1(pipeline)._bulk_extract_from_instructions(
-            instance, message, research, "conv-1"
+        result = run_sync(
+            ConversationPass1(pipeline)._abulk_extract_from_instructions(
+                instance, message, research, "conv-1"
+            )
         )
         (request,) = llm.extract_bulk_data.requests
         return request, result
@@ -2006,7 +2011,7 @@ class TestBulkPromptWithoutUserMessage:
 
 
 class TestFieldExtractionWithoutUserMessage:
-    """``_execute_field_extractions`` with ``None`` sends the context-only
+    """``_aexecute_field_extractions`` with ``None`` sends the context-only
     prompt and an empty string on the request."""
 
     def test_request_and_prompt(self):
@@ -2032,8 +2037,10 @@ class TestFieldExtractionWithoutUserMessage:
             extraction_instructions="Extract the next action.",
         )
 
-        results = ConversationPass1(pipeline)._execute_field_extractions(
-            instance, None, [config], "conv-1"
+        results = run_sync(
+            ConversationPass1(pipeline)._aexecute_field_extractions(
+                instance, None, [config], "conv-1"
+            )
         )
 
         assert [r.value for r in results] == ["done"]
@@ -2236,8 +2243,10 @@ class TestPromptTooLargeError:
         logger.enable("fsm_llm")
         try:
             # A message-free turn builds the bulk prompt from the context.
-            result = ConversationPass1(pipeline)._bulk_extract_from_instructions(
-                instance, None, state, "conv-1"
+            result = run_sync(
+                ConversationPass1(pipeline)._abulk_extract_from_instructions(
+                    instance, None, state, "conv-1"
+                )
             )
         finally:
             logger.disable("fsm_llm")

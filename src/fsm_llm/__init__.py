@@ -8,9 +8,7 @@ evaluation, so every reply comes from the state the conversation is in.
 
 from __future__ import annotations
 
-import sys
 import warnings
-from functools import lru_cache
 
 from .__version__ import __version__
 
@@ -105,7 +103,7 @@ from .core.expressions import evaluate_logic
 # --------------------------------------------------------------
 # Utility Functions
 # --------------------------------------------------------------
-from .core.loaders import get_fsm_summary, load_fsm_definition, load_fsm_from_file
+from .core.loaders import load_fsm_definition, load_fsm_from_file
 
 # --------------------------------------------------------------
 # Transition Evaluation Components
@@ -136,7 +134,6 @@ from .core.visualize import (
 # --------------------------------------------------------------
 from .engine.api.conversation import API
 from .engine.api.stack import ContextMergeStrategy
-from .engine.builders import APIBuilder, FSMManagerBuilder
 
 # --------------------------------------------------------------
 # Intent Classification
@@ -208,8 +205,6 @@ __all__ = [
     "API",
     "ContextMergeStrategy",
     "FSMManager",
-    "APIBuilder",
-    "FSMManagerBuilder",
     # Explicit .env loading
     "load_env",
     # Core definitions
@@ -301,7 +296,6 @@ __all__ = [
     "load_fsm_definition",
     "load_fsm_from_file",
     "extract_json_from_text",
-    "get_fsm_summary",
     "evaluate_logic",
     # Validation
     "FSMValidator",
@@ -334,15 +328,6 @@ __all__ = [
     "HandlerExecutionError",
     "OKFError",
     "SkillError",
-    # Extension checks
-    "has_workflows",
-    "get_workflows",
-    "has_reasoning",
-    "get_reasoning",
-    "has_agents",
-    "get_agents",
-    # Framework info
-    "get_version_info",
     # Logging
     "setup_logging",
     # Debug helpers
@@ -351,7 +336,7 @@ __all__ = [
 ]
 
 # --------------------------------------------------------------
-# Optional Extensions Check
+# Subpackages
 # --------------------------------------------------------------
 
 # DECISION plan-2026-09-29T044048-3a032517/D-003
@@ -361,106 +346,7 @@ __all__ = [
 # partially initialised fsm_llm, and monitor would drag in fastapi on
 # core-only installs. Do NOT add eager imports or a module __getattr__
 # loader; `from fsm_llm import agents` already works via the submodule
-# import protocol. The has_*/get_* helpers below probe the dotted names.
-
-
-@lru_cache(maxsize=1)
-def has_workflows():
-    """Check if workflows extension is available."""
-    import importlib.util
-
-    return importlib.util.find_spec("fsm_llm.workflows") is not None
-
-
-def _import_extension(package: str, hint: str):
-    """Import an optional extension package, or raise ``ImportError(hint)``.
-
-    Contract: returns the imported module. Only the package's OWN absence
-    (``ModuleNotFoundError`` naming ``package`` or a parent) becomes the
-    install hint; any other ``ImportError`` raised while the package imports
-    (a missing third-party dependency, a bug inside the package) propagates
-    unchanged (C10: it used to be rewritten as "install the extra").
-    """
-    import importlib
-
-    try:
-        return importlib.import_module(package)
-    except ModuleNotFoundError as e:
-        if e.name is None or not (
-            e.name == package or package.startswith(f"{e.name}.")
-        ):
-            raise
-        raise ImportError(hint) from e
-
-
-def get_workflows():
-    """Get workflows module if available, otherwise raise ImportError."""
-    return _import_extension(
-        "fsm_llm.workflows",
-        "fsm_llm.workflows is missing from this install. "
-        'Reinstall it with: pip install --force-reinstall "llm-fsm[workflows]"',
-    )
-
-
-@lru_cache(maxsize=1)
-def has_reasoning():
-    """Check if reasoning extension is available."""
-    import importlib.util
-
-    return importlib.util.find_spec("fsm_llm.reasoning") is not None
-
-
-def get_reasoning():
-    """Get reasoning module if available, otherwise raise ImportError."""
-    return _import_extension(
-        "fsm_llm.reasoning",
-        "fsm_llm.reasoning is missing from this install. "
-        'Reinstall it with: pip install --force-reinstall "llm-fsm[reasoning]"',
-    )
-
-
-@lru_cache(maxsize=1)
-def has_agents():
-    """Check if agents extension is available."""
-    import importlib.util
-
-    return importlib.util.find_spec("fsm_llm.agents") is not None
-
-
-def get_agents():
-    """Get agents module if available, otherwise raise ImportError."""
-    return _import_extension(
-        "fsm_llm.agents",
-        "fsm_llm.agents is missing from this install. "
-        'Reinstall it with: pip install --force-reinstall "llm-fsm[agents]"',
-    )
-
-
-# --------------------------------------------------------------
-# Framework Information
-# --------------------------------------------------------------
-
-
-def get_version_info():
-    """Get detailed version information."""
-    return {
-        "package_version": __version__,
-        "architecture": "2-pass",
-        "python_version": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
-        "features": {
-            "data_extraction_phase": True,
-            "response_generation_phase": True,
-            "deterministic_transitions": True,
-            "llm_assisted_transitions": True,
-            "context_security": True,
-            "handler_system": True,
-            "fsm_stacking": True,
-            "workflows": has_workflows(),
-            "reasoning": has_reasoning(),
-            "classification": True,
-            "agents": has_agents(),
-        },
-    }
+# import protocol.
 
 
 # --------------------------------------------------------------

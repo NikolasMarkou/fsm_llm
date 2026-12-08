@@ -32,8 +32,8 @@ from fsm_llm.core.definitions import (
 # DECISION plan-2026-09-20T165703-0d9c218e/D-001
 # The ONE exception tuple both classifier call sites degrade on (D-004 of
 # plan-2026-07-19T191147-4b664252 chose it for
-# `_execute_classification_extractions`; this plan's D-001 extends it to
-# `_resolve_ambiguous_transition`). A soft failure means: the classification
+# `_aexecute_classification_extractions`; this plan's D-001 extends it to
+# `_aresolve_ambiguous_transition`). A soft failure means: the classification
 # extraction is skipped (or raised as ClassificationError when required), and an
 # ambiguous transition becomes a "stay". Programming errors (AttributeError,
 # NameError, ZeroDivisionError, ...) and BaseException are NOT in the tuple and
