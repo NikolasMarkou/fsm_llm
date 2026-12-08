@@ -36,12 +36,19 @@ Interface contract:
   stop, never the stop of a healthy one (a forced stop is the graph's own ``max_iterations`` rule, long
   before it); ``test_graph_mode_agent.py`` measures the worst row of both documents against it. ``ceiling >= 1``.
 - ``graph_api_kwargs(agent) -> dict``: ``{"tools": registry, "approver": hitl}`` for the entries the agent
-  has; for a pattern that wraps a host callable (``pattern_callables``) ``tools`` is a NEW registry of that
-  wrapper alone, built per ``API``, bounded by the host's ``handler_timeout``
+  has; for a file that records tool results (``pattern_tools.records_results``) ``tools`` is a
+  ``ShownResults`` view of the agent's registry (a ``roles=`` catalog holding that same registry is
+  copied with the view in its place: the engine takes one tool source); for a pattern that wraps a host
+  callable (``pattern_callables``) ``tools`` is a NEW registry of that wrapper alone, built per ``API``,
+  bounded by the host's ``handler_timeout``
   (``pattern_callables.tool_timeout``); for a file that applies the built-in ``debate_position`` it holds
   that primitive (``pattern_callables.with_position_tool``). ``AgentError`` when the caller put ``tools`` or ``approver`` into the API keywords (the agent's own
   value would silently beat, or be beaten by, the caller's: a swapped approver is a security hole).
 - ``graph_fsm(agent, task, initial_context) -> dict``: the FSM of one run.
+- ``cut_observations(api, conversation_id)``: each recorded observation longer than
+  ``Defaults.MAX_OBSERVATION_LENGTH`` is cut with ``smart_truncate``, as ``record_tool_step`` cuts a
+  whole entry (a graph builds the entry by an expression, which cannot cut). Called before each step of
+  a run that records tool results; writes nothing when every entry fits.
 - ``graph_run_output_keys(envelope) -> frozenset[str]``: the keys the graph writes for itself: the
   document's ``handler_only_keys`` and the ``call_result`` record. A caller's ``initial_context`` may
   not seed them (dropped with a WARNING by ``strip_caller_context``, as the handler path drops its
@@ -77,11 +84,12 @@ Interface contract:
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from fsm_llm.agents.base import caller_prompt_keys
-from fsm_llm.agents.constants import Defaults
+from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.pattern_callables import (
     applies_position_tool,
     callable_registry,
@@ -91,6 +99,7 @@ from fsm_llm.agents.pattern_callables import (
     wrapped_callables,
 )
 from fsm_llm.agents.pattern_inputs import pattern_fsm
+from fsm_llm.agents.pattern_tools import ShownResults, records_results
 from fsm_llm.agents.run_hooks.hooks import hook_callables
 from fsm_llm.agents.tools import has_tools, refuse_execute_without_gated
 from fsm_llm.core.definitions import (
@@ -100,6 +109,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.core.definitions.expand import is_template
+from fsm_llm.tools import smart_truncate
 
 if TYPE_CHECKING:
     from .pattern_agent import PatternAgent
@@ -110,6 +120,7 @@ __all__ = [
     "GRAPH_STEP_MARGIN",
     "carry_cut_off",
     "carried_cut_off",
+    "cut_observations",
     "graph_api_kwargs",
     "graph_fsm",
     "graph_run_output_keys",
@@ -170,6 +181,12 @@ def graph_api_kwargs(agent: PatternAgent) -> dict[str, Any]:
             out["tools"] = wrappers
     elif agent.tools is not None:
         out["tools"] = agent.tools
+        if records_results(agent.envelope):
+            out["tools"] = shown = ShownResults(agent.tools)
+            roles = agent._api_kwargs.get("roles")
+            if getattr(roles, "tools", None) is agent.tools:
+                out["roles"] = catalog = copy.copy(roles)
+                cast(Any, catalog).tools = shown
     if (tools := with_position_tool(agent.envelope, out.get("tools"))) is not None:
         out["tools"] = tools
     if agent.hitl is not None:
@@ -257,6 +274,24 @@ def carried_cut_off(api: Any, conversation_id: str) -> dict[str, Any]:
     )
     record = raw.get(CARRIED_CUT_OFF) if raw else None
     return dict(record) if isinstance(record, dict) else {}
+
+
+def cut_observations(api: Any, conversation_id: str) -> None:
+    """Cut each long recorded observation (see the module text)."""
+    raw = api.fsm_manager.copy_raw_context_data(
+        api.get_sub_conversation_id(conversation_id)
+    )
+    entries = raw.get(ContextKeys.OBSERVATIONS) if raw else None
+    if not isinstance(entries, list):
+        return
+    cut = [
+        smart_truncate(entry, Defaults.MAX_OBSERVATION_LENGTH)
+        if isinstance(entry, str)
+        else entry
+        for entry in entries
+    ]
+    if cut != entries:
+        api.update_context(conversation_id, {ContextKeys.OBSERVATIONS: cut})
 
 
 def _graph_options(agent: PatternAgent) -> dict[str, Any]:

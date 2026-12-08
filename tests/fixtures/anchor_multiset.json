@@ -2024,6 +2024,11 @@
       "delta": 1,
       "reason": "D-003 (copy the given registry, keyed on the call target) and D-004 (round keys are the clear of propose) of plan 45124f77 added",
       "token": "plan-2026-12-08T020008-45124f77/D-004"
+    },
+    {
+      "delta": 1,
+      "reason": "29e5f9c5 step 1: one new anchor D-002 on ShownResults (agents/pattern_tools.py)",
+      "token": "plan-2026-12-08T040530-29e5f9c5/D-002"
     }
   ]
 }

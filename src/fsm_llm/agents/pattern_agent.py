@@ -59,6 +59,7 @@ from fsm_llm.agents.pattern_chain import chain_cut_off, keep_gate_turn
 from fsm_llm.agents.pattern_graph import (
     carried_cut_off,
     carry_cut_off,
+    cut_observations,
     graph_api_kwargs,
     graph_fsm,
     graph_run_output_keys,
@@ -72,6 +73,7 @@ from fsm_llm.agents.pattern_inputs import (
     refuse_reserved_options,
     resolved_options,
 )
+from fsm_llm.agents.pattern_tools import records_results
 from fsm_llm.agents.run_hooks import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, Retry
 from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.core.definitions import AgentError
@@ -318,8 +320,11 @@ class PatternAgent(BaseAgent):
             return hook
         gates = self._wraps_gates()
         raising = self._api_kwargs.get("handler_error_mode") == HandlerErrorMode.RAISE
+        records = records_results(self.envelope)
 
         async def graph_hook(step: int) -> None:
+            if records:
+                cut_observations(api, conversation_id)
             if gates:
                 keep_gate_turn(api, conversation_id, raise_errors=raising)
             else:

@@ -217,7 +217,7 @@ class TestDetection:
         registry = runs._tools(flagged=True)
         with mock.patch.object(BaseAgent, "_prepare_run_api", spy):
             _agent(tools=registry, approver=hitl).run("go")
-        assert seen[0]._tools is registry
+        assert seen[0]._tools._registry is registry  # a view that shortens results
         assert seen[0]._approver is hitl
 
     def test_no_hitl_means_no_approver_on_the_api(self):
