@@ -85,7 +85,6 @@ class ContextKeys(metaclass=MirroredConstants):
     # `final_context`). One spelling here, not a literal per pattern.
     ITERATION_BUDGET = "_max_iterations"
     REPLAN_COUNT = "_replan_count"
-    MAX_ROUNDS = "_max_rounds"
 
     # HITL
     APPROVAL_REQUIRED = "approval_required"
@@ -248,13 +247,6 @@ class Defaults(metaclass=MirroredConstants):
 
     # Debate
     MAX_DEBATE_ROUNDS = 3
-    # Heuristic budget factor for sizing the debate FSM iteration cap
-    # (num_rounds * FSM_BUDGET_MULTIPLIER * DEBATE_STATES_PER_ROUND). NOTE: a
-    # debate round actually traverses 4 states (propose/critique/counter/judge);
-    # this 2 is intentionally an under-count that the FSM_BUDGET_MULTIPLIER (3)
-    # headroom compensates for at typical round counts. Do not read it as the
-    # literal states-per-round (AP3-004).
-    DEBATE_STATES_PER_ROUND = 2
 
     # ADaPT
     MAX_DECOMPOSITION_DEPTH = 3
@@ -319,7 +311,6 @@ class LogMessages(metaclass=MirroredConstants):
     ESCALATION = _PolicyLogMessages.ESCALATION
     PLAN_STEP = "Executing plan step {current}/{total}: {description}"
     EVALUATION = "Evaluation {result}: score={score}"
-    DEBATE_ROUND = "Debate round {current}/{max}"
     DECOMPOSITION = "Decomposing task at depth {depth}"
 
 

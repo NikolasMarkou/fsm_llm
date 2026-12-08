@@ -81,6 +81,9 @@ class DebateStates:
     CRITIQUE = "critique"
     COUNTER = "counter"
     JUDGE = "judge"
+    RECORD = "record"
+    POSITION = "position"
+    FAILED = "failed"
     CONCLUDE = "conclude"
 
 

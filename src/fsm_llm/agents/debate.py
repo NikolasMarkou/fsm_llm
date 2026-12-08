@@ -4,14 +4,15 @@ DebateAgent -- Multi-perspective quality improvement through structured debate.
 Implements a propose -> critique -> counter -> judge loop with
 configurable personas and round limits.
 
-The machine is the pattern file ``patterns/debate.json`` run by ``PatternAgent`` (plan a555dcfe
-step 17); its handlers are the library factories ``agents.debate_judge``,
-``agents.debate_consensus_reset`` and ``agents.debate_limiter``.
+The machine is the graph template ``patterns/debate.json`` run by the graph mode of ``PatternAgent``:
+no handler. The round record, the restored position, the round number and the forced pass are ``set``
+fields of its states and the round cap is the edge of ``judge``. Which earlier round holds the position
+is told by the private primitive ``debate_position`` (``pattern_callables``). The rules of the document
+are the notes above ``DebateAgent``; it must keep them.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any, ClassVar
 
 from fsm_llm.agents.constants import ContextKeys, Defaults
@@ -19,7 +20,6 @@ from fsm_llm.agents.fsm_definitions.debate import debate_texts
 from fsm_llm.tools import require_int_limit
 
 from .definitions import AgentConfig
-from .handlers.library_stepwise import debate_iteration_check
 from .pattern_agent import PatternAgent
 
 _DEFAULT_PROPOSER_PERSONA = (
@@ -38,6 +38,29 @@ _DEFAULT_JUDGE_PERSONA = (
 )
 
 
+# The rules of `patterns/debate.json` (a JSON file holds no comment, so they live here):
+#
+# DECISION plan-2026-09-24T091842-c1d5bfbc/D-009: `consensus_reached` and the round fields are cleared
+# on the arrival of `record`, the one way back to `propose`: never seed them (core extracts a field
+# only while it is unset) and never clear them on entry to `judge` (that erases a forced verdict,
+# plan-2026-09-24T045559-3e4eb3e5/D-013). The round number is `visits.propose`, so a judge that
+# extracts null still counts the round, and the cap edge of `judge` reads it.
+#
+# DECISION plan-2026-11-05T134105-5ed71cf2/D-009: a round is recorded in `debate_rounds` where it ends
+# (the arrival of `record`, or of `conclude`), whatever the judge extracted. Do not record it from a
+# state that runs only when an extraction succeeded.
+#
+# DECISION plan-2026-09-29T103145-06a5ec0a/D-051: `proposition` is the success key and `record` clears
+# it every round, so `conclude` restores the last recorded one that is not empty after `strip()` (the
+# entry of the last round keeps its own blank one); a `conclude` the judge did not reach by its own
+# `consensus_reached` is a forced pass, not a success. The document has no trim: do NOT test for a
+# blank in JsonLogic, the `position` state asks `debate_position`, before `judge` (between `judge` and
+# `conclude` it would split the closing turn and drop the judge's fields from the reply).
+#
+# DECISION plan-2026-12-07T050529-791517ca/D-009: `record` is a state of its own. Do NOT fold its
+# `set` into `propose` to save the step: the first arrival of `propose` has no round keys, so the
+# data-flow check of the shipped file reports an error for each one. `iteration_count` is four turns a
+# round, taken as a list length (D-008): arithmetic gives a float and the closing prompt shows it.
 class DebateAgent(PatternAgent):
     """
     Debate agent that improves answer quality through structured argumentation.
@@ -103,10 +126,7 @@ class DebateAgent(PatternAgent):
         super().__init__(
             load_envelope("debate"),
             config=config,
-            options={
-                "max_rounds": num_rounds,
-                "max_iterations": _fsm_budget(num_rounds),
-            },
+            options={"max_rounds": num_rounds},
             **api_kwargs,
         )
         self.num_rounds = num_rounds
@@ -123,10 +143,6 @@ class DebateAgent(PatternAgent):
             self.num_rounds,
         )
 
-    def _context_seed(self) -> dict[str, Any]:
-        """The file's seed (``debate_rounds``, ``current_round``) and the round cap the prompts read."""
-        return {**super()._context_seed(), ContextKeys.MAX_ROUNDS: self.num_rounds}
-
     # DECISION plan-2026-09-29T103145-06a5ec0a/D-036
     # The answer is the terminal conclude reply, NOT a context key: do
     # NOT pass the round keys (or judge_verdict, PAT-03) as
@@ -136,26 +152,6 @@ class DebateAgent(PatternAgent):
     # from nothing is no result). Both live in the run block of
     # patterns/debate.json (no ``answer_keys``, ``success_keys`` proposition).
     def _budget_kwargs(self) -> dict[str, Any]:
-        """The hard step ceiling of a run (``_fsm_budget``)."""
-        return {"max_iterations": self._fsm_budget()}
-
-    def _fsm_budget(self) -> int:
-        """FSM budget: a pure function of constructor state, never stored on self."""
-        return _fsm_budget(self.num_rounds)
-
-    def _make_iteration_limiter(self) -> Callable[[dict[str, Any]], dict[str, Any]]:
-        """The closure ``agents.debate_limiter`` registers for this agent (the file's binding)."""
-        binding = next(
-            b
-            for b in self.envelope.body.handlers
-            if b.handler == "agents.debate_limiter"
-        )
-        return debate_iteration_check(self._handler_context(), binding)
-
-
-def _fsm_budget(num_rounds: int) -> int:
-    """4 states per round (propose/critique/counter/judge) + conclude; multiplied by
-    DEBATE_STATES_PER_ROUND to account for the FSM transitions each round requires."""
-    return (
-        num_rounds * Defaults.FSM_BUDGET_MULTIPLIER * Defaults.DEBATE_STATES_PER_ROUND
-    )
+        """The turns of a run are rounds: the step ceiling is ``step_budget * num_rounds`` plus the
+        graph margin, whatever ``config.max_iterations`` says."""
+        return {"max_iterations": self.num_rounds}

@@ -1317,7 +1317,7 @@
         "edges": [
           [
             "counter",
-            "judge",
+            "position",
             100
           ],
           [
@@ -1332,12 +1332,27 @@
           ],
           [
             "judge",
-            "propose",
+            "record",
             300
+          ],
+          [
+            "position",
+            "failed",
+            100
+          ],
+          [
+            "position",
+            "judge",
+            100
           ],
           [
             "propose",
             "critique",
+            100
+          ],
+          [
+            "record",
+            "propose",
             100
           ]
         ],
@@ -1358,13 +1373,28 @@
             false
           ],
           [
+            "failed",
+            false,
+            true
+          ],
+          [
             "judge",
+            false,
+            false
+          ],
+          [
+            "position",
             false,
             false
           ],
           [
             "propose",
             true,
+            false
+          ],
+          [
+            "record",
+            false,
             false
           ]
         ]
@@ -1382,7 +1412,7 @@
           "edges": [
             [
               "counter",
-              "judge",
+              "position",
               100
             ],
             [
@@ -1397,12 +1427,27 @@
             ],
             [
               "judge",
-              "propose",
+              "record",
               300
+            ],
+            [
+              "position",
+              "failed",
+              100
+            ],
+            [
+              "position",
+              "judge",
+              100
             ],
             [
               "propose",
               "critique",
+              100
+            ],
+            [
+              "record",
+              "propose",
               100
             ]
           ],
@@ -1423,7 +1468,17 @@
               false
             ],
             [
+              "failed",
+              false,
+              true
+            ],
+            [
               "judge",
+              false,
+              false
+            ],
+            [
+              "position",
               false,
               false
             ],
@@ -1431,10 +1486,15 @@
               "propose",
               true,
               false
+            ],
+            [
+              "record",
+              false,
+              false
             ]
           ]
         },
-        "states": 5
+        "states": 8
       },
       "route": "file"
     },
@@ -4559,7 +4619,7 @@
     },
     "DebateAgent": {
       "class": "fsm_llm.agents.debate.DebateAgent",
-      "fsm_digest": "5f55f5600206ccb24393b81b04665c15651054475401037b2a11002fd036e832",
+      "fsm_digest": "1ad6afba858aa1985d465c3ac946ed7680e5c5ba5bd2265f58a0219f875a6fcf",
       "id": "debate"
     },
     "PlanExecuteAgent": {

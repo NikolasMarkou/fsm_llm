@@ -38,7 +38,8 @@ Interface contract:
 - ``graph_api_kwargs(agent) -> dict``: ``{"tools": registry, "approver": hitl}`` for the entries the agent
   has; for a pattern that wraps a host callable (``pattern_callables``) ``tools`` is a NEW registry of that
   wrapper alone, built per ``API``, bounded by the host's ``handler_timeout``
-  (``pattern_callables.tool_timeout``). ``AgentError`` when the caller put ``tools`` or ``approver`` into the API keywords (the agent's own
+  (``pattern_callables.tool_timeout``); for a file that applies the built-in ``debate_position`` it holds
+  that primitive (``pattern_callables.with_position_tool``). ``AgentError`` when the caller put ``tools`` or ``approver`` into the API keywords (the agent's own
   value would silently beat, or be beaten by, the caller's: a swapped approver is a security hole).
 - ``graph_fsm(agent, task, initial_context) -> dict``: the FSM of one run.
 - ``graph_run_output_keys(envelope) -> frozenset[str]``: the keys the graph writes for itself: the
@@ -84,6 +85,7 @@ from fsm_llm.agents.pattern_callables import (
     callable_registry,
     check_wrapped,
     tool_timeout,
+    with_position_tool,
     wrapped_callables,
 )
 from fsm_llm.agents.pattern_inputs import pattern_fsm
@@ -166,6 +168,8 @@ def graph_api_kwargs(agent: PatternAgent) -> dict[str, Any]:
             out["tools"] = wrappers
     elif agent.tools is not None:
         out["tools"] = agent.tools
+    if (tools := with_position_tool(agent.envelope, out.get("tools"))) is not None:
+        out["tools"] = tools
     if agent.hitl is not None:
         out["approver"] = agent.hitl
     return out

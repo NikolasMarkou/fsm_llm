@@ -1,10 +1,11 @@
-"""A host callable as the one tool a graph pattern applies (plan 791517ca step 6, D-001 D2).
+"""The tools a graph pattern applies that are not the run's own (plan 791517ca step 6, D-001 D2).
 
 A graph document holds no callable: host code enters it as a TOOL that a ``call`` state applies
 (``engine/api/primitive_run.py``). This module wraps the host callable of a pattern that names one in
 ``requires.callables`` (``CALLABLE_TOOLS``: ``evaluation_fn``, the evaluator of
 ``evaluator_optimizer``; and ``chain``, whose ``validation_fns`` are the gates of ``prompt_chain``,
-one tool per gated step) as tools, in a registry of the run's own ``API`` and of nothing else.
+one tool per gated step) as tools, in a registry of the run's own ``API`` and of nothing else. The one
+built-in primitive, ``debate_position``, lives in such a registry too.
 
 Interface contract (callers: ``pattern_graph``):
 
@@ -28,6 +29,12 @@ Interface contract (callers: ``pattern_graph``):
   function of an ungated step is ignored). *timeout_seconds* is the host's ``handler_timeout``
   (``tool_timeout``) and bounds the evaluator and each gate. ``AgentError`` for an evaluator or a gated
   step with no function. Empty for a chain with no gate.
+- ``with_position_tool(envelope, registry) -> ToolRegistry | None``: *registry* (a new one for ``None``)
+  with ``debate_position`` added when the file runs no tool of its own (``requires.tools`` ``none``) and a
+  ``call`` state of it names that target; else *registry* as it is. The tool is pure and read-only:
+  ``(proposition={"v": text}, rounds=debate_rounds)`` gives ``0``, or, when the text is empty after
+  ``strip()``, the ``round_num`` of the last recorded round whose proposition is not. It returns a number
+  and not the text: a primitive's value is cut at ``MAX_RETURN_VALUE_CHARS``.
 
 The ``evaluation_fn`` tool takes ``output``, ``task`` and one parameter per extra key (``{"v": value}``,
 so that an absent key is a value like any other and never ``inputs_missing``). The callable receives
@@ -69,7 +76,7 @@ from fsm_llm.core.definitions.kinds import checked_public_names
 from fsm_llm.core.definitions.limits import ARRIVAL_MAX_KEYS
 from fsm_llm.engine.kinds.call_records import MAX_RETURN_VALUE_CHARS
 from fsm_llm.logging import logger
-from fsm_llm.tools import ToolDefinition, ToolRegistry
+from fsm_llm.tools import READ_ONLY_ANNOTATIONS, ToolDefinition, ToolRegistry
 
 __all__ = [
     "CALLABLE_TOOLS",
@@ -77,10 +84,12 @@ __all__ = [
     "EXTRA_KEYS_OPTION",
     "GATE_CALLABLES",
     "GATE_KEYS_OPTION",
+    "POSITION_TOOL",
     "callable_registry",
     "check_wrapped",
     "checked_extra_keys",
     "tool_timeout",
+    "with_position_tool",
     "wrapped_callables",
 ]
 
@@ -96,6 +105,8 @@ GATE_CALLABLES = "validation_fns"
 _CHAIN = "chain"
 #: The option naming the context keys a gate is handed beside the step result and the task.
 GATE_KEYS_OPTION = "validation_context_keys"
+#: The built-in primitive ``patterns/debate.json`` applies.
+POSITION_TOOL = "debate_position"
 
 #: The parameters the tool always has; an extra key may not take their place.
 _FIXED = ("output", "task")
@@ -397,3 +408,53 @@ def callable_registry(
     return ToolRegistry().register(
         _evaluation_tool(evaluation_fn, _extra_keys(options), limit)
     )
+
+
+def _position(proposition: Mapping[str, Any], rounds: list[Any]) -> int:
+    """The body of ``debate_position`` (see ``with_position_tool`` in the module text)."""
+    if artifact_text(proposition[_VALUE]).strip():
+        return 0
+    for entry in reversed(rounds):
+        if artifact_text(entry.get("proposition")).strip():
+            return int(entry["round_num"])
+    return 0
+
+
+def position_tool() -> ToolDefinition:
+    """A new definition of ``debate_position``."""
+    return ToolDefinition(
+        name=POSITION_TOOL,
+        description="The recorded round that holds the position of a debate.",
+        parameter_schema={
+            "type": "object",
+            "properties": {
+                "proposition": {"type": "object"},
+                "rounds": {"type": "array"},
+            },
+            "required": ["proposition", "rounds"],
+        },
+        execute_fn=_position,
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+
+
+# DECISION plan-2026-12-08T020008-45124f77/D-002
+# `debate_position` goes into a registry of the run's own `API` only. Do NOT register it on a
+# registry a caller gave or a model picks tools from (hence `requires.tools` must be "none"), do NOT
+# return the proposition text from it (a tool value is cut at 8,000 characters), and do NOT route its
+# `on_failure` back into the debate: a lost restore must end the run failed, never ok. It is keyed on
+# the call target, not on the id or the class: a preset of the file run by `PatternAgent` needs it
+# too. See decisions.md D-002.
+def with_position_tool(
+    envelope: PatternEnvelope, registry: ToolRegistry | None
+) -> ToolRegistry | None:
+    """*registry* plus ``debate_position`` when the file applies it (see the module text)."""
+    body: Any = envelope.body.fsm
+    if envelope.requires.tools != "none" or not any(
+        isinstance(state, Mapping)
+        and isinstance(call := state.get("call"), Mapping)
+        and call.get("target") == POSITION_TOOL
+        for state in body.get("states", {}).values()
+    ):
+        return registry
+    return (ToolRegistry() if registry is None else registry).register(position_tool())

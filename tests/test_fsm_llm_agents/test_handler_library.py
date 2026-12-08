@@ -176,9 +176,6 @@ class TestTheNamespaces:
             "agents.plan_step_fresh_keys",
             "agents.plan_step_checker",
             "agents.plan_replan_counter",
-            "agents.debate_judge",
-            "agents.debate_consensus_reset",
-            "agents.debate_limiter",
             "agents.approval_gate",
         ]
         assert [name for name, _ in library.HOOKS] == [

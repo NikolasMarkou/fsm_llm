@@ -4,7 +4,7 @@ The functions the agent patterns, ``create_agent`` and the meta-builder import b
 ``AgentConfig.instructions`` prefixing and its overflow error, the one ``response_format`` builder,
 the caller-context strip (the driver-only approval grant and the run outputs a caller may not set),
 the flagged-tool policy (the reader ``flagged_tool_names`` lives in ``agents/tools.py``, which the handler factories read too) and the misplaced-keyword refusal. Bodies are the old ones. (``artifact_text`` moved
-to ``handlers/recording.py``: the debate judge handler reads it and ``handlers`` imports no ``base`` module.)
+to ``handlers/recording.py``: handler bodies read it and ``handlers`` imports no ``base`` module.)
 """
 
 from __future__ import annotations

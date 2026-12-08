@@ -2004,6 +2004,16 @@
       "delta": 1,
       "reason": "plan 102f5b4a D-005: second review anchor of filter_frame_inputs (judge by name, close handler-only keys)",
       "token": "plan-2026-12-07T214800-102f5b4a/D-005"
+    },
+    {
+      "delta": 1,
+      "reason": "debate ships as a graph template: handlers/debate.py deleted, D-002 of plan 45124f77 added",
+      "token": "plan-2026-12-07T050529-791517ca/D-009"
+    },
+    {
+      "delta": 1,
+      "reason": "debate ships as a graph template: handlers/debate.py deleted, D-002 of plan 45124f77 added",
+      "token": "plan-2026-12-08T020008-45124f77/D-002"
     }
   ]
 }

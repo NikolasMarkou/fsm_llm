@@ -2055,7 +2055,10 @@ def _debate_run(*, agree_at: int | None, num_rounds: int) -> tuple:
     return agent.run(_DEBATE_TASK), run
 
 
-_ROUND = ["propose", "critique", "counter", "judge"]
+# ``position`` takes two turns: one applies the private primitive, one reads its record
+_ROUND = ["propose", "critique", "counter", "position", "position", "judge"]
+# between two rounds the graph passes through the silent state ``record``
+_TWO_ROUNDS = [*_ROUND, "record", *_ROUND]
 
 
 class TestDebateOnTheCoreLoop:
@@ -2066,7 +2069,7 @@ class TestDebateOnTheCoreLoop:
     def test_judge_rules_again_each_round_and_its_own_consensus_is_success(self):
         result, run = _debate_run(agree_at=2, num_rounds=3)
 
-        assert run.steps() == _ROUND * 2
+        assert run.steps() == _TWO_ROUNDS
         assert _field_contexts(
             run.llm, ContextKeys.CONSENSUS_REACHED, ContextKeys.PROPOSITION
         ) == ["Position 1", "Position 2"]
@@ -2085,7 +2088,7 @@ class TestDebateOnTheCoreLoop:
     def test_consensus_forced_by_the_round_cap_keeps_its_answer(self):
         result, run = _debate_run(agree_at=None, num_rounds=2)
 
-        assert run.steps() == _ROUND * 2
+        assert run.steps() == _TWO_ROUNDS
         assert run.final[ContextKeys.FORCED_STOP_REASON] == "forced_pass"
         assert (result.success, result.stop_reason) == (False, "forced_pass")
         assert result.answer == _DEBATE_REPLY

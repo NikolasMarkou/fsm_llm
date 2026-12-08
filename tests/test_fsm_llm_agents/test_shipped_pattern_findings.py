@@ -68,6 +68,7 @@ GRAPHS = (
     "maker_checker",
     "evaluator_optimizer",
     "prompt_chain",
+    "debate",
 )
 
 

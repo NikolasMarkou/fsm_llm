@@ -162,6 +162,200 @@
    }
   ]
  },
+ "debate": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "ok",
+   "stop_reason": "answered",
+   "tools": []
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:proposition",
+    "sha256": "5d0170f1837740f7bded75c154bf658f37c64ccaa19b7f5a3200a198b1cf01c8"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:critique",
+    "sha256": "ac1cff141885d4c61b28eb3ca8623d7e2461187598c3d7b310ca695d86bad383"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:counter_argument",
+    "sha256": "1f2cc43e884b9dd3212fd6087e9e1ef502762ff30b83e4e4cec2ef734d9da1e9"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:judge_verdict",
+    "sha256": "234b0cdec77f6cc045a787b1a917fa1b16f4411df6f0e80955c737cca296f9bb"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:consensus_reached",
+    "sha256": "845ff6dfe6d2ed85bcb25c755cbb5b592964ae26713c05dc6b1a3eb6138240d0"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:proposition",
+    "sha256": "2b081638f0d07e1cfba5015aab59e7c99b585bdd562ca5506513eee9a4a84b28"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:critique",
+    "sha256": "ac1cff141885d4c61b28eb3ca8623d7e2461187598c3d7b310ca695d86bad383"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:counter_argument",
+    "sha256": "1f2cc43e884b9dd3212fd6087e9e1ef502762ff30b83e4e4cec2ef734d9da1e9"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:judge_verdict",
+    "sha256": "234b0cdec77f6cc045a787b1a917fa1b16f4411df6f0e80955c737cca296f9bb"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:consensus_reached",
+    "sha256": "c6bda5a45c784c9a948bb7f0dd2878c08e3dbe294618f771545faf99c17c28b3"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "655ee284571831b7ed91ec33aad63904efb6191a18fba5fdd8eaee21945380a4"
+   }
+  ]
+ },
+ "debate_personas": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "ok",
+   "stop_reason": "answered",
+   "tools": []
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:proposition",
+    "sha256": "3bdd6abd04160e88fbc324ae0d3e2b2364fb3088541f9cbe9f8a479ec09246bc"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:critique",
+    "sha256": "cc5e6567cdd93ea5f0db6cb15fe293319c2d9beeb018d0bd9ebf6c99ae21bf6a"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:counter_argument",
+    "sha256": "41a4d818ecdb701c5ee99bc853bbd76c93edd4d8bed6b8a5789232bb8676730a"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:judge_verdict",
+    "sha256": "cfa9bf2e3fa7c3375f6229097fae5d7dbfb1d61bccfab2122e1a5a84bd0441b5"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:consensus_reached",
+    "sha256": "cf646cdf3d1496724e62c912c12082c7d7845c8941c5e1f1984fb3477ddb6a68"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:proposition",
+    "sha256": "12fb635cab11ac2fcef99fcb8bca483fc3886746cff100521b185b79517526ba"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:critique",
+    "sha256": "cc5e6567cdd93ea5f0db6cb15fe293319c2d9beeb018d0bd9ebf6c99ae21bf6a"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:counter_argument",
+    "sha256": "41a4d818ecdb701c5ee99bc853bbd76c93edd4d8bed6b8a5789232bb8676730a"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:judge_verdict",
+    "sha256": "cfa9bf2e3fa7c3375f6229097fae5d7dbfb1d61bccfab2122e1a5a84bd0441b5"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:consensus_reached",
+    "sha256": "0413c357b2cd36cb8d90185956527c101df232d7b0bf2ceabc3d0668d6e81687"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "b7ecf72bea3ce6801f5a67014b763c8c74516d2f0ead1f846d6f7ce4281fe515"
+   }
+  ]
+ },
+ "debate_stream": {
+  "outcome": {
+   "chunks": [
+    "Answer: ok"
+   ]
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:proposition",
+    "sha256": "5d0170f1837740f7bded75c154bf658f37c64ccaa19b7f5a3200a198b1cf01c8"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:critique",
+    "sha256": "ac1cff141885d4c61b28eb3ca8623d7e2461187598c3d7b310ca695d86bad383"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:counter_argument",
+    "sha256": "1f2cc43e884b9dd3212fd6087e9e1ef502762ff30b83e4e4cec2ef734d9da1e9"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:judge_verdict",
+    "sha256": "234b0cdec77f6cc045a787b1a917fa1b16f4411df6f0e80955c737cca296f9bb"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:consensus_reached",
+    "sha256": "845ff6dfe6d2ed85bcb25c755cbb5b592964ae26713c05dc6b1a3eb6138240d0"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:proposition",
+    "sha256": "2b081638f0d07e1cfba5015aab59e7c99b585bdd562ca5506513eee9a4a84b28"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:critique",
+    "sha256": "ac1cff141885d4c61b28eb3ca8623d7e2461187598c3d7b310ca695d86bad383"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:counter_argument",
+    "sha256": "1f2cc43e884b9dd3212fd6087e9e1ef502762ff30b83e4e4cec2ef734d9da1e9"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:judge_verdict",
+    "sha256": "234b0cdec77f6cc045a787b1a917fa1b16f4411df6f0e80955c737cca296f9bb"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:consensus_reached",
+    "sha256": "c6bda5a45c784c9a948bb7f0dd2878c08e3dbe294618f771545faf99c17c28b3"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "9839de38b3045fb6487594139706a65f5bc2566f0b2b2d392021e2de4c308817"
+   }
+  ]
+ },
  "evaluator_optimizer": {
   "outcome": {
    "answer": "text",

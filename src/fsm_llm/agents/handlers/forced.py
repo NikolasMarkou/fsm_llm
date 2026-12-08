@@ -44,8 +44,8 @@ def recorded_forced_reason(context: Mapping[str, Any]) -> StopReason | None:
     """The ``FORCED_STOP_REASONS`` member a forcing handler recorded, else None.
 
     Interface contract (callers: :func:`is_forced_verdict`,
-    ``AgentHandlers.check_iteration_limit``, ``BaseAgent._forced_stop_reason``,
-    the Debate limiter): reads ``forced_stop_reason`` and returns it only when
+    ``AgentHandlers.check_iteration_limit``, ``BaseAgent._forced_stop_reason``):
+    reads ``forced_stop_reason`` and returns it only when
     it is a string in ``FORCED_STOP_REASONS`` (returned as the member). Never
     raises.
     """

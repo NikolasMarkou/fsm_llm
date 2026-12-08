@@ -112,11 +112,10 @@
  },
  "debate": {
   "default": {
-   "warning silent-state": "counter critique judge propose"
+   "warning silent-state": "counter critique failed judge propose record"
   },
   "document": {
-   "warning contract/cycle-no-exit": "propose",
-   "warning contract/undeclared-read": "judge:current_round"
+   "warning contract/undeclared-input": "conclude:debate_rounds position:debate_rounds record:debate_rounds"
   }
  },
  "evaluator_optimizer": {

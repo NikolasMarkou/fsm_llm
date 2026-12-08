@@ -321,7 +321,7 @@ class TestIdentity:
 # `summarize`, `verified_react`): `extends` moved from `react_base` to `react` (and the plain presets
 # dropped their `max_iterations` schema entry), a deliberate change of the file; no other row moved.
 # Step 4 re-took `maker_checker` and step 6 `evaluator_optimizer`, which became graph templates (both
-# identities moved).
+# identities moved). `debate` was re-taken the same way when it became one.
 _BUILTIN_DIGESTS = {
     "auto_memory": (
         "f546b58ccd6ce8439e6aa5c718ef6600b0b1a9e1e532dda3b740bd20a543fc8d",
@@ -336,8 +336,8 @@ _BUILTIN_DIGESTS = {
         None,
     ),
     "debate": (
-        "7365d0b969a57f767638785002ac88e00fa3a0e374ff51c0b5941559c160e9fc",
-        "fecd867f338f8e15fd3e390e37af99cb0d4a6f547d873e9159d155263884caef",
+        "043900d063078332f55368674a4ba8877ba4d6d1f892241db9e770bb6ef9e0c4",
+        "cda807b7e2f14046f6a6910286ae337879c6895a3ebdd14dca589d38a64eb126",
     ),
     "evaluator_optimizer": (
         "20f017f67bec6835986cd0240a3079542020d10a43ab96dead710f3f2ae0a174",
@@ -433,6 +433,7 @@ class TestNoTemplateKeepsEveryDigest:
             "maker_checker",
             "evaluator_optimizer",
             "prompt_chain",
+            "debate",
         }
 
     def test_an_option_with_a_marker_still_fills_a_plain_hole_as_before(self):

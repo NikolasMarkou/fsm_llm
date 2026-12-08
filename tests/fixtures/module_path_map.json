@@ -994,7 +994,6 @@
     "fsm_llm.agents.executables",
     "fsm_llm.agents.fsm_definitions.debate",
     "fsm_llm.agents.fsm_definitions.maker_checker",
-    "fsm_llm.agents.handlers.debate",
     "fsm_llm.agents.handlers.library",
     "fsm_llm.agents.handlers.library_react",
     "fsm_llm.agents.handlers.library_stepwise",
