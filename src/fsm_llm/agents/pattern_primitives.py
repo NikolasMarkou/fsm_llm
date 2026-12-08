@@ -1,7 +1,8 @@
 """Private primitives: a handler-shaped function applied by one ``call`` state of a graph pattern.
 
-A graph document holds no code. The private primitives are ``rewoo_execute`` (``rewoo_plan``) and
-``plan_execute_describe`` and ``plan_execute_check`` (``plan_execute_steps``). What a pattern did in a handler (read context keys, compute, write
+A graph document holds no code. The private primitives are ``rewoo_execute`` (``rewoo_plan``),
+``plan_execute_describe`` and ``plan_execute_check`` (``plan_execute_steps``) and ``orchestrator_delegate``
+(``orchestrator_workers``). What a pattern did in a handler (read context keys, compute, write
 context keys) it does as a TOOL that one ``call`` state applies after the turn committed
 (``engine/api/primitive_run.py``). Such a tool is private: it lives in a registry of the run's own
 ``API`` and nowhere a model picks tools from.
@@ -16,9 +17,12 @@ Interface contract:
   ``inputs: {key: {"obj": ["v", {"var": key}]}}`` and ``returns: {key: "value.<key>"}``. A write with
   neither (``None``) fails the whole call and nothing is merged. A *body* that raises fails the call.
 - ``applied_primitives(envelope) -> tuple[str, ...]``: the private primitives a ``call`` state of the
-  file names as its literal ``target`` (``()`` for every other file). Pure, never raises. Each of them
-  runs the user's tools with NO approval path, so ``PatternAgent`` refuses a flagged tool and a
-  ``HumanInTheLoop`` for such a file.
+  file names as its literal ``target`` (``()`` for every other file). Pure, never raises. None of them
+  asks an approval, so ``PatternAgent`` refuses a ``HumanInTheLoop`` for such a file, and none can name a
+  tool of the agent's registry (the run's ``API`` gets the private one alone).
+- ``runs_tools(names) -> bool``: whether one of those primitives runs the agent's tools, with NO approval
+  path (``PatternAgent`` then refuses a flagged tool). The delegation does not: it runs the host's callable.
+- ``primitive_callables(envelope) -> frozenset[str]``: the ``callables=`` names their bodies read.
 - ``plan_step_ceiling(max_iterations, max_replans) -> (ceiling, formula)``: the core step ceiling of a
   file that applies ``CHECK_TOOL``.
 - ``primitive_writes(envelope) -> frozenset[str]``: the context keys those primitives write. They are
@@ -40,6 +44,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.handlers.executor import AgentHandlers
+from fsm_llm.agents.handlers.run_guards import run_holder
+from fsm_llm.agents.orchestrator_workers import delegate_to_workers
 from fsm_llm.agents.plan_execute_steps import (
     PLAN_RUN,
     REPLANS,
@@ -59,14 +65,17 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CHECK_TOOL",
+    "DELEGATE_TOOL",
     "DESCRIBE_TOOL",
     "PLAN_TOOL",
     "applied_primitives",
     "drop_record_value",
     "handler_tool",
     "plan_step_ceiling",
+    "primitive_callables",
     "primitive_registry",
     "primitive_writes",
+    "runs_tools",
 ]
 
 #: The primitive ``patterns/rewoo.json`` applies: it runs the whole plan.
@@ -74,6 +83,8 @@ PLAN_TOOL = "rewoo_execute"
 #: The primitives of ``patterns/plan_execute.json``: describe the step, run and check it.
 DESCRIBE_TOOL = "plan_execute_describe"
 CHECK_TOOL = "plan_execute_check"
+#: The primitive of ``patterns/orchestrator.json``: every subtask of a round, through the host's workers.
+DELEGATE_TOOL = "orchestrator_delegate"
 
 #: The one key of the wrapper object a read value travels in.
 _VALUE = "v"
@@ -117,6 +128,10 @@ class _Primitive(NamedTuple):
     writes: tuple[str, ...]
     bind: Callable[[PatternAgent], _Body]
     description: str
+    #: it runs the agent's tools
+    runs_tools: bool = True
+    #: the host objects (``callables=``) its body reads
+    callables: tuple[str, ...] = ()
 
 
 def _bind_plan(agent: PatternAgent) -> _Body:
@@ -137,6 +152,19 @@ def _bind_check(agent: PatternAgent) -> _Body:
         check_step,
         handlers=AgentHandlers(tools) if tools is not None else None,
         checker=make_result_checker(cap, toolless=tools is None),
+    )
+
+
+def _bind_delegate(agent: PatternAgent) -> _Body:
+    return partial(
+        delegate_to_workers,
+        worker_factory=agent._callables.get("worker_factory"),
+        max_workers=require_int_limit(
+            "max_workers",
+            agent._options.get("max_workers", Defaults.MAX_WORKERS),
+            minimum=1,
+        ),
+        holder=run_holder({} if agent._scope is None else agent._scope),
     )
 
 
@@ -182,6 +210,29 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         bind=_bind_check,
         description="Run and check the current step of the plan.",
     ),
+    # DECISION plan-2026-12-08T081741-86494fb1/D-007
+    # The whole delegation of a round is ONE tool call: the loop over the subtasks stays in Python, so one
+    # `handler_timeout` bounds it and a run-ending error of a worker stops the next one. Do NOT split it
+    # into a state per worker (step arithmetic over `max_workers`, and the error has no way out), do NOT
+    # mark it as running the agent's tools (a flagged tool passed as `tools=` for the workers would be
+    # refused) and do NOT keep the error holder on the agent (D-042 of plan 06a5ec0a). See decisions.md D-007.
+    DELEGATE_TOOL: _Primitive(
+        reads=(
+            ContextKeys.SUBTASKS,
+            ContextKeys.WORKER_RESULTS,
+            ContextKeys.SKIPPED_SUBTASKS,
+            ContextKeys.ITERATION_COUNT,
+        ),
+        writes=(
+            ContextKeys.WORKER_RESULTS,
+            ContextKeys.SKIPPED_SUBTASKS,
+            ContextKeys.WORKER_DELEGATION,
+        ),
+        bind=_bind_delegate,
+        description="Run the subtasks through the workers.",
+        runs_tools=False,
+        callables=("worker_factory",),
+    ),
 }
 
 
@@ -217,6 +268,20 @@ def applied_primitives(envelope: PatternEnvelope) -> tuple[str, ...]:
         and isinstance(target := call.get("target"), str)
     }
     return tuple(name for name in _PRIMITIVES if name in targets)
+
+
+def runs_tools(names: Sequence[str]) -> bool:
+    """Whether one of the private primitives *names* runs the agent's tools."""
+    return any(_PRIMITIVES[name].runs_tools for name in names)
+
+
+def primitive_callables(envelope: PatternEnvelope) -> frozenset[str]:
+    """The ``callables=`` names the private primitives of the file read."""
+    return frozenset(
+        key
+        for name in applied_primitives(envelope)
+        for key in _PRIMITIVES[name].callables
+    )
 
 
 def primitive_writes(envelope: PatternEnvelope) -> frozenset[str]:

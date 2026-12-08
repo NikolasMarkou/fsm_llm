@@ -157,9 +157,12 @@
  },
  "orchestrator": {
   "default": {
-   "warning silent-state": "collect delegate orchestrate"
+   "error undeclared-input": "collect:should_terminate delegate:skipped_subtasks synthesize:all_collected synthesize:call_result synthesize:forced_stop_reason synthesize:should_terminate",
+   "warning silent-state": "collect orchestrate"
   },
-  "document": {}
+  "document": {
+   "warning contract/undeclared-input": "collect:agent_trace collect:should_terminate delegate:iteration_count delegate:skipped_subtasks delegate:worker_results synthesize:all_collected synthesize:call_result synthesize:forced_stop_reason synthesize:iteration_count synthesize:should_terminate"
+  }
  },
  "plan_execute": {
   "default": {

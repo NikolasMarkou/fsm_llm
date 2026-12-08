@@ -121,62 +121,6 @@
    200
   ]
  ],
- "orchestrator": [
-  [
-   "AgentIterationLimiter",
-   [
-    "pre_transition"
-   ],
-   [],
-   [],
-   [],
-   50
-  ],
-  [
-   "OrchestratorDelegator",
-   [
-    "post_transition"
-   ],
-   [],
-   [
-    "delegate"
-   ],
-   [],
-   100
-  ],
-  [
-   "OrchestratorDecisionReset",
-   [
-    "post_transition"
-   ],
-   [],
-   [
-    "orchestrate"
-   ],
-   [],
-   100
-  ],
-  [
-   "AgentError",
-   [
-    "error"
-   ],
-   [],
-   [],
-   [],
-   200
-  ],
-  [
-   "AgentContextCompactor",
-   [
-    "pre_processing"
-   ],
-   [],
-   [],
-   [],
-   200
-  ]
- ],
  "parallel_react": [
   [
    "AgentIterationLimiter",

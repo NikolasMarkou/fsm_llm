@@ -1,14 +1,13 @@
-"""The worker delegator of the orchestrator pattern (plan a555dcfe step 13).
+"""The delegation of the orchestrator pattern: the body of its private primitive (``pattern_primitives``).
 
-Interface contract: ``delegate_to_workers(context, worker_factory, max_workers, holder) -> dict``
-is the body of the handler ``agents.orchestrator_delegator`` (``handlers/library.py`` binds it to
-the run's holder and options). It runs ``worker_factory`` once per subtask, one after another, on
-entry to ``delegate``; with no factory it stores a placeholder per subtask for the model to fill.
-Subtasks beyond ``max_workers`` are not run: they go to ``skipped_subtasks`` (never into
-``worker_results``), with a WARNING and a trace count. A worker's ``AgentTimeoutError`` or
-``BudgetExhaustedError`` goes into ``holder`` and no further worker starts; any other worker
-exception is a failed result. Returns the context update (``worker_results``,
-``skipped_subtasks``, ``agent_trace``, ``subtasks`` cleared). Never raises for a worker.
+Interface contract: ``delegate_to_workers(context, worker_factory, max_workers, holder) -> dict`` runs
+``worker_factory`` once per subtask of ``context["subtasks"]``, one after another; with no factory it stores a
+placeholder per subtask for the model to fill. Subtasks beyond ``max_workers`` are not run: they go to
+``skipped_subtasks`` (never into ``worker_results``), with a WARNING and a trace count. A worker's run-ending
+error (``RUN_ENDING_ERRORS``) goes into ``holder`` and no further worker starts; any other worker exception is a
+failed result. Never raises for a worker. Returns ``worker_results`` (every round), ``skipped_subtasks``,
+and ``worker_delegation``: ``{"entry": <the new agent_trace entry>, "turns": <iteration_count, 3 more per round>}``,
+which the ``collect`` state spreads (``iteration_count`` is handler-only, so a ``call`` may not return it).
 """
 
 from __future__ import annotations
@@ -20,8 +19,8 @@ from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.logging import logger
 
 if TYPE_CHECKING:
-    from ..definitions import AgentResult
-    from .run_guards import RunEndingErrorHolder
+    from .definitions import AgentResult
+    from .handlers import RunEndingErrorHolder
 
 __all__ = ["delegate_to_workers"]
 
@@ -106,23 +105,16 @@ def delegate_to_workers(
         if subtask_str not in ran
     ]
 
-    # Track in agent trace
-    trace = context.get(ContextKeys.AGENT_TRACE, [])
-    if not isinstance(trace, list):
-        trace = []
-    trace.append(
-        {
-            "action": "delegate",
-            "subtasks_delegated": len(subtasks),
-            "subtasks_skipped": len(skipped),
-            "results_count": len(new_results),
-        }
-    )
-
     return {
         ContextKeys.WORKER_RESULTS: all_results,
         ContextKeys.SKIPPED_SUBTASKS: skipped_all,
-        ContextKeys.AGENT_TRACE: trace,
-        # Clear subtasks so orchestrate can set new ones if needed
-        ContextKeys.SUBTASKS: None,
+        ContextKeys.WORKER_DELEGATION: {
+            "entry": {
+                "action": "delegate",
+                "subtasks_delegated": len(subtasks),
+                "subtasks_skipped": len(skipped),
+                "results_count": len(new_results),
+            },
+            "turns": context.get(ContextKeys.ITERATION_COUNT, 0) + 3,
+        },
     }

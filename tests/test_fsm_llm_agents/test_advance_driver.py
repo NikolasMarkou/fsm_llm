@@ -2391,18 +2391,20 @@ def _orchestrator_run() -> tuple:
 
 class TestOrchestratorOnTheCoreLoop:
     """The collector rules again after every delegation round
-    (``orchestrate`` entry clears its verdict), workers run inside the
-    ``orchestrate`` step, and the answer is the ``synthesize`` reply."""
+    (``orchestrate`` entry clears its verdict), workers run after the step that
+    decided the ``delegate`` call, and the answer is the ``synthesize`` reply."""
 
     def test_collect_rules_again_after_each_delegation_round(self):
         result, run = _orchestrator_run()
 
         assert run.events == [
             ("step", "orchestrate"),
+            ("step", "delegate"),
             ("worker", "pick dates"),
             ("step", "delegate"),
             ("step", "collect"),
             ("step", "orchestrate"),
+            ("step", "delegate"),
             ("worker", "book hotel"),
             ("step", "delegate"),
             ("step", "collect"),

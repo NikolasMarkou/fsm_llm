@@ -7,10 +7,10 @@ collects results, and synthesizes a final answer.
 FSM flow: orchestrate -> delegate -> collect -> synthesize
                                              -> orchestrate (if more work needed)
 
-The machine is the pattern file ``patterns/orchestrator.json`` run by ``PatternAgent`` (plan
-a555dcfe step 13); the delegator and the decision reset are the library factories
-``agents.orchestrator_*`` and the error a worker ends the run with is re-raised by the
-``after_run`` hook ``agents.raise_run_ending_error``.
+The machine is the graph template ``patterns/orchestrator.json`` run by ``PatternAgent``: the ``delegate``
+state applies the private tool ``orchestrator_delegate`` (``orchestrator_workers``), which runs the workers,
+and the error a worker ends the run with is re-raised by the ``after_run`` hook
+``agents.raise_run_ending_error``. No handler is bound.
 """
 
 from __future__ import annotations
@@ -43,6 +43,10 @@ class OrchestratorAgent(PatternAgent):
         agent = OrchestratorAgent(worker_factory=my_worker)
         result = agent.run("Analyze the pros and cons of remote work")
         print(result.answer)
+
+    ``handler_timeout=`` bounds the whole delegation of a round. A delegation that fails (the
+    timeout, or results over 1,000,000 characters of JSON) ends the run with stop reason
+    ``no_result`` and no worker is run again.
     """
 
     # Host objects an executable of this pattern reads when the run supplies them (D-018).
@@ -96,10 +100,3 @@ class OrchestratorAgent(PatternAgent):
         logger.info(
             f"OrchestratorAgent started with max_workers={max_workers}, model={self.config.model}"
         )
-
-    def _context_seed(self) -> dict[str, Any]:
-        """The file's seed and the iteration budget the limiter reads (``limit_key``)."""
-        return {
-            **super()._context_seed(),
-            ContextKeys.ITERATION_BUDGET: self.config.max_iterations,
-        }

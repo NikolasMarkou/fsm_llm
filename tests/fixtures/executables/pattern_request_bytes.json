@@ -1,43 +1,4 @@
 {
- "orchestrator": {
-  "outcome": {
-   "answer": "Answer: ok",
-   "status": "failed",
-   "stop_reason": "no_result",
-   "tools": [
-    [
-     "delegate",
-     {}
-    ],
-    [
-     "delegate",
-     {}
-    ]
-   ]
-  },
-  "requests": [
-   {
-    "call": "extract_field",
-    "label": "field:subtasks",
-    "sha256": "6430daf5b29fe914dab105d710316ecee354f8656fff9c8a66012a11e01b2469"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:all_collected",
-    "sha256": "aa052e3ce9d7476c745fb0cce64ddd40517e55085cbc0a2b356b7e18105bf094"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:subtasks",
-    "sha256": "bae0e02a060c9c2ca3836701069b6fd3490f809efcc752c59bba3e79572f6cd1"
-   },
-   {
-    "call": "generate_response",
-    "label": "reply",
-    "sha256": "c6e0544be67732f94478dde6b0133c9e1be066787aed2976967ab11ce45275cf"
-   }
-  ]
- },
  "parallel_react": {
   "outcome": {
    "answer": "Answer: ok",

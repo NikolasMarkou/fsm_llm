@@ -30,8 +30,8 @@ Interface contract:
   ``approval`` variant exactly under ``_hitl_active``; a file that runs tools (its ``requires.tools`` is not ``none``, or it
   binds a factory of ``library.TOOL_RUNNING``) and binds no gate runs ``_refuse_flagged_tools`` at both places (D-021), and so
   does a file that binds a runner with no approval path (``agents.native_fc``) even beside the gate (D-035) or a graph
-  that applies a private primitive which runs tools (``pattern_primitives``); a ``HumanInTheLoop`` given to such a
-  graph, or to a handler file with no gate, is refused at construction (a file whose ``requires.tools`` is ``none`` refuses ``tools=`` and ``hitl=``
+  that applies a private primitive which runs tools (``pattern_primitives``); a ``HumanInTheLoop`` given to a graph
+  that applies any private primitive, or to a handler file with no gate, is refused at construction (a file whose ``requires.tools`` is ``none`` refuses ``tools=`` and ``hitl=``
   with the base ``TypeError`` of ``reject_misplaced_kwargs``). The grant check stays in ``AgentHandlers.approval_refusal``.
 - ``run(task, initial_context=None) -> AgentResult`` and ``run_stream(...)``: one call-local
   ``HandlerContext`` per call (never stored on ``self``, D-014 of plan 089d0ec7). A subclass that
@@ -75,9 +75,11 @@ from fsm_llm.agents.pattern_inputs import (
 )
 from fsm_llm.agents.pattern_primitives import (
     CHECK_TOOL,
+    DELEGATE_TOOL,
     applied_primitives,
     drop_record_value,
     plan_step_ceiling,
+    runs_tools,
 )
 from fsm_llm.agents.pattern_tools import records_results
 from fsm_llm.agents.run_hooks import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, Retry
@@ -166,6 +168,9 @@ def _config_from_options(
 class PatternAgent(BaseAgent):
     """Run a pattern file on ``_standard_run``; see the module docstring."""
 
+    #: The scope of the attempt a copy of the agent runs (``_for_attempt``).
+    _scope: dict[str, Any] | None = None
+
     def __init__(
         self,
         envelope: PatternEnvelope,
@@ -203,7 +208,9 @@ class PatternAgent(BaseAgent):
         )
         # a private primitive of a graph runs tools with no approval path (`pattern_primitives`)
         self._primitives = applied_primitives(envelope)
-        self._ungated_runner = bool(bound & UNGATED_TOOL_RUNNING or self._primitives)
+        self._ungated_runner = bool(bound & UNGATED_TOOL_RUNNING) or runs_tools(
+            self._primitives
+        )
         # a hook that can ask for a retry needs the finished result: a stream goes through `run` (D-035)
         self._retrying = any(hook.hook in RETRY_HOOKS for hook in body.run.hooks)
         self._react_loop = _TOOL_EXECUTOR in bound and _THINK_LIMITER in bound
@@ -282,11 +289,14 @@ class PatternAgent(BaseAgent):
 
     def _refuse_run_start(self) -> None:
         """The flagged-tool refusal of the file's HITL shape (construction and every run start)."""
+        # a graph with a private primitive gets that registry alone: no tool of the agent can be named,
+        # so a flagged one is refused only for a file that CLAIMS tools (D-035) or a primitive that runs them
+        private = self._graph and bool(self._primitives)
         if self._ungated_runner or (
-            self._executes_tools and not self._gate and not self._graph
+            self._executes_tools and not self._gate and (private or not self._graph)
         ):
             self._refuse_flagged_tools()
-        if self._gate or self._graph:
+        if self._gate or (self._graph and not private):
             self._refuse_unapprovable_flagged_tools()
         if self._graph:
             refuse_unsupported(self)
@@ -473,7 +483,7 @@ class PatternAgent(BaseAgent):
         """One attempt: the FSM of the file run on *task* with this attempt's call-local context
         (the seam a ``before_run`` or retry chain wraps, D-032)."""
         fsm_def, context, _ = self._run_inputs(task, initial_context, handlers)
-        return self._standard_run(
+        return self._for_attempt(handlers)._standard_run(
             task,
             fsm_def,
             context,
@@ -482,6 +492,15 @@ class PatternAgent(BaseAgent):
             **self._run_kwargs(),
             **self._budget_kwargs(),
         )
+
+    def _for_attempt(self, handlers: HandlerContext) -> PatternAgent:
+        """``self``, or for a file that delegates to workers a shallow copy that knows this attempt's
+        scope, so the private primitive and the ``after_run`` hook share the run's error holder."""
+        if DELEGATE_TOOL not in self._primitives:
+            return self
+        attempt = copy.copy(self)
+        attempt._scope = handlers.scope
+        return attempt
 
     # DECISION plan-2026-11-24T043150-a555dcfe/D-032
     # `run` is the ONE seam of the run hooks: `before_run` once, then attempts, each with its own
@@ -535,7 +554,7 @@ class PatternAgent(BaseAgent):
         fsm_def, context, handlers = self._run_inputs(base, initial_context)
         handlers.scope.update({RUN_TASK: task, RUN_ATTEMPT: 0})
         try:
-            yield from self._standard_run_stream(
+            yield from self._for_attempt(handlers)._standard_run_stream(
                 base,
                 fsm_def,
                 context,

@@ -163,6 +163,7 @@ class ContextKeys(metaclass=MirroredConstants):
     # Subtasks over max_workers that never ran; kept out of worker_results
     # (D-049 of plan 06a5ec0a).
     SKIPPED_SUBTASKS = "skipped_subtasks"
+    WORKER_DELEGATION = "worker_delegation"  # what one round tells ``collect``
     ALL_COLLECTED = "all_collected"
 
     # Debate

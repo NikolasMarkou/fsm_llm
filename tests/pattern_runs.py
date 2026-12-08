@@ -719,7 +719,7 @@ PRESET_ROWS: tuple[str, ...] = (
 
 def _converted_cases() -> dict[str, Case]:
     """The patterns that ship as handler-free graph templates (maker_checker, evaluator_optimizer,
-    prompt_chain, debate, rewoo, plan_execute), run by their own classes. Their rows left the handler goldens (``pattern_request_bytes.json``,
+    prompt_chain, debate, rewoo, plan_execute, orchestrator), run by their own classes. Their rows left the handler goldens (``pattern_request_bytes.json``,
     ``pattern_handler_order.json``) for ``pattern_graph_request_bytes.json``; the request hashes of
     each row are the ones the handler golden held, with one named exception: in a chain, the reply of
     the state entered after a gate no longer carries an ``<extracted_data>`` block (the extraction was
@@ -756,6 +756,11 @@ def _converted_cases() -> dict[str, Case]:
         "plan_execute_semantic": Case(
             lambda m: A.PlanExecuteAgent(_semantic(), **_kw(m)), tool="t0"
         ),
+        "orchestrator": Case(
+            lambda m: A.OrchestratorAgent(
+                worker_factory=lambda sub: A.AgentResult(answer="done"), **_kw(m)
+            )
+        ),
         "debate": Case(lambda m: A.DebateAgent(**_kw(m))),
         "debate_stream": Case(lambda m: A.DebateAgent(**_kw(m)), stream=True),
         "debate_personas": Case(
@@ -787,6 +792,7 @@ CONVERTED_ROWS: tuple[str, ...] = (
     "plan_execute",
     "plan_execute_empty",
     "plan_execute_semantic",
+    "orchestrator",
 )
 
 
@@ -815,12 +821,6 @@ def _base_cases() -> dict[str, Case]:
         # the very rows the preset had (recorded before the conversion)
         "react_base_approval": Case(
             lambda m: HandlerReactAgent(_tools(flagged=True), hitl=_hitl(), **_kw(m))
-        ),
-        "orchestrator": Case(
-            lambda m: A.OrchestratorAgent(
-                worker_factory=lambda sub: A.AgentResult(answer="done"),
-                **_kw(m),
-            )
         ),
         "parallel_react": Case(
             lambda m: A.ParallelReactAgent(_tools(many=True), **_kw(m))

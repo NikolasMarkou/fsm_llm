@@ -161,6 +161,7 @@ GRAPH_PATTERNS = (
     "debate",
     "rewoo",
     "plan_execute",
+    "orchestrator",
 )
 
 
@@ -628,7 +629,8 @@ class TestTheStepBudget:
 
     def test_the_handler_path_keeps_its_multiplier(self):
         handler = PatternAgent(
-            load_envelope("orchestrator"),
+            load_envelope("react_base"),
+            tools=runs._tools(),
             llm_interface=runs.ScriptedModel(),
         )
         assert handler._step_ceiling(5)[0] == 15

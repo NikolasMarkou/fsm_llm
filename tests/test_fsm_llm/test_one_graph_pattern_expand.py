@@ -322,7 +322,7 @@ class TestIdentity:
 # dropped their `max_iterations` schema entry), a deliberate change of the file; no other row moved.
 # Step 4 re-took `maker_checker` and step 6 `evaluator_optimizer`, which became graph templates (both
 # identities moved). `debate` was re-taken the same way when it became one, and again when its round
-# clear moved to the `clear` field (plan 45124f77 step 1.1), and `rewoo` and `plan_execute` when they became one (plan 86494fb1).
+# clear moved to the `clear` field (plan 45124f77 step 1.1), and `rewoo`, `plan_execute` and `orchestrator` when they became one (plan 86494fb1).
 _BUILTIN_DIGESTS = {
     "auto_memory": (
         "f546b58ccd6ce8439e6aa5c718ef6600b0b1a9e1e532dda3b740bd20a543fc8d",
@@ -353,8 +353,8 @@ _BUILTIN_DIGESTS = {
         "d1554f75fa9d730d7eb9b250c6cecc6e92300fd0c2470b78b65f2ee4b0b264a1",
     ),
     "orchestrator": (
-        "80bc4513278e90a4988067845557cf6487b266b351fcdd370637084dafabb147",
-        "2a53a8a1f6c3e3b50bda57d53060b05aaabd9b6180451af24ae89482b06c715f",
+        "507e35830841c33398036e805ad67f7c21e3ccda4c7883625eb313a5f3b8d726",
+        "820af1466893bddf37fa9083b9ff115ebf94b8c73c7b10ad64dc0dbe8f61b351",
     ),
     "plan_execute": (
         "76182cc3c80ee10e7136ff61b41adb48f0958f62de32fc96fa1e9da64d2ce908",
@@ -437,6 +437,7 @@ class TestNoTemplateKeepsEveryDigest:
             "debate",
             "rewoo",
             "plan_execute",
+            "orchestrator",
         }
 
     def test_an_option_with_a_marker_still_fills_a_plain_hole_as_before(self):

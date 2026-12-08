@@ -1973,6 +1973,11 @@
             100
           ],
           [
+            "delegate",
+            "synthesize",
+            100
+          ],
+          [
             "orchestrate",
             "delegate",
             100
@@ -2030,6 +2035,11 @@
             [
               "delegate",
               "collect",
+              100
+            ],
+            [
+              "delegate",
+              "synthesize",
               100
             ],
             [

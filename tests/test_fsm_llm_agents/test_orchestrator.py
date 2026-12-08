@@ -6,7 +6,6 @@ from __future__ import annotations
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
-    HandlerNames,
     OrchestratorStates,
 )
 from fsm_llm.agents.definitions import AgentConfig, AgentResult
@@ -185,9 +184,6 @@ class TestOrchestratorConstants:
     def test_defaults_max_workers(self):
         assert Defaults.MAX_WORKERS == 5
 
-    def test_handler_name_orchestrator_delegator(self):
-        assert HandlerNames.ORCHESTRATOR_DELEGATOR == "OrchestratorDelegator"
-
 
 class TestOrchestratorDelegation:
     """Tests for the internal delegation handler logic."""
@@ -248,7 +244,8 @@ class TestOrchestratorDelegation:
         assert [r["subtask"] for r in worker_results] == ["t1", "t2"]
         assert not any("skipped" in r for r in worker_results)
         assert result[ContextKeys.SKIPPED_SUBTASKS] == ["t3", "t4", "t5"]
-        assert result[ContextKeys.AGENT_TRACE][-1]["subtasks_skipped"] == 3
+        entry = result[ContextKeys.WORKER_DELEGATION]["entry"]
+        assert entry["subtasks_skipped"] == 3
 
     def test_later_round_that_runs_a_skipped_subtask_unlists_it(self):
         agent = OrchestratorAgent(worker_factory=_dummy_worker, max_workers=1)
@@ -295,29 +292,3 @@ class TestAllCollectedTypedExtraction:
         assert len(workers) == 2
         assert states.count(OrchestratorStates.COLLECT) == 2
         assert result.success
-
-
-class TestIterationLimiterBoundary:
-    """D-013 (item 15): the early limiter fires at count ``max - 1``, not before."""
-
-    def test_limiter_triggers_at_max_minus_one_not_max_minus_two(self):
-        agent = OrchestratorAgent(worker_factory=_dummy_worker)
-        limiter = agent._make_iteration_limiter()
-        limit = 7  # run() seeds `_max_iterations`; it overrides the default
-
-        before = limiter({"_max_iterations": limit, ContextKeys.ITERATION_COUNT: 4})
-        assert before == {ContextKeys.ITERATION_COUNT: limit - 2}
-
-        at = limiter({"_max_iterations": limit, ContextKeys.ITERATION_COUNT: 5})
-        assert at[ContextKeys.ITERATION_COUNT] == limit - 1
-        assert at[ContextKeys.ALL_COLLECTED] is True
-        assert at[ContextKeys.SHOULD_TERMINATE] is True
-
-    def test_limiter_default_limit_without_context_key(self):
-        limiter = OrchestratorAgent()._make_iteration_limiter()
-        limit = Defaults.MAX_ITERATIONS
-
-        before = limiter({ContextKeys.ITERATION_COUNT: limit - 3})
-        assert ContextKeys.ALL_COLLECTED not in before
-        at = limiter({ContextKeys.ITERATION_COUNT: limit - 2})
-        assert at[ContextKeys.ALL_COLLECTED] is True

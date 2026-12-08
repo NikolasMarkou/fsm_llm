@@ -2044,6 +2044,21 @@
       "delta": 2,
       "reason": "plan_execute ported to a graph: D-006 added on check_step and plan_step_ceiling",
       "token": "plan-2026-12-08T081741-86494fb1/D-006"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 86494fb1 step 4: orchestrator decision reset handler removed (its comment held the 3e4eb3e5/D-013 and c1d5bfbc/D-009 tokens; the clear is in orchestrator.json), D-007 added",
+      "token": "plan-2026-09-24T045559-3e4eb3e5/D-013"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 86494fb1 step 4: orchestrator decision reset handler removed (its comment held the 3e4eb3e5/D-013 and c1d5bfbc/D-009 tokens; the clear is in orchestrator.json), D-007 added",
+      "token": "plan-2026-09-24T091842-c1d5bfbc/D-009"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 86494fb1 step 4: orchestrator decision reset handler removed (its comment held the 3e4eb3e5/D-013 and c1d5bfbc/D-009 tokens; the clear is in orchestrator.json), D-007 added",
+      "token": "plan-2026-12-08T081741-86494fb1/D-007"
     }
   ]
 }

@@ -172,6 +172,7 @@
     },
     "fsm_llm.agents.handlers.hooks": "fsm_llm.agents.run_hooks.hooks",
     "fsm_llm.agents.handlers.memory": "fsm_llm.agents.run_hooks.memory",
+    "fsm_llm.agents.handlers.orchestrator": "fsm_llm.agents.orchestrator_workers",
     "fsm_llm.agents.handlers.plan_execute": "fsm_llm.agents.plan_execute_steps",
     "fsm_llm.agents.handlers.rewoo": "fsm_llm.agents.rewoo_plan",
     "fsm_llm.agents.hitl": {
@@ -999,9 +1000,7 @@
     "fsm_llm.agents.handlers.library",
     "fsm_llm.agents.handlers.library_react",
     "fsm_llm.agents.handlers.library_support",
-    "fsm_llm.agents.handlers.library_workers",
     "fsm_llm.agents.handlers.native_fc",
-    "fsm_llm.agents.handlers.orchestrator",
     "fsm_llm.agents.maker_checker",
     "fsm_llm.agents.mcp",
     "fsm_llm.agents.memory_persistence",

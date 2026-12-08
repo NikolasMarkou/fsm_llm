@@ -69,7 +69,7 @@ Interface contract:
 - ``refuse_unsupported(agent)``: ``AgentError`` for an ``approver`` keyword or a ``RoleCatalog`` with
   tools on a graph that applies ``debate_position``, and for what a graph run has no form for: a host callable
   (``callables=``) that is neither wrapped as a tool (``pattern_callables``: ``evaluation_fn`` of a pattern
-  that names it in ``requires.callables``) nor declared by a bound run hook (``run_hooks.hooks.HOOK_CALLABLES``: ``memory`` for the two
+  that names it in ``requires.callables``), read by an applied private primitive (``worker_factory``), nor declared by a bound run hook (``run_hooks.hooks.HOOK_CALLABLES``: ``memory`` for the two
   memory hooks; ``ReflexionAgent(evaluation_fn=)`` is the one the handler path took, removed in graph
   mode by D-002 of plan b6b24aef: a graph holds no callable, the evaluate state is the model's own).
   The run hooks of the document (``body.run.hooks``) are NOT refused any more (plan 791517ca step 2, D1):
@@ -106,6 +106,7 @@ from fsm_llm.agents.pattern_callables import (
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.pattern_primitives import (
     applied_primitives,
+    primitive_callables,
     primitive_registry,
     primitive_writes,
 )
@@ -253,8 +254,10 @@ def refuse_unsupported(agent: PatternAgent) -> None:
         )
     if primitives or wrapped_callables(agent.envelope):
         tool_timeout(agent._api_kwargs.get("handler_timeout"))
-    allowed = hook_callables(agent.envelope.body.run.hooks) | wrapped_callables(
-        agent.envelope
+    allowed = (
+        hook_callables(agent.envelope.body.run.hooks)
+        | wrapped_callables(agent.envelope)
+        | primitive_callables(agent.envelope)
     )
     if extra := sorted(str(n) for n in agent._callables if n not in allowed):
         removed = (

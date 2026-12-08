@@ -15,11 +15,10 @@ became this package at the same dotted path; the import surface is unchanged):
   ``recorded_forced_reason``, ``concluded_on_evidence``, ``is_forced_verdict``
 - ``recording`` -- ``record_tool_step``, ``next_step_number``, ``with_feedback``
 - ``freshness`` -- ``make_fresh_keys_handler``
-- ``run_guards`` -- ``run_evaluation_fn``, ``RUN_ENDING_ERRORS`` and
-  ``RunEndingErrorHolder``
+- ``run_guards`` -- ``run_evaluation_fn``, ``RUN_ENDING_ERRORS``,
+  ``RunEndingErrorHolder``, ``run_holder`` and the hook ``agents.raise_run_ending_error``
 - ``native_fc`` -- ``NativeFCHandlers`` (the eight handlers of a native function-calling run, built by the library
   group ``agents.native_fc``; not in ``__all__``)
-- ``orchestrator`` -- ``delegate_to_workers``, the body of ``agents.orchestrator_delegator`` (not in ``__all__``)
 - the four run hooks of the react presets (``agents.verify_retry``, ``agents.periodic_reflection``,
   ``agents.memory_recall``, ``agents.memory_remember``) and the memory helpers their bodies call are NOT here: they
   are ``fsm_llm.agents.run_hooks`` (plan 791517ca, step 1), registered in ``HANDLERS`` by ``library``
@@ -27,7 +26,7 @@ became this package at the same dotted path; the import surface is unchanged):
   ``fsm_llm.agents.handlers.context``; it is not in ``__all__``)
 - ``library`` -- the named factories a pattern file binds (``agents.tool_executor``, ...),
   registered at import in the ``HANDLERS`` namespace of ``fsm_llm.engine.executables.namespaces``
-  (``from fsm_llm.agents.handlers.library import LIBRARY``; not in ``__all__``); the factories live in ``library_react``, ``library_workers``
+  (``from fsm_llm.agents.handlers.library import LIBRARY``; not in ``__all__``); the factories live in ``library_react``
   and ``library_support`` (not in ``__all__``)
 
 A private name is imported from its defining module; a patch aims at the module

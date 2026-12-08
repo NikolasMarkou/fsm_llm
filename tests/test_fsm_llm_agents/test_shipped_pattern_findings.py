@@ -71,6 +71,7 @@ GRAPHS = (
     "debate",
     "rewoo",
     "plan_execute",
+    "orchestrator",
 )
 
 

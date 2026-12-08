@@ -1,16 +1,23 @@
 """Run-level guards of the agent patterns: a caller's evaluation gate that fails closed and the
-holder that carries a budget or timeout error out of a handler (plan d454fd62 step 88; the function
-and class bodies are the old ``agents/handlers.py`` ones)."""
+holder that carries a budget or timeout error out of a handler or a private primitive.
+
+``run_holder(scope)`` is the one holder of a run, kept in the run's ``scope`` (``HandlerContext.scope``),
+and ``raise_run_ending_error`` is the library HOOK ``agents.raise_run_ending_error`` that re-raises it."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
 from fsm_llm.engine.context import RunCancelledError
 from fsm_llm.logging import logger
+
+if TYPE_CHECKING:
+    from fsm_llm.core.definitions.executable_pattern import HandlerBinding
+
+    from .context import HandlerContext
 
 
 def run_evaluation_fn(
@@ -69,10 +76,10 @@ RUN_ENDING_ERRORS: tuple[type[Exception], ...] = (
 
 
 class RunEndingErrorHolder:
-    """Carries a budget or timeout error out of an FSM handler to the driver.
+    """Carries a budget or timeout error out of an FSM handler or a tool to the driver.
 
     Core's default handler error mode (``continue``) swallows a handler's
-    raise, so a sub-agent's ``AgentTimeoutError`` / ``BudgetExhaustedError``
+    raise and a tool never raises, so a sub-agent's ``AgentTimeoutError`` / ``BudgetExhaustedError``
     cannot propagate from inside the handler that ran it. The handler stores it
     here and stops starting new work; the driver re-raises it once
     ``_run_conversation_loop`` returns.
@@ -107,3 +114,22 @@ class RunEndingErrorHolder:
     def raise_if_set(self) -> None:
         if self.error is not None:
             raise self.error
+
+
+def run_holder(scope: dict[str, Any]) -> RunEndingErrorHolder:
+    """The one ``RunEndingErrorHolder`` of a run, kept in its *scope*."""
+    holder: RunEndingErrorHolder = scope.setdefault(
+        "run_ending_error_holder", RunEndingErrorHolder()
+    )
+    return holder
+
+
+def raise_run_ending_error(
+    ctx: HandlerContext, binding: HandlerBinding | None = None
+) -> Callable[[], None]:
+    """``agents.raise_run_ending_error`` (a HOOK, ``at: after_run``): re-raise what a worker left in the holder."""
+    # DECISION plan-2026-09-29T103145-06a5ec0a/D-042: re-raise a worker's
+    # AgentTimeoutError/BudgetExhaustedError HERE, after the run. Do NOT
+    # re-raise inside the delegation (the tool seam swallows it)
+    # and do NOT keep the holder on self (shared across runs, D-014).
+    return run_holder(ctx.scope).raise_if_set

@@ -29,8 +29,6 @@ class HandlerNames:
     ERROR = "AgentError"
 
     # Pattern-specific handlers
-    ORCHESTRATOR_DELEGATOR = "OrchestratorDelegator"
-    ORCHESTRATOR_DECISION_RESET = "OrchestratorDecisionReset"
     ADAPT_DECOMPOSE_TRACKER = "ADaPTAssessor"
     ADAPT_SUBTASK_EXECUTOR = "subtask_executor"
     CONTEXT_COMPACTOR = "AgentContextCompactor"

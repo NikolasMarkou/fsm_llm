@@ -2,7 +2,7 @@
 
 The agent classes kept thin ``_delegate_to_workers``,
 ``_execute_all_plans`` and ``_make_result_checker`` methods that only tests called (plan 32019baf
-step 41): a run registers the handler library entries, which call the same bodies. The tests
+step 41): a run applies the same bodies as private tools (plan 86494fb1). The tests
 read them through these functions, with the arguments the methods passed.
 
 Interface contract: each function takes the agent first and the arguments of the method it
@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 from fsm_llm.agents.handlers import RunEndingErrorHolder
-from fsm_llm.agents.handlers.orchestrator import (
+from fsm_llm.agents.orchestrator_workers import (
     delegate_to_workers as _delegate_to_workers,
 )
 from fsm_llm.agents.plan_execute_steps import make_result_checker

@@ -2,9 +2,9 @@
 
 ``agents.<name>`` -> ``factory(ctx, binding=None) -> list[Handler]``, registered at import in the
 ``HANDLERS`` namespace of ``fsm_llm.engine.executables.namespaces``. This module holds the two tables
-(``LIBRARY``, ``HOOKS``) and ``register_library``; the factories live in four modules by family:
+(``LIBRARY``, ``HOOKS``) and ``register_library``; the factories live in these modules by family:
 ``library_react`` (the react family, ``agents.approval_gate`` and
-the native function-calling group ``agents.native_fc``), ``library_workers`` (the orchestrator pair and the HOOK
+the native function-calling group ``agents.native_fc``), ``run_guards`` (the HOOK
 ``agents.raise_run_ending_error``), ``run_hooks`` (the cut-plan answer of REWOO and the four hooks of the react
 presets, D-032)
 and ``library_support`` (the
@@ -57,11 +57,7 @@ from .library_react import (
     think_turn_limiter,
     tool_executor,
 )
-from .library_workers import (
-    orchestrator_decision_reset,
-    orchestrator_delegator,
-    raise_run_ending_error,
-)
+from .run_guards import raise_run_ending_error
 
 if TYPE_CHECKING:
     from fsm_llm.handlers import BaseHandler
@@ -85,8 +81,6 @@ LIBRARY: tuple[tuple[str, Callable[..., list[BaseHandler]]], ...] = (
     ("agents.feedback_consumed", feedback_consumed),
     ("agents.approval_fresh_keys", approval_fresh_keys),
     ("agents.native_fc", native_fc),
-    ("agents.orchestrator_delegator", orchestrator_delegator),
-    ("agents.orchestrator_decision_reset", orchestrator_decision_reset),
     ("agents.approval_gate", approval_gate),
 )
 
