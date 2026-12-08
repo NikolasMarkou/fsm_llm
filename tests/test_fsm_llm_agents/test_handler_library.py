@@ -171,7 +171,6 @@ class TestTheNamespaces:
             "agents.native_fc",
             "agents.orchestrator_delegator",
             "agents.orchestrator_decision_reset",
-            "agents.rewoo_executor",
             "agents.plan_step_executor",
             "agents.plan_step_fresh_keys",
             "agents.plan_step_checker",

@@ -33,7 +33,6 @@ class HandlerNames:
     PLAN_STEP_CHECKER = "PlanStepChecker"
     PLAN_STEP_FRESH_KEYS = "PlanStepFreshKeys"
     PLAN_REPLANNER = "PlanReplanCounter"
-    REWOO_EXECUTOR = "REWOOExecutor"
     ORCHESTRATOR_DELEGATOR = "OrchestratorDelegator"
     ORCHESTRATOR_DECISION_RESET = "OrchestratorDecisionReset"
     ADAPT_DECOMPOSE_TRACKER = "ADaPTAssessor"

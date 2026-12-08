@@ -2,10 +2,11 @@
 
 The Phase P1 review found that ``PatternAgent`` decided "this file runs tools" from the CLAIM
 ``requires.tools == "some"`` or from the binding ``agents.tool_executor`` alone, so a file (or a
-model-origin preset on the allow-list) that lists tools by NAME and binds ``agents.rewoo_executor`` or
-``agents.native_fc`` ran a flagged tool with no grant. Three layers now hold it: the library declares which
-factories run tools (``TOOL_RUNNING``) and the agent refuses from the bindings, the two ungated factories
-fail closed themselves, and V7 refuses a model preset that rewrites its base's tool claim to ``"none"``.
+model-origin preset on the allow-list) that lists tools by NAME and binds an ungated runner ran a flagged
+tool with no grant. Three layers now hold it: the library declares which factories run tools
+(``TOOL_RUNNING``) and the agent refuses from the bindings (for the ``rewoo`` graph: from the private
+primitive its ``call`` state names), the ungated runners fail closed themselves, and V7 refuses a model
+preset that rewrites its base's tool claim to ``"none"``.
 """
 
 from __future__ import annotations
@@ -20,9 +21,10 @@ from fsm_llm.agents import create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import accepts_tools
 from fsm_llm.agents.handlers import library as lib
-from fsm_llm.agents.handlers import library_react, library_workers
+from fsm_llm.agents.handlers import library_react
 from fsm_llm.agents.handlers.context import HandlerContext
 from fsm_llm.agents.pattern_agent import PatternAgent
+from fsm_llm.agents.rewoo_plan import execute_plans
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -123,10 +125,10 @@ class TestAFileThatListsToolsByName:
         assert model.log == []
 
     def test_a_gate_beside_an_ungated_runner_is_still_refused(self):
-        """The gate is consulted by ``agents.tool_executor`` only: ``rewoo_executor`` never asks."""
+        """The gate is consulted by ``agents.tool_executor`` only: ``native_fc`` never asks."""
         doc = pf.load_document("react_base")
         doc["id"] = "user.mixed"
-        swap = {"agents.tool_executor": "agents.rewoo_executor"}
+        swap = {"agents.tool_executor": "agents.native_fc"}
         for binding in doc["body"]["handlers"]:
             binding["handler"] = swap.get(binding["handler"], binding["handler"])
         doc["requires"]["handlers"] = [
@@ -148,35 +150,82 @@ class TestTheFactoriesFailClosedThemselves:
             approval_predicate=lambda call, context: True,
         )
 
-    @pytest.mark.parametrize("hitl", [False, True])
-    def test_rewoo_executor_refuses_a_flagged_tool(self, hitl: bool):
+    def test_the_plan_executor_of_rewoo_refuses_a_flagged_tool(self):
+        plan = [{"tool_name": "danger"}]
         with pytest.raises(AgentError, match="danger"):
-            library_workers.rewoo_executor(self._ctx(_danger_registry(), hitl=hitl))
+            execute_plans({"plan_blueprint": plan}, _danger_registry())
 
     @pytest.mark.parametrize("hitl", [False, True])
     def test_native_fc_refuses_a_flagged_tool(self, hitl: bool):
         with pytest.raises(AgentError, match="danger"):
             library_react.native_fc(self._ctx(_danger_registry(), hitl=hitl))
 
-    def test_an_unflagged_registry_still_builds_both(self):
-        ctx = self._ctx(runs._tools())
+    def test_an_unflagged_registry_still_builds(self):
+        assert library_react.native_fc(self._ctx(runs._tools()))
 
-        assert library_workers.rewoo_executor(ctx)
-        assert library_react.native_fc(ctx)
+
+class TestTheRewooGraphHasNoApprovalPath:
+    """A plain ``PatternAgent`` and a preset get the same refusals as ``REWOOAgent``."""
+
+    def _preset(self) -> dict[str, Any]:
+        return {
+            "schema": "fsm-llm/executable",
+            "kind": "pattern",
+            "id": "user.rw",
+            "name": "user.rw",
+            "description": "d",
+            "requires": {"tools": "some"},
+            "body": {"extends": "rewoo"},
+        }
+
+    def _build(self, how: str, tools: ToolRegistry, **kw: Any) -> Any:
+        kw.setdefault("config", runs._config())
+        kw.setdefault("llm_interface", runs.ScriptedModel())
+        if how == "plain":
+            return PatternAgent(pf.load_envelope("rewoo"), tools=tools, **kw)
+        registry = ExecutableRegistry()
+        registry.load_sources()
+        registry.add_document(self._preset())
+        return create_agent("user.rw", tools, registry=registry, **kw)
+
+    @pytest.mark.parametrize("how", ["plain", "preset"])
+    def test_a_flagged_tool_is_refused_at_construction(self, how: str):
+        with pytest.raises(AgentError, match=_WORDING):
+            self._build(how, _danger_registry())
+
+    @pytest.mark.parametrize("how", ["plain", "preset"])
+    def test_and_at_run_start(self, how: str):
+        model = runs.ScriptedModel()
+        tools = runs._tools()
+        agent = self._build(how, tools, llm_interface=model)
+        tools.register_function(
+            lambda p: "x", name="later", description="d", requires_approval=True
+        )
+
+        with pytest.raises(AgentError, match=_WORDING):
+            agent.run("task")
+        assert model.log == []
+
+    @pytest.mark.parametrize("how", ["plain", "preset"])
+    def test_an_approver_is_refused_it_would_never_be_asked(self, how: str):
+        for tools in (runs._tools(), _danger_registry()):
+            with pytest.raises(AgentError, match="never be consulted"):
+                self._build(how, tools, hitl=runs._hitl())
+
+    def test_a_preset_runs_the_plan(self):
+        result = self._build("preset", runs._tools()).run("go")
+
+        assert result.final_context["evidence"] == {"E1": "result"}
 
 
 class TestTheLibraryDeclaresWhoRunsTools:
-    def test_the_set_names_exactly_the_three_factories_that_call_execute(self):
-        assert lib.TOOL_RUNNING == {
-            "agents.tool_executor",
-            "agents.rewoo_executor",
-            "agents.native_fc",
-        }
+    def test_the_set_names_exactly_the_factories_that_call_execute(self):
+        assert lib.TOOL_RUNNING == {"agents.tool_executor", "agents.native_fc"}
         assert lib.UNGATED_TOOL_RUNNING == lib.TOOL_RUNNING - {"agents.tool_executor"}
         assert lib.TOOL_RUNNING <= {name for name, _ in lib.LIBRARY}
 
     def test_no_other_handler_module_calls_a_registry_execute(self):
-        """A module under ``handlers/`` that runs a tool must be one of the three above."""
+        """A module under ``handlers/`` that runs a tool must be one of the two above."""
         callers = set()
         for path in sorted(_HANDLERS_DIR.glob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -187,7 +236,7 @@ class TestTheLibraryDeclaresWhoRunsTools:
                 for node in ast.walk(tree)
             ):
                 callers.add(path.stem)
-        assert callers == {"executor", "native_fc", "rewoo"}
+        assert callers == {"executor", "native_fc"}
 
 
 class TestAModelOriginPreset:

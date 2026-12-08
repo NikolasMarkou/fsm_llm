@@ -29,9 +29,9 @@ Interface contract:
   ``_refuse_unapprovable_flagged_tools`` at construction and at the start of every run and selects the
   ``approval`` variant exactly under ``_hitl_active``; a file that runs tools (its ``requires.tools`` is not ``none``, or it
   binds a factory of ``library.TOOL_RUNNING``) and binds no gate runs ``_refuse_flagged_tools`` at both places (D-021), and so
-  does a file that binds a runner with no approval path (``agents.rewoo_executor``, ``agents.native_fc``) even beside the
-  gate (D-035); a ``HumanInTheLoop`` given to a file with no
-  gate is refused at construction (a file whose ``requires.tools`` is ``none`` refuses ``tools=`` and ``hitl=``
+  does a file that binds a runner with no approval path (``agents.native_fc``) even beside the gate (D-035) or a graph
+  that applies a private primitive which runs tools (``pattern_primitives``); a ``HumanInTheLoop`` given to such a
+  graph, or to a handler file with no gate, is refused at construction (a file whose ``requires.tools`` is ``none`` refuses ``tools=`` and ``hitl=``
   with the base ``TypeError`` of ``reject_misplaced_kwargs``). The grant check stays in ``AgentHandlers.approval_refusal``.
 - ``run(task, initial_context=None) -> AgentResult`` and ``run_stream(...)``: one call-local
   ``HandlerContext`` per call (never stored on ``self``, D-014 of plan 089d0ec7). A subclass that
@@ -73,6 +73,7 @@ from fsm_llm.agents.pattern_inputs import (
     refuse_reserved_options,
     resolved_options,
 )
+from fsm_llm.agents.pattern_primitives import applied_primitives, drop_record_value
 from fsm_llm.agents.pattern_tools import records_results
 from fsm_llm.agents.run_hooks import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, Retry
 from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
@@ -188,14 +189,16 @@ class PatternAgent(BaseAgent):
         # DECISION plan-2026-11-24T043150-a555dcfe/D-035
         # "This file runs tools" is decided by what it BINDS (the library's `TOOL_RUNNING`) or by a
         # `requires.tools` that is not "none" (a list of names or "some"), never by the claim "some"
-        # alone: a file that listed its tools by name and bound `agents.rewoo_executor` ran a flagged
+        # alone: a file that listed its tools by name and bound the old plan executor handler ran a flagged
         # tool with no grant. A runner with no approval path refuses a flagged tool even beside the
         # gate. Do NOT narrow this back to `== "some"`, and do NOT trust a claim over a binding.
         # Only the ReAct loop (the executor with the think-turn limiter) takes the react context seed.
         self._executes_tools = envelope.requires.tools != "none" or bool(
             bound & TOOL_RUNNING
         )
-        self._ungated_runner = bool(bound & UNGATED_TOOL_RUNNING)
+        # a private primitive of a graph runs tools with no approval path (`pattern_primitives`)
+        self._primitives = applied_primitives(envelope)
+        self._ungated_runner = bool(bound & UNGATED_TOOL_RUNNING or self._primitives)
         # a hook that can ask for a retry needs the finished result: a stream goes through `run` (D-035)
         self._retrying = any(hook.hook in RETRY_HOOKS for hook in body.run.hooks)
         self._react_loop = _TOOL_EXECUTOR in bound and _THINK_LIMITER in bound
@@ -235,10 +238,14 @@ class PatternAgent(BaseAgent):
                 type(self).__name__,
                 {k: v for k, v in (("tools", tools), ("hitl", hitl)) if v is not None},
             )
-        if hitl is not None and not self._gate and not self._graph:
+        if (
+            hitl is not None
+            and not self._gate
+            and (not self._graph or self._primitives)
+        ):
             raise AgentError(
-                f"pattern {envelope.id!r} binds no {APPROVAL_GATE_HANDLER}: a HumanInTheLoop "
-                "given to it could never be consulted"
+                f"pattern {envelope.id!r} binds no {APPROVAL_GATE_HANDLER} and asks no "
+                "approval: a HumanInTheLoop given to it could never be consulted"
             )
         # a context supplies the interface the config below reads (D-008 of plan 7efd5cb4)
         context = adopt_context(self, api_kwargs.pop("context", None), api_kwargs)
@@ -270,12 +277,12 @@ class PatternAgent(BaseAgent):
 
     def _refuse_run_start(self) -> None:
         """The flagged-tool refusal of the file's HITL shape (construction and every run start)."""
-        if self._gate or self._graph:
-            self._refuse_unapprovable_flagged_tools()
         if self._ungated_runner or (
             self._executes_tools and not self._gate and not self._graph
         ):
             self._refuse_flagged_tools()
+        if self._gate or self._graph:
+            self._refuse_unapprovable_flagged_tools()
         if self._graph:
             refuse_unsupported(self)
 
@@ -325,6 +332,8 @@ class PatternAgent(BaseAgent):
         async def graph_hook(step: int) -> None:
             if records:
                 cut_observations(api, conversation_id)
+            if self._primitives:
+                drop_record_value(api, conversation_id, self._primitives)
             if gates:
                 keep_gate_turn(api, conversation_id, raise_errors=raising)
             else:

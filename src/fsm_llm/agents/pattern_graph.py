@@ -39,10 +39,12 @@ Interface contract:
   has; for a file that records tool results (``pattern_tools.records_results``) ``tools`` is a
   ``ShownResults`` view of the agent's registry (a ``roles=`` catalog holding that same registry is
   copied with the view in its place: the engine takes one tool source); for a pattern that wraps a host
-  callable (``pattern_callables``) ``tools`` is a NEW registry of that wrapper alone, built per ``API``,
+  callable (``pattern_callables``) or applies a private primitive (``pattern_primitives``) ``tools`` is a NEW
+  registry of those alone, built per ``API``,
   bounded by the host's ``handler_timeout``
   (``pattern_callables.tool_timeout``); for a file that applies the built-in ``debate_position`` it holds
-  that primitive (``pattern_callables.with_position_tool``). ``AgentError`` when the caller put ``tools`` or ``approver`` into the API keywords (the agent's own
+  that primitive (``pattern_callables.with_position_tool``). A ``roles=`` catalog with tools is copied with the
+  private registry in their place (the engine takes one tool source). ``AgentError`` when the caller put ``tools`` or ``approver`` into the API keywords (the agent's own
   value would silently beat, or be beaten by, the caller's: a swapped approver is a security hole).
 - ``graph_fsm(agent, task, initial_context) -> dict``: the FSM of one run.
 - ``cut_observations(api, conversation_id)``: each recorded observation longer than
@@ -53,7 +55,7 @@ Interface contract:
   text is already in the observation: the record shows in the prompt. Called before each step of a run
   that records tool results; writes nothing when nothing is over a limit.
 - ``graph_run_output_keys(envelope) -> frozenset[str]``: the keys the graph writes for itself: the
-  document's ``handler_only_keys`` and the ``call_result`` record. A caller's ``initial_context`` may
+  document's ``handler_only_keys``, the ``call_result`` record and what a private primitive writes. A caller's ``initial_context`` may
   not seed them (dropped with a WARNING by ``strip_caller_context``, as the handler path drops its
   ``_run_output_keys``): a forged ``call_result`` would stand for a tool result nobody ran, a forged
   ``forced_stop_reason`` or ``refused_actions`` would write into the verdict and the closing prompt.
@@ -91,7 +93,7 @@ import copy
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
-from fsm_llm.agents.base import caller_prompt_keys
+from fsm_llm.agents.base import caller_prompt_keys, pattern_run_output_keys
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.pattern_callables import (
     applies_position_tool,
@@ -102,6 +104,11 @@ from fsm_llm.agents.pattern_callables import (
     wrapped_callables,
 )
 from fsm_llm.agents.pattern_inputs import pattern_fsm
+from fsm_llm.agents.pattern_primitives import (
+    applied_primitives,
+    primitive_registry,
+    primitive_writes,
+)
 from fsm_llm.agents.pattern_tools import ShownResults, records_results
 from fsm_llm.agents.run_hooks.hooks import hook_callables
 from fsm_llm.agents.tools import has_tools, refuse_execute_without_gated
@@ -178,7 +185,17 @@ def graph_api_kwargs(agent: PatternAgent) -> dict[str, Any]:
             "given as keywords (pass tools= and hitl= to the agent)"
         )
     out: dict[str, Any] = {}
-    if wrapped_callables(agent.envelope):
+    if applied_primitives(agent.envelope):
+        # the primitives' own registry; the agent's tools are what they run, never what is named
+        out["tools"] = private = primitive_registry(
+            agent,
+            timeout_seconds=tool_timeout(agent._api_kwargs.get("handler_timeout")),
+        )
+        roles = agent._api_kwargs.get("roles")
+        if getattr(roles, "tools", None) is not None:
+            out["roles"] = catalog = copy.copy(roles)
+            cast(Any, catalog).tools = private
+    elif wrapped_callables(agent.envelope):
         # the wrappers' own registry, never the agent's: nothing else can name the tools
         wrappers = callable_registry(
             agent.envelope,
@@ -228,7 +245,13 @@ def refuse_unsupported(agent: PatternAgent) -> None:
     # object nobody declared: the one a bound hook reads (`memory`) is the exception.
     check_wrapped(agent.envelope, agent._options)
     _refuse_beside_position_tool(agent)
-    if wrapped_callables(agent.envelope):
+    primitives = applied_primitives(agent.envelope)
+    if primitives and records_results(agent.envelope):
+        raise AgentError(
+            f"pattern {agent.envelope.id!r} applies {list(primitives)} and also generates a "
+            "call state per tool: a run has one or the other"
+        )
+    if primitives or wrapped_callables(agent.envelope):
         tool_timeout(agent._api_kwargs.get("handler_timeout"))
     allowed = hook_callables(agent.envelope.body.run.hooks) | wrapped_callables(
         agent.envelope
@@ -253,7 +276,9 @@ def graph_run_output_keys(envelope: PatternEnvelope) -> frozenset[str]:
     fsm = envelope.body.fsm
     keys = fsm.get("handler_only_keys") if isinstance(fsm, Mapping) else None
     named = {k for k in keys if isinstance(k, str)} if isinstance(keys, list) else set()
-    return frozenset({*named, DEFAULT_CALL_RESULT_KEY, CARRIED_CUT_OFF})
+    return frozenset(
+        {*named, DEFAULT_CALL_RESULT_KEY, CARRIED_CUT_OFF, *primitive_writes(envelope)}
+    )
 
 
 def carry_cut_off(api: Any, conversation_id: str, step: int) -> None:
@@ -337,13 +362,19 @@ def graph_fsm(
     # The engine passes ``gated=True`` to the registry for a call the approver granted: a registry whose
     # ``execute`` cannot take it is refused here, before any model call, as the handler executor did when
     # it was built (an old override failed deep in the first approved call otherwise).
-    refuse_execute_without_gated(agent.tools)
+    # a private primitive calls `execute(call)` with no grant: nothing passes `gated=` to the registry
+    if not applied_primitives(agent.envelope):
+        refuse_execute_without_gated(agent.tools)
     envelope = agent.envelope
     variables: dict[str, str] = {}
     if "tool_names" in envelope.variables and agent.tools is not None:
         variables["tool_names"] = ", ".join(t.name for t in agent.tools.list_tools())
     # the agent's own texts (a pattern's system message, D-027 of plan a555dcfe), merged after, as on the handler path
     variables.update(agent._text_variables() or {})
+    hidden = graph_run_output_keys(envelope)
+    if applied_primitives(envelope):
+        # as the handler pattern left its outputs out of the field prompt keys
+        hidden |= pattern_run_output_keys(agent)
     return pattern_fsm(
         envelope,
         tools=agent.tools,
@@ -351,8 +382,6 @@ def graph_fsm(
         approval=agent._hitl_active,
         options=_graph_options(agent),
         output_schema=agent.config.output_schema,
-        context_keys=caller_prompt_keys(
-            initial_context, graph_run_output_keys(envelope)
-        ),
+        context_keys=caller_prompt_keys(initial_context, hidden),
         variables=variables,
     )

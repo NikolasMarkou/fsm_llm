@@ -69,6 +69,7 @@ GRAPHS = (
     "evaluator_optimizer",
     "prompt_chain",
     "debate",
+    "rewoo",
 )
 
 
@@ -269,7 +270,11 @@ class TestTheGraphReadsAreSafe:
                 key = _line(finding.code, finding.state, finding.message)[1]
                 key = key.partition(":")[2]
 
-                assert key in own or f'{{"var": ["{key}", ' in text, (label, key)
+                defaulted = (f'{{"var": ["{key}", ', f'{{"var": ["{key}.')
+                assert key in own or any(read in text for read in defaulted), (
+                    label,
+                    key,
+                )
 
 
 def _write() -> None:

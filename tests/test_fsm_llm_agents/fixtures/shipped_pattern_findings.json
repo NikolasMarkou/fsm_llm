@@ -283,11 +283,14 @@
  },
  "rewoo": {
   "default": {
-   "warning hollow-state": "plan_all",
-   "warning silent-state": "execute_plans plan_all"
+   "error undeclared-read": "plan_all:_cut_off",
+   "warning silent-state": "plan_all plan_cut",
+   "warning ungated-key": "plan_all"
   },
   "document": {
-   "warning body": "plan_all"
+   "warning body": "plan_all",
+   "warning contract/undeclared-input": "solve:agent_trace solve:rewoo_trace",
+   "warning contract/undeclared-read": "plan_all:_cut_off"
   }
  },
  "summarize": {

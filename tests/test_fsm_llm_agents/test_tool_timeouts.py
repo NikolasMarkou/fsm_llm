@@ -181,7 +181,7 @@ class TestTimedOutCallIsUnknown:
         entry = delta[ContextKeys.EVIDENCE_STATUS][0]
         assert entry["success"] is False
         assert entry[ContextKeys.TOOL_STATUS] == "unknown"
-        assert delta[ContextKeys.AGENT_TRACE][-1][ContextKeys.TOOL_STATUS] == "unknown"
+        assert delta[ContextKeys.REWOO_TRACE][-1][ContextKeys.TOOL_STATUS] == "unknown"
 
     def test_native_trace_says_unknown(self, monkeypatch, release):
         ran: list[str] = []

@@ -1,5 +1,5 @@
-"""The run hooks of the react presets: verify-and-retry, periodic reflection, memory recall and
-remember (split from ``library.py`` by family, plan a555dcfe step 21, D-032; moved out of
+"""The run hooks of the pattern files: the cut-plan answer of ``rewoo`` and, for the react presets,
+verify-and-retry, periodic reflection, memory recall and remember (split from ``library.py`` by family, plan a555dcfe step 21, D-032; moved out of
 ``agents/handlers/`` unchanged, plan 791517ca step 1).
 
 A hook is a library entry of the ``HANDLERS`` namespace (registered by ``agents.handlers.library``) bound under ``run.hooks`` of a pattern file;
@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from fsm_llm.agents.constants import ContextKeys, StopReason
+from fsm_llm.agents.constants import ContextKeys, ErrorMessages, StopReason
 from fsm_llm.core.codes import status_of_stop_reason
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.logging import logger
@@ -54,6 +54,33 @@ HOOK_CALLABLES: Mapping[str, frozenset[str]] = {
 def hook_callables(hooks: Iterable[HookBinding]) -> frozenset[str]:
     """The host object names the bound *hooks* read (see ``HOOK_CALLABLES``)."""
     return frozenset().union(*(HOOK_CALLABLES.get(h.hook, ()) for h in hooks))
+
+
+def rewoo_cut_off_answer(
+    ctx: HookContext, binding: HookBinding | None = None
+) -> Callable[[], None]:
+    """``agents.rewoo_cut_off_answer`` (``at: after_run``): a plan cut off at ``max_tokens`` ships its cause."""
+
+    # DECISION plan-2026-11-06T093029-0068b055/D-025: a plan cut off at
+    # max_tokens ships the cause as the answer, not the `solve` state's
+    # filler about evidence that does not exist. The `solve` call has
+    # already been made by then (a second terminal state for the rare cut
+    # is not worth a second plan path). Do NOT run the cut plan's
+    # prefix and do NOT retry at a higher cap here.
+    def rewrite() -> None:
+        result = ctx.scope.get(RUN_RESULT)
+        if (
+            result is not None
+            and result.final_context.get(ContextKeys.PLAN_CUT_OFF) is True
+        ):
+            ctx.scope[RUN_RESULT] = result.model_copy(
+                update={
+                    "answer": ErrorMessages.REWOO_PLAN_CUT_OFF,
+                    "structured_output": None,
+                }
+            )
+
+    return rewrite
 
 
 _REFLECTION_NOTE = (

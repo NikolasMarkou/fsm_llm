@@ -2,10 +2,10 @@
 REWOOAgent: Reasoning WithOut Observation.
 
 Uses exactly 2 LLM calls: plan all tool calls upfront (#E1, #E2 refs), execute them sequentially
-(no LLM), then synthesize from evidence. The machine is the pattern file ``patterns/rewoo.json``
-run by ``PatternAgent`` (plan a555dcfe step 14); the executor is the library factory
-``agents.rewoo_executor`` and the cut-off answer is the ``after_run`` hook
-``agents.rewoo_cut_off_answer``.
+(no LLM), then synthesize from evidence. The machine is the graph template ``patterns/rewoo.json``
+run by ``PatternAgent``: no handler; the plan runs in one ``call`` state as the private primitive
+``rewoo_execute`` (``pattern_primitives``, body ``rewoo_plan.execute_plans``) and the cut-off answer is
+the ``after_run`` hook ``agents.rewoo_cut_off_answer``.
 """
 
 from __future__ import annotations
@@ -44,6 +44,7 @@ class REWOOAgent(PatternAgent):
             ContextKeys.EVIDENCE,
             ContextKeys.EVIDENCE_STATUS,
             ContextKeys.PLAN_CUT_OFF,
+            ContextKeys.REWOO_TRACE,
         }
     )
 

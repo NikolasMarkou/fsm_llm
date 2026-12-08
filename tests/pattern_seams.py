@@ -18,7 +18,7 @@ from fsm_llm.agents.handlers.orchestrator import (
     delegate_to_workers as _delegate_to_workers,
 )
 from fsm_llm.agents.handlers.plan_execute import make_result_checker
-from fsm_llm.agents.handlers.rewoo import execute_plans
+from fsm_llm.agents.rewoo_plan import execute_plans
 
 
 def delegate_to_workers(

@@ -7,14 +7,13 @@ import pytest
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
-    HandlerNames,
     REWOOStates,
 )
 from fsm_llm.agents.definitions import (
     AgentConfig,
 )
-from fsm_llm.agents.handlers.rewoo import substitute_evidence_refs
 from fsm_llm.agents.rewoo import REWOOAgent
+from fsm_llm.agents.rewoo_plan import substitute_evidence_refs
 from fsm_llm.core.definitions import AgentError, FSMDefinition
 from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_rewoo_fsm
@@ -99,20 +98,25 @@ class TestREWOOFSM:
     def test_fsm_has_all_required_states(self):
         registry = _make_registry()
         fsm = build_rewoo_fsm(registry)
-        expected_states = {"plan_all", "execute_plans", "solve"}
+        expected_states = {"plan_all", "execute_plans", "plan_cut", "solve"}
         assert set(fsm["states"].keys()) == expected_states
 
-    def test_fsm_has_exactly_three_states(self):
-        """REWOO is the most efficient pattern -- only 3 states."""
+    def test_the_states_that_ask_a_model_are_plan_all_and_solve(self):
+        """REWOO costs two model calls: the other two states are code only."""
         registry = _make_registry()
         fsm = build_rewoo_fsm(registry)
-        assert len(fsm["states"]) == 3
+        asking = {
+            name
+            for name, state in fsm["states"].items()
+            if state.get("field_extractions") or state.get("response_instructions")
+        }
+        assert asking == {"plan_all", "solve"}
 
     def test_plan_all_transitions_to_execute_plans(self):
         registry = _make_registry()
         fsm = build_rewoo_fsm(registry)
         targets = {t["target_state"] for t in fsm["states"]["plan_all"]["transitions"]}
-        assert targets == {"execute_plans"}
+        assert targets == {"execute_plans", "plan_cut"}
 
     def test_execute_plans_transitions_to_solve(self):
         registry = _make_registry()
@@ -134,24 +138,22 @@ class TestREWOOFSM:
         assert isinstance(fsm["states"]["solve"]["transitions"], list)
         assert len(fsm["states"]["solve"]["transitions"]) == 0
 
-    def test_linear_flow_plan_execute_solve(self):
-        """REWOO should have a strictly linear flow: plan_all -> execute_plans -> solve."""
+    def test_every_flow_ends_in_solve(self):
+        """plan_all -> execute_plans -> solve; a cut plan goes plan_all -> plan_cut -> solve."""
         registry = _make_registry()
-        fsm = build_rewoo_fsm(registry)
+        states = build_rewoo_fsm(registry)["states"]
 
-        # Verify each state has exactly one outgoing transition (except terminal)
-        assert len(fsm["states"]["plan_all"]["transitions"]) == 1
-        assert len(fsm["states"]["execute_plans"]["transitions"]) == 1
-        assert len(fsm["states"]["solve"]["transitions"]) == 0
-
-        # Verify the chain
-        assert (
-            fsm["states"]["plan_all"]["transitions"][0]["target_state"]
-            == "execute_plans"
-        )
-        assert (
-            fsm["states"]["execute_plans"]["transitions"][0]["target_state"] == "solve"
-        )
+        assert {
+            name: [t["target_state"] for t in state["transitions"]]
+            for name, state in states.items()
+        } == {
+            "plan_all": ["plan_cut", "execute_plans"],
+            "execute_plans": ["solve"],
+            "plan_cut": ["solve"],
+            "solve": [],
+        }
+        assert states["execute_plans"]["call"]["target"] == "rewoo_execute"
+        assert "call" not in states["plan_cut"]
 
     def test_plan_all_has_no_state_level_bulk_instructions(self):
         # plan 07ad3f8c step 10: the typed plan_blueprint field is the only
@@ -267,6 +269,7 @@ class TestREWOOConstants:
     def test_rewoo_states_exist(self):
         assert REWOOStates.PLAN_ALL == "plan_all"
         assert REWOOStates.EXECUTE_PLANS == "execute_plans"
+        assert REWOOStates.PLAN_CUT == "plan_cut"
         assert REWOOStates.SOLVE == "solve"
 
     def test_rewoo_context_keys_exist(self):
@@ -277,9 +280,6 @@ class TestREWOOConstants:
         assert ContextKeys.EVIDENCE == "evidence"
         assert ContextKeys.PLAN_BLUEPRINT == "plan_blueprint"
 
-    def test_rewoo_handler_names(self):
-        assert HandlerNames.REWOO_EXECUTOR == "REWOOExecutor"
-
     def test_states_match_fsm_state_names(self):
         """Constants should match the actual FSM state names."""
         registry = _make_registry()
@@ -289,6 +289,7 @@ class TestREWOOConstants:
         constant_values = {
             REWOOStates.PLAN_ALL,
             REWOOStates.EXECUTE_PLANS,
+            REWOOStates.PLAN_CUT,
             REWOOStates.SOLVE,
         }
         assert state_names == constant_values
@@ -300,7 +301,7 @@ class TestREWOOConstants:
 
 
 class TestREWOOPlanExecution:
-    """Tests for the _execute_all_plans handler method."""
+    """Tests for the plan executor (the body of the primitive ``rewoo_execute``)."""
 
     def test_execute_empty_plan(self):
         registry = _make_registry()
@@ -337,7 +338,7 @@ class TestREWOOPlanExecution:
         result = execute_all_plans(agent, context)
         assert "E1" in result[ContextKeys.EVIDENCE]
         assert ContextKeys.ITERATION_COUNT not in result
-        assert len(result[ContextKeys.AGENT_TRACE]) == 1
+        assert len(result[ContextKeys.REWOO_TRACE]) == 1
 
     def test_execute_plan_with_evidence_substitution(self):
         registry = _make_registry()
@@ -383,4 +384,4 @@ class TestREWOOPlanExecution:
         result = execute_all_plans(agent, context)
         # Only the valid dict step should produce evidence
         assert "E1" in result[ContextKeys.EVIDENCE]
-        assert len(result[ContextKeys.AGENT_TRACE]) == 1
+        assert len(result[ContextKeys.REWOO_TRACE]) == 1

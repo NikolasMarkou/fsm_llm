@@ -1,8 +1,7 @@
 """The worker-pattern factories of the handler library (split from ``library.py``, plan a555dcfe).
 
-The orchestrator pair (``agents.orchestrator_delegator``, ``agents.orchestrator_decision_reset``), the hook
-``agents.raise_run_ending_error`` and the REWOO executor and hook (``agents.rewoo_executor``,
-``agents.rewoo_cut_off_answer``). The interface contract of a factory is in ``library.py``.
+The orchestrator pair (``agents.orchestrator_delegator``, ``agents.orchestrator_decision_reset``) and the hook
+``agents.raise_run_ending_error``. The interface contract of a factory is in ``library.py``.
 """
 
 from __future__ import annotations
@@ -13,21 +12,16 @@ from typing import TYPE_CHECKING
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
-    ErrorMessages,
     HandlerNames,
     HandlerPriorities,
     OrchestratorStates,
-    REWOOStates,
 )
-from fsm_llm.agents.run_hooks import RUN_RESULT
-from fsm_llm.core.definitions import AgentError
 from fsm_llm.handlers import create_handler
 from fsm_llm.tools import require_int_limit
 
 from .context import HandlerContext
-from .library_support import _priority, _refuse_flagged, _states
+from .library_support import _priority, _states
 from .orchestrator import delegate_to_workers
-from .rewoo import execute_plans
 from .run_guards import RunEndingErrorHolder
 
 if TYPE_CHECKING:
@@ -95,48 +89,3 @@ def raise_run_ending_error(
     # re-raise inside the delegator (core's handler error mode swallows it)
     # and do NOT keep the holder on self (shared across runs, D-014).
     return _run_holder(ctx).raise_if_set
-
-
-def rewoo_executor(
-    ctx: HandlerContext, binding: HandlerBinding | None = None
-) -> list[BaseHandler]:
-    """``agents.rewoo_executor``: runs the plan with the run's tools on entry to ``execute_plans``."""
-    tools = ctx.tools
-    if tools is None:
-        raise AgentError(
-            "agents.rewoo_executor needs the run's tools and the context has none"
-        )
-    _refuse_flagged(ctx, "agents.rewoo_executor")
-    return [
-        create_handler(HandlerNames.REWOO_EXECUTOR)
-        .with_priority(_priority(binding, HandlerPriorities.TOOL_EXECUTOR))
-        .on_state_entry(*_states(binding, (REWOOStates.EXECUTE_PLANS,)))
-        .do(lambda context: execute_plans(context, tools))
-    ]
-
-
-def rewoo_cut_off_answer(
-    ctx: HandlerContext, binding: HandlerBinding | None = None
-) -> Callable[[], None]:
-    """``agents.rewoo_cut_off_answer`` (a HOOK, ``at: after_run``): a plan cut off at ``max_tokens`` ships its cause."""
-
-    # DECISION plan-2026-11-06T093029-0068b055/D-025: a plan cut off at
-    # max_tokens ships the cause as the answer, not the `solve` state's
-    # filler about evidence that does not exist. The `solve` call has
-    # already been made by then (the FSM is linear; adding a branch for the
-    # rare cut is not worth a second plan path). Do NOT run the cut plan's
-    # prefix and do NOT retry at a higher cap here.
-    def rewrite() -> None:
-        result = ctx.scope.get(RUN_RESULT)
-        if (
-            result is not None
-            and result.final_context.get(ContextKeys.PLAN_CUT_OFF) is True
-        ):
-            ctx.scope[RUN_RESULT] = result.model_copy(
-                update={
-                    "answer": ErrorMessages.REWOO_PLAN_CUT_OFF,
-                    "structured_output": None,
-                }
-            )
-
-    return rewrite

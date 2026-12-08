@@ -4,9 +4,9 @@
 ``HANDLERS`` namespace of ``fsm_llm.engine.executables.namespaces``. This module holds the two tables
 (``LIBRARY``, ``HOOKS``) and ``register_library``; the factories live in four modules by family:
 ``library_react`` (the react family, ``agents.approval_gate`` and
-the native function-calling group ``agents.native_fc``), ``library_workers`` (the orchestrator pair, the REWOO
-executor and the two HOOKS ``agents.raise_run_ending_error`` and ``agents.rewoo_cut_off_answer``),
-``hooks`` (the four hooks of the react presets, D-032),
+the native function-calling group ``agents.native_fc``), ``library_workers`` (the orchestrator pair and the HOOK
+``agents.raise_run_ending_error``), ``run_hooks`` (the cut-plan answer of REWOO and the four hooks of the react
+presets, D-032),
 ``library_stepwise`` (the Plan-and-Execute four) and ``library_support`` (the
 binding helpers they share). Each is its own function (a ``NameRegistry`` refuses one function under two
 names). The handler bodies are the existing ones (``executor``, ``limiters``, ``freshness``,
@@ -42,6 +42,7 @@ from fsm_llm.agents.run_hooks.hooks import (
     memory_recall,
     memory_remember,
     periodic_reflection,
+    rewoo_cut_off_answer,
     verify_retry,
 )
 from fsm_llm.engine.executables.namespaces import HANDLERS
@@ -66,8 +67,6 @@ from .library_workers import (
     orchestrator_decision_reset,
     orchestrator_delegator,
     raise_run_ending_error,
-    rewoo_cut_off_answer,
-    rewoo_executor,
 )
 
 if TYPE_CHECKING:
@@ -94,7 +93,6 @@ LIBRARY: tuple[tuple[str, Callable[..., list[BaseHandler]]], ...] = (
     ("agents.native_fc", native_fc),
     ("agents.orchestrator_delegator", orchestrator_delegator),
     ("agents.orchestrator_decision_reset", orchestrator_decision_reset),
-    ("agents.rewoo_executor", rewoo_executor),
     ("agents.plan_step_executor", plan_step_executor),
     ("agents.plan_step_fresh_keys", plan_step_fresh_keys),
     ("agents.plan_step_checker", plan_step_checker),
@@ -103,13 +101,11 @@ LIBRARY: tuple[tuple[str, Callable[..., list[BaseHandler]]], ...] = (
 )
 
 #: The library names whose handlers RUN the run's tools (one source, D-035): ``agents.tool_executor``
-#: asks the run's one approval predicate before it runs a flagged tool, the other two have no approval
-#: path (they refuse a flagged tool themselves). ``PatternAgent`` decides "this file runs tools" from
+#: asks the run's one approval predicate before it runs a flagged tool, the other has no approval
+#: path (it refuses a flagged tool itself). ``PatternAgent`` decides "this file runs tools" from
 #: these bindings, never from a claim in the document; a new factory that calls a registry's
 #: ``execute`` joins this set (a test scans ``handlers/`` for the call).
-TOOL_RUNNING: frozenset[str] = frozenset(
-    {"agents.tool_executor", "agents.rewoo_executor", "agents.native_fc"}
-)
+TOOL_RUNNING: frozenset[str] = frozenset({"agents.tool_executor", "agents.native_fc"})
 #: The tool-running names that never consult an approval predicate: a flagged tool is refused for them
 #: even when the file also binds ``agents.approval_gate``.
 UNGATED_TOOL_RUNNING: frozenset[str] = TOOL_RUNNING - {"agents.tool_executor"}

@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 def _refuse_flagged(ctx: HandlerContext, name: str) -> None:
     """Fail closed (D-035): a factory that runs tools with no approval path refuses a flagged tool.
 
-    ``agents.rewoo_executor`` and ``agents.native_fc`` never ask the run's approval predicate, so a
+    ``agents.native_fc`` never asks the run's approval predicate, so a
     registry holding a ``requires_approval`` tool is an ``AgentError`` here, whatever the file or its
     agent claims (``agents.tool_executor`` is gated and does not call this).
     """

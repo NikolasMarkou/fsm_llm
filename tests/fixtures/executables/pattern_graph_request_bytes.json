@@ -1777,6 +1777,60 @@
    }
   ]
  },
+ "rewoo": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "ok",
+   "stop_reason": "evidence",
+   "tools": [
+    [
+     "search",
+     {
+      "x": "1"
+     }
+    ]
+   ]
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:plan_blueprint",
+    "sha256": "31777d40c15fec6786deb508b1b39abd88fc758c61f1b5f0f191a0b92249b623"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "608943c0f6c1bad2911369fb4d8f2a627c4037b4d5c1a16d2bdd8943b7dbc9fd"
+   }
+  ]
+ },
+ "rewoo_semantic": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "ok",
+   "stop_reason": "evidence",
+   "tools": [
+    [
+     "t0",
+     {
+      "x": "1"
+     }
+    ]
+   ]
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:plan_blueprint",
+    "sha256": "b7af7d02bbeef365146fca18caa592b65cd84a4495db788c4ec18a56188f864e"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "88068d36641a1f24d2426357db6e303fd97e108ac6b6a4fac184ab7b15bf37bd"
+   }
+  ]
+ },
  "verified_react_approval": {
   "outcome": {
    "answer": "Answer: ok",

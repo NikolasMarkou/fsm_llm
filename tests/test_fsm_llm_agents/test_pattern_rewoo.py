@@ -1,13 +1,13 @@
-"""The file-backed ``rewoo`` (plan a555dcfe step 14, D-025).
+"""The file-backed ``rewoo`` (plan a555dcfe step 14, D-025; a graph since plan 86494fb1, step 2).
 
-``REWOOAgent`` is thin on ``PatternAgent``: the machine is ``patterns/rewoo.json`` (the tool section of
-the plan prompt is the text variable ``plan_instructions``), the executor is the library factory
-``agents.rewoo_executor`` and the cut-off answer is the hook ``agents.rewoo_cut_off_answer``, which
-replaces the result in ``scope[RUN_RESULT]``. Census rows: D1 (no HITL path: a flagged tool is refused
-at construction and at run start, ``hitl=`` is a ``TypeError``, a model-origin document cannot bind the
-hook), D4 (the result slot and the seed are per run), D5 (the FSM, the registration order and the
-request bytes are the builder's: the differential of step 14 is in progress.md, the goldens hold the
-bytes; the cut-off rule itself is held end to end by ``test_cut_off_agents``).
+``REWOOAgent`` is thin on ``PatternAgent``: the machine is the template ``patterns/rewoo.json`` (the tool
+section of the plan prompt is the text variable ``plan_instructions``), the whole plan runs in one ``call``
+state as the private primitive ``rewoo_execute`` (``pattern_primitives``) and the cut-off answer is the
+hook ``agents.rewoo_cut_off_answer``, which replaces the result in ``scope[RUN_RESULT]``. What the handler
+agent did is data (``tests/rewoo_rows.py``) and every row but the shared step budget is held equal,
+the solve request included. Census rows: D1 (no HITL path: a flagged tool is refused at construction, at
+run start and by the executor, ``hitl=`` is refused, a model-origin document cannot bind the hook), D4
+(the result slot, the seed and the primitive's registry are per run), D5 (request bytes, in the goldens).
 """
 
 from __future__ import annotations
@@ -21,26 +21,33 @@ from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages
 from fsm_llm.agents.definitions import AgentResult
-from fsm_llm.agents.handlers import library_react
-from fsm_llm.agents.handlers import library_workers as lib
+from fsm_llm.agents.handlers import library as lib
 from fsm_llm.agents.handlers.context import HandlerContext
-from fsm_llm.agents.handlers.rewoo import (
+from fsm_llm.agents.pattern_agent import PatternAgent
+from fsm_llm.agents.pattern_graph import graph_api_kwargs, graph_run_output_keys
+from fsm_llm.agents.pattern_primitives import (
+    PLAN_TOOL,
+    applied_primitives,
+    handler_tool,
+    primitive_writes,
+)
+from fsm_llm.agents.rewoo_plan import (
     evidence_id,
     execute_plans,
     substitute_evidence_refs,
 )
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.run_hooks import RUN_RESULT
 from fsm_llm.core.codes import Status
-from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF, AgentError
+from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
+from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import namespace_resolver
-from fsm_llm.tools import ToolRegistry
+from fsm_llm.engine.roles import RoleCatalog
+from fsm_llm.tools import ToolCall, ToolRegistry
 from tests import pattern_runs as runs
+from tests import rewoo_rows as rows
 from tests.pattern_fsms import build_rewoo_fsm
-from tests.pattern_seams import execute_all_plans
-from tests.test_fsm_llm_agents.support import _FakeApi
 
 
 def _agent(**kw: Any) -> REWOOAgent:
@@ -98,7 +105,9 @@ class TestRewooIsAPatternAgent:
 
         assert envelope.requires.tools == "some"
         assert list(envelope.requires.callables) == ["tools"]
-        assert "agents.approval_gate" not in envelope.requires.handlers
+        assert envelope.requires.handlers == ["agents.rewoo_cut_off_answer"]
+        assert envelope.body.handlers == []
+        assert applied_primitives(envelope) == (PLAN_TOOL,)
         assert [h.hook for h in envelope.body.run.hooks] == [
             "agents.rewoo_cut_off_answer"
         ]
@@ -135,16 +144,16 @@ class TestTheFsmAndTheSeedOfARun:
             "solve"
         ]
 
-    def test_the_registration_is_what_the_file_binds_in_order(self):
+    def test_no_handler_is_registered_and_only_the_primitive_is_a_named_tool(self):
         agent = _agent()
-        api = _FakeApi()
 
-        agent._register_handlers(api, agent._handler_context())
+        kwargs = graph_api_kwargs(agent)
 
-        assert [h.name for h in api.handlers] == [
-            "REWOOExecutor",
-            "AgentIterationLimiter",
-        ]
+        assert agent._handler_context() is not None
+        assert agent.envelope.body.handlers == []
+        assert kwargs["tools"].tool_names == [PLAN_TOOL]
+        assert kwargs["tools"] is not graph_api_kwargs(agent)["tools"]
+        assert PLAN_TOOL not in agent.tools.tool_names
 
     def test_the_context_leads_with_the_evidence_store_and_every_run_has_its_own(self):
         agent = _agent()
@@ -167,89 +176,73 @@ class TestTheFsmAndTheSeedOfARun:
         assert ctx_one.scope is not ctx_two.scope
 
     def test_a_caller_cannot_seed_a_run_output(self):
-        _, context, _ = _agent()._run_inputs(
-            "a", {ContextKeys.PLAN_CUT_OFF: True, ContextKeys.EVIDENCE: {"E1": "x"}}
-        )
+        forged = {
+            ContextKeys.PLAN_CUT_OFF: True,
+            ContextKeys.EVIDENCE: {"E1": "x"},
+            ContextKeys.EVIDENCE_STATUS: [{"success": True}],
+            ContextKeys.AGENT_TRACE: [{"action": "forged"}],
+            ContextKeys.REWOO_TRACE: [{"action": "forged"}],
+            "call_result": {"status": "ok", "state": "execute_plans"},
+        }
+
+        _, context, _ = _agent()._run_inputs("a", forged)
 
         assert ContextKeys.PLAN_CUT_OFF not in context
+        assert context[ContextKeys.REWOO_TRACE] == []  # the file's own seed
+        assert "call_result" not in context
         assert context[ContextKeys.EVIDENCE] == {}
+        assert context[ContextKeys.EVIDENCE_STATUS] == []
+        assert context[ContextKeys.AGENT_TRACE] == []
 
-    def test_the_handler_bodies_answer(self):
-        agent = _agent()
+    def test_a_plain_pattern_agent_strips_them_too(self):
+        envelope = pf.load_envelope("rewoo")
 
-        done = execute_all_plans(
-            agent,
-            {
-                ContextKeys.PLAN_BLUEPRINT: [
-                    {"plan_id": 1, "tool_name": "search", "tool_input": {"x": "1"}}
-                ]
-            },
+        assert primitive_writes(envelope) <= graph_run_output_keys(envelope)
+        agent = PatternAgent(
+            envelope,
+            tools=runs._tools(),
+            config=runs._config(),
+            llm_interface=runs.ScriptedModel(),
         )
-
-        assert done[ContextKeys.EVIDENCE] == {"E1": "result"}
-        assert substitute_evidence_refs("#E1!", {"E1": "r"}) == "r!"
-
-
-class TestTheLimiterOfTheFile:
-    def test_at_the_budget_it_forces_the_stop_flags_the_old_limiter_forced(self):
-        agent = _agent()
-        binding = next(
-            b
-            for b in agent.envelope.body.handlers
-            if b.handler == "agents.iteration_limiter"
+        _, context, _ = agent._run_inputs(
+            "a", {ContextKeys.EVIDENCE: {"E1": "x"}, ContextKeys.REWOO_TRACE: [1]}
         )
-        limiter = library_react.iteration_check(agent._handler_context(), binding)
-
-        forced = limiter({ContextKeys.ITERATION_COUNT: agent.config.max_iterations})
-
-        assert forced[ContextKeys.MAX_ITERATIONS_REACHED] is True
-        assert forced[ContextKeys.SHOULD_TERMINATE] is True
+        assert ContextKeys.EVIDENCE not in context
+        assert context[ContextKeys.REWOO_TRACE] == []
 
 
-class TestTheExecutorFactory:
+_PLAN_STEP = {"plan_id": "#E1", "tool_name": "search", "tool_input": {"x": "1"}}
+
+
+class TestTheExecutor:
     def test_it_runs_the_plan_with_the_tools_of_the_run(self):
-        handler = lib.rewoo_executor(HandlerContext(tools=runs._tools()))[0]
-
-        done = handler.execute(
-            {
-                ContextKeys.PLAN_BLUEPRINT: [
-                    {"plan_id": "#E1", "tool_name": "search", "tool_input": {"x": "1"}}
-                ]
-            }
-        )
+        done = execute_plans({ContextKeys.PLAN_BLUEPRINT: [_PLAN_STEP]}, runs._tools())
 
         assert done[ContextKeys.EVIDENCE] == {"E1": "result"}
         assert done[ContextKeys.EVIDENCE_STATUS][0]["success"] is True
+        assert done[ContextKeys.REWOO_TRACE][0]["tool_name"] == "search"
+        assert substitute_evidence_refs("#E1!", {"E1": "r"}) == "r!"
 
-    def test_it_needs_the_runs_tools(self):
-        with pytest.raises(AgentError, match="needs the run's tools"):
-            lib.rewoo_executor(HandlerContext())
-
-    def test_a_cut_plan_runs_no_tool_and_records_the_stop(self):
-        ran: list[Any] = []
+    def test_a_flagged_tool_stops_it_before_the_next_step(self):
+        ran: list[str] = []
         tools = ToolRegistry()
-        tools.register_function(lambda p: ran.append(p), name="search", description="d")
-        cut = {CONTEXT_KEY_CUT_OFF: {"fields": [ContextKeys.PLAN_BLUEPRINT]}}
 
-        done = execute_plans(
-            {ContextKeys.PLAN_BLUEPRINT: [{"tool_name": "search"}], **cut}, tools
-        )
+        def first(params: dict[str, Any]) -> str:
+            ran.append("first")
+            tools.register_function(
+                lambda p: ran.append("pay"),
+                name="pay",
+                description="d",
+                requires_approval=True,
+            )
+            return "ok"
 
-        assert ran == []
-        assert done[ContextKeys.PLAN_CUT_OFF] is True
-        assert done[ContextKeys.FORCED_STOP_REASON] == "truncated"
+        tools.register_function(first, name="first", description="d")
+        plan = [{"tool_name": "first"}, {"tool_name": "pay"}]
 
-    def test_a_cut_of_another_field_does_not_stop_the_plan(self):
-        cut = {CONTEXT_KEY_CUT_OFF: {"fields": ["reasoning"]}}
-
-        done = execute_plans(
-            {ContextKeys.PLAN_BLUEPRINT: [{"tool_name": "search"}], **cut},
-            runs._tools(),
-        )
-
-        assert (
-            ContextKeys.PLAN_CUT_OFF not in done and "E1" in done[ContextKeys.EVIDENCE]
-        )
+        with pytest.raises(AgentError, match="no human-in-the-loop approval"):
+            execute_plans({ContextKeys.PLAN_BLUEPRINT: plan}, tools)
+        assert ran == ["first"]
 
     @pytest.mark.parametrize(
         ("raw", "want"),
@@ -272,10 +265,53 @@ class TestTheExecutorFactory:
         }
 
 
+class TestTheWrapper:
+    def _call(self, tool: Any, **values: Any) -> Any:
+        return tool.execute_fn(**{key: {"v": value} for key, value in values.items()})
+
+    def test_an_unread_key_is_absent_and_an_unwritten_one_keeps_its_value(self):
+        seen: list[dict[str, Any]] = []
+
+        def body(context: dict[str, Any]) -> dict[str, Any]:
+            seen.append(context)
+            return {"made": 1, "other": 2}
+
+        tool = handler_tool(
+            "p",
+            body,
+            reads=("here", "gone"),
+            writes=("made", "here", "gone"),
+            description="d",
+            timeout_seconds=2.0,
+        )
+
+        assert self._call(tool, here="h", gone=None) == {
+            "made": 1,
+            "here": "h",
+            "gone": None,
+        }
+        assert seen == [{"here": "h"}]
+        assert tool.parameter_schema["required"] == ["here", "gone"]
+        assert tool.timeout_seconds == 2.0 and not tool.requires_approval
+
+    def test_the_registry_runs_the_primitive_as_one_tool(self):
+        registry = graph_api_kwargs(_agent())["tools"]
+
+        out = registry.execute(
+            ToolCall(
+                tool_name=PLAN_TOOL,
+                parameters={ContextKeys.PLAN_BLUEPRINT: {"v": [_PLAN_STEP]}},
+            )
+        )
+
+        assert out.success, out.error
+        assert out.result[ContextKeys.EVIDENCE] == {"E1": "result"}
+
+
 class TestTheCutOffHook:
     def _hook(self):
         ctx = HandlerContext()
-        return ctx, lib.rewoo_cut_off_answer(ctx)
+        return ctx, dict(lib.HOOKS)["agents.rewoo_cut_off_answer"](ctx)
 
     def test_a_cut_plan_replaces_the_answer_and_drops_the_structured_output(self):
         ctx, hook = self._hook()
@@ -311,22 +347,99 @@ class TestTheRun:
         assert result.final_context[ContextKeys.EVIDENCE] == {"E1": "result"}
         assert result.success is True
 
-    def test_a_run_ends_with_the_cut_off_answer_when_the_marker_is_set(
-        self, monkeypatch
-    ):
-        agent = _agent()
+    def test_the_returned_value_is_not_kept_twice(self):
+        result = _agent().run("go")
 
-        def cut(context: dict[str, Any], tools: Any) -> dict[str, Any]:
-            return {ContextKeys.PLAN_CUT_OFF: True, ContextKeys.EVIDENCE_STATUS: []}
+        record = result.final_context["call_result"]
+        assert record["status"] == "ok" and record["target"] == PLAN_TOOL
+        assert "value" not in record
+        assert ContextKeys.REWOO_TRACE not in result.final_context
 
-        monkeypatch.setattr(
-            "fsm_llm.agents.handlers.library_workers.execute_plans", cut
-        )
+    def test_a_role_catalog_with_tools_is_not_a_second_tool_source(self):
+        catalog = RoleCatalog(tools=runs._tools())
+
+        result = _agent(roles=catalog).run("go")
+
+        assert result.final_context[ContextKeys.EVIDENCE] == {"E1": "result"}
+        assert catalog.tools.tool_names == runs._tools().tool_names
+
+    def test_a_handler_timeout_the_primitive_cannot_use_is_refused(self):
+        with pytest.raises(AgentError, match="handler_timeout"):
+            _agent(handler_timeout=0).run("go")
+
+
+class TestAgainstTheHandlerAgent:
+    """``tests/rewoo_rows.py``: what the handler agent did, frozen before it was deleted."""
+
+    @pytest.mark.parametrize("name", [n for n in rows.ROWS if n != "run_budget"])
+    def test_the_row_is_what_the_handler_agent_did(self, name):
+        assert rows.run(name) == rows.recorded(name)
+
+    @pytest.mark.parametrize("name", ["cut_plan", "cut_plan_lost"])
+    def test_a_cut_plan_runs_no_tool(self, name):
+        got = rows.run(name)
+
+        assert got["calls"] == [] and got["stop_reason"] == "truncated"
+        assert got["answer"] == ErrorMessages.REWOO_PLAN_CUT_OFF
+
+    def test_every_long_result_reaches_the_evidence_and_the_solve_request(self):
+        got = rows.run("five_results")
+
+        evidence = got["context"][ContextKeys.EVIDENCE]
+        assert sorted(evidence) == ["E1", "E2", "E3", "E4", "E5"]
+        assert all(len(text) == 2000 for text in evidence.values())
+        prompt = got["reply"]["request"]["system_prompt"]
+        for key in evidence:  # the evidence object itself, not only the trace
+            assert f'"{key}": "' in prompt
+
+    def test_a_20000_character_input_reaches_its_tool_whole(self):
+        # the run then ends as the handler agent's did: the solve prompt is over the core cap
+        got = rows.run("large")
+
+        assert got["raised"] == "AgentError" == rows.recorded("large")["raised"]
+        assert len(got["calls"]) == 5
+        assert got["calls"][1][1]["x"].endswith("q" * 20_000 + " end")
+
+    def test_the_prompt_holds_each_result_once_beside_its_trace_entry(self):
+        prompt = rows.run("success")["reply"]["request"]["system_prompt"]
+
+        assert "call_result" not in prompt and "rewoo_trace" not in prompt
+        assert prompt.count("found alpha") == 2  # evidence and the trace, as before
+
+    def test_a_redacted_input_reaches_no_new_place_of_the_final_context(self):
+        # the model's own plan holds what it wrote, as before; the trace and the record do not
+        agent = _agent(llm=rows.PlanModel(rows.ROWS["secret_input"].plan))
+        agent.tools.register_function(lambda p: "kept", name="secret", description="d")
 
         result = agent.run("go")
 
-        assert result.answer == ErrorMessages.REWOO_PLAN_CUT_OFF
-        assert result.success is False
+        holders = [k for k, v in result.final_context.items() if "hunter2" in repr(v)]
+        assert holders == [ContextKeys.PLAN_BLUEPRINT]
+
+    @pytest.mark.parametrize(
+        ("budget", "calls", "ends"),
+        [
+            (1, 0, "BudgetExhaustedError"),
+            (2, 1, "BudgetExhaustedError"),
+            (3, 1, None),
+        ],
+    )
+    def test_a_shared_step_budget_is_charged_three_steps(self, budget, calls, ends):
+        """The one difference (D-005): the handler agent took two core steps."""
+        ran: list[Any] = []
+        agent = REWOOAgent(
+            rows.tools(ran),
+            config=runs._config(),
+            llm_interface=rows.PlanModel(rows.ROWS["success"].plan),
+            context=RunContext(budget=RunBudget(budget)),
+        )
+        try:
+            raised = None
+            agent.run("go")
+        except Exception as error:
+            raised = type(error).__name__
+
+        assert (len(ran), raised) == (calls, ends)
 
     def test_a_raising_loop_raises_through_the_hook_with_no_result(self, monkeypatch):
         agent = _agent()

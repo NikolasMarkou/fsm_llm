@@ -1,0 +1,1553 @@
+{
+ "_meta": "handler REWOOAgent at fdbb00c2; frozen, see tests/rewoo_rows.py",
+ "rows": {
+  "all_fail": {
+   "answer": "Answer: ok",
+   "calls": [
+    [
+     "boom",
+     {
+      "x": "a"
+     }
+    ]
+   ],
+   "context": {
+    "agent_trace": [
+     {
+      "action": "boom(E1)",
+      "description": "step 1",
+      "plan_id": "E1",
+      "result": "Error: boom failed",
+      "success": false,
+      "thought": "step 1",
+      "tool_input": {
+       "x": "a"
+      },
+      "tool_name": "boom",
+      "tool_status": "failed"
+     }
+    ],
+    "evidence": {
+     "E1": "Error: boom failed"
+    },
+    "evidence_status": [
+     {
+      "id": "E1",
+      "success": false,
+      "tool_name": "boom",
+      "tool_status": "failed"
+     }
+    ],
+    "iteration_count": 2,
+    "max_iterations_reached": false,
+    "observation_count": 0,
+    "plan_blueprint": [
+     {
+      "description": "step 1",
+      "plan_id": 1,
+      "tool_input": {
+       "x": "a"
+      },
+      "tool_name": "boom"
+     }
+    ],
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"action\": \"boom(E1)\",\n   \"thought\": \"step 1\",\n   \"plan_id\": \"E1\",\n   \"tool_name\": \"boom\",\n   \"tool_input\": {\n    \"x\": \"a\"\n   },\n   \"description\": \"step 1\",\n   \"result\": \"Error: boom failed\",\n   \"success\": false,\n   \"tool_status\": \"failed\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 0,\n \"evidence\": {\n  \"E1\": \"Error: boom failed\"\n },\n \"evidence_status\": [\n  {\n   \"id\": \"E1\",\n   \"tool_name\": \"boom\",\n   \"success\": false,\n   \"tool_status\": \"failed\"\n  }\n ],\n \"plan_blueprint\": [\n  {\n   \"plan_id\": 1,\n   \"tool_name\": \"boom\",\n   \"tool_input\": {\n    \"x\": \"a\"\n   },\n   \"description\": \"step 1\"\n  }\n ]\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "failed",
+   "stop_reason": "no_result",
+   "trace": [
+    [
+     "boom",
+     {
+      "x": "a"
+     },
+     "step 1"
+    ]
+   ]
+  },
+  "caller_context": {
+   "answer": "Answer: ok",
+   "calls": [
+    [
+     "search",
+     {
+      "x": "alpha"
+     }
+    ]
+   ],
+   "context": {
+    "agent_trace": [
+     {
+      "action": "search(E1)",
+      "description": "step #E1",
+      "plan_id": "E1",
+      "result": "found alpha",
+      "success": true,
+      "thought": "step #E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "evidence": {
+     "E1": "found alpha"
+    },
+    "evidence_status": [
+     {
+      "id": "E1",
+      "success": true,
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "hint": "use search",
+    "iteration_count": 2,
+    "max_iterations_reached": false,
+    "observation_count": 0,
+    "plan_blueprint": [
+     {
+      "description": "step #E1",
+      "plan_id": "#E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search"
+     }
+    ],
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"hint\": \"use search\",\n \"agent_trace\": [\n  {\n   \"action\": \"search(E1)\",\n   \"thought\": \"step #E1\",\n   \"plan_id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\",\n   \"result\": \"found alpha\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"task\": \"Find the alpha thing, then report it\",\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 0,\n \"evidence\": {\n  \"E1\": \"found alpha\"\n },\n \"evidence_status\": [\n  {\n   \"id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"plan_blueprint\": [\n  {\n   \"plan_id\": \"#E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\"\n  }\n ]\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "ok",
+   "stop_reason": "evidence",
+   "trace": [
+    [
+     "search",
+     {
+      "x": "alpha"
+     },
+     "step #E1"
+    ]
+   ]
+  },
+  "cancel": {
+   "calls": [
+    [
+     "stop",
+     {}
+    ],
+    [
+     "search",
+     {
+      "x": "b"
+     }
+    ]
+   ],
+   "raised": "RunCancelledError"
+  },
+  "cut_plan": {
+   "answer": "The plan was cut off at max_tokens before it was complete, so no tool ran. Raise AgentConfig.max_tokens (or LLM_MAX_TOKENS) or give the agent a smaller task.",
+   "calls": [],
+   "context": {
+    "agent_trace": [],
+    "evidence": {},
+    "evidence_status": [],
+    "forced_stop_reason": "truncated",
+    "iteration_count": 2,
+    "max_iterations_reached": false,
+    "observation_count": 0,
+    "plan_blueprint": [
+     {
+      "description": "step #E1",
+      "plan_id": "#E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search"
+     }
+    ],
+    "plan_cut_off": true,
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 0,\n \"evidence\": {},\n \"evidence_status\": [],\n \"plan_blueprint\": [\n  {\n   \"plan_id\": \"#E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\"\n  }\n ],\n \"plan_cut_off\": true,\n \"forced_stop_reason\": \"truncated\"\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "failed",
+   "stop_reason": "truncated",
+   "trace": []
+  },
+  "cut_plan_lost": {
+   "answer": "The plan was cut off at max_tokens before it was complete, so no tool ran. Raise AgentConfig.max_tokens (or LLM_MAX_TOKENS) or give the agent a smaller task.",
+   "calls": [],
+   "context": {
+    "agent_trace": [],
+    "evidence": {},
+    "evidence_status": [],
+    "forced_stop_reason": "truncated",
+    "iteration_count": 2,
+    "max_iterations_reached": false,
+    "observation_count": 0,
+    "plan_cut_off": true,
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 0,\n \"evidence\": {},\n \"evidence_status\": [],\n \"plan_cut_off\": true,\n \"forced_stop_reason\": \"truncated\"\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "failed",
+   "stop_reason": "truncated",
+   "trace": []
+  },
+  "cut_plan_max_iterations_1": {
+   "answer": "The plan was cut off at max_tokens before it was complete, so no tool ran. Raise AgentConfig.max_tokens (or LLM_MAX_TOKENS) or give the agent a smaller task.",
+   "calls": [],
+   "context": {
+    "agent_trace": [],
+    "evidence": {},
+    "evidence_status": [],
+    "forced_stop_reason": "truncated",
+    "iteration_count": 2,
+    "max_iterations_reached": true,
+    "observation_count": 0,
+    "plan_blueprint": [
+     {
+      "description": "step #E1",
+      "plan_id": "#E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search"
+     }
+    ],
+    "plan_cut_off": true,
+    "should_terminate": true,
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [],\n \"iteration_count\": 2,\n \"max_iterations_reached\": true,\n \"observation_count\": 0,\n \"evidence\": {},\n \"evidence_status\": [],\n \"plan_blueprint\": [\n  {\n   \"plan_id\": \"#E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\"\n  }\n ],\n \"should_terminate\": true,\n \"plan_cut_off\": true,\n \"forced_stop_reason\": \"truncated\"\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "failed",
+   "stop_reason": "truncated",
+   "trace": []
+  },
+  "empty_plan": {
+   "answer": "Answer: ok",
+   "calls": [],
+   "context": {
+    "agent_trace": [],
+    "evidence": {},
+    "evidence_status": [],
+    "iteration_count": 2,
+    "max_iterations_reached": false,
+    "observation_count": 0,
+    "plan_blueprint": [],
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 0,\n \"evidence\": {},\n \"evidence_status\": [],\n \"plan_blueprint\": []\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "failed",
+   "stop_reason": "no_result",
+   "trace": []
+  },
+  "five_results": {
+   "answer": "Answer: ok",
+   "calls": [
+    [
+     "big",
+     {
+      "x": "one"
+     }
+    ],
+    [
+     "big",
+     {
+      "x": "<one>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n...[truncated 1005 chars]...\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+     }
+    ],
+    [
+     "big",
+     {
+      "x": "three"
+     }
+    ],
+    [
+     "big",
+     {
+      "x": "four"
+     }
+    ],
+    [
+     "big",
+     {
+      "x": "five"
+     }
+    ]
+   ],
+   "context": {
+    "agent_trace": [
+     {
+      "action": "big(E1)",
+      "description": "step 1",
+      "plan_id": "E1",
+      "result": "<one>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n...[truncated 1005 chars]...\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+      "success": true,
+      "thought": "step 1",
+      "tool_input": {
+       "x": "one"
+      },
+      "tool_name": "big",
+      "tool_status": "success"
+     },
+     {
+      "action": "big(E2)",
+      "description": "step 2",
+      "plan_id": "E2",
+      "result": "<<one>rrrrrrrrrrrrrrr>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n...[truncated 1022 chars]...\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+      "success": true,
+      "thought": "step 2",
+      "tool_input": {
+       "x": "<one>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n...[truncated 1005 chars]...\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+      },
+      "tool_name": "big",
+      "tool_status": "success"
+     },
+     {
+      "action": "big(E3)",
+      "description": "step 3",
+      "plan_id": "E3",
+      "result": "<three>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n...[truncated 1007 chars]...\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+      "success": true,
+      "thought": "step 3",
+      "tool_input": {
+       "x": "three"
+      },
+      "tool_name": "big",
+      "tool_status": "success"
+     },
+     {
+      "action": "big(E4)",
+      "description": "step 4",
+      "plan_id": "E4",
+      "result": "<four>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n...[truncated 1006 chars]...\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+      "success": true,
+      "thought": "step 4",
+      "tool_input": {
+       "x": "four"
+      },
+      "tool_name": "big",
+      "tool_status": "success"
+     },
+     {
+      "action": "big(E5)",
+      "description": "step 5",
+      "plan_id": "E5",
+      "result": "<five>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n...[truncated 1006 chars]...\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+      "success": true,
+      "thought": "step 5",
+      "tool_input": {
+       "x": "five"
+      },
+      "tool_name": "big",
+      "tool_status": "success"
+     }
+    ],
+    "evidence": {
+     "E1": "<one>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n...[truncated 1005 chars]...\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "E2": "<<one>rrrrrrrrrrrrrrr>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n...[truncated 1022 chars]...\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "E3": "<three>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n...[truncated 1007 chars]...\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "E4": "<four>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n...[truncated 1006 chars]...\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "E5": "<five>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n...[truncated 1006 chars]...\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+    },
+    "evidence_status": [
+     {
+      "id": "E1",
+      "success": true,
+      "tool_name": "big",
+      "tool_status": "success"
+     },
+     {
+      "id": "E2",
+      "success": true,
+      "tool_name": "big",
+      "tool_status": "success"
+     },
+     {
+      "id": "E3",
+      "success": true,
+      "tool_name": "big",
+      "tool_status": "success"
+     },
+     {
+      "id": "E4",
+      "success": true,
+      "tool_name": "big",
+      "tool_status": "success"
+     },
+     {
+      "id": "E5",
+      "success": true,
+      "tool_name": "big",
+      "tool_status": "success"
+     }
+    ],
+    "iteration_count": 2,
+    "max_iterations_reached": false,
+    "observation_count": 0,
+    "plan_blueprint": [
+     {
+      "description": "step 1",
+      "plan_id": 1,
+      "tool_input": {
+       "x": "one"
+      },
+      "tool_name": "big"
+     },
+     {
+      "description": "step 2",
+      "plan_id": 2,
+      "tool_input": {
+       "x": "#E1"
+      },
+      "tool_name": "big"
+     },
+     {
+      "description": "step 3",
+      "plan_id": 3,
+      "tool_input": {
+       "x": "three"
+      },
+      "tool_name": "big"
+     },
+     {
+      "description": "step 4",
+      "plan_id": 4,
+      "tool_input": {
+       "x": "four"
+      },
+      "tool_name": "big"
+     },
+     {
+      "description": "step 5",
+      "plan_id": 5,
+      "tool_input": {
+       "x": "five"
+      },
+      "tool_name": "big"
+     }
+    ],
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"action\": \"big(E1)\",\n   \"thought\": \"step 1\",\n   \"plan_id\": \"E1\",\n   \"tool_name\": \"big\",\n   \"tool_input\": {\n    \"x\": \"one\"\n   },\n   \"description\": \"step 1\",\n   \"result\": \"<one>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\\n...[truncated 1005 chars]...\\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  },\n  {\n   \"action\": \"big(E2)\",\n   \"thought\": \"step 2\",\n   \"plan_id\": \"E2\",\n   \"tool_name\": \"big\",\n   \"tool_input\": {\n    \"x\": \"<one>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\\n...[truncated 1005 chars]...\\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\"\n   },\n   \"description\": \"step 2\",\n   \"result\": \"<<one>rrrrrrrrrrrrrrr>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\\n...[truncated 1022 chars]...\\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  },\n  {\n   \"action\": \"big(E3)\",\n   \"thought\": \"step 3\",\n   \"plan_id\": \"E3\",\n   \"tool_name\": \"big\",\n   \"tool_input\": {\n    \"x\": \"three\"\n   },\n   \"description\": \"step 3\",\n   \"result\": \"<three>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\\n...[truncated 1007 chars]...\\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  },\n  {\n   \"action\": \"big(E4)\",\n   \"thought\": \"step 4\",\n   \"plan_id\": \"E4\",\n   \"tool_name\": \"big\",\n   \"tool_input\": {\n    \"x\": \"four\"\n   },\n   \"description\": \"step 4\",\n   \"result\": \"<four>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\\n...[truncated 1006 chars]...\\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  },\n  {\n   \"action\": \"big(E5)\",\n   \"thought\": \"step 5\",\n   \"plan_id\": \"E5\",\n   \"tool_name\": \"big\",\n   \"tool_input\": {\n    \"x\": \"five\"\n   },\n   \"description\": \"step 5\",\n   \"result\": \"<five>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\\n...[truncated 1006 chars]...\\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 0,\n \"evidence\": {\n  \"E1\": \"<one>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\\n...[truncated 1005 chars]...\\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\n  \"E2\": \"<<one>rrrrrrrrrrrrrrr>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\\n...[truncated 1022 chars]...\\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\n  \"E3\": \"<three>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\\n...[truncated 1007 chars]...\\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\n  \"E4\": \"<four>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\\n...[truncated 1006 chars]...\\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\n  \"E5\": \"<five>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\\n...[truncated 1006 chars]...\\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\"\n },\n \"evidence_status\": [\n  {\n   \"id\": \"E1\",\n   \"tool_name\": \"big\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  },\n  {\n   \"id\": \"E2\",\n   \"tool_name\": \"big\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  },\n  {\n   \"id\": \"E3\",\n   \"tool_name\": \"big\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  },\n  {\n   \"id\": \"E4\",\n   \"tool_name\": \"big\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  },\n  {\n   \"id\": \"E5\",\n   \"tool_name\": \"big\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"plan_blueprint\": [\n  {\n   \"plan_id\": 1,\n   \"tool_name\": \"big\",\n   \"tool_input\": {\n    \"x\": \"one\"\n   },\n   \"description\": \"step 1\"\n  },\n  {\n   \"plan_id\": 2,\n   \"tool_name\": \"big\",\n   \"tool_input\": {\n    \"x\": \"#E1\"\n   },\n   \"description\": \"step 2\"\n  },\n  {\n   \"plan_id\": 3,\n   \"tool_name\": \"big\",\n   \"tool_input\": {\n    \"x\": \"three\"\n   },\n   \"description\": \"step 3\"\n  },\n  {\n   \"plan_id\": 4,\n   \"tool_name\": \"big\",\n   \"tool_input\": {\n    \"x\": \"four\"\n   },\n   \"description\": \"step 4\"\n  },\n  {\n   \"plan_id\": 5,\n   \"tool_name\": \"big\",\n   \"tool_input\": {\n    \"x\": \"five\"\n   },\n   \"description\": \"step 5\"\n  }\n ]\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "ok",
+   "stop_reason": "evidence",
+   "trace": [
+    [
+     "big",
+     {
+      "x": "one"
+     },
+     "step 1"
+    ],
+    [
+     "big",
+     {
+      "x": "<one>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n...[truncated 1005 chars]...\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+     },
+     "step 2"
+    ],
+    [
+     "big",
+     {
+      "x": "three"
+     },
+     "step 3"
+    ],
+    [
+     "big",
+     {
+      "x": "four"
+     },
+     "step 4"
+    ],
+    [
+     "big",
+     {
+      "x": "five"
+     },
+     "step 5"
+    ]
+   ]
+  },
+  "large": {
+   "calls": [
+    [
+     "big",
+     {
+      "x": "one"
+     }
+    ],
+    [
+     "big",
+     {
+      "x": "start <one>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n...[truncated 1005 chars]...\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq end"
+     }
+    ],
+    [
+     "big",
+     {
+      "x": "three"
+     }
+    ],
+    [
+     "big",
+     {
+      "x": "four"
+     }
+    ],
+    [
+     "big",
+     {
+      "x": "five <four>rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n...[truncated 1006 chars]...\nrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+     }
+    ]
+   ],
+   "raised": "AgentError"
+  },
+  "max_iterations_1": {
+   "answer": "Answer: ok",
+   "calls": [
+    [
+     "search",
+     {
+      "x": "alpha"
+     }
+    ]
+   ],
+   "context": {
+    "agent_trace": [
+     {
+      "action": "search(E1)",
+      "description": "step #E1",
+      "plan_id": "E1",
+      "result": "found alpha",
+      "success": true,
+      "thought": "step #E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "evidence": {
+     "E1": "found alpha"
+    },
+    "evidence_status": [
+     {
+      "id": "E1",
+      "success": true,
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "iteration_count": 2,
+    "max_iterations_reached": true,
+    "observation_count": 0,
+    "plan_blueprint": [
+     {
+      "description": "step #E1",
+      "plan_id": "#E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search"
+     }
+    ],
+    "should_terminate": true,
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"action\": \"search(E1)\",\n   \"thought\": \"step #E1\",\n   \"plan_id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\",\n   \"result\": \"found alpha\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": true,\n \"observation_count\": 0,\n \"evidence\": {\n  \"E1\": \"found alpha\"\n },\n \"evidence_status\": [\n  {\n   \"id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"plan_blueprint\": [\n  {\n   \"plan_id\": \"#E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\"\n  }\n ],\n \"should_terminate\": true\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "aborted",
+   "stop_reason": "max_iterations",
+   "trace": [
+    [
+     "search",
+     {
+      "x": "alpha"
+     },
+     "step #E1"
+    ]
+   ]
+  },
+  "max_iterations_2": {
+   "answer": "Answer: ok",
+   "calls": [
+    [
+     "search",
+     {
+      "x": "alpha"
+     }
+    ]
+   ],
+   "context": {
+    "agent_trace": [
+     {
+      "action": "search(E1)",
+      "description": "step #E1",
+      "plan_id": "E1",
+      "result": "found alpha",
+      "success": true,
+      "thought": "step #E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "evidence": {
+     "E1": "found alpha"
+    },
+    "evidence_status": [
+     {
+      "id": "E1",
+      "success": true,
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "iteration_count": 2,
+    "max_iterations_reached": true,
+    "observation_count": 0,
+    "plan_blueprint": [
+     {
+      "description": "step #E1",
+      "plan_id": "#E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search"
+     }
+    ],
+    "should_terminate": true,
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"action\": \"search(E1)\",\n   \"thought\": \"step #E1\",\n   \"plan_id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\",\n   \"result\": \"found alpha\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": true,\n \"observation_count\": 0,\n \"evidence\": {\n  \"E1\": \"found alpha\"\n },\n \"evidence_status\": [\n  {\n   \"id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"plan_blueprint\": [\n  {\n   \"plan_id\": \"#E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\"\n  }\n ],\n \"should_terminate\": true\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "aborted",
+   "stop_reason": "max_iterations",
+   "trace": [
+    [
+     "search",
+     {
+      "x": "alpha"
+     },
+     "step #E1"
+    ]
+   ]
+  },
+  "max_iterations_3": {
+   "answer": "Answer: ok",
+   "calls": [
+    [
+     "search",
+     {
+      "x": "alpha"
+     }
+    ]
+   ],
+   "context": {
+    "agent_trace": [
+     {
+      "action": "search(E1)",
+      "description": "step #E1",
+      "plan_id": "E1",
+      "result": "found alpha",
+      "success": true,
+      "thought": "step #E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "evidence": {
+     "E1": "found alpha"
+    },
+    "evidence_status": [
+     {
+      "id": "E1",
+      "success": true,
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "iteration_count": 2,
+    "max_iterations_reached": true,
+    "observation_count": 0,
+    "plan_blueprint": [
+     {
+      "description": "step #E1",
+      "plan_id": "#E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search"
+     }
+    ],
+    "should_terminate": true,
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"action\": \"search(E1)\",\n   \"thought\": \"step #E1\",\n   \"plan_id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\",\n   \"result\": \"found alpha\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": true,\n \"observation_count\": 0,\n \"evidence\": {\n  \"E1\": \"found alpha\"\n },\n \"evidence_status\": [\n  {\n   \"id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"plan_blueprint\": [\n  {\n   \"plan_id\": \"#E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\"\n  }\n ],\n \"should_terminate\": true\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "aborted",
+   "stop_reason": "max_iterations",
+   "trace": [
+    [
+     "search",
+     {
+      "x": "alpha"
+     },
+     "step #E1"
+    ]
+   ]
+  },
+  "max_iterations_4": {
+   "answer": "Answer: ok",
+   "calls": [
+    [
+     "search",
+     {
+      "x": "alpha"
+     }
+    ]
+   ],
+   "context": {
+    "agent_trace": [
+     {
+      "action": "search(E1)",
+      "description": "step #E1",
+      "plan_id": "E1",
+      "result": "found alpha",
+      "success": true,
+      "thought": "step #E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "evidence": {
+     "E1": "found alpha"
+    },
+    "evidence_status": [
+     {
+      "id": "E1",
+      "success": true,
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "iteration_count": 2,
+    "max_iterations_reached": false,
+    "observation_count": 0,
+    "plan_blueprint": [
+     {
+      "description": "step #E1",
+      "plan_id": "#E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search"
+     }
+    ],
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"action\": \"search(E1)\",\n   \"thought\": \"step #E1\",\n   \"plan_id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\",\n   \"result\": \"found alpha\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 0,\n \"evidence\": {\n  \"E1\": \"found alpha\"\n },\n \"evidence_status\": [\n  {\n   \"id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"plan_blueprint\": [\n  {\n   \"plan_id\": \"#E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\"\n  }\n ]\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "ok",
+   "stop_reason": "evidence",
+   "trace": [
+    [
+     "search",
+     {
+      "x": "alpha"
+     },
+     "step #E1"
+    ]
+   ]
+  },
+  "no_plan": {
+   "answer": "Answer: ok",
+   "calls": [],
+   "context": {
+    "agent_trace": [],
+    "evidence": {},
+    "evidence_status": [],
+    "iteration_count": 2,
+    "max_iterations_reached": false,
+    "observation_count": 0,
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 0,\n \"evidence\": {},\n \"evidence_status\": []\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "failed",
+   "stop_reason": "no_result",
+   "trace": []
+  },
+  "plan_not_a_list": {
+   "answer": "Answer: ok",
+   "calls": [],
+   "context": {
+    "agent_trace": [],
+    "evidence": {},
+    "evidence_status": [],
+    "iteration_count": 2,
+    "max_iterations_reached": false,
+    "observation_count": 0,
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 0,\n \"evidence\": {},\n \"evidence_status\": []\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "failed",
+   "stop_reason": "no_result",
+   "trace": []
+  },
+  "run_budget": {
+   "calls": [
+    [
+     "search",
+     {
+      "x": "alpha"
+     }
+    ]
+   ],
+   "raised": "BudgetExhaustedError"
+  },
+  "secret_input": {
+   "answer": "Answer: ok",
+   "calls": [
+    [
+     "secret",
+     {
+      "password": "hunter2-very-secret",
+      "x": "a"
+     }
+    ]
+   ],
+   "context": {
+    "agent_trace": [
+     {
+      "action": "secret(E1)",
+      "description": "step 1",
+      "plan_id": "E1",
+      "result": "kept",
+      "success": true,
+      "thought": "step 1",
+      "tool_input": {
+       "password": "<redacted>",
+       "x": "a"
+      },
+      "tool_name": "secret",
+      "tool_status": "success"
+     }
+    ],
+    "evidence": {
+     "E1": "kept"
+    },
+    "evidence_status": [
+     {
+      "id": "E1",
+      "success": true,
+      "tool_name": "secret",
+      "tool_status": "success"
+     }
+    ],
+    "iteration_count": 2,
+    "max_iterations_reached": false,
+    "observation_count": 0,
+    "plan_blueprint": [
+     {
+      "description": "step 1",
+      "plan_id": 1,
+      "tool_input": {
+       "password": "hunter2-very-secret",
+       "x": "a"
+      },
+      "tool_name": "secret"
+     }
+    ],
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"action\": \"secret(E1)\",\n   \"thought\": \"step 1\",\n   \"plan_id\": \"E1\",\n   \"tool_name\": \"secret\",\n   \"tool_input\": {\n    \"x\": \"a\"\n   },\n   \"description\": \"step 1\",\n   \"result\": \"kept\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 0,\n \"evidence\": {\n  \"E1\": \"kept\"\n },\n \"evidence_status\": [\n  {\n   \"id\": \"E1\",\n   \"tool_name\": \"secret\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"plan_blueprint\": [\n  {\n   \"plan_id\": 1,\n   \"tool_name\": \"secret\",\n   \"tool_input\": {\n    \"x\": \"a\"\n   },\n   \"description\": \"step 1\"\n  }\n ]\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "ok",
+   "stop_reason": "evidence",
+   "trace": [
+    [
+     "secret",
+     {
+      "password": "<redacted>",
+      "x": "a"
+     },
+     "step 1"
+    ]
+   ]
+  },
+  "substitution": {
+   "answer": "Answer: ok",
+   "calls": [
+    [
+     "search",
+     {
+      "x": "alpha"
+     }
+    ],
+    [
+     "search",
+     {
+      "more": [
+       "found alpha"
+      ],
+      "x": "after found alpha and [unavailable]"
+     }
+    ],
+    [
+     "search",
+     {
+      "input": "found after found alpha and [unavailable] as text"
+     }
+    ],
+    [
+     "search",
+     {
+      "input": "7"
+     }
+    ]
+   ],
+   "context": {
+    "agent_trace": [
+     {
+      "action": "search(E1)",
+      "description": "step 1",
+      "plan_id": "E1",
+      "result": "found alpha",
+      "success": true,
+      "thought": "step 1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search",
+      "tool_status": "success"
+     },
+     {
+      "action": "search(E2)",
+      "description": "step E2",
+      "plan_id": "E2",
+      "result": "found after found alpha and [unavailable]",
+      "success": true,
+      "thought": "step E2",
+      "tool_input": {
+       "more": [
+        "found alpha"
+       ],
+       "x": "after found alpha and [unavailable]"
+      },
+      "tool_name": "search",
+      "tool_status": "success"
+     },
+     {
+      "action": "search(E3)",
+      "description": "step #E3",
+      "plan_id": "E3",
+      "result": "found found after found alpha and [unavailable] as text",
+      "success": true,
+      "thought": "step #E3",
+      "tool_input": {
+       "input": "found after found alpha and [unavailable] as text"
+      },
+      "tool_name": "search",
+      "tool_status": "success"
+     },
+     {
+      "action": "search(E4)",
+      "description": "step bad",
+      "plan_id": "E4",
+      "result": "found 7",
+      "success": true,
+      "thought": "step bad",
+      "tool_input": {
+       "input": "7"
+      },
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "evidence": {
+     "E1": "found alpha",
+     "E2": "found after found alpha and [unavailable]",
+     "E3": "found found after found alpha and [unavailable] as text",
+     "E4": "found 7"
+    },
+    "evidence_status": [
+     {
+      "id": "E1",
+      "success": true,
+      "tool_name": "search",
+      "tool_status": "success"
+     },
+     {
+      "id": "E2",
+      "success": true,
+      "tool_name": "search",
+      "tool_status": "success"
+     },
+     {
+      "id": "E3",
+      "success": true,
+      "tool_name": "search",
+      "tool_status": "success"
+     },
+     {
+      "id": "E4",
+      "success": true,
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "iteration_count": 2,
+    "max_iterations_reached": false,
+    "observation_count": 0,
+    "plan_blueprint": [
+     {
+      "description": "step 1",
+      "plan_id": 1,
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search"
+     },
+     {
+      "description": "step E2",
+      "plan_id": "E2",
+      "tool_input": {
+       "more": [
+        "#E1"
+       ],
+       "x": "after #E1 and #E9"
+      },
+      "tool_name": "search"
+     },
+     {
+      "description": "step #E3",
+      "plan_id": "#E3",
+      "tool_input": "#E2 as text",
+      "tool_name": "search"
+     },
+     {
+      "description": "step bad",
+      "plan_id": "bad",
+      "tool_input": 7,
+      "tool_name": "search"
+     },
+     "not a step"
+    ],
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"action\": \"search(E1)\",\n   \"thought\": \"step 1\",\n   \"plan_id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step 1\",\n   \"result\": \"found alpha\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  },\n  {\n   \"action\": \"search(E2)\",\n   \"thought\": \"step E2\",\n   \"plan_id\": \"E2\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"after found alpha and [unavailable]\",\n    \"more\": [\n     \"found alpha\"\n    ]\n   },\n   \"description\": \"step E2\",\n   \"result\": \"found after found alpha and [unavailable]\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  },\n  {\n   \"action\": \"search(E3)\",\n   \"thought\": \"step #E3\",\n   \"plan_id\": \"E3\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"input\": \"found after found alpha and [unavailable] as text\"\n   },\n   \"description\": \"step #E3\",\n   \"result\": \"found found after found alpha and [unavailable] as text\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  },\n  {\n   \"action\": \"search(E4)\",\n   \"thought\": \"step bad\",\n   \"plan_id\": \"E4\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"input\": \"7\"\n   },\n   \"description\": \"step bad\",\n   \"result\": \"found 7\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 0,\n \"evidence\": {\n  \"E1\": \"found alpha\",\n  \"E2\": \"found after found alpha and [unavailable]\",\n  \"E3\": \"found found after found alpha and [unavailable] as text\",\n  \"E4\": \"found 7\"\n },\n \"evidence_status\": [\n  {\n   \"id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  },\n  {\n   \"id\": \"E2\",\n   \"tool_name\": \"search\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  },\n  {\n   \"id\": \"E3\",\n   \"tool_name\": \"search\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  },\n  {\n   \"id\": \"E4\",\n   \"tool_name\": \"search\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"plan_blueprint\": [\n  {\n   \"plan_id\": 1,\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step 1\"\n  },\n  {\n   \"plan_id\": \"E2\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"after #E1 and #E9\",\n    \"more\": [\n     \"#E1\"\n    ]\n   },\n   \"description\": \"step E2\"\n  },\n  {\n   \"plan_id\": \"#E3\",\n   \"tool_name\": \"search\",\n   \"tool_input\": \"#E2 as text\",\n   \"description\": \"step #E3\"\n  },\n  {\n   \"plan_id\": \"bad\",\n   \"tool_name\": \"search\",\n   \"tool_input\": 7,\n   \"description\": \"step bad\"\n  },\n  \"not a step\"\n ]\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "ok",
+   "stop_reason": "evidence",
+   "trace": [
+    [
+     "search",
+     {
+      "x": "alpha"
+     },
+     "step 1"
+    ],
+    [
+     "search",
+     {
+      "more": [
+       "found alpha"
+      ],
+      "x": "after found alpha and [unavailable]"
+     },
+     "step E2"
+    ],
+    [
+     "search",
+     {
+      "input": "found after found alpha and [unavailable] as text"
+     },
+     "step #E3"
+    ],
+    [
+     "search",
+     {
+      "input": "7"
+     },
+     "step bad"
+    ]
+   ]
+  },
+  "success": {
+   "answer": "Answer: ok",
+   "calls": [
+    [
+     "search",
+     {
+      "x": "alpha"
+     }
+    ]
+   ],
+   "context": {
+    "agent_trace": [
+     {
+      "action": "search(E1)",
+      "description": "step #E1",
+      "plan_id": "E1",
+      "result": "found alpha",
+      "success": true,
+      "thought": "step #E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "evidence": {
+     "E1": "found alpha"
+    },
+    "evidence_status": [
+     {
+      "id": "E1",
+      "success": true,
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "iteration_count": 2,
+    "max_iterations_reached": false,
+    "observation_count": 0,
+    "plan_blueprint": [
+     {
+      "description": "step #E1",
+      "plan_id": "#E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search"
+     }
+    ],
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"action\": \"search(E1)\",\n   \"thought\": \"step #E1\",\n   \"plan_id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\",\n   \"result\": \"found alpha\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 0,\n \"evidence\": {\n  \"E1\": \"found alpha\"\n },\n \"evidence_status\": [\n  {\n   \"id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"plan_blueprint\": [\n  {\n   \"plan_id\": \"#E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\"\n  }\n ]\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "ok",
+   "stop_reason": "evidence",
+   "trace": [
+    [
+     "search",
+     {
+      "x": "alpha"
+     },
+     "step #E1"
+    ]
+   ]
+  },
+  "tool_raises": {
+   "answer": "Answer: ok",
+   "calls": [
+    [
+     "boom",
+     {
+      "x": "a"
+     }
+    ],
+    [
+     "search",
+     {
+      "x": "alpha"
+     }
+    ]
+   ],
+   "context": {
+    "agent_trace": [
+     {
+      "action": "boom(E1)",
+      "description": "step 1",
+      "plan_id": "E1",
+      "result": "Error: boom failed",
+      "success": false,
+      "thought": "step 1",
+      "tool_input": {
+       "x": "a"
+      },
+      "tool_name": "boom",
+      "tool_status": "failed"
+     },
+     {
+      "action": "search(E1)",
+      "description": "step #E1",
+      "plan_id": "E1",
+      "result": "found alpha",
+      "success": true,
+      "thought": "step #E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "evidence": {
+     "E1": "found alpha"
+    },
+    "evidence_status": [
+     {
+      "id": "E1",
+      "success": false,
+      "tool_name": "boom",
+      "tool_status": "failed"
+     },
+     {
+      "id": "E1",
+      "success": true,
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "iteration_count": 2,
+    "max_iterations_reached": false,
+    "observation_count": 0,
+    "plan_blueprint": [
+     {
+      "description": "step 1",
+      "plan_id": 1,
+      "tool_input": {
+       "x": "a"
+      },
+      "tool_name": "boom"
+     },
+     {
+      "description": "step #E1",
+      "plan_id": "#E1",
+      "tool_input": {
+       "x": "alpha"
+      },
+      "tool_name": "search"
+     }
+    ],
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"action\": \"boom(E1)\",\n   \"thought\": \"step 1\",\n   \"plan_id\": \"E1\",\n   \"tool_name\": \"boom\",\n   \"tool_input\": {\n    \"x\": \"a\"\n   },\n   \"description\": \"step 1\",\n   \"result\": \"Error: boom failed\",\n   \"success\": false,\n   \"tool_status\": \"failed\"\n  },\n  {\n   \"action\": \"search(E1)\",\n   \"thought\": \"step #E1\",\n   \"plan_id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\",\n   \"result\": \"found alpha\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 0,\n \"evidence\": {\n  \"E1\": \"found alpha\"\n },\n \"evidence_status\": [\n  {\n   \"id\": \"E1\",\n   \"tool_name\": \"boom\",\n   \"success\": false,\n   \"tool_status\": \"failed\"\n  },\n  {\n   \"id\": \"E1\",\n   \"tool_name\": \"search\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"plan_blueprint\": [\n  {\n   \"plan_id\": 1,\n   \"tool_name\": \"boom\",\n   \"tool_input\": {\n    \"x\": \"a\"\n   },\n   \"description\": \"step 1\"\n  },\n  {\n   \"plan_id\": \"#E1\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"alpha\"\n   },\n   \"description\": \"step #E1\"\n  }\n ]\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "ok",
+   "stop_reason": "evidence",
+   "trace": [
+    [
+     "boom",
+     {
+      "x": "a"
+     },
+     "step 1"
+    ],
+    [
+     "search",
+     {
+      "x": "alpha"
+     },
+     "step #E1"
+    ]
+   ]
+  },
+  "unknown_tool": {
+   "answer": "Answer: ok",
+   "calls": [
+    [
+     "search",
+     {
+      "x": "Error: Tool 'nope' not found in registry"
+     }
+    ]
+   ],
+   "context": {
+    "agent_trace": [
+     {
+      "action": "nope(E1)",
+      "description": "step 1",
+      "plan_id": "E1",
+      "result": "Error: Tool 'nope' not found in registry",
+      "success": false,
+      "thought": "step 1",
+      "tool_input": {
+       "x": "a"
+      },
+      "tool_name": "nope",
+      "tool_status": "failed"
+     },
+     {
+      "action": "search(E2)",
+      "description": "step 2",
+      "plan_id": "E2",
+      "result": "found Error: Tool 'nope' not found in registry",
+      "success": true,
+      "thought": "step 2",
+      "tool_input": {
+       "x": "Error: Tool 'nope' not found in registry"
+      },
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "evidence": {
+     "E1": "Error: Tool 'nope' not found in registry",
+     "E2": "found Error: Tool 'nope' not found in registry"
+    },
+    "evidence_status": [
+     {
+      "id": "E1",
+      "success": false,
+      "tool_name": "nope",
+      "tool_status": "failed"
+     },
+     {
+      "id": "E2",
+      "success": true,
+      "tool_name": "search",
+      "tool_status": "success"
+     }
+    ],
+    "iteration_count": 2,
+    "max_iterations_reached": false,
+    "observation_count": 0,
+    "plan_blueprint": [
+     {
+      "description": "step 1",
+      "plan_id": 1,
+      "tool_input": {
+       "x": "a"
+      },
+      "tool_name": "nope"
+     },
+     {
+      "description": "step 2",
+      "plan_id": 2,
+      "tool_input": {
+       "x": "#E1"
+      },
+      "tool_name": "search"
+     }
+    ],
+    "task": "Find the alpha thing, then report it"
+   },
+   "iterations": 2,
+   "reply": {
+    "call": "generate_response",
+    "label": "reply",
+    "request": {
+     "response_format": null,
+     "system_prompt": "<task>\nYou are the Response Generation component of a state machine run.\nNo user message was sent on this step. Your responsibility is to:\n- Write the output of the current state, as its <response_instructions> describe it,\n- Base it on the context given below,\n- Open the output with its content: nobody has just spoken, so do not greet, thank or reply to anyone, and do not comment on a state change,\n- Maintain the <persona> when one is given.\n</task>\n\n<response_generation>\n<persona>\nYou are a methodical AI agent that solves tasks by planning all tool calls upfront, then executing them, and finally synthesizing an answer from the collected evidence. You think before you act, and you plan completely.\n</persona>\n\n<final_state_context>\n<current_state>solve</current_state>\n<purpose>Combine the task, plan, and all tool results into a final answer</purpose>\n<response_instructions>\nPresent your final answer clearly, referencing the evidence gathered from the planned tool executions.\n</response_instructions>\n</final_state_context>\n\n<current_context><![CDATA[\n{\n \"task\": \"Find the alpha thing, then report it\",\n \"agent_trace\": [\n  {\n   \"action\": \"nope(E1)\",\n   \"thought\": \"step 1\",\n   \"plan_id\": \"E1\",\n   \"tool_name\": \"nope\",\n   \"tool_input\": {\n    \"x\": \"a\"\n   },\n   \"description\": \"step 1\",\n   \"result\": \"Error: Tool 'nope' not found in registry\",\n   \"success\": false,\n   \"tool_status\": \"failed\"\n  },\n  {\n   \"action\": \"search(E2)\",\n   \"thought\": \"step 2\",\n   \"plan_id\": \"E2\",\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"Error: Tool 'nope' not found in registry\"\n   },\n   \"description\": \"step 2\",\n   \"result\": \"found Error: Tool 'nope' not found in registry\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"iteration_count\": 2,\n \"max_iterations_reached\": false,\n \"observation_count\": 0,\n \"evidence\": {\n  \"E1\": \"Error: Tool 'nope' not found in registry\",\n  \"E2\": \"found Error: Tool 'nope' not found in registry\"\n },\n \"evidence_status\": [\n  {\n   \"id\": \"E1\",\n   \"tool_name\": \"nope\",\n   \"success\": false,\n   \"tool_status\": \"failed\"\n  },\n  {\n   \"id\": \"E2\",\n   \"tool_name\": \"search\",\n   \"success\": true,\n   \"tool_status\": \"success\"\n  }\n ],\n \"plan_blueprint\": [\n  {\n   \"plan_id\": 1,\n   \"tool_name\": \"nope\",\n   \"tool_input\": {\n    \"x\": \"a\"\n   },\n   \"description\": \"step 1\"\n  },\n  {\n   \"plan_id\": 2,\n   \"tool_name\": \"search\",\n   \"tool_input\": {\n    \"x\": \"#E1\"\n   },\n   \"description\": \"step 2\"\n  }\n ]\n}\n]]></current_context>\n\n<response_format>\nYour response must be valid JSON with the following structure:\n{\n    \"message\": \"The output text\",\n    \"reasoning\": \"Brief internal reasoning (optional)\"\n}\n\nWhere:\n\t- `message` is REQUIRED and contains the complete output text.\n\t- `reasoning` is OPTIONAL and explains your decisions (not part of the output).\n\nImportant:\n\t- Return ONLY valid JSON - no markdown code fences, no additional text\n\t- The output goes inside `message`; never reply with the bare text\n</response_format>\n\n<guidelines>\nResponse Generation Guidelines:\n- Follow the <response_instructions>: they say what the output is.\n- The output opens with content: no greeting, no thanks, no praise and no remark about the step itself.\n- Maintain consistent persona based on the <persona>.\n- Don't mention technical system details or internal states.\n</guidelines>\n\n</response_generation>",
+     "temperature": null,
+     "transition_occurred": true,
+     "user_message": null
+    }
+   },
+   "status": "ok",
+   "stop_reason": "evidence",
+   "trace": [
+    [
+     "nope",
+     {
+      "x": "a"
+     },
+     "step 1"
+    ],
+    [
+     "search",
+     {
+      "x": "Error: Tool 'nope' not found in registry"
+     },
+     "step 2"
+    ]
+   ]
+  }
+ }
+}

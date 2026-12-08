@@ -1,13 +1,15 @@
-"""The plan executor of the REWOO pattern (plan a555dcfe step 14; bodies moved from ``rewoo.py``).
+"""The plan executor of the REWOO pattern: the body of the private primitive ``rewoo_execute``.
 
-Interface contract: ``execute_plans(context, tools) -> dict`` is the body of the handler
-``agents.rewoo_executor`` (``handlers/library.py`` binds it to the run's registry): it runs the
-``plan_blueprint`` steps one after another with ``tools.execute`` (no model call), substituting
-``#E<n>`` references, and returns the context update (``evidence``, ``evidence_status``,
-``agent_trace``). A plan cut off at ``max_tokens`` runs no tool and returns ``plan_cut_off``. Never
-raises for a tool: a failed call stores its error text. ``substitute_evidence_refs(value, evidence)``
-replaces ``#E<n>`` in a string, dict or list (an unknown reference becomes ``[unavailable]``);
-``evidence_id(raw, position)`` is the ``E<n>`` key of a plan step (never raises).
+Interface contract: ``execute_plans(context, tools) -> dict`` (applied by the ``execute_plans`` state of
+``patterns/rewoo.json`` through ``pattern_primitives``) runs the ``plan_blueprint`` steps one after
+another with ``tools.execute`` (no model call), substituting ``#E<n>`` references, and returns the
+context update (``evidence``, ``evidence_status`` and the trace entries under ``rewoo_trace``, all three
+always, empty for a plan that is not a list). Never raises for a tool: a failed call stores its error text. ``AgentError``, before the
+next tool runs, when the registry holds a ``requires_approval`` tool. A plan cut off at ``max_tokens``
+never gets here (the graph takes ``plan_cut``).
+``substitute_evidence_refs(value, evidence)`` replaces ``#E<n>`` in a string, dict or list (an unknown
+reference becomes ``[unavailable]``); ``evidence_id(raw, position)`` is the ``E<n>`` key of a plan step
+(never raises).
 """
 
 from __future__ import annotations
@@ -15,8 +17,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from fsm_llm.agents.constants import ContextKeys, LogMessages, StopReason
-from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF
+from fsm_llm.agents.constants import ContextKeys, LogMessages
+from fsm_llm.agents.tools import flagged_tool_names
+from fsm_llm.core.definitions import AgentError
 from fsm_llm.logging import logger
 from fsm_llm.tools import ToolCall, ToolRegistry, redact_secret_entries
 
@@ -67,35 +70,31 @@ def substitute_evidence_refs(value: Any, evidence: dict[str, str]) -> Any:
     return value
 
 
+# DECISION plan-2026-11-06T093029-0068b055/D-025: a plan cut off at max_tokens runs
+# no tool. `patterns/rewoo.json` holds the rule: the edge out of `plan_all` on core's
+# cut-off record goes to `plan_cut`, which records `truncated` and never reaches this
+# function. Do NOT drop that edge and do NOT execute a salvaged prefix (half a plan
+# runs tools the full plan would have ordered or gated).
 def execute_plans(context: dict[str, Any], tools: ToolRegistry) -> dict[str, Any]:
     """Execute all planned tool calls, substituting #EN variable references."""
-    # DECISION plan-2026-11-06T093029-0068b055/D-025: the plan field was cut
-    # off at max_tokens in THIS turn (core's cut-off record names it): the
-    # plan is incomplete or lost, so run nothing and record `truncated`.
-    # Do NOT fall through to the empty-plan run below (it left no cause
-    # visible, live: rewoo_multi_step) and do NOT execute a salvaged prefix
-    # (half a plan runs tools the full plan would have ordered or gated).
-    cut = context.get(CONTEXT_KEY_CUT_OFF)
-    if isinstance(cut, dict) and ContextKeys.PLAN_BLUEPRINT in cut.get("fields", ()):
-        logger.warning("REWOO plan_blueprint was cut off at max_tokens: no tool runs")
-        return {
-            ContextKeys.EVIDENCE: {},
-            ContextKeys.EVIDENCE_STATUS: [],
-            ContextKeys.PLAN_CUT_OFF: True,
-            ContextKeys.FORCED_STOP_REASON: StopReason.TRUNCATED.value,
-        }
     plan_blueprint = context.get(ContextKeys.PLAN_BLUEPRINT, [])
     if not isinstance(plan_blueprint, list):
         logger.warning("plan_blueprint is not a list, skipping execution")
-        return {ContextKeys.EVIDENCE: {}, ContextKeys.EVIDENCE_STATUS: []}
+        plan_blueprint = []
 
     evidence: dict[str, str] = {}
     status: list[dict[str, Any]] = []
-    trace_entries: list[dict[str, Any]] = list(context.get(ContextKeys.AGENT_TRACE, []))
+    trace_entries: list[dict[str, Any]] = []
 
     for step in plan_blueprint:
         if not isinstance(step, dict):
             continue
+        # no approval path here: a flagged tool, also one registered since the run began
+        if flagged := flagged_tool_names(tools):
+            raise AgentError(
+                f"the plan executor has no human-in-the-loop approval, but tools "
+                f"{flagged} have requires_approval=True"
+            )
 
         plan_id = evidence_id(step.get("plan_id"), len(status) + 1)
         tool_name = step.get("tool_name", "")
@@ -155,5 +154,5 @@ def execute_plans(context: dict[str, Any], tools: ToolRegistry) -> dict[str, Any
     return {
         ContextKeys.EVIDENCE: evidence,
         ContextKeys.EVIDENCE_STATUS: status,
-        ContextKeys.AGENT_TRACE: trace_entries,
+        ContextKeys.REWOO_TRACE: trace_entries,
     }

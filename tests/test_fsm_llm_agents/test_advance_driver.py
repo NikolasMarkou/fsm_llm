@@ -1750,14 +1750,16 @@ def _rewoo_run(blueprint: object, *, fail: tuple[str, ...] = ()) -> tuple:
 
 
 class TestRewooOnTheCoreLoop:
-    """Two steps: ``plan_all`` extracts the blueprint, every tool runs inside
-    it (on ``execute_plans`` entry), and one successful tool is the evidence."""
+    """Three steps: ``plan_all`` extracts the blueprint, every tool runs after
+    the step that begins in ``execute_plans``, the next step answers, and one
+    successful tool is the evidence."""
 
     def test_blueprint_tools_run_in_order_and_one_success_is_evidence(self):
         result, run = _rewoo_run(_BLUEPRINT)
 
         assert run.events == [
             ("step", "plan_all"),
+            ("step", "execute_plans"),
             ("lookup", "capital of France"),
             ("lookup", "population of France"),
             ("step", "execute_plans"),
@@ -1810,7 +1812,7 @@ class TestRewooOnTheCoreLoop:
         [(None, 2), ("lookup the capital", 2), ([], 1)],
         ids=["null", "string", "empty"],
     )
-    def test_no_usable_blueprint_ends_as_a_failed_result_in_two_steps(
+    def test_no_usable_blueprint_ends_as_a_failed_result_in_three_steps(
         self, blueprint, asks
     ):
         # Step 10 (D-031) removed the state-level bulk call, so a null
@@ -1818,7 +1820,11 @@ class TestRewooOnTheCoreLoop:
         # `plan_all`, no tool runs and the run is an honest failure.
         result, run = _rewoo_run(blueprint)
 
-        assert run.events == [("step", "plan_all"), ("step", "execute_plans")]
+        assert run.events == [
+            ("step", "plan_all"),
+            ("step", "execute_plans"),
+            ("step", "execute_plans"),
+        ]
         assert run.final[ContextKeys.EVIDENCE] == {}
         assert run.final[ContextKeys.EVIDENCE_STATUS] == []
         assert result.trace.tool_calls == []

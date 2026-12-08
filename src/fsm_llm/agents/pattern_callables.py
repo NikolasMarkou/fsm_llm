@@ -202,7 +202,7 @@ def tool_timeout(handler_timeout: object) -> float | None:
         if value > 0 and (seconds := float(value)) > 0:
             return seconds
     raise AgentError(
-        "handler_timeout bounds the evaluation or gate function of this pattern: it must "
+        "handler_timeout bounds the host code this pattern runs as a tool: it must "
         "be None or a number of seconds above 0"
     )
 

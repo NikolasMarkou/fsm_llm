@@ -40,6 +40,7 @@ class REWOOStates:
 
     PLAN_ALL = "plan_all"
     EXECUTE_PLANS = "execute_plans"
+    PLAN_CUT = "plan_cut"
     SOLVE = "solve"
 
 

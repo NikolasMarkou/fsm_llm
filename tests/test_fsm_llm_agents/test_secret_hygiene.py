@@ -222,7 +222,7 @@ class TestSiblingExecutors:
         with _Capture() as lines:
             delta = execute_all_plans(agent, context)
         tool.assert_got_real_input()
-        assert _SECRET not in _dump(delta[ContextKeys.AGENT_TRACE])
+        assert _SECRET not in _dump(delta[ContextKeys.REWOO_TRACE])
         assert _SECRET not in "\n".join(lines)
 
     def test_native_fc_trace(self):

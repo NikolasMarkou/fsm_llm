@@ -551,6 +551,9 @@ class TestMintingHooks:
         # plan 31d45e86 step 3: a `set` key is written on arrival, so it is produced (the graph
         # templates of react and reflexion, plan b6b24aef step 5, are the first corpus rows to hold one)
         keys |= set(state.set or {})
+        # a `call` state also produces the keys its `returns` writes (the `rewoo` graph, plan 86494fb1,
+        # is the first corpus row that declares one)
+        keys |= set(state.call.returns if state.call is not None else ())
         config = state.llm or state.synthesize or state.call
         return keys | {config.result_key} if config is not None else keys
 

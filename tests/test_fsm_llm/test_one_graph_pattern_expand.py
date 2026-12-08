@@ -322,7 +322,7 @@ class TestIdentity:
 # dropped their `max_iterations` schema entry), a deliberate change of the file; no other row moved.
 # Step 4 re-took `maker_checker` and step 6 `evaluator_optimizer`, which became graph templates (both
 # identities moved). `debate` was re-taken the same way when it became one, and again when its round
-# clear moved to the `clear` field (plan 45124f77 step 1.1).
+# clear moved to the `clear` field (plan 45124f77 step 1.1), and `rewoo` when it became one (plan 86494fb1).
 _BUILTIN_DIGESTS = {
     "auto_memory": (
         "f546b58ccd6ce8439e6aa5c718ef6600b0b1a9e1e532dda3b740bd20a543fc8d",
@@ -384,8 +384,8 @@ _BUILTIN_DIGESTS = {
         "1661e05060b507e65824637ea7bbd35b6c1330106dd033414edc90819987d36e",
     ),
     "rewoo": (
-        "bac16d01f28a7f7d7aa40e14f6d19ce3a58d13563f996f8b88a0f59fb904bea9",
-        "f84e4270a7c15cf5638f50b5f4f5a9e0fef74427ecf50f167f8b377e3109d8d9",
+        "1edfb24f14704f359feda299d8b08631e12dad04804e59bfdabdd30859f99d79",
+        "932089409fd00d9d1db739580b296030fc4ff2399d169d0df1e339600fc1f287",
     ),
     "summarize": (
         "023780e81ffd2612a480ce74e992d56c036967ceff9e6f8280f6bc1d75be583a",
@@ -435,6 +435,7 @@ class TestNoTemplateKeepsEveryDigest:
             "evaluator_optimizer",
             "prompt_chain",
             "debate",
+            "rewoo",
         }
 
     def test_an_option_with_a_marker_still_fills_a_plain_hole_as_before(self):

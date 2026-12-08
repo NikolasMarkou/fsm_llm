@@ -172,6 +172,7 @@
     },
     "fsm_llm.agents.handlers.hooks": "fsm_llm.agents.run_hooks.hooks",
     "fsm_llm.agents.handlers.memory": "fsm_llm.agents.run_hooks.memory",
+    "fsm_llm.agents.handlers.rewoo": "fsm_llm.agents.rewoo_plan",
     "fsm_llm.agents.hitl": {
       "ApprovalCallback": "fsm_llm.policy.approval",
       "ApprovalPolicy": "fsm_llm.policy.approval",
@@ -1002,7 +1003,6 @@
     "fsm_llm.agents.handlers.native_fc",
     "fsm_llm.agents.handlers.orchestrator",
     "fsm_llm.agents.handlers.plan_execute",
-    "fsm_llm.agents.handlers.rewoo",
     "fsm_llm.agents.maker_checker",
     "fsm_llm.agents.mcp",
     "fsm_llm.agents.memory_persistence",
@@ -1061,6 +1061,7 @@
     "fsm_llm.agents.pattern_files",
     "fsm_llm.agents.pattern_graph",
     "fsm_llm.agents.pattern_inputs",
+    "fsm_llm.agents.pattern_primitives",
     "fsm_llm.agents.pattern_tools",
     "fsm_llm.agents.plan_execute",
     "fsm_llm.agents.prompt_chain",

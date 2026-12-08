@@ -7,7 +7,7 @@ from .core import ContextKeys
 # DECISION plan-2026-09-24T091842-c1d5bfbc/D-012: the redo stash (written on
 # entry to a redo state) is run-time prompt input, not a result. BaseAgent drops
 # these keys from ``AgentResult.final_context``
-# only. Do NOT give them an internal prefix instead: internal keys are also
+# only. The same holds for the trace stash of REWOO's plan executor. Do NOT give them an internal prefix instead: internal keys are also
 # filtered out of prompts, which hides the previous draft from the checker and
 # refiner that need it. Add any new ``previous_*`` stash key here.
 RESULT_DROPPED_CONTEXT_KEYS: frozenset[str] = frozenset(
@@ -15,6 +15,7 @@ RESULT_DROPPED_CONTEXT_KEYS: frozenset[str] = frozenset(
         ContextKeys.PREVIOUS_DRAFT,
         ContextKeys.PREVIOUS_OUTPUT,
         ContextKeys.PREVIOUS_PLAN_STEPS,
+        ContextKeys.REWOO_TRACE,
     }
 )
 

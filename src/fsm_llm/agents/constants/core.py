@@ -128,6 +128,9 @@ class ContextKeys(metaclass=MirroredConstants):
     # True once the plan extraction was cut off at max_tokens, so no tool ran
     # (written only by REWOO's plan executor; a run output).
     PLAN_CUT_OFF = "plan_cut_off"
+    # The trace entries the plan executor returns; `solve` merges them into `agent_trace`
+    # (a `call` state may not write that name). A stash, see RESULT_DROPPED_CONTEXT_KEYS.
+    REWOO_TRACE = "rewoo_trace"
 
     # Evaluator-Optimizer
     GENERATED_OUTPUT = "generated_output"

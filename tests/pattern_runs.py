@@ -685,14 +685,11 @@ def _react(
 
 def _blind_spot_cases() -> dict[str, Case]:
     """The paths the first golden did not cover (step 28.5 of plan a555dcfe, D-035): the stream of every
-    pattern that streams and a semantic registry under ``rewoo`` and ``plan_execute`` (the custom
-    debate personas are a ``_converted_cases`` row now). Their goldens come from the tree BEFORE the conversion (see the test module). The retry
+    pattern that streams and a semantic registry under ``plan_execute`` (the custom debate personas and
+    the semantic ``rewoo`` are ``_converted_cases`` rows now). Their goldens come from the tree BEFORE the conversion (see the test module). The retry
     note of ``verified_react`` and the recall and remember texts of ``auto_memory`` are ``_preset_cases``
     since plan 791517ca step 3 (the presets run as graphs)."""
     return {
-        "rewoo_semantic": Case(
-            lambda m: A.REWOOAgent(_semantic(), **_kw(m)), tool="t0"
-        ),
         "plan_execute_semantic": Case(
             lambda m: A.PlanExecuteAgent(_semantic(), **_kw(m)), tool="t0"
         ),
@@ -738,7 +735,7 @@ PRESET_ROWS: tuple[str, ...] = (
 
 def _converted_cases() -> dict[str, Case]:
     """The patterns that ship as handler-free graph templates (maker_checker, evaluator_optimizer,
-    prompt_chain, debate), run by their own classes. Their rows left the handler goldens (``pattern_request_bytes.json``,
+    prompt_chain, debate, rewoo), run by their own classes. Their rows left the handler goldens (``pattern_request_bytes.json``,
     ``pattern_handler_order.json``) for ``pattern_graph_request_bytes.json``; the request hashes of
     each row are the ones the handler golden held, with one named exception: in a chain, the reply of
     the state entered after a gate no longer carries an ``<extracted_data>`` block (the extraction was
@@ -763,6 +760,10 @@ def _converted_cases() -> dict[str, Case]:
         ),
         "prompt_chain_ungated": Case(
             lambda m: A.PromptChainAgent(_chain(gated=False), **_kw(m))
+        ),
+        "rewoo": Case(lambda m: A.REWOOAgent(_tools(many=True), **_kw(m))),
+        "rewoo_semantic": Case(
+            lambda m: A.REWOOAgent(_semantic(), **_kw(m)), tool="t0"
         ),
         "debate": Case(lambda m: A.DebateAgent(**_kw(m))),
         "debate_stream": Case(lambda m: A.DebateAgent(**_kw(m)), stream=True),
@@ -790,6 +791,8 @@ CONVERTED_ROWS: tuple[str, ...] = (
     "debate",
     "debate_personas",
     "debate_stream",
+    "rewoo",
+    "rewoo_semantic",
 )
 
 
@@ -819,7 +822,6 @@ def _base_cases() -> dict[str, Case]:
         "react_base_approval": Case(
             lambda m: HandlerReactAgent(_tools(flagged=True), hitl=_hitl(), **_kw(m))
         ),
-        "rewoo": Case(lambda m: A.REWOOAgent(_tools(many=True), **_kw(m))),
         "plan_execute": Case(lambda m: A.PlanExecuteAgent(_tools(many=True), **_kw(m))),
         "plan_execute_empty": Case(lambda m: A.PlanExecuteAgent(None, **_kw(m))),
         "orchestrator": Case(

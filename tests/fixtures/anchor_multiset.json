@@ -2034,6 +2034,11 @@
       "delta": 1,
       "reason": "86494fb1 step 1: one new anchor D-003 on the whole-value merge of a tool return (engine/api/primitive_run.py)",
       "token": "plan-2026-12-08T081741-86494fb1/D-003"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 86494fb1 step 2: D-005 anchors the private primitive registry; the D-025 token of the cut-plan rule and of the cut-off hook moved with their code (rewoo graph)",
+      "token": "plan-2026-12-08T081741-86494fb1/D-005"
     }
   ]
 }

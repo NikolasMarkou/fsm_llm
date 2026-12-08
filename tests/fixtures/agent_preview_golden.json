@@ -3669,6 +3669,16 @@
             "plan_all",
             "execute_plans",
             100
+          ],
+          [
+            "plan_all",
+            "plan_cut",
+            50
+          ],
+          [
+            "plan_cut",
+            "solve",
+            100
           ]
         ],
         "nodes": [
@@ -3680,6 +3690,11 @@
           [
             "plan_all",
             true,
+            false
+          ],
+          [
+            "plan_cut",
+            false,
             false
           ],
           [
@@ -3705,6 +3720,16 @@
               "plan_all",
               "execute_plans",
               100
+            ],
+            [
+              "plan_all",
+              "plan_cut",
+              50
+            ],
+            [
+              "plan_cut",
+              "solve",
+              100
             ]
           ],
           "nodes": [
@@ -3719,13 +3744,18 @@
               false
             ],
             [
+              "plan_cut",
+              false,
+              false
+            ],
+            [
               "solve",
               false,
               true
             ]
           ]
         },
-        "states": 3
+        "states": 4
       },
       "route": "file"
     },
@@ -4629,7 +4659,7 @@
     },
     "REWOOAgent": {
       "class": "fsm_llm.agents.rewoo.REWOOAgent",
-      "fsm_digest": "18045cb3d103df2759b06d22d149f8dcac02e5eb67122c8d77e9a0da5dc7f312",
+      "fsm_digest": "759d0bfede541369b82e24bb104d5cbddae7ba89987d25cd6e2b92e8d3d00e11",
       "id": "rewoo"
     },
     "ReactAgent": {

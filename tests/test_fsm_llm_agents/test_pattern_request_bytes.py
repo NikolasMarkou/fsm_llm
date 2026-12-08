@@ -84,7 +84,9 @@ class TestGoldenFixture:
             name: {r["label"] for r in row["requests"]} for name, row in _GOLDEN.items()
         }
         assert "field:tool_name" in reached["react_base_approval"]
-        assert "field:plan_blueprint" in reached["rewoo"]
+        assert "field:plan_blueprint" in {
+            r["label"] for r in _GRAPH["rewoo"]["requests"]
+        }
         assert "field:tool_calls" in reached["parallel_react"]
         assert "field:plan_steps" in reached["plan_execute"]
         for name, labels in reached.items():
@@ -167,7 +169,8 @@ class TestTheBlindSpotsAreCovered:
     @pytest.mark.parametrize("name", ["rewoo_semantic", "plan_execute_semantic"])
     def test_a_semantic_registry_lists_the_retrieved_tool_in_the_prompt(self, name):
         assert any("t0" in t for t in _texts(name))
-        assert _GOLDEN[name]["outcome"]["tools"][0][0] == "t0"
+        golden = _GRAPH if name in runs.CONVERTED_ROWS else _GOLDEN
+        assert golden[name]["outcome"]["tools"][0][0] == "t0"
 
     def test_the_three_custom_personas_reach_the_model(self):
         joined = " ".join(_texts("debate_personas"))
