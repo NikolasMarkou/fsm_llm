@@ -47,8 +47,11 @@ Interface contract:
 - ``graph_fsm(agent, task, initial_context) -> dict``: the FSM of one run.
 - ``cut_observations(api, conversation_id)``: each recorded observation longer than
   ``Defaults.MAX_OBSERVATION_LENGTH`` is cut with ``smart_truncate``, as ``record_tool_step`` cuts a
-  whole entry (a graph builds the entry by an expression, which cannot cut). Called before each step of
-  a run that records tool results; writes nothing when every entry fits.
+  whole entry (a graph builds the entry by an expression, which cannot cut), and only the last
+  ``Defaults.MAX_OBSERVATIONS`` entries are kept. In a ``recorded_ok`` or ``recorded_failed`` state a
+  ``call_result.value`` text over ``_SHOWN_VALUE_MAX`` characters is then dropped from the record, whose
+  text is already in the observation: the record shows in the prompt. Called before each step of a run
+  that records tool results; writes nothing when nothing is over a limit.
 - ``graph_run_output_keys(envelope) -> frozenset[str]``: the keys the graph writes for itself: the
   document's ``handler_only_keys`` and the ``call_result`` record. A caller's ``initial_context`` may
   not seed them (dropped with a WARNING by ``strip_caller_context``, as the handler path drops its
@@ -136,6 +139,12 @@ CARRIED_CUT_OFF = "_answer_cut_off"
 GRAPH_STEPS_PER_ITERATION = 8
 #: Steps the run costs beyond its iterations: the seed, the conclusion, a stall, a denied call.
 GRAPH_STEP_MARGIN = 16
+
+# the record of a graph's tool call, the states that have just copied it into an observation, and
+# the most characters of its value left in the record after that
+_CALL_RECORD = "call_result"
+_RECORDED_STATES = ("recorded_ok", "recorded_failed")
+_SHOWN_VALUE_MAX = 200
 
 
 def is_graph_pattern(envelope: PatternEnvelope) -> bool:
@@ -277,21 +286,33 @@ def carried_cut_off(api: Any, conversation_id: str) -> dict[str, Any]:
 
 
 def cut_observations(api: Any, conversation_id: str) -> None:
-    """Cut each long recorded observation (see the module text)."""
+    """Keep the recorded tool results within the handler path's limits (see the module text)."""
     raw = api.fsm_manager.copy_raw_context_data(
         api.get_sub_conversation_id(conversation_id)
     )
+    update: dict[str, Any] = {}
     entries = raw.get(ContextKeys.OBSERVATIONS) if raw else None
-    if not isinstance(entries, list):
-        return
-    cut = [
-        smart_truncate(entry, Defaults.MAX_OBSERVATION_LENGTH)
-        if isinstance(entry, str)
-        else entry
-        for entry in entries
-    ]
-    if cut != entries:
-        api.update_context(conversation_id, {ContextKeys.OBSERVATIONS: cut})
+    if isinstance(entries, list):
+        cut = [
+            smart_truncate(entry, Defaults.MAX_OBSERVATION_LENGTH)
+            if isinstance(entry, str)
+            else entry
+            for entry in entries[-Defaults.MAX_OBSERVATIONS :]
+        ]
+        if cut != entries:
+            update[ContextKeys.OBSERVATIONS] = cut
+    record = raw.get(_CALL_RECORD) if raw else None
+    if isinstance(record, dict):
+        value = record.get("value")
+        # only in a recording state: before it the graph has not read the value yet
+        if (
+            isinstance(value, str)
+            and len(value) > _SHOWN_VALUE_MAX
+            and api.get_current_state(conversation_id) in _RECORDED_STATES
+        ):
+            update[_CALL_RECORD] = {k: v for k, v in record.items() if k != "value"}
+    if update:
+        api.update_context(conversation_id, update)
 
 
 def _graph_options(agent: PatternAgent) -> dict[str, Any]:

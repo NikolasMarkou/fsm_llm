@@ -192,6 +192,32 @@ def test_several_long_results_fit_as_on_the_handler_path(value, calls):
         assert len(result.trace.tool_calls) == calls
 
 
+@pytest.mark.parametrize("size, calls", [(250, 40), (100, 60), (960, 12)])
+def test_a_long_run_fits_where_the_handler_react_fits(size, calls):
+    seen = {}
+    for cls in (HandlerReactAgent, ReactAgent):
+        result = _run(
+            cls,
+            _registry(_returning("y" * size)),
+            model=ScriptedModel(terminate_at=None),
+            config=_config(max_iterations=calls + 1),
+        )
+        assert len(result.trace.tool_calls) == calls
+        seen[cls] = len(result.final_context["observations"])
+    assert seen[ReactAgent] == seen[HandlerReactAgent] == min(calls, 20)
+
+
+def test_a_long_result_is_not_shown_twice():
+    result = _run(ReactAgent, _registry(_returning("y" * 900)))
+    assert "value" not in result.final_context["call_result"]
+    assert "y" * 900 in result.final_context["observations"][0]
+
+
+def test_a_short_result_stays_in_the_record():
+    result = _run(ReactAgent, _registry(_returning("NEEDLE")))
+    assert result.final_context["call_result"]["value"] == "NEEDLE"
+
+
 def test_every_long_observation_of_a_run_is_cut():
     result = _run(
         ReactAgent,
