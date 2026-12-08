@@ -52,6 +52,7 @@ from fsm_llm.core.definitions import (
     logic_referenced_keys,
 )
 from fsm_llm.core.definitions.expand import template_syntax_found
+from fsm_llm.core.definitions.transition import logic_model_reads
 from fsm_llm.core.state_kinds import raw_kinds
 from fsm_llm.okf import capped_line, has_lone_surrogate, strip_unsafe_text
 from fsm_llm.security import has_internal_prefix, is_forbidden_context_entry
@@ -277,14 +278,13 @@ def _edges(state: dict[str, Any]) -> Iterator[dict[str, Any]]:
 
 
 def _arrival_key_names(state: dict[str, Any]) -> Iterator[str]:
-    """The names of the `set` keys, of the keys their expressions read and of the `clear`
-    keys of a raw state, at every position (a part that is not an object or list reads as
-    empty: ``bad-shape`` is reported once by ``check_policy``)."""
+    """The `set` and `clear` keys of a raw state and the names its `set` and `call` input
+    expressions read (a part of the wrong shape reads as empty: ``bad-shape`` says it)."""
     assignments = state.get("set")
     for key, expression in assignments.items() if isinstance(assignments, dict) else ():
         yield from _strs([key])
         try:
-            yield from logic_referenced_keys(expression)
+            yield from logic_model_reads(expression)
         except (ValueError, TypeError, RecursionError):
             pass  # malformed logic is gate G1's finding, not G5's
     yield from _strs(state.get("clear"))
@@ -295,7 +295,7 @@ def _arrival_key_names(state: dict[str, Any]) -> Iterator[str]:
     for name, expression in inputs.items() if isinstance(inputs, dict) else ():
         yield from _strs([name])  # a model may not write a secret one (791517ca D-004)
         try:  # the keys a `call` input expression reads (schema 5.0 mapping form)
-            yield from logic_referenced_keys(expression)
+            yield from logic_model_reads(expression)
         except (ValueError, TypeError, RecursionError):
             pass
 

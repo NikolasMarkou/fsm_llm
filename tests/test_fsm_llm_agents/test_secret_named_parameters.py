@@ -509,3 +509,79 @@ class TestWhoMayWriteSuchAName:
         assert "secret-key" in {f.code for f in findings}
         clean = check_policy(_definition({"text": {"var": "topic"}}), SynthesisPolicy())
         assert "secret-key" not in {f.code for f in clean}
+
+
+def _model_report(call, state_fields=None):
+    """The ``[model]`` errors of a one-call body, and whether an operator loads it."""
+    body = kc._call_fsm({"target": "shout", **call})
+    body["states"]["work"].update(state_fields or {})
+    document = {
+        "schema": "fsm-llm/executable",
+        "kind": "fsm",
+        "id": "mini",
+        "requires": {"executables": ["shout"]},
+        "body": {"fsm": body},
+    }
+    _, report = load_executable(
+        document, origin="model", allow={"executables": ["shout"]}
+    )
+    assert load_executable(document, origin="operator")[0] is not None
+    return [m for m in report.errors if m.startswith("[model] ")]
+
+
+# reads that hand a nested credential on, whatever the first segment is called
+_NESTED_READS = (
+    {"var": "cfg.api_key"},
+    {"var": ["cfg.0.password", "none"]},
+    {"cat": ["x", {"var": "cfg.auth.token"}]},
+    {"map": [{"var": "accounts"}, {"var": "password"}]},
+    {"reduce": [{"var": "accounts"}, {"var": "current.api_key"}, ""]},
+)
+
+
+class TestWhatAModelMayNotRead:
+    """Review of plan 86494fb1 (D-014): the names behind a model-written call or `set`."""
+
+    @pytest.mark.parametrize("key", ["topic", "cfg", "cfg.args"])
+    def test_v7_refuses_the_argument_object_form(self, key):
+        (message,) = _model_report({"inputs": key})
+        assert "call inputs is a string" in message
+
+    @pytest.mark.parametrize("read", _NESTED_READS)
+    def test_v7_and_g5_refuse_a_nested_secret_in_an_input(self, read):
+        assert any(
+            "looks like a secret" in m for m in _model_report({"inputs": {"x": read}})
+        )
+        findings = check_policy(_definition({"x": read}), SynthesisPolicy())
+        assert "secret-key" in {f.code for f in findings}
+
+    @pytest.mark.parametrize("read", _NESTED_READS)
+    def test_v7_and_g5_refuse_a_nested_secret_in_a_set(self, read):
+        errors = _model_report({"inputs": ["copy"]}, {"set": {"copy": read}})
+        assert any("looks like a secret" in m for m in errors)
+        definition = _definition(["copy"])
+        definition["states"]["work"]["set"] = {"copy": read}
+        findings = check_policy(definition, SynthesisPolicy())
+        assert "secret-key" in {f.code for f in findings}
+
+    @pytest.mark.parametrize("read", [{"var": ""}, {"var": None}])
+    def test_v7_refuses_a_set_that_copies_the_whole_context(self, read):
+        errors = _model_report({"inputs": ["copy"]}, {"set": {"copy": read}})
+        assert any("computed or empty name" in m for m in errors)
+
+    def test_v7_refuses_a_secret_field_of_a_tool_result(self):
+        errors = _model_report({"returns": {"copy": "value.token"}})
+        assert any("'token' looks like a secret" in m for m in errors)
+
+    @pytest.mark.parametrize(
+        "read",
+        [
+            {"var": "cfg.sort_key"},
+            {"var": "cfg.token_count"},
+            {"map": [{"var": "items"}, {"var": ""}]},
+        ],
+    )
+    def test_an_ordinary_nested_read_stays(self, read):
+        assert _model_report({"inputs": {"x": read}}) == []
+        findings = check_policy(_definition({"x": read}), SynthesisPolicy())
+        assert "secret-key" not in {f.code for f in findings}

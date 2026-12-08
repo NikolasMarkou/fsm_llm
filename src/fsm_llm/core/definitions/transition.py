@@ -13,6 +13,7 @@ from fsm_llm.constants import (
     JSONLOGIC_LAMBDA_OPERATIONS,
     JSONLOGIC_RAW_ARGUMENT_OPERATIONS,
     MAX_JSONLOGIC_DEPTH,
+    is_forbidden_context_entry,
 )
 
 from .limits import ASCII_IDENTIFIER_PATTERN, MAX_PRIORITY
@@ -190,6 +191,35 @@ def logic_referenced_keys(logic: Any) -> set[str]:
         for name in _logic_read_names(logic)
         if isinstance(name, str) and name
     }
+
+
+# DECISION plan-2026-12-08T081741-86494fb1/D-014
+# Do NOT judge a model-written expression by first segments alone: `{"var": "cfg.api_key"}` reads
+# `cfg` and hands the credential on. Do NOT skip lambda bodies either (`{"var": "api_key"}` under
+# `map` reads that field of every element).
+def logic_model_reads(logic: Any) -> set[str]:
+    """The names a model-written expression is judged by (V7 and synthesis G5):
+    `logic_referenced_keys` plus every secret-looking segment of any `var` path, lambda bodies
+    included (`is_forbidden_context_entry`, name only).
+
+    Contract: `logic` is a `set` or `call` input expression (any value; falsy reads nothing).
+    Returns: a set of names. A `var` of a whole object (`{"var": "cfg"}`) is not seen through:
+        what the object holds is known only at run time.
+    Raises: ValueError exactly when `_walk_logic_nodes` does.
+    """
+    names = logic_referenced_keys(logic)
+    if not logic:
+        return names
+    for operator, arguments in _walk_logic_nodes(logic):
+        if operator != "var":
+            continue
+        listed = isinstance(arguments, (list, tuple))
+        path = next(iter(arguments), None) if listed else arguments
+        if isinstance(path, str):
+            names.update(
+                part for part in path.split(".") if is_forbidden_context_entry(part, "")
+            )
+    return names
 
 
 def logic_has_unresolvable_reads(logic: Any) -> bool:

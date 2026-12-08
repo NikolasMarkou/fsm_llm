@@ -995,12 +995,13 @@ class TestArgumentObject:
             "'p'" in str(finding) or "'l'" in str(finding) for finding in findings
         )
 
-    def test_a_model_may_not_name_a_handler_only_key_of_the_arguments(self):
+    def test_a_model_may_not_write_the_string_form_at_all(self):
         from fsm_llm.core.verify.executable import _arrival_key_problems
 
         state = {"call": {"target": "t", "inputs": "flag.args"}}
         assert _arrival_key_problems("state 's'", state, frozenset({"flag"})) == [
-            "state 's': key 'flag' is handler-only: a model may not use it"
+            "state 's': call inputs is a string (the whole argument object): "
+            "a model may not use it"
         ]
         from fsm_llm.synthesis.policy import _arrival_key_names
 

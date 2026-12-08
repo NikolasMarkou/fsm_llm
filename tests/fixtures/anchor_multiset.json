@@ -2169,6 +2169,11 @@
       "delta": 1,
       "reason": "plan 86494fb1 step 8.1: D-013 anchor on the refusal keeper",
       "token": "plan-2026-12-08T081741-86494fb1/D-013"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 86494fb1 D-014: two anchors for the model-origin read rules",
+      "token": "plan-2026-12-08T081741-86494fb1/D-014"
     }
   ]
 }

@@ -104,7 +104,10 @@ from fsm_llm.core.definitions.executable_pattern import PatternBodyError
 from fsm_llm.core.definitions.executable_preset import BaseLookup, resolve_extends
 from fsm_llm.core.definitions.expand import template_syntax_found
 from fsm_llm.core.definitions.legacy import read_older_definition
-from fsm_llm.core.definitions.transition import logic_referenced_keys
+from fsm_llm.core.definitions.transition import (
+    logic_has_unresolvable_reads,
+    logic_model_reads,
+)
 from fsm_llm.core.state_kinds import raw_kinds
 from fsm_llm.text import capped_line
 
@@ -213,16 +216,24 @@ _RESERVED_KEY_NAMES = (
 def _arrival_key_problems(
     where: str, state: Mapping[str, Any], handler_only: frozenset[str]
 ) -> list[str]:
-    """V7: the `set`, `clear` and `call.returns` keys of a RAW state (and the keys a `set`
-    expression or a `call` input expression reads)
+    """V7: the `set`, `clear` and `call.returns` keys of a RAW state (and the names a `set`
+    expression, a `call` input expression or a returned output path reads, `logic_model_reads`)
     that a model may not use: reserved, internal-prefixed, secret-looking or handler-only
-    names. A message names the key (capped) and never a value."""
+    names. Also the two reads whose names a document does not show: a `set` of a computed or
+    empty name (the whole context) and the string form of `call.inputs`. A message names the
+    key (capped) and never a value."""
     names: list[str] = [n for n in _items(state.get("clear")) if isinstance(n, str)]
+    unseen: list[str] = []
     assignments = state.get("set")
     for key, expression in assignments.items() if isinstance(assignments, dict) else ():
         names.append(str(key))
         try:
-            names.extend(sorted(logic_referenced_keys(expression)))
+            names.extend(sorted(logic_model_reads(expression)))
+            if logic_has_unresolvable_reads(expression):
+                unseen.append(
+                    f"{where}: set {_shown(key)} reads a key by a computed or empty name: "
+                    "a model may not"
+                )
         except (ValueError, TypeError, RecursionError):
             pass  # malformed logic is V3's finding (the body does not load)
     call = state.get("call")
@@ -230,14 +241,28 @@ def _arrival_key_problems(
     returns = call.get("returns") if isinstance(call, dict) else None
     # the loader admits an internal return key (an llm transcript); a model may not write one
     names += [str(n) for n in returns] if isinstance(returns, dict) else []
-    if isinstance(inputs, str):  # the key of the argument object is a read too
-        names.append(inputs.split(".", 1)[0])
+    # DECISION plan-2026-12-08T081741-86494fb1/D-014
+    # A model may not write the string form: the parameter names are those of the object, known
+    # only at run time, so a secret in host context reaches the tool. Do NOT judge it by the
+    # name of its key.
+    if isinstance(inputs, str):
+        unseen.append(
+            f"{where}: call inputs is a string (the whole argument object): "
+            "a model may not use it"
+        )
     for expression in inputs.values() if isinstance(inputs, dict) else ():
-        try:  # the keys a call input expression reads, as a `set` expression's
-            names.extend(sorted(logic_referenced_keys(expression)))
+        try:  # the names a call input expression reads, as a `set` expression's
+            names.extend(sorted(logic_model_reads(expression)))
         except (ValueError, TypeError, RecursionError):
             pass  # malformed logic is V3's finding (the body does not load)
-    problems: list[str] = []
+    # `value.<field>` of a tool result is a path too: no secret-looking field
+    for output in returns.values() if isinstance(returns, dict) else ():
+        names += [
+            part
+            for part in str(output).split(".")
+            if is_forbidden_context_entry(part, "")
+        ]
+    problems: list[str] = unseen
     for name in dict.fromkeys(names):
         if name in _RESERVED_KEY_NAMES:
             problems.append(
