@@ -20,8 +20,8 @@ RESULT_DROPPED_CONTEXT_KEYS: frozenset[str] = frozenset(
 )
 
 
-# Loop values a ReAct think turn produces (react, reflexion, reasoning_react,
-# parallel_react): cleared on think entry so each turn extracts them afresh.
+# Loop values a ReAct think turn produces (parallel_react and the handler
+# library): cleared on think entry so each turn extracts them afresh.
 # The executors clear the tool selection themselves.
 REACT_THINK_FRESH_KEYS: tuple[str, ...] = (
     ContextKeys.REASONING,
@@ -93,9 +93,6 @@ CONFIG_OWNED_KWARGS: frozenset[str] = frozenset({"model", "temperature", "max_to
 
 
 class ReasoningIntegrationKeys:
-    """Context keys for reasoning-agent integration (namespaced to avoid collision)."""
+    """The names of the reasoning-agent integration."""
 
-    REASONING_RESULT = "reasoning_integration_result"
-    REASONING_TYPE_USED = "reasoning_integration_type_used"
-    REASONING_CONFIDENCE = "reasoning_integration_confidence"
     REASONING_TOOL_NAME = "reason"

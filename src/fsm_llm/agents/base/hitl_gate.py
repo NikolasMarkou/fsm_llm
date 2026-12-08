@@ -1,6 +1,6 @@
 """The HITL approval gate of ``BaseAgent`` (``HitlGateMixin``).
 
-The one predicate (``_hitl_active``, ``_approval_predicate``), the gate registration, the refusals of flagged
+The one predicate (``_hitl_active``, ``_approval_predicate``), the refusals of flagged
 tools and the driver that asks and writes the driver-only grant (``_handle_hitl_approval``). The security
 boundary of the agents: read the D-004, D-005, D-023, D-049 and D-052 anchors below before editing. The
 method bodies are the old ones (plan d454fd62 step 87).
@@ -8,30 +8,21 @@ method bodies are the old ones (plan d454fd62 step 87).
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from contextlib import nullcontext
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.agents.constants import (
-    AgentStates,
-    ContextKeys,
-    HandlerNames,
-    HandlerPriorities,
-)
+from fsm_llm.agents.constants import AgentStates, ContextKeys
 from fsm_llm.agents.handlers import (
-    AgentHandlers,
     approval_grant,
     call_label,
     call_ran,
     refusal_record,
 )
-from fsm_llm.agents.tools import make_hitl_checker, tool_call_from_context
+from fsm_llm.agents.tools import tool_call_from_context
 from fsm_llm.core.definitions import AgentError
-from fsm_llm.handlers import HandlerTiming
 from fsm_llm.logging import logger
 from fsm_llm.policy import ApprovalPolicy, HumanInTheLoop
-from fsm_llm.tools import ToolRegistry
 
 from .helpers import _flagged_tool_policy, flagged_tool_names
 from .surface import _AgentSurface
@@ -39,30 +30,6 @@ from .surface import _AgentSurface
 
 class HitlGateMixin(_AgentSurface):
     """The HITL approval gate of ``BaseAgent``: predicate, gate, refusals and the grant driver."""
-
-    def _call_handlers(self, tools: ToolRegistry) -> AgentHandlers:
-        """The call-local ``AgentHandlers`` of one HITL-capable run over *tools*.
-
-        Refuses a flagged tool nobody can approve first (D-052: a registry can
-        gain one after construction), then builds a fresh instance under the
-        run's single approval predicate. Never stored on ``self`` (D-014).
-        """
-        self._refuse_unapprovable_flagged_tools()
-        return AgentHandlers(tools, requires_approval=self._approval_predicate)
-
-    def _register_hitl_gate(
-        self,
-        api: API,
-        checker_fn: Callable[[dict[str, Any]], dict[str, Any]],
-    ) -> None:
-        """Register the HITL approval-gate handler."""
-        api.register_handler(
-            api.create_handler(HandlerNames.HITL_GATE)
-            .with_priority(HandlerPriorities.HITL_GATE)
-            .at(HandlerTiming.CONTEXT_UPDATE)
-            .when_keys_updated(ContextKeys.TOOL_NAME)
-            .do(checker_fn)
-        )
 
     @property
     def _hitl_active(self) -> bool:
@@ -109,19 +76,6 @@ class HitlGateMixin(_AgentSurface):
         if hitl.has_approval_policy:
             return hitl.requires_approval
         return _flagged_tool_policy(getattr(self, "tools", None))
-
-    def _register_approval_gate(self, api: API) -> None:
-        """Register the HITL gate under :attr:`_hitl_active` with the shared predicate."""
-        hitl: HumanInTheLoop | None = getattr(self, "hitl", None)
-        predicate = self._approval_predicate
-        if hitl is None or predicate is None:
-            return
-        self._register_hitl_gate(
-            api,
-            make_hitl_checker(
-                hitl, policy=predicate, tools=getattr(self, "tools", None)
-            ),
-        )
 
     def _refuse_unapprovable_flagged_tools(self) -> None:
         """Raise ``AgentError`` when flagged tools exist and nobody can decide on them.

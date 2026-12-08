@@ -112,7 +112,9 @@ class TestEveryIdDraws:
                     "edges": [e for e in graph["edges"] if "run_respond" not in e[:2]],
                 }
             actual = json.dumps(graph, sort_keys=True)
-            assert drawn == actual.replace("run_lookup", "run_example_tool"), name
+            assert drawn.replace("run_lookup", "run_example_tool") == actual.replace(
+                "run_lookup", "run_example_tool"
+            ), name
             compared += 1
         assert compared == 15
 

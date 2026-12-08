@@ -59,6 +59,8 @@ from unittest import mock
 
 from pydantic import BaseModel, ValidationError
 
+from tests.handler_react import build_react_fsm
+
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE_PATH = (
     Path(__file__).resolve().parent / "fixtures" / "kind_equality_baseline.json"
@@ -445,14 +447,14 @@ def _builder_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
             registry, "Fix the bug", include_approval_state=True
         ),
         "agents/plan-execute": pf.build_plan_execute_fsm(registry, "Plan and run"),
-        "agents/react": fd.build_react_fsm(registry, "Find the weather"),
-        "agents/react-approval": fd.build_react_fsm(
+        "agents/react": build_react_fsm(registry, "Find the weather"),
+        "agents/react-approval": build_react_fsm(
             registry, "Find the weather", include_approval_state=True
         ),
-        "agents/react-classification": fd.build_react_fsm(
+        "agents/react-classification": build_react_fsm(
             registry, "Find the weather", use_classification=True
         ),
-        "agents/react-schema": fd.build_react_fsm(
+        "agents/react-schema": build_react_fsm(
             registry, "Find the weather", output_schema=_Report, context_keys=["city"]
         ),
         "agents/parallel-react": fd.build_parallel_react_fsm(

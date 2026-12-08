@@ -224,7 +224,7 @@ class PatternExecutable(CodeBackedExecutable):
 
     # DECISION plan-2026-11-25T145435-659c07c3/D-005
     # A preview is a fresh FSM dict and nothing else: no agent, model, handler, `HumanInTheLoop`,
-    # event log or caller text (no argument; a variable is the fixed string `<name>`). The one stub
+    # event log or caller text (no argument; a variable is the fixed string `<name>`). A stub
     # tool is never flagged and never run. Do NOT build the real agent to draw it, take a task, or
     # return a half graph (a file that cannot instantiate raises its typed error).
     def preview_definition(self) -> dict[str, Any] | None:
@@ -245,7 +245,14 @@ class PatternExecutable(CodeBackedExecutable):
             "self_consistency": fsm_definitions.build_self_consistency_fsm,
             "meta_builder": fsm_definitions.build_meta_builder_fsm,
             "parallel_react": lambda: fsm_definitions.build_parallel_react_fsm(stub),
-            "reasoning_react": lambda: fsm_definitions.build_react_fsm(stub),
+            # the graph react of that agent: the stub tool and its own ``reason``
+            "reasoning_react": lambda: pattern_fsm(
+                load_envelope("react"),
+                tools=stub.register_function(
+                    lambda: "", name="reason", description="A stub tool."
+                ),
+                variables={"tool_names": "<tool_names>"},
+            ),
         }.get(self.pattern)
         return build() if build else None
 

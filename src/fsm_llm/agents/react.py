@@ -8,9 +8,8 @@ The loop is the pattern file ``patterns/react.json``, a GRAPH template (plan b6b
 the tools and the approval are the engine's, ``pattern_graph``), run by ``PatternAgent``. This class keeps the
 constructor, the ``run`` and ``run_stream`` names the callers and the tests patch. ``VerifiedReactAgent`` and
 ``AutoMemoryReactAgent`` are subclasses bound to a preset of the graph ``react`` (``_pattern``, plan 791517ca
-step 3), so they run in graph mode too and keep their run hooks. A subclass bound to a handler file (the test
-class ``tests/handler_react.HandlerReactAgent``, over the private base ``patterns/react_base.json``) still gets
-``build_react_fsm`` from ``_fsm_for_run``.
+step 3), so they run in graph mode too and keep their run hooks. ``ReasoningReactAgent`` is a subclass that
+adds one tool.
 """
 
 from __future__ import annotations
@@ -18,12 +17,9 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from fsm_llm.agents.constants import Defaults
-from fsm_llm.agents.fsm_definitions.react import build_react_fsm
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 
-from .base import caller_prompt_keys
 from .definitions import AgentConfig, AgentResult
 from .handlers.context import HandlerContext
 from .pattern_agent import PatternAgent
@@ -84,26 +80,6 @@ class ReactAgent(PatternAgent):
     ) -> tuple[dict[str, Any], dict[str, Any], HandlerContext]:
         """The FSM, initial context and call-local handlers of one run (the name callers keep)."""
         return self._run_inputs(task, initial_context)
-
-    def _fsm_for_run(
-        self, task: str, initial_context: dict[str, Any] | None
-    ) -> dict[str, Any]:
-        """The FSM of one run: the graph template instantiated (``pattern_graph``), or, for a handler
-        preset, ``build_react_fsm`` over the private base (the builder every handler caller shares).
-
-        The ``await_approval`` state of the handler loop is built under the SAME predicate that registers
-        the runtime approval gate (``BaseAgent._hitl_active``, D-001 of plan c1d5bfbc).
-        """
-        if self._graph:
-            return super()._fsm_for_run(task, initial_context)
-        return build_react_fsm(
-            self.tools,
-            task_description=task[: Defaults.MAX_TASK_PREVIEW_LENGTH],
-            include_approval_state=self._hitl_active,
-            use_classification=self.use_classification,
-            output_schema=self.config.output_schema,
-            context_keys=caller_prompt_keys(initial_context),
-        )
 
     def run(
         self,

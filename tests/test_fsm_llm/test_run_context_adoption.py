@@ -1081,7 +1081,7 @@ class TestReasoningReactUnderContext:
             """One interface for the agent (it picks `reason`) and for the inner solve."""
 
             def __init__(self, on_field: Any = None, field: str | None = None) -> None:
-                super().__init__(tool="reason")
+                super().__init__(tool="reason", tool_input={"problem": "2 + 2"})
                 self.inner = sc._ScriptedLLM(sc._VALID_SCRIPT)
                 self.on_field, self.field = on_field, field
                 self.inner_calls = 0
@@ -1128,15 +1128,15 @@ class TestReasoningReactUnderContext:
         assert result.stop_reason == "answered"
         runs = [(run["max_steps"], run["steps"]) for run in spy.runs]
         assert [len(steps) for _limit, steps in runs] == [
-            3,
+            9,
             17,
             3,
-        ]  # agent, solve, classifier
-        assert ctx.budget is not None and ctx.budget.steps_taken == 23
+        ]  # agent (the graph react), solve, classifier
+        assert ctx.budget is not None and ctx.budget.steps_taken == 29
 
     @pytest.mark.parametrize(
         ("field", "inner_calls", "taken"),
-        [("problem_domain", 6, 3), ("conclusion", 19, 8)],
+        [("problem_domain", 6, 6), ("conclusion", 19, 11)],
     )
     def test_one_cancel_stops_the_inner_solve_and_the_outer_agent(
         self, field: str, inner_calls: int, taken: int
@@ -1173,43 +1173,37 @@ class TestReasoningReactUnderContext:
         assert ctx.budget is not None and ctx.budget.steps_taken == 6
 
     @pytest.mark.parametrize("kind", ["cancel", "ledger"])
-    def test_a_stop_of_the_context_is_no_failed_reason_observation(
+    def test_a_stop_of_the_context_ends_the_run_though_the_tool_swallows_it(
         self, kind: str
     ) -> None:
-        """Kills: the `except Exception` of `reason` recording a stop of the context as a failed
-        tool. The executor raises it; a real failure is still recorded."""
-        from fsm_llm.agents.constants import ContextKeys
+        """Kills: a stop of the context ending as a failed `reason` call and the run going on. The
+        registry turns the error into a failed result; the next step's check raises."""
+        from fsm_llm.agents.exceptions import BudgetExhaustedError
         from tests import pattern_runs as pr
 
-        ctx = RunContext(llm_interface=self._models()(), budget=RunBudget(max_steps=1))
+        token = CancelToken()
+        budget = RunBudget(max_steps=50)
+        model = self._models()()
+        ctx = RunContext(llm_interface=model, cancel=token, budget=budget)
         agent = self._agent(ctx)
-        engine = agent._reasoning_engine
+        calls: list[str] = []
 
-        cause: list[
-            BaseException
-        ] = []  # the refusal the ledger raises, once it has one
+        def boom(problem: str, *_a: Any, **_k: Any) -> Any:
+            calls.append(problem)
+            if kind == "cancel":
+                token.cancel()
+                raise ReasoningExecutionError("the inner solve stopped")
+            while True:  # spend the shared ledger until it refuses
+                try:
+                    budget.charge()
+                except RunBudgetExceededError as refused:
+                    raise ReasoningExecutionError("stopped") from refused
 
-        def boom(*_a: Any, **_k: Any) -> Any:
-            raise ReasoningExecutionError("the inner solve stopped") from (
-                cause[0] if cause else None
-            )
-
-        engine.solve_problem = boom  # type: ignore[method-assign]
-        handlers = agent._call_handlers(agent.tools)
-        execute = agent._make_reasoning_tool_executor(handlers)
-        state = {ContextKeys.TOOL_NAME: "reason", ContextKeys.TOOL_INPUT: {"x": "1"}}
-        state[ContextKeys.TASK] = pr._TASK
-        failed = execute(dict(state))  # a plain failure is recorded, as before
-        assert failed[ContextKeys.TOOL_STATUS] == "failed"
-        if kind == "cancel":
-            ctx.cancel.cancel()
-        else:  # the ledger REFUSES a charge (D-015: a spent ledger alone is no stop)
-            ctx.budget.charge()  # type: ignore[union-attr]
-            with pytest.raises(RunBudgetExceededError) as refused:
-                ctx.budget.charge()  # type: ignore[union-attr]
-            cause.append(refused.value)
-        with pytest.raises(ReasoningExecutionError, match="inner solve stopped"):
-            execute(dict(state))
+        agent._reasoning_engine.solve_problem = boom  # type: ignore[method-assign]
+        expected = RunCancelledError if kind == "cancel" else BudgetExhaustedError
+        with pytest.raises(expected):
+            agent.run(pr._TASK)
+        assert len(calls) == 1
 
 
 # ---- the sweep: every run loop of a runner passes ``before_step`` (invariant 2) ----------------

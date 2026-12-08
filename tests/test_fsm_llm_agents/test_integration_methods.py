@@ -76,7 +76,7 @@ class TestBuildReactFsmForWorkflow:
 
     def test_react_fsm_is_valid_dict(self):
         """build_react_fsm() should produce a valid FSM definition dict."""
-        from fsm_llm.agents.fsm_definitions import build_react_fsm
+        from tests.handler_react import build_react_fsm
 
         registry = ToolRegistry()
         registry.register_function(_noop, name="search", description="Search")
@@ -93,7 +93,7 @@ class TestBuildReactFsmForWorkflow:
 
     def test_react_fsm_has_persona(self):
         """Generated FSM should have a persona."""
-        from fsm_llm.agents.fsm_definitions import build_react_fsm
+        from tests.handler_react import build_react_fsm
 
         registry = ToolRegistry()
         registry.register_function(_noop, name="search", description="Search")
@@ -115,8 +115,8 @@ class TestBuildReactFsmForWorkflow:
 
     def test_react_fsm_accepted_by_fsm_definition(self):
         """Generated FSM dict should be accepted by FSMDefinition validator."""
-        from fsm_llm.agents.fsm_definitions import build_react_fsm
         from fsm_llm.core.definitions import FSMDefinition
+        from tests.handler_react import build_react_fsm
 
         registry = ToolRegistry()
         registry.register_function(_noop, name="search", description="Search")
@@ -132,7 +132,7 @@ class TestBuildReactFsmForWorkflow:
         """Generated FSM dict should be accepted as ConversationStep input."""
         workflows = pytest.importorskip("fsm_llm.workflows")
 
-        from fsm_llm.agents.fsm_definitions import build_react_fsm
+        from tests.handler_react import build_react_fsm
 
         registry = ToolRegistry()
         registry.register_function(_noop, name="search", description="Search")

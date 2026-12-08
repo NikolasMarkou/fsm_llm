@@ -44,6 +44,7 @@ from fsm_llm.core.definitions.schema import (
     parse_version,
 )
 from tests.conftest import posix_only, skip_if_root, symlink_or_skip
+from tests.handler_react import build_react_fsm
 
 REGISTERED_MODELS = {
     FSMDefinition,
@@ -795,8 +796,8 @@ def _agent_definition_bodies() -> list[tuple[str, dict[str, Any]]]:
         ("adapt", fd.build_adapt_fsm()),
         ("reflexion", pf.build_reflexion_fsm(registry)),
         ("plan_execute", pf.build_plan_execute_fsm(registry)),
-        ("react", fd.build_react_fsm(registry)),
-        ("react_approval", fd.build_react_fsm(registry, include_approval_state=True)),
+        ("react", build_react_fsm(registry)),
+        ("react_approval", build_react_fsm(registry, include_approval_state=True)),
         ("self_consistency", fd.build_self_consistency_fsm()),
         ("debate", pf.build_debate_fsm()),
         ("rewoo", pf.build_rewoo_fsm(registry)),

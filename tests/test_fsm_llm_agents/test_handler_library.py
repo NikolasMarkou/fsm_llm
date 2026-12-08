@@ -21,6 +21,7 @@ from fsm_llm.agents.constants import (
     AgentStates,
     ContextKeys,
     HandlerNames,
+    HandlerPriorities,
 )
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.handlers import AgentHandlers, library, make_iteration_limiter
@@ -28,6 +29,7 @@ from fsm_llm.agents.handlers import library_react as lib
 from fsm_llm.agents.handlers.context import HandlerContext
 from fsm_llm.agents.handlers.library import LIBRARY
 from fsm_llm.agents.react import ReactAgent
+from fsm_llm.agents.tools import make_hitl_checker
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.names import NameCollisionError, NameRegistry
 from fsm_llm.core.verify.executable import load_executable
@@ -36,7 +38,7 @@ from fsm_llm.engine.executables.namespaces import (
     HANDLERS,
     namespace_resolver,
 )
-from fsm_llm.handlers import create_handler
+from fsm_llm.handlers import HandlerTiming, create_handler
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests.test_fsm_llm import kind_corpus as kc
@@ -127,13 +129,25 @@ def _context_of(agent: ReactAgent) -> HandlerContext:
 
 def _live(agent: ReactAgent) -> list[Any]:
     """What ``ReactAgent._register_handlers`` registered before step 9 (plan a555dcfe): the
-    registration helpers of ``RegistrationMixin`` and ``HitlGateMixin`` the other agents still use."""
+    registration helpers of ``RegistrationMixin`` the other agents still use, and the approval gate
+    as it was (no agent registers one any more, so it is written out here)."""
     api = _FakeApi()
-    handlers = agent._call_handlers(agent.tools)
+    handlers = AgentHandlers(agent.tools, requires_approval=agent._approval_predicate)
     agent._register_tool_executor(api, AgentStates.ACT, handlers.execute_tool)
     agent._register_iteration_limiter(api, handlers.check_iteration_limit)
     agent._register_think_loop_handlers(api, REACT_THINK_FRESH_KEYS)
-    agent._register_approval_gate(api)
+    if agent.hitl is not None and agent._approval_predicate is not None:
+        api.register_handler(
+            api.create_handler(HandlerNames.HITL_GATE)
+            .with_priority(HandlerPriorities.HITL_GATE)
+            .at(HandlerTiming.CONTEXT_UPDATE)
+            .when_keys_updated(ContextKeys.TOOL_NAME)
+            .do(
+                make_hitl_checker(
+                    agent.hitl, policy=agent._approval_predicate, tools=agent.tools
+                )
+            )
+        )
     return api.handlers
 
 

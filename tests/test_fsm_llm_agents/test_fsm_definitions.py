@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 
-from fsm_llm.agents.fsm_definitions import build_react_fsm
 from fsm_llm.core.definitions import FSMDefinition, State
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
 from fsm_llm.llm.ollama import build_ollama_response_format
 from fsm_llm.tools import ToolRegistry
+from tests.handler_react import build_react_fsm
 from tests.pattern_fsms import (
     build_orchestrator_fsm,
     build_plan_execute_fsm,

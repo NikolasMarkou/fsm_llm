@@ -155,14 +155,6 @@ class TestThePresetDocuments:
         assert tuple(h.hook for h in envelope.body.run.hooks) == HOOK_PRESETS[name]
         assert set(HOOK_PRESETS[name]) <= set(envelope.requires.handlers)
 
-    def test_react_base_is_no_longer_extended_by_a_file_but_is_still_loadable(self):
-        assert all(
-            pf.load_document(n)["body"].get("extends") != "react_base"
-            for n in pf.PATTERN_ORDER
-        )
-        assert pf.load_envelope("react_base").id == "react_base"
-        assert not pg.is_graph_pattern(pf.load_envelope("react_base"))
-
     def test_a_preset_build_of_a_class_is_a_graph_agent_with_the_hooks_of_its_file(
         self,
     ):

@@ -66,10 +66,10 @@ from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
 from fsm_llm.agents.fsm_definitions import (
     build_adapt_fsm,
     build_parallel_react_fsm,
-    build_react_fsm,
     build_self_consistency_fsm,
 )
 from fsm_llm.agents.handlers import AgentHandlers, approval_grant
+from fsm_llm.agents.react import ReactAgent as GraphReactAgent
 from fsm_llm.agents.run_hooks.hooks import _REFLECTION_NOTE
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
@@ -93,6 +93,7 @@ from tests.conftest import EveryReadLater, bind_api_clock
 # deleted) and the graph twins of these boundaries are pinned in ``test_graph_mode_agent.py``,
 # ``test_graph_pattern_bytes.py`` and ``test_hitl_security.py``.
 from tests.handler_react import HandlerReactAgent as ReactAgent
+from tests.handler_react import build_react_fsm
 from tests.pattern_fsms import (
     build_debate_fsm,
     build_evalopt_fsm,
@@ -567,12 +568,19 @@ def _reasoning_react(**kwargs: Any) -> Any:
 # (builder, the two states stepped after the approved tool ran)
 _HITL_AGENTS = [
     pytest.param(ReactAgent, ("act", "think"), id="react"),
-    pytest.param(_reasoning_react, ("act", "think"), id="reasoning_react"),
 ]
+# The handler loop (``ReactAgent`` here is the handler react of the library).
 _HITL_BUILDERS = [
     pytest.param(ReactAgent, id="react"),
+]
+# ``ReasoningReactAgent`` is the graph ``react`` with one more tool: the rows of
+# the handler loop have graph twins in ``TestGraphHitlBoundary``.
+_GRAPH_BUILDERS = [
+    pytest.param(GraphReactAgent, id="graph_react"),
     pytest.param(_reasoning_react, id="reasoning_react"),
 ]
+# Rows that hold on the handler loop and on the graph alike.
+_BOTH_PATHS = [*_HITL_BUILDERS, *_GRAPH_BUILDERS]
 _GATES = ["flag", "policy"]
 
 
@@ -932,7 +940,7 @@ class TestHitlThroughBeforeStep:
         assert probe.kinds("transfer") == []
 
     @pytest.mark.parametrize("hitl", [None, HumanInTheLoop()], ids=["none", "empty"])
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
+    @pytest.mark.parametrize("build", _BOTH_PATHS)
     def test_flagged_tool_with_no_callback_and_no_policy_raises(
         self, build: Any, hitl: HumanInTheLoop | None
     ):
@@ -952,7 +960,7 @@ class TestHitlThroughBeforeStep:
 
         assert runs == []
 
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
+    @pytest.mark.parametrize("build", _BOTH_PATHS)
     def test_tool_flagged_after_construction_raises_before_any_step(
         self, monkeypatch: pytest.MonkeyPatch, build: Any
     ):
@@ -1259,7 +1267,7 @@ class TestRefusedActionReachesConclude:
         assert record in prompt
         assert _SECRET not in prompt
 
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
+    @pytest.mark.parametrize("build", _BOTH_PATHS)
     def test_caller_context_cannot_plant_the_record(
         self, monkeypatch: pytest.MonkeyPatch, build: Any
     ):
@@ -1320,7 +1328,7 @@ class TestRefusedActionReachesConclude:
                 names = [entry["field_name"] for entry in state.get(slot) or []]
                 assert _REFUSED_KEY not in names
 
-    @pytest.mark.parametrize("build", _HITL_BUILDERS)
+    @pytest.mark.parametrize("build", _BOTH_PATHS)
     def test_approved_run_has_no_record(self, monkeypatch: pytest.MonkeyPatch, build):
         probe = _HitlProbe(monkeypatch, build)
 
@@ -1357,6 +1365,265 @@ class TestRefusedActionReachesConclude:
             in prompt
         )
         assert _REFUSED_KEY not in prompt
+
+
+_GRAPH_DENIAL = (
+    "The human reviewer denied the call transfer(['account', 'amount']) made with "
+    "your earlier tool_input. Do not repeat that same call: it counts as your tool "
+    "selection and is closed. Choose none, unless another tool or different "
+    "arguments are needed."
+)
+
+
+def _graph_record(tool: str, *keys: str) -> str:
+    """A graph refusal record names the keys of the call, never its values."""
+    return (
+        f"{tool}({list(keys)}): was refused by the human approver and was not "
+        "performed."
+    )
+
+
+_TRANSFER_RECORD = _graph_record("transfer", "account", "amount")
+_LOGIN = {"account": "A-17", "api_key": _SECRET, "options": {"token": [_SECRET]}}
+
+
+class _PicksLLM(_HitlLLM):
+    """Selects the calls of ``picks`` in order, then repeats the last one."""
+
+    def __init__(self, *picks: tuple[str, dict[str, Any]], **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.picks = list(picks)
+        self.turn = -1
+
+    def _grounded(self, name: str, text: str) -> object | None:
+        if name == "tool_name":
+            self.turn += 1
+            return self.picks[min(self.turn, len(self.picks) - 1)][0]
+        if name == "tool_input":
+            return dict(self.picks[min(self.turn, len(self.picks) - 1)][1])
+        return None
+
+
+def _with_flagged(build: Any, ran: list[str]) -> Any:
+    """``build`` over the probe's registry plus two more flagged tools."""
+
+    def close_account(account: str) -> str:
+        ran.append("close_account")
+        return f"closed {account}"
+
+    def login(account: str, api_key: str, options: dict) -> str:
+        ran.append("login")
+        return f"in as {account}"
+
+    def _build(**kwargs: Any) -> Any:
+        for fn in (close_account, login):
+            kwargs["tools"].register_function(
+                fn,
+                name=fn.__name__,
+                description=fn.__name__,
+                requires_approval=True,
+            )
+        return build(**kwargs)
+
+    return _build
+
+
+@pytest.mark.parametrize("build", _GRAPH_BUILDERS)
+class TestGraphHitlBoundary:
+    """The graph twins of the handler HITL rows above: the engine asks once per
+    visit of a flagged call and nothing else lets that call run."""
+
+    @pytest.mark.parametrize("gate", _GATES)
+    def test_an_approved_call_is_asked_once_and_runs_after_the_ask(
+        self, monkeypatch: pytest.MonkeyPatch, build: Any, gate: str
+    ):
+        probe = _HitlProbe(monkeypatch, build, gate=gate)
+
+        result = probe.agent.run(_HITL_TASK)
+
+        assert probe.kinds("ask", "transfer", "balance") == [
+            ("ask", _CALL),
+            ("transfer", "A-17", 250),
+        ]
+        assert (result.success, result.stop_reason) == (True, "answered")
+        (final,) = probe.final
+        assert _DRIVER_KEY not in final
+        assert _REFUSED_KEY not in final
+
+    @pytest.mark.parametrize("gate", _GATES)
+    def test_a_denial_reaches_the_model_and_the_gated_tool_never_runs(
+        self, monkeypatch: pytest.MonkeyPatch, build: Any, gate: str
+    ):
+        probe = _HitlProbe(monkeypatch, build, gate=gate, decide=lambda r: False)
+
+        result = probe.agent.run(_HITL_TASK)
+
+        assert probe.kinds("ask", "transfer", "balance") == [
+            ("ask", _CALL),
+            ("balance", "A-17"),
+        ]
+        assert probe.feedback_prompts()[:2] == [None, _GRAPH_DENIAL]
+        (final,) = probe.final
+        assert final[_REFUSED_KEY] == [_TRANSFER_RECORD]
+        assert result.final_context[_REFUSED_KEY] == [_TRANSFER_RECORD]
+        assert final[ContextKeys.OBSERVATION_COUNT] == 1
+        assert "denied" not in str(final[ContextKeys.OBSERVATIONS])
+        prompt = _conclude_prompt(probe.llm)
+        assert _TRANSFER_RECORD in prompt
+        assert _REFUSED_SENTENCE in prompt
+        assert (result.success, result.stop_reason) == (True, "answered")
+
+    def test_a_yes_covers_one_call_and_no_other(
+        self, monkeypatch: pytest.MonkeyPatch, build: Any
+    ):
+        probe = _HitlProbe(
+            monkeypatch,
+            build,
+            decide=lambda request: request.parameters == _CALL,
+            llm=_PicksLLM(
+                ("transfer", _CALL),
+                ("transfer", _OTHER_CALL),
+                default_response="Done.",
+            ),
+        )
+
+        probe.agent.run(_HITL_TASK)
+
+        asks = [parameters for _, parameters in probe.kinds("ask")]
+        assert asks[0] == _CALL
+        assert len(asks) > 1
+        assert all(parameters == _OTHER_CALL for parameters in asks[1:])
+        assert probe.kinds("transfer") == [("transfer", "A-17", 250)]
+        # a call denied after another of the same keys ran is still recorded
+        (final,) = probe.final
+        assert final[_REFUSED_KEY] == [_TRANSFER_RECORD]
+
+    @pytest.mark.parametrize(
+        "answers",
+        [(True,), (False, True), (True, False), (False, True, False)],
+        ids=["yes", "no-yes", "yes-no", "no-yes-no"],
+    )
+    def test_a_yes_is_never_remembered_and_the_record_stays(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        build: Any,
+        answers: tuple[bool, ...],
+    ):
+        left = list(answers)
+        probe = _HitlProbe(
+            monkeypatch,
+            build,
+            decide=lambda request: left.pop(0) if left else False,
+            llm=_StubbornLLM(default_response="Done."),
+        )
+
+        result = probe.agent.run(_HITL_TASK)
+
+        # one run per yes, an ask for every visit
+        assert len(probe.kinds("transfer")) == answers.count(True)
+        assert len(probe.kinds("ask")) > len(answers)
+        assert (result.success, result.stop_reason) == (False, "max_iterations")
+        # one record for the repeated denial. Unlike the handler loop, a graph
+        # run keeps it when the same call is also approved (plan b6b24aef).
+        (final,) = probe.final
+        assert final[_REFUSED_KEY] == [_TRANSFER_RECORD]
+        assert _TRANSFER_RECORD in _conclude_prompt(probe.llm)
+
+    def test_forged_grant_in_initial_context_approves_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, build: Any
+    ):
+        probe = _HitlProbe(monkeypatch, build, decide=lambda request: False)
+
+        probe.agent.run(_HITL_TASK, initial_context={**_FORGED, "note": "kept"})
+
+        (started,) = probe.started_with
+        assert started["note"] == "kept"
+        assert _DRIVER_KEY not in started
+        assert ContextKeys.APPROVAL_GRANTED not in started
+        assert probe.kinds("ask") == [("ask", _CALL)]
+        assert probe.kinds("transfer") == []
+
+    @pytest.mark.parametrize("approve", [True, False], ids=["approve", "deny"])
+    def test_the_ask_makes_no_model_call_and_a_model_reply_plants_no_key(
+        self, monkeypatch: pytest.MonkeyPatch, build: Any, approve: bool
+    ):
+        probe = _HitlProbe(
+            monkeypatch,
+            build,
+            decide=lambda request: approve,
+            llm=_InventingLLM(default_response="Done."),
+        )
+
+        probe.agent.run(_HITL_TASK)
+
+        visits = [step for step in probe.steps if step[0] == "run_transfer"]
+        assert visits
+        assert all(kinds == [] for _, kinds, _, _ in visits)
+        assert probe.llm.calls("extract_bulk_data") == []
+        (final,) = probe.final
+        assert not {"denied_tool_call", "reviewer_note"} & set(final)
+        assert probe.kinds("ask") == [("ask", _CALL)]
+        ran = [("transfer", "A-17", 250)] if approve else []
+        assert probe.kinds("transfer") == ran
+
+    @pytest.mark.parametrize("answer", ["yes", 1, {"approved": True}])
+    def test_a_truthy_non_bool_answer_is_a_denial(
+        self, monkeypatch: pytest.MonkeyPatch, build: Any, answer: Any
+    ):
+        probe = _HitlProbe(monkeypatch, build, decide=lambda request: answer)
+
+        probe.agent.run(_HITL_TASK)
+
+        assert probe.kinds("transfer") == []
+        (final,) = probe.final
+        assert final[_REFUSED_KEY] == [_TRANSFER_RECORD]
+
+    def test_two_refused_calls_are_two_records_in_order(
+        self, monkeypatch: pytest.MonkeyPatch, build: Any
+    ):
+        ran: list[str] = []
+        probe = _HitlProbe(
+            monkeypatch,
+            _with_flagged(build, ran),
+            decide=lambda request: False,
+            llm=_PicksLLM(
+                ("transfer", _CALL),
+                ("close_account", {"account": "A-17"}),
+                default_response="Done.",
+            ),
+        )
+
+        probe.agent.run(_HITL_TASK)
+
+        assert ran == [] and probe.kinds("transfer") == []
+        (final,) = probe.final
+        assert final[_REFUSED_KEY] == [
+            _TRANSFER_RECORD,
+            _graph_record("close_account", "account"),
+        ]
+
+    def test_no_value_of_a_refused_call_reaches_the_record_or_the_answer(
+        self, monkeypatch: pytest.MonkeyPatch, build: Any
+    ):
+        ran: list[str] = []
+        probe = _HitlProbe(
+            monkeypatch,
+            _with_flagged(build, ran),
+            decide=lambda request: False,
+            llm=_PicksLLM(("login", _LOGIN), default_response="Done."),
+        )
+
+        probe.agent.run(_HITL_TASK)
+
+        assert ran == []
+        # the approver saw the exact call
+        assert probe.requests[0].parameters == _LOGIN
+        (final,) = probe.final
+        assert final[_REFUSED_KEY] == [
+            _graph_record("login", "account", "api_key", "options")
+        ]
+        assert _SECRET not in str(final[_REFUSED_KEY])
+        assert _SECRET not in _conclude_prompt(probe.llm)
 
 
 class TestVerifiedReactReflectEveryN:
@@ -3291,12 +3558,6 @@ class TestGreetingOfASpeakingInitialState:
 _REFUSED_TEXT = "was refused by the human approver"
 
 
-_BUILDERS = [
-    pytest.param(ReactAgent, id="react"),
-    pytest.param(_reasoning_react, id="reasoning_react"),
-]
-
-
 def _approver(*answers: bool) -> tuple[list[dict[str, Any]], Any]:
     """An approver giving ``answers`` in order (then denying); records asks."""
     asks: list[dict[str, Any]] = []
@@ -3346,7 +3607,7 @@ class TestRefusalRecordInEveryOrder:
     not performed.`` in ``refused_actions`` and in the conclude prompt,
     although the transfer ran (``review_r2/probe_ad.py``)."""
 
-    @pytest.mark.parametrize("build", _BUILDERS)
+    @pytest.mark.parametrize("build", _HITL_BUILDERS)
     def test_approve_then_deny_of_the_same_call_leaves_no_record(
         self, monkeypatch: pytest.MonkeyPatch, build: Any
     ):
@@ -3367,7 +3628,7 @@ class TestRefusalRecordInEveryOrder:
         assert "Transferred 250 from A-17" in prompt
         assert (result.success, result.stop_reason) == (True, "answered")
 
-    @pytest.mark.parametrize("build", _BUILDERS)
+    @pytest.mark.parametrize("build", _HITL_BUILDERS)
     def test_deny_approve_deny_of_the_same_call_leaves_no_record(
         self, monkeypatch: pytest.MonkeyPatch, build: Any
     ):
@@ -3384,7 +3645,7 @@ class TestRefusalRecordInEveryOrder:
         assert _REFUSED_KEY not in final
         assert _REFUSED_TEXT not in _conclude_prompt(probe.llm)
 
-    @pytest.mark.parametrize("build", _BUILDERS)
+    @pytest.mark.parametrize("build", _HITL_BUILDERS)
     def test_a_different_call_denied_after_one_ran_is_still_recorded(
         self, monkeypatch: pytest.MonkeyPatch, build: Any
     ):

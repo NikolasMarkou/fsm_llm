@@ -22,7 +22,7 @@ def forced_stop_skip(context: Mapping[str, Any]) -> dict[str, Any] | None:
     """The executor delta for a turn after a forced stop, else None.
 
     Shared by every ReAct-family tool executor (``AgentHandlers``,
-    ReasoningReact's ``reason`` path, ParallelReact's batch): once
+    ParallelReact's batch): once
     ``max_iterations_reached is True`` (limiter, stall detector; seeded False,
     framework-only) no tool runs. The delta clears the selection and keeps
     ``should_terminate`` True, so the act -> conclude evidence guard routes

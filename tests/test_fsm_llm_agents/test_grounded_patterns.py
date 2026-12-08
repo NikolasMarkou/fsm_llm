@@ -36,6 +36,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.testing import PromptGroundedLLM, state_in_prompt
 from tests.conftest import network_exempt
+from tests.handler_react import build_react_fsm
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 
@@ -1119,7 +1120,7 @@ class TestReactLoop:
         # D-034/D-035: think extracts tool_name, tool_input, should_terminate
         # (no `reasoning` call, it collided with the envelope key) and, with
         # use_classification=False, no context-free bulk call.
-        from fsm_llm.agents.fsm_definitions import build_react_fsm
+        from tests.handler_react import build_react_fsm
 
         runs: list[str] = []
         facts = dict(_REACT_FACTS)
@@ -3321,7 +3322,7 @@ class TestSuccessReflectsWhoConcluded:
             fd.build_adapt_fsm(),
             pf.build_reflexion_fsm(registry, "t"),
             pf.build_plan_execute_fsm(registry, "t"),
-            fd.build_react_fsm(registry, "t"),
+            build_react_fsm(registry, "t"),
             fd.build_self_consistency_fsm(),
             pf.build_debate_fsm(),
             pf.build_rewoo_fsm(registry, "t"),

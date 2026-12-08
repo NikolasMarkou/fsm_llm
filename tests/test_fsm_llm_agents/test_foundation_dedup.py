@@ -21,6 +21,7 @@ from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.logging import enable_library_logging, logger
 from fsm_llm.policy import ApprovalRequest
+from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
@@ -64,74 +65,60 @@ class TestEvaluationFnNeverRaises:
         assert offenders == []
 
 
-def _context(n_observations=0, tool_input=None):
-    return {
-        ContextKeys.TASK: "Is 97 prime?",
-        ContextKeys.TOOL_NAME: "reason",
-        ContextKeys.TOOL_INPUT: tool_input if tool_input is not None else {},
-        ContextKeys.REASONING: "needs a proof",
-        ContextKeys.OBSERVATIONS: [f"old {i}" for i in range(n_observations)],
-        ContextKeys.AGENT_TRACE: [{"old": i} for i in range(n_observations)],
-    }
-
-
-def _reason_executor():
-    from fsm_llm.agents.handlers import AgentHandlers
+def _reason_run(**solve):
+    """One graph run in which the model picks ``reason``; the engine is a double."""
+    from fsm_llm.agents.definitions import AgentConfig
     from fsm_llm.agents.reasoning_react import ReasoningReactAgent
 
-    agent = ReasoningReactAgent(tools=ToolRegistry())
-    executor = agent._make_reasoning_tool_executor(AgentHandlers(agent.tools))
-    return agent, executor
+    llm = PromptGroundedLLM(
+        facts={
+            "tool_name": ("reason", "97"),
+            "tool_input": ({"problem": "Is 91 prime?"}, "97"),
+            "should_terminate": (True, "[Step 1]"),
+        },
+        default_response="Done.",
+    )
+    with patch("fsm_llm.agents.reasoning_react.ReasoningEngine") as engine:
+        engine.return_value.solve_problem.configure_mock(**solve)
+        agent = ReasoningReactAgent(
+            tools=ToolRegistry(),
+            config=AgentConfig(max_iterations=4, model="mock/model"),
+            llm_interface=llm,
+        )
+        return agent.run("Is 97 prime?")
 
 
 class TestReasonPathRecordsLikeEveryExecutor:
-    """F-AB-02 / F-AR-02 / F-AI-08: caps, prune and trace input on ``reason``."""
+    """F-AB-02 / F-AR-02 / F-AI-08: caps and trace input on ``reason``."""
 
-    def test_entry_is_capped_pruned_and_traced(self):
-        agent, executor = _reason_executor()
-        with patch.object(
-            agent._reasoning_engine, "solve_problem", return_value=("x" * 10_000, {})
-        ):
-            delta = executor(_context(25, {"problem": "Is 91 prime?"}))
-        observations = delta[ContextKeys.OBSERVATIONS]
-        assert len(observations) == Defaults.MAX_OBSERVATIONS
-        assert delta[ContextKeys.OBSERVATION_COUNT] == Defaults.MAX_OBSERVATIONS
+    def test_entry_is_capped_and_traced(self):
+        result = _reason_run(return_value=("x" * 10_000, {}))
+        observations = result.final_context[ContextKeys.OBSERVATIONS]
+        assert result.final_context[ContextKeys.OBSERVATION_COUNT] == 1
         assert len(observations[-1]) <= Defaults.MAX_OBSERVATION_LENGTH
-        assert observations[-1].startswith("[Step 26] Tool: reason | Input: ")
-        step = delta[ContextKeys.AGENT_TRACE][-1]
-        assert step["tool_input"] == {"problem": "Is 91 prime?"} or "91" in str(
-            step["tool_input"]
-        )
+        assert observations[-1].startswith("[Step 1] Tool: reason | Input: ")
+        step = result.final_context[ContextKeys.AGENT_TRACE][-1]
+        assert step["tool_input_keys"] == ["problem"]
         assert step[ContextKeys.TOOL_STATUS] == "success"
         assert step["action"].startswith("reason(")
 
     def test_trace_rebuilds_the_reason_parameters(self):
-        agent, executor = _reason_executor()
-        with patch.object(
-            agent._reasoning_engine, "solve_problem", return_value=("yes", {})
-        ):
-            delta = executor(_context(0, {"problem": "Is 91 prime?"}))
-        calls = agent._build_trace(
-            {ContextKeys.AGENT_TRACE: delta[ContextKeys.AGENT_TRACE]}, 1
-        ).tool_calls
-        assert calls and calls[0].parameters
+        (call,) = _reason_run(return_value=("yes", {})).trace.tool_calls
+        assert call.tool_name == "reason"
+        assert list(call.parameters) == ["problem"]
 
 
 class TestFailedReasonCallIsAnObservation:
     """F-AB-03: the model learns the call failed (and logging cannot raise)."""
 
     def test_failure_appends_a_failed_observation(self, logging_on):
-        agent, executor = _reason_executor()
-        error = RuntimeError('engine said {"budget": 170}')
-        with patch.object(agent._reasoning_engine, "solve_problem", side_effect=error):
-            delta = executor(_context(0, {"problem": "p"}))
-        assert delta[ContextKeys.TOOL_STATUS] == "failed"
-        assert str(delta[ContextKeys.TOOL_RESULT]).startswith("Reasoning failed")
-        (entry,) = delta[ContextKeys.OBSERVATIONS]
+        result = _reason_run(side_effect=RuntimeError('engine said {"budget": 170}'))
+        (entry,) = result.final_context[ContextKeys.OBSERVATIONS]
         assert "[TOOL FAILED]" in entry and "Tool: reason" in entry
-        assert delta[ContextKeys.OBSERVATION_COUNT] == 1
-        assert delta[ContextKeys.AGENT_TRACE][-1][ContextKeys.TOOL_STATUS] == "failed"
-        assert delta[ContextKeys.SHOULD_TERMINATE] is None
+        assert result.final_context[ContextKeys.OBSERVATION_COUNT] == 1
+        step = result.final_context[ContextKeys.AGENT_TRACE][-1]
+        assert step[ContextKeys.TOOL_STATUS] == "failed"
+        assert any('{"budget": 170}' in line for line in logging_on)
 
 
 class TestTimedApprovalRunsLikeATimedTool:

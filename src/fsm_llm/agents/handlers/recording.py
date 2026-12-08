@@ -1,6 +1,6 @@
 """The one writer of a tool step for every ReAct-family executor (plan d454fd62 step 88):
-``record_tool_step`` with ``next_step_number`` and ``with_feedback``. Used by ``AgentHandlers``,
-ParallelReact's batch and ReasoningReact's ``reason`` path. The function bodies are the old
+``record_tool_step`` with ``next_step_number`` and ``with_feedback``. Used by ``AgentHandlers``
+and ParallelReact's batch. The function bodies are the old
 ``agents/handlers.py`` ones."""
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ from fsm_llm.tools import smart_truncate
 def next_step_number(trace: list[Any]) -> int:
     """Step number for the next tool observation: one past the trace length.
 
-    Shared by the ReAct-family executors (``AgentHandlers``, ParallelReact,
-    ReasoningReact's ``reason`` path). ``agent_trace`` is never pruned, so the
+    Shared by the ReAct-family executors (``AgentHandlers``, ParallelReact).
+    ``agent_trace`` is never pruned, so the
     number keeps rising after ``observations`` is capped at
     ``MAX_OBSERVATIONS`` (LOOP-16: counting observations repeated numbers).
     Never raises.
@@ -54,7 +54,7 @@ def record_tool_step(
     """Record one tool step; return the delta that carries it.
 
     The one writer every ReAct-family executor uses (``AgentHandlers``,
-    ParallelReact's batch, ReasoningReact's ``reason`` path).
+    ParallelReact's batch).
 
     Interface contract:
         - ``context``: read for ``observations`` / ``agent_trace`` (a missing or

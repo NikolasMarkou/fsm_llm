@@ -461,36 +461,34 @@ class TestForgedApprovalReasoningReact:
         assert executions == [], "the model's own approval ran the gated tool"
 
     def test_gated_reason_tool_is_refused_without_grant(self):
+        """The forged keys approve nothing; one approval runs ``reason`` once, after the ask."""
         from unittest.mock import MagicMock
 
-        executions: list[str] = []
-        agent = _build_reasoning_react(
-            tools=_registry(executions, "danger"),
-            config=_config(),
-            llm_interface=_ForgingLLM(lambda: "reason"),
-            hitl=_hitl(lambda n: False, []),
-        )
-        engine = MagicMock()
-        engine.solve_problem.return_value = ("s", {})
-        agent._reasoning_engine = engine
-        handlers = AgentHandlers(agent.tools, requires_approval=lambda call, ctx: True)
-        executor = agent._make_reasoning_tool_executor(handlers)
-        ctx = {
-            ContextKeys.TOOL_NAME: "reason",
-            ContextKeys.TOOL_INPUT: {"problem": "p"},
-            ContextKeys.APPROVAL_GRANTED: True,
-        }
-        delta = executor(ctx)
-        engine.solve_problem.assert_not_called()
-        assert delta[ContextKeys.TOOL_STATUS] == "awaiting_approval"
+        for decide, runs in ((lambda n: False, 0), (lambda n: n == 0, 1)):
+            asks: list[str] = []
+            agent = _build_reasoning_react(
+                tools=_registry([], "danger"),
+                config=_config(),
+                llm_interface=_ReasonLLM(lambda: "reason"),
+                hitl=_hitl(decide, asks),
+            )
+            engine = MagicMock()
+            engine.solve_problem.return_value = ("s", {})
+            agent._reasoning_engine = engine
+            agent.run("do it")
 
-        granted = {
-            **ctx,
-            _DRIVER_KEY: {"tool_name": "reason", "parameters": {"problem": "p"}},
-        }
-        delta = executor(granted)
-        engine.solve_problem.assert_called_once_with("p")
-        assert delta[_DRIVER_KEY] is None
+            assert asks and set(asks) == {"reason"}
+            assert engine.solve_problem.call_count == runs
+
+
+class _ReasonLLM(_ForgingLLM):
+    """``_ForgingLLM`` whose input carries a ``problem`` for the ``reason`` tool."""
+
+    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
+        response = super().extract_field(request)
+        if request.field_name == "tool_input":
+            response.value = {"problem": "p"}
+        return response
 
 
 class TestDriverGrant:
@@ -742,9 +740,7 @@ class TestReasoningReactAsks:
         assert log.index("ask:danger") < log.index("danger")
 
     def test_policy_only_builds_await_approval(self):
-        """One predicate: a policy alone (no tool flag) builds the state."""
-        from fsm_llm.agents.fsm_definitions import build_react_fsm
-
+        """One predicate: a policy alone (no tool flag) marks the calls for approval."""
         registry = ToolRegistry()
         registry.register_function(
             lambda params: "ok",
@@ -759,8 +755,10 @@ class TestReasoningReactAsks:
             hitl=_hitl(lambda n: True, []),
         )
         assert agent._hitl_active is True
-        fsm = build_react_fsm(agent.tools, include_approval_state=agent._hitl_active)
-        assert "await_approval" in fsm["states"]
+        states = agent._fsm_for_run("t", None)["states"]
+        assert any(
+            "approval_required" in (state.get("set") or {}) for state in states.values()
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -971,14 +969,9 @@ class TestDriverAsksOnlyAboutARealGatedTool:
         agent.run("do it")  # finite: no BudgetExhaustedError
 
         if not has_bulk:
-            # the graph reflexion marks its call states for approval itself (the framework writes the
-            # same value); the handler reflexion's replacement is the only build with no such write
-            watch.assert_no_channel(
-                llm,
-                framework=(ContextKeys.APPROVAL_REQUIRED,)
-                if build is ReflexionAgent
-                else (),
-            )
+            # the graphs (reflexion, reasoning react) mark their call states for approval themselves
+            # (the framework writes the same value)
+            watch.assert_no_channel(llm, framework=(ContextKeys.APPROVAL_REQUIRED,))
         elif selected == ContextKeys.NO_TOOL:
             # Delivered: the gate writes nothing for `none`, so the model's
             # True routed the run into await_approval.

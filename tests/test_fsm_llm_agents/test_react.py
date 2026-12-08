@@ -98,7 +98,7 @@ class TestReactAgentHitlGating:
         # await_approval gate state; otherwise the gate handler sets
         # approval_required=True with no state to intercept it and the tool
         # executes before _handle_hitl_approval can request approval.
-        from fsm_llm.agents.fsm_definitions import build_react_fsm
+        from tests.handler_react import build_react_fsm
 
         agent = ReactAgent(tools=_make_registry(), hitl=self._policy_only_hitl())
         fsm = build_react_fsm(agent.tools, include_approval_state=agent._hitl_active)
@@ -202,7 +202,7 @@ class TestReactAgentConcurrentRuns:
         seen_lock = threading.Lock()
         barrier = threading.Barrier(2, timeout=10)
 
-        import fsm_llm.agents.react as react_module
+        import tests.handler_react as react_module
 
         original_build_react_fsm = react_module.build_react_fsm
 

@@ -35,6 +35,7 @@ from fsm_llm.core.definitions.executable import PatternEnvelope, parse_executabl
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables.namespaces import HANDLERS, namespace_resolver
 from tests import pattern_runs as runs
+from tests.handler_react import react_base_document
 
 
 def _result(answer: str = "ok", ok: bool = True) -> AgentResult:
@@ -96,7 +97,7 @@ def _bound(monkeypatch, name: str, factory: Any) -> None:
 
 def _hooked(hooks: list[tuple[str, str]], **kw: Any) -> PatternAgent:
     """A PatternAgent over a copy of the react document that binds *hooks* ``(name, at)``."""
-    doc = pf.load_document("react_base")
+    doc = react_base_document()
     doc["id"] = "user.hooked"
     doc["body"]["run"]["hooks"] = [{"hook": n, "at": at} for n, at in hooks]
     envelope = parse_executable(doc)

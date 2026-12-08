@@ -20,7 +20,6 @@ from typing import Any
 
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.fsm_definitions import build_react_fsm
 from fsm_llm.agents.react import ReactAgent
 from fsm_llm.core.definitions import (
     FieldExtractionRequest,
@@ -30,6 +29,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
+from tests.handler_react import build_react_fsm
 
 
 def _search(params):

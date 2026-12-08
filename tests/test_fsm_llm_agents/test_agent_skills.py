@@ -16,7 +16,7 @@ from fsm_llm.agents import __all__ as agents_all
 from fsm_llm.agents import okf as agents_okf
 from fsm_llm.agents.agent_skills import SKILL_TOOL_DESCRIPTIONS, SKILL_TOOL_PARAMETERS
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.fsm_definitions import build_native_fc_fsm, build_react_fsm
+from fsm_llm.agents.fsm_definitions import build_native_fc_fsm
 from fsm_llm.agents.handlers import AgentHandlers
 from fsm_llm.agents.okf import _budget
 from fsm_llm.agents.react import ReactAgent
@@ -41,6 +41,7 @@ from fsm_llm.skills import SkillLimits, load_skills
 from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolAnnotations, ToolCall
 from fsm_llm.tools.constants import Defaults as ToolDefaults
+from tests.handler_react import build_react_fsm
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 _TOOLS = ("skill_list", "skill_load", "skill_read")

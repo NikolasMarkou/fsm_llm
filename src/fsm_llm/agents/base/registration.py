@@ -58,8 +58,7 @@ class RegistrationMixin(_AgentSurface):
     def _register_think_loop_handlers(
         self, api: API, fresh_keys: Sequence[str]
     ) -> None:
-        """Register the ReAct-family think bookkeeping (react, reflexion,
-        reasoning_react, parallel_react).
+        """Register the ReAct-family think bookkeeping (parallel_react).
 
         ``fresh_keys`` are the loop values ``think`` produces; they are cleared
         on think entry so think extracts them again (skip-if-set, D-008 of plan

@@ -244,17 +244,6 @@
    "warning validator-warning": "conclude run_calc"
   }
  },
- "react_base": {
-  "default": {
-   "warning silent-state": "act think",
-   "warning ungated-key": "think"
-  },
-  "document": {
-   "warning body": "think",
-   "warning contract/cycle-no-exit": "think",
-   "warning contract/undeclared-read": "act:max_iterations_reached act:observation_count think:max_iterations_reached think:observation_count"
-  }
- },
  "reflexion": {
   "approval": {
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak remember:forced_stop_reason think:forced_stop_reason",

@@ -9,7 +9,7 @@ import pytest
 
 from fsm_llm.agents.constants import ContextKeys, ReasoningIntegrationKeys
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.tools import ToolRegistry
+from fsm_llm.tools import ToolCall, ToolRegistry
 from tests.test_fsm_llm_agents.support import (
     SequenceMockLLM,
     _bug_fixes_make_registry,
@@ -22,42 +22,9 @@ def _dummy_tool(params):
 
 
 class TestReasoningIntegrationKeys:
-    """Tests for ReasoningIntegrationKeys constants."""
-
-    def test_keys_are_strings(self):
-        assert isinstance(ReasoningIntegrationKeys.REASONING_RESULT, str)
-        assert isinstance(ReasoningIntegrationKeys.REASONING_TYPE_USED, str)
-        assert isinstance(ReasoningIntegrationKeys.REASONING_CONFIDENCE, str)
-        assert isinstance(ReasoningIntegrationKeys.REASONING_TOOL_NAME, str)
-
-    def test_no_collision_with_context_keys(self):
-        """ReasoningIntegrationKeys must not collide with ContextKeys."""
-        reasoning_values = {
-            v
-            for k, v in vars(ReasoningIntegrationKeys).items()
-            if not k.startswith("_") and isinstance(v, str)
-        }
-        context_values = {
-            v
-            for k, v in vars(ContextKeys).items()
-            if not k.startswith("_") and isinstance(v, str)
-        }
-        collision = reasoning_values & context_values
-        assert not collision, f"Key collision: {collision}"
-
-    def test_keys_have_namespace_prefix(self):
-        """All reasoning integration keys should be namespaced."""
-        assert ReasoningIntegrationKeys.REASONING_RESULT.startswith(
-            "reasoning_integration_"
-        )
-        assert ReasoningIntegrationKeys.REASONING_TYPE_USED.startswith(
-            "reasoning_integration_"
-        )
-        assert ReasoningIntegrationKeys.REASONING_CONFIDENCE.startswith(
-            "reasoning_integration_"
-        )
-
-    def test_reason_tool_name(self):
+    def test_reason_tool_name_is_the_one_name(self):
+        names = [k for k in vars(ReasoningIntegrationKeys) if not k.startswith("_")]
+        assert names == ["REASONING_TOOL_NAME"]
         assert ReasoningIntegrationKeys.REASONING_TOOL_NAME == "reason"
 
 
@@ -115,89 +82,8 @@ class TestReasonReToolAutoRegistration:
         assert agent.tools.get("reason").execute_fn is custom_fn
 
 
-class TestReasoningReactAgentPlaceholder:
-    """Tests for the reason placeholder function."""
-
-    def test_placeholder_returns_string(self):
-        """Placeholder should return a descriptive string."""
-        from fsm_llm.agents.reasoning_react import ReasoningReactAgent
-
-        result = ReasoningReactAgent._reason_placeholder({})
-        assert isinstance(result, str)
-        assert "reasoning" in result.lower() or "Reasoning" in result
-
-
 class _StubRunError(Exception):
     """Raised by the stubbed ``_standard_run`` so run() never reaches an LLM."""
-
-
-class TestReasoningReactAgentHandlerReset:
-    """Regression: each run() must get independent handler state — no shared
-    `AgentHandlers` instance across calls (decisions.md D-012, the D-014
-    race-fix pattern applied to this class; see also react.py's
-    ``TestReactAgentHandlersRace``-style regression)."""
-
-    def test_no_persistent_handlers_attribute(self):
-        """AgentHandlers is call-local (built inside run()), never stored on
-        self — the attribute must not exist post-construction or post-run."""
-        from fsm_llm.agents.reasoning_react import ReasoningReactAgent
-
-        registry = ToolRegistry()
-        registry.register_function(_dummy_tool, name="search", description="Search")
-
-        agent = ReasoningReactAgent(tools=registry)
-
-        assert not hasattr(agent, "_handlers")
-
-        # Stub the FSM loop so run() makes no LLM call: with a reachable
-        # Ollama daemon an unpatched run() executes a real multi-minute
-        # conversation (RB-05). run() builds its handlers before this point.
-        with patch.object(agent, "_standard_run", side_effect=_StubRunError):
-            with pytest.raises(_StubRunError):
-                agent.run("test task")
-
-        assert not hasattr(agent, "_handlers")
-
-    def test_repeated_run_builds_fresh_handlers_each_call(self):
-        """Two consecutive run() calls each get their OWN AgentHandlers
-        instance starting at iteration 0 — proves the shared-mutable-slot
-        race this fix closes cannot reoccur (a stale `_current_iteration`
-        from a prior call can never leak into the next call's instance)."""
-        from fsm_llm.agents import reasoning_react as rr_module
-        from fsm_llm.agents.base import hitl_gate as hitl_gate_module
-
-        registry = ToolRegistry()
-        registry.register_function(_dummy_tool, name="search", description="Search")
-
-        agent = rr_module.ReasoningReactAgent(tools=registry)
-
-        created_instances = []
-        real_agent_handlers = hitl_gate_module.AgentHandlers
-
-        def tracking_ctor(registry_arg, **kwargs):
-            instance = real_agent_handlers(registry_arg, **kwargs)
-            created_instances.append(instance)
-            return instance
-
-        # Stub the FSM loop so run() makes no LLM call (RB-05): an unpatched
-        # run() against a reachable Ollama advances the second instance's
-        # _current_iteration before the assertion below.
-        with (
-            patch.object(hitl_gate_module, "AgentHandlers", side_effect=tracking_ctor),
-            patch.object(agent, "_standard_run", side_effect=_StubRunError),
-        ):
-            for _ in range(2):
-                with pytest.raises(_StubRunError):
-                    agent.run("test task")
-
-        assert len(created_instances) == 2, (
-            "run() must build a new AgentHandlers instance every call"
-        )
-        assert created_instances[0] is not created_instances[1]
-        # Simulate the first call's handlers having advanced state; the
-        # second call's instance must be unaffected (proves no shared slot).
-        created_instances[0]._current_iteration = 99
-        assert created_instances[1]._current_iteration == 0
 
 
 class TestReasoningReactOutputSchema:
@@ -274,51 +160,55 @@ class TestReasoningReactAgentConfig:
         assert [t.name for t in agent.tools.list_tools()] == ["reason"]
 
 
-def _reason_context(tool_input, task="Is 97 prime?"):
-    return {
-        ContextKeys.TASK: task,
-        ContextKeys.TOOL_NAME: "reason",
-        ContextKeys.TOOL_INPUT: tool_input,
-        ContextKeys.OBSERVATIONS: [],
-        ContextKeys.AGENT_TRACE: [],
-    }
+_ENGINE = "fsm_llm.agents.reasoning_react.ReasoningEngine"
+
+
+def _run(tool_input, *, registry=None, tool="reason", engine=None, task="Is 97 prime?"):
+    """One run that picks *tool* once, then concludes. Returns (agent, engine, result)."""
+    from fsm_llm.agents.reasoning_react import ReasoningReactAgent
+
+    llm = SequenceMockLLM(
+        [
+            {"tool_name": tool, "tool_input": tool_input, "reasoning": "use it"},
+            {"tool_name": "none", "should_terminate": True, "reasoning": "done"},
+            {"final_answer": "Yes, it is a prime number."},
+        ]
+    )
+    if engine is None:
+        engine = MagicMock()
+        engine.solve_problem.return_value = ("solved", {})
+    with patch(_ENGINE, return_value=engine):
+        agent = ReasoningReactAgent(
+            tools=registry if registry is not None else ToolRegistry(),
+            config=AgentConfig(max_iterations=6, model="mock/model"),
+            llm_interface=llm,
+        )
+    return agent, engine, agent.run(task)
+
+
+def _observations(result):
+    return " ".join(result.final_context.get(ContextKeys.OBSERVATIONS) or [])
 
 
 class TestReasonToolInputAndShadowing:
-    """REACT-05: the reason tool gets the task, and never shadows a user tool."""
+    """The engine reasons on the model's ``problem`` or not at all (D-010 of plan 86494fb1)."""
 
-    @pytest.mark.parametrize("tool_input", [None, {}, "", {"problem": "  "}])
-    def test_empty_input_reasons_about_the_task(self, tool_input):
-        from fsm_llm.agents.handlers import AgentHandlers
-        from fsm_llm.agents.reasoning_react import ReasoningReactAgent
+    @pytest.mark.parametrize(
+        "tool_input", [None, {}, {"problem": ""}, {"problem": "  "}]
+    )
+    def test_a_blank_problem_is_refused_and_the_task_is_not_used(self, tool_input):
+        _agent, engine, result = _run(tool_input)
+        engine.solve_problem.assert_not_called()
+        assert "[TOOL FAILED]" in _observations(result)
+        assert "inputs_missing" in _observations(result)
 
-        registry = ToolRegistry()
-        registry.register_function(_dummy_tool, name="search", description="Search")
-        agent = ReasoningReactAgent(tools=registry)
-        executor = agent._make_reasoning_tool_executor(AgentHandlers(agent.tools))
-        with patch.object(
-            agent._reasoning_engine, "solve_problem", return_value=("yes", {})
-        ) as solve:
-            delta = executor(_reason_context(tool_input))
-        solve.assert_called_once_with("Is 97 prime?")
-        assert delta[ContextKeys.TOOL_STATUS] == "success"
-
-    def test_named_problem_wins_over_the_task(self):
-        from fsm_llm.agents.handlers import AgentHandlers
-        from fsm_llm.agents.reasoning_react import ReasoningReactAgent
-
-        agent = ReasoningReactAgent(tools=ToolRegistry())
-        executor = agent._make_reasoning_tool_executor(AgentHandlers(agent.tools))
-        with patch.object(
-            agent._reasoning_engine, "solve_problem", return_value=("s", {})
-        ) as solve:
-            executor(_reason_context({"problem": "Is 91 prime?"}))
-        solve.assert_called_once_with("Is 91 prime?")
+    def test_the_named_problem_is_what_the_engine_receives(self):
+        _agent, engine, result = _run({"problem": "Is 91 prime?"})
+        engine.solve_problem.assert_called_once_with("Is 91 prime?")
+        assert "Structured reasoning result" in _observations(result)
+        assert "solved" in _observations(result)
 
     def test_user_reason_tool_is_the_one_invoked(self):
-        from fsm_llm.agents.handlers import AgentHandlers
-        from fsm_llm.agents.reasoning_react import ReasoningReactAgent
-
         calls: list[object] = []
 
         def user_reason(params):
@@ -329,20 +219,22 @@ class TestReasonToolInputAndShadowing:
         registry.register_function(
             user_reason, name="reason", description="The user's own reason tool"
         )
-        agent = ReasoningReactAgent(tools=registry)
-        assert agent.tools.get("reason").execute_fn is user_reason
+        agent, engine, result = _run({"problem": "p"}, registry=registry)
+        assert agent.tools is registry
         assert len(agent.tools) == 1  # no reasoning tool added
-        executor = agent._make_reasoning_tool_executor(AgentHandlers(agent.tools))
-        with patch.object(agent._reasoning_engine, "solve_problem") as solve:
-            delta = executor(_reason_context({"problem": "p"}))
-        solve.assert_not_called()
+        engine.solve_problem.assert_not_called()
         assert len(calls) == 1
-        assert delta[ContextKeys.TOOL_STATUS] == "success"
-        assert "user reasoning" in str(delta[ContextKeys.TOOL_RESULT])
+        assert "user reasoning" in _observations(result)
+
+    def test_the_callers_registry_is_not_changed(self):
+        registry = _bug_fixes_make_registry()
+        before = list(registry.list_tools())
+        agent, _engine, _result = _run({"problem": "p"}, registry=registry)
+        assert list(registry.list_tools()) == before
+        assert "reason" not in registry and "reason" in agent.tools
 
     def test_registry_subclass_behaviour_is_kept(self):
-        """A CachingToolRegistry still caches through the agent's copy."""
-        from fsm_llm.agents.handlers import AgentHandlers
+        """A CachingToolRegistry still caches through the agent's view."""
         from fsm_llm.agents.reasoning_react import ReasoningReactAgent
         from fsm_llm.agents.tool_registries import CachingToolRegistry
 
@@ -356,16 +248,9 @@ class TestReasonToolInputAndShadowing:
         registry.register_function(lookup, name="lookup", description="Lookup")
         agent = ReasoningReactAgent(tools=registry)
         assert "reason" not in registry  # caller registry not mutated
-        handlers = AgentHandlers(agent.tools)
         for _ in range(2):
-            ctx = {
-                ContextKeys.TASK: "t",
-                ContextKeys.TOOL_NAME: "lookup",
-                ContextKeys.TOOL_INPUT: {"q": "x"},
-                ContextKeys.OBSERVATIONS: [],
-                ContextKeys.AGENT_TRACE: [],
-            }
-            assert handlers.execute_tool(ctx)[ContextKeys.TOOL_STATUS] == "success"
+            call = ToolCall(tool_name="lookup", parameters={"q": "x"})
+            assert agent.tools.execute(call).success
         assert len(runs) == 1
         assert registry.cache_hits == 1
 
@@ -376,51 +261,48 @@ class TestReasonToolEngineFailure:
 
     def test_spent_budget_is_a_failed_tool_call(self):
         from fsm_llm import RunBudgetExceededError
-        from fsm_llm.agents.handlers import AgentHandlers
-        from fsm_llm.agents.reasoning_react import ReasoningReactAgent
         from fsm_llm.reasoning import ReasoningExecutionError
 
         error = ReasoningExecutionError(
             "Reasoning did not finish within 170 steps",
-            details={
-                "conversation_id": "c",
-                "responses_so_far": 3,
-                "partial_context": {"problem_type": "logic"},
-            },
+            details={"conversation_id": "c", "partial_context": {}},
         )
         error.__cause__ = RunBudgetExceededError("steps", 170, 170)
-        agent = ReasoningReactAgent(tools=ToolRegistry())
-        executor = agent._make_reasoning_tool_executor(AgentHandlers(agent.tools))
-        with patch.object(agent._reasoning_engine, "solve_problem", side_effect=error):
-            delta = executor(_reason_context({"problem": "Is 91 prime?"}))
+        engine = MagicMock()
+        engine.solve_problem.side_effect = error
+        _agent, _engine, result = _run({"problem": "Is 91 prime?"}, engine=engine)
 
-        assert delta[ContextKeys.TOOL_STATUS] == "failed"
-        assert "did not finish" in delta[ContextKeys.TOOL_ERROR]
-        assert str(delta[ContextKeys.TOOL_RESULT]).startswith("Reasoning failed")
-        assert ReasoningIntegrationKeys.REASONING_RESULT not in delta
+        assert "[TOOL FAILED]" in _observations(result)
+        assert "Structured reasoning result" not in _observations(result)
+        assert result.success is True
+
+
+class TestReasoningReactIsAReactAgent:
+    def test_it_is_the_graph_react_with_its_own_agent_type(self):
+        from fsm_llm.agents import ReactAgent
+        from fsm_llm.agents.reasoning_react import ReasoningReactAgent
+
+        agent = ReasoningReactAgent(tools=ToolRegistry())
+        assert isinstance(agent, ReactAgent)
+        assert agent._graph and agent.envelope.id == "react"
+        assert agent._agent_type == "reasoning_react"
+        states = agent._fsm_for_run("t", None)["states"]
+        assert states["run_reason"]["call"]["target"] == "reason"
 
 
 class TestReasoningReactAgentInterception:
-    """
-    Verify that when the LLM selects the "reason" tool, the
-    ReasoningEngine is invoked instead of the placeholder function.
-
-    Previously the run-loop checked tool_name after the POST_TRANSITION
-    handler had already executed the placeholder. The fix replaces the
-    standard execute_tool handler with a custom one that intercepts
-    "reason" before executing and calls ReasoningEngine.solve_problem().
-    """
+    """The ``reason`` tool calls ``ReasoningEngine.solve_problem``; every other
+    tool runs as the registry has it."""
 
     def test_reasoning_engine_invoked_for_reason_tool(self):
         """When the LLM picks tool_name='reason', ReasoningEngine.solve_problem
-        must be called — not the placeholder function."""
+        must be called."""
         from fsm_llm.agents.reasoning_react import ReasoningReactAgent
 
         registry = _bug_fixes_make_registry()
 
         # Only states with required_context_keys trigger extract_field.
-        # Flow: think -> act -> think -> conclude
-        # Act has no required_context_keys, so it's skipped.
+        # Flow: think -> run_<tool> -> think -> conclude
         extraction_sequence = [
             # 1. think: select the "reason" tool (has required_context_keys)
             {
@@ -469,13 +351,12 @@ class TestReasoningReactAgentInterception:
             assert result.success is True
 
     def test_non_reason_tool_delegates_normally(self):
-        """When the LLM picks a regular tool (not 'reason'), the standard
-        execute_tool handler should run it normally."""
+        """When the LLM picks a regular tool (not 'reason'), the engine is not
+        asked."""
         from fsm_llm.agents.reasoning_react import ReasoningReactAgent
 
         # Only states with required_context_keys trigger extract_field.
-        # Flow: think -> act -> think -> conclude
-        # Act has no required_context_keys, so it's skipped.
+        # Flow: think -> run_<tool> -> think -> conclude
         extraction_sequence = [
             # 1. think: select regular "search" tool (has required_context_keys)
             {

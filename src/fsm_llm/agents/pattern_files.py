@@ -11,16 +11,7 @@ Interface contract:
   them (a PRESET, a file whose body ``extends`` another, sits in the same directory and tuple, D-033;
   the ones with no agent class are served by the ``agent_presets`` source). The directory is read by name from this tuple, never listed, so a stray file is not served;
   a test holds the tuple equal to the files on disk.
-- ``PRIVATE_BASES``: the shipped files that are NOT served: the agents built on a handler loop read one
-  (``react_base``, the handler ReAct loop that ``reasoning_react`` builds from;
-  ``react`` and ``reflexion`` are graph templates, plan b6b24aef D-003, and the five presets
-  ``code-review``, ``summarize``, ``data-extraction``, ``verified_react`` and ``auto_memory`` extend the
-  graph ``react`` since plan 791517ca step 3, so no file extends a private base). The one hiding rule: a name that is
-  not in ``PATTERN_ORDER`` is never offered by ``builtin_executables``, ``preset_executables``, the
-  registry, ``agent_bases``, the monitor or ``fsm-llm-run --list``, because each of them iterates
-  ``PATTERN_ORDER``; ``load_document``, ``load_envelope`` and the base lookup of a preset read both tuples.
-  A test holds the two tuples disjoint and equal, together, to the files on disk.
-- ``load_document(name)``: a deep copy of the parsed document (``KeyError`` for a name in neither tuple;
+- ``load_document(name)``: a deep copy of the parsed document (``KeyError`` for a name not in the tuple;
   a name is never joined into a path unchecked). The text of every file is
   canonical (``json.dumps(indent=2, ensure_ascii=True)``, LF, one final newline).
 - ``load_envelope(name)``: the parsed, LOADED ``PatternEnvelope`` (``load_executable`` with the handler
@@ -49,7 +40,7 @@ from fsm_llm.core.definitions.executable import (
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables.namespaces import GENERATORS, namespace_resolver
 
-__all__ = ["PATTERN_ORDER", "PRIVATE_BASES", "load_document", "load_envelope"]
+__all__ = ["PATTERN_ORDER", "load_document", "load_envelope"]
 
 PATTERN_ORDER: tuple[str, ...] = (
     "react",
@@ -68,11 +59,6 @@ PATTERN_ORDER: tuple[str, ...] = (
     "summarize",
     "data-extraction",
 )
-
-#: Shipped files that are bases and never served (see the module text); the only one is the handler react.
-PRIVATE_BASES: tuple[str, ...] = ("react_base",)
-
-_SHIPPED = frozenset((*PATTERN_ORDER, *PRIVATE_BASES))
 
 
 # DECISION plan-2026-11-24T043150-a555dcfe/D-015
@@ -95,7 +81,7 @@ def _document(name: str) -> dict[str, Any]:
 
 def load_document(name: str) -> dict[str, Any]:
     """The document of the shipped pattern *name* as a deep copy (``KeyError`` when unknown)."""
-    if name not in _SHIPPED:
+    if name not in PATTERN_ORDER:
         raise KeyError(name)
     return copy.deepcopy(_document(name))
 
@@ -103,7 +89,7 @@ def load_document(name: str) -> dict[str, Any]:
 def _as_written(name: str) -> PatternEnvelope | None:
     """The shipped file *name* parsed as written (a preset stays a preset: the chain walker counts
     its links), the ``bases`` of a preset's ``extends`` (D-033); ``None`` for a name not shipped."""
-    if name not in _SHIPPED:
+    if name not in PATTERN_ORDER:
         return None
     found = parse_executable(_document(name))
     return found if isinstance(found, PatternEnvelope) else None

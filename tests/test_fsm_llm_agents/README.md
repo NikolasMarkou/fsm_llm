@@ -93,7 +93,7 @@ To see what happened inside a run, several files wrap agent internals: `_on_loop
 - `test_public_api.py` - `create_agent` (pattern first, `system_prompt=` keyword fills `instructions`), `AgentConfig` strict fields, `LLM_MODEL`, static `__all__`, core owning typed fields and key clearing, and `TestConfiguredAgentBuilder` (`ConfiguredAgentBuilder`: mutators return the same builder, a default build equals `create_agent`, config isolation and independent builds, shared callables, named-option refusal, tool registration).
 - `test_removed_timeout_keyword.py` - the removed `timeout_s` spelling raises on `ToolDefinition` (any unknown keyword does), `PythonToolDefinition` and `@tool`, and a tool file still using it lands in `PythonToolLoadReport.errors`.
 - `test_react.py` - ReactAgent creation, HITL gating, concurrent runs, single-use approval, the ReAct family's shared run skeleton.
-- `test_reasoning_react.py` - ReasoningReactAgent export, `reason` tool (interception), per-run handlers.
+- `test_reasoning_react.py` - ReasoningReactAgent export, `reason` tool (its input, a caller's own `reason`, failures).
 - `test_reflexion.py` - ReflexionAgent, its FSM, models, conclude needs evidence, every budget ends, a user `evaluation_fn` is called.
 - `test_remote.py` - `AgentServer` API key and input size limit, `RemoteAgentTool` auth header (skipped as a module without fastapi or httpx).
 - `test_remote_agent.py` - `AgentServer` and `RemoteAgentTool` imports without the extras, `/invoke` timeout (per-test skips).

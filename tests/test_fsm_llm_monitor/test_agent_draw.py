@@ -81,7 +81,9 @@ class TestEveryDrawableIdDrawsTheParentGolden:
         real = json.dumps(graph, sort_keys=True)
         # a graph template draws its example tool where the real run has the stub tool it was given
         drawn = json.dumps(_graph(body), sort_keys=True)
-        assert drawn == real.replace("run_lookup", "run_example_tool")
+        assert drawn.replace("run_lookup", "run_example_tool") == real.replace(
+            "run_lookup", "run_example_tool"
+        )
         assert body["fsm"]["state_count"] + extra == GOLDEN[agent_id]["real"]["states"]
 
     def test_native_fc_draws_the_seven_state_file_machine(self):

@@ -30,6 +30,7 @@ from fsm_llm.engine.executables.namespaces import PATTERN_AGENTS
 from tests import executables_corpus as corpus
 from tests import pattern_runs as runs
 from tests.conftest import symlink_or_skip
+from tests.handler_react import react_base_document
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
 _FIRST_FOUR = [
@@ -42,7 +43,7 @@ _FIRST_FOUR = [
 
 def _loop_doc(doc_id: str = "user.loop", *, gate: bool = False) -> dict[str, Any]:
     """The private handler react file (``react_base``) under a new id; without the gate it keeps the four loop handlers."""
-    doc = pf.load_document("react_base")
+    doc = react_base_document()
     doc["id"] = doc_id
     if not gate:
         doc["capabilities"] = ["tools"]

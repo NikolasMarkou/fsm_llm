@@ -1,11 +1,11 @@
 """
-Method 4: Reasoning via FSM Stacking (ReasoningReactAgent)
+Method 4: Reasoning as a tool (ReasoningReactAgent)
 ============================================================
 
-Uses the new ``ReasoningReactAgent`` class which auto-registers a
-``reason`` pseudo-tool. When the LLM selects ``reason``, the agent
-invokes ``ReasoningEngine`` via FSM stacking (push_fsm / pop_fsm).
-Results are stored under namespaced ``ReasoningIntegrationKeys``.
+Uses the ``ReasoningReactAgent`` class, a ``ReactAgent`` with a ``reason``
+tool. When the LLM selects ``reason``, the tool runs ``ReasoningEngine``
+on the ``problem`` it was given, and the solution is an observation of the
+agent loop.
 
 The agent autonomously decides when to use structured reasoning
 versus regular tools based on task complexity.
@@ -168,12 +168,9 @@ def main() -> None:
             print(f"Iterations: {result.iterations_used}")
 
             # Show reasoning integration results if present
-            r_result = result.final_context.get("reasoning_integration_result")
-            if r_result:
-                print(f"Reasoning result: {r_result[:200]}...")
-                print(
-                    f"Reasoning type: {result.final_context.get('reasoning_integration_type_used')}"
-                )
+            for note in result.final_context.get("observations", []):
+                if "Structured reasoning result" in str(note):
+                    print(f"Reasoning: {str(note)[:300]}...")
             last_result = result
             tasks_completed += 1
         except Exception as e:

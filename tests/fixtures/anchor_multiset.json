@@ -2074,6 +2074,36 @@
       "delta": 1,
       "reason": "plan 86494fb1 step 5: D-008 and D-009 added with the native_fc graph; the D-009 token of plan 944e2692 moved with the turn bodies to agents/native_fc_turns.py",
       "token": "plan-2026-12-08T081741-86494fb1/D-009"
+    },
+    {
+      "delta": -3,
+      "reason": "plan 86494fb1 step 6: reasoning_react runs on the graph react; the handler executor of reason, its per-call handlers and the blank-is-empty rule are deleted (their anchors go with them); D-010 added",
+      "token": "plan-2026-09-12T135914-45a654de/D-012"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 86494fb1 step 6: reasoning_react runs on the graph react; the handler executor of reason, its per-call handlers and the blank-is-empty rule are deleted (their anchors go with them); D-010 added",
+      "token": "plan-2026-09-24T091842-c1d5bfbc/D-004"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 86494fb1 step 6: reasoning_react runs on the graph react; the handler executor of reason, its per-call handlers and the blank-is-empty rule are deleted (their anchors go with them); D-010 added",
+      "token": "plan-2026-09-24T091842-c1d5bfbc/D-005"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 86494fb1 step 6: reasoning_react runs on the graph react; the handler executor of reason, its per-call handlers and the blank-is-empty rule are deleted (their anchors go with them); D-010 added",
+      "token": "plan-2026-09-29T103145-06a5ec0a/D-015"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 86494fb1 step 6: reasoning_react runs on the graph react; the handler executor of reason, its per-call handlers and the blank-is-empty rule are deleted (their anchors go with them); D-010 added",
+      "token": "plan-2026-09-29T103145-06a5ec0a/D-016"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 86494fb1 step 6: reasoning_react runs on the graph react; the handler executor of reason, its per-call handlers and the blank-is-empty rule are deleted (their anchors go with them); D-010 added",
+      "token": "plan-2026-12-08T081741-86494fb1/D-010"
     }
   ]
 }

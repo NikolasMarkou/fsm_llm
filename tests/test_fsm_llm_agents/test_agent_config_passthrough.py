@@ -122,7 +122,7 @@ class TestPromptCacheWithAnInjectedInterface:
             _review_round2_callers_registry(),
             config=AgentConfig(model="gpt-4o", enable_prompt_cache=True),
         )
-        from fsm_llm.agents.fsm_definitions import build_react_fsm
+        from tests.handler_react import build_react_fsm
 
         api = agent._create_api(build_react_fsm(agent.tools))
         assert api.llm_interface.kwargs.get("caching") is True
@@ -136,7 +136,7 @@ class TestInjectedInterfaceOwnsItsSettings:
             config=AgentConfig(model="gpt-4o", temperature=0.9, max_tokens=50),
             llm_interface=injected,
         )
-        from fsm_llm.agents.fsm_definitions import build_react_fsm
+        from tests.handler_react import build_react_fsm
 
         api = agent._create_api(build_react_fsm(agent.tools))
         assert api.llm_interface is injected
@@ -149,7 +149,7 @@ class TestInjectedInterfaceOwnsItsSettings:
             llm_interface=MockLLM2Interface(),
             seed=7,
         )
-        from fsm_llm.agents.fsm_definitions import build_react_fsm
+        from tests.handler_react import build_react_fsm
 
         with pytest.raises(ValueError, match="seed"):
             agent._create_api(build_react_fsm(agent.tools))

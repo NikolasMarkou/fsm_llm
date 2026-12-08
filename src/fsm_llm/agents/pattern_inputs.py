@@ -1,6 +1,6 @@
 """Turn a pattern envelope and an agent's state into one instantiated FSM (plan a555dcfe D-015).
 
-``PatternAgent`` and the builder wrappers (``build_react_fsm``) share this one function, so the
+``PatternAgent`` and the builder wrappers (``build_native_fc_fsm``) share this one function, so the
 FSM a run uses and the FSM a builder returns cannot drift. The envelope is a template: the
 agent supplies the VARIANTS (``approval`` from its HITL predicate, never from an option), the
 caller's OPTIONS (a boolean option of the same name as a variant selects it) and the DERIVED

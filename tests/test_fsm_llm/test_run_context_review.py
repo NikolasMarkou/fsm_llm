@@ -266,32 +266,6 @@ class TestTheReasoningRunnersReadTheLedgerByIdentity:
         result = registry.get(SOLVE_ID).run({"problem": sc._PROBLEM}, context=real)
         assert result.detail["shared_budget"] == "steps"
 
-    def test_a_spent_ledger_beside_a_plain_failure_is_a_failed_reason_observation(
-        self,
-    ) -> None:
-        """Kills M39: the reason tool re-raises ANY failure once the ledger is spent."""
-        from fsm_llm import agents as A
-        from fsm_llm.agents.constants import ContextKeys
-        from fsm_llm.reasoning import ReasoningExecutionError
-        from tests import pattern_runs as pr
-        from tests.test_fsm_llm.test_run_context_adoption import (
-            TestReasoningReactUnderContext as T,
-        )
-
-        budget = RunBudget(max_steps=1)
-        ctx = RunContext(llm_interface=T._models()(), budget=budget)
-        agent = A.ReasoningReactAgent(pr._tools(), config=pr._config(), context=ctx)
-        budget.charge()  # exactly spent, nothing refused
-
-        def boom(*_a: Any, **_k: Any) -> Any:
-            raise ReasoningExecutionError("the inner solve failed on its own")
-
-        agent._reasoning_engine.solve_problem = boom  # type: ignore[method-assign]
-        execute = agent._make_reasoning_tool_executor(agent._call_handlers(agent.tools))
-        state = {ContextKeys.TOOL_NAME: "reason", ContextKeys.TOOL_INPUT: {"x": "1"}}
-        state[ContextKeys.TASK] = pr._TASK
-        assert execute(dict(state))[ContextKeys.TOOL_STATUS] == "failed"
-
 
 class TestTheOfferOfAnEndedFrameIsNoStep:
     """17.2: `step_hook` used as a caller's `before_step` charges the step a run takes, never the

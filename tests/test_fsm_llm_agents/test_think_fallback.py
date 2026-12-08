@@ -123,8 +123,9 @@ def _build(agent_cls):
 _TWO_STATE_BOUND = 2 * MAX_ITERATIONS - 1
 _REFLEXION_BOUND = 4 * 4
 _HARD_CEILING = 3 * MAX_ITERATIONS
-# ``react`` and ``reflexion`` are graphs since plan b6b24aef step 5 (the handler loop above is the history
-# of the 2-state and reflexion bounds, still the bound of ``parallel_react`` and ``reasoning_react``). A
+# ``react`` and ``reflexion`` are graphs since plan b6b24aef step 5, and ``reasoning_react`` is the graph
+# ``react`` (the handler loop above is the history of the 2-state and reflexion bounds, still the bound of
+# ``parallel_react``). A
 # graph think turn is several engine steps (seed, think, select, no_tool, ...), so its bounds are measured
 # in engine steps: the run stalls after three tool-free turns (react 14 steps) or, for reflexion, after
 # the evaluate and reflect states of each (20), and the hard ceiling is the graph's own step budget.
@@ -156,12 +157,15 @@ _CASES = [
         id="parallel-missing",
     ),
     pytest.param(
-        _build_reasoning_react, _REACT_NULL, _TWO_STATE_BOUND, id="reasoning_react-null"
+        _build_reasoning_react,
+        _REACT_NULL,
+        _GRAPH_REACT_BOUND,
+        id="reasoning_react-null",
     ),
     pytest.param(
         _build_reasoning_react,
         _REACT_UNKNOWN,
-        _TWO_STATE_BOUND,
+        _GRAPH_REACT_BOUND,
         id="reasoning_react-unknown",
     ),
 ]
@@ -197,7 +201,9 @@ class TestThinkNeverBlocks:
         result, loops = _run_and_count(factory, field_map)
 
         assert result.answer
-        graph = request.node.callspec.id.startswith(("react-", "reflexion-"))
+        graph = request.node.callspec.id.startswith(
+            ("react-", "reflexion-", "reasoning_react-")
+        )
         assert max_loops < (_GRAPH_CEILING if graph else _HARD_CEILING)
         assert loops <= max_loops, (
             f"took {loops} loop iterations, expected at most {max_loops}"
@@ -226,7 +232,7 @@ _UNKNOWN_TERMINATE_CASES = [
     # the premature-terminate rejection of the graph is one more think turn before the stall: 17 and 26
     pytest.param(_build(ReactAgent), 17, id="react"),
     pytest.param(_build(ReflexionAgent), 26, id="reflexion"),
-    pytest.param(_build_reasoning_react, _TWO_STATE_BOUND, id="reasoning_react"),
+    pytest.param(_build_reasoning_react, 17, id="reasoning_react"),
 ]
 
 

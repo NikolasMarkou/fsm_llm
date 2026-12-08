@@ -37,6 +37,7 @@ from fsm_llm.reasoning.strategy_files import FSM_NAMES, STRATEGY_ORDER, strategy
 from fsm_llm.reasoning.utilities import get_reasoning_fsm
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_fsms as pf
+from tests.handler_react import build_react_fsm
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "executables"
@@ -109,33 +110,33 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
         lambda: pf.build_plan_execute_fsm(_registry(*_TOOLS), _TASK),
         True,
     ),
-    # react: ``build_react_fsm`` is the PRIVATE handler base (``patterns/react_base.json``, plan b6b24aef
-    # step 5), the loop the handler presets and the reasoning agent run on; public ``react`` and
+    # react: ``build_react_fsm`` is the handler react of the tests (``fixtures/react_base.json``, the
+    # subject of the handler library); public ``react`` and
     # ``reflexion`` are graph templates, held by ``pattern_graph_request_bytes.json`` and
     # ``agent_preview_golden.json``, not by a fixture of this table
-    "react": (lambda: fd.build_react_fsm(_registry(*_TOOLS)), True),
+    "react": (lambda: build_react_fsm(_registry(*_TOOLS)), True),
     "react_task_keys": (
-        lambda: fd.build_react_fsm(_registry(*_TOOLS), _TASK, context_keys=_KEYS),
+        lambda: build_react_fsm(_registry(*_TOOLS), _TASK, context_keys=_KEYS),
         True,
     ),
     "react_approval": (
-        lambda: fd.build_react_fsm(_registry(*_TOOLS), include_approval_state=True),
+        lambda: build_react_fsm(_registry(*_TOOLS), include_approval_state=True),
         True,
     ),
     "react_classification": (
-        lambda: fd.build_react_fsm(_registry(*_TOOLS), use_classification=True),
+        lambda: build_react_fsm(_registry(*_TOOLS), use_classification=True),
         True,
     ),
     "react_classification_approval": (
-        lambda: fd.build_react_fsm(_registry(*_TOOLS), _TASK, True, True, _Out, _KEYS),
+        lambda: build_react_fsm(_registry(*_TOOLS), _TASK, True, True, _Out, _KEYS),
         True,
     ),
     "react_schema": (
-        lambda: fd.build_react_fsm(_registry("search"), output_schema=_Out),
+        lambda: build_react_fsm(_registry("search"), output_schema=_Out),
         True,
     ),
     "react_non_model_schema": (
-        lambda: fd.build_react_fsm(_registry("search"), output_schema=dict),
+        lambda: build_react_fsm(_registry("search"), output_schema=dict),
         True,
     ),
     # prompt chain

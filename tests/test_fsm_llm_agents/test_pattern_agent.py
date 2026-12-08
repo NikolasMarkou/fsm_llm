@@ -20,9 +20,7 @@ from fsm_llm.agents import ReactAgent, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_inputs as pi
 from fsm_llm.agents.base import BaseAgent, accepts_tools
-from fsm_llm.agents.base.helpers import caller_prompt_keys
 from fsm_llm.agents.definitions import AgentResult, AgentTrace
-from fsm_llm.agents.fsm_definitions import build_react_fsm
 from fsm_llm.agents.handlers.context import HandlerContext
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.core.codes import Status
@@ -37,7 +35,12 @@ from fsm_llm.core.names import NameRegistry
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableError, ExecutableRegistry
 from tests import pattern_runs as runs
-from tests.handler_react import HandlerReactAgent
+from tests.handler_react import (
+    HandlerReactAgent,
+    build_react_fsm,
+    react_base_document,
+    react_base_envelope,
+)
 from tests.test_fsm_llm_agents.support import _FakeApi
 
 _FIRST_FOUR = [
@@ -61,7 +64,7 @@ def _react(**kw: Any) -> ReactAgent:
 
 def _user_doc(*, gate: bool, doc_id: str = "user.loop") -> dict[str, Any]:
     """The react document with a new id; without the gate it keeps only the four loop handlers."""
-    doc = pf.load_document("react_base")
+    doc = react_base_document()
     doc["id"] = doc_id
     if not gate:
         doc["capabilities"] = ["tools"]
@@ -152,7 +155,7 @@ class TestApprovalIsTheAgentsChoiceNeverAnOption:
     def test_an_option_named_approval_is_refused_and_never_selects_the_variant(
         self, given
     ):
-        envelope = pf.load_envelope("react_base")
+        envelope = react_base_envelope()
 
         with pytest.raises(AgentError, match="approval"):
             PatternAgent(
@@ -197,7 +200,7 @@ class TestApprovalIsTheAgentsChoiceNeverAnOption:
     def test_an_input_the_agent_derives_cannot_be_given(self, given):
         with pytest.raises(AgentError, match="filled by the agent"):
             PatternAgent(
-                pf.load_envelope("react_base"),
+                react_base_envelope(),
                 tools=runs._tools(),
                 config=runs._config(),
                 llm_interface=runs.ScriptedModel(),
@@ -207,7 +210,7 @@ class TestApprovalIsTheAgentsChoiceNeverAnOption:
     def test_an_unknown_option_is_refused_at_the_first_instantiation(self):
         with pytest.raises(Exception, match="unknown option"):
             pi.pattern_fsm(
-                pf.load_envelope("react_base"), tools=runs._tools(), options={"nope": 1}
+                react_base_envelope(), tools=runs._tools(), options={"nope": 1}
             )
 
 
@@ -469,7 +472,7 @@ class TestNothingPerRunIsKept:
         assert _react()._handler_context().approval_predicate is None
 
     def test_the_shared_envelope_is_never_changed_by_a_run(self):
-        envelope = pf.load_envelope("react_base")
+        envelope = react_base_envelope()
         before = copy.deepcopy(envelope.model_dump(mode="json"))
 
         _react(hitl=runs._hitl(), use_classification=True).run("find it")
@@ -477,41 +480,8 @@ class TestNothingPerRunIsKept:
         assert envelope.model_dump(mode="json") == before
 
 
-class TestReactFsmIsTheEnvelopesFsm:
-    """``ReactAgent._fsm_for_run`` builds through ``build_react_fsm`` and not through
-    ``self.envelope`` (audit claim A17, plan d8354ea3 step 16). The two paths are byte-identical
-    today; this row is a GUARD that passes on the parent (nothing is red by nature) and fails
-    the day the two drift, for the classes that share the handler ``react`` loop (the private base
-    ``react_base``: plan b6b24aef step 5 made ``ReactAgent`` itself a graph, whose FSM is
-    ``graph_fsm``, not this builder)."""
-
-    @pytest.mark.parametrize("hitl_on", [False, True], ids=["plain", "hitl"])
-    @pytest.mark.parametrize("cls_name", ["HandlerReactAgent"])
-    def test_the_run_fsm_equals_pattern_fsm_of_the_envelope(self, cls_name, hitl_on):
-        cls = HandlerReactAgent
-        kw: dict[str, Any] = {"hitl": runs._hitl()} if hitl_on else {}
-        agent = cls(
-            runs._tools(flagged=False),
-            config=runs._config(),
-            llm_interface=runs.ScriptedModel(),
-            **kw,
-        )
-        task = "find it"
-        ctx = {"caller_key": "x"}
-        got = agent._fsm_for_run(task, ctx)
-        want = PatternAgent._fsm_for_run(agent, task, ctx)
-        assert got == want
-        assert ("await_approval" in got["states"]) is hitl_on
-        assert got == pi.pattern_fsm(
-            agent.envelope,
-            tools=agent.tools,
-            task_description=task,
-            approval=agent._hitl_active,
-            options=agent._options,
-            output_schema=agent.config.output_schema,
-            context_keys=caller_prompt_keys(ctx),
-            variables=agent._text_variables(),
-        )
+class TestAPresetFsmIsTheEnvelopesFsm:
+    """The run FSM of a preset class is the graph of its file (audit claim A17, plan d8354ea3 step 16)."""
 
     @pytest.mark.parametrize("hitl_on", [False, True], ids=["plain", "hitl"])
     @pytest.mark.parametrize("cls_name", ["VerifiedReactAgent", "AutoMemoryReactAgent"])

@@ -130,8 +130,19 @@ def builder_definition(pattern: str) -> dict[str, Any] | None:
         return fsmd.build_meta_builder_fsm()
     if pattern == "parallel_react":
         return fsmd.build_parallel_react_fsm(stub_registry())
+    # the graph react over the stub tool and ``reason``
     if pattern == "reasoning_react":
-        return fsmd.build_react_fsm(stub_registry())
+        from fsm_llm.agents.pattern_files import load_envelope
+        from fsm_llm.agents.pattern_graph import pattern_fsm
+
+        tools = stub_registry().register_function(
+            lambda: "", name="reason", description="A stub tool."
+        )
+        return pattern_fsm(
+            load_envelope("react"),
+            tools=tools,
+            variables={"tool_names": "<tool_names>"},
+        )
     return None  # swarm: its members own their FSMs
 
 

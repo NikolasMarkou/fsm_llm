@@ -236,7 +236,7 @@ class AgentHandlers(ThinkTurnLimiter):
         """Record a driver grant as spent; return the selection and grant clears.
 
         Call it after :meth:`approval_refusal` returned None and before the tool
-        runs (``execute_tool``, ReasoningReact's ``reason`` path); merge the
+        runs (``execute_tool``); merge the
         returned delta into the executor's delta. The record lives on this
         call-local instance, so it survives a delta core discards. A spent
         grant also removes the call's ``refused_actions`` entry

@@ -367,18 +367,10 @@ _BUILTIN_DIGESTS = {
         "5408c550d20092e5d6339f1f2973baa4df9d33efc41443f59f6514ccb4405c0b",
     ),
     # plan b6b24aef step 5: the shipped ``react`` and ``reflexion`` are graph templates (new identities);
-    # the old handler react is the private base ``react_base``, whose INSTANCE identity is the one the
-    # handler ``react`` had (the instantiated FSM is byte identical), and the presets (auto_memory,
-    # code-review, data-extraction, summarize, verified_react) keep their request bytes but extend the base
-    # by its new id, so only their TEMPLATE identity (the document text) moved
     # plan 791517ca step 9.2 (D-017): the observation and denial sentences of `react` and `reflexion` changed
     "react": (
         "b78b59d192e46e8d53235c93436ac0d63cceaa059e730535cb539c3c043e074d",
         "dee6262e6982eea7ad68d5aeecef50dca33ee786c3ba27e8fb71c2e41cf49ab5",
-    ),
-    "react_base": (
-        "5be94b2d88a1480488d8e4b27b302cae36cdcdcebc5946f836f6f84109937b75",
-        "5f0f9191d45567628fdd453bfd5c2231a1f9814bade8097ce503e88d60aa882c",
     ),
     "reflexion": (
         "ad266dbfa4ef07481cbef5239150ba3143c962ca0af70e169a6dd6c489a8a0a5",

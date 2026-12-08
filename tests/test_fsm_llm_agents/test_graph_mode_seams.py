@@ -44,6 +44,7 @@ from fsm_llm.engine.executables.namespaces import (
 )
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
+from tests.handler_react import react_base_document
 
 _REFLECT = "agents.periodic_reflection"
 _VERIFY = "agents.verify_retry"
@@ -587,9 +588,7 @@ class TestStepCeilingOfAGraphDocument:
 
     def test_a_handler_pattern_still_refuses_step_budget(self):
         doc = json.loads(runs.graph_doc("react").read_text(encoding="utf-8"))
-        handler_doc = json.loads(
-            (runs.TEMPLATES / "react_base.json").read_text(encoding="utf-8")
-        )
+        handler_doc = react_base_document()
         handler_doc["id"] = "seam_handler"
         handler_doc["lifecycle"] = "draft"
         handler_doc["body"].setdefault("run", {})["step_budget"] = 5

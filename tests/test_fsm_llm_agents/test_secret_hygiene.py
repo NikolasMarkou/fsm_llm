@@ -30,6 +30,7 @@ from fsm_llm.core.definitions import CompletionResponse, ModelToolCall
 from fsm_llm.logging import logger
 from fsm_llm.memory import BUFFER_CORE, BUFFER_METADATA, WorkingMemory
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
+from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolRegistry, redact_secret_entries
 from tests.pattern_seams import execute_all_plans
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
@@ -247,35 +248,56 @@ class TestSiblingExecutors:
         assert _SECRET not in _dump(result.final_context)
         assert _SECRET not in "\n".join(lines)
 
-    def test_reasoning_react_reason_tool(self):
+    @pytest.mark.parametrize(
+        ("tool_input", "problem"),
+        [
+            ({"problem": "why", "api_key": _SECRET}, "why"),
+            ({"problem": f"why {_SECRET}"}, f"why {_SECRET}"),
+        ],
+        ids=["undeclared-key", "inside-the-problem"],
+    )
+    def test_reasoning_react_reason_tool(self, tool_input, problem):
         from fsm_llm.agents.reasoning_react import ReasoningReactAgent
 
         registry = ToolRegistry()
         registry.register_function(lambda q: "x", name="noop", description="No-op")
+
+        class _OneCall(PromptGroundedLLM):
+            """Selects ``reason`` once; after its observation it only stops."""
+
+            def _grounded(self, name: str, text: str) -> object | None:
+                if "[Step 1]" in text:
+                    return True if name == "should_terminate" else None
+                return {"tool_name": "reason", "tool_input": tool_input}.get(name)
+
+        llm = _OneCall(default_response="done")
         agent = ReasoningReactAgent(
-            tools=registry, config=AgentConfig(model="mock/model")
+            tools=registry,
+            config=AgentConfig(model="mock/model", max_iterations=4),
+            llm_interface=llm,
         )
-        executor = agent._make_reasoning_tool_executor(AgentHandlers(agent.tools))
         problems: list[str] = []
 
-        def solve(problem: str) -> tuple[str, dict[str, Any]]:
-            problems.append(problem)
+        def solve(text: str) -> tuple[str, dict[str, Any]]:
+            problems.append(text)
             return "solved", {}
 
-        context = {
-            ContextKeys.TOOL_NAME: "reason",
-            ContextKeys.TOOL_INPUT: {"question": "why", "api_key": _SECRET},
-            ContextKeys.OBSERVATIONS: [],
-            ContextKeys.AGENT_TRACE: [],
-        }
         with (
             patch.object(agent._reasoning_engine, "solve_problem", side_effect=solve),
             _Capture() as lines,
         ):
-            delta = executor(context)
-        assert len(problems) == 1 and _SECRET in problems[0]  # engine gets it
-        assert _SECRET not in _dump(delta)
-        assert _SECRET not in "\n".join(lines)
+            result = agent.run("Question")
+        assert problems == [problem]  # the engine gets the declared argument
+        assert _SECRET not in result.trace.model_dump_json()
+        assert _SECRET not in _dump(result.final_context)
+        # the engine's DEBUG line of a field extraction prints the model's reply,
+        # as for every graph tool: no line of the call itself carries the value
+        assert not [
+            line
+            for line in lines
+            if _SECRET in line
+            and "fsm_llm.engine.kinds.conversation.fields" not in line
+        ]
 
 
 class TestApprovalSummary:

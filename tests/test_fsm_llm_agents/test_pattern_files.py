@@ -27,26 +27,25 @@ from fsm_llm.core.definitions.executable_pattern import (
     APPROVAL_STATE,
 )
 from fsm_llm.engine.executables.namespaces import HANDLERS
+from tests.handler_react import react_base_document
 
 REPO = Path(__file__).resolve().parents[2]
 PATTERNS = REPO / "src" / "fsm_llm" / "agents" / "patterns"
 
 
-def _doc(name: str = "react_base") -> dict:
-    """The document of a shipped file; the default is the PRIVATE handler base (``react`` is a graph)."""
-    return pf.load_document(name)
+def _doc() -> dict:
+    """The handler react document, a test fixture (``react`` is a graph)."""
+    return react_base_document()
 
 
 class TestTheLoader:
     def test_the_order_names_exactly_the_files_on_disk(self):
         on_disk = sorted(p.stem for p in PATTERNS.glob("*.json"))
 
-        # the served names plus the private bases (plan b6b24aef step 5: ``react_base``, never listed)
-        assert sorted((*pf.PATTERN_ORDER, *pf.PRIVATE_BASES)) == on_disk
+        assert sorted(pf.PATTERN_ORDER) == on_disk
         assert len(set(pf.PATTERN_ORDER)) == len(pf.PATTERN_ORDER)
-        assert not set(pf.PRIVATE_BASES) & set(pf.PATTERN_ORDER)
 
-    @pytest.mark.parametrize("name", [*pf.PATTERN_ORDER, *pf.PRIVATE_BASES])
+    @pytest.mark.parametrize("name", pf.PATTERN_ORDER)
     def test_every_file_is_canonical_text(self, name):
         raw = (PATTERNS / f"{name}.json").read_bytes()
         text = raw.decode("utf-8")
@@ -55,7 +54,7 @@ class TestTheLoader:
         assert text == json.dumps(parsed, indent=2, ensure_ascii=True) + "\n"
         assert b"\r" not in raw and raw.isascii()
 
-    @pytest.mark.parametrize("name", [*pf.PATTERN_ORDER, *pf.PRIVATE_BASES])
+    @pytest.mark.parametrize("name", pf.PATTERN_ORDER)
     def test_every_file_loads_and_is_a_pattern_envelope_with_its_own_id(self, name):
         envelope = pf.load_envelope(name)
 
@@ -81,7 +80,7 @@ class TestTheLoader:
             pf.load_envelope(name)
 
 
-class TestTheGraphFilesAndThePrivateBase:
+class TestTheGraphFiles:
     @pytest.mark.parametrize("name", ["react", "reflexion"])
     def test_a_graph_file_is_a_template_with_no_handler(self, name):
         document = pf.load_document(name)
@@ -92,18 +91,16 @@ class TestTheGraphFilesAndThePrivateBase:
         assert document["contract"]["inputs"] == ["task"]
         assert "hitl" in document["capabilities"]
 
-    def test_the_private_base_is_loadable_and_never_served(self):
-        assert pf.load_envelope("react_base").id == "react_base"
-        assert "react_base" not in pf.PATTERN_ORDER
-        assert "react_base" in pf.PRIVATE_BASES
+    def test_no_handler_base_ships(self):
+        with pytest.raises(KeyError):
+            pf.load_document("react_base")
         assert {"react", "reflexion"} <= set(pf.PATTERN_ORDER)
 
-    def test_the_five_presets_extend_the_graph_react_and_no_file_extends_the_private_base(
+    def test_the_five_presets_extend_the_graph_react(
         self,
     ):
         """Plan 791517ca step 3: ``code-review``, ``data-extraction``, ``summarize``, ``verified_react`` and
-        ``auto_memory`` extend the graph ``react``; the private handler base is read by Python only
-        (``build_react_fsm``, which ``reasoning_react`` and ``parallel_react`` use), never by a file."""
+        ``auto_memory`` extend the graph ``react``."""
         extended = {
             name: pf.load_document(name)["body"].get("extends")
             for name in pf.PATTERN_ORDER
@@ -115,7 +112,6 @@ class TestTheGraphFilesAndThePrivateBase:
             "verified_react",
             "auto_memory",
         }
-        assert "react_base" not in extended.values()
         assert set(extended.values()) <= {None, "react", "plan_execute"}
 
 

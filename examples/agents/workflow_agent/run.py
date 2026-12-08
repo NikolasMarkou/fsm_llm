@@ -2,7 +2,7 @@
 Method 3: Workflow Orchestrating Agent FSMs
 =============================================
 
-Uses ``build_react_fsm()`` output with ``conversation_step()`` in
+Uses ``build_self_consistency_fsm()`` output with ``conversation_step()`` in
 the workflow DSL. Demonstrates how a workflow can orchestrate an
 agent FSM as a step in a larger pipeline.
 

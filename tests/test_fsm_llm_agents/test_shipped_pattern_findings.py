@@ -33,7 +33,6 @@ from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
 from fsm_llm.agents.pattern_chain import chain_options
 from fsm_llm.agents.pattern_files import (
     PATTERN_ORDER,
-    PRIVATE_BASES,
     _as_written,
     load_document,
     load_envelope,
@@ -46,7 +45,7 @@ from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.tools import ToolRegistry
 
 FIXTURE = Path(__file__).parent / "fixtures" / "shipped_pattern_findings.json"
-SHIPPED = (*PATTERN_ORDER, *PRIVATE_BASES)
+SHIPPED = PATTERN_ORDER
 #: What ``BaseAgent._init_context`` seeds beside the task (held equal to it below).
 DRIVER_SEED = (
     "agent_trace",
@@ -159,7 +158,7 @@ def _instances(name: str) -> dict[str, dict[str, Any]]:
         return {"default": {"tools": None}}
     if name == "plan_execute":
         return {"default": {"tools": _tools()}, "without_tools": {"tools": None}}
-    return {"default": {"tools": _tools()}}  # rewoo, react_base
+    return {"default": {"tools": _tools()}}  # rewoo
 
 
 @cache

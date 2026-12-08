@@ -468,7 +468,7 @@ class TestConstructorKwargRejection:
             caching=True,
             api_base="http://127.0.0.1:9",
         )
-        from fsm_llm.agents.fsm_definitions import build_react_fsm
+        from tests.handler_react import build_react_fsm
 
         api = agent._create_api(build_react_fsm(agent.tools))
         llm_kwargs = api.get_llm_interface().kwargs

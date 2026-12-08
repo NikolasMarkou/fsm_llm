@@ -80,9 +80,7 @@ def normalize_tool_input(raw: Any) -> dict[str, Any]:
 # on the raw pre-recovery input (a policy that reads `parameters` then saw `{}` and the tool ran
 # on the task), and do NOT recover again after the gate (a second, later fill is a different call
 # that must be asked again: TestEmptyThenFilledCall). Do NOT inline a copy of this rule at a call
-# site: the five sites would drift apart. A tool that reads a BLANK input as empty (`reason`) says
-# so on its registry (`blank_input_is_empty`, D-015); do NOT add a second blank rule beside it.
-# See decisions.md D-005.
+# site: the five sites would drift apart. See decisions.md D-005.
 def recover_tool_input(
     registry: Any,
     tool_name: Any,
@@ -101,25 +99,15 @@ def recover_tool_input(
         task: the run's task text.
 
     Returns:
-        *tool_input* itself (the same object) unless it is empty (or blank, for a tool the
-        registry lists in ``blank_input_is_empty``: ``reason``), the tool is known to
+        *tool_input* itself (the same object) unless it is empty, the tool is known to
         *registry*, the task is non-empty and the tool has exactly one required parameter
         (all declared parameters when the schema has no ``required``) whose type is a string
         (or untyped): then ``{param: task}``; an array parameter gets ``{param: [task]}``
         (D-030 of plan c1d5bfbc); any other type is not recovered. Never raises: a registry
         that cannot answer returns *tool_input* unchanged.
     """
-    if registry is None or not task or not tool_name:
+    if registry is None or not task or not tool_name or tool_input:
         return tool_input
-    if tool_input:
-        # A tool the registry lists in `blank_input_is_empty` (`reason`, a frozenset of names)
-        # reads a BLANK dict (no value that is not None and not whitespace once str()-ed:
-        # `{"problem": ""}`, `{"note": None}`) as empty; every other tool keeps a given input.
-        names = getattr(registry, "blank_input_is_empty", None)
-        if not (isinstance(names, frozenset) and str(tool_name) in names):
-            return tool_input
-        if any(v is not None and str(v).strip() for v in tool_input.values()):
-            return tool_input
     try:
         if str(tool_name) not in registry:
             return tool_input
@@ -236,8 +224,7 @@ def refuse_execute_without_gated(tools: Any) -> None:
 
     Interface contract (callers: the two components that pass ``gated=``:
     ``AgentHandlers.__init__``, built at the start of every run of the
-    agents whose executor it is (ReAct family, Reflexion, ReasoningReact,
-    PlanExecute), before any model call; and
+    agents whose executor it is (the handler ReAct loops), before any model call; and
     ``reasoning_react._ReasonToolRegistry.__init__`` for the caller's
     registry it delegates to). Agents that call ``execute(call)`` without
     ``gated`` (REWOO, ParallelReact, native_fc) never check: an older

@@ -63,6 +63,7 @@ from fsm_llm.tools import ToolRegistry
 from tests import handler_frozen as hf
 from tests import pattern_runs as runs
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
+from tests.handler_react import react_base_document, react_base_envelope
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 from tests.test_fsm_llm_agents.test_graph_templates import _Shop
 
@@ -179,11 +180,8 @@ class TestDetection:
         # every other shipped file binds handlers or is no template
         assert pg.is_graph_pattern(load_envelope(name)) is (name in GRAPH_PATTERNS)
 
-    def test_the_private_handler_base_is_no_graph_pattern(self):
-        from fsm_llm.agents.pattern_files import PRIVATE_BASES
-
-        assert PRIVATE_BASES == ("react_base",)
-        assert not pg.is_graph_pattern(load_envelope("react_base"))
+    def test_the_handler_react_document_is_no_graph_pattern(self):
+        assert not pg.is_graph_pattern(react_base_envelope())
 
     def test_a_handler_free_document_that_is_no_template_is_not_graph_mode(self):
         from fsm_llm.core.definitions.executable import parse_executable
@@ -630,7 +628,7 @@ class TestTheStepBudget:
 
     def test_the_handler_path_keeps_its_multiplier(self):
         handler = PatternAgent(
-            load_envelope("react_base"),
+            react_base_envelope(),
             tools=runs._tools(),
             llm_interface=runs.ScriptedModel(),
         )
@@ -1115,9 +1113,7 @@ class TestTheHitlRuleOfAGraphPattern:
         assert not report.is_valid
 
     def test_the_handler_path_rule_is_unchanged(self):
-        document = json.loads(
-            (runs.TEMPLATES / "react_base.json").read_text(encoding="utf-8")
-        )
+        document = react_base_document()
         document["capabilities"] = [c for c in document["capabilities"] if c != "hitl"]
         _envelope, report = load_executable(
             document, resolver=namespace_resolver(), generators=GENERATORS.get
