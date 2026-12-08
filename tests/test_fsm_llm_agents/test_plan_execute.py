@@ -9,15 +9,14 @@ import pytest
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
-    HandlerNames,
     PlanExecuteStates,
 )
 from fsm_llm.agents.definitions import (
     AgentConfig,
     PlanStep,
 )
-from fsm_llm.agents.handlers.plan_execute import make_replan_handler, make_step_tracker
 from fsm_llm.agents.plan_execute import PlanExecuteAgent
+from fsm_llm.agents.plan_execute_steps import track_step
 from fsm_llm.core.definitions import (
     AgentError,
     FieldExtractionResponse,
@@ -107,27 +106,13 @@ class TestPlanExecuteAgentCreation:
         agent = PlanExecuteAgent(tools=registry)
         assert not hasattr(agent, "_handlers")
 
-    def test_register_handlers_wires_executor_when_handlers_present(self):
-        """`_register_handlers(api, context)` registers the tool executor
-        first when the run has tools (the handlers are the file's, step 15)."""
+    def test_the_run_registers_no_pattern_handler(self):
         from unittest.mock import Mock
 
         agent = PlanExecuteAgent(tools=_make_registry())
         api = Mock()
         agent._register_handlers(api, agent._handler_context())
-        names = [c.args[0].name for c in api.register_handler.call_args_list]
-        assert names[0] == "AgentToolExecutor" and len(names) == 5
-
-    def test_register_handlers_skips_executor_when_there_are_no_tools(self):
-        """Tool-less mode must not raise and binds no executor: the four plan
-        handlers only (the file binds the executor as `optional`, D-012)."""
-        from unittest.mock import Mock
-
-        agent = PlanExecuteAgent()
-        api = Mock()
-        agent._register_handlers(api, agent._handler_context())
-        names = [c.args[0].name for c in api.register_handler.call_args_list]
-        assert "AgentToolExecutor" not in names and len(names) == 4
+        assert api.register_handler.call_args_list == []
 
     def test_stores_tools_reference(self):
         registry = _make_registry()
@@ -167,50 +152,30 @@ class TestPlanExecuteFSM:
         assert fsm_def.name == "plan_execute_agent"
 
     def test_fsm_has_all_required_states(self):
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry)
-        expected_states = {
+        fsm = build_plan_execute_fsm(_make_registry())
+        assert set(fsm["states"]) == {
             "plan",
+            "describe_step",
             "execute_step",
             "check_result",
+            "recorded",
+            "check_failed",
             "replan",
             "synthesize",
         }
-        assert set(fsm["states"].keys()) == expected_states
 
-    def test_fsm_has_exactly_five_states(self):
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry)
-        assert len(fsm["states"]) == 5
-
-    def test_plan_transitions_to_execute_step(self):
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry)
-        targets = {t["target_state"] for t in fsm["states"]["plan"]["transitions"]}
-        assert targets == {"execute_step"}
-
-    def test_execute_step_transitions_to_check_result(self):
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry)
+    def test_the_routes_of_the_graph(self):
+        states = build_plan_execute_fsm(_make_registry())["states"]
         targets = {
-            t["target_state"] for t in fsm["states"]["execute_step"]["transitions"]
+            name: {t["target_state"] for t in state["transitions"]}
+            for name, state in states.items()
         }
-        assert targets == {"check_result"}
-
-    def test_check_result_transitions(self):
-        """check_result should transition to synthesize, replan, or execute_step."""
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry)
-        targets = {
-            t["target_state"] for t in fsm["states"]["check_result"]["transitions"]
-        }
-        assert targets == {"synthesize", "replan", "execute_step"}
-
-    def test_replan_transitions_to_execute_step(self):
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry)
-        targets = {t["target_state"] for t in fsm["states"]["replan"]["transitions"]}
-        assert targets == {"execute_step"}
+        assert targets["plan"] == targets["replan"] == {"describe_step"}
+        assert targets["execute_step"] == {"check_result"}
+        assert targets["describe_step"] == {"recorded", "check_failed"}
+        assert targets["check_result"] == {"recorded", "check_failed"}
+        assert targets["recorded"] == {"synthesize", "replan", "execute_step"}
+        assert targets["check_failed"] == {"synthesize"}
 
     def test_synthesize_is_terminal(self):
         registry = _make_registry()
@@ -231,7 +196,7 @@ class TestPlanExecuteFSM:
                 for f in states[state].get("field_extractions", [])
             }
 
-        for name in ("plan", "execute_step", "check_result", "replan"):
+        for name in ("plan", "execute_step", "replan"):
             assert states[name]["extraction_instructions"] == ""
         assert fields("plan") == {"plan_steps": "list"}
         assert fields("replan") == {"plan_steps": "list"}
@@ -280,11 +245,10 @@ class TestPlanExecuteFSM:
         fsm = build_plan_execute_fsm(registry)
         assert "plan" in fsm["persona"].lower()
 
-    def test_check_result_has_all_steps_complete_condition(self):
-        """Transition to synthesize should check all_steps_complete."""
+    def test_the_route_to_synthesize_reads_all_steps_complete(self):
         registry = _make_registry()
         fsm = build_plan_execute_fsm(registry)
-        transitions = fsm["states"]["check_result"]["transitions"]
+        transitions = fsm["states"]["recorded"]["transitions"]
         synthesize_trans = [t for t in transitions if t["target_state"] == "synthesize"]
         assert len(synthesize_trans) == 1
         conditions = synthesize_trans[0].get("conditions", [])
@@ -374,10 +338,6 @@ class TestPlanExecuteConstants:
         assert Defaults.MAX_PLAN_STEPS == 10
         assert Defaults.MAX_REPLANS == 2
 
-    def test_plan_execute_handler_names(self):
-        assert HandlerNames.PLAN_STEP_EXECUTOR == "PlanStepExecutor"
-        assert HandlerNames.PLAN_STEP_CHECKER == "PlanStepChecker"
-
     def test_states_match_fsm_state_names(self):
         """Constants should match the actual FSM state names."""
         registry = _make_registry()
@@ -390,6 +350,9 @@ class TestPlanExecuteConstants:
             PlanExecuteStates.CHECK_RESULT,
             PlanExecuteStates.REPLAN,
             PlanExecuteStates.SYNTHESIZE,
+            PlanExecuteStates.DESCRIBE_STEP,
+            PlanExecuteStates.RECORDED,
+            PlanExecuteStates.CHECK_FAILED,
         }
         assert state_names == constant_values
 
@@ -491,7 +454,7 @@ class TestUnplannableTaskEndsAsAFailedResult:
 
 
 # ---------------------------------------------------------------------------
-# Step 18 (PAT-01/02): handler units
+# Step 18 (PAT-01/02): units of the step bodies
 # ---------------------------------------------------------------------------
 
 
@@ -507,22 +470,21 @@ class TestPlanHandlers:
         assert updates[ContextKeys.ALL_STEPS_COMPLETE] is True
 
     def test_tracker_turns_a_string_plan_into_one_step(self):
-        track = make_step_tracker()
-        updates = track({ContextKeys.PLAN_STEPS: "look it up"})
+        updates = track_step({ContextKeys.PLAN_STEPS: "look it up"})
         assert updates[ContextKeys.PLAN_STEPS] == ["look it up"]
         assert updates[ContextKeys.CURRENT_STEP_DESCRIPTION] == "Step 1/1: look it up"
 
     def test_tracker_drops_a_non_list_plan(self):
-        track = make_step_tracker()
-        assert track({ContextKeys.PLAN_STEPS: {"a": 1}}) == {ContextKeys.PLAN_STEPS: []}
+        assert track_step({ContextKeys.PLAN_STEPS: {"a": 1}}) == {
+            ContextKeys.PLAN_STEPS: []
+        }
 
     def test_tracker_caps_the_plan_with_a_warning(self):
         from unittest.mock import patch
 
-        track = make_step_tracker()
         plan = [f"step {i}" for i in range(Defaults.MAX_PLAN_STEPS + 5)]
-        with patch("fsm_llm.agents.handlers.plan_execute.logger") as log:
-            updates = track({ContextKeys.PLAN_STEPS: plan})
+        with patch("fsm_llm.agents.plan_execute_steps.logger") as log:
+            updates = track_step({ContextKeys.PLAN_STEPS: plan})
         assert updates[ContextKeys.PLAN_STEPS] == plan[: Defaults.MAX_PLAN_STEPS]
         assert any("capped" in str(c) for c in log.warning.call_args_list)
 
@@ -563,20 +525,12 @@ class TestPlanHandlers:
         assert updates[ContextKeys.ALL_STEPS_COMPLETE] is True
 
     def test_replan_reopens_the_plan_and_stashes_the_old_one(self):
-        handle = make_replan_handler()
-        updates = handle(
-            {
-                ContextKeys.PLAN_STEPS: ["a", "b"],
-                ContextKeys.CURRENT_STEP_INDEX: 1,
-                "_replan_count": 0,
-            }
-        )
-        assert updates == {
-            "_replan_count": 1,
-            ContextKeys.PREVIOUS_PLAN_STEPS: ["a", "b"],
-            ContextKeys.PLAN_STEPS: [],
-            ContextKeys.CURRENT_STEP_INDEX: 0,
-            ContextKeys.STEP_FAILED: False,
+        replan = build_plan_execute_fsm()["states"]["replan"]
+        assert replan["set"] == {
+            "previous_plan_steps": {"var": "plan_steps"},
+            "plan_steps": [],
+            "current_step_index": 0,
+            "step_failed": False,
         }
 
 
@@ -660,8 +614,8 @@ class TestPlanExecuteNormalPlan:
         assert result.final_context[ContextKeys.MAX_ITERATIONS_REACHED] is False
         assert result.success is True
         assert result.stop_reason == "evidence"
-        # no limiter counts here: the trace reports core's loop turns
-        assert result.trace.total_iterations >= 2 * n_steps
+        # the trace reports the model turns: one plan and two per step
+        assert result.trace.total_iterations == 1 + 2 * n_steps
 
 
 class TestPlanExecuteReplanCap:

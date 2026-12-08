@@ -32,6 +32,9 @@ class PlanExecuteStates:
     EXECUTE_STEP = "execute_step"
     CHECK_RESULT = "check_result"
     REPLAN = "replan"
+    DESCRIBE_STEP = "describe_step"
+    RECORDED = "recorded"
+    CHECK_FAILED = "check_failed"
     SYNTHESIZE = "synthesize"
 
 

@@ -29,10 +29,6 @@ class HandlerNames:
     ERROR = "AgentError"
 
     # Pattern-specific handlers
-    PLAN_STEP_EXECUTOR = "PlanStepExecutor"
-    PLAN_STEP_CHECKER = "PlanStepChecker"
-    PLAN_STEP_FRESH_KEYS = "PlanStepFreshKeys"
-    PLAN_REPLANNER = "PlanReplanCounter"
     ORCHESTRATOR_DELEGATOR = "OrchestratorDelegator"
     ORCHESTRATOR_DECISION_RESET = "OrchestratorDecisionReset"
     ADAPT_DECOMPOSE_TRACKER = "ADaPTAssessor"

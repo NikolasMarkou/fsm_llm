@@ -2039,6 +2039,11 @@
       "delta": 1,
       "reason": "plan 86494fb1 step 2: D-005 anchors the private primitive registry; the D-025 token of the cut-plan rule and of the cut-off hook moved with their code (rewoo graph)",
       "token": "plan-2026-12-08T081741-86494fb1/D-005"
+    },
+    {
+      "delta": 2,
+      "reason": "plan_execute ported to a graph: D-006 added on check_step and plan_step_ceiling",
+      "token": "plan-2026-12-08T081741-86494fb1/D-006"
     }
   ]
 }

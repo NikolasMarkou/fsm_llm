@@ -949,7 +949,7 @@ class TestExecutableDocuments:
     ):
         """D-022: the data-flow warnings of the base pattern stay in the check, not in the cards."""
         check = check_draft("agent", _agent(), registry=registry)
-        assert {f.code for f in check.warnings} == {"contract"}
+        assert {f.code for f in check.warnings} == {"body", "contract"}
         assert suggestions_from(check) == ()
 
 

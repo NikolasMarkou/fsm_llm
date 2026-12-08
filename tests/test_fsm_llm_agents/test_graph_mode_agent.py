@@ -160,6 +160,7 @@ GRAPH_PATTERNS = (
     "prompt_chain",
     "debate",
     "rewoo",
+    "plan_execute",
 )
 
 

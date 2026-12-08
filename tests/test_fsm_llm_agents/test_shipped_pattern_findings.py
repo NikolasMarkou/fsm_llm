@@ -70,6 +70,7 @@ GRAPHS = (
     "prompt_chain",
     "debate",
     "rewoo",
+    "plan_execute",
 )
 
 

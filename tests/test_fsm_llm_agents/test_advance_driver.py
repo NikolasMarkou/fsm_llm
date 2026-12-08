@@ -1637,21 +1637,29 @@ _PLAN = ["look up the capital of France", "look up the population of France"]
 
 
 class TestPlanExecuteOnTheCoreLoop:
-    """The plan is extracted over the ``[]`` seed, each step's tool runs inside
-    the ``execute_step`` step (on ``check_result`` entry) with the input that
-    step selected, and the replan count is exact."""
+    """The plan is extracted over the ``[]`` seed, each step's tool runs after
+    the step that begins in ``check_result`` with the input that step
+    selected, and the replan count is exact."""
 
     def test_each_step_runs_its_tool_with_its_own_input(self):
         result, run = _plan_run(_PlanLLM(_PLAN))
 
+        described = [("step", "describe_step")] * 2 + [("step", "recorded")]
+
+        def ran(query: str) -> list[tuple[str, str]]:
+            return [
+                ("step", "execute_step"),
+                ("step", "check_result"),
+                ("lookup", query),
+                ("step", "check_result"),
+                ("step", "recorded"),
+            ]
+
         assert run.events == [
             ("step", "plan"),
-            ("step", "execute_step"),
-            ("lookup", "capital of France"),
-            ("step", "check_result"),
-            ("step", "execute_step"),
-            ("lookup", "population of France"),
-            ("step", "check_result"),
+            *described,
+            *ran("capital of France"),
+            *ran("population of France"),
         ]
         assert (result.success, result.stop_reason) == (True, "evidence")
         assert result.answer == _FRANCE_ANSWER
@@ -1662,7 +1670,7 @@ class TestPlanExecuteOnTheCoreLoop:
         # The seed is the `plan` state's only exit (D-046); the plan replaces it.
         assert run.started[ContextKeys.PLAN_STEPS] == []
         assert run.final[ContextKeys.PLAN_STEPS] == _PLAN
-        assert run.final["_replan_count"] == 0
+        assert "replan" not in run.steps()
         # One plan call, then the tool selection and the step note per step.
         per_step = ["tool_name", "tool_input", "step_result"]
         assert run.fields() == ["plan_steps", *per_step, *per_step]
@@ -1686,17 +1694,16 @@ class TestPlanExecuteOnTheCoreLoop:
             fail=("capital of France",),
         )
 
-        assert run.events == [
-            ("step", "plan"),
-            ("step", "execute_step"),
+        assert run.steps().count("replan") == 1
+        assert [e for e in run.events if e[0] == "lookup"] == [
             ("lookup", "capital of France"),
-            ("step", "check_result"),
-            ("step", "replan"),
-            ("step", "execute_step"),
             ("lookup", "population of France"),
-            ("step", "check_result"),
         ]
-        assert run.final["_replan_count"] == 1
+        after = run.events[run.events.index(("step", "replan")) + 1 :]
+        assert after[:4] == [("step", "describe_step")] * 2 + [
+            ("step", "recorded"),
+            ("step", "execute_step"),
+        ]
         assert run.final[ContextKeys.PLAN_STEPS] == new_plan
         assert [e["success"] for e in run.final[ContextKeys.STEP_RESULTS]] == [
             False,
@@ -1715,7 +1722,6 @@ class TestPlanExecuteOnTheCoreLoop:
             max_replans=max_replans,
         )
 
-        assert run.final["_replan_count"] == max_replans
         assert run.steps().count("replan") == max_replans
         assert run.events.count(("lookup", "capital of France")) == max_replans + 1
         # No step succeeded: the synthesis still ships, as a failed result.

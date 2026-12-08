@@ -1,6 +1,7 @@
 """Private primitives: a handler-shaped function applied by one ``call`` state of a graph pattern.
 
-A graph document holds no code. What a pattern did in a handler (read context keys, compute, write
+A graph document holds no code. The private primitives are ``rewoo_execute`` (``rewoo_plan``) and
+``plan_execute_describe`` and ``plan_execute_check`` (``plan_execute_steps``). What a pattern did in a handler (read context keys, compute, write
 context keys) it does as a TOOL that one ``call`` state applies after the turn committed
 (``engine/api/primitive_run.py``). Such a tool is private: it lives in a registry of the run's own
 ``API`` and nowhere a model picks tools from.
@@ -18,6 +19,8 @@ Interface contract:
   file names as its literal ``target`` (``()`` for every other file). Pure, never raises. Each of them
   runs the user's tools with NO approval path, so ``PatternAgent`` refuses a flagged tool and a
   ``HumanInTheLoop`` for such a file.
+- ``plan_step_ceiling(max_iterations, max_replans) -> (ceiling, formula)``: the core step ceiling of a
+  file that applies ``CHECK_TOOL``.
 - ``primitive_writes(envelope) -> frozenset[str]``: the context keys those primitives write. They are
   run outputs a caller may not seed (the loader refuses them in ``handler_only_keys``, being ``returns``).
 - ``primitive_registry(agent, *, timeout_seconds=None) -> ToolRegistry``: a NEW registry of exactly
@@ -35,26 +38,42 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from fsm_llm.agents.constants import ContextKeys
+from fsm_llm.agents.constants import ContextKeys, Defaults
+from fsm_llm.agents.handlers.executor import AgentHandlers
+from fsm_llm.agents.plan_execute_steps import (
+    PLAN_RUN,
+    REPLANS,
+    TRACE_LENGTH,
+    check_step,
+    describe_step,
+    make_result_checker,
+)
 from fsm_llm.agents.rewoo_plan import execute_plans
+from fsm_llm.agents.tools import has_tools
 from fsm_llm.core.definitions import DEFAULT_CALL_RESULT_KEY, AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope
-from fsm_llm.tools import ToolDefinition, ToolRegistry
+from fsm_llm.tools import ToolDefinition, ToolRegistry, require_int_limit
 
 if TYPE_CHECKING:
     from .pattern_agent import PatternAgent
 
 __all__ = [
+    "CHECK_TOOL",
+    "DESCRIBE_TOOL",
     "PLAN_TOOL",
     "applied_primitives",
     "drop_record_value",
     "handler_tool",
+    "plan_step_ceiling",
     "primitive_registry",
     "primitive_writes",
 ]
 
 #: The primitive ``patterns/rewoo.json`` applies: it runs the whole plan.
 PLAN_TOOL = "rewoo_execute"
+#: The primitives of ``patterns/plan_execute.json``: describe the step, run and check it.
+DESCRIBE_TOOL = "plan_execute_describe"
+CHECK_TOOL = "plan_execute_check"
 
 #: The one key of the wrapper object a read value travels in.
 _VALUE = "v"
@@ -106,6 +125,21 @@ def _bind_plan(agent: PatternAgent) -> _Body:
     return partial(execute_plans, tools=agent.tools)
 
 
+def _bind_check(agent: PatternAgent) -> _Body:
+    # 0 is a real setting (no replans); a negative cap is refused
+    cap = require_int_limit(
+        "max_replans",
+        agent._options.get("max_replans", Defaults.MAX_REPLANS),
+        minimum=0,
+    )
+    tools = agent.tools if has_tools(agent.tools) else None
+    return partial(
+        check_step,
+        handlers=AgentHandlers(tools) if tools is not None else None,
+        checker=make_result_checker(cap, toolless=tools is None),
+    )
+
+
 _PRIMITIVES: Mapping[str, _Primitive] = {
     PLAN_TOOL: _Primitive(
         reads=(ContextKeys.PLAN_BLUEPRINT,),
@@ -117,7 +151,56 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         bind=_bind_plan,
         description="Run every step of the plan.",
     ),
+    DESCRIBE_TOOL: _Primitive(
+        reads=(
+            ContextKeys.PLAN_STEPS,
+            ContextKeys.CURRENT_STEP_INDEX,
+            ContextKeys.ITERATION_COUNT,
+        ),
+        writes=(PLAN_RUN,),
+        bind=lambda agent: describe_step,
+        description="Describe the current step of the plan.",
+    ),
+    CHECK_TOOL: _Primitive(
+        reads=(
+            ContextKeys.TASK,
+            ContextKeys.TOOL_NAME,
+            ContextKeys.TOOL_INPUT,
+            ContextKeys.SHOULD_TERMINATE,
+            ContextKeys.MAX_ITERATIONS_REACHED,
+            ContextKeys.FORCED_STOP_REASON,
+            ContextKeys.PLAN_STEPS,
+            ContextKeys.CURRENT_STEP_INDEX,
+            ContextKeys.STEP_RESULTS,
+            ContextKeys.STEP_RESULT,
+            ContextKeys.OBSERVATIONS,
+            ContextKeys.ITERATION_COUNT,
+            TRACE_LENGTH,
+            REPLANS,
+        ),
+        writes=(PLAN_RUN,),
+        bind=_bind_check,
+        description="Run and check the current step of the plan.",
+    ),
 }
+
+
+# DECISION plan-2026-12-08T081741-86494fb1/D-006
+# Do NOT replace this with a `run.step_budget` of the file: a plan step is four graph steps and a replan
+# four, and no `per * max_iterations + 16` both finishes every run the handler pattern finished and keeps
+# `max_iterations` a bound on the tool calls of a small run. See decisions.md D-006.
+def plan_step_ceiling(max_iterations: int, max_replans: int) -> tuple[int, str]:
+    """The core step ceiling of a graph that applies ``CHECK_TOOL``, and its formula.
+
+    ``max_iterations`` bounds the plan steps a run may take, about 1.5 per iteration: a plan step is
+    four graph steps, a plan or replan four more. Never below what the handler pattern finished in
+    ``3 * max_iterations`` steps, and at most one plan step above it for each replan allowed.
+    """
+    replans = max(0, min(max_replans, max_iterations - 1))
+    return (
+        6 * max_iterations + 2 + 2 * replans,
+        f"6 x max_iterations {max_iterations} + 2 + 2 x {replans} replans",
+    )
 
 
 def applied_primitives(envelope: PatternEnvelope) -> tuple[str, ...]:

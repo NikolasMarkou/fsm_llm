@@ -6,8 +6,8 @@
 ``library_react`` (the react family, ``agents.approval_gate`` and
 the native function-calling group ``agents.native_fc``), ``library_workers`` (the orchestrator pair and the HOOK
 ``agents.raise_run_ending_error``), ``run_hooks`` (the cut-plan answer of REWOO and the four hooks of the react
-presets, D-032),
-``library_stepwise`` (the Plan-and-Execute four) and ``library_support`` (the
+presets, D-032)
+and ``library_support`` (the
 binding helpers they share). Each is its own function (a ``NameRegistry`` refuses one function under two
 names). The handler bodies are the existing ones (``executor``, ``limiters``, ``freshness``,
 ``tools.make_hitl_checker``, and one module per pattern); a factory only builds the handler around them,
@@ -57,12 +57,6 @@ from .library_react import (
     think_turn_limiter,
     tool_executor,
 )
-from .library_stepwise import (
-    plan_replan_counter,
-    plan_step_checker,
-    plan_step_executor,
-    plan_step_fresh_keys,
-)
 from .library_workers import (
     orchestrator_decision_reset,
     orchestrator_delegator,
@@ -93,10 +87,6 @@ LIBRARY: tuple[tuple[str, Callable[..., list[BaseHandler]]], ...] = (
     ("agents.native_fc", native_fc),
     ("agents.orchestrator_delegator", orchestrator_delegator),
     ("agents.orchestrator_decision_reset", orchestrator_decision_reset),
-    ("agents.plan_step_executor", plan_step_executor),
-    ("agents.plan_step_fresh_keys", plan_step_fresh_keys),
-    ("agents.plan_step_checker", plan_step_checker),
-    ("agents.plan_replan_counter", plan_replan_counter),
     ("agents.approval_gate", approval_gate),
 )
 

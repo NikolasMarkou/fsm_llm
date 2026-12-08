@@ -27,7 +27,7 @@
       "response_instructions": "",
       "transitions": [
         {
-          "target_state": "execute_step",
+          "target_state": "describe_step",
           "description": "Plan is ready, begin executing steps",
           "priority": 100,
           "conditions": [
@@ -39,7 +39,89 @@
             }
           ]
         }
-      ]
+      ],
+      "origin": "plan_execute_graph"
+    },
+    "describe_step": {
+      "id": "describe_step",
+      "description": "Describe the first step of the plan",
+      "purpose": "Bound the plan and name the current step",
+      "response_instructions": "",
+      "call": {
+        "target": "plan_execute_describe",
+        "inputs": {
+          "plan_steps": {
+            "obj": [
+              "v",
+              {
+                "var": "plan_steps"
+              }
+            ]
+          },
+          "current_step_index": {
+            "obj": [
+              "v",
+              {
+                "var": "current_step_index"
+              }
+            ]
+          },
+          "iteration_count": {
+            "obj": [
+              "v",
+              {
+                "var": "iteration_count"
+              }
+            ]
+          }
+        },
+        "returns": {
+          "plan_run": "value.plan_run"
+        },
+        "on_failure": "check_failed"
+      },
+      "transitions": [
+        {
+          "target_state": "recorded",
+          "description": "The call ended",
+          "priority": 100,
+          "conditions": [
+            {
+              "description": "The call ended",
+              "logic": {
+                "==": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  "ok"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "check_failed",
+          "description": "The call did not run to its end",
+          "priority": 100,
+          "conditions": [
+            {
+              "description": "The call did not run to its end",
+              "logic": {
+                "in": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "origin": "plan_execute_graph"
     },
     "execute_step": {
       "id": "execute_step",
@@ -67,14 +149,527 @@
           "description": "Step executed, check the result",
           "priority": 100
         }
-      ]
+      ],
+      "clear": [
+        "step_result"
+      ],
+      "origin": "plan_execute_graph"
     },
     "check_result": {
       "id": "check_result",
-      "description": "Assess the step result and decide next action",
+      "description": "Run the step's tool and assess the result",
       "purpose": "Determine if step succeeded and whether to continue, replan, or synthesize",
-      "extraction_instructions": "",
       "response_instructions": "",
+      "call": {
+        "target": "plan_execute_check",
+        "inputs": {
+          "task": {
+            "obj": [
+              "v",
+              {
+                "var": "task"
+              }
+            ]
+          },
+          "tool_name": {
+            "obj": [
+              "v",
+              {
+                "var": "tool_name"
+              }
+            ]
+          },
+          "tool_input": {
+            "obj": [
+              "v",
+              {
+                "var": "tool_input"
+              }
+            ]
+          },
+          "should_terminate": {
+            "obj": [
+              "v",
+              {
+                "var": "should_terminate"
+              }
+            ]
+          },
+          "max_iterations_reached": {
+            "obj": [
+              "v",
+              {
+                "var": "max_iterations_reached"
+              }
+            ]
+          },
+          "forced_stop_reason": {
+            "obj": [
+              "v",
+              {
+                "var": "forced_stop_reason"
+              }
+            ]
+          },
+          "plan_steps": {
+            "obj": [
+              "v",
+              {
+                "var": "plan_steps"
+              }
+            ]
+          },
+          "current_step_index": {
+            "obj": [
+              "v",
+              {
+                "var": "current_step_index"
+              }
+            ]
+          },
+          "step_results": {
+            "obj": [
+              "v",
+              {
+                "var": "step_results"
+              }
+            ]
+          },
+          "step_result": {
+            "obj": [
+              "v",
+              {
+                "var": "step_result"
+              }
+            ]
+          },
+          "observations": {
+            "obj": [
+              "v",
+              {
+                "var": "observations"
+              }
+            ]
+          },
+          "iteration_count": {
+            "obj": [
+              "v",
+              {
+                "var": "iteration_count"
+              }
+            ]
+          },
+          "trace_length": {
+            "obj": [
+              "v",
+              {
+                "context_length": [
+                  {
+                    "obj": [
+                      "trace",
+                      {
+                        "var": "agent_trace"
+                      }
+                    ]
+                  },
+                  "trace"
+                ]
+              }
+            ]
+          },
+          "replans": {
+            "obj": [
+              "v",
+              {
+                "var": "visits.replan"
+              }
+            ]
+          }
+        },
+        "returns": {
+          "plan_run": "value.plan_run"
+        },
+        "on_failure": "check_failed"
+      },
+      "transitions": [
+        {
+          "target_state": "recorded",
+          "description": "The call ended",
+          "priority": 100,
+          "conditions": [
+            {
+              "description": "The call ended",
+              "logic": {
+                "==": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  "ok"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "check_failed",
+          "description": "The call did not run to its end",
+          "priority": 100,
+          "conditions": [
+            {
+              "description": "The call did not run to its end",
+              "logic": {
+                "in": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "origin": "plan_execute_graph"
+    },
+    "recorded": {
+      "id": "recorded",
+      "description": "Write down what the call returned and route",
+      "purpose": "Continue, replan or synthesize",
+      "response_instructions": "",
+      "set": {
+        "agent_trace": {
+          "merge": [
+            {
+              "var": "agent_trace"
+            },
+            {
+              "var": [
+                "plan_run.agent_trace",
+                []
+              ]
+            }
+          ]
+        },
+        "plan_steps": {
+          "if": [
+            {
+              "has_context": [
+                {
+                  "var": "plan_run"
+                },
+                "plan_steps"
+              ]
+            },
+            {
+              "var": "plan_run.plan_steps"
+            },
+            {
+              "var": [
+                "plan_steps",
+                null
+              ]
+            }
+          ]
+        },
+        "current_step_description": {
+          "if": [
+            {
+              "has_context": [
+                {
+                  "var": "plan_run"
+                },
+                "current_step_description"
+              ]
+            },
+            {
+              "var": "plan_run.current_step_description"
+            },
+            {
+              "var": [
+                "current_step_description",
+                null
+              ]
+            }
+          ]
+        },
+        "current_step_index": {
+          "if": [
+            {
+              "has_context": [
+                {
+                  "var": "plan_run"
+                },
+                "current_step_index"
+              ]
+            },
+            {
+              "var": "plan_run.current_step_index"
+            },
+            {
+              "var": [
+                "current_step_index",
+                null
+              ]
+            }
+          ]
+        },
+        "step_results": {
+          "if": [
+            {
+              "has_context": [
+                {
+                  "var": "plan_run"
+                },
+                "step_results"
+              ]
+            },
+            {
+              "var": "plan_run.step_results"
+            },
+            {
+              "var": [
+                "step_results",
+                null
+              ]
+            }
+          ]
+        },
+        "step_failed": {
+          "if": [
+            {
+              "has_context": [
+                {
+                  "var": "plan_run"
+                },
+                "step_failed"
+              ]
+            },
+            {
+              "var": "plan_run.step_failed"
+            },
+            {
+              "var": [
+                "step_failed",
+                null
+              ]
+            }
+          ]
+        },
+        "all_steps_complete": {
+          "if": [
+            {
+              "has_context": [
+                {
+                  "var": "plan_run"
+                },
+                "all_steps_complete"
+              ]
+            },
+            {
+              "var": "plan_run.all_steps_complete"
+            },
+            {
+              "var": [
+                "all_steps_complete",
+                null
+              ]
+            }
+          ]
+        },
+        "forced_stop_reason": {
+          "if": [
+            {
+              "has_context": [
+                {
+                  "var": "plan_run"
+                },
+                "forced_stop_reason"
+              ]
+            },
+            {
+              "var": "plan_run.forced_stop_reason"
+            },
+            {
+              "var": [
+                "forced_stop_reason",
+                null
+              ]
+            }
+          ]
+        },
+        "max_iterations_reached": {
+          "if": [
+            {
+              "has_context": [
+                {
+                  "var": "plan_run"
+                },
+                "max_iterations_reached"
+              ]
+            },
+            {
+              "var": "plan_run.max_iterations_reached"
+            },
+            {
+              "var": [
+                "max_iterations_reached",
+                null
+              ]
+            }
+          ]
+        },
+        "should_terminate": {
+          "if": [
+            {
+              "has_context": [
+                {
+                  "var": "plan_run"
+                },
+                "should_terminate"
+              ]
+            },
+            {
+              "var": "plan_run.should_terminate"
+            },
+            {
+              "var": [
+                "should_terminate",
+                null
+              ]
+            }
+          ]
+        },
+        "tool_name": {
+          "if": [
+            {
+              "has_context": [
+                {
+                  "var": "plan_run"
+                },
+                "tool_name"
+              ]
+            },
+            {
+              "var": "plan_run.tool_name"
+            },
+            {
+              "var": [
+                "tool_name",
+                null
+              ]
+            }
+          ]
+        },
+        "tool_input": {
+          "if": [
+            {
+              "has_context": [
+                {
+                  "var": "plan_run"
+                },
+                "tool_input"
+              ]
+            },
+            {
+              "var": "plan_run.tool_input"
+            },
+            {
+              "var": [
+                "tool_input",
+                null
+              ]
+            }
+          ]
+        },
+        "agent_feedback": {
+          "if": [
+            {
+              "has_context": [
+                {
+                  "var": "plan_run"
+                },
+                "agent_feedback"
+              ]
+            },
+            {
+              "var": "plan_run.agent_feedback"
+            },
+            {
+              "var": [
+                "agent_feedback",
+                null
+              ]
+            }
+          ]
+        },
+        "observations": {
+          "if": [
+            {
+              "has_context": [
+                {
+                  "var": "plan_run"
+                },
+                "observations"
+              ]
+            },
+            {
+              "var": "plan_run.observations"
+            },
+            {
+              "var": [
+                "observations",
+                null
+              ]
+            }
+          ]
+        },
+        "observation_count": {
+          "if": [
+            {
+              "has_context": [
+                {
+                  "var": "plan_run"
+                },
+                "observation_count"
+              ]
+            },
+            {
+              "var": "plan_run.observation_count"
+            },
+            {
+              "var": [
+                "observation_count",
+                null
+              ]
+            }
+          ]
+        },
+        "iteration_count": {
+          "if": [
+            {
+              "has_context": [
+                {
+                  "var": "plan_run"
+                },
+                "iteration_count"
+              ]
+            },
+            {
+              "var": "plan_run.iteration_count"
+            },
+            {
+              "var": [
+                "iteration_count",
+                null
+              ]
+            }
+          ]
+        },
+        "plan_run": null
+      },
       "transitions": [
         {
           "target_state": "synthesize",
@@ -117,7 +712,26 @@
           "description": "Proceed to the next plan step",
           "priority": 300
         }
-      ]
+      ],
+      "origin": "plan_execute_graph"
+    },
+    "check_failed": {
+      "id": "check_failed",
+      "description": "The step could not be run or checked",
+      "purpose": "End the plan without repeating the step",
+      "response_instructions": "",
+      "set": {
+        "all_steps_complete": true,
+        "forced_stop_reason": "no_result"
+      },
+      "transitions": [
+        {
+          "target_state": "synthesize",
+          "description": "Synthesize the results so far",
+          "priority": 100
+        }
+      ],
+      "origin": "plan_execute_graph"
     },
     "replan": {
       "id": "replan",
@@ -141,18 +755,28 @@
       "response_instructions": "",
       "transitions": [
         {
-          "target_state": "execute_step",
+          "target_state": "describe_step",
           "description": "Resume execution with revised plan",
           "priority": 100
         }
-      ]
+      ],
+      "set": {
+        "previous_plan_steps": {
+          "var": "plan_steps"
+        },
+        "plan_steps": [],
+        "current_step_index": 0,
+        "step_failed": false
+      },
+      "origin": "plan_execute_graph"
     },
     "synthesize": {
       "id": "synthesize",
       "description": "Combine all step results into a final answer",
       "purpose": "Produce a comprehensive answer from all step results",
       "response_instructions": "Present a clear, complete answer that integrates results from all plan steps. Reference specific step results as evidence.",
-      "transitions": []
+      "transitions": [],
+      "origin": "plan_execute_graph"
     }
   },
   "handler_only_keys": [
@@ -160,6 +784,13 @@
     "forced_stop_reason",
     "iteration_count",
     "observation_count",
-    "refused_actions"
-  ]
+    "refused_actions",
+    "current_step_index",
+    "step_results",
+    "all_steps_complete",
+    "step_failed",
+    "current_step_description",
+    "previous_plan_steps"
+  ],
+  "version": "5.0"
 }

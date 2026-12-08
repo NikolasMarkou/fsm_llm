@@ -73,7 +73,12 @@ from fsm_llm.agents.pattern_inputs import (
     refuse_reserved_options,
     resolved_options,
 )
-from fsm_llm.agents.pattern_primitives import applied_primitives, drop_record_value
+from fsm_llm.agents.pattern_primitives import (
+    CHECK_TOOL,
+    applied_primitives,
+    drop_record_value,
+    plan_step_ceiling,
+)
 from fsm_llm.agents.pattern_tools import records_results
 from fsm_llm.agents.run_hooks import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, Retry
 from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
@@ -360,7 +365,13 @@ class PatternAgent(BaseAgent):
         return carried_cut_off(api, conversation_id) if self._graph else {}
 
     def _step_ceiling(self, max_iterations: int) -> tuple[int, str]:
-        """The core step ceiling: the graph rule in graph mode, else the base ``max_iterations * 3``."""
+        """The core step ceiling: the graph rule in graph mode (a plan runner has its own,
+        ``plan_step_ceiling``), else the base ``max_iterations * 3``."""
+        if CHECK_TOOL in self._primitives:
+            return plan_step_ceiling(
+                max_iterations,
+                self._options.get("max_replans", Defaults.MAX_REPLANS),
+            )
         if self._graph:
             return graph_step_ceiling(
                 max_iterations, self.envelope.body.run.step_budget

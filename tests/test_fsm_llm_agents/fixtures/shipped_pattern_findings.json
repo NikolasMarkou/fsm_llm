@@ -163,14 +163,18 @@
  },
  "plan_execute": {
   "default": {
-   "warning silent-state": "check_result execute_step plan replan"
+   "error undeclared-input": "recorded:agent_feedback recorded:current_step_description recorded:forced_stop_reason recorded:should_terminate recorded:tool_input recorded:tool_name",
+   "warning silent-state": "check_failed execute_step plan recorded replan",
+   "warning validator-warning": "check_result"
   },
   "document": {
-   "warning contract/cycle-no-exit": "execute_step",
-   "warning contract/undeclared-read": "check_result:all_steps_complete check_result:step_failed"
+   "warning body": "check_result",
+   "warning contract/undeclared-input": "describe_step:current_step_index describe_step:iteration_count recorded:agent_feedback recorded:agent_trace recorded:all_steps_complete recorded:current_step_description recorded:current_step_index recorded:forced_stop_reason recorded:iteration_count recorded:max_iterations_reached recorded:observation_count recorded:observations recorded:should_terminate recorded:step_failed recorded:step_results recorded:tool_input recorded:tool_name"
   },
   "without_tools": {
-   "warning silent-state": "check_result execute_step plan replan"
+   "error undeclared-input": "recorded:agent_feedback recorded:current_step_description recorded:forced_stop_reason recorded:should_terminate recorded:tool_input recorded:tool_name",
+   "warning silent-state": "check_failed execute_step plan recorded replan",
+   "warning validator-warning": "check_result"
   }
  },
  "prompt_chain": {

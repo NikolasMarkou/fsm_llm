@@ -6,10 +6,9 @@ Plan -> Execute Step -> Check Result -> Synthesize (all done)
                                       -> Replan (step failed)
                                       -> Execute Step (next step)
 
-The machine is the pattern file ``patterns/plan_execute.json`` run by ``PatternAgent`` (plan a555dcfe
-step 15); its four handlers are the library factories ``agents.plan_step_*`` and
-``agents.plan_replan_counter`` (bodies in ``handlers/plan_execute.py``) and the tool executor is
-``agents.tool_executor`` bound only when the run has a registry.
+The machine is the graph template ``patterns/plan_execute.json`` run by ``PatternAgent``: it binds no
+handler. A step's tool runs and is judged in one ``call`` state, as the private tool
+``plan_execute_check`` (bodies in ``plan_execute_steps``), which only the run's own ``API`` holds.
 """
 
 from __future__ import annotations
@@ -97,23 +96,10 @@ class PlanExecuteAgent(PatternAgent):
     # from patterns/plan_execute.json. It is still asked for (an empty container reads as unset for
     # agent FSMs). See decisions.md D-046.
     # DECISION plan-2026-09-24T091842-c1d5bfbc/D-024
-    # The file binds the tool executor on CHECK_RESULT entry, before the checker (priority +1): the
-    # step's tool selection is extracted during the execute_step turn. Do NOT bind it on EXECUTE_STEP
-    # entry (step 1 never ran a tool, step k ran step k-1's input).
+    # The file runs the step's tool AFTER the execute_step turn, in `check_result`: the tool selection
+    # is extracted during that turn. Do NOT call it on the way into execute_step (step 1 never ran a
+    # tool, step k ran step k-1's input).
     # DECISION plan-2026-11-05T134105-5ed71cf2/D-011
-    # The file binds NO iteration limiter: it counted every PRE_TRANSITION (2k+1 for a k-step plan),
+    # The run has NO iteration limiter: it counted every transition (2k+1 for a k-step plan),
     # set a flag no edge reads and only made `forced_stop_skip` skip later tools. The bound is core's
-    # step ceiling. Do NOT bind `agents.iteration_limiter` without an edge that reads its flag.
-    def _context_seed(self) -> dict[str, Any]:
-        """The file's seed, then the replan count (an internal key: a file may not seed one)."""
-        return {**super()._context_seed(), ContextKeys.REPLAN_COUNT: 0}
-
-    def _build_trace(self, final_context: dict[str, Any], iteration: int) -> Any:
-        """The trace, with ``total_iterations`` the run's loop turns.
-
-        No limiter counts into ``iteration_count`` here (D-011 of plan 5ed71cf2), so the seeded 0
-        would be reported; *iteration* is core's step count.
-        """
-        trace = super()._build_trace(final_context, iteration)
-        trace.total_iterations = iteration
-        return trace
+    # step ceiling. Do NOT add one without an edge that reads its flag.

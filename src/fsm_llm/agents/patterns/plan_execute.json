@@ -12,13 +12,7 @@
   },
   "requires": {
     "tools": "none",
-    "handlers": [
-      "agents.tool_executor",
-      "agents.plan_step_executor",
-      "agents.plan_step_fresh_keys",
-      "agents.plan_step_checker",
-      "agents.plan_replan_counter"
-    ],
+    "handlers": [],
     "callables": []
   },
   "capabilities": [],
@@ -31,6 +25,9 @@
   ],
   "body": {
     "fsm": {
+      "template": {
+        "id": "plan_execute_graph"
+      },
       "name": "plan_execute_agent",
       "description": "Plan-and-Execute agent",
       "initial_state": "plan",
@@ -59,7 +56,7 @@
           "response_instructions": "",
           "transitions": [
             {
-              "target_state": "execute_step",
+              "target_state": "describe_step",
               "description": "Plan is ready, begin executing steps",
               "priority": 100,
               "conditions": [
@@ -67,6 +64,87 @@
                   "description": "Plan steps have been generated",
                   "logic": {
                     "has_context": "plan_steps"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "describe_step": {
+          "id": "describe_step",
+          "description": "Describe the first step of the plan",
+          "purpose": "Bound the plan and name the current step",
+          "response_instructions": "",
+          "call": {
+            "target": "plan_execute_describe",
+            "inputs": {
+              "$each": {
+                "over": [
+                  "plan_steps",
+                  "current_step_index",
+                  "iteration_count"
+                ],
+                "as": "key",
+                "do": {
+                  "$key": {
+                    "var": "key"
+                  },
+                  "$value": {
+                    "obj": [
+                      "v",
+                      {
+                        "var": {
+                          "$": {
+                            "var": "key"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "returns": {
+              "plan_run": "value.plan_run"
+            },
+            "on_failure": "check_failed"
+          },
+          "transitions": [
+            {
+              "target_state": "recorded",
+              "description": "The call ended",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The call ended",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      "ok"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "check_failed",
+              "description": "The call did not run to its end",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The call did not run to its end",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      [
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
                   }
                 }
               ]
@@ -121,14 +199,211 @@
               "description": "Step executed, check the result",
               "priority": 100
             }
+          ],
+          "clear": [
+            "step_result"
           ]
         },
         "check_result": {
           "id": "check_result",
-          "description": "Assess the step result and decide next action",
+          "description": "Run the step's tool and assess the result",
           "purpose": "Determine if step succeeded and whether to continue, replan, or synthesize",
-          "extraction_instructions": "",
           "response_instructions": "",
+          "call": {
+            "target": "plan_execute_check",
+            "inputs": {
+              "$each": {
+                "over": [
+                  "task",
+                  "tool_name",
+                  "tool_input",
+                  "should_terminate",
+                  "max_iterations_reached",
+                  "forced_stop_reason",
+                  "plan_steps",
+                  "current_step_index",
+                  "step_results",
+                  "step_result",
+                  "observations",
+                  "iteration_count"
+                ],
+                "as": "key",
+                "do": {
+                  "$key": {
+                    "var": "key"
+                  },
+                  "$value": {
+                    "obj": [
+                      "v",
+                      {
+                        "var": {
+                          "$": {
+                            "var": "key"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "trace_length": {
+                "obj": [
+                  "v",
+                  {
+                    "context_length": [
+                      {
+                        "obj": [
+                          "trace",
+                          {
+                            "var": "agent_trace"
+                          }
+                        ]
+                      },
+                      "trace"
+                    ]
+                  }
+                ]
+              },
+              "replans": {
+                "obj": [
+                  "v",
+                  {
+                    "var": "visits.replan"
+                  }
+                ]
+              }
+            },
+            "returns": {
+              "plan_run": "value.plan_run"
+            },
+            "on_failure": "check_failed"
+          },
+          "transitions": [
+            {
+              "target_state": "recorded",
+              "description": "The call ended",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The call ended",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      "ok"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "check_failed",
+              "description": "The call did not run to its end",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The call did not run to its end",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      [
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "recorded": {
+          "id": "recorded",
+          "description": "Write down what the call returned and route",
+          "purpose": "Continue, replan or synthesize",
+          "response_instructions": "",
+          "set": {
+            "agent_trace": {
+              "merge": [
+                {
+                  "var": "agent_trace"
+                },
+                {
+                  "var": [
+                    "plan_run.agent_trace",
+                    []
+                  ]
+                }
+              ]
+            },
+            "$each": {
+              "over": [
+                "plan_steps",
+                "current_step_description",
+                "current_step_index",
+                "step_results",
+                "step_failed",
+                "all_steps_complete",
+                "forced_stop_reason",
+                "max_iterations_reached",
+                "should_terminate",
+                "tool_name",
+                "tool_input",
+                "agent_feedback",
+                "observations",
+                "observation_count",
+                "iteration_count"
+              ],
+              "as": "key",
+              "do": {
+                "$key": {
+                  "var": "key"
+                },
+                "$value": {
+                  "if": [
+                    {
+                      "has_context": [
+                        {
+                          "var": "plan_run"
+                        },
+                        {
+                          "$": {
+                            "var": "key"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "var": {
+                        "$": {
+                          "cat": [
+                            "plan_run.",
+                            {
+                              "var": "key"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "var": [
+                        {
+                          "$": {
+                            "var": "key"
+                          }
+                        },
+                        null
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "plan_run": null
+          },
           "transitions": [
             {
               "target_state": "synthesize",
@@ -173,6 +448,23 @@
             }
           ]
         },
+        "check_failed": {
+          "id": "check_failed",
+          "description": "The step could not be run or checked",
+          "purpose": "End the plan without repeating the step",
+          "response_instructions": "",
+          "set": {
+            "all_steps_complete": true,
+            "forced_stop_reason": "no_result"
+          },
+          "transitions": [
+            {
+              "target_state": "synthesize",
+              "description": "Synthesize the results so far",
+              "priority": 100
+            }
+          ]
+        },
         "replan": {
           "id": "replan",
           "description": "Revise the remaining plan after a step failure",
@@ -195,11 +487,19 @@
           "response_instructions": "",
           "transitions": [
             {
-              "target_state": "execute_step",
+              "target_state": "describe_step",
               "description": "Resume execution with revised plan",
               "priority": 100
             }
-          ]
+          ],
+          "set": {
+            "previous_plan_steps": {
+              "var": "plan_steps"
+            },
+            "plan_steps": [],
+            "current_step_index": 0,
+            "step_failed": false
+          }
         },
         "synthesize": {
           "id": "synthesize",
@@ -214,49 +514,17 @@
         "forced_stop_reason",
         "iteration_count",
         "observation_count",
-        "refused_actions"
-      ]
+        "refused_actions",
+        "current_step_index",
+        "step_results",
+        "all_steps_complete",
+        "step_failed",
+        "current_step_description",
+        "previous_plan_steps"
+      ],
+      "version": "5.0"
     },
-    "handlers": [
-      {
-        "handler": "agents.tool_executor",
-        "on": "entry",
-        "states": [
-          "check_result"
-        ],
-        "params": {
-          "optional": true
-        }
-      },
-      {
-        "handler": "agents.plan_step_executor",
-        "on": "entry",
-        "states": [
-          "execute_step"
-        ]
-      },
-      {
-        "handler": "agents.plan_step_fresh_keys",
-        "on": "entry",
-        "states": [
-          "execute_step"
-        ]
-      },
-      {
-        "handler": "agents.plan_step_checker",
-        "on": "entry",
-        "states": [
-          "check_result"
-        ]
-      },
-      {
-        "handler": "agents.plan_replan_counter",
-        "on": "entry",
-        "states": [
-          "replan"
-        ]
-      }
-    ],
+    "handlers": [],
     "options_schema": {
       "type": "object",
       "properties": {

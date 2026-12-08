@@ -2651,9 +2651,11 @@ class TestHandlerOnlyKeysValidatorWarnings:
             result = FSMValidator(fsm).validate()
             assert [w for w in result.warnings if "handler_only_keys" in w] == []
             info = [line for line in result.info if "handler_only_keys" in line]
+            # a graph also lists the keys its `set` fields write (the plan_execute graph)
+            own = {k for state in fsm["states"].values() for k in state.get("set", {})}
             expected = {
                 f"handler_only_keys lists '{key}' and no state references it"
-                for key in FRAMEWORK_ONLY_KEYS
+                for key in {*FRAMEWORK_ONLY_KEYS, *own}
             }
             assert all(line.split(" (")[0] in expected for line in info), info
 

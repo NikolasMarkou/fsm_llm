@@ -10,7 +10,8 @@ one table, ``TEMPLATES``, with an entry for EVERY check code; the finding's own 
 Interface contract
 ------------------
 ``suggestions_from(check, *, cap=SUGGESTION_CAP) -> tuple[Suggestion, ...]``
-  (an agent's `contract` findings are the base pattern's own and are left out, D-022)
+  (an agent's ``contract`` findings and its shared call result ``body`` warning are the base
+  pattern's own and are left out, D-022)
   numbered 1..n in a stable order: errors, then warnings, then notes (a finding the checker never
   asks a model to repair is severity ``info``), each group in the order of the report; findings
   of one ``(code, where)`` are one suggestion (a document-level finding, ``where == ""``, is kept
@@ -313,7 +314,12 @@ def suggestions_from(
         # rule reads the code. /check and save still show them. A workflow's `contract` findings are
         # errors about keys the user's steps read and stay suggestions. Do NOT show them as info
         # notes and do NOT hide them from /check (the verdict stays the checker's own).
-        if check.kind == "agent" and finding.code == "contract":
+        # Plan 86494fb1 D-006: the same holds for the `body` warning of the base's two call states
+        # that share `call_result` (a preset adds no state). Every other `body` finding stays.
+        if check.kind == "agent" and (
+            finding.code == "contract"
+            or (finding.code == "body" and "also writes" in finding.message)
+        ):
             continue
         # a finding of the document (no state) is told apart by its words
         key = (finding.code, finding.where, "" if finding.where else finding.message)

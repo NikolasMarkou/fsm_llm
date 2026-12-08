@@ -20,8 +20,6 @@ became this package at the same dotted path; the import surface is unchanged):
 - ``native_fc`` -- ``NativeFCHandlers`` (the eight handlers of a native function-calling run, built by the library
   group ``agents.native_fc``; not in ``__all__``)
 - ``orchestrator`` -- ``delegate_to_workers``, the body of ``agents.orchestrator_delegator`` (not in ``__all__``)
-- ``plan_execute`` -- ``bounded_plan`` and the bodies of ``agents.plan_step_executor``, ``agents.plan_step_checker`` and
-  ``agents.plan_replan_counter`` (not in ``__all__``)
 - the four run hooks of the react presets (``agents.verify_retry``, ``agents.periodic_reflection``,
   ``agents.memory_recall``, ``agents.memory_remember``) and the memory helpers their bodies call are NOT here: they
   are ``fsm_llm.agents.run_hooks`` (plan 791517ca, step 1), registered in ``HANDLERS`` by ``library``
@@ -29,8 +27,8 @@ became this package at the same dotted path; the import surface is unchanged):
   ``fsm_llm.agents.handlers.context``; it is not in ``__all__``)
 - ``library`` -- the named factories a pattern file binds (``agents.tool_executor``, ...),
   registered at import in the ``HANDLERS`` namespace of ``fsm_llm.engine.executables.namespaces``
-  (``from fsm_llm.agents.handlers.library import LIBRARY``; not in ``__all__``); the factories live in ``library_react``, ``library_workers``,
-  ``library_stepwise`` and ``library_support`` (not in ``__all__``)
+  (``from fsm_llm.agents.handlers.library import LIBRARY``; not in ``__all__``); the factories live in ``library_react``, ``library_workers``
+  and ``library_support`` (not in ``__all__``)
 
 A private name is imported from its defining module; a patch aims at the module
 that performs the lookup (``fsm_llm.agents.handlers.executor.logger``), never

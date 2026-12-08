@@ -288,28 +288,28 @@
   "none/plain": "2cb13e0fc8ad50518b474b7691998c2690f21115586b414e0feaf1af99868fb8"
  },
  "tests/fixtures/executables/agents/plan_execute.json": {
-  "''/json": "93b37a204bc2728e2fb0c4b4e60ed5270fb6d6de659acf583175f58a16a4357c",
-  "''/plain": "81e378fb4dfc1be3a86aa991c74908495193df7301c5bdb92d4c40a7732598ea",
-  "'hello'/json": "6791a6752a912f2555cc05d447572f2fdb52db2d382d4b3f8fd1035686ad1d8e",
-  "'hello'/plain": "ae5422aabe18a7264ec401fc8a9341a2c928c6295a7e17190cbdee09b68e288e",
-  "none/json": "c454fa7ccca4b78b11c81a6bea076e5fe030e394799f0451a3882a8fe7bbcc2c",
-  "none/plain": "e4735d0eaa6770a109d436e5eb281eec76cd9cf790df018b6fb5498b24f58ad6"
+  "''/json": "6d701d59365274c102b2b60cafec6532af86af02b4a7324ad4d6daa2df4466a1",
+  "''/plain": "fa1f88ea0a2e2965e460043f98104d3ddf00cef02750448aff14646eafba8260",
+  "'hello'/json": "00810f89759ebfcff0517f8cad6f569b854a84876a896ae132b95b3f88cbee57",
+  "'hello'/plain": "394d5953a6479c7c3abdb1df4bc3c0c1d7444dc98e965632894daf4f848be25e",
+  "none/json": "ed8d27dd3983140bd0760ce2adcef6d93f7a1946c4303c60715d6b42974b128f",
+  "none/plain": "0fea541d557f54ce55bb2b06c80946cf32655600310533ac688bbe2ea7a2d3ee"
  },
  "tests/fixtures/executables/agents/plan_execute_empty.json": {
-  "''/json": "93b37a204bc2728e2fb0c4b4e60ed5270fb6d6de659acf583175f58a16a4357c",
-  "''/plain": "81e378fb4dfc1be3a86aa991c74908495193df7301c5bdb92d4c40a7732598ea",
-  "'hello'/json": "6791a6752a912f2555cc05d447572f2fdb52db2d382d4b3f8fd1035686ad1d8e",
-  "'hello'/plain": "ae5422aabe18a7264ec401fc8a9341a2c928c6295a7e17190cbdee09b68e288e",
-  "none/json": "c454fa7ccca4b78b11c81a6bea076e5fe030e394799f0451a3882a8fe7bbcc2c",
-  "none/plain": "e4735d0eaa6770a109d436e5eb281eec76cd9cf790df018b6fb5498b24f58ad6"
+  "''/json": "6d701d59365274c102b2b60cafec6532af86af02b4a7324ad4d6daa2df4466a1",
+  "''/plain": "fa1f88ea0a2e2965e460043f98104d3ddf00cef02750448aff14646eafba8260",
+  "'hello'/json": "00810f89759ebfcff0517f8cad6f569b854a84876a896ae132b95b3f88cbee57",
+  "'hello'/plain": "394d5953a6479c7c3abdb1df4bc3c0c1d7444dc98e965632894daf4f848be25e",
+  "none/json": "ed8d27dd3983140bd0760ce2adcef6d93f7a1946c4303c60715d6b42974b128f",
+  "none/plain": "0fea541d557f54ce55bb2b06c80946cf32655600310533ac688bbe2ea7a2d3ee"
  },
  "tests/fixtures/executables/agents/plan_execute_tools.json": {
-  "''/json": "93b37a204bc2728e2fb0c4b4e60ed5270fb6d6de659acf583175f58a16a4357c",
-  "''/plain": "81e378fb4dfc1be3a86aa991c74908495193df7301c5bdb92d4c40a7732598ea",
-  "'hello'/json": "6791a6752a912f2555cc05d447572f2fdb52db2d382d4b3f8fd1035686ad1d8e",
-  "'hello'/plain": "ae5422aabe18a7264ec401fc8a9341a2c928c6295a7e17190cbdee09b68e288e",
-  "none/json": "c454fa7ccca4b78b11c81a6bea076e5fe030e394799f0451a3882a8fe7bbcc2c",
-  "none/plain": "e4735d0eaa6770a109d436e5eb281eec76cd9cf790df018b6fb5498b24f58ad6"
+  "''/json": "6d701d59365274c102b2b60cafec6532af86af02b4a7324ad4d6daa2df4466a1",
+  "''/plain": "fa1f88ea0a2e2965e460043f98104d3ddf00cef02750448aff14646eafba8260",
+  "'hello'/json": "00810f89759ebfcff0517f8cad6f569b854a84876a896ae132b95b3f88cbee57",
+  "'hello'/plain": "394d5953a6479c7c3abdb1df4bc3c0c1d7444dc98e965632894daf4f848be25e",
+  "none/json": "ed8d27dd3983140bd0760ce2adcef6d93f7a1946c4303c60715d6b42974b128f",
+  "none/plain": "0fea541d557f54ce55bb2b06c80946cf32655600310533ac688bbe2ea7a2d3ee"
  },
  "tests/fixtures/executables/agents/prompt_chain_gates.json": {
   "''/json": "42bf18566c747b6236eef88f6cc2ed894e26e8fdaee6053120bf902a508814cb",

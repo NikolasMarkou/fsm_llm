@@ -171,10 +171,6 @@ class TestTheNamespaces:
             "agents.native_fc",
             "agents.orchestrator_delegator",
             "agents.orchestrator_decision_reset",
-            "agents.plan_step_executor",
-            "agents.plan_step_fresh_keys",
-            "agents.plan_step_checker",
-            "agents.plan_replan_counter",
             "agents.approval_gate",
         ]
         assert [name for name, _ in library.HOOKS] == [

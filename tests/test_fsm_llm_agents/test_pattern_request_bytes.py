@@ -88,7 +88,9 @@ class TestGoldenFixture:
             r["label"] for r in _GRAPH["rewoo"]["requests"]
         }
         assert "field:tool_calls" in reached["parallel_react"]
-        assert "field:plan_steps" in reached["plan_execute"]
+        assert "field:plan_steps" in {
+            r["label"] for r in _GRAPH["plan_execute"]["requests"]
+        }
         for name, labels in reached.items():
             assert "reply" in labels, name
 

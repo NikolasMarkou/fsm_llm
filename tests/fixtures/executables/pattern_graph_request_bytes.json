@@ -464,6 +464,162 @@
    }
   ]
  },
+ "plan_execute": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "ok",
+   "stop_reason": "evidence",
+   "tools": [
+    [
+     "search",
+     {
+      "x": "1"
+     }
+    ],
+    [
+     "search",
+     {
+      "x": "1"
+     }
+    ]
+   ]
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:plan_steps",
+    "sha256": "a8081492c694aba792454ebcc24848bc372fc4d4f360c011b1ebef628b5db6c9"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "e2e6ac29ae64a41a7a0f0e2eb5e85a9fee48e3831d9589b2f542bcfb2d283df5"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "ed8dc49d022acba80a64f8723721ea803eb86c26456fc7dd178e7477c60a1209"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:step_result",
+    "sha256": "0ce971b10ec30f942fd260ee24463c0527ddb8ea5e71fa9fa5c03acfcc3ca4a1"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "d74a28c536bab0b8591ecce727adbbcb21f7e4c09a573b25954af09b9d6900cb"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "3427862dbd417832962670eef31f08818fcf41c7ace964cb34f3c40e21670036"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:step_result",
+    "sha256": "828dd3bd45434984e034e9928c24a30f8aeed292a1284008401e2bde91f9b0b4"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "08360c31a737f1e0e3bcf79964b643e8836959edfcc325d2851932b34a08824c"
+   }
+  ]
+ },
+ "plan_execute_empty": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "ok",
+   "stop_reason": "evidence",
+   "tools": []
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:plan_steps",
+    "sha256": "e38db45c15e0535a865d9f9043389aa8f4b279a7c5265672c5091b554cdd9522"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:step_result",
+    "sha256": "da3d8084c1e2f4b0511bd086b121dafc145705f6fabbde773e25b031eacb5573"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:step_result",
+    "sha256": "ab4db6520424bc869cecba7c6235cba396556efab30f81feffcf529f0e33b529"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "99453a39d6107fcc25c410df4cc5e9ff3b338d5b98df07fa03b07a6bc748b295"
+   }
+  ]
+ },
+ "plan_execute_semantic": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "ok",
+   "stop_reason": "evidence",
+   "tools": [
+    [
+     "t0",
+     {
+      "x": "1"
+     }
+    ],
+    [
+     "t0",
+     {
+      "x": "1"
+     }
+    ]
+   ]
+  },
+  "requests": [
+   {
+    "call": "extract_field",
+    "label": "field:plan_steps",
+    "sha256": "5c2c2bf302fff511635a79d9e8a547f9e811fba192bbe50b36efa9f8bed99afb"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "7c1f5c618e409f1c1c6e4ffe79a02fe49bf55a669ca0cdb5b00aa659487001c9"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "26b457af418699f4817fd94787c0ac3dc50dae6b69e6a36d619102e748e60460"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:step_result",
+    "sha256": "672c3c9ea00fc9a563c5b1010037b42e9372e9f0d7f3f39f218c720758900238"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_name",
+    "sha256": "ab473640601252f3c26b708bffd799f25ee79e676a575f5eebc0cb3acc4788be"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:tool_input",
+    "sha256": "b3a2c4dae8c54cb54cbbedc33d2839cdd1d2de9b3e8b28fa1b45888c79a3d781"
+   },
+   {
+    "call": "extract_field",
+    "label": "field:step_result",
+    "sha256": "da6fc56dd55fd6de998f7ba12ec3b91ed85d6a3533b45042ce15437f93df7513"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "be6dfee42205a2d9534b61198f60837f1f55425d93a4fe643d7bb2dbf57a6f32"
+   }
+  ]
+ },
  "prompt_chain": {
   "outcome": {
    "answer": "text",

@@ -324,10 +324,7 @@ def _memory_agent(m: ScriptedModel, floor: float = 0.0) -> BaseAgent:
 
 
 def _cases() -> dict[str, Case]:
-    return {
-        **_base_cases(),
-        **_blind_spot_cases(),
-    }
+    return _base_cases()
 
 
 def _document(pattern: str | Path) -> Any:
@@ -683,19 +680,6 @@ def _react(
     )
 
 
-def _blind_spot_cases() -> dict[str, Case]:
-    """The paths the first golden did not cover (step 28.5 of plan a555dcfe, D-035): the stream of every
-    pattern that streams and a semantic registry under ``plan_execute`` (the custom debate personas and
-    the semantic ``rewoo`` are ``_converted_cases`` rows now). Their goldens come from the tree BEFORE the conversion (see the test module). The retry
-    note of ``verified_react`` and the recall and remember texts of ``auto_memory`` are ``_preset_cases``
-    since plan 791517ca step 3 (the presets run as graphs)."""
-    return {
-        "plan_execute_semantic": Case(
-            lambda m: A.PlanExecuteAgent(_semantic(), **_kw(m)), tool="t0"
-        ),
-    }
-
-
 def _preset_cases() -> dict[str, Case]:
     """The hook presets as GRAPH runs (plan 791517ca, step 3): ``VerifiedReactAgent`` and
     ``AutoMemoryReactAgent`` extend the graph ``react`` and keep their run hooks as driver seams.
@@ -735,12 +719,14 @@ PRESET_ROWS: tuple[str, ...] = (
 
 def _converted_cases() -> dict[str, Case]:
     """The patterns that ship as handler-free graph templates (maker_checker, evaluator_optimizer,
-    prompt_chain, debate, rewoo), run by their own classes. Their rows left the handler goldens (``pattern_request_bytes.json``,
+    prompt_chain, debate, rewoo, plan_execute), run by their own classes. Their rows left the handler goldens (``pattern_request_bytes.json``,
     ``pattern_handler_order.json``) for ``pattern_graph_request_bytes.json``; the request hashes of
     each row are the ones the handler golden held, with one named exception: in a chain, the reply of
     the state entered after a gate no longer carries an ``<extracted_data>`` block (the extraction was
     an earlier turn; the value is in ``<current_context>``), pinned by
-    ``test_pattern_prompt_chain.py``. ``prompt_chain_ungated`` has no gate and no difference."""
+    ``test_pattern_prompt_chain.py``. ``prompt_chain_ungated`` has no gate and no difference. In the
+    three ``plan_execute`` rows the one reply differs too: its context holds ``call_result`` and the
+    turn count (plan 86494fb1 D-006)."""
     return {
         "maker_checker": Case(
             lambda m: A.MakerCheckerAgent("make it", "check it", **_kw(m))
@@ -764,6 +750,11 @@ def _converted_cases() -> dict[str, Case]:
         "rewoo": Case(lambda m: A.REWOOAgent(_tools(many=True), **_kw(m))),
         "rewoo_semantic": Case(
             lambda m: A.REWOOAgent(_semantic(), **_kw(m)), tool="t0"
+        ),
+        "plan_execute": Case(lambda m: A.PlanExecuteAgent(_tools(many=True), **_kw(m))),
+        "plan_execute_empty": Case(lambda m: A.PlanExecuteAgent(None, **_kw(m))),
+        "plan_execute_semantic": Case(
+            lambda m: A.PlanExecuteAgent(_semantic(), **_kw(m)), tool="t0"
         ),
         "debate": Case(lambda m: A.DebateAgent(**_kw(m))),
         "debate_stream": Case(lambda m: A.DebateAgent(**_kw(m)), stream=True),
@@ -793,6 +784,9 @@ CONVERTED_ROWS: tuple[str, ...] = (
     "debate_stream",
     "rewoo",
     "rewoo_semantic",
+    "plan_execute",
+    "plan_execute_empty",
+    "plan_execute_semantic",
 )
 
 
@@ -822,8 +816,6 @@ def _base_cases() -> dict[str, Case]:
         "react_base_approval": Case(
             lambda m: HandlerReactAgent(_tools(flagged=True), hitl=_hitl(), **_kw(m))
         ),
-        "plan_execute": Case(lambda m: A.PlanExecuteAgent(_tools(many=True), **_kw(m))),
-        "plan_execute_empty": Case(lambda m: A.PlanExecuteAgent(None, **_kw(m))),
         "orchestrator": Case(
             lambda m: A.OrchestratorAgent(
                 worker_factory=lambda sub: A.AgentResult(answer="done"),

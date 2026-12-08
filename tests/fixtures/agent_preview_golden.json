@@ -2163,19 +2163,29 @@
       "graph": {
         "edges": [
           [
-            "check_result",
-            "execute_step",
-            300
-          ],
-          [
-            "check_result",
-            "replan",
-            150
-          ],
-          [
-            "check_result",
+            "check_failed",
             "synthesize",
-            10
+            100
+          ],
+          [
+            "check_result",
+            "check_failed",
+            100
+          ],
+          [
+            "check_result",
+            "recorded",
+            100
+          ],
+          [
+            "describe_step",
+            "check_failed",
+            100
+          ],
+          [
+            "describe_step",
+            "recorded",
+            100
           ],
           [
             "execute_step",
@@ -2184,18 +2194,43 @@
           ],
           [
             "plan",
-            "execute_step",
+            "describe_step",
             100
           ],
           [
-            "replan",
+            "recorded",
             "execute_step",
+            300
+          ],
+          [
+            "recorded",
+            "replan",
+            150
+          ],
+          [
+            "recorded",
+            "synthesize",
+            10
+          ],
+          [
+            "replan",
+            "describe_step",
             100
           ]
         ],
         "nodes": [
           [
+            "check_failed",
+            false,
+            false
+          ],
+          [
             "check_result",
+            false,
+            false
+          ],
+          [
+            "describe_step",
             false,
             false
           ],
@@ -2207,6 +2242,11 @@
           [
             "plan",
             true,
+            false
+          ],
+          [
+            "recorded",
+            false,
             false
           ],
           [
@@ -2231,19 +2271,29 @@
         "graph": {
           "edges": [
             [
-              "check_result",
-              "execute_step",
-              300
-            ],
-            [
-              "check_result",
-              "replan",
-              150
-            ],
-            [
-              "check_result",
+              "check_failed",
               "synthesize",
-              10
+              100
+            ],
+            [
+              "check_result",
+              "check_failed",
+              100
+            ],
+            [
+              "check_result",
+              "recorded",
+              100
+            ],
+            [
+              "describe_step",
+              "check_failed",
+              100
+            ],
+            [
+              "describe_step",
+              "recorded",
+              100
             ],
             [
               "execute_step",
@@ -2252,18 +2302,43 @@
             ],
             [
               "plan",
-              "execute_step",
+              "describe_step",
               100
             ],
             [
-              "replan",
+              "recorded",
               "execute_step",
+              300
+            ],
+            [
+              "recorded",
+              "replan",
+              150
+            ],
+            [
+              "recorded",
+              "synthesize",
+              10
+            ],
+            [
+              "replan",
+              "describe_step",
               100
             ]
           ],
           "nodes": [
             [
+              "check_failed",
+              false,
+              false
+            ],
+            [
               "check_result",
+              false,
+              false
+            ],
+            [
+              "describe_step",
               false,
               false
             ],
@@ -2278,6 +2353,11 @@
               false
             ],
             [
+              "recorded",
+              false,
+              false
+            ],
+            [
               "replan",
               false,
               false
@@ -2289,7 +2369,7 @@
             ]
           ]
         },
-        "states": 5
+        "states": 8
       },
       "route": "file"
     },
@@ -4654,7 +4734,7 @@
     },
     "PlanExecuteAgent": {
       "class": "fsm_llm.agents.plan_execute.PlanExecuteAgent",
-      "fsm_digest": "24744baad42482e1bcab59118e851e5d876e6db21c0473c98dbf2cdce3ef9900",
+      "fsm_digest": "8cc36c9a31c05d79880c53d1b2b580e1954962b5ddffec21f55a9c5ec4f9b006",
       "id": "plan_execute"
     },
     "REWOOAgent": {
@@ -4690,7 +4770,7 @@
       "swarm": "no FSM: its members own theirs"
     },
     "placeholder": "<{}>",
-    "regenerated_cells": "plan b6b24aef step 5: g1 react and reflexion (graph, placeholders, real) and g2 ReactAgent and ReflexionAgent (fsm_digest) rewritten from the tree where both ids ship as graph templates; every other cell is the parent's, unchanged; plan 791517ca step 3: g1 auto_memory, verified_react, code-review, data-extraction and summarize (graph, placeholders, and real for the two with an agent class) rewritten from the tree where the five presets extend the graph react; every other cell is unchanged",
+    "regenerated_cells": "plan b6b24aef step 5: g1 react and reflexion (graph, placeholders, real) and g2 ReactAgent and ReflexionAgent (fsm_digest) rewritten from the tree where both ids ship as graph templates; every other cell is the parent's, unchanged; plan 791517ca step 3: g1 auto_memory, verified_react, code-review, data-extraction and summarize (graph, placeholders, and real for the two with an agent class) rewritten from the tree where the five presets extend the graph react; every other cell is unchanged; plan 86494fb1 step 3: g1 plan_execute and g2 PlanExecuteAgent rewritten from the tree where plan_execute ships as a graph template; every other cell is unchanged",
     "stub_tool": "lookup",
     "task": "Summarize the quarterly report.",
     "written_from": "git archive of the parent commit ab2b4499"

@@ -18,9 +18,9 @@ import pytest
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.handlers.context import HandlerContext
-from fsm_llm.agents.handlers.plan_execute import make_result_checker
 from fsm_llm.agents.meta_builders.executables import compile_agent, default_registry
 from fsm_llm.agents.plan_execute import PlanExecuteAgent
+from fsm_llm.agents.plan_execute_steps import make_result_checker
 from fsm_llm.agents.tools import has_tools
 from fsm_llm.core.codes import Status
 from fsm_llm.engine.context import RunContext
