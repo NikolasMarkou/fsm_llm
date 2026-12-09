@@ -448,7 +448,7 @@ class TestWorkflowEngineIntegration:
 
 
 class TestFalsySolutionExtraction:
-    """ED-001: extract_final_solution must use `is not None` instead of truthiness."""
+    """ED-001: final_solution (reasoning/solving.py) must use `is not None` instead of truthiness."""
 
     def test_calculation_result_zero_is_returned(self):
         """CALCULATION_RESULT=0 must be returned, not dropped."""

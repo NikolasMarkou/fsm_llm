@@ -733,3 +733,37 @@ class TestABatchOfLargeResults:
         assert all("p" * 100 in o for o in observations)
         assert sorted(runs) == ["u0", "u1", "u2"]  # each tool ran once
         assert result.success
+
+    def test_a_cut_result_says_it_was_cut_and_shows_its_head(self):
+        def fetch(url: str) -> dict[str, str]:
+            return {"url": url, "content": "c" * 400_000, "raw": "r" * 400_000}
+
+        reg = ToolRegistry()
+        reg.register_function(fetch, name="fetch", description="fetch")
+        batch = [
+            {"tool_name": "fetch", "tool_input": {"url": f"u{i}"}} for i in range(3)
+        ]
+
+        result, _ = _run([(batch, False), ([], True)], registry=reg)
+
+        observations = result.final_context[ContextKeys.OBSERVATIONS]
+        assert len(observations) == 3
+        for i, observation in enumerate(observations):
+            assert "was cut" in observation  # said, not an unchanged ok
+            assert f"'url': 'u{i}'" in observation  # the head of the content is shown
+            assert "c" * 100 in observation
+            assert "not returned>" not in observation  # no content-free marker
+
+    def test_a_result_that_was_not_cut_carries_no_note(self):
+        def fetch(url: str) -> str:
+            return "small page"
+
+        reg = ToolRegistry()
+        reg.register_function(fetch, name="fetch", description="fetch")
+        batch = [{"tool_name": "fetch", "tool_input": {"url": "u"}}]
+
+        result, _ = _run([(batch, False), ([], True)], registry=reg)
+
+        [observation] = result.final_context[ContextKeys.OBSERVATIONS]
+        assert observation.endswith("Result: small page")
+        assert "was cut" not in observation

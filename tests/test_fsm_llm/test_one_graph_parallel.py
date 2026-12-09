@@ -639,6 +639,37 @@ class TestEachBranchValueIsBoundedBeforeTheJoin:
         assert all(" [cut: over " in e["value"] for e in hits)
         assert all(e["value"].endswith("p" * 1000) for e in hits)
         assert len(json.dumps(hits)) <= MAX_PRIMITIVE_RETURN_CHARS
+        # a cut value never reads as an unchanged ok (plan e2f26d0e step 9.5, D-053)
+        assert all(e["truncated"] is True for e in hits)
+        assert record["truncated"] is True
+
+    async def test_a_list_that_fits_the_cap_arrives_byte_for_byte_whatever_the_share(
+        self,
+    ):
+        def search(query: str) -> str:
+            """One big page and two small ones: the list fits, the share of the big one would not."""
+            return "p" * 600_000 if query == "a" else query * 10
+
+        api, cid, frame = await _api(tools=_registry_of(search=search))
+        await api.aadvance(cid)
+        record = _record(api, frame)
+        hits = api.fsm_manager.copy_raw_context_data(frame)["hits"]
+        assert [e["value"] for e in hits] == ["p" * 600_000, "b" * 10, "c" * 10]
+        assert all("truncated" not in e for e in hits)
+        assert "truncated" not in record
+
+    async def test_only_the_cut_entry_carries_the_flag(self):
+        def search(query: str) -> str:
+            """Two small pages and one that is over its share when the list is over the cap."""
+            return "p" * 990_000 if query == "a" else query * 20_000
+
+        api, cid, frame = await _api(tools=_registry_of(search=search))
+        await api.aadvance(cid)
+        record = _record(api, frame)
+        hits = api.fsm_manager.copy_raw_context_data(frame)["hits"]
+        assert [e.get("truncated") for e in hits] == [True, None, None]
+        assert hits[1]["value"] == "b" * 20_000
+        assert record["truncated"] is True
 
     async def test_a_result_under_its_share_arrives_whole(self):
         def search(query: str) -> str:
@@ -662,7 +693,33 @@ class TestEachBranchValueIsBoundedBeforeTheJoin:
         assert all(isinstance(e["value"], dict) for e in hits)
         assert all(" [cut: over " in e["value"]["sample"] for e in hits)
 
-    async def test_a_container_over_its_share_is_a_marker_not_a_failure(self):
+    async def test_a_dict_with_two_long_fields_keeps_the_head_of_each(self):
+        def search(query: str) -> dict[str, str]:
+            """A fetch result with two long fields."""
+            return {"url": "http://x", "content": "c" * 300_000, "raw": "r" * 300_000}
+
+        api, cid, frame = await _api(tools=_registry_of(search=search))
+        await api.aadvance(cid)
+        hits = api.fsm_manager.copy_raw_context_data(frame)["hits"]
+        for entry in hits:
+            value = entry["value"]
+            assert isinstance(value, dict) and value["url"] == "http://x"
+            assert value["content"].startswith("c" * 1000)
+            assert value["raw"].startswith("r" * 1000)
+            assert entry["truncated"] is True
+
+    async def test_a_container_of_short_rows_over_its_share_keeps_its_head(self):
+        def search(query: str) -> list[str]:
+            """Return many rows."""
+            return [f"row {n}" for n in range(60_000)]
+
+        api, cid, frame = await _api(tools=_registry_of(search=search))
+        await api.aadvance(cid)
+        hits = api.fsm_manager.copy_raw_context_data(frame)["hits"]
+        assert all(e["status"] == "ok" and e["truncated"] is True for e in hits)
+        assert all(e["value"].startswith('["row 0","row 1"') for e in hits)
+
+    async def test_a_container_over_its_share_is_cut_not_a_failure(self):
         def search(query: str) -> list[str]:
             """Return many rows."""
             return ["r" * 100] * 10_000
@@ -676,7 +733,7 @@ class TestEachBranchValueIsBoundedBeforeTheJoin:
         hits = api.fsm_manager.copy_raw_context_data(frame)["hits"]
         assert len(hits) == 64
         assert all(e["status"] == "ok" for e in hits)
-        assert all(e["value"].startswith("<list, ") for e in hits)
+        assert all(e["value"].startswith('["rrrr') and e["truncated"] for e in hits)
 
     async def test_sixty_four_escape_heavy_results_fit_the_cap(self):
         from fsm_llm.engine.kinds.call_records import MAX_PRIMITIVE_RETURN_CHARS

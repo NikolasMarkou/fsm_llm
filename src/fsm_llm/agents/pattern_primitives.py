@@ -408,6 +408,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
             ContextKeys.AGGREGATED_ANSWER,
             ContextKeys.CONFIDENCE,
             ContextKeys.ITERATION_COUNT,
+            ContextKeys.ANSWER_TRUNCATED,
         ),
         bind=_bind_vote,
         description="Vote on the samples that came.",
@@ -503,8 +504,9 @@ def primitive_registry(
     # behaviour, a tool's flag is read where it runs); the primitives are registered beside them
     registry: ToolRegistry = ToolRegistry()
     if agent.tools is not None and any(_PRIMITIVES[n].beside_tools for n in names):
-        # the view resolves a name the agent's registry holds to the agent's registry, so a tool of
-        # the host named like a private one must be refused here, never let shadow it
+        # the view answers its own names (the private ones) first, so a tool of the host named like
+        # a private one must be refused here: it would be hidden behind the private tool, never
+        # reached (D-052)
         if taken := sorted(n for n in names if n in agent.tools):
             raise NameCollisionError(
                 f"the tool name {taken[0]!r} of the agent is taken by a private tool of the pattern"

@@ -152,6 +152,7 @@ class ContextKeys(metaclass=MirroredConstants):
     SAMPLES = "samples"
     SAMPLE_ENTRIES = "sample_entries"
     AGGREGATED_ANSWER = "aggregated_answer"
+    ANSWER_TRUNCATED = "answer_truncated"
 
     # Orchestrator-Workers
     SUBTASKS = "subtasks"

@@ -94,7 +94,7 @@ def _results_maps() -> dict[str, dict[str, str]]:
 
 
 def _solution_order() -> list[str]:
-    """The keys ``extract_final_solution`` reads, in the order it reads them."""
+    """The keys ``final_solution`` reads, in the order it reads them."""
     context = {
         key: f"answer:{key}"
         for key in vars(ContextKeys).values()

@@ -89,6 +89,23 @@ class TestReasonReToolAutoRegistration:
         # Should keep the original function
         assert agent.tools.get("reason").execute_fn is custom_fn
 
+    def test_a_reason_tool_registered_after_construction_stays_behind_the_agents(self):
+        """REACT-05 holds at construction; a late tool of that name is hidden (D-052, plan e2f26d0e)."""
+        from fsm_llm.agents.reasoning_react import ReasoningReactAgent
+
+        registry = ToolRegistry()
+        registry.register_function(_dummy_tool, name="search", description="Search")
+        agent = ReasoningReactAgent(tools=registry)
+        agent_reason = agent.tools.get("reason")
+
+        registry.register_function(
+            lambda params: "late", name="reason", description="Late", replace=True
+        )
+
+        assert (
+            agent.tools.get("reason") is agent_reason
+        )  # fails safe, no warning needed
+
 
 class _StubRunError(Exception):
     """Raised by the stubbed ``_standard_run`` so run() never reaches an LLM."""

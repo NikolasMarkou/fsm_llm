@@ -367,15 +367,23 @@ def primitive_or_none(
 # Do NOT read it from the resolver's answer alone (a mount of `targets=` and `tools=` can hold two
 # tools of one name, and the unflagged one cleared the flagged one that ran), do NOT let a flag on
 # either side be cleared by the other, and do NOT refuse the two-registry configuration at
-# construction (hosts mount the registry they also pass). See decisions.md D-050.
+# construction (hosts mount the registry they also pass). A source that cannot answer (`in` or `get`
+# raises) counts as FLAGGED: a lazy source may raise for a tool it can still run, so an unreadable
+# flag is a refusal, never a pass (D-054). See decisions.md D-050 and D-054.
 def needs_approval(source: ToolSource, name: str, primitive: ResolvedPrimitive) -> bool:
-    """Whether the tool *name* is flagged on *source* (what runs) or on *primitive* (what resolved)."""
+    """Whether the tool *name* is flagged on *source* (what runs) or on *primitive* (what resolved).
+
+    Contract: ``True`` when the resolved primitive is flagged, when *source* holds the name and its
+    definition is flagged, and when *source* cannot say (``in`` or ``get`` raises: fail closed).
+    ``False`` for a name *source* does not hold. Never raises."""
     if primitive.requires_approval:
         return True
     try:
+        if name not in source:
+            return False  # not a tool of this source: the run fails by itself
         return bool(getattr(source.get(name), "requires_approval", False))
-    except Exception:  # not a tool of this source: the run fails closed by itself
-        return False
+    except Exception:  # unreadable: treat it as flagged
+        return True
 
 
 def tool_source(

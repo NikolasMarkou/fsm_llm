@@ -8,11 +8,12 @@ Interface contract:
 - ``bounded_value(value)``: a JSON-safe copy of a value a primitive (a tool) returns, capped at
   ``MAX_RETURN_VALUE_CHARS``. It is what the RECORD of a primitive call holds (prompts show
   it); the declared ``returns`` take the whole value, up to ``MAX_PRIMITIVE_RETURN_CHARS``.
-- ``branch_value_limit(count)`` and ``fitted_value(value, limit)``: the share of
-  ``MAX_PRIMITIVE_RETURN_CHARS`` of one of ``count`` branches of a ``parallel`` state, and a
-  JSON-safe copy of a branch value that fits it (a text is cut with a marker, also inside a
-  dict or list; a container still over it is a one-line marker), so the joined list always
-  fits the cap of a merged return.
+- ``within_return_cap(value)``, ``branch_value_limit(count)`` and ``fitted_value(value, limit)``:
+  whether a joined value is within ``MAX_PRIMITIVE_RETURN_CHARS``; the share of that cap of one
+  of ``count`` branches of a ``parallel`` state; and ``(copy, cut)``, a JSON-safe copy of a
+  branch value that fits the share (a text is cut with a marker, the longest texts of a dict or
+  list are cut to one size, a container with nothing left to cut is the head and the end of its
+  JSON), so a joined list over the cap fits it and says which entries were cut.
 - ``record_belongs(record, state_id)``: whether a value at a call state's result key is a
   record of ``state_id``, the one ownership rule of the executor and of ``settle``.
 - ``is_running_in_mode(record, state_id, mode)``: whether it is a ``running`` record of that
@@ -74,6 +75,7 @@ __all__ = [
     "record_belongs",
     "record_response",
     "refuse",
+    "within_return_cap",
 ]
 
 
@@ -100,38 +102,96 @@ def _json_size(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
 
 
+def within_return_cap(value: Any) -> bool:
+    """Whether *value* is at most ``MAX_PRIMITIVE_RETURN_CHARS`` characters of JSON, measured as
+    ``returns`` measures a merged value (compact, not ASCII-escaped)."""
+    return _json_size(value) <= MAX_PRIMITIVE_RETURN_CHARS
+
+
+#: A text whose JSON is at most this many characters is never cut (a cut marker is longer).
+_MIN_CUT_CHARS = 64
+
+
 def _cut_text(text: str, limit: int) -> str:
     """*text* cut in the middle so that it and its marker are at most *limit* characters of JSON.
 
-    The end is kept: the last line of a reply is often its answer."""
+    The end is kept: the last line of a reply is often its answer. The kept part shrinks in
+    proportion to the overshoot the escapes caused, so one newline costs one character."""
     marker = f" [cut: over {limit} characters] "
-    keep = max(limit - len(marker) - 2, 0)
+    available = max(
+        limit - len(marker) - 2, 0
+    )  # JSON characters left for the head and the end
+    keep = min(available, max(len(text) - 1, 0))
     while True:
         tail = text[len(text) - keep // 2 :] if keep // 2 else ""
         cut = text[: keep - keep // 2] + marker + tail
-        if keep == 0 or _json_size(cut) <= limit:
+        used = _json_size(cut) - len(marker) - 2
+        if used <= available or keep == 0:
             return cut
-        keep = keep * 3 // 4  # escapes (a control character is six) took room
+        keep = min(keep - 1, keep * available // used)
 
 
-def _cut_texts(node: Any, limit: int) -> Any:
-    """*node* with every text longer than *limit* cut (the depth is bounded by ``to_jsonable``)."""
-    if isinstance(node, str):
-        return node if _json_size(node) <= limit else _cut_text(node, limit)
-    if isinstance(node, dict):
-        return {key: _cut_texts(value, limit) for key, value in node.items()}
-    if isinstance(node, list):
-        return [_cut_texts(value, limit) for value in node]
-    return node
+def _text_leaves(node: Any) -> list[tuple[Any, Any]]:
+    """The ``(container, slot)`` of every text in *node* that is long enough to cut (iterative)."""
+    found: list[tuple[Any, Any]] = []
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        slots = (
+            current.items()
+            if isinstance(current, dict)
+            else enumerate(current)
+            if isinstance(current, list)
+            else ()
+        )
+        for slot, child in slots:
+            if isinstance(child, str):
+                if _json_size(child) > _MIN_CUT_CHARS:
+                    found.append((current, slot))
+            else:
+                stack.append(child)
+    return found
+
+
+def _shrunk(node: Any, limit: int) -> Any | None:
+    """*node* (a dict or list this call may change) with its longest texts cut to one common size so
+    that it fits *limit*, or ``None`` when no cut of its texts is enough.
+
+    The common size is the largest one that fits (a binary search): a short text is never touched,
+    the long ones are cut to the same length, so two long fields share the room. Keys, the shape
+    and the JSON stay valid."""
+    leaves = _text_leaves(node)
+    sizes = [_json_size(container[slot]) for container, slot in leaves]
+    base = _json_size(node)
+
+    def total(size: int) -> int:
+        return base - sum(max(0, own - size) for own in sizes)
+
+    if not sizes or total(_MIN_CUT_CHARS) > limit:
+        return None
+    low, high = _MIN_CUT_CHARS, max(sizes)
+    while low < high:  # the largest common size whose total fits
+        middle = (low + high + 1) // 2
+        if total(middle) <= limit:
+            low = middle
+        else:
+            high = middle - 1
+    for (container, slot), own in zip(leaves, sizes, strict=True):
+        if own > low:
+            container[slot] = _cut_text(container[slot], low)
+    return node if _json_size(node) <= limit else None
 
 
 # DECISION plan-2026-12-08T223831-e2f26d0e/D-049
 # The cap of a merged return is SHARED by the branches of a `parallel` state and each branch value is
 # bounded BEFORE the join. Do NOT apply `MAX_PRIMITIVE_RETURN_CHARS` to the joined list (three results
 # of 400,000 characters made parallel_react and self_consistency lose the whole batch and run the
-# tools again), do NOT cut a dict or list as text (its readers expect the shape: cut the texts in it,
-# else a one-line marker), do NOT measure a text by its length (escapes count in the JSON), and do NOT
-# keep only the head of a text (the last line of a sample is its answer). See decisions.md D-049.
+# tools again), do NOT cut when the whole list fits (what fits is returned byte for byte: the caller
+# applies the share only over the cap), do NOT hide a cut (an entry and the record carry `truncated`),
+# do NOT cut a dict or list as text while its texts can still shrink (its readers expect the shape),
+# do NOT replace a value by a marker with no content (the last resort is the head and the end of its
+# JSON), do NOT measure a text by its length (escapes count in the JSON), and do NOT keep only the
+# head of a text (the last line of a sample is its answer). See decisions.md D-049 and D-053.
 def branch_value_limit(count: int) -> int:
     """The most characters of JSON one of *count* branch values may take: an equal share of
     ``MAX_PRIMITIVE_RETURN_CHARS``, less the room of the entry around it. Never negative."""
@@ -139,26 +199,28 @@ def branch_value_limit(count: int) -> int:
     return max(share - _ENTRY_OVERHEAD_CHARS, 0)
 
 
-def fitted_value(value: Any, limit: int) -> Any:
-    """A JSON-safe copy of *value* of at most *limit* characters of JSON.
+def fitted_value(value: Any, limit: int) -> tuple[Any, bool]:
+    """``(copy, cut)``: a JSON-safe copy of *value* of at most *limit* characters of JSON, and
+    whether anything was cut.
 
-    Contract: a value that fits is returned whole. A text over *limit* is cut in the middle (its
-    head and its end stay, a marker between); a dict or list has each text in it cut to *limit*
-    less a little room and, when it is still over, becomes a one-line marker naming its type and
-    size (a cut would leave a shape no reader expects). Escapes count (a control character is six
-    characters of JSON). Never raises for a value ``to_jsonable`` accepts.
+    Contract: a value that fits is returned whole, ``cut`` false. A text over *limit* is cut in the
+    middle (its head and its end stay, a marker between). A dict or list over it keeps its keys and
+    its shape: its longest texts are cut to one common size (``_shrunk``). When no cut of its texts
+    is enough (many short rows), it becomes the head and the end of its compact JSON text, a string
+    with content. Escapes count (a control character is six characters of JSON). Never raises for
+    a value ``to_jsonable`` accepts.
     """
     safe = to_jsonable(value)
-    size = _json_size(safe)
-    if size <= limit:
-        return safe
+    if _json_size(safe) <= limit:
+        return safe, False
     if isinstance(safe, str):
-        return _cut_text(safe, limit)
+        return _cut_text(safe, limit), True
     if isinstance(safe, dict | list):
-        cut = _cut_texts(safe, max(limit - 64, 0))
-        if _json_size(cut) <= limit:
-            return cut
-    return f"<{type(value).__name__}, {size} characters of JSON, not returned>"
+        shrunk = _shrunk(safe, limit)
+        if shrunk is not None:
+            return shrunk, True
+    text = json.dumps(safe, ensure_ascii=False, separators=(",", ":"))
+    return _cut_text(text, limit), True
 
 
 # DECISION plan-2026-11-23T122249-baa37f40/D-025

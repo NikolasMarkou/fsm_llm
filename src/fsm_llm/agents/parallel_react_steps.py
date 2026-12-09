@@ -14,7 +14,8 @@ Interface contract:
   ``tool_status`` (the batch status:
   one timed-out call makes it ``unknown`` whatever else succeeded, else ``success`` when any call
   succeeded, else ``failed``). Every returned value is set. A call whose entry is missing (a batch and a
-  result list of another length) is not recorded. The text of a failed call names its reason code and
+  result list of another length) is not recorded. The text of a result its entry marks ``truncated`` starts with
+  a note that it was cut, and shows the head of what is left. The text of a failed call names its reason code and
   never the tool's own error. Never raises.
 """
 
@@ -34,6 +35,10 @@ __all__ = ["BATCH_STEPS", "record_batch"]
 BATCH_STEPS = "batch_steps"
 
 
+#: Said before the result of a call the engine cut to fit the batch (its entry says ``truncated``).
+_CUT_NOTE = "[this result was cut: it was over its share of what a batch may return]"
+
+
 def _shown(name: str, entry: Any) -> tuple[str, str]:
     """The observation text and the ``ToolRunStatus`` of one branch entry."""
     if not isinstance(entry, dict):
@@ -42,9 +47,12 @@ def _shown(name: str, entry: Any) -> tuple[str, str]:
             ToolRunStatus.FAILED,
         )
     if entry.get("status") == "ok":
-        return smart_truncate(
-            str(entry.get("value")), Defaults.MAX_OBSERVATION_LENGTH
-        ), ToolRunStatus.SUCCESS
+        shown = smart_truncate(str(entry.get("value")), Defaults.MAX_OBSERVATION_LENGTH)
+        if (
+            entry.get("truncated") is True
+        ):  # the engine cut it (D-053): say so, then show the head
+            shown = f"{_CUT_NOTE} {shown}"
+        return shown, ToolRunStatus.SUCCESS
     if entry.get("reason") == Reason.TOOL_TIMEOUT.value:
         text = f"Error: Tool {name!r} stopped waiting; its outcome is unknown"
         return f"{ToolObservationPrefix.OUTCOME_UNKNOWN} {text}", ToolRunStatus.UNKNOWN

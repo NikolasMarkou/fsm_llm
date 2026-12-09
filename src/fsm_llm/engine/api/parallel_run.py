@@ -37,9 +37,11 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
      holds ``value``, one entry ``{status, reason, value}`` per branch in order (``bounded_value``
      cuts the whole list: prompts show it), ``status`` ``ok`` only when every entry is ``ok``,
      else ``failed`` with reason ``branch_failed``. The value of each entry is bounded BEFORE the
-     join (``fitted_value``): each branch has an equal share of ``MAX_PRIMITIVE_RETURN_CHARS`` of
-     JSON (``branch_value_limit``), a text over its share is cut in the middle with a marker, so
-     the list always fits the cap and is always merged (D-049). ``returns`` maps a parent key to
+     join, and only when the whole list is over ``MAX_PRIMITIVE_RETURN_CHARS`` (a list that fits
+     is returned byte for byte): each branch then has an equal share of the cap
+     (``branch_value_limit``) and its value is cut to fit it (``fitted_value``), so the list always
+     fits the cap and is always merged (D-049). A cut entry carries ``truncated: true`` and so
+     does the final record (D-053): a cut value never reads as an unchanged ``ok``. ``returns`` maps a parent key to
      the output ``value``, the WHOLE list of entries, and it is merged even when a branch failed,
      so the next state decides what a partial result is worth. The exception text of a tool
      never reaches the record.
@@ -51,7 +53,7 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -60,11 +62,13 @@ from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import ParallelStateConfig, State
 from fsm_llm.core.definitions.results import form_record
 from fsm_llm.engine.kinds.call_records import (
+    MAX_PRIMITIVE_RETURN_CHARS,
     bounded_value,
     branch_value_limit,
     fitted_value,
     is_running_in_mode,
     record_belongs,
+    within_return_cap,
 )
 from fsm_llm.engine.kinds.parallel import (
     PARALLEL_MODE,
@@ -88,20 +92,42 @@ __all__ = ["settle_parallel"]
 
 def _entry(branch: Branch, outcome: Any, limit: int) -> dict[str, Any]:
     """The ``{status, reason, value}`` entry of a branch; *outcome* is ``NOT_RUN`` for a branch
-    that never started; its value fits *limit* characters of JSON (``fitted_value``)."""
+    that never started; its value fits *limit* characters of JSON (``fitted_value``) and, when
+    that cut it, the entry also carries ``truncated: true`` (an entry that was not cut has no
+    such key)."""
+    cut = False
     if branch.reason is not None:
         status, reason, value = Status.FAILED, branch.reason, None
     elif outcome is NOT_RUN:
         status, reason, value = Status.FAILED, Reason.CANCELLED, None
     elif outcome.success:
-        status, reason, value = Status.OK, None, fitted_value(outcome.result, limit)
+        status, reason = Status.OK, None
+        value, cut = fitted_value(outcome.result, limit)
     else:
         status, reason, value = Status.FAILED, failure_reason(outcome), None
-    return {
+    entry: dict[str, Any] = {
         "status": status.value,
         "reason": None if reason is None else reason.value,
         "value": value,
     }
+    if cut:
+        entry["truncated"] = True
+    return entry
+
+
+def _entries(plan: Plan, outcomes: Sequence[Any]) -> list[dict[str, Any]]:
+    """One entry per branch of *plan* (*outcomes* holds one result per branch that started, in
+    order). The whole list first; when it is over the cap of a merged return, each value is cut to
+    its equal share of the cap (D-049, D-053)."""
+    for limit in (MAX_PRIMITIVE_RETURN_CHARS, branch_value_limit(len(plan.branches))):
+        results = iter(outcomes)
+        entries = [
+            _entry(b, NOT_RUN if b.reason is not None else next(results), limit)
+            for b in plan.branches
+        ]
+        if within_return_cap(entries):
+            break
+    return entries
 
 
 # DECISION plan-2026-12-08T223831-e2f26d0e/D-031
@@ -163,10 +189,8 @@ async def settle_parallel(
     # the marker, then the branches: no await in between
     api.update_context(root_id, {key: {**record, STARTED: True}})
     with event_scope(api, root_id):
-        outcomes = iter(
-            await aoffload_all(
-                calls, limit=config.max_concurrency, cancelled=lambda: cancelled(api)
-            )
+        outcomes = await aoffload_all(
+            calls, limit=config.max_concurrency, cancelled=lambda: cancelled(api)
         )
     if not frame_is_top(api, root_id, top, state.id):
         logger.warning(
@@ -175,11 +199,7 @@ async def settle_parallel(
         )
         return False
 
-    limit = branch_value_limit(len(plan.branches))
-    entries = [
-        _entry(branch, NOT_RUN if branch.reason is not None else next(outcomes), limit)
-        for branch in plan.branches
-    ]
+    entries = _entries(plan, outcomes)
     for branch, entry in zip(plan.branches, entries, strict=True):
         if entry["status"] != Status.OK.value:
             logger.warning(
@@ -192,9 +212,10 @@ async def settle_parallel(
         status, reason = Status.FAILED, Reason.RETURN_KEYS_MISSING
     elif any(entry["status"] != Status.OK.value for entry in entries):
         status, reason = Status.FAILED, Reason.BRANCH_FAILED
-    final = form_record(
-        state.id, status, reason, value=bounded_value(entries), mode=PARALLEL_MODE
-    )
+    extra: dict[str, Any] = {"mode": PARALLEL_MODE}
+    if any(entry.get("truncated") for entry in entries):
+        extra["truncated"] = True  # a value was cut: the entry says which
+    final = form_record(state.id, status, reason, value=bounded_value(entries), **extra)
     api.update_context(root_id, {**(merged or {}), key: final})
     return True
 

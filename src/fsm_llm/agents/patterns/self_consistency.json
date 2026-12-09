@@ -185,6 +185,7 @@
               "samples": "value.samples",
               "aggregated_answer": "value.aggregated_answer",
               "confidence": "value.confidence",
+              "answer_truncated": "value.answer_truncated",
               "iteration_count": "value.iteration_count"
             },
             "on_failure": "done"

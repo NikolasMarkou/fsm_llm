@@ -11,10 +11,12 @@ Interface contract:
   starts nothing once the run's clock *deadline* (a ``time.monotonic()`` reading) has passed: that is an
   ``AgentTimeoutError``, kept in *holder* with any other run-ending error, and no later sample starts. The
   sample is the reply stripped (``""`` when blank). Raises whatever the conversation raises.
-- ``tally(context, aggregate) -> {samples, aggregated_answer, confidence, iteration_count}``: the vote over
+- ``tally(context, aggregate) -> {samples, aggregated_answer, confidence, iteration_count, answer_truncated}``: the vote over
   the ``ok`` entries of ``context["sample_entries"]`` (the join record of the fan-out), in sample order.
   *aggregate* maps the list of samples to the answer (``majority_vote`` by default); ``None`` is no answer
   (``""``). ``confidence`` is the share of samples whose final answer matches the answer's.
+  ``answer_truncated`` is true when the answer holds a sample the engine cut at its share of the cap of a
+  merged return (its entry says ``truncated``): the run is then judged ``truncated``, never ``ok``.
   ``AgentError`` when no sample came ("All samples failed") or *aggregate* raises or returns what is not
   text.
 - ``vote_key(sample) -> str``, ``majority_vote(samples) -> str``: the comparable form of a sample and the
@@ -138,14 +140,16 @@ def tally(
 ) -> dict[str, Any]:
     """The vote over the samples that came; see the module text."""
     entries = context.get(ContextKeys.SAMPLE_ENTRIES)
-    samples = [
-        value["sample"]
+    arrived = [
+        (value["sample"], entry.get("truncated") is True)
         for entry in (entries if isinstance(entries, list) else [])
         if isinstance(entry, dict)
         and entry.get("status") == "ok"
         and isinstance(value := entry.get("value"), dict)
         and isinstance(value.get("sample"), str)
     ]
+    samples = [text for text, _ in arrived]
+    cut_samples = [text.strip() for text, cut in arrived if cut and text.strip()]
     if not samples:
         raise AgentError(
             "All samples failed", details={"num_samples": len(entries or [])}
@@ -164,6 +168,8 @@ def tally(
     return {
         ContextKeys.SAMPLES: samples,
         ContextKeys.AGGREGATED_ANSWER: aggregated,
+        # the answer is, or holds, a sample the engine cut (D-053 of plan e2f26d0e)
+        ContextKeys.ANSWER_TRUNCATED: any(text in aggregated for text in cut_samples),
         ContextKeys.CONFIDENCE: votes / len(samples),
         ContextKeys.ITERATION_COUNT: len(samples),
     }

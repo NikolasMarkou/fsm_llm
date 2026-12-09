@@ -5132,7 +5132,7 @@
     "SelfConsistencyAgent": {
       "id": "self_consistency",
       "class": "fsm_llm.agents.self_consistency.SelfConsistencyAgent",
-      "fsm_digest": "d6e25ebaf86d319fd041c6990aa5a866dd8d4454b2b30e09d484c544b9230037"
+      "fsm_digest": "e75cd4594cda65075940e6885c27c992b98819be77e9bffa0bd176c99e3d33c1"
     }
   },
   "g3": {

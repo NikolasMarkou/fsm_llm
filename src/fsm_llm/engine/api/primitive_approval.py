@@ -9,7 +9,8 @@ Interface contract (``api`` is an ``API``; the approver is ``API(approver=)``, a
 ``engine.kinds.primitives.check_approver``):
 
 - ``review(api, root_id, top, state, config, record, data, target, flagged, inputs) ->
-  Review``. ``flagged`` is ``requires_approval`` of the tool definition, ``inputs`` the
+  Review``. ``flagged`` is ``needs_approval`` (``engine.kinds.primitives``): the flag of the resolved
+  primitive or of the tool on the source that runs it, and a source that cannot say counts as flagged; ``inputs`` the
   resolved inputs and ``data`` the raw context both were read from. The verdict:
 
   - run (``inputs`` set): run the tool now. ``gated`` says an approver granted this exact call;

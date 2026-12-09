@@ -85,8 +85,11 @@ class ReasoningReactAgent(ReactAgent):
         # DECISION plan-2026-09-29T103145-06a5ec0a/D-046: do NOT copy the
         # caller's tools into a plain ToolRegistry (drops a Caching/Retrying
         # subclass's execute) and do NOT intercept a user's own `reason` tool.
-        # REACT-05: a user tool named `reason` wins. The agent keeps it, runs
-        # it like any tool, and registers no reasoning tool.
+        # REACT-05: a user tool named `reason` wins AT CONSTRUCTION. The agent keeps it, runs
+        # it like any tool, and registers no reasoning tool. A `reason` tool the user registers
+        # on the registry AFTER the agent was built is hidden behind the agent's own: the
+        # overlay answers its own names first (D-052 of plan e2f26d0e), and that fails safe
+        # (the user's tool, flagged or not, cannot be reached through the agent).
         if name in tools:
             logger.warning(
                 f"ReasoningReactAgent: the registry already has a tool named "

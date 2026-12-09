@@ -50,6 +50,7 @@ from fsm_llm.agents.constants import Defaults, LogMessages
 from fsm_llm.agents.pattern_callables import GATE_CALLABLES, wrapped_callables
 from fsm_llm.agents.pattern_chain import chain_cut_off, keep_gate_turn
 from fsm_llm.agents.pattern_graph import (
+    answer_marked_cut,
     carried_cut_off,
     carry_cut_off,
     cut_observations,
@@ -367,8 +368,17 @@ class PatternAgent(BaseAgent):
         )
 
     def _carried_cut_off(self, api: API, conversation_id: str) -> dict[str, Any]:
-        """The cut-off record of the last speaking step of a graph run (``pattern_graph``); else ``{}``."""
-        return carried_cut_off(api, conversation_id) if self._graph else {}
+        """The cut-off record of the last speaking step of a graph run (``pattern_graph``); else ``{}``.
+
+        A run whose private vote marked its answer ``answer_truncated`` (a sample the engine cut at
+        its share of a merged return, D-053) is cut in its answer keys, like a reply cut at
+        ``max_tokens``."""
+        if not self._graph:
+            return {}
+        record = carried_cut_off(api, conversation_id)
+        if not record and answer_marked_cut(api, conversation_id):
+            return {"fields": list(self.envelope.body.run.answer_keys)}
+        return record
 
     def _step_ceiling(self, max_iterations: int) -> tuple[int, str]:
         """The core step ceiling: the graph rule in graph mode (a plan runner has its own,

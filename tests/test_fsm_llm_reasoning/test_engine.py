@@ -221,7 +221,7 @@ def _answer(context):
 
 
 class TestExtractFinalSolutionKeys:
-    """extract_final_solution must find results from every reasoning type
+    """final_solution must find results from every reasoning type
     after the call state merged them under their orchestrator-level keys."""
 
     def test_deductive_conclusion_found(self):
@@ -256,7 +256,7 @@ class TestExtractFinalSolutionKeys:
 
     def test_all_merge_keys_covered(self):
         """Every key a strategy returns (its ``results`` map) should be in the
-        extract_final_solution priority list (excluding confidence/metadata keys)."""
+        final_solution priority list (excluding confidence/metadata keys)."""
         # Collect the primary result keys from each reasoning type's merge branch
         merge_primary_keys = {
             ContextKeys.INTEGRATED_ANALYSIS,  # analytical
@@ -274,9 +274,7 @@ class TestExtractFinalSolutionKeys:
         for key in merge_primary_keys:
             ctx = {key: "test_value"}
             result = _answer(ctx)
-            assert result == "test_value", (
-                f"extract_final_solution does not check {key}"
-            )
+            assert result == "test_value", f"final_solution does not check {key}"
 
 
 class TestDeadCodeRemoved:

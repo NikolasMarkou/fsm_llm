@@ -171,12 +171,34 @@ class TestLargeSamples:
     """Plan e2f26d0e completion fix 9.4a: samples whose joined size passed the cap of a merged
     return (1,000,000 characters) ended the run as "All samples failed"."""
 
-    def test_three_samples_of_400000_characters_are_voted_on(self, monkeypatch):
+    def test_three_samples_of_400000_characters_are_voted_on_but_the_run_is_truncated(
+        self, monkeypatch
+    ):
         monkeypatch.setattr(
             _TAKE, lambda context, **_kw: {"sample": "s" * 400_000 + "\nAnswer: 42"}
         )
         result = _make_agent(3, 3).run("q")
 
-        assert result.success
         assert len(result.final_context["samples"]) == 3
         assert "Answer: 42" in result.answer  # the end of a cut sample stays
+        # the answer the engine cut in the middle is no ok answer (step 9.5, D-053)
+        assert not result.success
+        assert result.stop_reason == "truncated"
+        assert result.final_context["answer_truncated"] is True
+
+    def test_three_samples_that_fit_the_cap_whole_are_an_ok_answer(self, monkeypatch):
+        text = "s" * 300_000 + "\nAnswer: 42"
+        monkeypatch.setattr(_TAKE, lambda context, **_kw: {"sample": text})
+        result = _make_agent(3, 3).run("q")
+
+        assert result.success
+        assert result.answer == text
+        assert result.final_context["answer_truncated"] is False
+
+    def test_sixty_four_long_samples_are_not_an_ok_answer(self, monkeypatch):
+        text = ("Reasoning line. " * 1250) + "\nAnswer: 42"  # about 20,000 characters
+        monkeypatch.setattr(_TAKE, lambda context, **_kw: {"sample": text})
+        result = _make_agent(64, 8).run("q")
+
+        assert not result.success and result.stop_reason == "truncated"
+        assert result.answer.rstrip().endswith("Answer: 42")

@@ -335,8 +335,8 @@ _BUILTIN_DIGESTS = {
     ),
     # plan e2f26d0e step 10.1: the sample fan-out and the vote are a graph template (new identities)
     "self_consistency": (
-        "eae906223c6aab3136806381b6d9125d8748622d9ae2a17fec0d5054373fc0d1",
-        "529439e1b378d88a32f639d7cf14ac6e2a349db54a121b250b20985785321261",
+        "768486aee4d7e793cbbf46d9c96383d3bf4bc0d48e4a6436a3ab4c2191bfaec9",
+        "bf79c928da0ef203e897a80eb168c7c1e61d27e2a77eb90a73e2f78d769ad68d",
     ),
     # plan e2f26d0e step 10.2: the parallel tool batch is a graph template (new identities)
     "parallel_react": (

@@ -127,6 +127,7 @@ __all__ = [
     "CARRIED_CUT_OFF",
     "GRAPH_STEPS_PER_ITERATION",
     "GRAPH_STEP_MARGIN",
+    "answer_marked_cut",
     "carry_cut_off",
     "carried_cut_off",
     "cut_observations",
@@ -365,6 +366,17 @@ def carried_cut_off(api: Any, conversation_id: str) -> dict[str, Any]:
     )
     record = raw.get(CARRIED_CUT_OFF) if raw else None
     return dict(record) if isinstance(record, dict) else {}
+
+
+def answer_marked_cut(api: Any, conversation_id: str) -> bool:
+    """Whether the run's context says its answer holds a value the engine cut
+    (``ContextKeys.ANSWER_TRUNCATED`` is true; never raises for a conversation that is gone)."""
+    if conversation_id not in api.list_active_conversations():
+        return False
+    raw = api.fsm_manager.copy_raw_context_data(
+        api.get_sub_conversation_id(conversation_id)
+    )
+    return bool(raw) and raw.get(ContextKeys.ANSWER_TRUNCATED) is True
 
 
 def cut_observations(api: Any, conversation_id: str) -> None:
