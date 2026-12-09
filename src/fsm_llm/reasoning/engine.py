@@ -17,6 +17,7 @@ from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.engine.context import RunCancelledError, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.fsm.budget import check_turn_limits
+from fsm_llm.engine.kinds.primitives import check_tools, with_private_tools
 from fsm_llm.llm import interface_model, resolve_model
 from fsm_llm.logging import logger
 
@@ -32,7 +33,12 @@ from .constants import (
 from .definitions import ReasoningTrace
 from .engine_handlers import EngineHandlers, _end_quietly, _solve_log
 from .exceptions import ReasoningExecutionError
-from .handlers import ContextManager, OutputFormatter, ReasoningHandlers
+from .handlers import (
+    ContextManager,
+    OutputFormatter,
+    ReasoningHandlers,
+    private_primitives,
+)
 from .selection import classification_intents
 from .stream import SolveLock, SolveStream
 from .utilities import get_reasoning_fsm
@@ -200,9 +206,14 @@ class ReasoningEngine(EngineHandlers):
         # one beside it, so `model` goes only to an interface core builds.
         settings = llm_settings_for(self.api_kwargs, model=self.model)
         # Main orchestrator API: the call state of `execute_reasoning` pushes a strategy FSM as
-        # a frame of this API (plan baa37f40 D-031) and resolves its target in the registry
+        # a frame of this API (plan baa37f40 D-031) and resolves its target in the registry. A
+        # strategy frame applies its primitives through this API, so it holds the private ones.
+        kwargs = dict(self.api_kwargs)
+        kwargs["tools"] = with_private_tools(
+            private_primitives(), self.registry, check_tools(kwargs.get("tools"))
+        )
         self.orchestrator = API.from_definition(
-            self.main_fsm, **settings, targets=self.registry, **self.api_kwargs
+            self.main_fsm, **settings, targets=self.registry, **kwargs
         )
 
         # Classification API

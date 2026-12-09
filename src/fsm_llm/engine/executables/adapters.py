@@ -6,10 +6,8 @@ whose identity carries both digests.
 
 Interface contract:
 
-- ``FsmBodyExecutable(envelope, *, setup=None, tools=None, pins=None, approver=None)``: ``envelope`` is a parsed
-  ``FsmEnvelope``, ``StrategyEnvelope`` or ``ProcedureEnvelope``; ``setup(api)`` is an optional
-  seam called once per run on the fresh ``API`` before the conversation starts (the strategy
-  FSMs that need handlers register them there); ``tools`` are the PRIVATE primitives of the
+- ``FsmBodyExecutable(envelope, *, tools=None, pins=None, approver=None)``: ``envelope`` is a parsed
+  ``FsmEnvelope``, ``StrategyEnvelope`` or ``ProcedureEnvelope``; ``tools`` are the PRIVATE primitives of the
   executable (a ``ToolRegistry``, checked by ``check_tools``): what a ``call`` state of the body
   applies and nobody else is offered. Code binds them where it builds the executable, never a
   document; each run serves them beside the tools of its context (``with_private_tools``: a name
@@ -56,7 +54,7 @@ Interface contract:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -120,13 +118,11 @@ class FsmBodyExecutable:
         self,
         envelope: ExecutableEnvelope,
         *,
-        setup: Callable[[API], None] | None = None,
         tools: Any = None,
         pins: PinSink | None = None,
         approver: Any = None,
     ) -> None:
         self.envelope = envelope
-        self.setup = setup
         self.tools = check_tools(tools)
         self.pins = pins
         self.approver = check_approver(approver)
@@ -257,8 +253,6 @@ class FsmInstance:
                 tools=with_private_tools(owner.tools, context.registry, context.tools),
                 approver=owner.approver,
             )
-            if owner.setup is not None:
-                owner.setup(api)
             context.cancel.raise_if_cancelled()
             # a spent shared ledger refuses the run before the greeting (plan 7efd5cb4 D-007)
             if spent := context.ledger_detail():

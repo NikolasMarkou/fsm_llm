@@ -10,22 +10,18 @@ from collections.abc import Sequence
 from functools import cache
 from typing import Any
 
-from fsm_llm import API, clear_keys_on_entry
 from fsm_llm.constants import MESSAGE_TRUNCATION_SUFFIX
 from fsm_llm.logging import logger
+from fsm_llm.tools import ToolRegistry
+from fsm_llm.tools.models import handler_tool
 
 from .calculator import calculate
 from .constants import (
-    CALCULATION_STATE,
-    HYBRID_CLEARED_KEYS,
-    HYBRID_EVALUATION_STATE,
-    HYBRID_FIRST_STATE,
+    CALCULATE_TOOL,
     ContextKeys,
     Defaults,
     ErrorMessages,
-    HandlerNames,
     LogMessages,
-    OrchestratorStates,
     ReasoningType,
 )
 from .strategy_files import solution_keys
@@ -276,9 +272,9 @@ class ReasoningHandlers:
 
     @staticmethod
     def execute_calculation(context: dict[str, Any]) -> dict[str, Any]:
-        """Evaluate the ``calculation_expression`` (on entry to ``perform_calculation``).
+        """Evaluate the ``calculation_expression`` (the body of ``CALCULATE_TOOL``).
 
-        No LLM call, never raises (it is critical). Returns exactly
+        No LLM call, never raises. Returns exactly
         ``{calculation_result: value, calculation_error: None}`` or
         ``{calculation_result: None, calculation_error: reason}``.
         """
@@ -289,38 +285,6 @@ class ReasoningHandlers:
             ContextKeys.CALCULATION_RESULT: value,
             ContextKeys.CALCULATION_ERROR: error,
         }
-
-    # DECISION plan-2026-11-19T025425-51fde95b/D-052
-    # A refused calculation (``calculation_error_details``) is NO solution and ends
-    # with the fixed ``ErrorMessages.CALCULATION_REFUSED``, never the model's own
-    # arithmetic; the result and error keys are orchestrator handler-only keys,
-    # cleared on every attempt. Do NOT accept ``proposed_solution`` or
-    # ``final_solution`` text beside an error, do NOT make the keys claimable again,
-    # and do NOT grow ``engine.py`` for it (799 lines, cap 800).
-    @staticmethod
-    def finalize_calculation(context: dict[str, Any]) -> dict[str, Any]:
-        """On entry to ``final_answer``: a calculator run answers with its result.
-
-        ``final_solution`` is read first and is otherwise model-written, which cuts a
-        long number. Returns ``{final_solution: str(result)}`` for a ``simple_calculator``
-        solve with a numeric result (``0`` included, ``bool`` not); for one whose
-        expression was refused (``calculation_error_details``) the fixed
-        ``ErrorMessages.CALCULATION_REFUSED``, never model text; else ``{}``. Both keys
-        are handler-only and cleared on every attempt (D-052).
-        """
-        if (
-            context.get(ContextKeys.REASONING_TYPE_SELECTED)
-            != ReasoningType.SIMPLE_CALCULATOR.value
-        ):
-            return {}
-        reason = context.get(ContextKeys.CALCULATION_ERROR_DETAILS)
-        if reason:
-            message = ErrorMessages.CALCULATION_REFUSED.format(reason=reason)
-            return {ContextKeys.FINAL_SOLUTION: message}
-        result = context.get(ContextKeys.CALCULATION_RESULT)
-        if isinstance(result, bool) or not isinstance(result, (int, float)):
-            return {}
-        return {ContextKeys.FINAL_SOLUTION: str(result)}
 
     @staticmethod
     def validate_when_insights_ready(context: dict[str, Any]) -> dict[str, Any]:
@@ -340,23 +304,6 @@ class ReasoningHandlers:
         if not verdict[ContextKeys.VALIDATION_CHECKS]["has_insights"]:
             return {}
         return verdict
-
-    @staticmethod
-    def count_hybrid_loop(context: dict[str, Any]) -> dict[str, Any]:
-        """Count one exit of the hybrid strategy's critical_evaluation state.
-
-        Registered on that state's exit (PRE_TRANSITION, after the transition
-        was chosen), so the back edge reads the count of earlier exits: with
-        the count starting at 0 it runs at most ``Defaults.MAX_HYBRID_LOOPS``
-        times. Returns ``{hybrid_loop_count: previous + 1}`` (an unset count
-        is 0). Never raises.
-        """
-        # DECISION plan-2026-10-01T093600-944e2692/D-054: the count is a
-        # handler-only key. Do NOT ask the model to increment it again: a
-        # message-free bulk fills unset keys only, so a model-written count
-        # never moves and the back edge loops until the forced pop.
-        previous = context.get(ContextKeys.HYBRID_LOOP_COUNT) or 0
-        return {ContextKeys.HYBRID_LOOP_COUNT: int(previous) + 1}
 
     @staticmethod
     def update_reasoning_trace(context: dict[str, Any]) -> dict[str, Any]:
@@ -461,52 +408,26 @@ class ReasoningHandlers:
         return pruned_updates
 
 
-def register_strategy_handlers(api: API) -> None:
-    """Register the handlers two strategy FSMs need on ``api``.
+def private_primitives() -> ToolRegistry:
+    """The primitives the reasoning graphs apply and no caller is offered.
 
-    The calculator strategy needs its executor (``perform_calculation``) and
-    finalizer (``final_answer``); the hybrid strategy needs its key clearer and
-    its back-edge counter. ``ReasoningEngine`` calls this on its orchestrator
-    API; the handlers are keyed by state name, so an FSM without those states
-    never fires them. Not idempotent: a second call on one ``api`` registers
-    the four handlers again.
+    Contract: takes nothing and returns a NEW ``ToolRegistry`` on every call, holding
+    ``CALCULATE_TOOL`` (the ``call`` target of ``strategies/simple_calculator.json``): the tool
+    form of ``ReasoningHandlers.execute_calculation``, whose result is exactly
+    ``{calculation_result, calculation_error}`` and which never raises. It is bound by code: the
+    built-in ``reasoning.simple_calculator`` carries it (``FsmBodyExecutable(tools=)``) and
+    ``ReasoningEngine`` serves it to its orchestrator. A host that pushes that strategy from its
+    own ``call`` state passes it as ``API(tools=)``, else the strategy answers that the
+    calculator did not run.
     """
-    api.register_handler(
-        api.create_handler(HandlerNames.CALCULATOR_EXECUTOR)
-        .on_state_entry(CALCULATION_STATE)
-        .critical()
-        .do(ReasoningHandlers.execute_calculation)
-    )
-
-    api.register_handler(
-        api.create_handler(HandlerNames.CALCULATOR_FINALIZER)
-        .on_state_entry(OrchestratorStates.FINAL_ANSWER)
-        .do(ReasoningHandlers.finalize_calculation)
-    )
-
-    # DECISION plan-2026-11-05T134105-5ed71cf2/D-016: clear the hybrid
-    # body keys and needs_refinement on EVERY entry to the first hybrid
-    # state so the critical_evaluation back edge re-runs the analysis
-    # (core extracts only unset keys; without this the loop is a no-op
-    # and needs_refinement stays True). Do NOT add hybrid_loop_count
-    # here: it is handler-only and the counter bounds the loop (D-054).
-    # Same shape as the retry clear of ``ReasoningEngine._register_handlers``
-    # (D-053); the first entry finds nothing to clear.
-    api.register_handler(
-        clear_keys_on_entry(
-            HYBRID_CLEARED_KEYS,
-            state=HYBRID_FIRST_STATE,
-            name=HandlerNames.HYBRID_KEY_CLEARER,
+    return ToolRegistry().register(
+        handler_tool(
+            CALCULATE_TOOL,
+            ReasoningHandlers.execute_calculation,
+            reads=(ContextKeys.CALCULATION_EXPRESSION,),
+            writes=(ContextKeys.CALCULATION_RESULT, ContextKeys.CALCULATION_ERROR),
+            description="Evaluate one arithmetic expression",
         )
-    )
-
-    # Hybrid back-edge counter: strategy FSMs run on the orchestrator API,
-    # and only the hybrid FSM has this state.
-    api.register_handler(
-        api.create_handler(HandlerNames.HYBRID_LOOP_COUNTER)
-        .on_state_exit(HYBRID_EVALUATION_STATE)
-        .critical()
-        .do(ReasoningHandlers.count_hybrid_loop)
     )
 
 

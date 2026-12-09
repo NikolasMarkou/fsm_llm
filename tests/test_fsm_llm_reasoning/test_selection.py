@@ -524,7 +524,7 @@ class TestAStrategyMapCannotWriteAnOrchestratorKey:
     them for a declared `returns`)."""
 
     @pytest.mark.parametrize(
-        "key", ["hybrid_loop_count", "validation_result", "max_retries_reached"]
+        "key", ["calculation_result", "validation_result", "max_retries_reached"]
     )
     def test_a_map_naming_a_handler_only_key_never_writes_it(self, key: str) -> None:
         """Kills: `_mapped_returns` with no handler-only rule (the child's model value landed

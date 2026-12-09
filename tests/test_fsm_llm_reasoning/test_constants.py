@@ -132,9 +132,6 @@ class TestHandlerNames:
         assert HandlerNames.CONTEXT_PRUNER == "ContextPruner"
         assert HandlerNames.RETRY_LIMITER == "RetryLimiter"
         assert HandlerNames.RETRY_KEY_CLEARER == "RetryKeyClearer"
-        assert HandlerNames.HYBRID_LOOP_COUNTER == "HybridLoopCounter"
-        assert HandlerNames.CALCULATOR_EXECUTOR == "CalculatorExecutor"
-        assert HandlerNames.CALCULATOR_FINALIZER == "CalculatorFinalizer"
 
 
 class TestDefaults:
@@ -160,9 +157,6 @@ class TestDefaults:
         )
         assert solve_step_budget(call["max_steps"]) == 170
 
-    def test_hybrid_back_edge_limit(self):
-        assert Defaults.MAX_HYBRID_LOOPS == 2
-
 
 class TestHandlerOnlyKeys:
     """D-054 of plan 944e2692: the orchestrator's handler-owned keys."""
@@ -178,7 +172,6 @@ class TestHandlerOnlyKeys:
                 "solution_confidence",
                 "reasoning_type_selected",
                 "classified_problem_type",
-                "hybrid_loop_count",  # F3: a model claim must not reach final_context
                 "calculation_result",  # D-052 of plan 51fde95b: no bulk claim is the answer
                 "calculation_error_details",
                 "preferred_reasoning_type",  # review iter1: a bulk claim must not pick the strategy
@@ -189,9 +182,7 @@ class TestHandlerOnlyKeys:
         assert get_reasoning_fsm("orchestrator")["handler_only_keys"] == list(
             ORCHESTRATOR_HANDLER_ONLY_KEYS
         )
-        assert get_reasoning_fsm("hybrid")["handler_only_keys"] == [
-            ContextKeys.HYBRID_LOOP_COUNT
-        ]
+        assert "handler_only_keys" not in get_reasoning_fsm("hybrid")
         assert get_reasoning_fsm("simple_calculator")["handler_only_keys"] == [
             ContextKeys.CALCULATION_RESULT,
             ContextKeys.CALCULATION_ERROR,

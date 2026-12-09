@@ -18,9 +18,10 @@ Interface contract:
   baa37f40 D-030): a run returns every non-None key of ``results``, so a refused calculator
   expression returns ``calculation_error_details`` instead of failing the run, and a caller with
   no ``constraints`` runs. The orchestrator hands a pushed strategy its own ``call`` inputs (the
-  four problem keys); the contract's inputs do not limit them. ``simple_calculator`` and ``hybrid``
-  run with ``setup=register_strategy_handlers`` (their handlers are named in ``requires.handlers``);
-  the other seven run standalone. The result carries both identities.
+  four problem keys); the contract's inputs do not limit them. All nine run standalone and none
+  needs a handler: ``simple_calculator`` carries the private primitive its ``call`` state applies
+  (``handlers.private_primitives``, named in ``requires.tools``). The result carries both
+  identities.
 - ``reasoning.solve`` (kind ``pattern``): inputs ``problem`` (a ``str``, required), ``context`` (a
   mapping, optional) and ``preferred_reasoning_type`` (a ``str``, optional). One ``ReasoningEngine``
   is built per run (the context's interface and event log, else ``LLM_MODEL``) and closed in a
@@ -62,7 +63,7 @@ from fsm_llm.llm.failures import reason_of_llm_error
 from .constants import ContextKeys
 from .engine import ReasoningEngine
 from .exceptions import ReasoningExecutionError
-from .handlers import register_strategy_handlers
+from .handlers import private_primitives
 from .strategy_files import STRATEGY_ORDER, load_document, strategy_id
 
 __all__ = [
@@ -86,8 +87,7 @@ def _strategy_executable(name: str) -> FsmBodyExecutable:
             + "; ".join(report.errors[:5])
         )
     return FsmBodyExecutable(
-        envelope,
-        setup=register_strategy_handlers if envelope.requires.handlers else None,
+        envelope, tools=private_primitives() if envelope.requires.tools else None
     )
 
 

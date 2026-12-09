@@ -28,6 +28,10 @@ directory with ``git archive 474abff6 | tar -x -C DIR``, copy this file into
 --parent 474abff6<full hash> --out <repo>/tests/fixtures/role_overlay_request_bytes.json``.
 The run refuses to write when ``fsm_llm`` does not import from ``DIR/src`` (it prints the path).
 The file is written with ``\\n`` line ends, UTF-8, sorted keys, no timestamp and no path.
+
+One case was rewritten in place from the tree (plan e2f26d0e step 6.3): the calculator strategy
+applies a primitive from a ``call`` state, so ``reasoning/simple_calculator`` on a bare ``API`` is
+refused with ``MissingExecutorError``.
 """
 
 from __future__ import annotations

@@ -66,8 +66,7 @@ Interface contract:
   for a ``strategy``, its declared ``results`` as the target's own output map
   (``ResolvedTarget.returns``); ``None`` for a miss, a body that does not instantiate, a
   code-backed kind (``pattern``) and, whatever its kind, an executable whose
-  ``requires.handlers`` is non-empty unless it is a built-in strategy with a host ``setup`` (a
-  frame runs no handler). Never raises for a miss, never loads a module by the id and keeps no
+  ``requires.handlers`` is non-empty (a frame runs no handler). Never raises for a miss, never loads a module by the id and keeps no
   instance.
 - ``non_frame_kind(target_id) -> str | None``: ``"pattern"`` or ``"workflow"`` when the id names
   such an executable (never a frame, and a ``call`` state cannot run it), else ``None``; the call

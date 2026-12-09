@@ -23,12 +23,7 @@ from .constants import (
     OrchestratorStates,
 )
 from .exceptions import ReasoningClassificationError
-from .handlers import (
-    ContextManager,
-    ReasoningHandlers,
-    register_strategy_handlers,
-    retries_exhausted,
-)
+from .handlers import ContextManager, ReasoningHandlers, retries_exhausted
 from .selection import StrategyChoice
 
 
@@ -52,14 +47,14 @@ class EngineHandlers:
     def _register_handlers(self):
         """Register all handlers with proper configuration."""
         # DECISION plan-2026-10-01T093600-944e2692/D-058: the classifier,
-        # strategy selector, validator, retry limiter and hybrid loop counter
-        # are critical: their failure stops the solve (core raises it through
-        # the step, solve_problem wraps it as ReasoningExecutionError,
-        # chained). Do NOT drop `.critical()`: core's default
-        # handler_error_mode="continue" would log and skip the failure, so a
-        # spent classifier budget would fall back to the model's strategy, a
-        # missing strategy FSM would return a solve that ran no strategy, and
-        # a validator crash would stall validate_refine until the step budget.
+        # strategy selector, validator and retry limiter are critical: their
+        # failure stops the solve (core raises it through the step,
+        # solve_problem wraps it as ReasoningExecutionError, chained). Do NOT
+        # drop `.critical()`: core's default handler_error_mode="continue"
+        # would log and skip the failure, so a spent classifier budget would
+        # fall back to the model's strategy, a missing strategy FSM would
+        # return a solve that ran no strategy, and a validator crash would
+        # stall validate_refine until the step budget.
         # Do NOT set handler_error_mode="raise" on the APIs instead: the
         # pruner and tracer are best-effort and must not stop a solve.
         # Problem classifier
@@ -122,8 +117,6 @@ class EngineHandlers:
             .critical()
             .do(self._check_retry_limit)
         )
-
-        register_strategy_handlers(self.orchestrator)
 
     def _classify_problem(self, context: dict[str, Any]) -> dict[str, Any]:
         """

@@ -79,20 +79,9 @@ class ResolutionMixin:
         # `requires.handlers` alone, do NOT move it into the loader (an operator document that
         # lists handlers still runs standalone), do NOT judge it from a record: the executable's
         # own claims decide.
-        # DECISION plan-2026-11-24T043150-a555dcfe/D-014
-        # D-010 stands except for a built-in strategy that CARRIES a host binding: kind
-        # `strategy` with a non-None `setup` (code only, a document cannot set it; the reasoning
-        # host registers those handlers on the API that pushes the frame, engine.py:283). Do NOT
-        # exempt the kind alone: an operator strategy file that requires handlers has no
-        # binding and stays refused. A host that is not ReasoningEngine and pushes such a
-        # strategy must register the handlers itself.
         requires = getattr(executable, "requires", None)
-        if getattr(executable, "kind", None) in _NEVER_A_FRAME_KINDS or (
-            getattr(requires, "handlers", None)
-            and not (
-                getattr(executable, "kind", None) == "strategy"
-                and getattr(executable, "setup", None) is not None
-            )
+        if getattr(executable, "kind", None) in _NEVER_A_FRAME_KINDS or getattr(
+            requires, "handlers", None
         ):
             return None
         try:

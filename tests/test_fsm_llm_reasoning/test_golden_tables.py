@@ -44,11 +44,11 @@ _GOLDEN_FSMS = {
     # state with `choose`, `reasoning_push_pending` left `handler_only_keys`; the 51fde95b D-052
     # re-baseline (calculator keys in `handler_only_keys`) is inside it. Re-baselined again on
     # purpose (D-043 of plan baa37f40, step 27.1): `preferred_reasoning_type` is handler-only.
-    "orchestrator": "61df4d31274f48839c2e149dfafa313b53e9678c964871440df2dbcd565b87af",
+    "orchestrator": "9329529bbde6025b0e1273fa303e6a12f69713cbe31053c71c437cb3ddae030f",
     # Re-baselined on purpose (D-019 of plan baa37f40, step 5b): `recommend_strategy` classifies
     # through the nine closed intents; `test_classifier_intents` pins the file to its derivation.
     "classifier": "fe187a5446ca7564f7de07a9335169ff24c3de91b2f2ceee94818cff69bc29a5",
-    "simple_calculator": "5e74e1cb5164c203afafedc292131cc5553554c36d68fb2183f92a22bdf2f32b",
+    "simple_calculator": "d67e6e9c33e011a3db7973d82cc7c1b5578ea57a917ab3faf93220e5c3a181b3",
     # The eight chat strategies below were re-baselined on purpose (D-048 of plan 276ef57a, step 22):
     # every state declares a `context_scope`, so a 27b run no longer crosses the 30000 character
     # prompt cap; `test_strategy_scopes.py` pins the rule. `analytical` and `critical` moved again
@@ -61,7 +61,7 @@ _GOLDEN_FSMS = {
     "analogical": "460c17cab80123a9ac4633233768d32788f3d9855225530eae194a4abcd7dd3e",
     "creative": "846bf70709cd60ece55405ad4341789f4ccbc7f38355de5b83cd9f7b95f6a3ab",
     "critical": "0e47f00e8b8f4bb463dc2e2839bc649f8798f45ec585478e7b4c3397ec8b9c82",
-    "hybrid": "5ae2afb89faab61ff762576ceaafd650a8e2f2d4712be75c8abb5ae8c3b16615",
+    "hybrid": "a5b7bcd5588b1bfb8b942af084744249985ef90381e4ce559b532484679ce0fd",
 }
 _GOLDEN_TABLES = {
     "enum": "31951ae8800944462c4c7a9694df81db56fd68dddf414125bf6fef0b4353561d",

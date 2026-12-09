@@ -8,6 +8,7 @@ import json
 
 import pytest
 
+from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.reasoning.constants import (
     ContextKeys,
     Defaults,
@@ -20,6 +21,7 @@ from fsm_llm.reasoning.handlers import (
     OutputFormatter,
     ReasoningHandlers,
 )
+from fsm_llm.reasoning.utilities import get_reasoning_fsm
 
 
 class TestValidateSolution:
@@ -151,27 +153,6 @@ class TestNonStrProblemStatement:
         )
         assert result == expected
         assert result[ContextKeys.VALIDATION_CHECKS]["addresses_problem"] is True
-
-
-class TestCountHybridLoop:
-    """ReasoningHandlers.count_hybrid_loop counts critical_evaluation exits."""
-
-    def test_unset_count_starts_at_one(self):
-        assert ReasoningHandlers.count_hybrid_loop({}) == {
-            ContextKeys.HYBRID_LOOP_COUNT: 1
-        }
-
-    def test_count_increments(self):
-        ctx = {ContextKeys.HYBRID_LOOP_COUNT: 1}
-        assert ReasoningHandlers.count_hybrid_loop(ctx) == {
-            ContextKeys.HYBRID_LOOP_COUNT: 2
-        }
-
-    def test_none_count_is_zero(self):
-        ctx = {ContextKeys.HYBRID_LOOP_COUNT: None}
-        assert ReasoningHandlers.count_hybrid_loop(ctx) == {
-            ContextKeys.HYBRID_LOOP_COUNT: 1
-        }
 
 
 def _bare_engine() -> ReasoningEngine:
@@ -481,15 +462,32 @@ class TestExecuteCalculation:
         assert isinstance(out[_ERROR], str) and out[_ERROR]
 
 
-class TestFinalizeCalculation:
-    """On entry to final_answer a calculator run answers with its result, not the model's copy."""
+def _final_solution(context):
+    """What ``final_answer`` of the orchestrator sets over *context*."""
+    final = get_reasoning_fsm("orchestrator")["states"]["final_answer"]
+    return evaluate_logic(final["set"]["final_solution"], context)
+
+
+class TestTheFinalAnswerOfACalculatorSolve:
+    """Entering ``final_answer`` a calculator run answers with its result or its refusal,
+    never with the model's copy; any other solve keeps what it has (unset stays unset)."""
 
     @pytest.mark.parametrize(
         ("result", "text"), [(36, "36"), (0, "0"), (2**100, str(2**100)), (0.5, "0.5")]
     )
     def test_the_result_is_the_final_solution(self, result, text):
-        out = ReasoningHandlers.finalize_calculation({**_SELECTED, _RESULT: result})
-        assert out == {ContextKeys.FINAL_SOLUTION: text}
+        context = {**_SELECTED, _RESULT: result, ContextKeys.FINAL_SOLUTION: "35"}
+        assert _final_solution(context) == text
+
+    def test_a_refusal_is_the_final_solution(self):
+        context = {
+            **_SELECTED,
+            ContextKeys.CALCULATION_ERROR_DETAILS: "division by zero",
+            ContextKeys.FINAL_SOLUTION: "42",
+        }
+        assert _final_solution(context) == (
+            "The calculation could not be completed: division by zero"
+        )
 
     @pytest.mark.parametrize(
         "context",
@@ -498,9 +496,10 @@ class TestFinalizeCalculation:
             {ContextKeys.REASONING_TYPE_SELECTED: "analytical", _RESULT: 5},
             dict(_SELECTED),
             {**_SELECTED, _RESULT: None},
-            {**_SELECTED, _RESULT: True},
-            {**_SELECTED, _RESULT: "36"},
         ],
     )
-    def test_nothing_else_is_written(self, context):
-        assert ReasoningHandlers.finalize_calculation(context) == {}
+    @pytest.mark.parametrize("written", [None, "the model's text"])
+    def test_nothing_else_is_written(self, context, written):
+        if written is not None:
+            context = {**context, ContextKeys.FINAL_SOLUTION: written}
+        assert _final_solution(context) == written

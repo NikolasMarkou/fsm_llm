@@ -23,7 +23,6 @@
         "solution_confidence",
         "reasoning_type_selected",
         "classified_problem_type",
-        "hybrid_loop_count",
         "calculation_result",
         "calculation_error_details",
         "preferred_reasoning_type"
@@ -229,7 +228,57 @@
           ],
           "extraction_instructions": "\n            Present the final solution with complete context:\n\n            Set final_solution to:\n            - proposed_solution if validation_result is True\n            - proposed_solution with retry warning if max_retries_reached but solution exists\n            - 'Unable to find valid solution after maximum attempts' if no valid solution\n\n            Include:\n            - Complete reasoning_trace showing the path taken\n            - Summary of key insights and approach used\n\n            IMPORTANT: Do not ask questions or request additional input from the user. Present the final solution based on the reasoning process.\n            ",
           "response_instructions": "Present the final result clearly. Do not ask questions or request additional input from the user.",
-          "transitions": []
+          "transitions": [],
+          "set": {
+            "final_solution": {
+              "if": [
+                {
+                  "===": [
+                    {
+                      "var": "reasoning_type_selected"
+                    },
+                    "simple_calculator"
+                  ]
+                },
+                {
+                  "if": [
+                    {
+                      "var": "calculation_error_details"
+                    },
+                    {
+                      "cat": [
+                        "The calculation could not be completed: ",
+                        {
+                          "var": "calculation_error_details"
+                        }
+                      ]
+                    },
+                    {
+                      "!==": [
+                        {
+                          "var": "calculation_result"
+                        },
+                        null
+                      ]
+                    },
+                    {
+                      "cat": [
+                        {
+                          "var": "calculation_result"
+                        }
+                      ]
+                    },
+                    {
+                      "var": "final_solution"
+                    }
+                  ]
+                },
+                {
+                  "var": "final_solution"
+                }
+              ]
+            }
+          }
         }
       }
     }

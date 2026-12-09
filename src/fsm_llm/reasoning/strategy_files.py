@@ -105,6 +105,30 @@ def load_document(name: str) -> dict[str, Any]:
 # NOT list them in a state's required_context_keys (never extracted, the validator
 # warns). The rule moved here with the file from ``reasoning_modes/orchestrator.py``
 # (D-009 of plan baa37f40): a JSON file cannot hold the comment.
+#
+# DECISION plan-2026-12-08T223831-e2f26d0e/D-015
+# The calculator is a ``call`` state applying a private primitive, and ``record_calculation``
+# writes the two handler-only keys from the handler-only ``call_result`` with ``set``. A call that
+# did not run is a refused calculation. Do NOT write them through the call's ``returns`` (a
+# handler-only return is refused, and an extractable key would take model arithmetic), do NOT let
+# a failed call leave both keys unset (the model's own arithmetic would then be accepted), do NOT
+# gate the edge on the expression (a model that leaves it out spends every sub-step), and do NOT
+# bring the handlers back: a strategy runs wherever its primitive is served. See decisions.md D-015.
+#
+# DECISION plan-2026-11-19T025425-51fde95b/D-052
+# A refused calculation (``calculation_error_details``) is NO solution: ``final_answer`` of the
+# orchestrator sets the fixed refusal over whatever the model wrote, and a numeric result over
+# the model's copy of it (``0`` included; the model cut ``2 ** 100`` to 15 digits). The two keys
+# are orchestrator handler-only keys, cleared on every attempt. Do NOT accept
+# ``proposed_solution`` or ``final_solution`` text beside an error and do NOT make the keys
+# claimable again.
+#
+# DECISION plan-2026-11-05T134105-5ed71cf2/D-016: ``identify_components`` of ``hybrid`` clears the
+# body keys and ``needs_refinement`` on EVERY entry, so the ``critical_evaluation`` back edge
+# re-runs the analysis (core extracts only unset keys; without the clear the loop is a no-op and
+# the flag stays True). The back edge is bounded by ``visits.critical_evaluation`` (two loops). Do
+# NOT ask the model to count (plan 944e2692 D-054: a message-free bulk fills unset keys only, so a
+# model-written count never moves) and do NOT clear the keys built after the loop.
 def load_fsm(name: str) -> dict[str, Any]:
     """The FSM definition dict of *name* as a deep copy (``KeyError`` when unknown)."""
     if name not in FSM_NAMES:

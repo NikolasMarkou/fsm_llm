@@ -310,14 +310,20 @@ class TestTheRunContextCarriesTheResolver:
         with pytest.raises(TypeError, match="resolve_target"):
             RunContext(registry=object())  # type: ignore[arg-type]
 
-    def test_the_nested_api_of_a_run_is_given_the_resolver(self):
+    def test_the_nested_api_of_a_run_is_given_the_resolver(self, monkeypatch):
         """``FsmInstance.arun`` builds its own ``API``: it gets ``context.registry``."""
         resolver = _Fixed()
         seen: list[Any] = []
         registry = ExecutableRegistry()
         document = _doc("fsm", fsm=_call_definition(), inputs=(), outputs=())
         executable = registry.add_document(document)
-        executable.setup = lambda api: seen.append(api._targets)
+        built = API.from_definition
+
+        def spy(*args: Any, **kwargs: Any) -> API:
+            seen.append(kwargs["targets"])
+            return built(*args, **kwargs)
+
+        monkeypatch.setattr(API, "from_definition", spy)
         executable.run(
             {}, context=RunContext(llm_interface=_llm(), registry=resolver, max_steps=3)
         )

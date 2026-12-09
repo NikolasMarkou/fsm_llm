@@ -3,9 +3,6 @@
   "description": "Systematically combines multiple reasoning approaches for comprehensive problem solving with loop prevention mechanisms",
   "initial_state": "identify_components",
   "persona": "You are a master strategist who skillfully combines different reasoning approaches to tackle complex problems from multiple complementary angles.",
-  "handler_only_keys": [
-    "hybrid_loop_count"
-  ],
   "states": {
     "identify_components": {
       "id": "identify_components",
@@ -31,7 +28,19 @@
           "problem_type",
           "evaluation_results"
         ]
-      }
+      },
+      "clear": [
+        "problem_aspects",
+        "reasoning_map",
+        "analytical_breakdown",
+        "component_relationships",
+        "logical_conclusions",
+        "reasoning_chain",
+        "creative_insights",
+        "novel_approaches",
+        "evaluation_results",
+        "needs_refinement"
+      ]
     },
     "apply_analytical": {
       "id": "apply_analytical",
@@ -148,12 +157,9 @@
                   {
                     ">=": [
                       {
-                        "var": [
-                          "hybrid_loop_count",
-                          0
-                        ]
+                        "var": "visits.critical_evaluation"
                       },
-                      2
+                      3
                     ]
                   }
                 ]
@@ -181,12 +187,9 @@
                   {
                     "<": [
                       {
-                        "var": [
-                          "hybrid_loop_count",
-                          0
-                        ]
+                        "var": "visits.critical_evaluation"
                       },
-                      2
+                      3
                     ]
                   }
                 ]

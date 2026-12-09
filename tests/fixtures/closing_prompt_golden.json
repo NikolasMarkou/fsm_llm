@@ -496,12 +496,12 @@
   "none/plain": "4c7a916061af15f861040972a8c9113c19c6301f088570dc368236e8d6fda451"
  },
  "tests/fixtures/executables/reasoning/simple_calculator.json": {
-  "''/json": "1964a7d2055a341b3507c50ddaf01b0f49022273eeaa1c4651d5d07a337e4e7a",
-  "''/plain": "db67513b94e1a3daf38275db8acc96d45bb516e16d44fdef62c9c11c89d3a9cd",
-  "'hello'/json": "484936022e9e0a284ec702f96e7ca666cb5a69dd2ae32f495a22c33a48298cb4",
-  "'hello'/plain": "63f3a65406d431c423275530be54e54c7ff52cce284d05076dab0943bdbb617b",
-  "none/json": "488605a2f84360fec7e588940a750bbfd56908198162e7534d9c5566aba185db",
-  "none/plain": "256b894fc30cb2ad47b352eb2b362ec91eafaade5124b5bb254f8504ffa4de61"
+  "''/json": "6435bd79c3c149256404a01978d74e2e691e80953fd1984df4cf1a04ed51f3df",
+  "''/plain": "0142ce5867e7bccf0dd2000e663bb7dd706c6692d7dabcb119913c5afe9cb57c",
+  "'hello'/json": "f3a5365ddcee21b27cbe1d345ed2751f179a787bb5e816443d48c2346a7267eb",
+  "'hello'/plain": "f5a973875f92ffe74f71afe58fe19cb99970ce5bdd078a9bef80025d1be0c524",
+  "none/json": "c7ff3392ec68871c04dea51339eec8bfe833a35bd9ae87f6d401879839b7c942",
+  "none/plain": "78749da3a9e0bd833b5a5500691a40a8748180c2951ee2266ed66c8c11a068ac"
  },
  "tests/fixtures/meta_builds/appointment_9b_cli.json": {
   "''/json": "ce8037f97f0189193efb4955ce8008af530b09f6250e5d4b8850b99e154549d7",

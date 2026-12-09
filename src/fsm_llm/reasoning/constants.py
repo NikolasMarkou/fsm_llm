@@ -94,9 +94,8 @@ class ContextKeys:
     RETRY_COUNT = "retry_count"
     MAX_RETRIES_REACHED = "max_retries_reached"
 
-    # Hybrid strategy loop control (the critical_evaluation back edge)
+    # The hybrid strategy's back edge flag (critical_evaluation)
     NEEDS_REFINEMENT = "needs_refinement"
-    HYBRID_LOOP_COUNT = "hybrid_loop_count"
 
     # Simple calculator specific
     CALCULATION_EXPRESSION = "calculation_expression"
@@ -176,7 +175,6 @@ ORCHESTRATOR_HANDLER_ONLY_KEYS: tuple[str, ...] = (
     ContextKeys.SOLUTION_CONFIDENCE,
     ContextKeys.REASONING_TYPE_SELECTED,
     ContextKeys.CLASSIFIED_PROBLEM_TYPE,
-    ContextKeys.HYBRID_LOOP_COUNT,
     ContextKeys.CALCULATION_RESULT,
     ContextKeys.CALCULATION_ERROR_DETAILS,
     ContextKeys.PREFERRED_REASONING_TYPE,
@@ -194,35 +192,8 @@ SOLVE_DRIVER_KEYS: tuple[str, ...] = (
     ContextKeys.CLASSIFIED_PROBLEM_TYPE,
 )
 
-# The calculator state whose entry evaluates the extracted expression.
-CALCULATION_STATE = "perform_calculation"
-
-# The hybrid strategy state whose exit the loop counter handler counts; its
-# back edge to the first hybrid state runs at most Defaults.MAX_HYBRID_LOOPS
-# times.
-HYBRID_EVALUATION_STATE = "critical_evaluation"
-
-# The first hybrid state, where the critical_evaluation back edge re-enters.
-HYBRID_FIRST_STATE = "identify_components"
-
-# Keys the looped hybrid states extract, plus the refinement flag. Core
-# extracts a key only while it is unset, so without clearing them on every
-# entry to HYBRID_FIRST_STATE the back edge re-runs no extraction and the
-# flag stays True. ``hybrid_loop_count`` is NOT here: it is handler-only and
-# must survive the loop (D-054). Keys built after the loop
-# (``integrated_solution``, ``final_hybrid_solution``) are not here either.
-HYBRID_CLEARED_KEYS: tuple[str, ...] = (
-    ContextKeys.PROBLEM_ASPECTS,
-    ContextKeys.REASONING_MAP,
-    ContextKeys.ANALYTICAL_BREAKDOWN,
-    ContextKeys.COMPONENT_RELATIONSHIPS,
-    ContextKeys.LOGICAL_CONCLUSIONS,
-    ContextKeys.REASONING_CHAIN,
-    ContextKeys.CREATIVE_INSIGHTS,
-    ContextKeys.NOVEL_APPROACHES,
-    ContextKeys.EVALUATION_RESULTS,
-    ContextKeys.NEEDS_REFINEMENT,
-)
+# The private primitive the calculator strategy applies (``handlers.private_primitives``).
+CALCULATE_TOOL = "reasoning_calculate"
 
 
 class HandlerNames:
@@ -235,10 +206,6 @@ class HandlerNames:
     CONTEXT_PRUNER = "ContextPruner"
     RETRY_LIMITER = "RetryLimiter"
     RETRY_KEY_CLEARER = "RetryKeyClearer"
-    HYBRID_LOOP_COUNTER = "HybridLoopCounter"
-    HYBRID_KEY_CLEARER = "HybridKeyClearer"
-    CALCULATOR_EXECUTOR = "CalculatorExecutor"
-    CALCULATOR_FINALIZER = "CalculatorFinalizer"
 
 
 class Defaults:
@@ -255,7 +222,6 @@ class Defaults:
     PRUNE_STRING_MAX_LENGTH = 1000  # Truncate strings beyond this length
     MAX_CLASSIFICATION_STEPS = 10  # Steps budget of the classifier FSM run
     MAX_TOTAL_STEPS = 50  # Orchestrator steps of one solve
-    MAX_HYBRID_LOOPS = 2  # Times the hybrid critical_evaluation back edge runs
     # Characters of a strategy description kept as ONE line for a closed intent, a type listing
     # and the CLI (``fsm_llm.text.capped_line``); the llm_description precedent of core.
     STRATEGY_DESCRIPTION_CHARS = 300
@@ -277,9 +243,6 @@ class ErrorMessages:
     """Standard error messages."""
 
     MAX_RETRIES_EXCEEDED = "Maximum retry attempts exceeded"
-    #: The answer of a calculator solve whose expression was refused on every
-    #: attempt; ``{reason}`` is one of the calculator's fixed refusals.
-    CALCULATION_REFUSED = "The calculation could not be completed: {reason}"
     FSM_NOT_FOUND = "FSM definition not found: {name}"
 
 

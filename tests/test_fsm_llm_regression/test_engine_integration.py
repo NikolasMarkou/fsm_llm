@@ -121,8 +121,8 @@ class TestReasoningEngineIntegration:
             fsm_dict = get_reasoning_fsm(fsm_name)
             fsm_def = FSMDefinition(**fsm_dict)
             for state_id, state in fsm_def.states.items():
-                if (fsm_name, state_id) == ("simple_calculator", "perform_calculation"):
-                    continue  # a handler writes its keys: nothing to extract
+                if (fsm_name, state_id) == ("simple_calculator", "record_calculation"):
+                    continue  # its `set` writes the keys: nothing to extract
                 if state.call is not None:
                     continue  # a call state declares no extraction (D-031)
                 assert state.extraction_instructions is not None, (

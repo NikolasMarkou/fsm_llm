@@ -36,6 +36,8 @@ A sixth deliberate delta (plan 791517ca step 9.2, D-017 of that plan): the obser
 
 A seventh deliberate delta (plan e2f26d0e step 4, D-009 of that plan): the shipped ``react.json`` writes its shared loop edges once through ``$each``, so its TEMPLATE identity moved. Only the ``template_identity`` leaf of `PG-adapters` `pattern_react_ok`, `pattern_react_seconds` and `pattern_react_cancelled` was rewritten; every instance identity, ``fsm_id`` and request hash is unchanged.
 
+An eighth deliberate delta (plan e2f26d0e step 6.3, D-015 of that plan): the reasoning strategy handlers are gone. Six cases were rewritten in place from the tree, and only these leaves: the `events` of `PG-adapters` `solve_ok` and of `PG-reasoning` `analytical_ok`, `deductive_ok`, `retry_loop` and `stream_ok` lost the one `handler` record of the calculator finalizer; `PG-reasoning` `calculator_ok` `events` holds the primitive call (`executable/resolve`, `tool/call`, `tool/result`, two `context/record`) and one more child turn instead of the executor handler record, and its `requests[34]` to `requests[39]` moved with the identity of the calculator file alone (the prompts are equal once digests are masked).
+
 The file also holds one class per runner (the agent, the reasoning engine) and the cross-runner
 acceptance (step 8): ``TestOneLog``, ``TestOneCancel``, ``TestOneBudget``,
 ``TestOneBudgetOverARunLoop``, ``TestThreeThreadsOneLedger`` and ``TestNoGrant`` run an agent, a
@@ -840,7 +842,7 @@ class TestReasoningUnderContext:
     @pytest.mark.parametrize("how", ["solve", "stream"])
     @pytest.mark.parametrize(
         ("script", "orchestrator", "classifier"),
-        [(sc._VALID_SCRIPT, 7, 3), (sc._CALC_SCRIPT, 6, 3)],
+        [(sc._VALID_SCRIPT, 7, 3), (sc._CALC_SCRIPT, 7, 3)],
         ids=["deductive", "calculator"],
     )
     def test_both_run_loops_are_hooked_and_the_ledger_counts_every_step(

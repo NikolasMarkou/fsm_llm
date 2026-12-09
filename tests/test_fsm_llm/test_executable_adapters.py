@@ -668,7 +668,7 @@ class TestTheSyncName:
         assert inner.func.attr == "arun"
 
 
-# ---- instantiation, setup, pins, the log ----------------------------------------------------------
+# ---- instantiation, pins, the log -----------------------------------------------------------------
 
 
 class _Pins:
@@ -682,7 +682,7 @@ class _Pins:
         self.events.append("unpin")
 
 
-class TestInstanceSetupPinsLog:
+class TestInstancePinsLog:
     def test_variables_fill_the_body_and_the_record_rebuilds_it(self) -> None:
         fsm = _fsm()
         fsm["states"]["a"]["response_instructions"] = "Greet the {{tone}} way."
@@ -718,20 +718,6 @@ class TestInstanceSetupPinsLog:
         gc.collect()
         assert ref() is None
         assert not any(isinstance(v, FsmInstance) for v in vars(exe).values())
-
-    def test_setup_runs_once_per_run_on_the_fresh_api_before_the_conversation(
-        self,
-    ) -> None:
-        seen: list[tuple[API, int]] = []
-
-        def setup(api: API) -> None:
-            seen.append((api, len(api.list_active_conversations())))
-
-        exe = FsmBodyExecutable(parse_executable(_doc()), setup=setup)
-        assert exe.run({"topic": "t"}, context=_context()).success
-        assert exe.run({"topic": "t"}, context=_context()).success
-        assert len(seen) == 2 and seen[0][0] is not seen[1][0]
-        assert [n for _, n in seen] == [0, 0]
 
     @pytest.mark.parametrize("outcome", ["ok", "provider", "bug", "cancel"])
     def test_pins_are_taken_around_the_run_and_always_released(

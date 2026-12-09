@@ -45,7 +45,6 @@ from fsm_llm.reasoning import ReasoningEngine, ReasoningExecutionError
 from fsm_llm.reasoning import executables as module
 from fsm_llm.reasoning.constants import ContextKeys
 from fsm_llm.reasoning.executables import SOLVE_ID, builtin_executables, strategy_id
-from fsm_llm.reasoning.handlers import register_strategy_handlers
 from fsm_llm.reasoning.strategy_files import STRATEGY_ORDER, strategy_facts
 from fsm_llm.reasoning.utilities import get_reasoning_fsm
 from fsm_llm.testing import ScriptedLLM
@@ -56,7 +55,6 @@ REPO = Path(__file__).resolve().parents[2]
 # The contract of a strategy is the problem alone (D-030 of plan baa37f40, step 14): the
 # orchestrator hands a pushed strategy its own `call` inputs, frame mode reads no contract.
 INPUTS = {"problem_statement": "Is Socrates mortal?"}
-NEEDS_HANDLERS = {"simple_calculator", "hybrid"}
 
 
 def test_the_module_under_test_is_this_checkout() -> None:
@@ -136,17 +134,17 @@ class TestTheSource:
         # the body is the engine's own FSM, not a copy that can drift
         assert exe.envelope.body.fsm == get_reasoning_fsm(name)
 
-    def test_only_the_two_that_need_handlers_get_the_setup_seam(self) -> None:
+    def test_no_strategy_needs_a_handler_and_one_carries_a_primitive(self) -> None:
         registry = _registry()
         for name in STRATEGY_ORDER:
             exe = registry.get(strategy_id(name))
             assert isinstance(exe, FsmBodyExecutable)
-            if name in NEEDS_HANDLERS:
-                assert exe.setup is register_strategy_handlers
-                assert exe.requires.handlers
+            assert exe.requires.handlers == [], name
+            if name == "simple_calculator":
+                assert exe.requires.tools == ["reasoning_calculate"]
+                assert [t.name for t in exe.tools.list_tools()] == exe.requires.tools
             else:
-                assert exe.setup is None
-                assert exe.requires.handlers == []
+                assert exe.tools is None, name
 
     def test_importing_the_package_loads_no_executable_module(self) -> None:
         code = (
@@ -208,13 +206,25 @@ class TestStrategiesRunStandalone:
         assert result.handle
         assert llm.unexpected == []
 
-    def test_a_calculator_run_computes_through_its_handler(self) -> None:
+    def test_a_calculator_run_computes_through_its_primitive(self) -> None:
         result = (
             _registry()
             .get("reasoning.simple_calculator")
             .run(INPUTS, context=RunContext(llm_interface=_llm("simple_calculator")))
         )
         assert result.outputs == {"calculation_result": 36, "proposed_solution": 36}
+
+    def test_a_calculator_with_no_primitive_says_so_and_computes_nothing(self) -> None:
+        exe = _registry().get("reasoning.simple_calculator")
+        assert isinstance(exe, FsmBodyExecutable)
+        context = RunContext(
+            llm_interface=_llm("simple_calculator"), registry=ExecutableRegistry()
+        )
+        result = FsmBodyExecutable(exe.envelope).run(INPUTS, context=context)
+        assert result.status is Status.OK
+        assert result.outputs == {
+            "calculation_error_details": "the calculator did not run"
+        }
 
     def test_the_instance_identity_is_the_digest_of_the_engines_own_fsm(self) -> None:
         exe = _registry().get("reasoning.deductive")
@@ -252,7 +262,7 @@ class TestStrategiesRunStandalone:
 
 
 class TestTheHybridLoopIsBounded:
-    def test_a_run_that_always_needs_refinement_ends_within_the_counters_bound(
+    def test_a_run_that_always_needs_refinement_ends_within_the_files_bound(
         self,
     ) -> None:
         exe = _registry().get("reasoning.hybrid")
@@ -262,14 +272,21 @@ class TestTheHybridLoopIsBounded:
         assert result.detail["steps"] < DEFAULT_EXECUTABLE_MAX_STEPS
         assert result.detail["final_state"] == "finalize_hybrid"
 
-    def test_without_the_setup_seam_the_loop_spends_the_whole_budget(self) -> None:
-        """The mutant of the seam: the same body with no handlers never ends on its own."""
+    def test_the_body_alone_bounds_the_loop(self) -> None:
+        """No code binding at all: the same steps as the registered strategy."""
         exe = _registry().get("reasoning.hybrid")
         assert isinstance(exe, FsmBodyExecutable)
-        bare = FsmBodyExecutable(exe.envelope)  # no setup
-        llm = _llm("hybrid", needs_refinement=True)
-        result = bare.run(INPUTS, context=RunContext(llm_interface=llm, max_steps=25))
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+        runs = [
+            e.run(
+                INPUTS,
+                context=RunContext(
+                    llm_interface=_llm("hybrid", needs_refinement=True), max_steps=25
+                ),
+            )
+            for e in (exe, FsmBodyExecutable(exe.envelope))
+        ]
+        assert [r.status for r in runs] == [Status.OK, Status.OK]
+        assert runs[0].detail["steps"] == runs[1].detail["steps"] == 16
 
 
 # ---- reasoning.solve ---------------------------------------------------------------------------

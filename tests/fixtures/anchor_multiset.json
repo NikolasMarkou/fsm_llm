@@ -2229,6 +2229,21 @@
       "delta": 1,
       "reason": "step 6.2: new anchor on the private tool union",
       "token": "plan-2026-12-08T223831-e2f26d0e/D-014"
+    },
+    {
+      "delta": -1,
+      "reason": "step 6.3: the reasoning strategy handlers and the frame exemption are deleted; D-052 and 5ed71cf2 D-016 moved to strategy_files.py with the rules, a555dcfe D-014 and one 944e2692 D-054 (the loop counter) go with their code; new D-015",
+      "token": "plan-2026-10-01T093600-944e2692/D-054"
+    },
+    {
+      "delta": -1,
+      "reason": "step 6.3: the reasoning strategy handlers and the frame exemption are deleted; D-052 and 5ed71cf2 D-016 moved to strategy_files.py with the rules, a555dcfe D-014 and one 944e2692 D-054 (the loop counter) go with their code; new D-015",
+      "token": "plan-2026-11-24T043150-a555dcfe/D-014"
+    },
+    {
+      "delta": 1,
+      "reason": "step 6.3: the reasoning strategy handlers and the frame exemption are deleted; D-052 and 5ed71cf2 D-016 moved to strategy_files.py with the rules, a555dcfe D-014 and one 944e2692 D-054 (the loop counter) go with their code; new D-015",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-015"
     }
   ]
 }

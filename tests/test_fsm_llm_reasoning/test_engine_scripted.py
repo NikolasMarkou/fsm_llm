@@ -26,6 +26,7 @@ from fsm_llm.core.definitions import (
     ResponseGenerationRequest,
     ResponseGenerationResponse,
 )
+from fsm_llm.core.names import NameCollisionError
 from fsm_llm.llm import LLMInterface
 from fsm_llm.reasoning import (
     ReasoningClassificationError,
@@ -33,15 +34,14 @@ from fsm_llm.reasoning import (
     ReasoningExecutionError,
 )
 from fsm_llm.reasoning.constants import (
-    HYBRID_CLEARED_KEYS,
-    HYBRID_EVALUATION_STATE,
     ORCHESTRATOR_HANDLER_ONLY_KEYS,
     ContextKeys,
     Defaults,
     OrchestratorStates,
     ReasoningType,
 )
-from fsm_llm.reasoning.handlers import ReasoningHandlers
+from fsm_llm.reasoning.handlers import ReasoningHandlers, private_primitives
+from fsm_llm.reasoning.utilities import get_reasoning_fsm
 from fsm_llm.testing import final_reply
 
 _PROBLEM = "Is the argument valid? All men are mortal; Socrates is a man."
@@ -493,16 +493,23 @@ _HYBRID_SCRIPT: dict[str, Any] = {
 }
 
 
-class TestHybridLoopCounter:
-    """The hybrid back edge runs at most MAX_HYBRID_LOOPS times (D-054)."""
+# The state the hybrid back edge leaves from, and the loops the file allows it.
+_EVALUATION = "critical_evaluation"
+_HYBRID_LOOPS = 2
+
+
+class TestHybridLoopBound:
+    """The hybrid back edge runs twice at most: the file bounds it by the visit counter."""
 
     def test_the_back_edge_runs_at_most_twice(self):
-        # The model always asks for refinement and keeps resetting the count.
+        # The model always asks for refinement and tries to reset the counter.
+        reset = {_EVALUATION: 0}
         llm = _ClaimingLLM(
             _HYBRID_SCRIPT,
             claims={
                 ContextKeys.NEEDS_REFINEMENT: True,
-                ContextKeys.HYBRID_LOOP_COUNT: 0,
+                "visits": reset,
+                "_visits": reset,
             },
         )
         _solution, trace_info = _engine(llm).solve_problem(
@@ -511,10 +518,10 @@ class TestHybridLoopCounter:
         )
         context = trace_info["final_context"]
 
-        # One pass plus MAX_HYBRID_LOOPS refinements, then on to the terminal.
-        passes = 1 + Defaults.MAX_HYBRID_LOOPS
+        # One pass plus the refinements, then on to the terminal.
+        passes = 1 + _HYBRID_LOOPS
         assert _replies_from(llm, "identify_components") == passes
-        assert _replies_from(llm, HYBRID_EVALUATION_STATE) == passes
+        assert _replies_from(llm, _EVALUATION) == passes
         assert _replies_from(llm, "finalize_hybrid") == 1
         assert _the_call(context)["status"] == "ok"
         assert _the_call(context)["target"] == "reasoning.hybrid"
@@ -549,28 +556,25 @@ class TestHybridRefinementReExtracts:
     def test_each_body_key_is_requested_once_per_pass(self):
         llm, _context = self._solve()
 
-        passes = 1 + Defaults.MAX_HYBRID_LOOPS
+        passes = 1 + _HYBRID_LOOPS
         for key in _HYBRID_BODY_KEYS:
             assert len(llm.field_requests(key)) == passes, key
 
     def test_the_loop_still_ends_at_the_cap(self):
         llm, context = self._solve()
 
-        passes = 1 + Defaults.MAX_HYBRID_LOOPS
+        passes = 1 + _HYBRID_LOOPS
         assert _the_call(context)["target"] == "reasoning.hybrid"
         assert _the_call(context)["status"] == "ok"
-        assert _replies_from(llm, HYBRID_EVALUATION_STATE) == passes
+        assert _replies_from(llm, _EVALUATION) == passes
         assert _replies_from(llm, "finalize_hybrid") == 1
 
     def test_the_cleared_set_is_the_body_plus_the_refinement_flag(self):
-        assert set(HYBRID_CLEARED_KEYS) == {
-            *_HYBRID_BODY_KEYS,
-            ContextKeys.NEEDS_REFINEMENT,
-        }
-        # Counter stays handler-only (D-054); later keys are not looped.
-        assert ContextKeys.HYBRID_LOOP_COUNT not in HYBRID_CLEARED_KEYS
-        assert ContextKeys.INTEGRATED_SOLUTION not in HYBRID_CLEARED_KEYS
-        assert ContextKeys.FINAL_HYBRID_SOLUTION not in HYBRID_CLEARED_KEYS
+        cleared = get_reasoning_fsm("hybrid")["states"]["identify_components"]["clear"]
+        assert set(cleared) == {*_HYBRID_BODY_KEYS, ContextKeys.NEEDS_REFINEMENT}
+        # Keys built after the loop are not looped.
+        assert ContextKeys.INTEGRATED_SOLUTION not in cleared
+        assert ContextKeys.FINAL_HYBRID_SOLUTION not in cleared
 
 
 # problem_components never arrives: problem_analysis never leaves.
@@ -810,9 +814,9 @@ _CALC_SCRIPT: dict[str, Any] = {
 
 
 class TestCalculatorEvaluatesTheExpression:
-    """The calculator strategy asks the model for one expression; a handler evaluates it."""
+    """The calculator strategy asks the model for one expression; a program evaluates it."""
 
-    def test_the_handler_computes_what_the_model_only_wrote_down(self):
+    def test_the_program_computes_what_the_model_only_wrote_down(self):
         claims = {_CALC: 999, ContextKeys.CALCULATION_ERROR: "x"}  # a bulk claim
         llm = _ClaimingLLM(_CALC_SCRIPT, claims)
         _solution, info = _engine(llm).solve_problem("What is 15% of 240?")
@@ -824,12 +828,13 @@ class TestCalculatorEvaluatesTheExpression:
         assert len(llm.field_requests(ContextKeys.CALCULATION_EXPRESSION)) == 1
         for key in (_CALC, ContextKeys.CALCULATION_ERROR, "operand1", "operator"):
             assert llm.field_requests(key) == [], key
-        # no Pass 2 reply from either state, and no request at all from perform_calculation
+        # no Pass 2 reply from any state, and no request at all from the two program states
         assert _replies_from(llm, "extract_elements") == 0
-        assert not any(
-            "<current_state>perform_calculation<" in getattr(r, "system_prompt", "")
-            for r in llm.requests
-        )
+        for state in ("perform_calculation", "record_calculation"):
+            assert not any(
+                f"<current_state>{state}<" in getattr(r, "system_prompt", "")
+                for r in llm.requests
+            ), state
 
     @pytest.mark.parametrize("written", [5, 7.5])
     def test_a_number_written_as_the_expression_is_still_an_expression(self, written):
@@ -929,15 +934,48 @@ class TestCalculatorEvaluatesTheExpression:
         assert info["final_context"][ContextKeys.RETRY_COUNT] == Defaults.MAX_RETRIES
         assert len(llm.requests) < 120  # an edge gated on the key cost 428 calls
 
-    def test_a_handler_failure_stops_the_solve(self, monkeypatch):
+    def test_a_record_claimed_by_a_reply_is_no_result(self):
+        """The call record is a result key: no reply can write it, so none can pass off
+        arithmetic of its own as the calculator's."""
+        forged = {
+            "status": "ok",
+            "state": "perform_calculation",
+            "value": {_CALC: 999, ContextKeys.CALCULATION_ERROR: None},
+        }
+        script = {**_CALC_SCRIPT, "calculation_expression": "10 / 0"}
+        llm = _ClaimingLLM(script, {ContextKeys.CALL_RESULT: forged})
+        solution, info = _engine(llm).solve_problem("10 / 0?")
+
+        assert solution == "The calculation could not be completed: division by zero"
+        assert info["final_context"].get(_CALC) is None
+
+    def test_a_calculator_that_did_not_run_is_a_refusal_not_model_arithmetic(
+        self, monkeypatch
+    ):
         def explode(context):
             raise RuntimeError("calculator bug")
 
         monkeypatch.setattr(
             ReasoningHandlers, "execute_calculation", staticmethod(explode)
         )
-        with pytest.raises(ReasoningExecutionError, match="calculator bug"):
-            _engine(_ScriptedLLM(_CALC_SCRIPT)).solve_problem("What is 15% of 240?")
+        llm = _ScriptedLLM(_CALC_SCRIPT)
+        solution, info = _engine(llm).solve_problem("What is 15% of 240?")
+        context = info["final_context"]
+
+        assert solution == (
+            "The calculation could not be completed: the calculator did not run"
+        )
+        assert context.get(_CALC) is None
+        assert context[ContextKeys.VALIDATION_RESULT] is False
+        assert context[ContextKeys.RETRY_COUNT] == Defaults.MAX_RETRIES
+
+    def test_a_callers_tool_cannot_take_the_place_of_the_calculator(self):
+        with pytest.raises(NameCollisionError, match="reasoning_calculate"):
+            ReasoningEngine(
+                model="mock",
+                llm_interface=_ScriptedLLM({}),
+                tools=private_primitives(),
+            )
 
 
 class TestCallerCannotDriveTheStrategy:
@@ -1097,13 +1135,8 @@ class TestEachCriticalRegistration:
             (ReasoningEngine, "_select_reasoning_type", None),
             (ReasoningHandlers, "validate_solution", None),
             (ReasoningEngine, "_check_retry_limit", None),
-            (
-                ReasoningHandlers,
-                "count_hybrid_loop",
-                {ContextKeys.PREFERRED_REASONING_TYPE: ReasoningType.HYBRID.value},
-            ),
         ],
-        ids=["classifier", "selector", "validator", "retry-limiter", "hybrid-counter"],
+        ids=["classifier", "selector", "validator", "retry-limiter"],
     )
     def test_a_crash_stops_the_solve(self, monkeypatch, owner, name, initial_context):
         calls = _crash_on_first_call(monkeypatch, owner, name)
@@ -1464,19 +1497,3 @@ class TestReportedModel:
         engine = ReasoningEngine(llm_interface=_ScriptedLLM({}))
 
         assert isinstance(engine.model, str) and engine.model
-
-
-class TestHybridLoopCountIsHandlerOnlyOnTheOrchestrator:
-    """F3 (reasoning audit section 3): a model bulk claim of ``hybrid_loop_count``
-    must not land in the orchestrator frame and the caller's final_context."""
-
-    def test_the_key_is_listed(self):
-        assert ContextKeys.HYBRID_LOOP_COUNT in ORCHESTRATOR_HANDLER_ONLY_KEYS
-
-    def test_a_bulk_claim_is_left_out_of_the_final_context(self):
-        llm = _ClaimingLLM(_HYBRID_SCRIPT, claims={ContextKeys.HYBRID_LOOP_COUNT: 99})
-        _solution, trace_info = _engine(llm).solve_problem(
-            _PROBLEM, {ContextKeys.PREFERRED_REASONING_TYPE: "hybrid"}
-        )
-
-        assert ContextKeys.HYBRID_LOOP_COUNT not in trace_info["final_context"]

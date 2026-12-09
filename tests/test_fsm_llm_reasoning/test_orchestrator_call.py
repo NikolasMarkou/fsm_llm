@@ -34,6 +34,7 @@ from fsm_llm.reasoning.constants import (
     RETRY_CLEARED_KEYS,
     ContextKeys,
     Defaults,
+    HandlerNames,
     OrchestratorStates,
     solve_step_budget,
 )
@@ -164,21 +165,14 @@ class TestTheDeletedNamesStayDeleted:
         assert not hasattr(ContextManager, "merge_reasoning_results")
         assert not hasattr(Defaults, "MAX_SUB_FSM_STEPS")
 
-    def test_the_strategy_handlers_are_registered_once_on_the_orchestrator(
-        self,
-    ) -> None:
-        from fsm_llm.reasoning.constants import HandlerNames
-
+    def test_the_orchestrator_registers_only_its_own_handlers(self) -> None:
         engine = _engine(_ScriptedLLM({}))
         names = [h.name for h in engine.orchestrator.handler_system.handlers]
-        for name in (
-            HandlerNames.CALCULATOR_EXECUTOR,
-            HandlerNames.CALCULATOR_FINALIZER,
-            HandlerNames.HYBRID_KEY_CLEARER,
-            HandlerNames.HYBRID_LOOP_COUNTER,
-            HandlerNames.ORCHESTRATOR_SELECTOR,
-        ):
-            assert names.count(name) == 1, name
+        assert sorted(names) == sorted(
+            value for key, value in vars(HandlerNames).items() if key.isupper()
+        )
+        # the primitive a strategy frame applies is served by the API that pushes the frame
+        assert "reasoning_calculate" in engine.orchestrator._tools
 
 
 # ---- the model calls of a solve ----------------------------------------------------------------

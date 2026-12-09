@@ -11,9 +11,8 @@
     "outputs": []
   },
   "requires": {
-    "handlers": [
-      "CalculatorExecutor",
-      "CalculatorFinalizer"
+    "tools": [
+      "reasoning_calculate"
     ]
   },
   "capabilities": [
@@ -53,9 +52,76 @@
         },
         "perform_calculation": {
           "id": "perform_calculation",
-          "description": "The handler evaluates the expression (no model call)",
+          "description": "A program evaluates the expression (no model call)",
+          "purpose": "Evaluate 'calculation_expression'",
+          "response_instructions": "",
+          "call": {
+            "target": "reasoning_calculate",
+            "inputs": {
+              "calculation_expression": {
+                "obj": [
+                  "v",
+                  {
+                    "var": "calculation_expression"
+                  }
+                ]
+              }
+            },
+            "on_failure": "record_calculation"
+          },
+          "transitions": [
+            {
+              "target_state": "record_calculation",
+              "description": "The calculator was applied",
+              "conditions": [
+                {
+                  "description": "The call has a result",
+                  "requires_context_keys": [
+                    "call_result"
+                  ],
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      [
+                        "ok",
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "record_calculation": {
+          "id": "record_calculation",
+          "description": "Write the outcome of the calculation (no model call)",
           "purpose": "Hold 'calculation_result' or 'calculation_error'",
           "response_instructions": "",
+          "set": {
+            "calculation_result": {
+              "var": "call_result.value.calculation_result"
+            },
+            "calculation_error": {
+              "if": [
+                {
+                  "===": [
+                    {
+                      "var": "call_result.status"
+                    },
+                    "ok"
+                  ]
+                },
+                {
+                  "var": "call_result.value.calculation_error"
+                },
+                "the calculator did not run"
+              ]
+            }
+          },
           "transitions": []
         }
       }

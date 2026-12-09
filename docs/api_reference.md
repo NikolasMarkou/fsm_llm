@@ -806,7 +806,7 @@ context.resolve_llm()                                           # the interface,
 hook = context.step_hook()                                      # a fresh before_step for ONE run: cancel check, then one charge per step
 context.budget_spent(); context.last_refusal(); context.ledger_detail()   # facts of the shared ledger
 
-executable = FsmBodyExecutable(envelope, *, setup=None, tools=None, pins=None)  # kinds fsm, strategy, procedure
+executable = FsmBodyExecutable(envelope, *, tools=None, pins=None)  # kinds fsm, strategy, procedure
 instance = executable.instantiate(options=None, variables={"company": "Acme"})
 result = instance.run(inputs, context=context)                  # a RunResult; arun is the one body
 result = executable.run(inputs, context=context)                # default instance, no variables
