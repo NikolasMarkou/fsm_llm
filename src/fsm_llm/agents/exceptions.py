@@ -29,14 +29,6 @@ class AgentTimeoutError(AgentError):
         self.timeout_seconds = timeout_seconds
 
 
-class EvaluationError(AgentError):
-    """Error during evaluation (Evaluator-Optimizer, Maker-Checker)."""
-
-    def __init__(self, message: str, evaluator: str | None = None, **kwargs: Any):
-        super().__init__(message, **kwargs)
-        self.evaluator = evaluator
-
-
 # ---------------------------------------------------------------------------
 # Meta-builder exceptions
 # ---------------------------------------------------------------------------

@@ -75,9 +75,6 @@ class ContextKeys(metaclass=MirroredConstants):
     # do NOT word it as a skipped or pending item, the model reads those as
     # work to retry (06a5ec0a/D-049). See decisions.md D-034.
     REFUSED_ACTIONS = "refused_actions"
-    # The state a transition leaves, written by core on every transition
-    # (absent before the first one). Read by the ReAct-family limiter.
-    CURRENT_STATE = "_current_state"
 
     # Internal run keys: the executor seeds them with its own limits and a
     # handler reads them back (internal prefix, so they never reach a prompt or
@@ -215,10 +212,6 @@ class Defaults(metaclass=MirroredConstants):
     # headroom so the FSM can finish its current cycle before the budget
     # check fires.
     FSM_BUDGET_MULTIPLIER = 3
-    # Loop turns a ReAct-family run may still need after a forced stop to
-    # reach its conclude state (think -> act -> conclude); the graph patterns
-    # force the stop this many transitions before the hard ceiling.
-    FORCED_STOP_MARGIN = 3
     # Native function calling (``build_native_fc_fsm``): core steps per model
     # loop turn (``call_model`` then ``run_tools``) and the steps allowed on
     # top of them (the forced-tool and repair turns, each with the state that
@@ -306,7 +299,6 @@ class LogMessages(metaclass=MirroredConstants):
     TOOL_EXECUTED = "Tool '{name}' executed successfully"
     TOOL_FAILED = "Tool '{name}' failed: {error}"
     TOOL_LATE_RESULT = _ToolLogMessages.TOOL_LATE_RESULT
-    ITERATION = "Iteration {current}/{max}"
     AGENT_COMPLETE = "Agent completed in {iterations} iterations"
     APPROVAL_REQUESTED = _PolicyLogMessages.APPROVAL_REQUESTED
     APPROVAL_RESULT = _PolicyLogMessages.APPROVAL_RESULT

@@ -14,7 +14,6 @@ from fsm_llm.agents.constants import (
 from fsm_llm.agents.definitions import (
     AgentConfig,
     EvaluationResult,
-    ReflexionMemory,
 )
 from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.reflexion import ReflexionAgent
@@ -212,46 +211,6 @@ class TestReflexionModels:
         )
         assert len(result.criteria_met) == 2
         assert "accuracy" in result.criteria_met
-
-    def test_reflexion_memory_creation(self):
-        mem = ReflexionMemory(episode=1, task_summary="Find X", outcome="Success")
-        assert mem.episode == 1
-        assert mem.task_summary == "Find X"
-        assert mem.outcome == "Success"
-
-    def test_reflexion_memory_timestamp_default(self):
-        mem = ReflexionMemory(episode=1)
-        assert mem.timestamp is not None
-
-    def test_reflexion_memory_defaults(self):
-        mem = ReflexionMemory(episode=1)
-        assert mem.task_summary == ""
-        assert mem.outcome == ""
-        assert mem.reflection == ""
-        assert mem.lessons == []
-
-    def test_reflexion_memory_with_lessons(self):
-        mem = ReflexionMemory(
-            episode=2,
-            reflection="Should have searched first",
-            lessons=["Search before calculating", "Verify sources"],
-        )
-        assert len(mem.lessons) == 2
-        assert "Search before calculating" in mem.lessons
-
-    def test_reflexion_memory_serialization(self):
-        """ReflexionMemory should be serializable to dict."""
-        mem = ReflexionMemory(
-            episode=1,
-            task_summary="test",
-            outcome="done",
-            reflection="looks good",
-            lessons=["lesson1"],
-        )
-        data = mem.model_dump(mode="json")
-        assert data["episode"] == 1
-        assert data["task_summary"] == "test"
-        assert "timestamp" in data
 
 
 # ---------------------------------------------------------------------------

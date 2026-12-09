@@ -21,7 +21,7 @@ import pytest
 from fsm_llm.agents import OrchestratorAgent, ReflexionAgent, create_agent, run_guards
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import BaseAgent, accepts_tools
-from fsm_llm.agents.constants import ContextKeys, Defaults, OrchestratorStates
+from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import AgentConfig, AgentResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
 from fsm_llm.agents.pattern_agent import PatternAgent
@@ -194,9 +194,9 @@ class TestOrchestratorIsAPatternAgent:
 
         assert [
             sid for sid, state in states.items() if state.get("response_instructions")
-        ] == [OrchestratorStates.SYNTHESIZE]
-        assert not states[OrchestratorStates.COLLECT].get("extraction_instructions")
-        assert states[OrchestratorStates.DELEGATE]["call"]["target"] == DELEGATE_TOOL
+        ] == ["synthesize"]
+        assert not states["collect"].get("extraction_instructions")
+        assert states["delegate"]["call"]["target"] == DELEGATE_TOOL
         assert "handlers" not in pf.load_document("orchestrator")["body"]
 
 

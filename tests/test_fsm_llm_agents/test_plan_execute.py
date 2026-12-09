@@ -9,12 +9,8 @@ import pytest
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
-    PlanExecuteStates,
 )
-from fsm_llm.agents.definitions import (
-    AgentConfig,
-    PlanStep,
-)
+from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.plan_execute import PlanExecuteAgent
 from fsm_llm.agents.plan_execute_steps import track_step
 from fsm_llm.core.definitions import (
@@ -255,69 +251,12 @@ class TestPlanExecuteFSM:
 
 
 # ---------------------------------------------------------------------------
-# PlanStep model
-# ---------------------------------------------------------------------------
-
-
-class TestPlanStepModel:
-    """Tests for PlanStep Pydantic model."""
-
-    def test_basic_creation(self):
-        step = PlanStep(step_id=1, description="Search for population data")
-        assert step.step_id == 1
-        assert step.description == "Search for population data"
-
-    def test_status_defaults_to_pending(self):
-        step = PlanStep(step_id=1, description="Step 1")
-        assert step.status == "pending"
-
-    def test_result_defaults_to_empty(self):
-        step = PlanStep(step_id=1, description="Step 1")
-        assert step.result == ""
-
-    def test_dependencies_default_to_empty(self):
-        step = PlanStep(step_id=1, description="Step 1")
-        assert step.dependencies == []
-
-    def test_with_dependencies(self):
-        step = PlanStep(step_id=3, description="Step 3", dependencies=[1, 2])
-        assert step.dependencies == [1, 2]
-
-    def test_with_custom_status(self):
-        step = PlanStep(step_id=1, description="Step 1", status="completed")
-        assert step.status == "completed"
-
-    def test_with_result(self):
-        step = PlanStep(
-            step_id=1,
-            description="Search",
-            result="Found: Paris population is 2M",
-        )
-        assert "Paris" in step.result
-
-    def test_serialization(self):
-        step = PlanStep(step_id=1, description="Step 1", dependencies=[2])
-        data = step.model_dump()
-        assert data["step_id"] == 1
-        assert data["description"] == "Step 1"
-        assert data["status"] == "pending"
-        assert data["dependencies"] == [2]
-
-
-# ---------------------------------------------------------------------------
 # Plan-Execute constants
 # ---------------------------------------------------------------------------
 
 
 class TestPlanExecuteConstants:
     """Tests for Plan-Execute specific constants."""
-
-    def test_plan_execute_states_exist(self):
-        assert PlanExecuteStates.PLAN == "plan"
-        assert PlanExecuteStates.EXECUTE_STEP == "execute_step"
-        assert PlanExecuteStates.CHECK_RESULT == "check_result"
-        assert PlanExecuteStates.REPLAN == "replan"
-        assert PlanExecuteStates.SYNTHESIZE == "synthesize"
 
     def test_plan_execute_context_keys_exist(self):
         assert hasattr(ContextKeys, "PLAN_STEPS")
@@ -337,23 +276,18 @@ class TestPlanExecuteConstants:
         assert Defaults.MAX_PLAN_STEPS == 10
         assert Defaults.MAX_REPLANS == 2
 
-    def test_states_match_fsm_state_names(self):
-        """Constants should match the actual FSM state names."""
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry)
-        state_names = set(fsm["states"].keys())
-
-        constant_values = {
-            PlanExecuteStates.PLAN,
-            PlanExecuteStates.EXECUTE_STEP,
-            PlanExecuteStates.CHECK_RESULT,
-            PlanExecuteStates.REPLAN,
-            PlanExecuteStates.SYNTHESIZE,
-            PlanExecuteStates.DESCRIBE_STEP,
-            PlanExecuteStates.RECORDED,
-            PlanExecuteStates.CHECK_FAILED,
+    def test_the_fsm_has_the_eight_states(self):
+        fsm = build_plan_execute_fsm(_make_registry())
+        assert set(fsm["states"]) == {
+            "plan",
+            "execute_step",
+            "check_result",
+            "replan",
+            "synthesize",
+            "describe_step",
+            "recorded",
+            "check_failed",
         }
-        assert state_names == constant_values
 
 
 # ---------------------------------------------------------------------------

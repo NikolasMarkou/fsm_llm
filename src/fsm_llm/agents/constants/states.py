@@ -6,35 +6,13 @@ from __future__ import annotations
 # Agent FSM state names
 # ---------------------------------------------------------------------------
 # DECISION plan-2026-09-30T062855-07ad3f8c/D-047: each class names every state
-# of its pattern's FSM, and the builders (`fsm_definitions/`,
-# `parallel_react.py`), the per-state prompt maps and the handler
-# registrations all read these names. Do NOT write a state id as a string
-# literal in a builder or a handler registration, and do NOT drop a member
-# because only the builder reads it: the same literal in a builder and in a
-# handler registration is a lockstep invariant nothing checks (a rename in one
-# place leaves a handler that never fires). See decisions.md D-047.
-
-
-class PlanExecuteStates:
-    """States in the Plan-and-Execute agent FSM."""
-
-    PLAN = "plan"
-    EXECUTE_STEP = "execute_step"
-    CHECK_RESULT = "check_result"
-    REPLAN = "replan"
-    DESCRIBE_STEP = "describe_step"
-    RECORDED = "recorded"
-    CHECK_FAILED = "check_failed"
-    SYNTHESIZE = "synthesize"
-
-
-class REWOOStates:
-    """States in the REWOO agent FSM."""
-
-    PLAN_ALL = "plan_all"
-    EXECUTE_PLANS = "execute_plans"
-    PLAN_CUT = "plan_cut"
-    SOLVE = "solve"
+# of its pattern's FSM, and the code that builds that FSM, its per-state prompt
+# maps and its handler registrations all read these names. Do NOT write a state
+# id as a string literal there, and do NOT drop a member because only the builder
+# reads it: the same literal in a builder and in a handler registration is a
+# lockstep invariant nothing checks (a rename in one place leaves a handler that
+# never fires). A pattern that is a JSON file names its states in the file and
+# has no class here. See decisions.md D-047.
 
 
 class MakerCheckerStates:
@@ -57,28 +35,6 @@ class SelfConsistencyStates:
     """States in the Self-Consistency agent FSM."""
 
     GENERATE = "generate"
-
-
-class OrchestratorStates:
-    """States in the Orchestrator-Workers agent FSM."""
-
-    ORCHESTRATE = "orchestrate"
-    DELEGATE = "delegate"
-    COLLECT = "collect"
-    SYNTHESIZE = "synthesize"
-
-
-class DebateStates:
-    """States in the Debate agent FSM."""
-
-    PROPOSE = "propose"
-    CRITIQUE = "critique"
-    COUNTER = "counter"
-    JUDGE = "judge"
-    RECORD = "record"
-    POSITION = "position"
-    FAILED = "failed"
-    CONCLUDE = "conclude"
 
 
 class NativeFCStates:

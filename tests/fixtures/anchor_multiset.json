@@ -2414,6 +2414,16 @@
       "delta": -2,
       "reason": "plan e2f26d0e step 10.2: the parallel_react handler loop is deleted (parallel_react.py body, fsm_definitions/parallel_react.py and _loop.py, base/loop.py limiter and freshness handlers, registration.py, runs.py handlers plumbing); the anchors named in it guarded rules that now live as data in agents/patterns/parallel_react.json (fallback edge, conclude evidence guard, unknown tool names, no per-run state on the agent) and are pinned by test_pattern_shapes.py and test_parallel_react.py; D-042 is added at the RECORD_TOOL row",
       "token": "plan_2026-05-30_5598b755/D-004"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 10.3: build_conclude_response_instructions and build_think_terminate_instructions (agents/prompts.py) were deleted with nothing reaching them; the react graph file carries the conclude text, so their D-031 (plan 07ad3f8c) and D-003 (plan 5598b755) anchors left with the code",
+      "token": "plan-2026-09-30T062855-07ad3f8c/D-031"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 10.3: build_conclude_response_instructions and build_think_terminate_instructions (agents/prompts.py) were deleted with nothing reaching them; the react graph file carries the conclude text, so their D-031 (plan 07ad3f8c) and D-003 (plan 5598b755) anchors left with the code",
+      "token": "plan_2026-05-30_5598b755/D-003"
     }
   ]
 }

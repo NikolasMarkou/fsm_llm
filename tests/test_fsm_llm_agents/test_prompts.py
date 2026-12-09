@@ -5,16 +5,21 @@ from __future__ import annotations
 import pytest
 
 from fsm_llm.agents.prompts import (
-    build_conclude_response_instructions,
     build_plan_steps_instructions,
     build_think_extraction_instructions,
 )
 from fsm_llm.tools import ToolRegistry
-from tests.pattern_fsms import build_debate_fsm
+from tests.pattern_fsms import build_debate_fsm, build_react_fsm
 
 
 def _dummy(params):
     return "result"
+
+
+def _react_conclude(*, approval: bool = False) -> str:
+    """The conclude text of the shipped react graph (``approval`` adds the refused-actions rule)."""
+    fsm = build_react_fsm(_make_registry(), include_approval_state=approval)
+    return fsm["states"]["conclude"]["response_instructions"]
 
 
 def _make_registry() -> ToolRegistry:
@@ -63,7 +68,7 @@ class TestPromptBuilders:
         assert "previous observations" not in instructions.lower()
 
     def test_conclude_response_instructions(self):
-        instructions = build_conclude_response_instructions()
+        instructions = _react_conclude()
         assert "final" in instructions.lower()
         # The task re-anchor stays; an honest answer on thin evidence is asked for.
         assert "ORIGINAL task" in instructions
@@ -72,7 +77,8 @@ class TestPromptBuilders:
     @pytest.mark.parametrize(
         "build",
         [
-            build_conclude_response_instructions,
+            _react_conclude,
+            lambda: _react_conclude(approval=True),
             lambda: build_debate_fsm()["states"]["conclude"]["response_instructions"],
         ],
     )
@@ -130,11 +136,11 @@ class TestPlanStepsInstructions:
             assert phrase not in rules, phrase
 
     def test_plan_and_replan_states_carry_the_rules(self):
-        from fsm_llm.agents.constants import ContextKeys, PlanExecuteStates
+        from fsm_llm.agents.constants import ContextKeys
         from tests.pattern_fsms import build_plan_execute_fsm
 
         fsm = build_plan_execute_fsm(_make_registry(), task_description="t")
-        for state in (PlanExecuteStates.PLAN, PlanExecuteStates.REPLAN):
+        for state in ("plan", "replan"):
             field = next(
                 f
                 for f in fsm["states"][state]["field_extractions"]

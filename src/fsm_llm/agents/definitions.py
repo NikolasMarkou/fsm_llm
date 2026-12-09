@@ -456,16 +456,6 @@ class AgentResult(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class PlanStep(BaseModel):
-    """A single step in a plan decomposition."""
-
-    step_id: int
-    description: str
-    dependencies: list[int] = Field(default_factory=list)
-    status: str = "pending"
-    result: str = ""
-
-
 class EvaluationResult(BaseModel):
     """Result from an evaluation pass."""
 
@@ -473,27 +463,6 @@ class EvaluationResult(BaseModel):
     score: float = Field(default=0.0, ge=0.0, le=1.0)
     feedback: str = ""
     criteria_met: list[str] = Field(default_factory=list)
-
-
-class ReflexionMemory(BaseModel):
-    """An episodic memory entry from a Reflexion cycle."""
-
-    episode: int
-    task_summary: str = ""
-    outcome: str = ""
-    reflection: str = ""
-    lessons: list[str] = Field(default_factory=list)
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
-
-
-class DebateRound(BaseModel):
-    """A single round in a debate."""
-
-    round_num: int
-    proposition: str = ""
-    critique: str = ""
-    counter_argument: str = ""
-    judge_verdict: str = ""
 
 
 class ChainStep(BaseModel):
@@ -508,22 +477,6 @@ class ChainStep(BaseModel):
     )
 
     model_config = {"arbitrary_types_allowed": True}
-
-
-class DecompositionResult(BaseModel):
-    """Result of an ADaPT-style task decomposition."""
-
-    subtasks: list[str] = Field(default_factory=list)
-    operator: str = "AND"
-    depth: int = 0
-
-    @field_validator("operator")
-    @classmethod
-    def validate_operator(cls, v: str) -> str:
-        v = v.upper()
-        if v not in ("AND", "OR"):
-            raise ValueError(f"operator must be 'AND' or 'OR', got '{v}'")
-        return v
 
 
 # ---------------------------------------------------------------------------

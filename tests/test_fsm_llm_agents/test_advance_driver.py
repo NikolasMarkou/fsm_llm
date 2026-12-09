@@ -2857,10 +2857,6 @@ class TestStateClassesNameEveryState:
     @pytest.mark.parametrize(
         ("owner", "pattern"),
         [
-            ("PlanExecuteStates", "plan_execute"),
-            ("REWOOStates", "rewoo"),
-            ("OrchestratorStates", "orchestrator"),
-            ("DebateStates", "debate"),
             ("MakerCheckerStates", "maker_checker"),
         ],
     )

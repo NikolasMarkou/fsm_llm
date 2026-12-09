@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm.agents.constants import ContextKeys, DebateStates, Defaults
+from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.debate import DebateAgent
-from fsm_llm.agents.definitions import AgentConfig, DebateRound
+from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.core.definitions import (
     AgentError,
     FieldExtractionRequest,
@@ -173,48 +173,8 @@ class TestDebateFSM:
         assert conclude_priority < record_priority
 
 
-class TestDebateRoundModel:
-    """Tests for DebateRound Pydantic model."""
-
-    def test_basic_creation(self):
-        round_entry = DebateRound(round_num=1)
-        assert round_entry.round_num == 1
-        assert round_entry.proposition == ""
-        assert round_entry.critique == ""
-        assert round_entry.counter_argument == ""
-        assert round_entry.judge_verdict == ""
-
-    def test_creation_with_all_fields(self):
-        round_entry = DebateRound(
-            round_num=2,
-            proposition="Cities should ban cars",
-            critique="This ignores accessibility needs",
-            counter_argument="Alternative transport solutions exist",
-            judge_verdict="Counter-argument is stronger",
-        )
-        assert round_entry.round_num == 2
-        assert "ban cars" in round_entry.proposition
-        assert "accessibility" in round_entry.critique
-
-    def test_serialization(self):
-        round_entry = DebateRound(
-            round_num=1,
-            proposition="Test proposition",
-        )
-        data = round_entry.model_dump(mode="json")
-        assert data["round_num"] == 1
-        assert data["proposition"] == "Test proposition"
-        assert "counter_argument" in data
-
-
 class TestDebateConstants:
     """Tests for debate-related constants."""
-
-    def test_debate_states_propose(self):
-        assert DebateStates.PROPOSE == "propose"
-
-    def test_debate_states_judge(self):
-        assert DebateStates.JUDGE == "judge"
 
     def test_context_keys_proposition(self):
         assert ContextKeys.PROPOSITION == "proposition"
@@ -245,7 +205,7 @@ class TestConsensusTypedExtraction:
     """D-009: ``judge`` declares ``consensus_reached`` as a typed bool extraction."""
 
     def test_judge_declares_bool_extraction(self):
-        state = build_debate_fsm()["states"][DebateStates.JUDGE]
+        state = build_debate_fsm()["states"]["judge"]
         fields = {f["field_name"]: f for f in state.get("field_extractions", [])}
         assert fields[ContextKeys.CONSENSUS_REACHED]["field_type"] == "bool"
         FSMDefinition.model_validate(build_debate_fsm(max_rounds=2))
@@ -257,7 +217,7 @@ class TestConsensusTypedExtraction:
         )
         _, states = _run_recording_states(agent, "topic")
 
-        assert states.count(DebateStates.JUDGE) == 1
+        assert states.count("judge") == 1
 
     def test_second_round_consensus_concludes(self):
         agent = DebateAgent(
@@ -266,7 +226,7 @@ class TestConsensusTypedExtraction:
         )
         _, states = _run_recording_states(agent, "topic")
 
-        assert states.count(DebateStates.JUDGE) == 2
+        assert states.count("judge") == 2
 
     @pytest.mark.parametrize("rounds", [1, 2, 3])
     def test_no_consensus_stops_at_round_cap(self, rounds):
@@ -279,7 +239,7 @@ class TestConsensusTypedExtraction:
         )
         result, states = _run_recording_states(agent, "topic")
 
-        assert states.count(DebateStates.JUDGE) == rounds
+        assert states.count("judge") == rounds
         assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == rounds
 
 
@@ -318,7 +278,7 @@ class TestDebateNullExtraction:
         agent = DebateAgent(num_rounds=rounds, llm_interface=_NullJudgeLLM())
         result, states = _run_recording_states(agent, "topic")
 
-        assert states.count(DebateStates.JUDGE) == rounds
+        assert states.count("judge") == rounds
         assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == rounds
         assert [r["round_num"] for r in result.final_context["debate_rounds"]] == list(
             range(1, rounds + 1)
@@ -333,7 +293,7 @@ class TestDebateNullExtraction:
         )
         result, states = _run_recording_states(agent, "topic")
 
-        assert states.count(DebateStates.JUDGE) == rounds
+        assert states.count("judge") == rounds
         assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == rounds
         assert (result.success, result.stop_reason) == (False, "forced_pass")
 
@@ -344,7 +304,7 @@ class TestDebateNullExtraction:
         )
         result, states = _run_recording_states(agent, "topic")
 
-        assert states.count(DebateStates.JUDGE) == 2
+        assert states.count("judge") == 2
         assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == 2
         assert (result.success, result.stop_reason) == (True, "answered")
 

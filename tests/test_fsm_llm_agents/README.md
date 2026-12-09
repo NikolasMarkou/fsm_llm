@@ -48,7 +48,7 @@ To see what happened inside a run, several files wrap agent internals: `_on_loop
 - `test_pattern_reflexion.py` - `ReflexionAgent` run from `patterns/reflexion.json` (plan a555dcfe step 10): the registration order, the three library factories, the optional `evaluation_fn`, the seed copy.
 - `test_pattern_preview.py`, `test_agent_preview_golden.py` - the preview FSM of a pattern (`PatternExecutable.preview_definition()`) and the parent goldens of the drawn graphs, the old launch classes and the visualize bytes (plan 659c07c3); `agent_preview_cells.py` writes the golden and is not collected.
 - `test_pattern_agent.py`, `test_pattern_files.py` - `PatternAgent`, `ReactAgent` run from `patterns/react.json` and the loader of the shipped files (plan a555dcfe step 9): the approval variant is the agent's choice, a flagged tool with no gate is refused, a user file with library handlers runs a tool loop, the files are canonical package data.
-- `test_adapt.py` - ADaPTAgent, its FSM, `DecompositionResult`, JSON-envelope leak fix, assess/decompose fallback edges, `output_schema` and lifecycle handlers, `operator` as a run output, subtask execution.
+- `test_adapt.py` - ADaPTAgent, its FSM, JSON-envelope leak fix, assess/decompose fallback edges, `output_schema` and lifecycle handlers, `operator` as a run output, subtask execution.
 - `test_agent_config_passthrough.py` - newer `AgentConfig` fields and what `_create_api` forwards to `API.from_definition`, prompt cache and settings with an injected interface.
 - `test_auto_memory.py` - `augment_task_with_memories`, `remember_interaction`, `AutoMemoryReactAgent` recall and remember.
 - `test_auto_memory_coherence.py` - the `respond` action, recall score threshold, conclude prompt wording.
@@ -83,7 +83,7 @@ To see what happened inside a run, several files wrap agent internals: `_on_loop
 - `test_tool_timeouts.py` - a timed-out tool call ends as `unknown`: the waitable bound, `ToolRunStatus`, executor context and traces, parallel and REWOO batches, PlanExecute never re-runs such a step.
 - `test_orchestrator.py` - OrchestratorAgent, its FSM, delegation, typed `all_collected`.
 - `test_parallel_react.py` - ParallelReactAgent dispatch, concurrency, conclude needs evidence.
-- `test_plan_execute.py` - PlanExecuteAgent, its FSM, `PlanStep`, plan extraction, unplannable task.
+- `test_plan_execute.py` - PlanExecuteAgent, its FSM, plan extraction, unplannable task.
 - `test_plan_execute_evidence.py` - step results only count as success when a tool really ran.
 - `test_plan_execute_toolless.py` - a Plan-and-Execute run with no tool reports `ok` (stop reason `evidence`) when its steps recorded results and it answered, and still fails when a step has no result or the run said nothing.
 - `test_premature_terminate_guard.py` - ReAct cannot conclude on turn 1 with no tool.

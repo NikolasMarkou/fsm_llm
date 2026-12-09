@@ -23,7 +23,7 @@ from fsm_llm.agents import pattern_callables as pc
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.base import BaseAgent, accepts_tools
-from fsm_llm.agents.constants import ContextKeys, DebateStates, Defaults
+from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.fsm_definitions.debate import debate_texts
 from fsm_llm.agents.pattern_agent import PatternAgent
@@ -130,8 +130,8 @@ class TestDebateIsAPatternAgent:
         edges = _agent()._fsm_for_run("t", None)["states"]["judge"]["transitions"]
 
         assert [(e["target_state"], e["priority"]) for e in edges] == [
-            (DebateStates.CONCLUDE, 10),
-            (DebateStates.RECORD, 300),
+            ("conclude", 10),
+            ("record", 300),
         ]
         assert edges[0]["conditions"][0]["logic"]["or"][0] == {
             "==": [{"var": "consensus_reached"}, True]

@@ -33,11 +33,6 @@ def _finalize_fsm(
     }
 
 
-def _is(key: str, value: Any) -> dict[str, Any]:
-    """JsonLogic ``{"==": [{"var": key}, value]}``."""
-    return {"==": [{"var": key}, value]}
-
-
 def _cond(description: str, logic: dict[str, Any]) -> dict[str, Any]:
     """One transition condition: ``{"description", "logic"}``."""
     return {"description": description, "logic": logic}

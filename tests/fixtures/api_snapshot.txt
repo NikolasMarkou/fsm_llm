@@ -1260,20 +1260,7 @@ fsm_llm.agents.ChainStep class(BaseModel)
   field validation_fn: Callable[[dict[str, Any]], bool] | None = None
 fsm_llm.agents.DebateAgent class(PatternAgent)
   def __init__(self, config: AgentConfig | None = None, num_rounds: int = 3, proposer_persona: str = '', critic_persona: str = '', judge_persona: str = '', **api_kwargs: Any) -> None
-fsm_llm.agents.DebateRound class(BaseModel)
-  field round_num: int required
-  field proposition: str = ''
-  field critique: str = ''
-  field counter_argument: str = ''
-  field judge_verdict: str = ''
-fsm_llm.agents.DecompositionResult class(BaseModel)
-  field subtasks: list[str] = factory
-  field operator: str = 'AND'
-  field depth: int = 0
-  classmethod def validate_operator(cls, v: str) -> str
 fsm_llm.agents.EscalationCallback alias Callable[[str, dict[str, Any]], None]
-fsm_llm.agents.EvaluationError class(AgentError)
-  def __init__(self, message: str, evaluator: str | None = None, **kwargs: Any)
 fsm_llm.agents.EvaluationResult class(BaseModel)
   field passed: bool required
   field score: float = 0.0
@@ -1410,12 +1397,6 @@ fsm_llm.agents.ParallelReactAgent class(PatternAgent)
   def __init__(self, tools: ToolRegistry, config: AgentConfig | None = None, max_parallel: int = 4, **api_kwargs: Any) -> None
 fsm_llm.agents.PlanExecuteAgent class(PatternAgent)
   def __init__(self, tools: ToolRegistry | None = None, config: AgentConfig | None = None, max_replans: int = 2, **api_kwargs: Any) -> None
-fsm_llm.agents.PlanStep class(BaseModel)
-  field step_id: int required
-  field description: str required
-  field dependencies: list[int] = factory
-  field status: str = 'pending'
-  field result: str = ''
 fsm_llm.agents.PromptChainAgent class(PatternAgent)
   def __init__(self, chain: list[ChainStep], config: AgentConfig | None = None, validation_context_keys: Sequence[str] = (), **api_kwargs: Any) -> None
 fsm_llm.agents.PythonToolDefinition class
@@ -1440,13 +1421,6 @@ fsm_llm.agents.ReasoningReactAgent class(ReactAgent)
   def __init__(self, tools: ToolRegistry, config: AgentConfig | None = None, hitl: HumanInTheLoop | None = None, reasoning_model: str | None = None, registry: ExecutableRegistry | None = None, **api_kwargs: Any) -> None
 fsm_llm.agents.ReflexionAgent class(PatternAgent)
   def __init__(self, tools: ToolRegistry, config: AgentConfig | None = None, max_reflections: int = 3, hitl: HumanInTheLoop | None = None, **api_kwargs: Any) -> None
-fsm_llm.agents.ReflexionMemory class(BaseModel)
-  field episode: int required
-  field task_summary: str = ''
-  field outcome: str = ''
-  field reflection: str = ''
-  field lessons: list[str] = factory
-  field timestamp: datetime = factory
 fsm_llm.agents.RemoteAgentTool class
   def __init__(self, url: str, name: str, description: str, timeout: float = 120.0, api_key: str | None = None) -> None
   def ainvoke(self, task: str, context: dict[str, Any] | None = None) -> str

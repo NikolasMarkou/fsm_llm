@@ -80,14 +80,10 @@ from .definitions import (
     ArtifactType,
     BuildProgress,
     ChainStep,
-    DebateRound,
-    DecompositionResult,
     EvaluationResult,
     MetaBuilderConfig,
     MetaBuilderResult,
     MetaDraft,
-    PlanStep,
-    ReflexionMemory,
     config_with,
     default_agent_config,
 )
@@ -96,7 +92,6 @@ from .exceptions import (
     AgentTimeoutError,
     BudgetExhaustedError,
     BuilderError,
-    EvaluationError,
     MetaBuilderError,
     MetaValidationError,
     OutputError,
@@ -443,11 +438,7 @@ __all__ = [
     "MetaDraft",
     "ApprovalRequest",
     "ChainStep",
-    "DebateRound",
-    "DecompositionResult",
     "EvaluationResult",
-    "PlanStep",
-    "ReflexionMemory",
     # Type aliases
     "ApprovalCallback",
     "ApprovalPolicy",
@@ -463,7 +454,6 @@ __all__ = [
     "BudgetExhaustedError",
     "ApprovalDeniedError",
     "AgentTimeoutError",
-    "EvaluationError",
     # Version
     "__version__",
 ]

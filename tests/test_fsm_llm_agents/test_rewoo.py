@@ -7,7 +7,6 @@ import pytest
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
-    REWOOStates,
 )
 from fsm_llm.agents.definitions import (
     AgentConfig,
@@ -266,12 +265,6 @@ class TestREWOOEvidenceSubstitution:
 class TestREWOOConstants:
     """Tests for REWOO-specific constants."""
 
-    def test_rewoo_states_exist(self):
-        assert REWOOStates.PLAN_ALL == "plan_all"
-        assert REWOOStates.EXECUTE_PLANS == "execute_plans"
-        assert REWOOStates.PLAN_CUT == "plan_cut"
-        assert REWOOStates.SOLVE == "solve"
-
     def test_rewoo_context_keys_exist(self):
         assert hasattr(ContextKeys, "EVIDENCE")
         assert hasattr(ContextKeys, "PLAN_BLUEPRINT")
@@ -280,19 +273,9 @@ class TestREWOOConstants:
         assert ContextKeys.EVIDENCE == "evidence"
         assert ContextKeys.PLAN_BLUEPRINT == "plan_blueprint"
 
-    def test_states_match_fsm_state_names(self):
-        """Constants should match the actual FSM state names."""
-        registry = _make_registry()
-        fsm = build_rewoo_fsm(registry)
-        state_names = set(fsm["states"].keys())
-
-        constant_values = {
-            REWOOStates.PLAN_ALL,
-            REWOOStates.EXECUTE_PLANS,
-            REWOOStates.PLAN_CUT,
-            REWOOStates.SOLVE,
-        }
-        assert state_names == constant_values
+    def test_the_fsm_has_the_four_states(self):
+        fsm = build_rewoo_fsm(_make_registry())
+        assert set(fsm["states"]) == {"plan_all", "execute_plans", "plan_cut", "solve"}
 
 
 # ---------------------------------------------------------------------------

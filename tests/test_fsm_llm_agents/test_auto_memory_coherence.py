@@ -13,7 +13,6 @@ Two fixes for the recall/chat-turn filler:
 from fsm_llm.agents.auto_memory import AutoMemoryReactAgent
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.prompts import build_conclude_response_instructions
 from fsm_llm.agents.semantic_memory import SemanticMemoryStore
 from fsm_llm.core.definitions import (
     FieldExtractionRequest,
@@ -23,6 +22,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolCall, ToolRegistry, tool
+from tests.pattern_fsms import build_react_fsm
 
 
 @tool
@@ -45,7 +45,8 @@ def _registry() -> ToolRegistry:
 def test_conclude_prompt_uses_task_facts_not_only_observations():
     # The conclude state is terminal: core never extracts there, so the rule
     # lives in the response instructions (the only conclude text a model sees).
-    low = build_conclude_response_instructions().lower()
+    fsm = build_react_fsm(_registry())
+    low = fsm["states"]["conclude"]["response_instructions"].lower()
     assert "tool observations" in low
     # The fix: also draw on the task, where recalled memory is injected.
     assert "facts given in the task" in low

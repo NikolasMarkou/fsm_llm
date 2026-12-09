@@ -244,10 +244,6 @@ class RunReport:
 
     # -- views -----------------------------------------------------------------------------
 
-    @property
-    def is_ok(self) -> bool:
-        return self.status == "ok"
-
     def as_dict(self) -> dict[str, Any]:
         """JSON-ready: every field, the pairs as ``{key: text}`` objects."""
         return {

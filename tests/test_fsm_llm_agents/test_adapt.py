@@ -14,7 +14,7 @@ from fsm_llm.agents.constants import (
     Defaults,
     StopReason,
 )
-from fsm_llm.agents.definitions import AgentConfig, DecompositionResult
+from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
 from fsm_llm.core.definitions import (
     AgentError,
@@ -181,58 +181,6 @@ class TestADaPTFSM:
         assert {"<": [{"var": "current_depth"}, 7]} in decompose[0]["conditions"][0][
             "logic"
         ]["and"]
-
-
-class TestDecompositionResultModel:
-    """Tests for DecompositionResult Pydantic model."""
-
-    def test_basic_creation(self):
-        result = DecompositionResult()
-        assert result.subtasks == []
-        assert result.operator == "AND"
-        assert result.depth == 0
-
-    def test_creation_with_subtasks(self):
-        result = DecompositionResult(
-            subtasks=["Find data", "Analyze data", "Report findings"],
-            operator="AND",
-            depth=1,
-        )
-        assert len(result.subtasks) == 3
-        assert result.operator == "AND"
-        assert result.depth == 1
-
-    def test_or_operator(self):
-        result = DecompositionResult(
-            subtasks=["Try method A", "Try method B"],
-            operator="OR",
-        )
-        assert result.operator == "OR"
-
-    def test_invalid_operator_raises(self):
-        with pytest.raises(ValueError, match=r"AND.*OR"):
-            DecompositionResult(operator="XOR")
-
-    def test_operator_lowercase_normalized(self):
-        result = DecompositionResult(operator="and")
-        assert result.operator == "AND"
-        result2 = DecompositionResult(operator="or")
-        assert result2.operator == "OR"
-
-    def test_depth_field(self):
-        result = DecompositionResult(depth=3)
-        assert result.depth == 3
-
-    def test_serialization(self):
-        result = DecompositionResult(
-            subtasks=["a", "b"],
-            operator="OR",
-            depth=2,
-        )
-        data = result.model_dump(mode="json")
-        assert data["subtasks"] == ["a", "b"]
-        assert data["operator"] == "OR"
-        assert data["depth"] == 2
 
 
 class TestADaPTConstants:

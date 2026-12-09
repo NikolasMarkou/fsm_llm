@@ -6,7 +6,6 @@ from __future__ import annotations
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
-    OrchestratorStates,
 )
 from fsm_llm.agents.definitions import AgentConfig, AgentResult
 from fsm_llm.agents.orchestrator import OrchestratorAgent
@@ -163,15 +162,6 @@ class TestOrchestratorFSM:
 class TestOrchestratorConstants:
     """Tests for orchestrator-related constants."""
 
-    def test_orchestrator_states_orchestrate(self):
-        assert OrchestratorStates.ORCHESTRATE == "orchestrate"
-
-    def test_orchestrator_states_delegate(self):
-        assert OrchestratorStates.DELEGATE == "delegate"
-
-    def test_orchestrator_states_collect(self):
-        assert OrchestratorStates.COLLECT == "collect"
-
     def test_context_keys_subtasks(self):
         assert ContextKeys.SUBTASKS == "subtasks"
 
@@ -267,7 +257,7 @@ class TestAllCollectedTypedExtraction:
     """D-009: ``collect`` declares ``all_collected`` as a typed bool extraction."""
 
     def test_collect_declares_bool_extraction(self):
-        state = build_orchestrator_fsm()["states"][OrchestratorStates.COLLECT]
+        state = build_orchestrator_fsm()["states"]["collect"]
         fields = {f["field_name"]: f for f in state.get("field_extractions", [])}
         assert fields[ContextKeys.ALL_COLLECTED]["field_type"] == "bool"
         FSMDefinition.model_validate(build_orchestrator_fsm())
@@ -290,5 +280,5 @@ class TestAllCollectedTypedExtraction:
         result, states = _run_recording_states(agent, "task")
 
         assert len(workers) == 2
-        assert states.count(OrchestratorStates.COLLECT) == 2
+        assert states.count("collect") == 2
         assert result.success
