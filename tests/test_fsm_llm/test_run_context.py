@@ -16,6 +16,7 @@ import pytest
 import fsm_llm
 from fsm_llm.core.definitions import FSMError, RunBudgetExceededError
 from fsm_llm.core.names import NameRegistry
+from fsm_llm.core.transition_evaluator import TransitionEvaluatorConfig
 from fsm_llm.engine.context import (
     CancelToken,
     RunBudget,
@@ -54,26 +55,112 @@ class TestRunContextFields:
 
     def test_it_holds_no_field_beyond_the_ones_with_a_consumer(self) -> None:
         names = {f.name for f in dataclasses.fields(RunContext)}
-        assert names == {
-            "llm_interface",
-            "llm_factory",
-            "event_log",
-            "max_steps",
-            "max_seconds",
-            "cancel",
-            "callables",
-            "parent",
-            "registry",
-            "budget",
-            "instructions",  # the role text of a delegated call (plan 32019baf step 15)
-            "tools",  # the tool source of the one namespace (plan 31d45e86 step 6)
-        }
+        assert (
+            names
+            == {
+                "llm_interface",
+                "llm_factory",
+                "event_log",
+                "max_steps",
+                "max_seconds",
+                "cancel",
+                "callables",
+                "parent",
+                "registry",
+                "budget",
+                "instructions",  # the role text of a delegated call (plan 32019baf step 15)
+                "tools",  # the tool source of the one namespace (plan 31d45e86 step 6)
+                "api_settings",  # the two API settings of an agent run (plan f2de25c6 step 1.1)
+            }
+        )
 
     def test_unknown_keywords_are_refused(self) -> None:
         with pytest.raises(TypeError):
             RunContext(policy=object())  # type: ignore[call-arg]
         with pytest.raises(TypeError):
             RunContext(handlers=object())  # type: ignore[call-arg]
+
+
+class TestApiSettings:
+    """``RunContext.api_settings`` (plan f2de25c6 step 1.1, D-003): the allow-listed settings of the
+    run's own ``API`` (``max_history_size`` and ``transition_config``), frozen, carried by ``derive``."""
+
+    def test_a_bare_context_has_none(self) -> None:
+        assert RunContext().api_settings is None
+
+    def test_the_two_allowed_settings_are_kept_as_a_read_only_mapping(self) -> None:
+        config = TransitionEvaluatorConfig(detailed_logging=True)
+        context = RunContext(
+            api_settings={"max_history_size": 9, "transition_config": config}
+        )
+        assert context.api_settings is not None
+        assert dict(context.api_settings) == {
+            "max_history_size": 9,
+            "transition_config": config,
+        }
+        with pytest.raises(TypeError):
+            context.api_settings["max_history_size"] = 1  # type: ignore[index]
+
+    def test_a_change_of_the_callers_dict_after_construction_changes_nothing(
+        self,
+    ) -> None:
+        given = {"max_history_size": 3}
+        context = RunContext(api_settings=given)
+        given["max_history_size"] = 99
+        given["tools"] = object()
+        assert dict(context.api_settings or {}) == {"max_history_size": 3}
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "tools",
+            "approver",
+            "llm_interface",
+            "event_log",
+            "targets",
+            "model",
+            "caching",
+            "handlers",
+            "roles",
+            "context",
+            "",
+        ],
+    )
+    def test_every_other_key_is_a_value_error_naming_it(self, name: str) -> None:
+        with pytest.raises(ValueError, match="api_settings"):
+            RunContext(api_settings={name: 1})
+        with pytest.raises(ValueError, match="api_settings"):
+            RunContext(api_settings={"max_history_size": 3, name: 1})
+
+    def test_a_non_string_key_and_a_non_mapping_are_refused(self) -> None:
+        with pytest.raises(ValueError, match="api_settings"):
+            RunContext(api_settings={1: 2})  # type: ignore[dict-item]
+        with pytest.raises(TypeError, match="api_settings"):
+            RunContext(api_settings=[("max_history_size", 3)])  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("bad", [0, -1, True, 2.5, "5", None])
+    def test_a_bad_history_size_is_refused(self, bad: object) -> None:
+        with pytest.raises(ValueError, match="max_history_size"):
+            RunContext(api_settings={"max_history_size": bad})
+
+    @pytest.mark.parametrize("bad", [{}, "strict", 1, None])
+    def test_a_transition_config_that_is_none_of_the_evaluator_config_is_refused(
+        self, bad: object
+    ) -> None:
+        with pytest.raises(ValueError, match="transition_config"):
+            RunContext(api_settings={"transition_config": bad})
+
+    def test_derive_and_replace_carry_it(self) -> None:
+        context = RunContext(api_settings={"max_history_size": 4}, max_steps=5)
+        child = context.derive(parent="p", max_steps=3)
+        assert dict(child.api_settings or {}) == {"max_history_size": 4}
+        again = dataclasses.replace(child, max_seconds=2.0)
+        assert dict(again.api_settings or {}) == {"max_history_size": 4}
+        with pytest.raises(TypeError):
+            again.api_settings["max_history_size"] = 8  # type: ignore[index]
+
+    def test_an_empty_mapping_is_the_same_as_none_for_a_reader(self) -> None:
+        assert dict(RunContext(api_settings={}).api_settings or {}) == {}
 
 
 class TestRunContextRefusals:
@@ -473,9 +560,14 @@ class TestTheBudgetField:
 
     def test_it_is_declared_before_the_role_text_and_defaults_to_none(self) -> None:
         fields = dataclasses.fields(RunContext)
-        # `instructions` (plan 32019baf step 15) and `tools` (plan 31d45e86 step 6) are the
-        # fields declared after it
-        assert [f.name for f in fields[-3:]] == ["budget", "instructions", "tools"]
+        # `instructions` (plan 32019baf step 15), `tools` (plan 31d45e86 step 6) and
+        # `api_settings` (plan f2de25c6 step 1.1) are the fields declared after it
+        assert [f.name for f in fields[-4:]] == [
+            "budget",
+            "instructions",
+            "tools",
+            "api_settings",
+        ]
         assert RunContext().budget is None
 
     @pytest.mark.parametrize("bad", [3, "ledger", object(), {"max_steps": 3}])

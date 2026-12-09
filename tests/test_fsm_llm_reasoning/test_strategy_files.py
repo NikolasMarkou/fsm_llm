@@ -223,3 +223,19 @@ class TestThePackaging:
     def test_pyproject_ships_the_files_as_package_data(self) -> None:
         text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
         assert '"fsm_llm.reasoning" = ["strategies/*.json"]' in text
+
+
+class TestTheSolveRunTakesNoSeam:
+    """Plan f2de25c6 step 1.1: ``reasoning.solve`` runs through ``asolve``, so the three seams of
+    ``FsmInstance.arun`` are refused there, never silently ignored."""
+
+    @pytest.mark.parametrize("seam", ["seed", "setup", "finish"])
+    def test_a_seam_is_a_type_error_before_any_run(self, seam: str) -> None:
+        import asyncio
+
+        from fsm_llm.reasoning.executables import builtin_executables
+
+        solve = next(e for e in builtin_executables() if e.id == "reasoning.solve")
+        value = {} if seam == "seed" else (lambda *args: None)
+        with pytest.raises(TypeError, match="no seed, setup or finish seam"):
+            asyncio.run(solve.instantiate().arun({"problem": "p"}, **{seam: value}))

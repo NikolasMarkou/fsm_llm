@@ -31,6 +31,7 @@ from fsm_llm.core.definitions.executable import (
 from fsm_llm.core.definitions.executable_instance import identity_of
 from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import RunResult
+from fsm_llm.core.transition_evaluator import TransitionEvaluatorConfig
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.engine.executables import (
     DEFAULT_EXECUTABLE_MAX_STEPS,
@@ -42,6 +43,7 @@ from fsm_llm.engine.executables import (
     adapter_for,
 )
 from fsm_llm.engine.executables import adapters as adapters_module
+from fsm_llm.engine.kinds.call_inputs import InputSide
 from fsm_llm.llm import ModelNotConfiguredError
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import kind_corpus as kc
@@ -753,6 +755,345 @@ class TestInstancePinsLog:
         result = _executable().run({"topic": "t"}, context=_context(event_log=tmp_path))
         assert result.handle
         assert (tmp_path / "logs" / f"{result.handle}.jsonl").is_file()
+
+
+# ---- the seams of an agent run (plan f2de25c6 step 1.1, D-003) ------------------------------------
+
+
+class _Probe:
+    """What a host that drives ``arun`` with the three seams sees: the API at ``setup``, the hook
+    calls and the context of the conversation at the first step."""
+
+    def __init__(self) -> None:
+        self.api: _RecordingAPI | None = None
+        self.active_at_setup: list[str] | None = None
+        self.calls: list[tuple[str, int]] = []
+        self.raw_at_first_step: dict[str, Any] = {}
+
+    def setup(self, api: Any) -> Any:
+        self.api = api
+        self.active_at_setup = list(api.list_active_conversations())
+        return self.hook
+
+    def hook(self, conversation_id: str, step: int) -> None:
+        assert self.api is not None
+        self.calls.append((conversation_id, step))
+        if step == 1:
+            self.raw_at_first_step = dict(
+                self.api.fsm_manager.copy_raw_context_data(
+                    self.api.get_sub_conversation_id(conversation_id)
+                )
+            )
+
+
+def _instance(**kw: Any) -> FsmInstance:
+    return _executable(**kw).instantiate()
+
+
+def _arun(instance: FsmInstance, context: RunContext, **seams: Any) -> RunResult:
+    return asyncio.run(instance.arun({"topic": "t"}, context=context, **seams))
+
+
+class TestTheApiSettingsOfTheContext:
+    def test_the_two_settings_reach_the_api_of_the_run(
+        self, recorded: list[_RecordingAPI]
+    ) -> None:
+        config = TransitionEvaluatorConfig(detailed_logging=True)
+        context = _context(
+            api_settings={"max_history_size": 3, "transition_config": config}
+        )
+        assert _executable().run({"topic": "t"}, context=context).success
+        manager = recorded[0].fsm_manager
+        assert manager.max_history_size == 3
+        assert manager.transition_evaluator.config is config
+
+    def test_no_settings_leave_the_api_defaults(
+        self, recorded: list[_RecordingAPI]
+    ) -> None:
+        assert _executable().run({"topic": "t"}, context=_context()).success
+        manager = recorded[0].fsm_manager
+        assert manager.max_history_size == 5
+        assert manager.transition_evaluator.config == TransitionEvaluatorConfig()
+
+    def test_one_setting_leaves_the_other_at_its_default(
+        self, recorded: list[_RecordingAPI]
+    ) -> None:
+        context = _context(api_settings={"max_history_size": 2})
+        assert _executable().run({"topic": "t"}, context=context).success
+        manager = recorded[0].fsm_manager
+        assert manager.max_history_size == 2
+        assert manager.transition_evaluator.config == TransitionEvaluatorConfig()
+
+
+class TestTheSeedSeam:
+    def test_a_seed_reaches_the_context_with_names_an_input_may_not_carry(self) -> None:
+        probe = _Probe()
+        seed = {"_note": "n", "plain": 1, "api_key": "k"}
+        result = _arun(_instance(), _context(), seed=seed, setup=probe.setup)
+        assert result.success
+        raw = probe.raw_at_first_step
+        assert (raw["_note"], raw["plain"], raw["api_key"]) == ("n", 1, "k")
+        assert raw["topic"] == "t"
+
+    def test_the_same_name_as_an_input_is_still_refused(self) -> None:
+        # the seed is a channel of its own: the FRAME rule of the inputs did not move
+        with pytest.raises(ValueError, match="reserved prefix"):
+            asyncio.run(
+                _instance(inputs=("_note",)).arun(
+                    {"_note": "n"}, context=_context(), seed={"_note": "s"}
+                )
+            )
+
+    def test_a_declared_input_wins_over_a_seed_of_the_same_name(self) -> None:
+        probe = _Probe()
+        result = _arun(
+            _instance(), _context(), seed={"topic": "seeded"}, setup=probe.setup
+        )
+        assert result.success and probe.raw_at_first_step["topic"] == "t"
+
+    def test_a_seed_never_satisfies_a_declared_input(self) -> None:
+        llm = _llm()
+        result = asyncio.run(
+            _instance(inputs=("topic", "extra")).arun(
+                {"topic": "t"}, context=_context(llm), seed={"extra": "x"}
+            )
+        )
+        assert (result.status, result.reason) == (Status.FAILED, Reason.INPUTS_MISSING)
+        assert result.detail["missing"] == ["extra"] and llm.call_history == []
+
+    def test_the_seed_goes_through_the_one_filter_on_the_in_process_side(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: list[tuple[InputSide, str]] = []
+        real = adapters_module.filter_caller_inputs
+
+        def spy(inputs: Any, *, side: InputSide, source: str, **kw: Any) -> Any:
+            seen.append((side, source))
+            return real(inputs, side=side, source=source, **kw)
+
+        monkeypatch.setattr(adapters_module, "filter_caller_inputs", spy)
+        assert _arun(_instance(), _context(), seed={"a": 1}).success
+        assert [side for side, _ in seen] == [InputSide.FRAME, InputSide.IN_PROCESS]
+        assert "seed" in seen[1][1]
+
+    def test_no_seed_makes_no_second_filter_call(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: list[InputSide] = []
+        real = adapters_module.filter_caller_inputs
+
+        def spy(inputs: Any, *, side: InputSide, **kw: Any) -> Any:
+            seen.append(side)
+            return real(inputs, side=side, **kw)
+
+        monkeypatch.setattr(adapters_module, "filter_caller_inputs", spy)
+        assert _arun(_instance(), _context()).success
+        assert seen == [InputSide.FRAME]
+
+    def test_the_callers_mapping_is_not_mutated(self) -> None:
+        seed = {"_a": 1, "b": 2}
+        assert _arun(_instance(), _context(), seed=seed).success
+        assert seed == {"_a": 1, "b": 2}
+
+    def test_a_seed_that_is_no_mapping_is_a_type_error_before_any_call(self) -> None:
+        llm = _llm()
+        with pytest.raises(TypeError, match="seed must be a mapping"):
+            _arun(_instance(), _context(llm), seed=[("a", 1)])  # type: ignore[arg-type]
+        assert llm.call_history == []
+
+
+class TestTheSetupSeam:
+    def test_setup_gets_the_api_of_the_run_before_any_conversation_or_model_call(
+        self, recorded: list[_RecordingAPI]
+    ) -> None:
+        probe, llm = _Probe(), _llm()
+        assert _arun(_instance(), _context(llm), setup=probe.setup).success
+        assert probe.api is recorded[0]
+        assert probe.active_at_setup == []
+        assert len(recorded) == 1
+
+    def test_the_hook_sees_the_conversation_and_each_step_number(self) -> None:
+        probe = _Probe()
+        result = _arun(
+            _instance(fsm=_long_fsm(), outputs=()), _context(), setup=probe.setup
+        )
+        assert result.success
+        assert [step for _, step in probe.calls] == [1, 2, 3]
+        assert {cid for cid, _ in probe.calls} == {result.handle}
+
+    def test_a_setup_that_returns_none_changes_nothing(
+        self, recorded: list[_RecordingAPI]
+    ) -> None:
+        seen: list[Any] = []
+
+        def setup(api: Any) -> None:
+            seen.append(api)
+
+        plain = _arun(_instance(), _context())
+        with_setup = _arun(_instance(), _context(), setup=setup)
+        assert len(seen) == 1
+        assert _without_handle(plain) == _without_handle(with_setup)
+        assert callable(recorded[1].step_calls[0]["before_step"])
+
+    def test_the_hook_runs_after_the_cancel_check_so_a_cancelled_run_never_reaches_it(
+        self,
+    ) -> None:
+        token = CancelToken()
+        calls: list[int] = []
+
+        def setup(api: Any) -> Any:
+            def hook(conversation_id: str, step: int) -> None:
+                calls.append(step)
+                token.cancel()  # the next step finds the token set
+
+            return hook
+
+        result = _arun(
+            _instance(fsm=_long_fsm(), outputs=()),
+            _context(cancel=token),
+            setup=setup,
+        )
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
+        assert calls == [1]
+
+    def test_the_hook_runs_after_the_ledger_charge_so_a_spent_ledger_never_reaches_it(
+        self,
+    ) -> None:
+        probe, budget = _Probe(), RunBudget(max_steps=1)
+        result = _arun(
+            _instance(fsm=_long_fsm(), outputs=()),
+            _context(budget=budget),
+            setup=probe.setup,
+        )
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+        assert [step for _, step in probe.calls] == [1]
+        assert result.detail["shared_budget"] == "steps"
+
+    def test_a_hook_that_raises_propagates_and_the_conversation_is_ended_once(
+        self, recorded: list[_RecordingAPI]
+    ) -> None:
+        def setup(api: Any) -> Any:
+            def hook(conversation_id: str, step: int) -> None:
+                raise RuntimeError("upkeep bug")
+
+            return hook
+
+        with pytest.raises(RuntimeError, match="upkeep bug"):
+            _arun(_instance(), _context(), setup=setup)
+        assert len(recorded[0].ended) == 1 and recorded[0].ended[0][1] is True
+
+    def test_a_setup_that_raises_starts_nothing_and_leaves_no_conversation(
+        self, recorded: list[_RecordingAPI]
+    ) -> None:
+        llm = _llm()
+
+        def setup(api: Any) -> None:
+            raise RuntimeError("no handler can be registered")
+
+        with pytest.raises(RuntimeError, match="no handler"):
+            _arun(_instance(), _context(llm), setup=setup)
+        assert llm.call_history == [] and recorded[0].ended == []
+
+
+class TestTheFinishSeam:
+    def test_finish_gets_the_engine_result_and_the_public_data_and_its_result_is_returned(
+        self,
+    ) -> None:
+        got: list[tuple[RunResult, dict[str, Any]]] = []
+
+        def finish(result: RunResult, data: Any) -> RunResult:
+            got.append((result, dict(data)))
+            return result.model_copy(update={"answer": "rewritten"})
+
+        result = _arun(_instance(), _context(), finish=finish)
+        assert result.answer == "rewritten" and result.status is Status.OK
+        ((engine, data),) = got
+        assert engine.answer == "r" and engine.handle == result.handle
+        assert data["result"] == "42" and data["topic"] == "t"
+        assert not any(key.startswith("_") for key in data)
+
+    def test_finish_runs_before_the_conversation_is_ended(
+        self, recorded: list[_RecordingAPI]
+    ) -> None:
+        state: dict[str, Any] = {}
+
+        def setup(api: Any) -> None:
+            state["api"] = api
+
+        def finish(result: RunResult, data: Any) -> RunResult:
+            api = state["api"]
+            state["active"] = result.handle in api.list_active_conversations()
+            state["ended_so_far"] = list(recorded[0].ended)
+            return result
+
+        result = _arun(_instance(), _context(), setup=setup, finish=finish)
+        assert state["active"] is True and state["ended_so_far"] == []
+        assert [cid for cid, _ in recorded[0].ended] == [result.handle]
+
+    def test_finish_is_not_called_for_a_stopped_run(self) -> None:
+        called: list[RunResult] = []
+
+        def finish(result: RunResult, data: Any) -> RunResult:
+            called.append(result)
+            return result
+
+        stopped = _arun(
+            _instance(fsm=_long_fsm(), outputs=()),
+            _context(max_steps=2),
+            finish=finish,
+        )
+        assert stopped.reason is Reason.BUDGET_SPENT
+        missing = asyncio.run(
+            _instance(inputs=("topic", "extra")).arun(
+                {"topic": "t"}, context=_context(), finish=finish
+            )
+        )
+        assert missing.reason is Reason.INPUTS_MISSING
+        assert called == []
+
+    def test_a_declared_output_never_written_does_not_fail_the_run_when_finish_decides(
+        self,
+    ) -> None:
+        got: list[RunResult] = []
+
+        def finish(result: RunResult, data: Any) -> RunResult:
+            got.append(result)
+            return result
+
+        instance = _instance(outputs=("result", "never_written"))
+        without = _arun(instance, _context())
+        assert without.reason is Reason.RETURN_KEYS_MISSING
+        decided = _arun(instance, _context(), finish=finish)
+        assert decided.status is Status.OK and decided.reason is None
+        assert got[0].outputs == {"result": "42"}
+
+    def test_a_finish_that_raises_propagates_and_the_conversation_is_ended_once(
+        self, recorded: list[_RecordingAPI]
+    ) -> None:
+        def finish(result: RunResult, data: Any) -> RunResult:
+            raise RuntimeError("verdict bug")
+
+        with pytest.raises(RuntimeError, match="verdict bug"):
+            _arun(_instance(), _context(), finish=finish)
+        assert len(recorded[0].ended) == 1 and recorded[0].ended[0][1] is True
+
+    def test_a_finish_that_returns_no_run_result_is_a_type_error_and_ends_once(
+        self, recorded: list[_RecordingAPI]
+    ) -> None:
+        with pytest.raises(TypeError, match="finish"):
+            _arun(_instance(), _context(), finish=lambda result, data: "ok")  # type: ignore[arg-type, return-value]
+        assert len(recorded[0].ended) == 1
+
+    def test_the_sync_name_takes_the_same_seams_and_needs_no_loop(self) -> None:
+        probe = _Probe()
+        result = _instance().run(
+            {"topic": "t"},
+            context=_context(),
+            seed={"_s": 1},
+            setup=probe.setup,
+            finish=lambda result, data: result.model_copy(update={"answer": "sync"}),
+        )
+        assert result.answer == "sync" and probe.raw_at_first_step["_s"] == 1
 
 
 # ---- the kinds namespace -----------------------------------------------------------------------

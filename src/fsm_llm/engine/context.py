@@ -13,8 +13,8 @@ Interface contract:
 
 - ``RunContext(llm_interface=None, llm_factory=None, event_log=None, max_steps=None,
   max_seconds=None, cancel=<a fresh CancelToken>, callables=None, parent=None,
-  registry=None, budget=None, instructions=None, tools=None)``, all keyword or positional in that
-  order, frozen, compared by identity. ``llm_interface`` and ``llm_factory`` (a zero-argument
+  registry=None, budget=None, instructions=None, tools=None, api_settings=None)``, all keyword or
+  positional in that order, frozen, compared by identity. ``llm_interface`` and ``llm_factory`` (a zero-argument
   callable returning an ``LLMInterface``) are refused together. ``event_log`` is what
   ``API(event_log=)`` takes (an ``EventLog`` or a path). ``max_steps`` and ``max_seconds`` are
   the limits of ONE run (``None`` means no limit), validated by the engine's own rule
@@ -27,8 +27,15 @@ Interface contract:
   ``budget`` is a ``RunBudget`` (below) or ``None``. ``instructions`` is operator text (a
   ``str`` or ``None``) that a pattern applies as a PREFIX of its own configuration's
   instructions: a host sets it, never a caller or a model. ``tools`` is a tool source
-  (``engine.kinds.primitives``) for the ``call`` states of a run. A context holds no approver
-  and no approval grant. A violation raises ``ValueError`` or ``TypeError`` at construction.
+  (``engine.kinds.primitives``) for the ``call`` states of a run. ``api_settings`` is a mapping
+  of the settings of the run's own ``API`` that no other field carries, read-only after
+  construction (a copy, so a later change of the caller's dict changes nothing): ONLY
+  ``max_history_size`` (an ``int`` of at least 1, never a ``bool``) and ``transition_config`` (a
+  ``TransitionEvaluatorConfig``); any other key, above all the five that ``API`` must never take
+  from a context (``tools``, ``approver``, ``llm_interface``, ``event_log``, ``targets``), is a
+  ``ValueError`` naming it, and a value that is not a mapping a ``TypeError``. ``derive`` and
+  ``dataclasses.replace`` carry it. A context holds no approver and no approval grant. A
+  violation raises ``ValueError`` or ``TypeError`` at construction.
 - ``resolve_llm()`` returns the interface, or calls the factory ONCE and returns its result
   (one call per run, nothing cached), or returns ``None`` (the run then resolves a model the
   way ``API`` does, from ``LLM_MODEL``).
@@ -79,12 +86,14 @@ from __future__ import annotations
 import dataclasses
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from fsm_llm.core.definitions.errors import FSMError, RunBudgetExceededError
 from fsm_llm.core.names import NameRegistry
+from fsm_llm.core.transition_evaluator import TransitionEvaluatorConfig
 from fsm_llm.engine.fsm.budget import EndedFrameOffer, TurnBudget, check_turn_limits
 from fsm_llm.engine.kinds.primitives import check_tools
 from fsm_llm.llm.interface import LLMInterface
@@ -200,6 +209,7 @@ class RunContext:
     budget: RunBudget | None = None
     instructions: str | None = None
     tools: ToolSource | None = None
+    api_settings: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if self.llm_interface is not None and self.llm_factory is not None:
@@ -236,6 +246,11 @@ class RunContext:
         _check_instructions(self.instructions)
         check_tools(self.tools)
         check_turn_limits(self.max_steps, self.max_seconds)
+        if self.api_settings is not None:
+            # a frozen dataclass: the one write is the frozen copy of the checked mapping
+            object.__setattr__(
+                self, "api_settings", _checked_api_settings(self.api_settings)
+            )
 
     def resolve_llm(self) -> LLMInterface | None:
         """The interface, or one fresh ``llm_factory()`` call, or ``None`` (neither is set)."""
@@ -334,6 +349,42 @@ class RunContext:
             cancel=self.cancel if cancel is None else cancel,
             instructions=_appended(self.instructions, instructions),
         )
+
+
+#: The settings of the run's own ``API`` a context may carry (plan f2de25c6 D-003). Everything else
+#: an ``API`` takes is either another field of the context or host authority (``tools``,
+#: ``approver``), never a context's.
+API_SETTINGS = ("max_history_size", "transition_config")
+
+
+def _checked_api_settings(settings: Mapping[str, Any]) -> Mapping[str, Any]:
+    """A read-only copy of *settings* when only ``API_SETTINGS`` are named and each value is valid."""
+    if not isinstance(settings, Mapping):
+        raise TypeError(
+            f"api_settings must be a mapping, got {type(settings).__name__}"
+        )
+    unknown = sorted(str(name) for name in settings if name not in API_SETTINGS)
+    if unknown:
+        raise ValueError(
+            f"api_settings takes only {list(API_SETTINGS)}, got {unknown}: the tools, the "
+            "approver, the interface, the log and the targets of a run are never a context's"
+        )
+    copy = dict(settings)
+    size = copy.get("max_history_size")
+    if "max_history_size" in copy and (
+        isinstance(size, bool) or not isinstance(size, int) or size < 1
+    ):
+        raise ValueError(
+            f"api_settings max_history_size must be an int of at least 1, got {size!r}"
+        )
+    if "transition_config" in copy and not isinstance(
+        copy["transition_config"], TransitionEvaluatorConfig
+    ):
+        raise ValueError(
+            "api_settings transition_config must be a TransitionEvaluatorConfig, got "
+            f"{type(copy['transition_config']).__name__}"
+        )
+    return MappingProxyType(copy)
 
 
 def _check_parent(parent: str | None) -> None:

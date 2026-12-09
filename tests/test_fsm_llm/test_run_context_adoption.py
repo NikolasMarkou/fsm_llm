@@ -1873,6 +1873,7 @@ class TestNoGrant:
             "budget",
             "instructions",
             "tools",
+            "api_settings",  # plan f2de25c6 step 1.1: the two API settings of an agent run
         }
         assert {f.name for f in dataclasses.fields(t.ctx.derive(parent="w"))} == fields
 

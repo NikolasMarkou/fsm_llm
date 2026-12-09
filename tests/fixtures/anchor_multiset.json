@@ -2439,6 +2439,11 @@
       "delta": 1,
       "reason": "plan e2f26d0e completion fix 10.4: D-052 (an overlay answers its own names first) added; the D-042 anchor text reworded, its token unchanged",
       "token": "plan-2026-12-08T223831-e2f26d0e/D-052"
+    },
+    {
+      "delta": 1,
+      "reason": "plan f2de25c6 step 1.1: D-019 anchor on the three seams of FsmInstance.arun",
+      "token": "plan-2026-12-09T152531-f2de25c6/D-019"
     }
   ]
 }

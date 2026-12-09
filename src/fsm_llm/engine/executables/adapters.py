@@ -50,11 +50,34 @@ Interface contract:
   ends the conversation once. ``handle`` is the conversation id.
 - Known limit: a body that needs a user message runs message-free steps until the step budget is
   spent and ends ``aborted/budget_spent`` (no stall detection).
+- Three keyword-only seams of ``arun`` (and of ``run``, its sync name) for a HOST that owns a
+  per-run duty the engine must not know (plan f2de25c6 D-003; an agent is the one user, the engine
+  imports nothing of ``agents``). Each is optional, ``None`` changes nothing, and none can write a
+  grant, the record of a ``call`` state or an input:
+
+  - ``seed`` (a mapping, ``None`` is empty; ``TypeError`` for another type before any model call): host-set
+    context keys the contract does not declare, for example internal-prefixed counters. They go
+    through the same ``filter_caller_inputs`` as every caller entry, on the ``IN_PROCESS`` side
+    (the host's own authority: nothing is refused by name, ``owned`` is the host's business) and are
+    merged UNDER the filtered inputs (an input of the same name wins). A seed never satisfies a
+    declared input and never makes one missing.
+  - ``setup(api) -> hook | None``: called once with the run's own ``API``, after it is built and
+    before the greeting, so a host may register handlers on it. A returned ``hook(conversation_id,
+    step)`` runs before each step AFTER ``context.step_hook()`` (the cancel check and the shared
+    ledger come first, so a cancel or a spent ledger outranks the hook), inline on the loop thread,
+    a sync callable. An error of ``setup`` or of the hook propagates as any run error does.
+  - ``finish(result, data) -> RunResult``: called once for a run that reached its end (not for
+    ``inputs_missing``, a spent budget, a cancel or a provider failure, which are values of the
+    engine), inside the ``try`` and BEFORE the conversation is ended, with the engine's ``RunResult``
+    and the public context (``API.get_data``); its return value is the result of the run
+    (``TypeError`` when it is no ``RunResult``). With ``finish`` given, a declared output that was
+    never written does not end ``failed/return_keys_missing``: the result handed to ``finish``
+    holds the declared outputs that exist and the host's verdict decides.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -101,6 +124,12 @@ __all__ = [
     "procedure_adapter",
     "strategy_adapter",
 ]
+
+#: ``setup(api)``: what a host does with the run's ``API`` before the greeting; it may return the
+#: hook ``(conversation_id, step) -> None`` that runs before each step.
+SetupSeam = Callable[[API], Callable[[str, int], None] | None]
+#: ``finish(result, data)``: the host's verdict on a run that reached its end.
+FinishSeam = Callable[[RunResult, Mapping[str, Any]], RunResult]
 
 
 class PinSink(Protocol):
@@ -205,10 +234,18 @@ class FsmInstance:
     instance_identity: str
 
     def run(
-        self, inputs: Mapping[str, Any], *, context: RunContext | None = None
+        self,
+        inputs: Mapping[str, Any],
+        *,
+        context: RunContext | None = None,
+        seed: Mapping[str, Any] | None = None,
+        setup: SetupSeam | None = None,
+        finish: FinishSeam | None = None,
     ) -> RunResult:
         """The sync name of ``arun``, driven with no event loop."""
-        return run_sync(self.arun(inputs, context=context))
+        return run_sync(
+            self.arun(inputs, context=context, seed=seed, setup=setup, finish=finish)
+        )
 
     # DECISION plan-2026-11-20T055240-ace7a8c8/D-059
     # The run owns its API and its conversation: the conversation is ended and the API closed
@@ -217,13 +254,21 @@ class FsmInstance:
     # conversation outside `finally`, do NOT catch `BaseException` or `CancelledError` here, and
     # do NOT let `_release` raise.
     async def arun(
-        self, inputs: Mapping[str, Any], *, context: RunContext | None = None
+        self,
+        inputs: Mapping[str, Any],
+        *,
+        context: RunContext | None = None,
+        seed: Mapping[str, Any] | None = None,
+        setup: SetupSeam | None = None,
+        finish: FinishSeam | None = None,
     ) -> RunResult:
         """Run the body once (the one body; see the module docstring)."""
         owner = self.executable
         context = RunContext() if context is None else context
         inputs = render_inputs(owner.contract, inputs)
         check_input_keys(owner.id, inputs, owner.contract.inputs)
+        if seed is not None and not isinstance(seed, Mapping):
+            raise TypeError(f"seed must be a mapping, got {type(seed).__name__}")
         # before the missing check: a dropped input is missing, never silently absent (D-005)
         inputs = filter_caller_inputs(
             inputs,
@@ -235,6 +280,22 @@ class FsmInstance:
         identity = Identity(
             template_identity=owner.template_identity,
             instance_identity=self.instance_identity,
+        )
+        # DECISION plan-2026-12-09T152531-f2de25c6/D-019
+        # The three seams (`seed`, `setup`, `finish`) widen THIS body; nothing forks it. The seed is
+        # filtered by the one filter on the host's own side and merged UNDER the inputs, after the
+        # `missing` check below reads the filtered inputs alone (a seed never satisfies an input).
+        # `finish` runs inside the `try` and before `_release`. Do NOT add a fourth seam, do NOT
+        # give the seed `owned` names the engine does not know (an agent filters its caller's keys
+        # itself), do NOT call `finish` for a stopped run, do NOT make `setup` a post-start hook.
+        seeded = (
+            filter_caller_inputs(
+                seed,
+                side=InputSide.IN_PROCESS,
+                source=f"FSM '{self.definition.name}' seed",
+            )
+            if seed is not None
+            else {}
         )
         missing = [key for key in owner.contract.inputs if key not in inputs]
         if missing:
@@ -256,24 +317,28 @@ class FsmInstance:
                 targets=context.registry,
                 tools=with_private_tools(owner.tools, context.registry, context.tools),
                 approver=owner.approver,
+                **(context.api_settings or {}),
             )
+            hook = setup(api) if setup is not None else None
             context.cancel.raise_if_cancelled()
             # a spent shared ledger refuses the run before the greeting (plan 7efd5cb4 D-007)
             if spent := context.ledger_detail():
                 return self._stopped(
                     Status.ABORTED, Reason.BUDGET_SPENT, None, identity, **spent
                 )
-            conversation_id, greeting = await api.astart_conversation(inputs)
+            conversation_id, greeting = await api.astart_conversation(
+                {**seeded, **inputs}
+            )
             results = await api.arun_until_terminal(
                 conversation_id,
                 max_steps=context.max_steps or DEFAULT_EXECUTABLE_MAX_STEPS,
                 max_seconds=context.max_seconds,
-                before_step=context.step_hook(),
+                before_step=_before_step(context, hook, conversation_id),
             )
             data = api.get_data(conversation_id)
             final_state = api.get_current_state(conversation_id)
             spoken = [r.response for r in results if r.response]
-            return self._finished(
+            finished = self._finished(
                 data,
                 answer=(spoken[-1] if spoken else greeting) or None,
                 steps=len(results),
@@ -281,7 +346,16 @@ class FsmInstance:
                 handle=conversation_id,
                 identity=identity,
                 terminal=results[-1].result if results else None,
+                strict=finish is None,
             )
+            if finish is None:
+                return finished
+            verdict = finish(finished, data)
+            if not isinstance(verdict, RunResult):
+                raise TypeError(
+                    f"finish must return a RunResult, got {type(verdict).__name__}"
+                )
+            return verdict
         except RunBudgetExceededError as error:
             return self._stopped(
                 Status.ABORTED,
@@ -337,6 +411,7 @@ class FsmInstance:
         handle: str,
         identity: Identity,
         terminal: StateResult | None = None,
+        strict: bool = True,
     ) -> RunResult:
         owner = self.executable
         envelope = owner.envelope
@@ -353,7 +428,8 @@ class FsmInstance:
         else:
             source = dict(data)
         declared = owner.contract.outputs
-        if absent := [key for key in declared if key not in source]:
+        absent = [key for key in declared if key not in source]
+        if absent and strict:
             return RunResult(
                 status=Status.FAILED,
                 reason=Reason.RETURN_KEYS_MISSING,
@@ -363,7 +439,7 @@ class FsmInstance:
                 handle=handle,
             )
         outputs = (
-            {key: source[key] for key in declared}
+            {key: source[key] for key in declared if key in source}
             if declared
             else (source if isinstance(envelope, StrategyEnvelope) else {})
         )
@@ -376,6 +452,28 @@ class FsmInstance:
             identity=identity,
             handle=handle,
         )
+
+
+def _before_step(
+    context: RunContext,
+    hook: Callable[[str, int], None] | None,
+    conversation_id: str,
+) -> Callable[[int], None]:
+    """The ``before_step`` of a run: the hook of the context alone, or that hook and then *hook*.
+
+    Contract: *hook* (a host's, from ``setup``) runs only after the cancel check and the ledger
+    charge of ``context.step_hook()`` passed, so a cancel or a spent ledger outranks it. Raises
+    what either raises.
+    """
+    check = context.step_hook()
+    if hook is None:
+        return check
+
+    def before(step: int) -> None:
+        check(step)
+        hook(conversation_id, step)
+
+    return before
 
 
 def _release(api: API | None, conversation_id: str | None) -> None:

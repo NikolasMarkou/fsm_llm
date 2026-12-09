@@ -296,8 +296,14 @@ class TestTheRunContextCarriesTheResolver:
         names = [f.name for f in dataclasses.fields(RunContext)]
         # `budget` (the run ledger, plan 7efd5cb4 D-004) and `instructions` (the role text of a
         # delegated call, plan 32019baf step 15) and `tools` (the tool source, plan 31d45e86
-        # step 6) are the fields added after it
-        assert names[-4:] == ["registry", "budget", "instructions", "tools"]
+        # step 6) and `api_settings` (plan f2de25c6 step 1.1) are the fields added after it
+        assert names[-5:] == [
+            "registry",
+            "budget",
+            "instructions",
+            "tools",
+            "api_settings",
+        ]
         assert RunContext().registry is None
 
     def test_a_resolver_is_kept_and_derive_shares_it(self):
