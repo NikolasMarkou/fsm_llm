@@ -10,7 +10,7 @@ template (``pattern_inputs.pattern_fsm``) and builds a fresh ``HookContext`` for
 Interface contract:
 
 - ``PatternAgent(envelope, tools=None, config=None, hitl=None, options=None, callables=None,
-  **api_kwargs)``: ``envelope`` is a LOADED ``PatternEnvelope`` (a template or a generator body, D-019).
+  **api_kwargs)``: ``envelope`` is a LOADED ``PatternEnvelope`` (a preset already resolved).
   ``tools`` is required and non-empty when the file lists ``tools`` in
   ``requires.callables``. ``options`` are the caller's options: a boolean option of the same name as
   a variant selects it; an option named ``approval`` or like an input the agent derives is refused

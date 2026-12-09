@@ -8,8 +8,7 @@ to a zero-argument factory returning an iterable of ``Executable`` objects or en
 how a package such as ``fsm_llm.agents`` declares its built-ins without the engine importing it.
 ``HANDLERS`` (group ``fsm_llm.handlers``) maps a handler name an executable requires to its FACTORY
 (called once per run, never a built handler: per-run state is
-never in a registry) and ``GENERATORS`` (group ``fsm_llm.generators``) maps a generator name to the
-function that writes a pattern FSM; ``fsm_llm.agents.run_hooks`` registers its run hooks at import.
+never in a registry); ``fsm_llm.agents.run_hooks`` registers its run hooks at import.
 ``PATTERN_AGENTS`` (``pattern_agents``, plan a555dcfe D-030) maps a built-in pattern id to the agent
 class ``create_agent`` builds for it: the one class table, filled by ``fsm_llm.agents`` at import.
 
@@ -22,11 +21,11 @@ Interface contract:
   (V2 of a kind whose structure only its adapter can build, e.g. a workflow), ``[]`` when it builds
   or when no adapter is registered for the kind (core cannot import the package that registers
   it: a caller that wants the check imports that package first). Never raises for a document.
-- ``namespace_resolver(handlers=None, generators=None)`` is the ``(category, name) -> bool`` that
-  ``load_executable(resolver=)`` takes: ``handlers`` and ``generators`` are answered by the two
-  namespaces, any other category (tools, callables, executables) is not judged here and answers True.
+- ``namespace_resolver(handlers=None)`` is the ``(category, name) -> bool`` that
+  ``load_executable(resolver=)`` takes: ``handlers`` are answered by the ``HANDLERS`` namespace,
+  any other category (tools, callables, executables) is not judged here and answers True.
 - No namespace has an entry in ``pyproject.toml`` yet (E2.3 proper): a source registers by
-  an explicit ``EXECUTABLE_SOURCES.register(name, factory)`` call. Both registries are plain
+  an explicit ``EXECUTABLE_SOURCES.register(name, factory)`` call. The registries are plain
   module constants, listed by the namespace test of ``tests/test_fsm_llm/test_names.py``.
 """
 
@@ -44,7 +43,6 @@ from .protocol import ExecutableKindError
 __all__ = [
     "EXECUTABLE_KINDS",
     "EXECUTABLE_SOURCES",
-    "GENERATORS",
     "HANDLERS",
     "PATTERN_AGENTS",
     "adapter_for",
@@ -70,25 +68,17 @@ EXECUTABLE_SOURCES: NameRegistry[Callable[[], Iterable[Any]]] = NameRegistry(
 HANDLERS: NameRegistry[Callable[..., Any]] = NameRegistry(
     "handlers", entry_point_group="fsm_llm.handlers"
 )
-GENERATORS: NameRegistry[Callable[..., Any]] = NameRegistry(
-    "generators", entry_point_group="fsm_llm.generators"
-)
 PATTERN_AGENTS: NameRegistry[type] = NameRegistry("pattern_agents")
 
 
 def namespace_resolver(
     handlers: NameRegistry[Callable[..., Any]] | None = None,
-    generators: NameRegistry[Callable[..., Any]] | None = None,
 ) -> Callable[[str, str], bool]:
-    """The ``(category, name) -> bool`` resolver of ``load_executable`` over the two namespaces."""
-    by_category = {
-        "handlers": HANDLERS if handlers is None else handlers,
-        "generators": GENERATORS if generators is None else generators,
-    }
+    """The ``(category, name) -> bool`` resolver of ``load_executable`` over ``HANDLERS``."""
+    registry = HANDLERS if handlers is None else handlers
 
     def resolve(category: str, name: str) -> bool:
-        registry = by_category.get(category)
-        return True if registry is None else name in registry
+        return category != "handlers" or name in registry
 
     return resolve
 

@@ -11,8 +11,8 @@ Interface contract:
   once. ``kinds`` and ``sources`` default to the ``EXECUTABLE_KINDS`` and ``EXECUTABLE_SOURCES``
   namespaces.
 - ``add_document(data, *, variables=None, resolver=None) -> Executable``: core
-  ``load_executable`` (a ``pattern`` document with no ``resolver`` resolves its handler and
-  generator names through the ``HANDLERS`` and ``GENERATORS`` namespaces, D-013 of plan a555dcfe);
+  ``load_executable`` (a ``pattern`` document with no ``resolver`` resolves its handler
+  names through the ``HANDLERS`` namespace, D-013 of plan a555dcfe);
   an invalid document raises ``ExecutableError`` carrying every error,
   a duplicate ``(id, version)`` raises ``ExecutableCollisionError``. ``register(executable)``
   adds a code-backed entry under the same collision rule.
@@ -122,7 +122,6 @@ from .aliases import AliasSpec
 from .namespaces import (
     EXECUTABLE_KINDS,
     EXECUTABLE_SOURCES,
-    GENERATORS,
     adapter_for,
     namespace_resolver,
 )
@@ -273,21 +272,18 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
         resolver: Callable[[str, str], bool] | None = None,
         bases: Callable[[str], PatternEnvelope | None] | None = None,
     ) -> Executable:
-        generators = None
         if (
             resolver is None
             and isinstance(data, Mapping)
             and data.get("kind") == "pattern"
         ):
-            # D-013: a pattern names handlers and generators, so its names resolve through the two
-            # namespaces by default (D-019: and V2 runs its generator); any other kind keeps
-            # "names are not resolved"
-            resolver, generators = namespace_resolver(), GENERATORS.get
+            # D-013: a pattern names handlers, so its names resolve through the namespace by
+            # default; any other kind keeps "names are not resolved"
+            resolver = namespace_resolver()
         envelope, report = load_executable(
             data,
             variables=variables,
             resolver=resolver,
-            generators=generators,
             bases=self._base_envelope if bases is None else bases,
         )
         if envelope is None or not report.is_valid:

@@ -25,7 +25,7 @@ Interface contract (callers: ``pattern_inputs.pattern_fsm``, ``pattern_callables
 
 Operator text (names, prompts) never passes through the expander: it is put in AFTER the expansion, in
 one pass that never rescans an inserted text, so a ``{{marker}}`` or a ``{"$": ...}``-like prompt stays
-the text it is, exactly as it did when a generator wrote the FSM.
+the text it is.
 """
 
 from __future__ import annotations

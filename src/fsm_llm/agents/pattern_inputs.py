@@ -22,7 +22,7 @@ ReAct, REWOO and Plan-and-Execute prompts) and ``context_names`` (the key names,
 message, D-021), merged after those. Raises ``AgentError`` for an option named
 ``approval`` or like a derived input; ``ValueError`` for a context key that is ``agent_trace`` or
 internal-prefixed (as the builder always did); ``InstantiationError`` for what the envelope
-refuses. A generator body (D-019) is written by ``GENERATORS`` from the options. A chain template (it
+refuses. A chain template (it
 declares ``chain_states``) gets the options ``chain_states``, ``chain_gates`` and ``chain_output`` derived
 from ``steps`` and the step texts put in after the expansion (``pattern_chain``).
 """
@@ -55,7 +55,6 @@ from fsm_llm.core.definitions.executable_pattern import (
     PatternBodyError,
     check_option,
 )
-from fsm_llm.engine.executables.namespaces import GENERATORS
 from fsm_llm.tools import ToolRegistry
 
 __all__ = [
@@ -244,6 +243,5 @@ def pattern_fsm(
         values,
         variants=variants,
         variables={**texts, **(variables or {})},
-        generators=GENERATORS.get,
     )
     return fsm if restore is None else restore(fsm)

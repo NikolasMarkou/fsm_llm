@@ -280,22 +280,6 @@ class TestFailClosed:
                 llm_interface=runs.ScriptedModel(),
             )
 
-    def test_a_generator_body_that_does_not_resolve_fails_the_run_closed(self):
-        # step 11 (D-019): a generator body is accepted (prompt_chain is one); a name nothing
-        # registered is refused when the FSM is written, before any model call
-        doc = _plain_doc()
-        doc["body"].pop("fsm")
-        doc["body"]["generator"] = "agents.nothing"
-        agent = PatternAgent(
-            _envelope(doc),
-            tools=runs._tools(),
-            config=runs._config(),
-            llm_interface=runs.ScriptedModel(),
-        )
-
-        with pytest.raises(InstantiationError, match=r"agents\.nothing"):
-            agent.run("t")
-
 
 class TestAUserFileRunsAToolLoopEndToEnd:
     """Roadmap E4.1 done-when: a user's pattern file runs a tool loop."""

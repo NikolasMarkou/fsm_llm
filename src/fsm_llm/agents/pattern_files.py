@@ -15,7 +15,7 @@ Interface contract:
   a name is never joined into a path unchecked). The text of every file is
   canonical (``json.dumps(indent=2, ensure_ascii=True)``, LF, one final newline).
 - ``load_envelope(name)``: the parsed, LOADED ``PatternEnvelope`` (``load_executable`` with the handler
-  resolver and the generator lookup, so the default instance and the every-variant instance are
+  resolver, so the default instance and the every-variant instance are
   checked as FSMs; a preset is returned FLAT, its base read from the shipped files), cached for
   the process and shared: read it, never mutate it. A shipped file that does not load raises
   ``ExecutableError`` naming the file and its first problems: that is a packaging bug, not an input.
@@ -38,7 +38,7 @@ from fsm_llm.core.definitions.executable import (
     parse_executable,
 )
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.engine.executables.namespaces import GENERATORS, namespace_resolver
+from fsm_llm.engine.executables.namespaces import namespace_resolver
 
 __all__ = ["PATTERN_ORDER", "load_document", "load_envelope"]
 
@@ -101,7 +101,6 @@ def load_envelope(name: str) -> PatternEnvelope:
     envelope, report = load_executable(
         document,
         resolver=namespace_resolver(),
-        generators=GENERATORS.get,
         bases=_as_written,
     )
     if not isinstance(envelope, PatternEnvelope) or not report.is_valid:

@@ -37,7 +37,6 @@ from fsm_llm.agents.pattern_inputs import DERIVED_OPTIONS, pattern_fsm
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables.namespaces import (
-    GENERATORS,
     HANDLERS,
     namespace_resolver,
 )
@@ -77,7 +76,6 @@ def _envelope(doc: dict[str, Any]) -> Any:
     envelope, report = load_executable(
         doc,
         resolver=namespace_resolver(),
-        generators=GENERATORS.get,
         bases=_as_written,
     )
     assert report.is_valid, report.errors
@@ -247,7 +245,6 @@ class TestHooksRunInGraphMode:
             doc,
             origin="model",
             resolver=namespace_resolver(),
-            generators=GENERATORS.get,
         )
 
         assert not report.is_valid

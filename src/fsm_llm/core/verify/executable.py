@@ -18,16 +18,16 @@ A ``pattern`` document (plan a555dcfe D-012) takes the same sequence over INSTAN
 default instance (every option at its default, every variant unselected) and the instance with
 every variant applied once, each as an FSM body, and a template with a required option (no default)
 is one ``[body]`` error; V4 refuses a ``{{name}}`` that is not a declared variable and a hole of a
-free-text option under an instruction-text key; V3 resolves the handler, hook and generator names
+free-text option under an instruction-text key; V3 resolves the handler and hook names
 it uses and holds the ``hitl`` capability and a ``call`` state that sets ``approval_required``
 equal; V7 refuses what binds code. The rules live in ``core.verify.executable_pattern``. NO name of a
-pattern resolves without a resolver: a pattern that uses any handler, hook or generator name and gets
+pattern resolves without a resolver: a pattern that uses any handler or hook name and gets
 none is refused.
 
 Interface contract:
 
 ``load_executable(data, *, variables=None, resolver=None, origin="operator", allow=None,
-generators=None, bases=None)
+bases=None)
 -> (envelope | None, FSMValidationResult)``.
 
 - ``data``: anything; a non-document, a document nested too deep or one the models refuse is an
@@ -36,10 +36,10 @@ generators=None, bases=None)
   required); a mapping, possibly empty, fills the variables first: a missing, undeclared or
   non-text value is a ``[variables]`` error, and V2 then checks the FILLED body.
 - ``resolver``: ``Callable[[str, str], bool]`` called with ``(category, name)`` pairs, the
-  category one of ``tools``, ``handlers``, ``callables``, ``executables`` (and ``generators``
-  for a pattern; the names of its bindings and run hooks go under ``handlers``); build it from the
+  category one of ``tools``, ``handlers``, ``callables``, ``executables`` (the names of a
+  pattern's run hooks go under ``handlers``); build it from the
   ``NameRegistry`` namespaces (``lambda ns, n: n in namespaces[ns]``). ``None`` skips resolution
-  and says so once, except for a pattern that uses a handler, hook or generator name (refused).
+  and says so once, except for a pattern that uses a handler or hook name (refused).
   This module reads no registry.
 - ``bases`` (``id -> PatternEnvelope | None``, D-033): where a PRESET (a pattern whose body
   ``extends`` another) finds its base; the result is the FLAT envelope (the base with the preset
@@ -62,9 +62,9 @@ generators=None, bases=None)
   ``draft``. V7 is NOT gate G5: text length, key names, unknown keys, priorities and the abort edge
   stay G5's. Lifecycle, capabilities and contract are CLAIMS of the document, never
   authorization. A pattern document a model wrote may carry no ``handlers``, run ``hooks``,
-  ``variants``, ``generator``, ``options_schema``, ``run.agent_type``, ``run.run_output_keys`` or
+  ``variants``, ``options_schema``, ``run.agent_type``, ``run.run_output_keys`` or
   ``run.context_seed`` (one message each, whatever the claims say); an ``fsm`` body key that binds
-  code (``handlers``, ``variants``, ``generator``) is refused by V1 for every origin.
+  code (``handlers``) is refused by V1 for every origin.
 - Model-authored text (names, keys, state ids) is capped and control-stripped before it reaches a
   message (``fsm_llm.text.capped_line``): a message may be shown to a model by a repair loop.
 
@@ -96,7 +96,6 @@ from fsm_llm.core.definitions.executable import (
     scan_placeholders,
 )
 from fsm_llm.core.definitions.executable_instance import (
-    GeneratorLookup,
     substitute_variables,
     variable_problems,
 )
@@ -113,9 +112,9 @@ from fsm_llm.text import capped_line
 
 from .executable_pattern import (
     build_instances,
+    handler_names,
     hitl_problems,
     hole_text_problems,
-    pattern_names,
     template_problems,
 )
 from .executable_pattern import model_problems as pattern_model_problems
@@ -133,7 +132,6 @@ Resolver = Callable[[str, str], bool]
 
 _TAGS = ("schema", "body", "variables", "inputs", "contract", "names", "model")
 _CATEGORIES = ("tools", "handlers", "callables", "executables")
-_PATTERN_CATEGORIES = (*_CATEGORIES, "generators")
 _NAME_CHARS = 60  # one model-authored name inside a message
 
 
@@ -446,14 +444,11 @@ def load_executable(
     resolver: Resolver | None = None,
     origin: str = "operator",
     allow: Mapping[str, Collection[str]] | None = None,
-    generators: GeneratorLookup | None = None,
     bases: BaseLookup | None = None,
     base_unavailable: bool = False,
 ) -> tuple[ExecutableEnvelope | None, FSMValidationResult]:
     """Load *data* as an executable and report every failure at once (see the module text).
 
-    *generators* (``name -> generator | None``, D-019) lets V2 build the default instance of a
-    pattern whose body is a generator; without it such a body is not instantiated.
     *base_unavailable* (operator origin only, D-068) says the caller has no registry to load a
     preset's base from (``fsm-llm-validate``): the preset gets one INFO line and is checked no
     further, where without ``bases=`` it is an error.
@@ -523,7 +518,7 @@ def load_executable(
 
     # V4, the values: fill the declared variables before the body is checked
     declared = set(envelope.variables)
-    template: dict[str, Any] | None = envelope.body.fsm  # None: a generator pattern
+    template: dict[str, Any] | None = envelope.body.fsm
     fsm = template
     buildable = True
     if variables is None:
@@ -545,11 +540,9 @@ def load_executable(
     # with every variant applied once (D-012)
     instances: list[dict[str, Any]] = [fsm] if pattern is None and fsm else []
     if pattern is not None and buildable:
-        built = build_instances(pattern, variables, generators)
+        built = build_instances(pattern, variables)
         for line in built.problems:
             note("body", "error", line)
-        for line in built.notes:
-            note("body", "info", line)
         instances = built.bodies()
     definition = None
     default_errors: set[str] = set()
@@ -650,20 +643,14 @@ def load_executable(
     if isinstance(tools, list) and (absent := sorted(role_tools - set(tools))):
         shown = ", ".join(_shown(n) for n in absent)
         note("names", "error", f"role tools {shown} are not in requires.tools")
-    categories: tuple[str, ...] = _CATEGORIES
     names: dict[str, Any] = {c: getattr(envelope.requires, c) for c in _CATEGORIES}
     if pattern is not None:
-        categories = _PATTERN_CATEGORIES
-        names.update(pattern_names(pattern))
+        names["handlers"] = handler_names(pattern)
         for line in hitl_problems(pattern, read):
             note("names", "error", line)
     if resolver is None:
         note("names", "info", "names are not resolved: no resolver was given")
-        unresolved = (
-            [n for c in ("handlers", "generators") for n in names[c]]
-            if pattern is not None
-            else []
-        )
+        unresolved = names["handlers"] if pattern is not None else []
         if unresolved:
             # fail closed (D-012): until a namespace is given no name of a template resolves,
             # so a pattern that binds one does not load
@@ -675,7 +662,7 @@ def load_executable(
                 "given: a name that cannot be resolved is refused",
             )
     else:
-        for category in categories:
+        for category in _CATEGORIES:
             for name in names[category] if isinstance(names[category], list) else ():
                 if not resolver(category, name):
                     note(

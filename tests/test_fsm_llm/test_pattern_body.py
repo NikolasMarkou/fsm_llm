@@ -154,31 +154,12 @@ class TestAPatternDocumentParses:
         assert list(envelope.body.variants) == ["first", "second"]
         assert envelope.body.run == ep.RunBlock()
 
-    def test_exactly_one_of_fsm_and_generator(self):
-        both = _body(generator="agents.prompt_chain")
+    def test_exactly_one_of_fsm_and_extends(self):
+        both = _body(extends="react")
         neither = {k: v for k, v in _body().items() if k != "fsm"}
 
-        assert "exactly one of fsm, generator and extends" in _only_problem(
-            _doc(body=both)
-        )
-        assert "exactly one of fsm, generator and extends" in _only_problem(
-            _doc(body=neither)
-        )
-
-    def test_a_generator_body_parses_and_cannot_be_instantiated_without_a_lookup(self):
-        # step 11 (D-019) gave the seam; with no lookup the body still fails closed
-        body = {"generator": "agents.prompt_chain", "options_schema": {}}
-        envelope = _envelope(body=body)
-
-        with pytest.raises(ei.GeneratorUnavailableError, match="no lookup"):
-            ei.instantiate_body(envelope, variables=TONE)
-        with pytest.raises(ei.InstantiationError):
-            ei.instantiate_envelope(envelope, variables=TONE)
-
-    def test_a_generator_body_takes_no_variant(self):
-        body = {"generator": "g", "variants": {"a": [{"op": "remove", "path": "/x"}]}}
-
-        assert "no variants" in _only_problem(_doc(body=body))
+        assert "exactly one of fsm and extends" in _only_problem(_doc(body=both))
+        assert "exactly one of fsm and extends" in _only_problem(_doc(body=neither))
 
     def test_the_header_fields_of_a_pattern_are_the_header_of_every_kind(self):
         envelope = _envelope(
@@ -813,12 +794,6 @@ class TestTheTwoIdentities:
 
         assert len({base, changed_default, changed_variant}) == 3
 
-    def test_a_generator_pattern_has_a_template_identity(self):
-        envelope = _envelope(body={"generator": "agents.prompt_chain"})
-
-        assert ei.identity_of(envelope).instance_identity is None
-        assert len(ei.identity_of(envelope).template_identity) == 64
-
 
 class TestTheRecordReplays:
     def test_the_record_holds_the_resolved_options_and_the_variants(self):
@@ -993,7 +968,6 @@ class TestTheShippedSchemaNamesThePattern:
         body = schema["$defs"]["PatternBody"]
         assert set(body["properties"]) == {
             "fsm",
-            "generator",
             "extends",
             "options_schema",
             "options",

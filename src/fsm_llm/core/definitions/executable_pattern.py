@@ -2,7 +2,7 @@
 
 A pattern document (roadmap E4.1 and E4.2, plan a555dcfe D-011) is an envelope of kind
 ``pattern`` whose ``body`` is ``PatternBody``: exactly one of ``fsm`` (an object, the template)
-and ``generator`` (a name), ``options_schema``
+and ``extends`` (the id of a base pattern), ``options_schema``
 and ``options`` (the typed values a caller may give, and their defaults), ``variants`` (named
 RFC 6902 patches) and ``run`` (how an agent runs the FSM). This module holds the models and the
 pure functions that turn a body and its options into a fresh FSM dict; the envelope classes
@@ -397,13 +397,10 @@ class RunBlock(_Model):
 
 
 class PatternBody(_Model):
-    """``{fsm | generator | extends, options_schema, options, variants, run}`` (D-011, D-033)."""
+    """``{fsm | extends, options_schema, options, variants, run}`` (D-011, D-033)."""
 
     fsm: dict[str, Any] | None = Field(
         None, description="The FSM template; holes and variants are applied to it"
-    )
-    generator: _Name | None = Field(
-        None, description="A generator name, instead of fsm (not instantiable yet)"
     )
     extends: _Name | None = Field(
         None, description="A preset: the id of the pattern it builds on, instead of fsm"
@@ -421,10 +418,8 @@ class PatternBody(_Model):
 
     @model_validator(mode="after")
     def _template_is_sound(self) -> Self:
-        if sum(x is not None for x in (self.fsm, self.generator, self.extends)) != 1:
-            raise ValueError(
-                "a pattern body has exactly one of fsm, generator and extends"
-            )
+        if (self.fsm is None) == (self.extends is None):
+            raise ValueError("a pattern body has exactly one of fsm and extends")
         properties = self.options_schema.properties
         if "model" in properties or "model" in self.options:
             raise ValueError("an option named 'model' is refused: one model resolver")
@@ -441,10 +436,6 @@ class PatternBody(_Model):
         for name, ops in self.variants.items():
             if len(ops) > MAX_VARIANT_OPS:
                 raise ValueError(f"variant {_shown(name)} has too many ops")
-        if self.generator is not None:
-            if self.variants:
-                raise ValueError("a generator builds the whole definition: no variants")
-            return self
         assert self.fsm is not None
         names, problems = scan_holes(self.fsm, "fsm")
         for name, ops in self.variants.items():
@@ -463,7 +454,7 @@ class PatternBody(_Model):
 #: model -> {envelope version it was introduced in -> its field names}: merged into the envelope
 #: table of ``executable`` (the pattern kind is part of format 1.0, which reserved it).
 PATTERN_FIELD_VERSIONS: dict[str, dict[str, str]] = {
-    "PatternBody": {"1.0": "fsm generator extends options_schema options variants run"},
+    "PatternBody": {"1.0": "fsm extends options_schema options variants run"},
     "HookBinding": {"1.0": "hook at params"},
     "RunBlock": {
         "1.0": (

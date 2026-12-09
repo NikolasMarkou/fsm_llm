@@ -8,7 +8,7 @@ meta-builder can reuse a rule without the whole load. Each rule says which step 
   and with EVERY variant applied once in declaration order; the caller validates both as it
   validates an FSM body. An option with no default, a refused variant patch or a hole of the
   wrong type is one line each (``InstantiationError`` text, which never holds a value).
-- V3 ``pattern_names`` and ``hitl_problems``: the handler, hook and generator names a pattern
+- V3 ``handler_names`` and ``hitl_problems``: the handler and hook names a pattern
   uses, for the caller's resolver, and the rule that holds two things equal: the ``hitl``
   capability and a ``call`` state that sets ``approval_required``.
 - V4 ``hole_text_problems``: a hole whose option is free text may not stand where instruction
@@ -17,12 +17,12 @@ meta-builder can reuse a rule without the whole load. Each rule says which step 
   ``$each``) that reads such an option. ``template_problems``: a template header that is not
   ``{id}`` and an expression that reads an option the schema does not declare (statically, so it
   needs no default instance).
-- V7 ``model_problems``: what a document written by a model may not carry (hooks, variants, a
-  generator, an options schema, and the run fields that name code or the driver channel).
+- V7 ``model_problems``: what a document written by a model may not carry (hooks, variants, an
+  options schema, and the run fields that name code or the driver channel).
 
-Interface contract: ``build_instances(envelope, variables, generators=None) -> PatternInstances`` (never raises;
-``problems`` are ``[body]`` error lines, ``notes`` info lines); ``pattern_names(envelope) ->
-dict[str, list[str]]`` (keys ``handlers`` and ``generators``, each name once, in document order);
+Interface contract: ``build_instances(envelope, variables) -> PatternInstances`` (never raises;
+``problems`` are ``[body]`` error lines); ``handler_names(envelope) -> list[str]`` (each name once,
+in document order);
 ``hitl_problems(envelope, bodies) -> list[str]``; ``hole_text_problems(body) -> list[str]``;
 ``template_problems(body) -> list[str]``; ``model_problems(envelope) -> list[str]``. A name that came from a document reaches a line only
 through ``capped_line``. Imports no engine module; lazy like ``core.verify.executable``.
@@ -40,10 +40,7 @@ from fsm_llm.core.definitions.executable import (
     InstantiationError,
     PatternEnvelope,
 )
-from fsm_llm.core.definitions.executable_instance import (
-    GeneratorLookup,
-    instantiate_body,
-)
+from fsm_llm.core.definitions.executable_instance import instantiate_body
 from fsm_llm.core.definitions.executable_pattern import (
     HOLE_KEY,
     PatternBody,
@@ -55,10 +52,10 @@ __all__ = [
     "TEXT_KEYS",
     "PatternInstances",
     "build_instances",
+    "handler_names",
     "hitl_problems",
     "hole_text_problems",
     "model_problems",
-    "pattern_names",
     "template_problems",
 ]
 
@@ -91,7 +88,6 @@ class PatternInstances:
     default: dict[str, Any] | None = None
     every_variant: dict[str, Any] | None = None
     problems: list[str] = field(default_factory=list)
-    notes: list[str] = field(default_factory=list)
 
     def bodies(self) -> list[dict[str, Any]]:
         """Every instance that could be built, default first."""
@@ -106,29 +102,21 @@ def _why(error: Exception) -> str:
 
 
 def build_instances(
-    envelope: PatternEnvelope,
-    variables: Mapping[str, str] | None,
-    generators: GeneratorLookup | None = None,
+    envelope: PatternEnvelope, variables: Mapping[str, str] | None
 ) -> PatternInstances:
     """V2: the default instance and the every-variant instance of *envelope* (never raises).
 
     *variables* ``None`` leaves each declared ``{{name}}`` as its own text (the body is checked
-    as written); a mapping fills them (the caller has already refused a bad one). A generator
-    body has no template: with a *generators* lookup its default instance is built (D-019) and
-    checked like a template's, without one there is one note and no instance.
+    as written); a mapping fills them (the caller has already refused a bad one).
     """
     body = envelope.body
-    if body.fsm is None and generators is None:
-        return PatternInstances(
-            notes=["a generator body builds its FSM at run time: nothing to check here"]
-        )
     values = (
         dict(variables)
         if variables is not None
         else {name: "{{" + name + "}}" for name in envelope.variables}
     )
     try:
-        default = instantiate_body(envelope, variables=values, generators=generators)
+        default = instantiate_body(envelope, variables=values)
     except (ValueError, TypeError, RecursionError) as error:
         return PatternInstances(
             problems=[f"the default instance cannot be built: {_why(error)}"]
@@ -149,21 +137,13 @@ def build_instances(
     return PatternInstances(default=default, every_variant=everything)
 
 
-def pattern_names(envelope: PatternEnvelope) -> dict[str, list[str]]:
+def handler_names(envelope: PatternEnvelope) -> list[str]:
     """The names *envelope* uses that a resolver must know (V3), each once, in document order.
 
-    ``handlers``: ``requires.handlers`` and the run hooks (hooks live in that namespace, D-004);
-    ``generators``: the generator, when the body has one.
+    ``requires.handlers`` and the run hooks (hooks live in that namespace, D-004).
     """
-    body = envelope.body
-    handlers = [
-        *envelope.requires.handlers,
-        *(hook.hook for hook in body.run.hooks),
-    ]
-    return {
-        "handlers": list(dict.fromkeys(handlers)),
-        "generators": [] if body.generator is None else [body.generator],
-    }
+    hooks = (hook.hook for hook in envelope.body.run.hooks)
+    return list(dict.fromkeys([*envelope.requires.handlers, *hooks]))
 
 
 def _has_gate_call(fsm: Mapping[str, Any] | None) -> bool:
@@ -189,8 +169,8 @@ def hitl_problems(
     """V3: the ``hitl`` capability and a gate ``call`` state agree.
 
     *bodies* are the template, the default instance and the every-variant instance (``None``
-    entries are skipped): the state counts when ANY of them has it, so a body with no instance
-    (a generator) can claim no ``hitl``. Each broken side is one line.
+    entries are skipped): the state counts when ANY of them has it, so a body with no gate
+    state can claim no ``hitl``. Each broken side is one line.
     """
     # DECISION plan-2026-11-24T043150-a555dcfe/D-012: judged on the BODIES and never on a claim
     # alone. Do NOT trust `capabilities` (a claim; LESSONS, the V7 bug of ace7a8c8), do NOT read
@@ -377,8 +357,8 @@ def model_problems(envelope: ExecutableEnvelope) -> list[str]:
     # here: `requires`, `capabilities`, `lifecycle` and `contract` never lift a refusal and there
     # is NO early return (the ace7a8c8 bug skipped the body check when `requires.tools` said
     # "none"). Do NOT refuse the kind as a whole (each field below is its own proof) and do NOT
-    # drop a field because another one was refused. A hook, a variant selection, a
-    # generator and an options schema come from a template a person wrote; `agent_type` names a
+    # drop a field because another one was refused. A hook, a variant selection
+    # and an options schema come from a template a person wrote; `agent_type` names a
     # class, `run_output_keys` and `context_seed` reach the driver.
     if not isinstance(envelope, PatternEnvelope):
         return []
@@ -394,10 +374,6 @@ def model_problems(envelope: ExecutableEnvelope) -> list[str]:
         problems.append(
             "body.variants is set: a variant is selected by the code that runs a "
             "template, never by a model's document"
-        )
-    if body.generator is not None:
-        problems.append(
-            f"body.generator names {_shown(body.generator)}: a generator is code a template binds"
         )
     if body.options_schema.properties:
         problems.append(

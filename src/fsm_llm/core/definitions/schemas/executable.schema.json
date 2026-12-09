@@ -504,7 +504,7 @@
     },
     "PatternBody": {
       "additionalProperties": false,
-      "description": "``{fsm | generator | extends, options_schema, options, variants, run}`` (D-011, D-033).",
+      "description": "``{fsm | extends, options_schema, options, variants, run}`` (D-011, D-033).",
       "properties": {
         "extends": {
           "anyOf": [
@@ -534,21 +534,6 @@
           "default": null,
           "description": "The FSM template; holes and variants are applied to it",
           "title": "Fsm"
-        },
-        "generator": {
-          "anyOf": [
-            {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "A generator name, instead of fsm (not instantiable yet)",
-          "title": "Generator"
         },
         "options": {
           "description": "The default value of each option that has one",

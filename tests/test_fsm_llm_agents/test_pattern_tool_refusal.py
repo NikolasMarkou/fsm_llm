@@ -26,7 +26,6 @@ from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import (
-    GENERATORS,
     PATTERN_AGENTS,
     namespace_resolver,
 )
@@ -239,7 +238,6 @@ class TestAModelOriginPreset:
             doc,
             origin="model",
             resolver=namespace_resolver(),
-            generators=GENERATORS.get,
             allow=_ALLOW,
             bases=lambda name: getattr(held.get(name), "envelope", None),
         )

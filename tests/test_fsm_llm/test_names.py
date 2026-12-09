@@ -471,12 +471,6 @@ NAMESPACES: dict[str, tuple[str, str, str]] = {
         "FACTORIES an executable names (run hooks, host handlers); fsm_llm.agents.run_hooks registers "
         "the agents.* hooks at import; entry-point group fsm_llm.handlers",
     ),
-    "generators": (
-        "engine/executables/namespaces.py",
-        "GENERATORS",
-        "generator functions a pattern file names instead of an FSM (empty until the prompt_chain "
-        "step); entry-point group fsm_llm.generators",
-    ),
     "pattern_agents": (
         "engine/executables/namespaces.py",
         "PATTERN_AGENTS",
@@ -604,7 +598,6 @@ class TestNamespaces:
         assert namespaces.EXECUTABLE_KINDS._group == "fsm_llm.executable_kinds"
         assert namespaces.EXECUTABLE_SOURCES._group == "fsm_llm.executable_sources"
         assert namespaces.HANDLERS._group == "fsm_llm.handlers"
-        assert namespaces.GENERATORS._group == "fsm_llm.generators"
         # in-process the list also holds what an imported package registered (the agents package
         # adds `pattern`, plan a555dcfe step 9), so the engine-only list is asked of a fresh interpreter
         assert {"fsm", "procedure", "strategy"} <= set(
@@ -638,17 +631,14 @@ class TestNamespaces:
     def test_the_handler_library_registers_when_the_agents_package_is_imported(self):
         # D-013 of plan a555dcfe: the engine namespace is empty until a package registers its
         # library; the agents library registers the agents.* names at import, and nothing else
-        # (no generator since plan 791517ca step 7)
         code = (
             "import sys\n"
             f"sys.path.insert(0, {str(_SRC.parent)!r})\n"
             "from fsm_llm.engine.executables import namespaces\n"
             "assert namespaces.HANDLERS.list() == []\n"
-            "assert namespaces.GENERATORS.list() == []\n"
             "import fsm_llm.agents\n"
             "names = namespaces.HANDLERS.list()\n"
             "assert names and all(n.startswith('agents.') for n in names), names\n"
-            "assert namespaces.GENERATORS.list() == []\n"
         )
         _isolated(code, timeout=120)
 

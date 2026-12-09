@@ -315,7 +315,7 @@ class TestIdentity:
 
 # Taken on the parent commit of this step with `identity_of` (template identity of the file as
 # written, instance identity of the default instance with every variable left as `{{name}}`);
-# `None` where the file is a preset or a generator (no instance to build here). A change to any
+# `None` where the file is a preset (no instance to build here). A change to any
 # built-in pattern file, or to the instantiation of a body with no `template` header, moves one.
 # Plan 791517ca step 3 re-took the five preset digests (`auto_memory`, `code-review`, `data-extraction`,
 # `summarize`, `verified_react`): `extends` moved from `react_base` to `react` (and the plain presets

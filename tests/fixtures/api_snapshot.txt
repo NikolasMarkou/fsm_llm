@@ -706,7 +706,7 @@ fsm_llm.core.results.RunResult class(BaseModel)
   field handle: str | None = None
   property success
 # fsm_llm.core.verify.executable
-fsm_llm.core.verify.executable.load_executable def(data: object, *, variables: Mapping[str, str] | None = None, resolver: Resolver | None = None, origin: str = 'operator', allow: Mapping[str, Collection[str]] | None = None, generators: GeneratorLookup | None = None, bases: BaseLookup | None = None, base_unavailable: bool = False) -> tuple[ExecutableEnvelope | None, FSMValidationResult]
+fsm_llm.core.verify.executable.load_executable def(data: object, *, variables: Mapping[str, str] | None = None, resolver: Resolver | None = None, origin: str = 'operator', allow: Mapping[str, Collection[str]] | None = None, bases: BaseLookup | None = None, base_unavailable: bool = False) -> tuple[ExecutableEnvelope | None, FSMValidationResult]
 # fsm_llm.core.verify.flow
 fsm_llm.core.verify.flow.FlowFinding class
   def __init__(self, analysis: str, code: str, state: str, message: str) -> None
@@ -955,7 +955,6 @@ fsm_llm.core.definitions.executable.MAX_DOCUMENT_DEPTH = 200
 fsm_llm.core.definitions.executable.PROBLEM_LINE_CHARS = 300
 fsm_llm.core.definitions.executable.PatternBody class(BaseModel)
   field fsm: dict[str, Any] | None = None
-  field generator: Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])] | None = None
   field extends: Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])] | None = None
   field options_schema: OptionsSchema = factory
   field options: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])], Any] = factory
@@ -1045,15 +1044,13 @@ fsm_llm.core.definitions.executable.parse_executable def(data: object) -> Execut
 fsm_llm.core.definitions.executable.scan_placeholders def(node: Any) -> tuple[set[str], set[str]]
 fsm_llm.core.definitions.executable.schema_text def() -> str
 # fsm_llm.core.definitions.executable_instance
-fsm_llm.core.definitions.executable_instance.GeneratorLookup alias Callable[[str], Callable[[Mapping[str, Any]], Mapping[str, Any]] | None]
-fsm_llm.core.definitions.executable_instance.GeneratorUnavailableError class(InstantiationError)
 fsm_llm.core.definitions.executable_instance.TemplateExpansionError class(InstantiationError)
   def __init__(self, code: str, option: str | None = None)
 fsm_llm.core.definitions.executable_instance.canonical_digest def(payload: Mapping[str, Any]) -> str
 fsm_llm.core.definitions.executable_instance.identity_of def(template: ExecutableEnvelope, instance: FSMDefinition | Mapping[str, Any] | None = None) -> Identity
-fsm_llm.core.definitions.executable_instance.instantiate_body def(envelope: ExecutableEnvelope, options: Mapping[str, Any] | None = None, *, variants: Sequence[str] = (), variables: Mapping[str, str] | None = None, generators: GeneratorLookup | None = None) -> dict[str, Any]
-fsm_llm.core.definitions.executable_instance.instantiate_envelope def(envelope: ExecutableEnvelope, *, options: Mapping[str, Any] | None = None, variables: Mapping[str, str] | None = None, variants: Sequence[str] = (), generators: GeneratorLookup | None = None) -> tuple[FSMDefinition, dict[str, Any]]
-fsm_llm.core.definitions.executable_instance.rebuild_instance def(envelope: ExecutableEnvelope, record: Mapping[str, Any], expected_instance_identity: str, generators: GeneratorLookup | None = None) -> FSMDefinition
+fsm_llm.core.definitions.executable_instance.instantiate_body def(envelope: ExecutableEnvelope, options: Mapping[str, Any] | None = None, *, variants: Sequence[str] = (), variables: Mapping[str, str] | None = None) -> dict[str, Any]
+fsm_llm.core.definitions.executable_instance.instantiate_envelope def(envelope: ExecutableEnvelope, *, options: Mapping[str, Any] | None = None, variables: Mapping[str, str] | None = None, variants: Sequence[str] = ()) -> tuple[FSMDefinition, dict[str, Any]]
+fsm_llm.core.definitions.executable_instance.rebuild_instance def(envelope: ExecutableEnvelope, record: Mapping[str, Any], expected_instance_identity: str) -> FSMDefinition
 fsm_llm.core.definitions.executable_instance.substitute_variables def(node: Any, values: Mapping[str, str]) -> Any
 fsm_llm.core.definitions.executable_instance.variable_problems def(envelope: ExecutableEnvelope, values: Mapping[str, Any]) -> list[str]
 # fsm_llm.core.definitions.executable_pattern
@@ -1088,7 +1085,6 @@ fsm_llm.core.definitions.executable_pattern.OptionsSchema class(BaseModel)
 fsm_llm.core.definitions.executable_pattern.PATTERN_FIELD_VERSIONS dict
 fsm_llm.core.definitions.executable_pattern.PatternBody class(BaseModel)
   field fsm: dict[str, Any] | None = None
-  field generator: Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])] | None = None
   field extends: Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])] | None = None
   field options_schema: OptionsSchema = factory
   field options: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])], Any] = factory

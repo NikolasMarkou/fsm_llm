@@ -220,10 +220,9 @@ class TestAUserFile:
         assert user.preview_definition()["states"]
 
     def test_a_file_that_cannot_instantiate_raises_its_typed_error(self):
-        doc = pf.load_document("prompt_chain")
-        doc["id"] = "user.chain"
-        del doc["body"]["fsm"]
-        doc["body"]["generator"] = "user.nowhere"
+        doc = _user_doc("user.knob")
+        # a required option with no default: nothing can instantiate the file
+        doc["body"]["options_schema"]["properties"]["knob"] = {"type": "integer"}
         exe = pattern_adapter(PatternEnvelope.model_validate(doc))
 
         with pytest.raises(InstantiationError):

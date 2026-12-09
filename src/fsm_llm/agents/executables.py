@@ -94,7 +94,7 @@ from fsm_llm.core.definitions.executable_instance import identity_of, instantiat
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.context import RunCancelledError, RunContext
 from fsm_llm.engine.executables.code_backed import CodeBackedExecutable, cause_chain
-from fsm_llm.engine.executables.namespaces import GENERATORS, PATTERN_AGENTS
+from fsm_llm.engine.executables.namespaces import PATTERN_AGENTS
 from fsm_llm.tools import ToolRegistry, registry_from
 
 __all__ = [
@@ -234,9 +234,7 @@ class PatternExecutable(CodeBackedExecutable):
             # a chain's states follow its `steps` through what the agent derives, also in a preset
             if CHAIN_DERIVED_OPTIONS[0] in self.envelope.body.options:
                 return pattern_fsm(self.envelope, tools=None, variables=variables)
-            return instantiate_body(
-                self.envelope, None, variables=variables, generators=GENERATORS.get
-            )
+            return instantiate_body(self.envelope, None, variables=variables)
         stub = ToolRegistry().register_function(
             lambda: "", name="lookup", description="A stub tool."
         )

@@ -13,7 +13,7 @@ Cells (doubles only: a ``ScriptedLLM`` and stub tools, no provider call, no netw
 
 - G1 per id (the 18 ``create_agent`` ids and the 3 shipped presets): the sorted nodes
   ``(id, is_initial, is_terminal)`` and edges ``(from, to, priority)`` of the drawing route (a
-  pattern file through ``instantiate_body`` with ``<name>`` placeholders and ``GENERATORS.get``, or
+  pattern file through ``instantiate_body`` with ``<name>`` placeholders, or
   the dict builder of a code-backed id, a one-name stub tool where the builder needs a registry), the
   placeholder names found in the text, and the FSM of the REAL agent (built by ``create_agent`` with
   one stub tool, its FSM captured where the run would make its ``API``) for the ids that have one.
@@ -102,10 +102,9 @@ def placeholder_names(definition: dict[str, Any], names: list[str]) -> list[str]
 def file_definition(
     pattern: str, placeholder: str = PLACEHOLDER
 ) -> tuple[dict, list[str]]:
-    """The drawing route of a pattern file: placeholders for its variables, the shipped generators."""
+    """The drawing route of a pattern file: placeholders for its variables."""
     from fsm_llm.agents.pattern_files import load_envelope
     from fsm_llm.core.definitions.executable_instance import instantiate_body
-    from fsm_llm.engine.executables.namespaces import GENERATORS
 
     envelope = load_envelope(pattern)
     names = sorted(envelope.variables)
@@ -113,7 +112,6 @@ def file_definition(
         envelope,
         None,
         variables={n: placeholder.format(n) for n in names},
-        generators=GENERATORS.get,
     )
     return definition, names
 

@@ -55,7 +55,6 @@ from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.engine.context import RunCancelledError, RunContext
 from fsm_llm.engine.executables.namespaces import (
-    GENERATORS,
     namespace_resolver,
 )
 from fsm_llm.policy import HumanInTheLoop
@@ -752,9 +751,7 @@ def _runaway_agent(max_iterations: int) -> PatternAgent:
             },
         },
     }
-    envelope, report = load_executable(
-        document, resolver=namespace_resolver(), generators=GENERATORS.get
-    )
+    envelope, report = load_executable(document, resolver=namespace_resolver())
     assert report.is_valid, report.errors
     return PatternAgent(
         envelope,

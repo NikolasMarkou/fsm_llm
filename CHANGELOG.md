@@ -76,6 +76,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **BREAKING:** the `generator` form of a pattern body is removed (plan e2f26d0e step 2); no shipped pattern used it. Old: `"body": {"generator": "<name>", ...}`, written by a function registered in `fsm_llm.engine.executables.namespaces.GENERATORS` (entry-point group `fsm_llm.generators`). New: a template body (`"body": {"fsm": {"template": ...}}`, `docs/fsm_design.md`, "Templates"); a document that names `generator` is refused as an unknown field.
+- **BREAKING:** `fsm_llm.engine.executables.namespaces.GENERATORS`, `fsm_llm.core.definitions.executable_instance.GeneratorLookup` and `GeneratorUnavailableError` are removed, with no replacement.
+- **BREAKING:** the `generators=` argument of `load_executable`, `instantiate_body`, `instantiate_envelope`, `rebuild_instance` and `namespace_resolver` is removed. New: leave it out.
 - **BREAKING:** `fsm_llm.APIBuilder` and the module `fsm_llm.engine.builders` are removed (plan e2f26d0e step 2). Old: `APIBuilder().set_definition(x).set_model(m).add_handler(h).set_llm_option("seed", 7).build()`. New: `API(x, model=m, handlers=[h], seed=7)` (or `API.from_file(path, ...)`); a refused setting raises what the constructor raises, not `BuildError`.
 - **BREAKING:** `fsm_llm.FSMManagerBuilder` is removed. Old: `FSMManagerBuilder().set_llm_interface(i).build()`. New: `FSMManager(llm_interface=i, ...)`.
 - **BREAKING:** `fsm_llm.agents.ConfiguredAgentBuilder` and the module `fsm_llm.agents.builders` are removed. Old: `ConfiguredAgentBuilder().set_pattern("react").add_tool(fn).set_model(m).build()`. New: `create_agent("react", [fn], config=AgentConfig(model=m))`; a refused setting raises the `ValueError` or `TypeError` of `create_agent`, not `BuildError`.

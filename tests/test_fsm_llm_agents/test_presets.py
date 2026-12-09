@@ -522,18 +522,16 @@ class TestExtends:
     def test_a_preset_carries_no_template_and_no_handlers(self, body):
         with pytest.raises(
             Exception,
-            match=r"exactly one of fsm, generator and extends|only options and hooks|"
+            match=r"exactly one of fsm and extends|only options and hooks|"
             r"body\.handlers",
         ):
             parse_executable(_preset(**body))
 
-    def test_a_body_names_one_of_fsm_generator_extends(self):
+    def test_a_body_names_one_of_fsm_and_extends(self):
         document = pf.load_document("react")
         document["body"]["extends"] = "react"
 
-        with pytest.raises(
-            Exception, match="exactly one of fsm, generator and extends"
-        ):
+        with pytest.raises(Exception, match="exactly one of fsm and extends"):
             parse_executable(document)
 
     def test_a_preset_option_default_is_checked_against_the_merged_schema(self):

@@ -335,14 +335,12 @@ def _document(pattern: str | Path) -> Any:
     from fsm_llm.agents.pattern_files import _as_written
     from fsm_llm.core.verify.executable import load_executable
     from fsm_llm.engine.executables.namespaces import (
-        GENERATORS,
         namespace_resolver,
     )
 
     envelope, report = load_executable(
         json.loads(pattern.read_text(encoding="utf-8")),
         resolver=namespace_resolver(),
-        generators=GENERATORS.get,
         bases=_as_written,
     )
     assert report.is_valid, report.errors

@@ -220,15 +220,6 @@ class TestV2LoadsTheDefaultInstance:
 
         _loads(doc, resolver=_ALL)
 
-    def test_a_generator_body_has_nothing_to_check_and_needs_a_resolver(self):
-        doc = _doc(body={"generator": "agents.prompt_chain"})
-
-        line = _refused(doc, "names", "no resolver was given")
-        assert "'agents.prompt_chain'" in line
-        envelope, result = load_executable(doc, resolver=_ALL)
-        assert envelope is not None and result.is_valid
-        assert any("generator body" in m for m in result.info)
-
     def test_the_validators_result_for_a_template_is_the_loaders(
         self, tmp_path, capsys
     ):
@@ -269,7 +260,6 @@ class TestV3Names:
             return True
 
         doc = self._bound()
-        doc["body"]["generator"] = None
         envelope, result = load_executable(doc, resolver=resolver)
 
         assert envelope is not None and result.is_valid, result.errors
@@ -306,16 +296,19 @@ class TestV3Names:
             result.errors
         )
 
-    def test_a_generator_goes_through_the_generators_category(self):
-        seen = []
-        _, result = load_executable(
-            _doc(body={"generator": "g.one"}),
-            resolver=lambda c, n: seen.append((c, n)) or False,
-        )
+    @pytest.mark.parametrize("origin", ["operator", "model"])
+    def test_a_generator_is_a_schema_error_in_every_origin(self, origin):
+        """No document names code that writes its FSM: the body refuses an unknown field, so a
+        model (V7) or an operator who writes ``generator`` is refused before anything runs."""
+        doc = _doc()
+        del doc["body"]["fsm"]
+        doc["body"]["generator"] = "g.evil"
 
-        assert seen == [("generators", "g.one")]
-        assert any(
-            "generators name 'g.one' does not resolve" in m for m in result.errors
+        envelope, result = load_executable(doc, origin=origin, resolver=_ALL)
+
+        assert envelope is None
+        assert any("body.generator" in m for m in _lines(result, "schema")), (
+            result.errors
         )
 
     def test_the_tools_of_an_instance_are_checked_against_requires_tools(self):
@@ -490,10 +483,6 @@ _REFUSED_FIELDS: dict[str, tuple[Any, str]] = {
         ),
         "body.variants is set",
     ),
-    "generator": (
-        lambda b: (b.clear(), b.update(generator="g.evil")),
-        "body.generator names 'g.evil'",
-    ),
     "options_schema": (
         lambda b: b.update(
             options_schema={"properties": {"knob": {"type": "integer"}}},
@@ -657,7 +646,6 @@ class TestTheValidatorIsNeverStricterThanTheLoader:
             "gate": _gate_doc(claim=True, state="base"),
             "claim only": _gate_doc(claim=True, state="none"),
             "no default": missing_default,
-            "generator": _doc(body={"generator": "g.one"}),
         }
 
     def test_the_cli_agrees_with_the_loader_on_every_document(self, tmp_path, capsys):
@@ -678,9 +666,8 @@ class TestTheValidatorIsNeverStricterThanTheLoader:
         self,
     ):
         # the loader and the CLI call one function with no resolver: a binding is refused by both
-        for name in ("bound", "generator"):
-            envelope, _ = load_executable(self._cases()[name])
-            assert envelope is None, name
+        envelope, _ = load_executable(self._cases()["bound"])
+        assert envelope is None
 
 
 class TestNoRouteBuildsAnExecutableFromAPatternWithoutAnAdapter:

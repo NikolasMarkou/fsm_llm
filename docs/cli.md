@@ -73,8 +73,8 @@ Validates an FSM definition file, or an [executable](executables.md) document: t
 the file and routes on its `schema` header (`fsm-llm/executable`), never on the extension. The
 report is JSON on stdout and the exit code is 0 for a valid file and 1 otherwise. For an
 executable the report is the whole load sequence at once, each line tagged by its step, and no
-names are resolved: a `pattern` document that binds a handler or a hook, or names a generator,
-is therefore reported invalid (the command has no `handlers` or `generators` namespace to read),
+names are resolved: a `pattern` document that binds a handler or a hook
+is therefore reported invalid (the command has no `handlers` namespace to read),
 and a preset needs its base, which the command does not look up: it checks the preset's envelope (schema, contract, input templates, requires) and says in one info line that its body, placeholders, names and data flow were not checked, because they come from the base. A `workflow` document gets its body checks (shape and size, the names its steps use against `requires`, no placeholder) and an info line that the step classes and the structure are checked when a registry loads it. `--upgrade` validates first and then rewrites a definition that declares
 version 4.0 up to below the current one to the current version; the report is the one of the file
 as it was handed in (its version warnings stay), not of the rewritten file; it exits 1 when the upgrade is
