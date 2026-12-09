@@ -15,11 +15,12 @@ from typing import Any
 from fsm_llm.agents.constants import Defaults
 from fsm_llm.core.codes import Status
 from fsm_llm.core.results import RunResult
+from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.logging import logger
 from fsm_llm.security import api_key_matches, checked_api_key, presented_api_key
 from fsm_llm.tools import ToolDefinition, ToolExecutionError, require_int_limit
 
-from .base import strip_caller_context
+from .base import run_owned_keys
 
 try:
     import httpx
@@ -81,8 +82,11 @@ def _server_context(context: dict[str, Any] | None) -> dict[str, Any]:
     client may not set ANY internal-prefix key (driver grants, policy inputs, pattern counters).
     Dropped keys are logged, not rejected.
     """
-    return strip_caller_context(
-        context, source="AgentServer request context", drop_internal=True
+    return filter_caller_inputs(
+        context,
+        side=InputSide.REMOTE,
+        source="AgentServer request context",
+        owned=run_owned_keys(),
     )
 
 

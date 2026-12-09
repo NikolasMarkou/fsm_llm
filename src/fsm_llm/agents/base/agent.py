@@ -25,6 +25,7 @@ from fsm_llm.agents.definitions import (
 from fsm_llm.aio import aoffload
 from fsm_llm.constants import CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
 from fsm_llm.core.definitions import AgentError
+from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.logging import logger
 
 from .helpers import (
@@ -32,7 +33,7 @@ from .helpers import (
     adopt_context,
     pattern_run_output_keys,
     reject_misplaced_kwargs,
-    strip_caller_context,
+    run_owned_keys,
 )
 from .hitl_gate import HitlGateMixin
 from .outcome import OutcomeMixin
@@ -221,13 +222,14 @@ class BaseAgent(HitlGateMixin, OutcomeMixin, RunsMixin, RegistrationMixin, ABC):
         Seeds ``OBSERVATION_COUNT`` to 0. Caller keys in ``RUN_OUTPUT_KEYS``
         (including the driver-only approval grant) and in the pattern's own
         ``_run_output_keys`` are dropped with a WARNING by
-        ``strip_caller_context``; other internal-prefix keys pass through.
+        ``filter_caller_inputs``; other internal-prefix keys pass through.
         Warns if *initial_context* already contains reserved keys.
         """
-        context = strip_caller_context(
+        context = filter_caller_inputs(
             initial_context,
+            side=InputSide.IN_PROCESS,
             source="initial_context",
-            run_keys=pattern_run_output_keys(self),
+            owned=run_owned_keys(pattern_run_output_keys(self)),
         )
         reserved = {
             ContextKeys.TASK,

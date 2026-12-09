@@ -828,3 +828,37 @@ class TestRunInputsAreFiltered:
 
         assert result.result == f"{LABEL}\nfailed: inputs_missing (password)"
         assert cheap.call_history == []
+
+    def test_a_declared_input_that_is_also_a_return_key_is_handed_over(
+        self, valid_fsm, tmp_path
+    ):
+        """``declared_inputs`` of the filter: without it the pass-through is dropped as an
+        output and the run is refused as ``inputs_missing``."""
+        rig = _rig(valid_fsm, tmp_path)
+        rig.obtain()
+        assert rig.library is not None
+        library = FSMLibrary(tmp_path / "other")
+        record = library.put(
+            rig.library.get_definition(rig.digest()),
+            goal=GOAL,
+            inputs_required=["answer"],
+            return_keys=["answer"],
+            lifecycle="verified",
+        )
+        registry = create_procedure_tools(
+            FSMSynthesizer(rig.strong, library=library),
+            runner_llm=ScriptedRunnerLLM({"answer": "42"}),
+        )
+
+        result = registry.execute(
+            ToolCall(
+                tool_name="run_procedure",
+                parameters={
+                    "procedure_id": record.digest,
+                    "inputs": {"answer": "known"},
+                },
+            )
+        )
+
+        assert "inputs_missing" not in result.result
+        assert "known" in result.result

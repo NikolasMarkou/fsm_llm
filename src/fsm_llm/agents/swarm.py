@@ -14,11 +14,12 @@ from typing import Any, ClassVar
 
 from fsm_llm.agents.constants import StopReason
 from fsm_llm.engine.context import RunCancelledError
+from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.logging import logger
 from fsm_llm.memory import WorkingMemory
 from fsm_llm.tools import require_int_limit
 
-from .base import BaseAgent, pattern_run_output_keys, strip_caller_context
+from .base import BaseAgent, pattern_run_output_keys, run_owned_keys
 from .definitions import AgentConfig, AgentResult, AgentTrace, model_or_placeholder
 from .exceptions import AgentTimeoutError, BudgetExhaustedError
 
@@ -111,7 +112,12 @@ class SwarmAgent(BaseAgent):
         """
         start_time = time.monotonic()
         context = _without_routing_keys(
-            strip_caller_context(initial_context, source="SwarmAgent initial_context")
+            filter_caller_inputs(
+                initial_context,
+                side=InputSide.IN_PROCESS,
+                source="SwarmAgent initial_context",
+                owned=run_owned_keys(),
+            )
         )
         context["task"] = task
 
@@ -230,10 +236,13 @@ class SwarmAgent(BaseAgent):
             if isinstance(handoff_context, Mapping):
                 context.update(
                     _without_routing_keys(
-                        strip_caller_context(
+                        filter_caller_inputs(
                             handoff_context,
+                            side=InputSide.IN_PROCESS,
                             source="SwarmAgent handoff_context",
-                            run_keys=pattern_run_output_keys(self._agents[next_agent]),
+                            owned=run_owned_keys(
+                                pattern_run_output_keys(self._agents[next_agent])
+                            ),
                         )
                     )
                 )

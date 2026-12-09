@@ -44,8 +44,7 @@
       "caller_prompt_keys": "fsm_llm.agents.base.helpers",
       "flagged_tool_names": "fsm_llm.agents.tools",
       "pattern_run_output_keys": "fsm_llm.agents.base.helpers",
-      "reject_misplaced_kwargs": "fsm_llm.agents.base.helpers",
-      "strip_caller_context": "fsm_llm.agents.base.helpers"
+      "reject_misplaced_kwargs": "fsm_llm.agents.base.helpers"
     },
     "fsm_llm.agents.constants": {
       "ADaPTStates": "fsm_llm.agents.constants.states",

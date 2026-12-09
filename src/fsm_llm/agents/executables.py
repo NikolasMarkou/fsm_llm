@@ -249,7 +249,7 @@ class PatternExecutable(CodeBackedExecutable):
     # written, bound to one exact call. Do NOT build a `HumanInTheLoop` here (not even a default
     # or an auto-approving one), do NOT write the grant key or any run-output key into
     # `initial_context`, and do NOT filter or forward the caller's seed in a new way: the agent
-    # strips grant and run-output keys itself (`strip_caller_context`). A tool with
+    # strips grant and run-output keys itself (`filter_caller_inputs`). A tool with
     # `requires_approval` and no `hitl` raises `AgentError` at construction, before any model call.
     async def execute(
         self,

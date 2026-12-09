@@ -88,6 +88,7 @@ from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.core.definitions.executable_pattern import PatternBody
 from fsm_llm.engine.executables.namespaces import HANDLERS
+from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.handlers import HandlerErrorMode
 from fsm_llm.logging import logger
 from fsm_llm.policy import HumanInTheLoop
@@ -99,7 +100,7 @@ from .base import (
     pattern_run_output_keys,
     reject_misplaced_kwargs,
 )
-from .base.helpers import adopt_context, strip_caller_context
+from .base.helpers import adopt_context, run_owned_keys
 from .definitions import AgentConfig, AgentResult, config_with, default_agent_config
 
 __all__ = ["PatternAgent"]
@@ -401,10 +402,11 @@ class PatternAgent(BaseAgent):
         hooks = hooks or self._hook_context()
         if self._graph:
             # the keys the graph writes for itself are never a caller's to seed (`graph_run_output_keys`)
-            initial_context = strip_caller_context(
+            initial_context = filter_caller_inputs(
                 initial_context,
+                side=InputSide.IN_PROCESS,
                 source="initial_context",
-                run_keys=graph_run_output_keys(self.envelope),
+                owned=run_owned_keys(graph_run_output_keys(self.envelope)),
             )
         fsm_def = self._fsm_for_run(task, initial_context)
         seed = self._context_seed() or None

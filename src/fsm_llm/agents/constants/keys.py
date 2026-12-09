@@ -31,7 +31,7 @@ REACT_THINK_FRESH_KEYS: tuple[str, ...] = (
 # DECISION plan-2026-09-29T103145-06a5ec0a/D-002: keys a run writes for itself
 # (tool selection and results, evidence counters, termination, approval state and
 # the reserved grant names). Caller context never supplies them; they are removed
-# only by ``base.strip_caller_context`` (see the anchor there). Do NOT add the
+# by ``filter_caller_inputs`` through ``run_owned_keys`` (see the anchor there). Do NOT add the
 # whole internal-prefix family here: ``_sensitive``-style policy inputs
 # legitimately arrive through ``initial_context``.
 RUN_OUTPUT_KEYS: frozenset[str] = frozenset(

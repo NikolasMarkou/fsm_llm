@@ -832,6 +832,25 @@ class TestPolicySeesTheFullContext:
         assert asks[:1] == ["danger"], f"the gated call was never asked: {asks}"
         assert executions == ["danger"], f"approve-once ran {executions}"
 
+    def test_secret_named_key_policy_asks(self, build):
+        """A seeded flag that is secret-looking by name still reaches the policy:
+        dropping it would run the gated call unasked."""
+        executions: list[str] = []
+        asks: list[str] = []
+        agent = build(
+            tools=_registry(executions, "danger"),
+            config=_config(),
+            llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
+            hitl=HumanInTheLoop(
+                approval_policy=lambda call, ctx: ctx.get("auth_token") == "t-1",
+                approval_callback=lambda request: asks.append(request.tool_name),
+            ),
+        )
+        agent.run("do it", initial_context={"auth_token": "t-1"})
+
+        assert asks[:1] == ["danger"], f"the gated call was never asked: {asks}"
+        assert executions == []
+
     def test_internal_key_policy_false_runs_without_asking(self, build):
         executions: list[str] = []
         asks: list[str] = []

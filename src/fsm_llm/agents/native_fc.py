@@ -85,7 +85,7 @@ class NativeFunctionCallingReactAgent(PatternAgent):
     tools: ToolRegistry  # always set (``PatternAgent.tools`` may be None)
 
     # Keys the run writes for itself; a caller's ``initial_context`` never
-    # seeds them (``strip_caller_context``; ``_init_context`` resets the transcript).
+    # seeds them (``filter_caller_inputs``; ``_init_context`` resets the transcript).
     _run_output_keys: ClassVar[frozenset[str]] = frozenset(NATIVE_FC_HANDLER_ONLY_KEYS)
     # DECISION plan-2026-10-01T093600-944e2692/D-032: past the model loop the
     # run finishes even when the clock is spent, so a final answer in hand is

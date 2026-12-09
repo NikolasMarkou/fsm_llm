@@ -1,7 +1,7 @@
 """Module-level helpers of ``BaseAgent``, imported by name by the patterns and ``create_agent``.
 
 The ``AgentConfig.instructions`` prefixing and its overflow error, the one ``response_format``
-builder, the caller-context strip (the driver-only approval grant and the run outputs a caller
+builder, the keys a run owns (the driver-only approval grant and the run outputs a caller
 may not set), the caller keys a field prompt lists, the misplaced-keyword refusal and the
 adoption of a ``RunContext``.
 """
@@ -24,7 +24,6 @@ from fsm_llm.agents.constants import (
 from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.context import RunContext
-from fsm_llm.logging import logger
 from fsm_llm.policy import HumanInTheLoop
 
 
@@ -163,69 +162,16 @@ def _output_response_format(schema: Any) -> dict[str, Any] | None:
     }
 
 
-def strip_caller_context(
-    context: Mapping[str, Any] | None,
-    *,
-    source: str,
-    drop_internal: bool = False,
-    warn: bool = True,
-    run_keys: Set[str] = frozenset(),
-) -> dict[str, Any]:
-    """Copy caller-supplied context without the keys a run owns.
+def run_owned_keys(*key_sets: Set[str]) -> frozenset[str]:
+    """The keys no caller of an agent run may set: the ``owned`` argument of the input filter.
 
-    Interface contract (callers: ``BaseAgent._init_context``,
-    ``SelfConsistencyAgent.run``, ``SwarmAgent.run``, ``AgentGraph.run``,
-    ``AgentServer`` ``/invoke`` and ``/stream``):
-
-    Args:
-        context: The caller's dict, or ``None`` (treated as empty).
-        source: Label naming where the dict came from, used in the log line.
-        drop_internal: Also drop every ``has_internal_prefix`` key. Only for a
-            trust boundary (``AgentServer``); in-process callers may pass
-            internal policy inputs such as ``_sensitive``.
-        warn: Log dropped keys at WARNING (default) or DEBUG. DEBUG is for
-            in-process propagation where dropping is expected (AgentGraph edges).
-        run_keys: The receiving pattern's own run outputs (answer, verdict,
-            draft and progress keys; ``pattern_run_output_keys``), dropped in
-            addition to ``RUN_OUTPUT_KEYS``.
-
-    Returns:
-        A new dict (the input is never mutated) without ``RUN_OUTPUT_KEYS``
-        (which include ``ContextKeys.DRIVER_APPROVAL``), without *run_keys*,
-        and without internal keys when ``drop_internal``. Never raises for a
-        mapping input.
+    Interface contract (callers: every agent site of ``filter_caller_inputs``):
+    ``RUN_OUTPUT_KEYS`` (which include the driver-only approval grant,
+    ``ContextKeys.DRIVER_APPROVAL``) together with *key_sets*, the receiving
+    pattern's own run outputs (``pattern_run_output_keys``, or a graph's
+    ``graph_run_output_keys``). Never raises.
     """
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-002: caller context may not
-    # carry the driver-only approval grant or any run output. A forged
-    # `_approval_granted` plus `tool_name`/`tool_input` ran a gated tool with the
-    # callback never asked (SEC-01); forged `observation_count`/`should_terminate`/
-    # `final_answer` gave success=True with zero tools (LOOP-12). Do NOT
-    # blanket-drop internal-prefix keys here for in-process callers: `_sensitive`
-    # reaches the approval policy by design (TestDriverSeesRefusalContext).
-    # Only AgentServer sets `drop_internal`.
-    # Do NOT answer a forged remote key with 400 either: clients that echo
-    # context would break; the drop is logged instead. See decisions.md D-002.
-    kept: dict[str, Any] = {}
-    dropped: list[str] = []
-    for key, value in (context or {}).items():
-        if (
-            key in RUN_OUTPUT_KEYS
-            or key in run_keys
-            or (drop_internal and isinstance(key, str) and has_internal_prefix(key))
-        ):
-            dropped.append(str(key))
-        else:
-            kept[key] = value
-    if dropped:
-        message = (
-            f"{source}: dropped run-owned or internal keys a caller may not "
-            f"set: {sorted(dropped)}"
-        )
-        if warn:
-            logger.warning(message)
-        else:
-            logger.debug(message)
-    return kept
+    return RUN_OUTPUT_KEYS.union(*key_sets)
 
 
 def pattern_run_output_keys(agent: Any) -> frozenset[str]:

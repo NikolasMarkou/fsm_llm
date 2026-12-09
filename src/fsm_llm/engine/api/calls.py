@@ -66,7 +66,11 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.engine.kinds import StateExecutor, executor_for
-from fsm_llm.engine.kinds.call_inputs import call_inputs, filter_frame_inputs
+from fsm_llm.engine.kinds.call_inputs import (
+    InputSide,
+    call_inputs,
+    filter_caller_inputs,
+)
 from fsm_llm.engine.kinds.call_records import (
     chosen_target,
     final_record,
@@ -505,7 +509,7 @@ async def _push_plan(
     greetings: list[str],
 ) -> bool:
     """The push both kinds share: the stack bound, ``apush_fsm`` with ONLY the data of
-    ``plan.inputs`` (``filter_frame_inputs``) and ``inherit_context=False``, the marks,
+    ``plan.inputs`` (``filter_caller_inputs``) and ``inherit_context=False``, the marks,
     ``on_pushed``. Always ``True`` (the stack or the
     record changed); a refusal is written by ``refuse``."""
     top = frames[-1]
@@ -516,9 +520,11 @@ async def _push_plan(
         greeting = await api.apush_fsm(
             root_id,
             plan.definition,
-            context_to_pass=filter_frame_inputs(
+            context_to_pass=filter_caller_inputs(
                 plan.inputs,
-                plan.definition,
+                side=InputSide.FRAME,
+                source=f"FSM '{plan.definition.name}'",
+                definition=plan.definition,
                 outputs=plan.outputs,
                 declared_inputs=plan.declared_inputs,
             ),

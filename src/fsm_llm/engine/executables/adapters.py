@@ -29,7 +29,7 @@ Interface contract:
   ``run_sync`` over it. ``context`` defaults to a bare ``RunContext()``. Before any model call:
   ``contract.input_templates`` are rendered from the arguments, then an input key the contract
   does not declare, or one with an internal prefix, is a ``ValueError``. The body is not handed a
-  secret-named input, nor one under a result key of the body (``filter_frame_inputs``, one
+  secret-named input, nor one under a result key of the body (``filter_caller_inputs``, one
   WARNING); a declared input that is also a declared output or a handler-only key passes through.
   A declared input that is missing or was dropped returns ``failed/inputs_missing``. Then the run
   takes the interface of the context (or the API's own model resolution), its event log, the
@@ -83,7 +83,7 @@ from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.api import API
 from fsm_llm.engine.context import RunCancelledError, RunContext
-from fsm_llm.engine.kinds.call_inputs import filter_frame_inputs
+from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.engine.kinds.primitives import (
     check_approver,
     check_tools,
@@ -225,8 +225,12 @@ class FsmInstance:
         inputs = render_inputs(owner.contract, inputs)
         check_input_keys(owner.id, inputs, owner.contract.inputs)
         # before the missing check: a dropped input is missing, never silently absent (D-005)
-        inputs = filter_frame_inputs(
-            inputs, self.definition, declared_inputs=owner.contract.inputs
+        inputs = filter_caller_inputs(
+            inputs,
+            side=InputSide.FRAME,
+            source=f"FSM '{self.definition.name}'",
+            definition=self.definition,
+            declared_inputs=owner.contract.inputs,
         )
         identity = Identity(
             template_identity=owner.template_identity,

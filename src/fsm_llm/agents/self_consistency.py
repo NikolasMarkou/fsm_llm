@@ -17,13 +17,14 @@ from fsm_llm.agents.constants import ContextKeys, Defaults, LogMessages, StopRea
 from fsm_llm.agents.fsm_definitions.self_consistency import build_self_consistency_fsm
 from fsm_llm.constants import CONTEXT_KEY_RESPONSE_TEMPERATURE
 from fsm_llm.core.definitions import AgentError
+from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.logging import logger
 from fsm_llm.tools import require_int_limit
 
 from .base import (
     BaseAgent,
     pattern_run_output_keys,
-    strip_caller_context,
+    run_owned_keys,
 )
 from .definitions import AgentConfig, AgentResult, AgentTrace
 from .exceptions import AgentTimeoutError
@@ -150,10 +151,11 @@ class SelfConsistencyAgent(BaseAgent):
         # Samples build their own context (no `_init_context`), so drop the
         # run-owned keys once here: a forged `final_answer` would otherwise
         # become every sample's answer (D-002 of plan 06a5ec0a).
-        initial_context = strip_caller_context(
+        initial_context = filter_caller_inputs(
             initial_context,
+            side=InputSide.IN_PROCESS,
             source="SelfConsistencyAgent initial_context",
-            run_keys=pattern_run_output_keys(self),
+            owned=run_owned_keys(pattern_run_output_keys(self)),
         )
 
         # Build simple single-state FSM

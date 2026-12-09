@@ -383,7 +383,7 @@ class TestBaseAgentPackageLayout:
         "flagged_tool_names",
         "pattern_run_output_keys",
         "reject_misplaced_kwargs",
-        "strip_caller_context",
+        "run_owned_keys",
     )
 
     def test_the_facade_exports_the_public_names_of_the_old_module(self):

@@ -1,4 +1,4 @@
-"""The inputs of a child: read what a ``call`` state declares, filter what a child graph takes.
+"""Inputs: read what a ``call`` state declares, filter what a run or a child graph takes.
 
 A call state declares ``inputs`` as a list of parent context key names (each handed over under
 its own name), as a mapping ``{parameter: JsonLogic expression}``, or as a string naming the
@@ -32,22 +32,36 @@ Interface contract:
   ``copy_values`` deep-copies each value (the push of a frame and the run of a primitive hand
   the target a private copy). Never raises for a bad expression; with ``copy_values`` it raises
   what ``copy.deepcopy`` raises.
-- ``filter_frame_inputs(inputs, definition, *, outputs=(), declared_inputs=()) -> dict``: the
-  entries of ``inputs`` that a child GRAPH is handed, as a new dict (values not copied).
-  Always dropped: an internal-prefixed name, a secret-looking NAME (the value is not read), a
-  result key of ``definition`` (the callee) and the first dot segment of a dotted one. Also
-  dropped unless named in ``declared_inputs`` (what the callee declares to take): a name in
-  ``outputs`` (the child keys that carry what the callee declares to return) and a name in
-  ``definition.handler_only_keys``. One WARNING names the dropped keys, never a value. Never
-  raises. Used by the push of a ``call`` and of a ``synthesize`` state, by
-  ``FsmInstance.arun`` and by the ``run_procedure`` tool; not by ``push_fsm`` or by the
-  inputs of any other tool.
+- ``filter_caller_inputs(inputs, *, side, source, owned=(), definition=None, outputs=(),
+  declared_inputs=(), warn=True) -> dict``: the one filter of what a caller hands over, as a new
+  dict (``None`` is empty, values not copied, the input never mutated). ``side`` (``InputSide``,
+  required) says who hands the entries to whom, and decides the refusals:
+
+  - every side: a name in ``owned``, what the receiver writes for itself (an agent passes its
+    run outputs and the approval keys, ``fsm_llm.agents.base.run_owned_keys``).
+  - ``IN_PROCESS`` (a host seeding its own agent run): nothing else. Internal-prefixed and
+    secret-looking names pass, because the host's approval policy and handlers read them (core
+    keeps both out of prompts).
+  - ``REMOTE`` (a client of ``AgentServer``): also every internal-prefixed name.
+  - ``FRAME`` (a child GRAPH: the push of a ``call`` and of a ``synthesize`` state,
+    ``FsmInstance.arun`` and the ``run_procedure`` tool; not ``push_fsm`` and not the inputs of
+    any other tool): also an internal-prefixed name, a secret-looking NAME (the value is not
+    read), a result key of ``definition`` (the callee) and the first dot segment of a dotted one,
+    and, unless named in ``declared_inputs`` (what the callee declares to take), a name in
+    ``outputs`` (the child keys that carry what the callee declares to return) and a name in
+    ``definition.handler_only_keys``.
+
+  ``definition`` is required for ``FRAME``; it, ``outputs`` and ``declared_inputs`` are refused
+  on the other sides. ``ValueError`` for those two mistakes and for a ``side`` that is no
+  ``InputSide``; nothing else raises for ``str`` names. One line names ``source`` and the dropped
+  keys, never a value: a WARNING, or DEBUG with ``warn=False`` (a drop that is expected).
 """
 
 from __future__ import annotations
 
 import copy
 from collections.abc import Iterable, Mapping
+from enum import Enum
 from typing import Any
 
 from fsm_llm.constants import (
@@ -63,7 +77,7 @@ from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.core.redaction import REDACTED
 from fsm_llm.logging import logger
 
-__all__ = ["call_inputs", "filter_frame_inputs"]
+__all__ = ["InputSide", "call_inputs", "filter_caller_inputs"]
 
 
 def call_inputs(
@@ -134,11 +148,33 @@ def _argument_object(key: str, data: Mapping[str, Any]) -> dict[str, Any] | None
     return dict(found)
 
 
+class InputSide(str, Enum):
+    """Who hands entries to whom; picks the refusals of ``filter_caller_inputs``."""
+
+    FRAME = "frame"
+    IN_PROCESS = "in_process"
+    REMOTE = "remote"
+
+
+# DECISION plan-2026-12-08T223831-e2f26d0e/D-012
+# One filter, three sides. Do NOT merge the sides into one union of refusals: an in-process host
+# hands its approval policy inputs such as `_sensitive` (or a secret-named flag) in the context it
+# seeds, and dropping them makes the policy answer "no approval needed" for a tool it gates today.
+# Do NOT give `side` a default, and do NOT build a second filter beside this one. See decisions.md
+# D-012.
+# DECISION plan-2026-09-29T103145-06a5ec0a/D-002
+# Caller context may not carry the driver-only approval grant or any run output (`owned`). A forged
+# `_approval_granted` plus `tool_name`/`tool_input` ran a gated tool with the callback never asked;
+# forged `observation_count`/`should_terminate`/`final_answer` gave success with zero tools. Do NOT
+# blanket-drop internal-prefix keys for in-process callers: only `AgentServer` is `REMOTE`. Do NOT
+# answer a forged remote key with 400 either: clients that echo context would break; the drop is
+# logged instead. See decisions.md D-002.
 # DECISION plan-2026-12-07T214800-102f5b4a/D-003
-# A child graph skips its own model call or tool when its result key is already set, and a value it
-# was handed satisfies its declared output: so a caller's entry under such a name is dropped. Do NOT
-# apply this to `push_fsm(context_to_pass=)` (host authority) or to the inputs of a tool (a tool
-# takes a secret-named parameter). See decisions.md D-003.
+# (FRAME side, as the two anchors below) A child graph skips its own model call or tool when its
+# result key is already set, and a value it was handed satisfies its declared output: so a caller's
+# entry under such a name is dropped. Do NOT apply this to `push_fsm(context_to_pass=)` (host
+# authority) or to the inputs of a tool (a tool takes a secret-named parameter). See decisions.md
+# D-003.
 # DECISION plan-2026-12-07T214800-102f5b4a/D-004
 # Do NOT drop every declared output: a name the callee declares as input AND output is a
 # pass-through that the loader and the synthesis gates accept, and dropping it fails the run. Do NOT
@@ -149,39 +185,56 @@ def _argument_object(key: str, data: Mapping[str, Any]) -> dict[str, Any] | None
 # caller hand a child a `handler_only_keys` name it does not declare as an input (a parent, also a
 # model-written one, would open the child's gate), and do NOT run a child that lost a required input:
 # the caller of this filter checks for missing inputs AFTER it. See decisions.md D-005.
-def filter_frame_inputs(
-    inputs: Mapping[str, Any],
-    definition: FSMDefinition,
+def filter_caller_inputs(
+    inputs: Mapping[str, Any] | None,
     *,
+    side: InputSide,
+    source: str,
+    owned: Iterable[str] = (),
+    definition: FSMDefinition | None = None,
     outputs: Iterable[str] = (),
     declared_inputs: Iterable[str] = (),
+    warn: bool = True,
 ) -> dict[str, Any]:
-    """What a child graph is handed of *inputs* (see the module docstring)."""
-    results = result_key_names(definition)
-    # `var` splits on dots, so a gate on `a.b` also reads a caller's nested value under `a`
-    owned = (
-        results
-        | {key.split(".", 1)[0] for key in results}
-        | (
-            frozenset(outputs).union(definition.handler_only_keys)
-            - frozenset(declared_inputs)
+    """What the receiver is handed of *inputs* (see the module docstring)."""
+    if not isinstance(side, InputSide):
+        raise ValueError(f"side must be an InputSide, got {side!r}")
+    taken = frozenset(declared_inputs)
+    returned = frozenset(outputs)
+    refused = frozenset(owned)
+    if side is InputSide.FRAME:
+        if definition is None:
+            raise ValueError("the FRAME side needs the definition of the callee")
+        results = result_key_names(definition)
+        # `var` splits on dots, so a gate on `a.b` also reads a caller's nested value under `a`
+        refused |= (
+            results
+            | {key.split(".", 1)[0] for key in results}
+            | (returned.union(definition.handler_only_keys) - taken)
         )
-    )
+    elif definition is not None or returned or taken:
+        raise ValueError(
+            f"definition, outputs and declared_inputs belong to the FRAME side, not {side.value}"
+        )
     kept: dict[str, Any] = {}
     dropped: list[str] = []
-    for name, value in inputs.items():
-        if (
-            name in owned
-            or has_internal_prefix(name)
-            or is_forbidden_context_entry(name, "")
-        ):
-            dropped.append(name)
+    for name, value in (inputs or {}).items():
+        if name in refused or _refused_by_name(name, side):
+            dropped.append(str(name))
         else:
             kept[name] = value
     if dropped:
-        logger.warning(
-            f"FSM '{definition.name}' is not handed these inputs (internal, secret-looking, "
-            "its own result keys, or output-only or handler-only keys): "
-            f"{', '.join(sorted(dropped))}"
+        log = logger.warning if warn else logger.debug
+        log(
+            f"{source}: dropped keys a caller may not set: {', '.join(sorted(dropped))}"
         )
     return kept
+
+
+def _refused_by_name(name: str, side: InputSide) -> bool:
+    """Whether *side* refuses *name* for what the name is, whoever owns it."""
+    if side is InputSide.IN_PROCESS:
+        return False
+    if side is InputSide.REMOTE:
+        return isinstance(name, str) and has_internal_prefix(name)
+    return has_internal_prefix(name) or is_forbidden_context_entry(name, "")

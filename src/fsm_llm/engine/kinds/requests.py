@@ -15,7 +15,7 @@ conversation).
 - ``PushPlan``: the definition to push, ONLY the inputs the child may see, the frame budget
   (``None`` for none), ``outputs`` (the child keys that carry its declared outputs) and
   ``declared_inputs`` (the names it declares to take). The child is handed no output that is
-  not also a declared input (``call_inputs.filter_frame_inputs``).
+  not also a declared input (``call_inputs.filter_caller_inputs``).
 - ``ChildView``: a child frame as it is now: its conversation id, ``fsm_id``, current state, a
   copy of its raw context, ``ended`` (its state has no transition), ``spent`` (``"steps"`` or
   ``"seconds"`` for a spent lifetime budget, else ``None``), ``steps`` (the engine's count of

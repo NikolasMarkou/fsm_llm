@@ -16,9 +16,10 @@ from typing import Any
 from fsm_llm.agents.constants import StopReason
 from fsm_llm.core.definitions import BuildError
 from fsm_llm.engine.context import RunCancelledError
+from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.logging import logger
 
-from .base import BaseAgent, pattern_run_output_keys, strip_caller_context
+from .base import BaseAgent, pattern_run_output_keys, run_owned_keys
 from .definitions import AgentResult, AgentTrace
 from .exceptions import AgentTimeoutError, BudgetExhaustedError
 
@@ -170,8 +171,11 @@ class AgentGraph:
         # longer branch reached it, with one branch's context, and the answer
         # came from whichever node the queue popped last (PAT-07).
         start_time = time.monotonic()
-        context = strip_caller_context(
-            initial_context, source="AgentGraph initial_context"
+        context = filter_caller_inputs(
+            initial_context,
+            side=InputSide.IN_PROCESS,
+            source="AgentGraph initial_context",
+            owned=run_owned_keys(),
         )
         context["task"] = task
 
@@ -194,11 +198,14 @@ class AgentGraph:
                 # on RUN_OUTPUT_KEYS alone: a MakerChecker node after another
                 # MakerChecker shipped the first node's `draft_output` as its
                 # own passed answer with no work done.
-                node_context = strip_caller_context(
+                node_context = filter_caller_inputs(
                     merged,
+                    side=InputSide.IN_PROCESS,
                     source=f"AgentGraph input of node '{node_name}'",
                     warn=False,
-                    run_keys=pattern_run_output_keys(self._nodes[node_name]),
+                    owned=run_owned_keys(
+                        pattern_run_output_keys(self._nodes[node_name])
+                    ),
                 )
                 node_context["task"] = task
             else:
@@ -243,10 +250,12 @@ class AgentGraph:
             # The source node's run outputs (final_answer, should_terminate,
             # observation_count, ...) must not seed a successor's run (D-002
             # of plan 06a5ec0a); dropping them is expected here, so log at DEBUG.
-            outgoing[node_name] = strip_caller_context(
+            outgoing[node_name] = filter_caller_inputs(
                 {**node_context, **result.final_context},
+                side=InputSide.IN_PROCESS,
                 source=f"AgentGraph node '{node_name}' output",
                 warn=False,
+                owned=run_owned_keys(),
             )
 
             # Evaluate outgoing edges

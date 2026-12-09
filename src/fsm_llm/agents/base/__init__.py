@@ -17,7 +17,7 @@ Modules:
 - ``registration``: ``RegistrationMixin``, the handler registration helpers
 - ``loop`` and ``recording``: the loop bookkeeping (forced stop, freshness, limiters) and the
   writer of a tool step
-- ``helpers``: the module-level functions (``strip_caller_context``,
+- ``helpers``: the module-level functions (``run_owned_keys``,
   ``reject_misplaced_kwargs``, ``_with_instructions``, ...)
 - ``surface``: ``_AgentSurface``, the declarations the mixins share (mypy only)
 
@@ -35,7 +35,7 @@ from .helpers import (
     caller_prompt_keys,
     pattern_run_output_keys,
     reject_misplaced_kwargs,
-    strip_caller_context,
+    run_owned_keys,
 )
 from .recording import artifact_text
 
@@ -47,5 +47,5 @@ __all__ = [
     "flagged_tool_names",
     "pattern_run_output_keys",
     "reject_misplaced_kwargs",
-    "strip_caller_context",
+    "run_owned_keys",
 ]

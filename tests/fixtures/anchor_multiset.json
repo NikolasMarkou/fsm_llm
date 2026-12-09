@@ -2244,6 +2244,11 @@
       "delta": 1,
       "reason": "step 6.3: the reasoning strategy handlers and the frame exemption are deleted; D-052 and 5ed71cf2 D-016 moved to strategy_files.py with the rules, a555dcfe D-014 and one 944e2692 D-054 (the loop counter) go with their code; new D-015",
       "token": "plan-2026-12-08T223831-e2f26d0e/D-015"
+    },
+    {
+      "delta": 1,
+      "reason": "plan e2f26d0e D-012 (step 8): new anchor of filter_caller_inputs, the one caller-input filter; the 06a5ec0a/D-002 anchor moved with the rule from agents/base/helpers.py into it",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-012"
     }
   ]
 }

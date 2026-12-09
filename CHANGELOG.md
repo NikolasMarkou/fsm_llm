@@ -102,6 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** `fsm_llm.get_workflows`, `get_reasoning` and `get_agents` are removed. New: `import fsm_llm.workflows`, `import fsm_llm.reasoning`, `import fsm_llm.agents`.
 - **BREAKING:** `fsm_llm.get_version_info` is removed. New: `fsm_llm.__version__`.
 - **BREAKING:** `fsm_llm.get_fsm_summary` (and `fsm_llm.core.loaders.get_fsm_summary`) is removed. New: read the fields of the definition `fsm_llm.core.loaders.load_fsm_from_file(path)` returns (`name`, `version`, `initial_state`, `states`).
+- **BREAKING:** `fsm_llm.agents.base.strip_caller_context` is removed (plan e2f26d0e step 8): one function filters caller input for agents and child graphs, `fsm_llm.engine.kinds.call_inputs.filter_caller_inputs(inputs, side=InputSide.IN_PROCESS | REMOTE | FRAME, source=..., owned=...)`, which also replaces the engine's `filter_frame_inputs`. Old: `strip_caller_context(ctx, source=s, run_keys=k)`, and `drop_internal=True` at a trust boundary. New: `filter_caller_inputs(ctx, side=InputSide.IN_PROCESS, source=s, owned=run_owned_keys(k))` (`fsm_llm.agents.base.run_owned_keys`), and `side=InputSide.REMOTE` at a trust boundary. What each caller refuses is unchanged; only the text of the log line is new.
 
 ### Fixed
 
