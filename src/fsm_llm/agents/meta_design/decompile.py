@@ -1,62 +1,52 @@
-"""
-A saved document read back as the builder's compact spec: ``decompile(kind, document)``.
+"""A saved document read back as the builder's compact spec: ``decompile(kind, document)``.
 
-A saved FSM, workflow or agent holds the COMPILED form. The build and refine loop shows a model
-the compact spec the builder itself writes (``_FSMSpec``, ``_WorkflowSpec``, ``_AgentSpec`` in
-``agents/meta_builder/specs.py``), because a model shown its own spec revises it consistently
-and a model shown the compiled form does not (D-064 of plan 276ef57a). Editing a saved document
-therefore needs the way back from the document to the spec. No model is involved: this is the
-compile run in reverse, by code.
-
-The spec is read by ``decompile_read`` (what the builder could have written) and checked here
-(that it compiles back to the document).
+A saved FSM, workflow or agent holds the COMPILED form, but the build and refine loop shows a
+model the compact spec the builder writes (``_FSMSpec``, ``_WorkflowSpec``, ``_AgentSpec`` in
+``agents/meta_builder/specs.py``): a model shown its own spec revises it consistently, a model
+shown the compiled form does not. Editing a saved document therefore needs the way back, by code
+and with no model. ``decompile_read`` reads the spec; this module checks that it compiles back.
 
 Interface contract
 ------------------
 ``decompile(kind, document, *, registry=None, roles=None) -> Decompiled``
-  ``kind`` is ``fsm``, ``workflow`` or ``agent`` (an ``ArtifactType`` is accepted); ``document`` is
-  anything and is never changed. ``registry`` is the ``ExecutableRegistry`` whose executables a
+  ``kind`` is ``fsm``, ``workflow`` or ``agent`` (an ``ArtifactType`` is accepted); ``document``
+  is anything and is never changed. ``registry`` is the ``ExecutableRegistry`` whose executables a
   workflow step may run and an agent may extend (``None``: the built-ins, loaded once per
-  process); it is not read for an FSM. ``roles`` is the operator's names-only ``RoleFacts`` (plan
-  32019baf step 31): with it an FSM that holds ``roles`` and ``state.role`` opens editable when the
-  spec read from it compiles back to it (the builder writes roles only then); without it such a
-  document opens read-only, as a document with any field the builder cannot write. Never raises: every document the builder cannot edit is a
-  ``Decompiled`` with ``editable`` false and the reason in plain words.
+  process); it is not read for an FSM. ``roles`` is the operator's names-only ``RoleFacts``: only
+  with it can an FSM that holds ``roles`` or ``state.role`` open editable. Never raises: a document
+  the builder cannot edit is a ``Decompiled`` with ``editable`` false and the reason in words.
 ``spec_matches(kind, spec, document, *, registry=None, roles=None) -> bool``
-  true when ``spec`` (a spec text or a dict), compiled through the real assembly, gives ``document``
-  (compared as ``editable`` is, after NORM). It is how a spec KEPT beside a document (a design file
-  stores both) is proven to be that document's: a pair that does not match must not be edited from
-  the spec. Never raises; anything unreadable is false.
+  true when ``spec`` (text or dict), compiled through the real assembly, gives ``document``
+  (compared as for ``editable``). It proves that a spec KEPT beside a document (a design file
+  stores both) is that document's: a pair that does not match must not be edited from the spec.
+  Never raises; anything unreadable is false.
 ``Decompiled``
-  frozen. ``kind``; ``spec`` (a dict in the exact shape ``_FSMSpec``, ``_WorkflowSpec`` or
-  ``_AgentSpec`` validates; ``{}`` when not editable; treat it as read-only); ``spec_text`` (the
-  spec as the builder stores its own, ``json.dumps(spec, indent=2, ensure_ascii=False)``, JSON
-  and nothing else, what ``refine`` shows the model; ``""`` when not editable); ``editable``;
-  ``editable_reason`` (``""`` when editable; else up to three reasons, each naming the part of
-  the document, with every name from the document defanged and capped).
+  frozen. ``kind``; ``spec`` (a dict the spec models validate, ``{}`` when not editable, read-only);
+  ``spec_text`` (indented JSON of the spec and nothing else, what ``refine`` shows the model; ``""``
+  when not editable); ``editable``; ``editable_reason`` (``""``, else up to three reasons, each
+  naming the part of the document, with every name from it defanged and capped).
 
 The round-trip rule (what ``editable`` means)
 ---------------------------------------------
 A document is editable when the spec read from it, compiled again through the REAL assembly
-(``AssemblyMixin._assemble_parts``, the body of ``_assemble_reply``, on a fresh builder, the path the build judge uses, no model),
-gives back the document, compared after ``NORM``: what only code writes is not compared (the
-version, an FSM's per-key extraction wrapper text, a gate's description, the id of a workflow or
-agent, the closing sentence of an agent's task text). Everything else is: states, edges, gates,
-priorities, field types, every text a person or a model wrote, and any field the builder never
-writes. A document that does not round trip opens read-only and the reason names the first part
-that differs, so a refine can never silently drop it. Decided with the owner (D-015): loading a
-saved artifact for editing is part of the feature; do NOT widen ``editable`` by dropping a field
-from the comparison or by guessing a field the spec cannot say (an edit would then change a saved
-document in a part nobody looked at), and do NOT hand-write a second compiler here: the way
-forward is always the real assembly (``_assemble_parts``).
+(``AssemblyMixin._assemble_parts``, the path the build judge uses, no model), gives back the
+document, compared after normalization: what only code writes is not compared (the version, the
+wrapper text of an FSM's per-key extraction, a gate's description, the id of a workflow or agent,
+the closing sentence of an agent's task text), nor are edge whitespace of texts and the order of
+states. Everything else is: states, edges, gates, priorities, field types, every text a person or
+a model wrote and any field the builder never writes. A document that does not round trip opens
+read-only and the reason names the first part that differs, so a refine can never silently drop
+it. Do NOT widen ``editable`` by dropping a field from the comparison or by guessing a field the
+spec cannot say (an edit would then change a saved document in a part nobody looked at), and do
+NOT hand-write a second compiler here: the way forward is always the real assembly.
 
-Two more refusals are not about the content: a document whose text, or whose spec text, is over
-``MetaDefaults.REFINE_ARTIFACT_CHARS`` (the refine prompt would CUT it silently and the model
-would rewrite a document with its tail missing; ``MetaBuilderAgent.adopt`` refuses the same size).
+One refusal is not about content: a document whose text or spec text is over
+``MetaDefaults.REFINE_ARTIFACT_CHARS`` is not editable (the refine prompt would CUT it silently
+and the model would rewrite it with its tail missing).
 
-Text of a document is untrusted: it only ever appears inside the JSON ``spec_text`` (a string
-there has its newlines escaped, so a state description cannot spell a prompt fence marker on a
-line of its own; U+2028, U+2029 and U+0085 are escaped too) or, in a reason, through ``plain``.
+Text of a document is untrusted: it appears only inside the JSON ``spec_text`` (newlines escaped
+there, U+2028, U+2029 and U+0085 too, so no string can spell a prompt fence marker on a line of its
+own) or, in a reason, through ``plain``.
 """
 
 from __future__ import annotations
@@ -206,10 +196,10 @@ def _norm_fsm(doc: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _relax_legacy(mine: dict[str, Any], rebuilt: dict[str, Any]) -> None:
-    """A state with no per-key entries (text at state level, or none: what the builder wrote
-    before D-044 of plan 276ef57a) is rebuilt with one entry per key it collects, as the
-    current compile writes them from the keys the state already names: the texts are compared,
-    the entry pairs are not."""
+    """A state of *mine* with no per-key entries (its extraction text sits at state level, or it has
+    none) is rebuilt with one entry per key it collects; for such a state the texts are compared
+    and the entry pairs are not.
+    """
     for sid, st in mine["states"].items():
         other = rebuilt["states"].get(sid)
         if other is not None and st["extraction"]["entries"] is None:

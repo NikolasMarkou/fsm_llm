@@ -303,12 +303,14 @@ def _check_chat_flags(args: argparse.Namespace) -> None:
 def _role_facts(args: argparse.Namespace) -> RoleFacts | None:
     """The names-only facts the OPERATOR gave (``--role-catalog``, else ``--allow-roles``), else ``None``.
 
-    ``MetaBuilderError`` for a role file that cannot be read or is invalid: ONE line that names the
-    flag and the class of the problem, never the file's content (``RoleFacts.from_json`` states no
-    value and no path). ``--allow-roles`` alone gives ``RoleFacts.allow_list()``: no connection, so no
-    role may name a model, and no host catalog behind it, so the checker and the save judge nothing
-    about the host (an FSM whose role names a connection is checked and saved as without the flag).
-    This is the only source: no reply or request field enables roles (D-018 of plan 32019baf).
+    This is the only source: no reply or request field enables roles.
+
+    ``MetaBuilderError`` for a role file that cannot be read or is invalid: ONE line that names
+    the flag and the class of the problem, never the file's content (``RoleFacts.from_json``
+    states no value and no path). ``--allow-roles`` alone gives ``RoleFacts.allow_list()``: no
+    connection, so no role may name a model, and no host catalog behind it, so the checker and
+    the save judge nothing about the host (an FSM whose role names a connection is checked and
+    saved as without the flag).
     """
     if args.role_catalog is not None:
         try:

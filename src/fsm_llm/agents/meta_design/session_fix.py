@@ -1,35 +1,32 @@
-"""
-Suggestions and ``fix`` of a design session (plan 030aea07, step 11): ``FixMixin``.
+"""Suggestions and ``fix`` of a design session: ``FixMixin``.
 
-``suggestions()`` lists what the checker found, numbered, with no model call. ``fix`` and ``fix_run``
-turn a choice of them (or the last failed test run) into ONE change text composed by CODE and send it
-through the same edit path a free-text change takes (the op lane for an FSM, ``refine`` for a workflow
-or agent, D-007 of plan 030aea07), then say what was attempted and re-state the check result after it,
-honestly, whatever the outcome.
+``suggestions()`` lists what the checker found, numbered, with no model call. ``fix`` and
+``fix_run`` turn a choice of them, or the last failed test run, into ONE change text composed by
+CODE, send it through the edit path of a free-text change, then say what was attempted and re-state
+the check result, whatever the outcome.
 
 Interface contract
 ------------------
 ``suggestions() -> DesignReply``
-  kind ``command``; the numbered suggestions of the current version as text (``reply.design`` holds
-  them as data), or a plain line when there are none. ``refused`` with no draft. No model call.
+  ``command``: the numbered suggestions of the current version as text (``reply.design`` holds them
+  as data), or a plain line when there are none. ``refused`` with no draft. No model call.
 ``fix(numbers=None, all=False) -> DesignReply``
-  ``numbers`` are suggestion numbers, ``all=True`` every error and warning. Neither or both, a number
-  that is not there, or no suggestion at all is a ``refused`` reply with a plain reason and no model
-  call. Otherwise ONE edit whose change text is ``suggest.change_for(...)``: the reply has the head
-  ``Fixing ...`` naming what was asked, the outcome of the edit exactly as a free-text change reports
-  it (``edit``, ``no_change`` or ``not_applied``; a read-only draft refuses with its reason and no
-  model call) and then ``Checks after the fix: N errors, M warnings.`` and up to three suggestions
-  still open. The version it adds has source ``fix``.
+  ``numbers`` are suggestion numbers, ``all=True`` every error and warning. Neither or both, a
+  number that is not there or no suggestion at all is ``refused`` with no model call. Otherwise ONE
+  edit whose change text is ``suggest.change_for(...)``: the reply has a head naming what was asked,
+  the outcome as a free-text change reports it (a read-only draft refuses with its reason and no
+  model call), then the error and warning counts after the fix and up to three suggestions still
+  open. The version it adds has source ``fix``.
 ``fix_run() -> DesignReply``
-  the same for the LAST test run of the current version when it ended ``failed`` or ``error`` (not
-  ``timeout``, and not ``failed`` for ``budget_spent``: the try's own bound is no defect of the
-  draft, so the reply is ``refused`` with ``reason`` ``bound`` and no model call, D-046): the change text is composed here (``run_change``): a fixed sentence, the run's
-  ``RunReport.digest`` (already capped and defanged) labelled as data, a fixed closing sentence. A run
-  of another version, a run that did not fail and no run at all are ``refused`` with no model call.
-  This is the ONLY way run text reaches a model.
+  the same for the LAST test run of the current version when it ended ``failed`` or ``error``. A
+  ``timeout`` and a run ``failed`` for ``budget_spent`` are the try's own bound, no defect of the
+  draft: ``refused`` with ``reason`` ``bound`` and no model call. A run of another version, a run
+  that did not fail and no run at all are ``refused`` with no model call. The change text is
+  ``run_change``. This is the ONLY way run text reaches a model.
 ``run_change(report) -> str``
-  the change text of ``fix_run`` for a report: one line, at most ``suggest.CHANGE_CHARS``, with no
-  control character, no ``[ ] < >`` and no backtick.
+  a fixed sentence, the run's ``RunReport.digest`` (capped and defanged) labelled as data and a
+  fixed closing sentence: one line of at most ``suggest.CHANGE_CHARS``, with no control character,
+  ``[ ] < >`` or backtick.
 """
 
 from __future__ import annotations

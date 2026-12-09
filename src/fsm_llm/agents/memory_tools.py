@@ -42,20 +42,14 @@ def _preview(value: object, cap: int) -> str:
 def create_memory_tools(
     memory: WorkingMemory,
 ) -> list[ToolDefinition]:
-    """Create memory management tools bound to a WorkingMemory instance.
+    """Create the memory tools bound to *memory*.
 
-    Returns a list of ``ToolDefinition`` objects ready to register
-    with a ``ToolRegistry``.
+    Returns four ``ToolDefinition`` objects ready to register with a ``ToolRegistry``:
+    ``remember``, ``recall``, ``forget`` and ``list_memories``.
 
-    Args:
-        memory: The WorkingMemory instance these tools will operate on.
-
-    Returns:
-        List of 4 tool definitions: remember, recall, forget, list_memories.
-
-    Hidden buffers (``memory.hidden_buffers``, e.g. ``metadata``) are never
-    listed, forgotten or written, and secret-looking values are shown as
-    ``<redacted>`` (``redact_secret_entries``, D-016).
+    Hidden buffers (``memory.hidden_buffers``, e.g. ``metadata``) are never listed,
+    forgotten or written, and secret-looking values are shown as ``<redacted>``
+    (``redact_secret_entries``).
     """
 
     def visible_buffers() -> list[str]:

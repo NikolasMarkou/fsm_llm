@@ -1,8 +1,8 @@
-"""The core ``API`` of the meta-builder agent and its four handlers (plan d454fd62 step 90; the old ``agents/meta_builder.py``, same dotted path).
+"""The core ``API`` of the meta-builder agent and its four handlers (``HandlersMixin``).
 
-``_create_api`` builds the ``API`` over the meta FSM and registers the handlers: ``classify`` entry
-(``_enter_classify``) and exit (``_resolve_artifact_type``), ``build`` entry (``_write_build_request``) and
-the critical ``build_reply`` judge (``_judge_build_reply``, D-035). ``HandlersMixin`` holds them.
+``_create_api`` builds the ``API`` over the meta FSM and registers: ``classify`` entry
+(``_enter_classify``) and exit (``_resolve_artifact_type``), ``build`` entry
+(``_write_build_request``) and the critical ``build_reply`` judge (``_judge_build_reply``).
 """
 
 from __future__ import annotations
@@ -128,9 +128,8 @@ class HandlersMixin(_MetaBuilderSurface):
     def _enter_classify(context: dict[str, Any]) -> dict[str, Any]:
         """``classify`` entry (a type switch): stash the type, drop the build.
 
-        The old build's outputs belong to the old type. ``artifact_type``
-        itself stays set (D-023: a clear would classify twice per switch);
-        its value is stashed so the exit can restore it.
+        The old build's outputs belong to the old type. ``artifact_type`` itself stays set (a
+        clear would classify twice per switch); its value is stashed so the exit can restore it.
         """
         return {
             **clear_keys_delta(META_BUILD_OUTPUT_KEYS, context),

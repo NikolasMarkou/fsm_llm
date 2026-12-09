@@ -1,11 +1,12 @@
-"""The run hooks of the pattern files: the worker error of ``orchestrator``, the cut-plan answer of ``rewoo``
-and, for the react presets, verify-and-retry, periodic reflection, memory recall and remember (D-032 of
-plan a555dcfe).
+"""The run hooks of the pattern files: the worker error of ``orchestrator``, the cut-plan answer of
+``rewoo`` and, for the react presets, verify-and-retry, periodic reflection, memory recall and
+remember.
 
 A hook is a FACTORY registered here, at import, in the ``HANDLERS`` namespace of
-``fsm_llm.engine.executables.namespaces`` under ``agents.<name>`` and bound under ``run.hooks`` of a pattern
-file; ``PatternAgent`` calls it at its position. ``HOOKS`` is the table, ``RETRY_HOOKS`` the names that can
-return a ``Retry`` and ``register_hooks()`` the (idempotent) registration. Interface contract (the shape by ``at``):
+``fsm_llm.engine.executables.namespaces`` under ``agents.<name>`` and bound under ``run.hooks`` of a
+pattern file; ``PatternAgent`` calls it at its position. ``HOOKS`` is the table, ``RETRY_HOOKS`` the
+names that can return a ``Retry`` and ``register_hooks()`` the (idempotent) registration. Interface
+contract (the shape by ``at``):
 
 - ``before_run``: ``factory(ctx, binding) -> Callable[[str], str]``, built once per ``run`` from a
   new context; the call takes the task and returns the task the attempts run on.
@@ -14,11 +15,11 @@ return a ``Retry`` and ``register_hooks()`` the (idempotent) registration. Inter
   ``RUN_RESULT``, which a hook may replace); ``None`` accepts, a ``Retry`` rejects the attempt.
 - ``on_iteration``: ``factory(ctx, binding) -> Callable[[int, Callable[[], dict], Callable[[dict],
   None]], None]``, built at every step from a new context (a hook keeps nothing between steps) and
-  called AFTER the HITL driver of that step with the step number, a reader of the conversation data
-  and a writer that refuses an internal-prefixed key: a hook has no other way to write, so none
-  can write the approval grant.
+  called before the step, after the agent's own ``_on_loop_iteration``, with the step number, a
+  reader of the conversation data and a writer that refuses an internal-prefixed key: a hook has no
+  other way to write, so none can write the approval grant.
 - Failure: a hook error propagates (the hooks after it do not run). Options are read from
-  ``ctx.options`` with the defaults of the constructors the presets replaced.
+  ``ctx.options``, each with the hook's own default.
 """
 
 from __future__ import annotations

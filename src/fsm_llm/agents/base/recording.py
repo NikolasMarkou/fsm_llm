@@ -40,10 +40,9 @@ def next_step_number(trace: list[Any]) -> int:
 def with_feedback(message: str, delta: dict[str, Any]) -> dict[str, Any]:
     """An executor delta whose message also reaches the next think turn.
 
-    ``tool_result`` is transient (the compactor deletes it at the next turn's
-    PRE_PROCESSING, before think extracts), so the message is copied to
-    ``agent_feedback``, which think's prompts list and which is cleared once
-    read (D-029 of plan 06a5ec0a).
+    The message is stored as ``tool_result`` and as ``agent_feedback``: ``tool_result`` is
+    transient (the compactor deletes it at the next turn's PRE_PROCESSING, before think
+    extracts), ``agent_feedback`` stays until it has been read. A key of *delta* wins.
     """
     return {
         ContextKeys.TOOL_RESULT: message,
@@ -64,20 +63,22 @@ def record_tool_step(
 ) -> dict[str, Any]:
     """Record one tool step; return the delta that carries it.
 
-    The one writer the step executor of Plan-and-Execute and ParallelReact's batch use.
+    The one writer of Plan-and-Execute's step executor and ParallelReact's batch.
 
-    Interface contract:
-        - ``context``: read for ``observations`` / ``agent_trace`` (a missing or
-          non-list value is empty); the new trace step is appended to that list
-          in place. For a batch, pass ``{**context, **previous_delta}``.
-        - ``shown_input``: the REDACTED input (D-016 of plan 06a5ec0a), kept in
-          the entry and as the trace step's ``tool_input``, which
-          ``BaseAgent._build_trace`` turns back into ``ToolCall.parameters``.
-        - ``observation``: the model-facing text; ``status``: a ``ToolRunStatus``.
-        - Returns ``observations`` (the new entry cut to
-          ``Defaults.MAX_OBSERVATION_LENGTH``, the list pruned to the last
-          ``Defaults.MAX_OBSERVATIONS``), ``observation_count`` and
-          ``agent_trace``. Never raises.
+    Args:
+        context: Read for ``observations`` and ``agent_trace`` (a missing or non-list value
+            is empty); the new trace step is appended to that list in place. For a batch,
+            pass ``{**context, **previous_delta}``.
+        shown_input: The REDACTED input, kept in the entry and as the trace step's
+            ``tool_input``, which ``BaseAgent._build_trace`` turns back into
+            ``ToolCall.parameters``.
+        observation: The model-facing text.
+        status: A ``ToolRunStatus``.
+
+    Returns:
+        ``observations`` (the new entry cut to ``Defaults.MAX_OBSERVATION_LENGTH``, the
+        list pruned to the last ``Defaults.MAX_OBSERVATIONS``), ``observation_count`` and
+        ``agent_trace``. Never raises.
     """
     observations = context.get(ContextKeys.OBSERVATIONS)
     trace = context.get(ContextKeys.AGENT_TRACE)
@@ -105,16 +106,15 @@ def record_tool_step(
 def artifact_text(value: Any) -> str:
     """The text form of a generated artifact read from context.
 
-    Contract: ``None`` and every falsy non-``str`` value (``False``, ``0``,
-    ``0.0``, ``{}``, ``[]``) -> ``""``, i.e. no answer; a ``str`` as is; a
-    non-empty ``dict``/``list`` (an ``any`` artifact field the model returned
-    as native JSON) -> indented JSON text, so ``AgentResult.answer`` stays a
-    string that ``output_schema`` validation can parse; any other value ->
-    ``str(value)``. Never raises (unserialisable leaves go through ``str``).
-    Callers (answer extraction, the success seam, ``evaluation_fn``) rely on
-    the empty string meaning "nothing was produced": an ``any`` artifact the
-    model filled with ``[]``/``{}``/``false`` must not count as an answer
-    (D-056 of plan 06a5ec0a).
+    ``None`` and every falsy value that is not a ``str`` (``False``, ``0``, ``{}``, ``[]``)
+    give ``""``; a ``str`` is returned as is; a non-empty ``dict`` or ``list`` (an ``any``
+    artifact the model returned as native JSON) gives indented JSON, so ``AgentResult.answer``
+    stays a string that ``output_schema`` validation can parse; anything else gives
+    ``str(value)``. Unserialisable leaves go through ``str``.
+
+    Answer extraction, the success rule and ``evaluation_fn`` rely on ``""`` meaning that
+    nothing was produced: an artifact the model filled with ``[]``, ``{}`` or ``false`` must
+    not count as an answer.
     """
     if value is None or (not isinstance(value, str) and not value):
         return ""

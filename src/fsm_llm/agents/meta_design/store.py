@@ -1,47 +1,45 @@
-"""
-The file of a durable design session (plan 030aea07, step 22): what is stored and how it is read back.
+"""The file format of a durable design session: what is stored and how it is read back.
 
-A design session file is ``<library>/design/<name>.json`` (``core.design_library`` does the confined,
-atomic file work). This module is the FORMAT: ``encode_design`` turns the state of a session into the
-JSON object, ``decode_design`` turns an object from a file into plain records, and ``find_design`` and
-``list_saved_sessions`` read the folder. It stores only what the library would also hold or what the
-session already keeps in memory: the versions (document, the builder's own spec text, the request lines,
-the change text, where it came from, when), the cursor, the kind, the name this session loaded or last
-saved the artifact under and the library entries it owns with a digest of each. It never stores a model
-setting, a model name, a key, a check verdict or a try report: the verdict of every version is computed
-again by code when a session is resumed.
+A session file is ``<library>/design/<name>.json`` (``core.design_library`` does the confined,
+atomic file work). ``encode_design`` turns the state of a session into the JSON object,
+``decode_design`` turns an object from a file into plain records, ``find_design`` and
+``list_saved_sessions`` read the folder. It stores only what the library would also hold or what
+the session keeps in memory: the versions (document, the builder's spec text, request lines, change
+text, source, time), the cursor, the kind, the loaded and last saved names and the owned library
+entries with a digest of each. It never stores a model setting or name, a key, a check verdict or a
+try report: verdicts are computed again by code on resume.
 
-The file is DATA FROM DISK, as a library document is: ``decode_design`` is strict and fails closed. Every
-text is control-stripped and defanged (``safe_text``) and cut, the request lines (which sit outside the
-data fences of a later prompt) included, a spec is kept only when it is JSON of an object and is then
-written again by ``spec_text`` (so a line of it can never be a prompt marker), a name must pass
-``safe_name``, and a count, a number, a source or a type that is not what the format says refuses the whole
-file with one plain sentence (``LibraryError`` ``invalid``). Nothing is repaired silently except what is
-only a convenience (a spec or an owned entry that cannot be kept is dropped).
+The file is DATA FROM DISK: ``decode_design`` is strict and fails closed. Every text is
+control-stripped, defanged (``safe_text``) and cut, the request lines included (they sit outside
+the data fences of a later prompt); a spec is kept only when it is a JSON object and is written
+again by ``spec_text``, so no line of it can be a prompt marker; a name must pass ``safe_name``; a
+count, number, source or type the format does not allow refuses the whole file with one plain
+sentence (``LibraryError`` ``invalid``). Nothing is repaired silently except a convenience: a spec
+or an owned entry that cannot be kept is dropped.
 
 Interface contract
 ------------------
-``DESIGN_FORMAT`` (``"fsm-llm/design-session"``) and ``FORMAT_VERSION`` (1): a file with another tag or
-another version is refused, never guessed at.
+``DESIGN_FORMAT`` and ``FORMAT_VERSION``
+  a file with another tag or version is refused, never guessed at.
 ``encode_design(*, kind, versions, current, loaded_name, last_saved, owned, saved_at) -> dict``
-  the JSON object; ``versions`` are ``DraftVersion`` records, ``owned`` ``(folder, name, digest)`` rows
-  (at most 8 are written, those of ``loaded_name`` and ``last_saved`` first).
+  the JSON object; ``versions`` are ``DraftVersion`` records, ``owned`` ``(folder, name, digest)``
+  rows (at most ``_MAX_OWNED`` are written).
 ``decode_design(document, *, name, cap=HISTORY_CAP) -> SavedDesign``
-  ``LibraryError`` (``invalid``) with a plain sentence for any file the format does not allow; at most
-  ``cap`` versions. ``SavedDesign`` is frozen data: ``name``, ``kind``, ``saved_at``, ``loaded_name``,
-  ``last_saved``, ``owned`` (``SavedOwned`` rows), ``current`` and ``versions`` (``SavedVersion`` rows
-  holding the artifact as a dict, the spec text or ``None``, the cleaned request lines).
+  ``LibraryError`` (``invalid``) for any file the format does not allow; at most ``cap`` versions.
+  ``SavedDesign`` is frozen data: ``name``, ``kind``, ``saved_at``, ``loaded_name``,
+  ``last_saved``, ``owned`` (``SavedOwned`` rows), ``current`` and ``versions`` (``SavedVersion``
+  rows holding the artifact dict, the spec text or ``None`` and the cleaned request lines).
 ``find_design(root, name, *, cap=HISTORY_CAP) -> SavedDesign``
-  ``bad_name``, ``unsafe_path``, ``not_found``, ``io`` or ``invalid`` from the confined reader, then the
-  decode. No model call.
+  ``bad_name``, ``unsafe_path``, ``not_found``, ``io`` or ``invalid`` from the confined reader,
+  then the decode. No model call.
 ``list_saved_sessions(root) -> list[dict]``
-  ``{name, kind, versions, saved_at}`` of every file that decodes, newest first (``saved_at`` is
-  ``YYYY-MM-DDTHH:MM:SSZ``, the file's own time else its modified time); ``[]`` for a library with no
-  design folder or an unreadable one. Never raises for a bad file.
+  ``{name, kind, versions, saved_at}`` of every file that decodes, newest first (``saved_at`` as
+  ``YYYY-MM-DDTHH:MM:SSZ``, the file's own time else its modified time); ``[]`` for a library with
+  no design folder or an unreadable one. Never raises for a bad file.
 ``entry_digest(root, folder, name) -> str | None``
-  the digest of the library file ``folder``/``name`` (``fsms`` or ``executables``) as a reader sees it,
-  ``None`` when it is missing or unreadable: the proof, at resume, that a library entry is still the one
-  the session loaded or saved.
+  the digest of the library file ``folder``/``name`` (``fsms`` or ``executables``) as a reader sees
+  it, ``None`` when missing or unreadable: the proof, at resume, that a library entry is still the
+  one the session loaded or saved.
 """
 
 from __future__ import annotations
@@ -157,7 +155,8 @@ def encode_design(
 ) -> dict[str, Any]:
     """The JSON object of a session's durable state; see the module contract. The rows of
     ``loaded_name`` and ``last_saved`` come first, so the cut at ``_MAX_OWNED`` never drops the
-    entry a later save would default to (D-040)."""
+    entry a later save would default to.
+    """
     rows = list(owned)
     named = {loaded_name, last_saved} - {None}
     rows = [r for r in rows if r[1] in named] + [r for r in rows if r[1] not in named]

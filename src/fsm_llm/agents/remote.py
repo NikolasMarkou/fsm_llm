@@ -77,10 +77,9 @@ def _require_httpx() -> None:
 def _server_context(context: dict[str, Any] | None) -> dict[str, Any]:
     """Remote request context as the agent may see it.
 
-    ``AgentServer`` is a trust boundary: besides the run-owned keys every
-    agent drops, a remote client may not set ANY internal-prefix key (driver
-    grants, policy inputs, pattern counters). Dropped keys are logged, not
-    rejected (D-002 of plan 06a5ec0a).
+    ``AgentServer`` is a trust boundary: besides the run-owned keys every agent drops, a remote
+    client may not set ANY internal-prefix key (driver grants, policy inputs, pattern counters).
+    Dropped keys are logged, not rejected.
     """
     return strip_caller_context(
         context, source="AgentServer request context", drop_internal=True

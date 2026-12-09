@@ -1,66 +1,60 @@
-"""
-``EditLane``: change a saved FSM by a closed list of operations the model writes (plan 030aea07, step 8).
+"""``EditLane``: change a saved FSM by a closed list of operations the model writes.
 
-``MetaBuilderAgent.refine`` rewrites a whole spec; for an FSM that costs twice the seconds and
-lets the model touch what it was not asked to touch (the probe of this plan, D-017). The lane asks
-for the operations only (``ops.py``), code applies them to the decompiled spec, and the result is
-judged exactly as a build is: the real assembly compiles the spec and ``check_fsm`` judges the
-document (``HandlersMixin._judge_build_reply``, the build judge of ``MetaBuilderAgent``, no copy of it). A refused list
-or a failed check gets at most ``max_rounds`` repair rounds, each one re-sending the SAME edit
-prompt with the model's last reply and the builder's own ``repair_message`` of the findings (its
-ending says nothing of the last list was kept and asks for the whole list again). This
-is the loop contract of ``MetaBuilderAgent._build_loop`` (rounds and seconds decided BEFORE each
-call, a warning-only build takes a round while one is open, a round that ends worse than an
-earlier valid build leaves that build, an outage keeps the last result) over one model call per
-round; the only differences are that the model's answer is an op list and that no meta FSM or
-conversation is involved. Workflow and agent edits stay with ``MetaBuilderAgent.refine``.
+``MetaBuilderAgent.refine`` rewrites a whole spec, which for an FSM is slower and lets the model
+touch what it was not asked to touch. The lane asks for operations only (``ops.py``), code applies
+them to the decompiled spec, and the result is judged exactly as a build is: the real assembly
+compiles the spec and ``check_fsm`` judges the document, through the build judge of
+``MetaBuilderAgent`` (``HandlersMixin._judge_build_reply``, no copy of it). A refused list or a
+failed check gets at most ``max_rounds`` repair rounds, each re-sending the SAME edit prompt with
+the model's last reply and the ``repair_message`` of the findings. The loop contract is that of
+``MetaBuilderAgent._build_loop`` (rounds and seconds decided BEFORE each call, a warning-only build
+takes a round while one is open, a round that ends worse than an earlier valid build leaves that
+build, an outage keeps the last result), with one model call per round and no meta FSM or
+conversation. Workflow and agent edits stay with ``MetaBuilderAgent.refine``.
 
 Interface contract
 ------------------
 ``EditLane(llm, *, temperature=None, max_tokens=None, clock=time.monotonic, on_stage=None, roles=None)``
-  ``roles`` is the operator's names-only ``RoleFacts`` (``None``: judged as before): the same facts
-  go to every ``check_fsm(catalog=)`` of the lane (plan 32019baf step 29) and, with them, the model
-  is offered the four role ops of ``ops_roles.py`` (the prompt and the response format of the
-  roles mode, step 31); with ``None`` the request is byte for byte the six-op one. ``llm`` is any ``LLMInterface``: the one call is ``llm.complete(CompletionRequest)`` with the
+  ``llm`` is any ``LLMInterface``: the one call is ``llm.complete(CompletionRequest)`` with the
   structured op schema and no tools (``None`` keeps the interface's own temperature and token
   limit). ``clock`` is read for the seconds bound. ``on_stage(stage, round, rounds)`` is an
   observer (``progress.Progress.lane``), called with ``edit`` or ``repair`` before each model call
-  and ``judge`` before the checker reads a reply; it decides nothing and a failure of it is not
-  caught here (the holder it is meant for never raises for a legal stage).
+  and ``judge`` before the checker reads a reply; it decides nothing and its failure is not caught.
+  ``roles`` is the operator's names-only ``RoleFacts``: with it every ``check_fsm(catalog=)`` of
+  the lane gets the facts and the model is also offered the four role ops of ``ops_roles.py``; with
+  ``None`` the request is byte for byte the six-op one.
 ``edit(spec, change, *, kind="fsm", max_rounds=..., max_seconds=..., registry=None, requirement="")
 -> EditResult``
   ``spec`` is a compact FSM spec (``decompile(...).spec`` of an ``editable`` document); it is never
   changed. ``change`` is the user's words (untrusted: one line, ``[ ] < >`` defanged, capped at
-  ``MetaDefaults.REFINE_CHANGE_CHARS``). ``requirement`` is the optional original request (the
-  same treatment). ``registry`` is not read for an FSM and is accepted so the call shape matches
-  the other kinds. Never raises for what a model writes. Raises ``ValueError`` for a programmer
-  error: a ``kind`` other than ``fsm`` or a ``spec`` that is not a compact FSM spec.
+  ``MetaDefaults.REFINE_CHANGE_CHARS``). ``requirement`` is the optional original request (same
+  treatment). ``registry`` is accepted so the call shape matches the other kinds and is not read.
+  Never raises for what a model writes. ``ValueError`` for a programmer error: a ``kind`` other
+  than ``fsm`` or a ``spec`` that is not a compact FSM spec.
 ``EditResult``
   frozen. ``outcome`` (``EditOutcome``): ``applied`` (``artifact`` is the compiled document,
-  ``spec`` the new compact spec), ``unchanged`` (the ops changed nothing, or nothing the assembly keeps: no new version),
-  ``refused`` (no op list was ever applied: the reply was unreadable, an op was outside the list,
-  the change was empty or the spec too long to show), ``invalid`` (the ops applied but the result
-  does not assemble or check), ``outage`` (the first call failed: nothing changed; a later outage
-  keeps the last result). ``artifact`` and ``spec`` are None unless ``applied``. ``note`` is the
-  model's one line, defanged. ``ops_applied`` the ops of the result. ``errors`` the findings that
-  ended a refused or invalid edit, defanged. ``warnings`` the check's warnings of an applied
-  one. ``inherited_errors`` the check errors an APPLIED result still has that its input already
-  had (empty for a valid result); ``rounds_used`` the repair rounds, ``seconds`` the wall time.
-  ``already`` the edges the standing round asked to add that the FSM already had (one defanged
-  line each, D-001 of plan fbd481b2: a reported no-op, never a refusal; set for ``applied`` and
-  ``unchanged``, and beside the errors of a ``refused`` or ``invalid`` edit whose last repair
-  round listed ops that changed nothing (edges the FSM had, a state restated as it was): that edit
-  did not do what was asked, so it is the refusal of the round before it and never ``unchanged``;
-  a FIRST reply of such ops, and a repair round with an empty list, are ``unchanged``).
-  ``ops_listed`` the number of ops of the reply an ``unchanged`` edit came from (0 for an empty
-  list and for every other outcome): a caller that held the user's earlier words reads a
-  non-zero value as "the model answered and did nothing" (plan fbd481b2 step 8.1).
+  ``spec`` the new spec), ``unchanged`` (the ops changed nothing, or nothing the assembly keeps: no
+  new version), ``refused`` (no op list was ever applied: an unreadable reply, an op outside the
+  list, an empty change or a spec too long to show), ``invalid`` (the ops applied but the result
+  does not assemble or check), ``outage`` (the first call failed and nothing changed; a later
+  outage keeps the last result). ``artifact`` and ``spec`` are None unless ``applied``. ``note`` is
+  the model's one line, defanged; ``ops_applied`` the ops of the result; ``errors`` the findings
+  that ended a refused or invalid edit; ``warnings`` those of the check of an applied one;
+  ``inherited_errors`` the check errors an APPLIED result still has that its input already had;
+  ``rounds_used`` the repair rounds; ``seconds`` the wall time.
+  ``already`` lists the edges the standing round asked to add that the FSM already had: a reported
+  no-op, never a refusal. It is set for ``applied`` and ``unchanged``, and beside the errors of a
+  ``refused`` or ``invalid`` edit whose last repair round listed ops that changed nothing: that
+  edit did not do what was asked, so it is the refusal of the round before it and never
+  ``unchanged`` (a FIRST reply of such ops, and a repair round with an empty list, are
+  ``unchanged``). ``ops_listed`` is the number of ops of the reply an ``unchanged`` edit came from
+  (0 otherwise): a non-zero value means the model answered and did nothing.
 
-An input that does not check (a saved or hand-edited FSM with errors) is still editable, and the
-edit is not refused for the errors it did not cause (D-044): a result is APPLIED when every error
-it has was already in the input (same text, the names it quotes a subset of the input's), so an
-unrelated edit or a partial fix goes through and the version is kept flagged invalid. An error the
-edit ADDS is judged as ever: a repair round while one is open, else ``invalid``.
+An input that does not check (a saved or hand-edited FSM with errors) is still editable, and an
+edit is not refused for errors it did not cause: a result is APPLIED when every error it has was
+already in the input (same text, the names it quotes a subset of the input's), so an unrelated edit
+or a partial fix goes through and the version is kept flagged invalid. An error the edit ADDS is
+judged as ever: a repair round while one is open, else ``invalid``.
 """
 
 from __future__ import annotations

@@ -1,94 +1,85 @@
-"""Graph mode of ``PatternAgent``: a handler-free pattern run on the standard run (plan b6b24aef, step 3).
+"""Graph mode of ``PatternAgent``: a handler-free pattern run on the standard run.
 
 A ``pattern`` document whose ``body.fsm`` is a TEMPLATE (a ``template`` header,
-``core.definitions.expand``) or applies a private primitive is a GRAPH pattern (``react`` and
-``reflexion`` as graphs): the whole loop is states, edges, ``set`` and ``call`` states of the one graph.
-``PatternAgent`` runs it on ``BaseAgent._standard_run`` (stream, hooks, cancel token,
-``initial_context``, the full final context and the ``AgentResult`` assembly all stay) and this module
-holds what such a run adds:
+``core.definitions.expand``) or that applies a private primitive is a GRAPH pattern: the whole loop
+is states, edges, ``set`` and ``call`` states of one graph. ``PatternAgent`` runs it on
+``BaseAgent._standard_run`` (stream, hooks, cancel token, ``initial_context``, the final context and
+the ``AgentResult`` assembly are the standard ones) and this module holds what such a run adds:
 
-- Detection: ``is_graph_pattern(envelope)``. Any other pattern body is a plain FSM run as it stands:
-  no tools or approver reach its ``API``.
-- The API of a run gets ``tools=<the agent's registry>`` and ``approver=<the agent's HumanInTheLoop>``
-  through ``BaseAgent._create_api`` (``graph_api_kwargs``, the one construction seam). The engine asks the
-  approver ONCE per flagged call, after the turn committed, and mints the digest-bound grant itself
-  (``engine/api/primitive_approval.py``); no agent code asks, so the human is never asked twice.
-- The instantiated FSM (``graph_fsm``) is ``pattern_fsm`` over the options the agent derives: ``tools``
+- Detection (``is_graph_pattern``). Any other pattern body is a plain FSM run as it stands: no tools
+  or approver reach its ``API``.
+- The ``API`` of a run gets the tools and the approver (``graph_api_kwargs``, the one construction
+  seam). The engine asks the approver ONCE per flagged call, after the turn committed, and mints the
+  digest-bound grant itself (``engine/api/primitive_approval.py``); no agent code asks, so the human
+  is never asked twice.
+- The FSM of a run (``graph_fsm``) is ``pattern_fsm`` over the options the agent derives: ``tools``
   (``pattern_tools.tool_options``), ``max_iterations`` (the config's), ``max_reflections`` and
-  ``context_keys`` (the lead keys of the file, then the caller's); the ``approval`` variant is chosen under
-  the agent's one predicate (``BaseAgent._hitl_active``), never from an option.
-- The step ceiling of the run (``graph_step_ceiling``): the base ``max_iterations * 3`` is below
-  what a healthy graph costs, so graph mode has its own rule, below.
+  ``context_keys`` (the lead keys of the file, then the caller's); the ``approval`` variant is
+  chosen under the agent's one predicate (``BaseAgent._hitl_active``), never from an option.
+- Its own step ceiling (``graph_step_ceiling``), because the base ``max_iterations * 3`` is below
+  what a healthy graph costs.
 
 Interface contract:
 
 - ``is_graph_pattern(envelope) -> bool``: pure, never raises.
-- ``graph_step_ceiling(max_iterations, steps_per_iteration=None) -> (ceiling, formula)``: ``ceiling =
-  steps_per_iteration * max_iterations + GRAPH_STEP_MARGIN``, where ``steps_per_iteration`` is the document's
-  ``run.step_budget`` (plan 791517ca, D-001 D6: for a graph pattern the field is the STEPS PER ITERATION, the
-  loop turn of that document at its dearest, never a total) and defaults to ``GRAPH_STEPS_PER_ITERATION`` (8),
-  the value of the shipped react and reflexion. ``GRAPH_STEPS_PER_ITERATION`` (8) is the engine steps of the dearest
-  think turn of the two shipped graphs (a reflexion turn that runs a tool, evaluates, reflects and
-  remembers; a react tool turn costs 6), ``GRAPH_STEP_MARGIN`` (16) covers the start, the conclusion, the
-  stall branch and a denied call. The tool count is NOT an input: one call state serves every tool. The ceiling is a net under a graph that does not
-  stop, never the stop of a healthy one (a forced stop is the graph's own ``max_iterations`` rule, long
-  before it); ``test_graph_mode_agent.py`` measures the worst row of both documents against it. ``ceiling >= 1``.
-- ``graph_api_kwargs(agent) -> dict``: ``{"tools": registry, "approver": hitl}`` for the entries the agent
-  has; for a file that records tool results (``pattern_tools.records_results``) ``tools`` is a
-  ``ShownResults`` view of the agent's registry (a ``roles=`` catalog holding that same registry is
-  copied with the view in its place: the engine takes one tool source); for a pattern that wraps a host
-  callable (``pattern_callables``) or applies a private primitive (``pattern_primitives``) ``tools`` is a NEW
-  registry of those alone, built per ``API``,
-  bounded by the host's ``handler_timeout``
-  (``pattern_callables.tool_timeout``); for a file that applies the built-in ``debate_position`` it holds
-  that primitive (``pattern_callables.with_position_tool``). A ``roles=`` catalog with tools is copied with the
-  private registry in their place (the engine takes one tool source). ``AgentError`` when the caller put ``tools`` or ``approver`` into the API keywords (the agent's own
-  value would silently beat, or be beaten by, the caller's: a swapped approver is a security hole).
+- ``graph_step_ceiling(max_iterations, steps_per_iteration=None) -> (ceiling, formula)``:
+  ``steps_per_iteration * max_iterations + GRAPH_STEP_MARGIN``, at least 1.
+  ``steps_per_iteration`` is the document's ``run.step_budget`` (for a graph the engine steps of its
+  dearest loop turn, never a total) and defaults to ``GRAPH_STEPS_PER_ITERATION``, the dearest think
+  turn of the shipped react and reflexion graphs; the margin covers the start, the conclusion, the
+  stall branch and a denied call. The tool count is not an input: one call state serves every tool.
+  The ceiling is a net under a graph that does not stop, never the stop of a healthy one (a forced
+  stop is the graph's own ``max_iterations`` rule, long before it).
+- ``graph_api_kwargs(agent) -> dict``: ``tools`` and ``approver`` for what the agent has. Which
+  ``tools``: for a file that applies a private primitive (``pattern_primitives``) a NEW registry of
+  the primitives alone, per ``API``, bounded by the host's ``handler_timeout``; for one that wraps a
+  host callable (``pattern_callables``) a NEW registry of the wrappers alone; else the agent's
+  registry, seen through ``ShownResults`` when the file records tool results
+  (``pattern_tools.records_results``). A file that applies ``debate_position`` gets that primitive
+  added (``pattern_callables.with_position_tool``). The engine takes one tool source, so a
+  ``roles=`` catalog is copied with the private or shown registry in place of its own.
+  ``AgentError`` when the caller put ``tools`` or ``approver`` into the API keywords (one value
+  would silently beat the other, and a swapped approver is a security hole).
 - ``graph_fsm(agent, task, initial_context) -> dict``: the FSM of one run.
 - ``cut_observations(api, conversation_id)``: each recorded observation longer than
-  ``Defaults.MAX_OBSERVATION_LENGTH`` is cut with ``smart_truncate``, as ``record_tool_step`` cuts a
-  whole entry (a graph builds the entry by an expression, which cannot cut), and only the last
-  ``Defaults.MAX_OBSERVATIONS`` entries are kept. In the ``recorded`` state a
-  ``call_result.value`` text over ``_SHOWN_VALUE_MAX`` characters is then dropped from the record, whose
-  text is already in the observation: the record shows in the prompt. Called before each step of a run
-  that records tool results; writes nothing when nothing is over a limit.
-- ``refusal_keeper(api, conversation_id) -> Callable[[], None]``: called before each step of a run with
-  an approver. A ``refused_actions`` entry is dropped when the call it records (same tool, same argument
-  values) runs, and a refused repeat of a call that already ran keeps none. An entry names key names only,
-  so it stays while another call of the same names was refused and never ran. It reads the states
-  ``tool_ran`` and ``call_failed`` of the shipped graphs; a run of the pattern without ``PatternAgent``
-  keeps every entry. No grant and no ask is read or written.
-- ``graph_run_output_keys(envelope) -> frozenset[str]``: the keys the graph writes for itself: the
-  document's ``handler_only_keys``, the ``call_result`` record and what a private primitive writes. A caller's ``initial_context`` may
-  not seed them (dropped with a WARNING by ``strip_caller_context``, as ``BaseAgent`` drops
-  ``_run_output_keys``): a forged ``call_result`` would stand for a tool result nobody ran, a forged
-  ``forced_stop_reason`` or ``refused_actions`` would write into the verdict and the closing prompt.
-- ``carry_cut_off(api, conversation_id, step)`` and ``carried_cut_off(api, conversation_id) -> dict``: a graph
-  answers in ``conclude`` and then takes one or two SILENT steps to its terminal state, and the engine clears
-  the cut-off record at the start of every turn, so the last turn of a graph run never carries the cut of the
-  reply. The before-step hook calls ``carry_cut_off`` first: when the state the previous step ended in is a
-  speaking one, its record (possibly empty) is copied under ``CARRIED_CUT_OFF``; step 1 resets it. The run
-  loop reads it back with ``carried_cut_off`` when its last turn has no record, so a cut reply is judged
-  as any agent run judges it (any cut of the last speaking turn), never an earlier turn's.
-- ``refuse_unsupported(agent)``: ``AgentError`` for an ``approver`` keyword or a ``RoleCatalog`` with
-  tools on a graph that applies ``debate_position``, and for what a graph run has no form for: a host callable
-  (``callables=``) that is neither wrapped as a tool (``pattern_callables``: ``evaluation_fn`` of a pattern
-  that names it in ``requires.callables``), read by an applied private primitive (``worker_factory``), nor declared by a bound run hook (``run_hooks.hooks.HOOK_CALLABLES``: ``memory`` for the two
-  memory hooks; ``ReflexionAgent(evaluation_fn=)`` is refused
-  (D-002 of plan b6b24aef: a graph holds no callable, the evaluate state is the model's own).
-  The run hooks of the document (``body.run.hooks``) are NOT refused any more (plan 791517ca step 2, D1):
-  ``PatternAgent.run`` is their one seam, so ``before_run``, ``after_run`` and ``on_iteration`` run
-  around the standard run, with the write guard of
-  ``PatternAgent._hook_write`` and V7 (a model-origin document binds none) unchanged. The agent's own text
-  variables (``PatternAgent._text_variables``) fill the instantiation, merged after ``tool_names``.
-  A template that declares the ``without_tools`` variant is built with no tool (``pattern_tools.tool_options``);
-  one that does not keeps refusing an empty registry.
-  Structured output is NOT refused: ``config.output_schema`` reaches the run as the response format of the
-  context (``BaseAgent._init_context``) and its field names as the derived option
-  ``schema_field_names`` that a template reads into ``conclude`` (``graph_fsm`` passes the schema).
-  A react-style template twins ``use_classification`` as the ``classification`` option (a variant);
-  a run with no tools is refused at construction (``_require_tools``) unless the template declares the
-  ``without_tools`` variant (D-001 of plan 791517ca); react and reflexion declare none (D-013 of plan b6b24aef).
+  ``Defaults.MAX_OBSERVATION_LENGTH`` is cut with ``smart_truncate`` (a graph builds the entry by an
+  expression, which cannot cut) and only the last ``Defaults.MAX_OBSERVATIONS`` entries are kept. In
+  the ``recorded`` state a ``call_result.value`` text over ``_SHOWN_VALUE_MAX`` characters is then
+  dropped from the record (the record shows in the prompt and the text is already in the
+  observation). Called before each step of a run that records tool results; writes nothing when
+  nothing is over a limit.
+- ``refusal_keeper(api, conversation_id) -> Callable[[], None]``: called before each step of a run
+  with an approver. A ``refused_actions`` entry is dropped when the call it records (same tool, same
+  argument values) runs, and a refused repeat of a call that already ran keeps none. An entry names
+  key names only, so it stays while another call of the same names was refused and never ran. It
+  reads the states ``tool_ran`` and ``call_failed`` of the shipped graphs; a run without
+  ``PatternAgent`` keeps every entry. No grant and no ask is read or written.
+- ``graph_run_output_keys(envelope) -> frozenset[str]``: the keys the graph writes for itself (the
+  document's ``handler_only_keys``, the ``call_result`` record and what a private primitive writes).
+  A caller's ``initial_context`` may not seed them (dropped with a WARNING): a forged
+  ``call_result`` would stand for a tool result nobody ran, a forged ``forced_stop_reason`` or
+  ``refused_actions`` would write into the verdict and the closing prompt.
+- ``carry_cut_off(api, conversation_id, step)`` and ``carried_cut_off(api, conversation_id) ->
+  dict``: a graph answers in a speaking state and then takes silent steps to its terminal state, and
+  the engine clears the cut-off record at the start of every turn, so the last turn never carries
+  the cut of the reply. The before-step hook calls ``carry_cut_off`` first: when the state the
+  previous step ended in is a speaking one, its record (possibly empty) is kept under an internal
+  key; the first step of a run resets it. The run loop reads it back when its last turn has no record, so a cut reply
+  is judged as in any agent run and an earlier turn's cut never is.
+- ``refuse_unsupported(agent)``: ``AgentError`` for what a graph run has no form for:
+  a wrapping pattern that also runs tools or a bad extra-keys option (``check_wrapped``); an
+  ``approver`` keyword or a catalog with tools beside ``debate_position``; a file that applies a
+  private primitive and also records the run's tool calls; and a host callable (``callables=``) that
+  is neither wrapped as a tool, read by an applied primitive (``worker_factory``) nor declared by a
+  bound run hook (``run_hooks.hooks.HOOK_CALLABLES``), such as an ``evaluation_fn`` given to
+  ``reflexion``: a graph holds no callable.
+
+Not refused: run hooks (``PatternAgent.run`` is their one seam, with the write guard of
+``PatternAgent._hook_write``; a model-origin document binds none) and structured output
+(``config.output_schema`` is the response format of the context and its field names are the derived
+option ``schema_field_names``). The agent's text variables (``PatternAgent._text_variables``) fill
+the instantiation after the derived ones. A run with no tools is refused at construction unless the
+template declares the ``without_tools`` variant.
 """
 
 from __future__ import annotations

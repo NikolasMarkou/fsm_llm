@@ -1,18 +1,16 @@
-"""
-``show_draft``: a draft drawn as plain text (plan 030aea07, step 10). No model call.
+"""``show_draft``: a draft drawn as plain text. No model call.
 
 Interface contract
 ------------------
 ``show_draft(kind, document) -> str``
   ``kind`` is ``fsm``, ``workflow`` or ``agent`` (``ValueError`` otherwise); ``document`` is
-  anything and is never changed. An FSM is the compact ASCII diagram of ``core.visualize`` (and,
-  when it holds ``roles``, a ``Roles:`` list after it: the name, the connection or the default
-  model and the persona clipped to ``_ROLE_PERSONA``, every text defanged; plan 32019baf step 31); a
-  workflow is its steps, one line each, with the step that starts it marked; an agent is its base
-  pattern, its task text and its options. Every name and text of the document is untrusted: it
-  is control-stripped and defanged (``checks.plain``) before it is echoed, and the whole text is
-  cut at ``MAX_SHOW_CHARS`` with a closing line. A document the drawing cannot read gives one
-  plain line that says so; this function never raises for a document.
+  anything and is never changed. An FSM is the compact ASCII diagram of ``core.visualize``,
+  followed, when it holds ``roles``, by a ``Roles:`` list (name, connection or default model, the
+  persona clipped to ``_ROLE_PERSONA``). A workflow is its steps, one line each, with the starting
+  step marked. An agent is its base pattern, task text and options. Every name and text of the
+  document is untrusted: it is control-stripped and defanged (``checks.plain``) before it is
+  echoed, and the whole text is cut at ``MAX_SHOW_CHARS`` with a closing line. A document the
+  drawing cannot read gives one plain line that says so; this function never raises for a document.
 """
 
 from __future__ import annotations

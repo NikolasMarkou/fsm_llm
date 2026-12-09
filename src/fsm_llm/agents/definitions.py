@@ -335,12 +335,10 @@ def default_agent_config(
 def config_with(base: AgentConfig, **updates: Any) -> AgentConfig:
     """A validated copy of *base* (same class) with *updates* applied.
 
-    Interface contract (callers: ``create_agent``'s ``system_prompt=``, the
-    agents that override one field): *updates* are ``base``'s own field names and
-    are validated again, unlike ``model_copy(update=)``; a bad value raises
-    ``ValidationError``. *base* is not modified. The copy's ``model_fields_set``
-    is *base*'s plus the updated names: only what the host set counts as set
-    (D-035), so a preset default is not mistaken for a host choice.
+    *updates* are field names of *base* and are validated, unlike ``model_copy(update=)``: a
+    bad value raises ``ValidationError``. *base* is not modified. The copy's
+    ``model_fields_set`` is that of *base* plus the updated names, so only what the host set
+    counts as set and a preset default is not mistaken for a host choice.
     """
     fields = {name: getattr(base, name) for name in type(base).model_fields}
     config = type(base)(**{**fields, **updates})

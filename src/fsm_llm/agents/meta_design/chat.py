@@ -1,39 +1,34 @@
-"""
-The slash-command chat loop of a design session (plan 030aea07, step 12): ``run_chat``.
+"""The slash-command chat loop of a design session: ``run_chat``.
 
-``fsm-llm-meta --chat`` and ``--edit NAME`` are this loop over a ``DesignSession``. It owns no
-state of the draft and no rule of the session: a line that starts with ``/`` is a command that calls
-one method of the session, any other line is ``session.send(line)`` (a collect turn before the first
-build, one change after it, D-004 of plan 030aea07). Input and output are injected callables, so the
-loop runs and is tested without a terminal. Output is plain text: no colour, no cursor control, and
-every character the model or a document could smuggle in (an escape sequence) is stripped before it
-is written.
+``fsm-llm-meta --chat``, ``--edit NAME`` and ``--resume NAME`` are this loop over a
+``DesignSession``. It owns no state of the draft and no rule of the session: a line that starts
+with ``/`` is a command that calls one method of the session, any other line is
+``session.send(line)``. Input and output are injected callables, so the loop runs without a
+terminal. Output is plain text: no colour, no cursor control, and every escape sequence a model or
+a document could smuggle in is stripped before it is written.
 
 Interface contract
 ------------------
 ``run_chat(session, *, read, write, notice=None, opening="", library=None, model=None,
 overwrite=False, show_working=False, clock=time.monotonic) -> int``
-  ``session`` is a ``DesignSession`` the CALLER has opened: ``session.start()`` for a new draft or
-  ``session.load(name)`` for a saved one (their reply text is ``opening``, printed after the banner;
-  the loop itself never starts or loads, so a refused load can end the process before any prompt).
-  ``read(prompt) -> str`` returns one line without its newline and raises ``EOFError`` at the end of
-  the input; ``write(text)`` writes ``text`` and a newline to the normal channel; ``notice(text)`` the
-  same to the error channel (default: ``write``) for the errors, the interrupt notice and the
-  unsaved-draft notice. ``library`` and ``model`` are labels for the banner; ``overwrite`` is the
-  ``--overwrite`` of the command line (``/save NAME`` may replace a name this session did not
-  create); ``show_working`` prints one line before a command that calls a model and, on ``notice``,
-  one line each time the stage of that call changes (``  ... Repairing the draft (round 1 of 2), 34 s
-  in``; the fixed words of ``progress.line``, never model text); the CLI sets it when stdin is a
-  terminal, so a scripted or piped transcript is never touched (D-031). ``clock`` times
-  them (a call of one second or more is followed by ``(took N s)``).
-  Returns the exit code: 0 after ``/quit`` or the end of the input, 130 after ``KeyboardInterrupt``
-  (the notice ``Interrupted.`` is printed first). Nothing else leaves the loop: an error a command
-  raises (``FSMError``, ``LibraryError``, ``OSError``, ``ValueError``, and as the last line of
-  defence any ``Exception``) is one plain defanged line on ``notice`` and the next prompt follows.
-  At the exit, a draft that differs from the last one saved or loaded prints
-  ``Unsaved draft (version N): use /save NAME`` on ``notice`` (with ``(the design session 'x' is kept:
-  --resume reopens it)`` after it when the session is kept, step 22); the loop never prompts for it.
-  The loop writes no file: the only path to the library is ``session.save``.
+  ``session`` is a ``DesignSession`` the CALLER has opened (``start()``, ``load(name)`` or a
+  resume); the reply text of that is ``opening``, printed after the banner. The loop never starts
+  or loads, so a refused load can end the process before any prompt. ``read(prompt) -> str``
+  returns one line without its newline and raises ``EOFError`` at the end of input;
+  ``write(text)`` writes a line to the normal channel and ``notice(text)`` to the error channel
+  (default: ``write``), used for errors, the interrupt and the unsaved draft. ``library`` and
+  ``model`` are labels of the banner. ``overwrite`` is the ``--overwrite`` of the command line
+  (``/save NAME`` may replace a name this session did not create). ``show_working`` prints one line
+  before a command that calls a model and, on ``notice``, one line each time the stage of that call
+  changes (the fixed words of ``progress.line``); the CLI sets it only when stdin is a terminal, so
+  a piped transcript is never touched. ``clock`` times calls (one of a second or more is followed
+  by ``(took N s)``).
+  Returns 0 after ``/quit`` or the end of input and 130 after ``KeyboardInterrupt``
+  (``Interrupted.`` is printed first). Nothing else leaves the loop: an error a command raises is
+  one plain defanged line on ``notice`` and the next prompt follows. At the exit a draft that
+  differs from the last one saved or loaded prints an unsaved-draft line on ``notice`` (saying that
+  ``--resume`` reopens it when the session is kept); the loop never prompts for it. The loop writes
+  no file: the only path to the library is ``session.save``.
 ``COMMANDS``
   the ``(name, usage, summary)`` rows ``/help`` prints, in order.
 """

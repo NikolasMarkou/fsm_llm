@@ -1,27 +1,28 @@
-"""The shipped pattern files (``agents/patterns/<name>.json``), loaded once (plan a555dcfe step 9, D-015).
+"""The shipped pattern files (``agents/patterns/<name>.json``), loaded once.
 
 A pattern is an executable document of kind ``pattern`` (``fsm_llm.core.definitions.executable``,
-``executable_pattern``): a static FSM template with typed holes, named variants
-and a run block. This module reads the shipped ones as package data (``importlib.resources``, UTF-8,
-never imported as code) and hands out what an agent and a registry need.
+``executable_pattern``): a static FSM template with typed holes, named variants and a run block.
+This module reads the shipped ones as package data (``importlib.resources``, UTF-8, never imported
+as code) and hands out what an agent and a registry need.
 
 Interface contract:
 
-- ``PATTERN_ORDER``: the names of the shipped files, in the order the ``agents`` source serves
-  them (a PRESET, a file whose body ``extends`` another, sits in the same directory and tuple, D-033;
-  the ones with no agent class are served by the ``agent_presets`` source). The directory is read by name from this tuple, never listed, so a stray file is not served;
-  a test holds the tuple equal to the files on disk.
-- ``load_document(name)``: a deep copy of the parsed document (``KeyError`` for a name not in the tuple;
-  a name is never joined into a path unchecked). The text of every file is
-  canonical (``json.dumps(indent=2, ensure_ascii=True)``, LF, one final newline).
-- ``load_envelope(name)``: the parsed, LOADED ``PatternEnvelope`` (``load_executable`` with the handler
-  resolver, so the default instance and the every-variant instance are
-  checked as FSMs; a preset is returned FLAT, its base read from the shipped files), cached for
-  the process and shared: read it, never mutate it. A shipped file that does not load raises
-  ``ExecutableError`` naming the file and its first problems: that is a packaging bug, not an input.
+- ``PATTERN_ORDER``: the names of the shipped files, in the order the registry sources serve them.
+  A PRESET (a file whose body ``extends`` another) sits in the same directory and tuple; a name with
+  no agent class is served by the ``agent_presets`` source. The directory is read by name from this
+  tuple, never listed, so a stray file is not served; a test holds the tuple equal to the files on
+  disk.
+- ``load_document(name)``: a deep copy of the parsed document (``KeyError`` for a name not in the
+  tuple; a name is never joined into a path unchecked). The text of every file is canonical
+  (``json.dumps(indent=2, ensure_ascii=True)``, LF, one final newline).
+- ``load_envelope(name)``: the parsed, LOADED ``PatternEnvelope`` (``load_executable`` with the
+  handler resolver, so the default instance and the every-variant instance are checked as FSMs; a
+  preset is returned FLAT, its base read from the shipped files), cached for the process and shared:
+  read it, never mutate it. A shipped file that does not load raises ``ExecutableError`` naming the
+  file and its first problems: that is a packaging bug, not an input.
 
-Lazy: ``import fsm_llm.agents`` does not import this module (an agent loads it on construction), so
-the packaged files cost nothing until a pattern is built.
+Lazy: ``import fsm_llm.agents`` does not import this module, so the packaged files cost nothing
+until a pattern is built.
 """
 
 from __future__ import annotations
@@ -92,8 +93,9 @@ def load_document(name: str) -> dict[str, Any]:
 
 
 def _as_written(name: str) -> PatternEnvelope | None:
-    """The shipped file *name* parsed as written (a preset stays a preset: the chain walker counts
-    its links), the ``bases`` of a preset's ``extends`` (D-033); ``None`` for a name not shipped."""
+    """The shipped file *name* parsed as written (a preset stays a preset, so the chain walker counts
+    its links): the ``bases`` of a preset's ``extends``. ``None`` for a name not shipped.
+    """
     if name not in PATTERN_ORDER:
         return None
     found = parse_executable(_document(name))

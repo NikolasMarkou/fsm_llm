@@ -1,9 +1,9 @@
-"""The build reply as typed specs: untrusted model output parsed into pydantic shapes (plan d454fd62 step 90; the old ``agents/meta_builder.py``, same dotted path).
+"""The build reply as typed specs: untrusted model output parsed into pydantic shapes.
 
 Unknown keys are ignored and nothing is coerced (``StrictStr``), so a wrong-typed field is a
-``ValidationError`` that ``_shape_errors`` turns into one validation error per field; ``_given`` reads a
-field only when the reply set it. ``_SPEC_MODELS`` maps an artifact type to its spec model. Read by the
-assembly mixin (``assembly.py``) only.
+``ValidationError`` that ``_shape_errors`` turns into one validation error per field. ``_given``
+reads a field only when the reply set it. ``_SPEC_MODELS`` maps an artifact type to its spec
+model.
 """
 
 from __future__ import annotations

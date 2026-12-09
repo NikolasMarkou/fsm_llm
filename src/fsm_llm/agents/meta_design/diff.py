@@ -1,41 +1,35 @@
-"""
-What changed between two drafts of one kind: ``diff_artifacts(kind, old, new) -> ArtifactDiff``.
+"""What changed between two drafts of one kind: ``diff_artifacts(kind, old, new) -> ArtifactDiff``.
 
-Pure Python, no model call. The result is data (``ArtifactDiff.changes``, for the monitor) and
-a stable bounded plain text (``ArtifactDiff.render()``, for the chat and the ``/diff`` command).
+Pure Python, no model call. The result is data (``ArtifactDiff.changes``, for the monitor) and a
+stable bounded plain text (``ArtifactDiff.render()``, for the chat).
 
 Interface contract
 ------------------
 ``diff_artifacts(kind, old, new)``: ``kind`` is ``fsm``, ``workflow`` or ``agent``; ``old`` and
-``new`` are documents (dicts) of that kind; anything else is a ``ValueError``. A missing or
-wrongly typed part of a document reads as empty, so a half-written draft is diffed and never
-raises. The inputs are not changed. An unchanged pair gives an empty diff and
-``render()`` equals ``NO_CHANGE_TEXT`` (``No change.``).
+``new`` are documents (dicts) of that kind; anything else is a ``ValueError``. A missing or wrongly
+typed part reads as empty, so a half-written draft is diffed and never raises. The inputs are not
+changed. An unchanged pair gives an empty diff and ``render()`` equals ``NO_CHANGE_TEXT``.
 
 What is compared:
 
-- ``fsm``: every top-level key but ``states``, ``initial_state`` and ``roles`` (``name``, ``description``,
-  ``persona``, ``version`` and any other, such as ``handler_only_keys``, which decides what the model
-  may write: a change there is a change, D-045); the roles (area ``role``: added, removed and
-  changed, keyed by role name, with the fields that differ; a state's ``role`` is a field of the
-  state, plan 32019baf step 31); the initial state; states
-  added, removed and changed (every state key but ``transitions`` is compared, so a text field,
-  ``required_context_keys``, a classification or a field extraction is named when it differs);
-  edges keyed ``(source, target)``: added, removed and changed (``priority``, ``description``,
-  ``gate`` which is the ``requires_context_keys`` and ``logic`` of the conditions, and the
-  condition texts, compared without the spacing around commas and brackets: the compiler writes
-  ``small,medium`` where a person wrote ``small, medium``, and that is not a change).
-- ``workflow``: the header, ``body.initial_step_id`` and the steps added, removed and changed
-  (``type``, ``target``, ``inputs`` (what a step reads), ``returns`` and the routing fields).
-- ``agent`` (a ``pattern`` document): the header, the base (``body.extends``), the task
-  template (``contract.input_templates.task``) and the options added, removed and changed.
+- ``fsm``: every top-level key but ``states``, ``initial_state`` and ``roles`` (including
+  ``version`` and ``handler_only_keys``, which decides what the model may write: a change there is
+  a change); the roles (area ``role``, keyed by role name, with the fields that differ); the
+  initial state; states added, removed and changed (every state key but ``transitions``); edges
+  keyed ``(source, target)``: added, removed and changed (``priority``, ``description``, ``gate``,
+  which is the ``requires_context_keys`` and ``logic`` of the conditions, and the condition texts,
+  compared without the spacing around commas and brackets, since the compiler writes
+  ``small,medium`` where a person wrote ``small, medium``).
+- ``workflow``: the header, ``body.initial_step_id`` and the steps added, removed and changed.
+- ``agent`` (a ``pattern`` document): the header, the base (``body.extends``), the task template
+  (``contract.input_templates.task``) and the options added, removed and changed.
 
 The document ``id`` of a workflow or an agent is not compared: the compile writes it from the name
-the builder gave and a save sets it to the library name, so it moves with no change of the draft.
+and a save sets it to the library name, so it moves with no change of the draft.
 
-Text from a document is untrusted: every echoed name or value goes through ``_echo``
-(control characters stripped, ``[ ] < >`` and backticks defanged, cut), also inside
-``Change.fields``, so no field of the result needs another scrub before it is printed.
+Text from a document is untrusted: every echoed name or value goes through ``_echo`` (control
+characters stripped, ``[ ] < >`` and backticks defanged, cut), also inside ``Change.fields``, so no
+field of the result needs another scrub before it is printed.
 """
 
 from __future__ import annotations

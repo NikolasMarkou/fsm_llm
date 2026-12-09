@@ -130,11 +130,11 @@ def _think_transitions(
     conclude_description: str,
     act_description: str = "Execute the selected tool",
 ) -> list[dict[str, Any]]:
-    """The ``think`` edges of the parallel tool loop (no approval edge: the
-    approval patterns are pattern files).
+    """The ``think`` edges of the parallel tool loop.
 
-    Contract: ``think -> conclude`` p10 on :func:`conclude_on_evidence_logic`,
-    then the D-002 unconditional ``think -> act`` p300. Never raises.
+    ``think -> conclude`` (priority 10) on :func:`conclude_on_evidence_logic`, then an
+    unconditional ``think -> act`` (priority 300). There is no approval edge: the patterns
+    with approval are pattern files. Never raises.
     """
     return [
         # DECISION plan_2026-05-30_5598b755/D-004 [STALE]

@@ -1,9 +1,8 @@
-"""The declarations the mixins of ``MetaBuilderAgent`` share (mypy only; plan d454fd62 step 90; the old ``agents/meta_builder.py``, same dotted path).
+"""The declarations the mixins of ``MetaBuilderAgent`` share (mypy only).
 
-What a mixin of the old ``fsm_llm.agents.meta_builder.MetaBuilderAgent`` may rely on: the attributes
-the constructor of the shell sets and the methods the other mixins define, declared for mypy only (a
-runtime no-op, like ``agents/base/surface.py``). A mixin that defines one of these is checked against
-the declaration here; one that calls a method of another mixin is checked against it too.
+The attributes the constructor of the agent sets and the methods the other mixins define,
+declared for the type checker and absent at runtime. A mixin that defines one of these is checked
+against the declaration here, and so is one that calls it.
 """
 
 from __future__ import annotations

@@ -1,31 +1,32 @@
-"""What the graph ``prompt_chain`` needs from the agent side (plan 791517ca step 7, D-013).
+"""What the graph ``prompt_chain`` needs from the agent side.
 
-``patterns/prompt_chain.json`` is a template: one speaking state per step, one silent ``call`` state per
-GATED step (it applies the host's validation function, ``pattern_callables``) and ``output``. The
-template holds every expression; this module gives it strings and integers only.
+``patterns/prompt_chain.json`` is a template: one speaking state per step, one silent ``call`` state
+per GATED step (it applies the host's validation function, ``pattern_callables``) and ``output``.
+The template holds every expression; this module gives it strings and integers only.
 
-Interface contract (callers: ``pattern_inputs.pattern_fsm``, ``pattern_callables``, ``PromptChainAgent``):
+Interface contract (callers: ``pattern_inputs.pattern_fsm``, ``pattern_callables``,
+``PatternAgent``, ``PromptChainAgent``):
 
 - ``chain_options(chain) -> dict``: the options of the file for a list of ``ChainStep``: ``steps``
-  (``{name, extraction_instructions, response_instructions, gated}``; a step is gated by its function)
-  and ``max_iterations`` (three per step, the run's step budget).
-- ``chain_records(steps, text=...) -> dict``: the derived options ``chain_states`` (one record per step),
-  ``chain_gates`` (one per gated step) and ``chain_output`` (one). State ids and next ids are computed
-  here, in Python: ``+`` of the expression language yields floats and may build no id. ``text(index,
-  part, value)`` maps the operator text of step ``index`` (default: the value itself, which is how the
-  defaults of the file are written). ``InstantiationError`` for no step and for a step that is no
-  ``{name, extraction_instructions, response_instructions, gated}`` object.
-- ``chain_instance(steps) -> (derived, restore)``: the records with a placeholder for each operator text,
-  and the function that puts the texts into the expanded FSM and loads it. ``restore(fsm) -> dict``
-  raises ``InstantiationError`` for texts the FSM definition refuses (too long, empty where a text is
-  required), as the generator this replaced did.
+  (``{name, extraction_instructions, response_instructions, gated}``; a step is gated by its
+  function) and ``max_iterations`` (the run's step budget, ``FSM_BUDGET_MULTIPLIER`` per step).
+- ``chain_records(steps, text=...) -> dict``: the derived options ``chain_states`` (one record per
+  step), ``chain_gates`` (one per gated step) and ``chain_output`` (one). State ids and next ids are
+  computed here, in Python: ``+`` of the expression language yields floats and may build no id.
+  ``text(index, part, value)`` maps the operator text of step ``index`` (default: the value itself,
+  which is how the defaults of the file are written). ``InstantiationError`` for no step and for a
+  step that is no ``{name, extraction_instructions, response_instructions, gated}`` object.
+- ``chain_instance(steps) -> (derived, restore)``: the records with a placeholder for each operator
+  text, and the function that puts the texts into the expanded FSM and loads it. ``restore(fsm) ->
+  dict`` raises ``InstantiationError`` for texts the FSM definition refuses (too long, empty where a
+  text is required).
 - ``gate_tool_name(index) -> str``: the name of the gate tool of step ``index``.
 - ``keep_gate_turn(api, conversation_id, *, raise_errors)`` (before every core step) and
   ``chain_cut_off(api, conversation_id, last) -> dict`` (after the run): see the functions.
 
-Operator text (names, prompts) never passes through the expander: it is put in AFTER the expansion, in
-one pass that never rescans an inserted text, so a ``{{marker}}`` or a ``{"$": ...}``-like prompt stays
-the text it is.
+Operator text (names, prompts) never passes through the expander: it is put in AFTER the expansion,
+in one pass that never rescans an inserted text, so a ``{{marker}}`` or a ``{"$": ...}``-like prompt
+stays the text it is.
 """
 
 from __future__ import annotations

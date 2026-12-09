@@ -1,11 +1,11 @@
-"""The turn-by-turn session of the meta-builder agent (plan d454fd62 step 90; the old ``agents/meta_builder.py``, same dotted path).
+"""The turn-by-turn session of the meta-builder agent (``SessionMixin``).
 
-``start`` opens a session and never builds, ``send`` adds a user turn (``_turn``: ``converse``, then one
-``advance`` when it is due; ``_build_turn`` reports the build outcome; ``_record_failed_build`` routes a
-failed build step to ``build_failed``; ``_collect_fallback`` is the canned reply when the reply call
-failed). ``_with_build_prompt`` (module level) closes every collect reply with ``META_BUILD_PROMPT``
-(D-024, D-025). ``refine`` revises a finished build; ``adopt`` seeds a finished session from a draft
-(D-005 of plan 030aea07). ``SessionMixin`` holds the methods.
+``start`` opens a session and never builds. ``send`` adds a user turn (``_turn``: ``converse``,
+then one ``advance`` when it is due); ``_build_turn`` reports the build outcome,
+``_record_failed_build`` routes a failed build step to ``build_failed`` and ``_collect_fallback``
+is the canned reply when the reply call failed. ``_with_build_prompt`` (module level) closes
+every collect reply with ``META_BUILD_PROMPT``. ``refine`` revises a finished build; ``adopt``
+seeds a finished session from a draft.
 """
 
 from __future__ import annotations
@@ -220,13 +220,14 @@ class SessionMixin(_MetaBuilderSurface):
         spec does. ``requirements`` are the stored request lines; with none, one fixed line
         written by code is stored (``MetaDefaults.ADOPT_REQUIREMENT``), never a user's words.
 
-        Replaces whatever session there was (an empty agent, a collecting one, a complete one or
-        a failed build) with a fresh one; the agent is not re-entrant, so call it only when no
-        ``send`` or ``refine`` is running. It makes no model call, counts no turn of
-        ``max_turns`` and starts the count again at zero (it builds a fresh session, so a design
-        chat that adopts the current version before every change never meets the cap: D-043). Raises ``MetaBuilderError`` for an unknown type, an artifact that is not a
-        JSON object or whose text passes ``REFINE_ARTIFACT_CHARS``, a spec past that cap or more
-        than ``ADOPT_MAX_ITEMS`` requirements or warnings, always before the session changes; a
+        It replaces whatever session there was with a fresh one. The agent is not re-entrant, so
+        call it only when no ``send`` or ``refine`` is running. It makes no model call and
+        restarts the ``max_turns`` count at zero, so a driver that adopts before every change
+        never meets the cap.
+
+        Raises ``MetaBuilderError``, always before the session changes, for an unknown type, an
+        artifact that is not a JSON object or whose text passes ``REFINE_ARTIFACT_CHARS``, a
+        spec past that cap or more than ``ADOPT_MAX_ITEMS`` requirements or warnings. A
         requirement or warning past ``REFINE_CHANGE_CHARS`` is cut to it.
         """
         # DECISION plan-2026-11-30T235344-030aea07/D-005

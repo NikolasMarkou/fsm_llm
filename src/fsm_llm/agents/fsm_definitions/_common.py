@@ -15,15 +15,13 @@ def _finalize_fsm(
     persona: str,
     states: dict[str, Any],
 ) -> dict[str, Any]:
-    """Assemble the top-level FSM definition dict shared by every builder here.
+    """Assemble the top-level FSM definition dict shared by the builders here.
 
-    Contract: returns ``{"name", "description", "initial_state", "persona",
-    "states", "handler_only_keys"}`` where ``description`` is the builder's
-    STATIC text, exactly as given: caller text (the task) never enters
-    definition text, so one pattern has one ``fsm_id`` whatever the task
-    (D-002 and D-008 of plan a555dcfe), and ``handler_only_keys`` is
-    :data:`FRAMEWORK_ONLY_KEYS` (D-051 of plan 06a5ec0a). ``states`` is stored
-    by reference, not copied. Never raises.
+    Returns ``name``, ``description``, ``initial_state``, ``persona``, ``states`` (stored by
+    reference) and ``handler_only_keys`` (:data:`FRAMEWORK_ONLY_KEYS`). Never raises.
+
+    ``description`` is the builder's STATIC text, exactly as given: caller text (the task)
+    never enters definition text, so one pattern has one ``fsm_id`` whatever the task.
     """
     return {
         "name": name,
@@ -93,13 +91,11 @@ def _state(
 ) -> dict[str, Any]:
     """One state dict, the only spelling of the state shape here.
 
-    Contract: always ``id``, ``description``, ``purpose``,
-    ``response_instructions`` and ``transitions`` (empty = terminal);
-    ``required`` adds ``required_context_keys`` (an empty list is kept);
-    ``fields`` adds ``field_extractions`` with an empty state-level
-    ``extraction_instructions`` (D-009 of plan 06a5ec0a: typed per-field values,
-    no bulk call); ``extra`` adds any other state key and may override
-    ``extraction_instructions``. Never raises.
+    Always ``id``, ``description``, ``purpose``, ``response_instructions`` and
+    ``transitions`` (empty means terminal). ``required`` adds ``required_context_keys`` (an
+    empty list is kept). ``fields`` adds ``field_extractions`` and an empty state-level
+    ``extraction_instructions``: typed per-field values and no bulk call. ``extra`` adds any
+    other state key and may override ``extraction_instructions``. Never raises.
     """
     state: dict[str, Any] = {
         "id": state_id,

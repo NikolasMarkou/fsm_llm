@@ -1,10 +1,8 @@
 """The declarations the mixins of ``BaseAgent`` share (mypy only).
 
-Layer ``agents`` (plan d454fd62, step 87): what a mixin of the old ``fsm_llm.agents.base.BaseAgent`` may
-rely on: the attributes the constructor of the shell sets and the methods the other classes define,
-declared for mypy only (a runtime no-op, like ``engine/api/surface.py``). A mixin that defines one of
-these is checked against the declaration here; one that calls a method of another class is checked
-against it too.
+The attributes the constructor of ``BaseAgent`` sets and the methods the other classes define,
+declared for the type checker and absent at runtime. A mixin that defines one of these is checked
+against the declaration here, and so is one that calls it.
 """
 
 from __future__ import annotations

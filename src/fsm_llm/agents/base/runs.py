@@ -1,9 +1,9 @@
 """The run drivers of ``BaseAgent`` (``RunsMixin``).
 
-The conversation loop on core's bounded run, its budgets, the API factory and the standard run with its
-stream form. Every read of the clock for a run budget is in this module (``_check_budgets``,
-``_run_budgets``, ``_standard_run_stream``, ``_standard_run``), so a test binds one ``time``. The method
-bodies are the old ones (plan d454fd62 step 87).
+The conversation loop on core's bounded run, its budgets, the API factory and the standard run
+with its stream form. Every clock read for a ``BaseAgent`` run budget is in this module
+(``_check_budgets``, ``_run_budgets``, ``_astandard_run``, ``_astandard_run_stream``), so a test
+patches one ``time``.
 """
 
 from __future__ import annotations
@@ -207,11 +207,12 @@ class RunsMixin(_AgentSurface):
     def _before_step_hook(
         self, api: API, conversation_id: str
     ) -> Callable[[int], Awaitable[None]]:
-        """Core's ``before_step`` for one run: an async callable of the step number that
-        awaits ``_on_loop_iteration`` through ``acall`` (inline in sync mode, on a worker
-        thread in async mode). With a ``RunContext`` the hook first calls ONE fresh
-        ``context.step_hook()`` closure (cancel, then one ledger charge per step) and only then
-        ``_on_loop_iteration`` (D-008 of plan 7efd5cb4)."""
+        """Core's ``before_step`` for one run: an async callable of the step number.
+
+        With a ``RunContext`` it first calls the ``context.step_hook()`` closure made here for this
+        run (cancel check, then one ledger charge per step). Then it awaits ``_on_loop_iteration``
+        through ``acall``: inline in sync mode, on a worker thread in async mode.
+        """
         check = self._context.step_hook() if self._context else None
 
         # DECISION plan-2026-11-24T043150-a555dcfe/D-009
@@ -501,31 +502,28 @@ class RunsMixin(_AgentSurface):
         judged: bool = False,
         success_keys: list[str] | None = None,
     ) -> AgentResult:
-        """Standard run() implementation shared by most agents.
+        """The ``run()`` body shared by the FSM patterns.
 
-        Handles API creation, handler registration, conversation loop,
-        answer extraction, trace building, and error wrapping.
+        Builds the API, registers the handlers, drives the conversation, reads the answer and the
+        trace, and judges the run with ``_run_outcome``. Budget, timeout and cancel errors pass
+        through; any other error is wrapped in ``AgentError``.
 
-        ``extra_answer_keys``: context keys the answer is read from, before
-        the replies. ``success_keys``: keys whose non-empty value proves a
-        result (default ``extra_answer_keys``); a pattern whose answer is not
-        one of its keys (Debate, PromptChain, native_fc) passes only this.
-
-        ``judged``: see ``_forced_stop_reason`` (EvalOpt, MakerChecker).
-
-        ``handlers``: optional, opaque, call-local handler-state object
-        (e.g. ``ThinkTurnLimiter``) created fresh by the caller's own ``run()``
-        and threaded straight through to ``_register_handlers`` as an
-        explicit parameter. Interface contract: when a subclass's ``run()``
-        passes ``handlers``, that subclass's ``_register_handlers`` override
-        MUST accept it as a second positional parameter (see
-        ``parallel_react.py``); subclasses that never pass
-        ``handlers`` (the default, ``None``) are unaffected and keep their
-        original ``_register_handlers(self, api)`` signature. This exists so
-        per-call handler state never has to round-trip through a ``self``
-        attribute between construction and use — see decisions.md D-014 for
-        why that round-trip was itself a data race (D-004's insufficient
-        first fix).
+        Args:
+            task: The task, kept in the ``details`` of a wrapped error.
+            fsm_def: The FSM of the run.
+            context: Its initial context.
+            agent_type: The label used in logs and errors.
+            max_iterations: Overrides ``config.max_iterations`` for the step ceiling.
+            extra_answer_keys: Context keys the answer is read from, before the replies.
+            execution_evidence_keys: Planner mode: success needs evidence under these keys.
+            handlers: Optional call-local handler state, made fresh by the caller's ``run()`` and
+                passed to ``_register_handlers`` as a second positional argument, which that
+                override MUST accept. It is a parameter so that per-run state never goes through a
+                ``self`` attribute, where overlapping runs would race on it. With ``None`` the
+                override is called as ``(api)``.
+            judged: See ``_forced_stop_reason``.
+            success_keys: Keys whose non-empty value proves a result (default
+                ``extra_answer_keys``), for a pattern whose answer is not read from them.
         """
         start_time = time.monotonic()
         api = self._prepare_run_api(fsm_def, agent_type, handlers)

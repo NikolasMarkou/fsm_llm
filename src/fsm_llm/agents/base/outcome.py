@@ -1,10 +1,11 @@
 """The answer, the trace and the verdict of a finished run (``OutcomeMixin``).
 
-Answer extraction (the overridable ``_extract_answer`` and the ``_answer_source_keys`` that mirrors it), the
-cut-off verdict, the forced-stop reason, the execution-evidence rule, the trace, the context filter and the
-structured-output parse. ``_answer_source_keys`` stays beside ``_extract_answer``: a pattern that overrides one
-overrides the other (D-027). ``_run_outcome``, the one success rule, is in ``agent.py`` because it names
-``BaseAgent`` itself. The method bodies are the old ones (plan d454fd62 step 87).
+Answer extraction (``_extract_answer`` and ``_answer_source_keys``), the cut-off verdict, the
+forced-stop reason, the execution-evidence rule, the trace, the context filter and the
+structured-output parse.
+
+``_answer_source_keys`` mirrors ``_extract_answer``: a pattern that overrides one overrides the
+other. The success rule that uses these, ``_run_outcome``, is in ``agent.py``.
 """
 
 from __future__ import annotations

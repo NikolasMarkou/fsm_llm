@@ -1,14 +1,14 @@
-"""
-MakerCheckerAgent: two-persona quality loop agent implementation.
+"""MakerCheckerAgent: a two-persona quality loop.
 
-The maker creates content and the checker critiques it. The loop
-continues until the checker approves or maximum revisions are reached.
+The maker writes content and the checker critiques it, until the checker approves or the
+revisions are spent.
 
-The machine is the graph template ``patterns/maker_checker.json`` run by the graph mode of
-``PatternAgent`` (plan 791517ca step 4): no handler. The counters, the redraft stash and the trace are
-``set`` fields of its states, the cap and the budget are edges of ``check``, and a check that spent the
-budget makes the following ``revise`` arrival keep the judged draft and record the forced pass. The
-rules the removed handlers held are the notes above ``MakerCheckerAgent``; the document must keep them.
+The machine is the graph template ``patterns/maker_checker.json``, run by the graph mode of
+``PatternAgent`` with no handler. Counters, the redraft stash and the trace are ``set`` fields of
+its states. The ``check`` state ends the run on approval, on a score at the threshold or on a
+spent turn budget; a draft that ships because the revision cap or the budget ran out keeps the
+judged text and is recorded as ``forced_pass``. The comments above ``MakerCheckerAgent`` state
+the rules the document must keep.
 """
 
 from __future__ import annotations

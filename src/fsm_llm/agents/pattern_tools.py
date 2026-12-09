@@ -1,53 +1,50 @@
-"""The ``tools`` option of a graph pattern: one entry per tool of a run (plan b6b24aef, step 2, D-005).
+"""The ``tools`` option of a graph pattern: one entry per tool of a run.
 
-A graph pattern (``react``, ``reflexion``) is a TEMPLATE: its ``body.fsm`` carries a ``template``
-header and ONE ``call`` state whose ``choose`` list, key names and argument object are read from the
-option ``tools`` (``$each``). This module is the one reading of a ``ToolRegistry`` as that option, so
-the agent, the tests and the document all see the same shape.
+A graph pattern that runs tools is a TEMPLATE with ONE ``call`` state whose ``choose`` list, key
+names and argument object are read from the option ``tools`` (``$each``). This module is the one
+reading of a ``ToolRegistry`` as that option, so the agent, the tests and the document all see the
+same shape.
 
 Interface contract:
 
-- ``tool_options(registry) -> list[dict]``: the value of the ``tools`` option for *registry*, in
-  registry order. Each entry is ``{"name": str, "keys": [str, ...], "parameters": [<parameter>,
-  ...], "args": <JsonLogic or None>}``: ``keys`` are the parameter names the ``call`` state passes
-  (every ``source`` but ``"skip"``, in schema order; empty for a tool the graph calls with no input).
-  ``args`` builds the argument object of the call from the context when the call state is entered
-  (``None`` for no input): the passed parameters by ``source`` (input, task, task_list, default), or
-  the text ``"missing"`` when one of them has no value, which ends the call ``inputs_missing``. Each
-  parameter ``{"name": str, "required": bool, "type": str, "source": str}`` plus ``"default"`` for
-  a parameter whose ``source`` is ``"default"``. ``type`` is the JSON Schema type (``""`` when
-  the schema has none or several). ``required`` follows the agents' convention
-  (``recover_tool_input``): a name listed in ``required``, or every property when the schema has
-  no ``required`` key (``describe_tool`` reads that case as all optional; a graph must pass the
-  parameter, so it does not). ``source`` is what the ``call`` state passes (D-005):
-  ``"input"`` the model's ``tool_input.<name>``; ``"task"`` / ``"task_list"`` the same, or the task
-  text / a one-element list of it when the model gave no input at all (the one required parameter
-  of a string / array type, as ``recover_tool_input``); ``"default"`` an optional parameter whose
-  schema default is a plain JSON scalar (the model's value when it gave one, else the default);
-  ``"skip"`` an optional parameter with no usable default: it is never passed and the tool's own
-  default applies, whatever the model extracted.
-- Raises ``AgentError`` (never a raw ``KeyError``/``TypeError``) for no registry or an empty one,
-  for more tools than the expander takes (``MAX_EXPAND_ITEMS``), for a tool name that is not a
-  ``call`` target (``[A-Za-z0-9][A-Za-z0-9_-]*``), for a parameter name that is not
+- ``tool_options(registry) -> list[dict]``: the value of the ``tools`` option, in registry order.
+  Each entry is ``{"name": str, "keys": [str, ...], "parameters": [<parameter>, ...], "args":
+  <JsonLogic or None>}``. ``keys`` are the parameter names the ``call`` state passes (every
+  ``source`` but ``"skip"``, in schema order; empty for a tool called with no input). ``args``
+  builds the argument object from the context when the call state is entered (``None`` for no
+  input): the passed parameters by ``source``, or the text ``"missing"`` when one of them has no
+  value, which ends the call ``inputs_missing``.
+  Each parameter is ``{"name", "required", "type", "source"}`` plus ``"default"`` when ``source`` is
+  ``"default"``. ``type`` is the JSON Schema type (``""`` when the schema has none or several).
+  ``required`` follows ``recover_tool_input``: a name listed in ``required``, or every property when
+  the schema has no ``required`` key (``describe_tool`` reads that case as all optional; a graph
+  must pass the parameter). ``source``: ``"input"`` the model's ``tool_input.<name>``; ``"task"`` or
+  ``"task_list"`` the same, or the task text or a one-element list of it when the model gave no
+  input at all (the one required parameter of a string or array type); ``"default"`` an optional
+  parameter whose schema default is a plain JSON scalar (the model's value when it gave one, else
+  the default); ``"skip"`` an optional parameter with no usable default, never passed so the tool's
+  own default applies.
+- Raises ``AgentError`` (never a raw ``KeyError`` or ``TypeError``) for no or an empty registry, for
+  more tools than the expander takes (``MAX_EXPAND_ITEMS``), for a tool name that is not a ``call``
+  target (``[A-Za-z0-9][A-Za-z0-9_-]*``), for a parameter name that is not
   ``[A-Za-z_][A-Za-z0-9_]*`` (it becomes a ``var`` path), for more than ``ARRIVAL_MAX_KEYS`` passed
-  parameters and for a parameter the graph would pass whose name is
-  internal-prefixed or reserved. A secret-looking name (``key``, ``password``) is passed: it names a
-  tool parameter, not a context key, and a non-empty schema default of it is never taken (``"skip"``).
-  Messages name the tool, never a value.
+  parameters and for a passed parameter whose name is internal-prefixed or reserved. A
+  secret-looking name (``key``, ``password``) is passed, since it names a tool parameter and not a
+  context key, and a non-empty schema default of it is never taken (``"skip"``). Messages name the
+  tool, never a value.
 - Pure: reads the registry, writes nothing, returns fresh dicts.
 
 What a run of such a template is given as its tools:
 
-- ``records_results(envelope) -> bool``: the file reads its tool calls from the ``tools`` option,
-  so the value of a call is only recorded as text (an observation, a trace entry). Pure, never raises.
+- ``records_results(envelope) -> bool``: the file reads its tool calls from the ``tools`` option, so
+  the value of a call is only recorded as text (an observation, a trace entry). Pure, never raises.
 - ``ShownResults(registry)``: a view of *registry* as an engine tool source. Every lookup reads
-  *registry* live and *registry* is never changed. ``execute`` runs the call on *registry* itself (its
-  validation, calling convention, timeout, cache, retry and event log all apply, ``gated`` passed on)
-  and, for a successful call only, replaces the value with ``ToolResult.summary``, the text the handler
-  executor recorded (``None`` reads ``"None"``). A whole number of up to 64 bits is its own text and
-  stays a number. A failed or timed-out result is returned unchanged.
-  A value with no text (its ``__str__`` raises) reads ``UNSHOWABLE_RESULT``; the call stays successful
-  and is not run again. ``subset`` narrows *registry* and wraps the narrowed one.
+  *registry* live and *registry* is never changed. ``execute`` runs the call on *registry* itself
+  (validation, calling convention, timeout, cache, retry and event log apply, ``gated`` passed on)
+  and, for a successful call only, replaces the value with ``ToolResult.summary`` (``None`` reads
+  ``"None"``); a whole number of up to 64 bits stays a number. A failed or timed-out result is
+  returned unchanged. A value with no text (its ``__str__`` raises) reads ``UNSHOWABLE_RESULT``; the
+  call stays successful and is not run again. ``subset`` narrows *registry* and wraps the result.
 """
 
 from __future__ import annotations

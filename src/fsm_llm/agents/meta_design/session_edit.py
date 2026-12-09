@@ -1,12 +1,10 @@
-"""
-The edit path of a design session (plan 030aea07, steps 10 and 11): ``EditMixin``.
+"""The edit path of a design session: ``EditMixin``.
 
-One free-text message after the first build is ONE change request (D-004): an FSM goes through the op
-lane (``EditLane``) on the spec of the current version, a workflow or an agent through
+One free-text message after the first build is ONE change request: an FSM goes through the op lane
+(``EditLane``) on the spec of the current version, a workflow or agent through
 ``MetaBuilderAgent.refine`` on an agent re-seeded with the current version (``adopt``). This module
-holds that path, the request lines a version carries (``_carry``) and the two readers of the spec an
-edit starts from (``_fsm_spec``, ``_seed_text``); ``session.py`` holds the rest of ``DesignSession``
-and its contract (a pure move out of it, ``ast.dump`` equal, so the module stays under the size cap).
+holds that path, the request lines a version carries (``_carry``) and the two readers of the spec
+an edit starts from (``_fsm_spec``, ``_seed_text``). The contract is in ``session.py``.
 """
 
 from __future__ import annotations
@@ -103,8 +101,9 @@ def _requirements(current: DraftVersion, held: tuple[str, ...]) -> tuple[str, ..
 
 
 def _already_text(lines: tuple[str, ...]) -> str:
-    """The reply lines for the edges an edit asked to add that the draft already had (D-001 of
-    plan fbd481b2): the lines are the lane's own, already defanged and capped."""
+    """The reply lines for the edges an edit asked to add that the draft already had; the lines are
+    the lane's own, already defanged and capped.
+    """
     if not lines:
         return ""
     return "\nAlready in the draft, not added again:\n" + "\n".join(

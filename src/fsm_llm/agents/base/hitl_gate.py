@@ -1,9 +1,10 @@
 """The HITL side of ``BaseAgent`` (``HitlGateMixin``): when a run needs approval and what is refused.
 
-``_hitl_active`` selects the ``approval`` variant of a graph pattern; the two refusals keep a flagged
-tool out of a run nobody can decide on. The ask and the grant are the ENGINE's, once, inside the
-``call`` form (``engine/api/primitive_approval.py``, ``API(approver=)``): an agent holds no grant and
-writes no approval key. A security boundary: read the D-004, D-005 and D-052 anchors below before editing.
+``_hitl_active`` selects the ``approval`` variant of a graph pattern; the two refusals keep a
+flagged tool out of a run nobody can decide on. The ask and the grant are the ENGINE's, once,
+inside the ``call`` form (``engine/api/primitive_approval.py``, ``API(approver=)``): an agent holds
+no grant and writes no approval key. This is a security boundary: read the ``# DECISION`` anchors
+below before editing.
 """
 
 from __future__ import annotations

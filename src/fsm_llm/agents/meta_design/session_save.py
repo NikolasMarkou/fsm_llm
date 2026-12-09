@@ -1,41 +1,36 @@
-"""
-``save`` of a design session (plan 030aea07, step 11): ``SaveMixin``.
+"""``save`` of a design session: ``SaveMixin``.
 
-The ONE place a design session writes a file, on a user command and through an injected ``SavePort``
-(``save_port.py``): the model has no tool and no path, nothing else in the package writes, and a
-session that never calls ``save`` leaves the library as it found it.
+The ONE place a design session writes an artifact, on a user command and through an injected
+``SavePort`` (``save_port.py``): the model has no tool and no path, and a session that never calls
+``save`` leaves the library's artifacts as it found them.
 
 Interface contract
 ------------------
 ``save(name=None, *, allow_invalid=False, overwrite=False) -> DesignReply``
-  Saves the current draft. ``name`` defaults to the name this session saved since the draft was
-  last loaded, else the name it loaded (a ``load`` forgets the earlier saved name: a bare ``save``
-  after ``load("beta")`` writes ``beta``, and an earlier name is saved again only when it is
-  given); with neither the reply is ``refused`` and asks for one. The port is ``save_port`` when
-  given, else a ``LibrarySavePort`` over ``library_dir`` (with the session's registry,
-  ``--allow-executable`` list and adapter), else the reply says there is no library.
+  saves the current draft. ``name`` defaults to the name this session saved since the draft was
+  last loaded, else the name it loaded (a ``load`` forgets the earlier saved name, so a bare
+  ``save`` after ``load("beta")`` writes ``beta``); with neither the reply is ``refused`` and asks
+  for one. The port is ``save_port`` when given, else a ``LibrarySavePort`` over ``library_dir``
+  (with the session's registry, ``--allow-executable`` list and adapter), else the reply says there
+  is no library.
 
-  The OVERWRITE RULE (D-010 of plan 030aea07): an existing file is replaced only when this session
-  loaded that name or created it by an earlier save, or the name was given as ``overwrite_names`` (the
-  ``--overwrite`` of the command line); the file is told apart by folder and name, so ``fsms/x`` and
-  ``executables/x`` are two files. Any other existing name is refused (the create is exclusive: the
-  refusal is the library's, atomic) and the reply tells the user to pick another name; ``overwrite=True``
-  (the ``--overwrite`` of the command line, given per call because the name is only known at the command)
-  replaces any existing file of that folder and name. A save of a
-  draft the library refuses (a bad name, a built-in id, a document that does not load, an I/O error)
-  is ``refused`` with the library's words, defanged; nothing is written then. With
-  ``allow_invalid`` a draft with check errors is saved only when the library accepts it (the library
-  refuses only what does not load), and the reply says it still has errors. Success is ``command`` with the path (as a posix path) and the
-  library's warnings; it makes the name the session's own and the default of the next save.
+  The OVERWRITE RULE: an existing file is replaced only when this session loaded that name or
+  created it by an earlier save, or the name was in ``overwrite_names``, or ``overwrite=True`` (given
+  per call, because the name is only known at the command). A file is told apart by folder and
+  name, so ``fsms/x`` and ``executables/x`` are two files. Any other existing name is refused (the
+  create is exclusive, so the refusal is the library's and atomic).
 
-  The ERRORS RULE (D-020 of plan 030aea07, D-010 stands): a draft whose check has errors
-  (``DraftCheck.is_valid`` false) is NOT saved unless ``allow_invalid=True`` (the CLI ``/save!``, the
-  monitor "save anyway"): the reply is ``refused``, names the error count, says to fix it first or save
-  it anyway, and nothing is written and nothing in the session changes. A broken draft must not
-  replace a good saved entry by accident. Warnings never block. With ``allow_invalid=True`` the draft
-  goes to the port as above and the reply says ``The draft still has N errors``.
+  The ERRORS RULE: a draft whose check has errors (``DraftCheck.is_valid`` false) is NOT saved
+  unless ``allow_invalid=True`` (the CLI ``/save!``, the monitor's "save anyway"): the reply is
+  ``refused`` with the error count, nothing is written and nothing in the session changes, so a
+  broken draft cannot replace a good saved entry by accident. Warnings never block. With
+  ``allow_invalid`` the library still refuses what does not load, and the reply says the draft has
+  errors.
 
-  No model call. The session never saves by itself.
+  A save the library refuses (a bad name, a built-in id, a document that does not load, an I/O
+  error) is ``refused`` with the library's words, defanged, and nothing is written. Success is
+  ``command`` with the path (posix form) and the library's warnings, and makes the name the
+  session's own and the default of the next save. No model call; the session never saves by itself.
 """
 
 from __future__ import annotations

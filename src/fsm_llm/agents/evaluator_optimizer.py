@@ -1,15 +1,13 @@
-"""
-EvaluatorOptimizerAgent: Generate-Evaluate-Refine agent implementation.
+"""EvaluatorOptimizerAgent: generate, evaluate, refine.
 
-Uses an external evaluation function (NOT LLM self-evaluation) to
-iteratively improve LLM-generated output until it passes or
-maximum refinements are reached.
+An external evaluation function (NOT the model judging itself) decides each round, until the
+output passes or the refinements are spent.
 
-The machine is the graph template ``patterns/evaluator_optimizer.json`` run by the graph mode of
-``PatternAgent`` (plan 791517ca step 6): no handler. ``evaluation_fn`` is the one tool the ``evaluate``
-call state applies (``pattern_callables``); the ``judge`` state records the verdict, counts the
-refinement and decides the forced pass. The rules the removed handlers held are the notes above
-``EvaluatorOptimizerAgent``; the document must keep them.
+The machine is the graph template ``patterns/evaluator_optimizer.json``, run by the graph mode of
+``PatternAgent`` with no handler. ``evaluation_fn`` is the one tool the ``evaluate`` call state
+applies (``pattern_callables``); the ``judge`` state records the verdict, counts the refinement
+and decides the forced pass. The comments above ``EvaluatorOptimizerAgent`` state the rules the
+document must keep.
 """
 
 from __future__ import annotations

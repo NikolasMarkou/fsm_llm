@@ -1,8 +1,8 @@
-"""The result and state readers of the meta-builder agent (plan d454fd62 step 90; the old ``agents/meta_builder.py``, same dotted path).
+"""The result and state readers of the meta-builder agent (``ResultsMixin``).
 
-``is_complete``, ``get_result``, ``get_draft``, ``get_internal_state`` (for the monitor), ``run_interactive`` (a session
-on stdin and stdout) and ``_result_from`` (the result of the last build recorded in a context).
-``ResultsMixin`` holds them.
+``is_complete``, ``get_result``, ``get_draft``, ``get_internal_state`` (for the monitor),
+``run_interactive`` (a session on stdin and stdout) and ``_result_from`` (the result of the last
+build recorded in a context).
 """
 
 from __future__ import annotations

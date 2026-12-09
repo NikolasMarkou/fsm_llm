@@ -1,49 +1,46 @@
-"""
-Model-written "more ideas" for a draft: the call, and the code that filters its answer (plan 030aea07, step 18).
+"""Model-written "more ideas" for a draft: the prompt and the code that filters the answer.
 
 ``suggest.py`` lists what the CHECKER found. This module is the other half, a model's opinion of
-how the draft could be better beyond that list (``/suggest more``). It is built because the owner
-asked for it (D-015 of plan 030aea07), not because it measured well: on the 27b, 7 of 15 ideas of
-this kind were useful when a person read them, 6 neutral and 2 wrong (``MEASURED_USEFUL``,
-``MEASURED_NEUTRAL``, ``MEASURED_WRONG`` of ``MEASURED_TOTAL``; findings/probe-results.md, rule R5
-not met). So every idea is labelled ``IDEAS_LABEL``, goes through ``filter_ideas`` before a person
-sees it, and becomes a change only when the person chooses it (``DesignSession.apply_idea``).
+how the draft could be better beyond that list (``/suggest more``). Its measured quality is low:
+on a 27b model, of 15 ideas read by a person 7 were useful, 6 neutral and 2 wrong
+(``MEASURED_USEFUL``, ``MEASURED_NEUTRAL``, ``MEASURED_WRONG``). So every idea is labelled
+``IDEAS_LABEL``, passes ``filter_ideas`` before a person sees it and becomes a change only when the
+person chooses it (``DesignSession.apply_idea``).
 
-Pure functions: no model call and no I/O here; the call is made by ``session_ideas``.
+Pure functions: no model call and no I/O; ``session_ideas`` makes the call.
 
 Interface contract
 ------------------
 ``Idea`` (frozen)
-  ``number``, ``text`` (one short sentence of the model, defanged, at most ``IDEA_CHARS``), ``why``
-  (its reason, capped at ``WHY_CHARS``, may be empty), ``label`` (always ``IDEAS_LABEL``).
+  ``number``, ``text`` (one short sentence of the model, defanged, at most ``IDEA_CHARS``),
+  ``why`` (its reason, capped at ``WHY_CHARS``, may be empty), ``label`` (``IDEAS_LABEL``).
   ``as_dict()`` is the wire shape ``{number, text, why, label}``.
 ``DraftNames(names, terminal)`` (frozen)
-  what the draft already has: ``names`` the ids and keys the draft holds (states and keys of an
-  FSM, step ids and what they read for a workflow, options and the base pattern of an agent),
-  ``terminal`` the FSM states with no edge out. ``draft_names(kind, spec)`` reads them from the
-  compact spec of ``decompile`` (never raises: a spec that is not a dict has no names).
+  what the draft already has: ``names`` the ids and keys it holds (states and keys of an FSM, step
+  ids and what they read for a workflow, options and the base pattern of an agent), ``terminal``
+  the FSM states with no edge out. ``draft_names(kind, spec)`` reads them from the compact spec of
+  ``decompile`` and never raises (a spec that is not a dict has no names).
 ``ideas_prompt(kind, draft_text, requirements, listed) -> str``
   the one user turn of the call. The draft, the requirement lines and the checker's list are DATA
   between marker lines (a line that equals a marker is escaped); the instructions are code's words
-  and tell the model what the builder can and cannot build.
+  and say what the builder can and cannot build.
 ``IDEAS_FORMAT``
-  the structured response: ``{"ideas": [{"idea", "why", "refs"}]}``; ``refs`` are the ids of things
-  that EXIST in the draft and that the idea changes (empty for an idea that only adds something).
+  the structured response ``{"ideas": [{"idea", "why", "refs"}]}``; ``refs`` are ids of things that
+  EXIST in the draft and that the idea changes (empty for an idea that only adds something).
 ``parse_ideas(text) -> list[Any] | None``
-  the raw list of ``ideas`` of a reply text, ``None`` when the reply holds no such list.
+  the ``ideas`` list of a reply text, ``None`` when the reply holds none.
 ``filter_ideas(raw, names, listed, *, cap=MAX_IDEAS) -> IdeaResult``
-  ``raw`` is the parsed list. Returns the kept ideas (numbered from 1, at most ``cap``), the number
-  dropped and one ``reasons`` count per rule. An idea is DROPPED when it is not an object with a
-  text, names (in ``refs``, or as a snake_case word, or as a quoted word beside ``state``, ``key``,
-  ``step``, ``field`` or ``option``) something the draft does not have unless the text proposes
-  something new, promises what the builder cannot build (``UNBUILDABLE``: mail, SMS, payments,
-  databases, outside calls, timers, calendars, logins), asks for ``required_context_keys`` on a
-  terminal state (the checker then warns, the probe's two wrong ideas), repeats a checker finding
-  or an idea kept before it (word overlap of ``DUPLICATE_OVERLAP``, or only about states the
-  checker already lists), or is longer than ``IDEA_CHARS`` (a cut sentence would be applied as a
-  broken change request, so it is dropped, never cut). Never raises for what a model wrote.
+  the kept ideas (numbered from 1, at most ``cap``), the number dropped and one count per rule. An
+  idea is DROPPED when it is not an object with a text; is longer than ``IDEA_CHARS`` (a cut
+  sentence would be applied as a broken change request, so it is never cut); has a ``refs`` entry
+  the draft does not have; names in its text (a snake_case word, or a quoted word beside ``state``,
+  ``key``, ``step``, ``field`` or ``option``) something the draft lacks without proposing something
+  new; promises what the builder cannot build (``UNBUILDABLE``); asks for
+  ``required_context_keys`` on a terminal state (the checker then warns); is only about states the
+  checker already lists; or repeats a checker finding or a kept idea (word overlap of
+  ``DUPLICATE_OVERLAP``). Never raises for what a model wrote.
 ``IdeaResult``
-  ``ideas``, ``dropped``, ``reasons`` (a dict of rule name to count).
+  ``ideas``, ``dropped``, ``reasons`` (rule name to count).
 """
 
 from __future__ import annotations

@@ -1,10 +1,10 @@
-"""``AgentArtifactBuilder``: incrementally builds an agent PRESET (plan 276ef57a, D-039).
+"""``AgentArtifactBuilder``: builds an agent PRESET piece by piece.
 
-An agent here is a ``pattern`` document that extends an allowed base pattern with a task template and
-option defaults: a prompt over a fixed pattern, never a tool-using agent (a tool is Python code nobody
-supplies to a built file, and the built document names no model). The builder holds the compact spec;
-``to_dict()`` is the compiled document (``executables.compile_agent``) and ``validate_complete()`` is
-the real check of it (``check_document``).
+An agent here is a ``pattern`` document that extends an allowed base pattern with a task template
+and option defaults: a prompt over a fixed pattern, never a tool-using agent (a tool is Python
+code nobody supplies to a built file, and the document names no model). The builder holds the
+compact spec; ``to_dict()`` is the compiled document (``executables.compile_agent``) and
+``validate_complete()`` is the real check of it (``check_document``).
 """
 
 from __future__ import annotations

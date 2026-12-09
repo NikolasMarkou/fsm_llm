@@ -1,27 +1,25 @@
-"""
-``try_run`` of a design session (plan 030aea07, step 11): ``TryMixin``.
+"""``try_run`` of a design session: ``TryMixin``.
 
-``/try`` runs the current draft and shows what happened. The run goes through a ``RunPort`` (an FSM in
-process over messages the user typed, a workflow or agent in a killable child process, D-006), never
-through the model that edits the draft, and its report is kept with the version it ran: a report of
-another version is not shown and cannot be fixed (``fix_run`` of ``session_fix``). No model call is
-made by this mixin itself; an FSM run calls the model the FSM is written for, as a person chatting
-with it would.
+``/try`` runs the current draft and shows what happened. The run goes through a ``RunPort`` (an FSM
+in process over typed messages, a workflow or agent in a killable child process), never through the
+model that edits the draft, and its report is kept with the version it ran: a report of another
+version is not shown and cannot be fixed. This mixin makes no model call itself; an FSM run calls
+the model, as a person chatting with the FSM would.
 
 Interface contract
 ------------------
 ``try_run(messages=(), inputs=None) -> DesignReply``
   ``messages`` are the user turns of an FSM (at most ``tryrun.MAX_MESSAGES``), ``inputs`` the
-  ``KEY=VALUE`` data of a workflow or agent (strings). A draft the checker finds errors in is not run
-  (``refused``, plain reason, no port call): fix it first. Otherwise the port of the draft's kind runs
-  it (``run_ports[kind]`` when injected, else ``FsmTryPort`` over the session's ``llm_interface`` and
-  model for an FSM and ``SubprocessRunPort`` over ``library_dir``, ``executables_dir``, the model and
-  ``env_file`` for a workflow or agent, each built on first use) within ``TRY_SECONDS[kind]`` (or
-  ``try_seconds``), and the reply is the report as text (kind ``command``; ``refused`` when the port
-  refused the request). The report is ``snapshot().run`` while the version it ran is current. A port
-  that raises an ``Exception`` anyway becomes an ``error`` report; a ``KeyboardInterrupt`` passes.
+  ``KEY=VALUE`` data of a workflow or agent (strings). A draft the checker finds errors in is not
+  run (``refused``, no port call). Otherwise the port of the draft's kind runs it
+  (``run_ports[kind]`` when injected, else ``FsmTryPort`` over the session's interface and model for
+  an FSM and ``SubprocessRunPort`` over ``library_dir``, ``executables_dir``, the model and
+  ``env_file`` for a workflow or agent, built on first use) within ``TRY_SECONDS[kind]`` (or
+  ``try_seconds``). The reply is the report as text (``command``; ``refused`` when the port refused
+  the request) and the report is ``snapshot().run`` while its version is current. A port that raises
+  an ``Exception`` anyway becomes an ``error`` report; a ``KeyboardInterrupt`` passes.
 ``TRY_SECONDS``
-  the bound per kind, below the 300 seconds of one monitor request.
+  the bound per kind, kept below the time bound of one monitor request.
 """
 
 from __future__ import annotations

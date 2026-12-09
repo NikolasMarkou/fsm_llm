@@ -1,42 +1,39 @@
-"""
-Durable design sessions (plan 030aea07, step 22): ``DurableMixin``.
+"""Durable design sessions: ``DurableMixin``.
 
 A design session lives in memory. With a library attached it can be KEPT: the versions, the cursor
-(so undo and redo survive a restart), the request lines, the kind and the library entries it owns are
-written to ``<library>/design/<name>.json`` (``store`` is the format, ``core.design_library`` the
-confined atomic file work) and reopened later with ``resume``. The file is separate from the artifact:
-``save`` still writes the FSM or executable to the library, and a design file never replaces it.
+(so undo and redo survive a restart), the request lines, the kind and the library entries it owns
+are written to ``<library>/design/<name>.json`` (``store`` is the format, ``core.design_library``
+the confined atomic file work) and reopened with ``resume``. The file is separate from the
+artifact: ``save`` still writes the FSM or executable, and a design file never replaces it.
 
 Interface contract
 ------------------
 ``save_session(name=None, *, overwrite=False) -> DesignReply``
-  Keeps this session under ``name`` (default: the name already kept, else the loaded name, else the
-  last name ``save`` used) and, from then on, writes the file again after every change of the history
-  or of the names this session owns (an accepted version, an undo, a redo, a goto, a load, a save)
-  inside the reply of that change. NOTHING is written before this command (D-034): a session that was
-  never kept leaves the library as it found it. The file is created exclusively; an existing name is
-  replaced only when this session created or resumed it, or with ``overwrite`` (the ``--overwrite`` of
-  the command line); any other existing name is a plain ``refused`` reply. ``refused`` too for no
-  draft, no library, no name and a name the library refuses.
+  keeps the session under ``name`` (default: the name already kept, else the loaded name, else the
+  last name ``save`` used) and from then on writes the file again, inside the reply of the change,
+  after every change of the history or of the names the session owns. NOTHING is written before
+  this command: a session that was never kept leaves the library as it found it. The file is
+  created exclusively; an existing name is replaced only when this session created or resumed it,
+  or with ``overwrite``. Any other existing name, no draft, no library, no name and a name the
+  library refuses are ``refused``.
 ``session_name`` (property)
-  the name the session is kept under, ``None`` when it is not kept; also ``design.session_name``.
-``resume(name) -> DesignReply`` and ``open_design(saved) -> DesignReply``
-  ``resume`` reads ``store.find_design`` and opens it; the split is for the monitor, which looks first so
-  a refusal can be an HTTP status. The file's versions replace the whole history (an earlier draft is
-  dropped, as ``load`` drops it), the cursor goes back to where it was, the kind, the loaded name and
-  the last saved name come back, and the session is kept under that name again. The documents are
-  judged AGAIN by the checker (a stored verdict is never read; none is stored), request lines and texts
-  were cleaned by the decode, and a file the checker cannot read at all is a ``refused`` reply with the
-  history untouched. A library entry the session owned (it loaded or saved it) is owned again only when
-  it still has the digest recorded; a changed one is named in the reply and a later ``/save`` of that
-  name is refused as for any entry this session did not create (D-035). The loaded and last saved
-  names come back only when the library has no such entry or an owned row backs it (a file written by
-  hand, or one whose rows were cut, gets them dropped with a reply line). A version's stored spec
-  comes back only when it compiles to its stored document (D-040). No model call.
+  the name the session is kept under, ``None`` when it is not kept.
+``resume(name)`` and ``open_design(saved) -> DesignReply``
+  ``resume`` reads ``store.find_design`` and opens it; the split lets the monitor look first, so a
+  refusal can be an HTTP status. The file's versions replace the whole history, the cursor goes
+  back to where it was, the kind and the loaded and last saved names come back and the session is
+  kept under that name again. A design file is data from disk: the documents are judged AGAIN by
+  the checker (no verdict is stored or read), lines and texts are cleaned by the decode, and a file
+  the checker cannot read is ``refused`` with the history untouched. A library entry the session
+  owned is owned again only when it still has the recorded digest; a changed one is named in the
+  reply and a later save of that name is refused. The loaded and last saved names come back only
+  when the library has no such entry or an owned row backs them. A version's stored spec comes back
+  only when it compiles to its stored document. No model call.
 ``saved_sessions() -> list[dict]``
   ``store.list_saved_sessions`` of the library; ``[]`` with none.
-A failure to write the file after a change is ONE plain line added to that change's reply (again only
-when its words changed), never an error: the change stands and the next change tries again.
+
+A failure to write the file after a change is ONE plain line added to that change's reply (again
+only when its words changed), never an error: the change stands and the next change tries again.
 """
 
 from __future__ import annotations
@@ -400,8 +397,8 @@ class DurableMixin(_SessionSurface):
 
 def _said(error: LibraryError) -> str:
     """What a library error says to a person: its words, defanged and cut. An I/O failure says only
-    its code and the OS reason (the library builds that text without the path, and a path or a temp
-    name never reaches a reply or the page: D-041)."""
+    its code and the OS reason, so a path or a temp name never reaches a reply or the page.
+    """
     return plain(str(error), _REASON_CHARS)
 
 

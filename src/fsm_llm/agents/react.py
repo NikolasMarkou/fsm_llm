@@ -1,15 +1,14 @@
-"""
-ReactAgent — ReAct (Reasoning + Acting) agent implementation.
+"""ReactAgent — ReAct (Reasoning + Acting) agent implementation.
 
 Uses FSM-LLM's 2-pass architecture to implement the ReAct loop:
 Think -> Act -> Observe -> Think -> ... -> Conclude
 
-The loop is the pattern file ``patterns/react.json``, a GRAPH template (plan b6b24aef step 5: no handler,
-the tools and the approval are the engine's, ``pattern_graph``), run by ``PatternAgent``. This class keeps the
-constructor, the ``run`` and ``run_stream`` names the callers and the tests patch. ``VerifiedReactAgent`` and
-``AutoMemoryReactAgent`` are subclasses bound to a preset of the graph ``react`` (``_pattern``, plan 791517ca
-step 3), so they run in graph mode too and keep their run hooks. ``ReasoningReactAgent`` is a subclass that
-adds one tool.
+The loop is the pattern file ``patterns/react.json``, a GRAPH template run by ``PatternAgent``: no
+handler, the tools and the approval are the engine's (``pattern_graph``). This class keeps the
+constructor and the ``run`` and ``run_stream`` names that callers and tests patch.
+``VerifiedReactAgent`` and ``AutoMemoryReactAgent`` are subclasses bound to a preset of ``react``
+(``_pattern``), so they run in graph mode too and keep their run hooks. ``ReasoningReactAgent`` is a
+subclass that adds one tool.
 """
 
 from __future__ import annotations

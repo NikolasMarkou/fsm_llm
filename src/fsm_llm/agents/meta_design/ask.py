@@ -1,30 +1,28 @@
-"""
-A question about the draft, and the code that cleans the model's answer (plan 030aea07, step 19).
+"""A question about the draft, and the code that cleans the model's answer.
 
-``/ask QUESTION`` asks the model ONE question about the current draft and shows its answer as the
-model's reading, never as the checker's verdict and never as a change. Nothing here calls a model or
-touches a file: ``session_ask`` makes the call.
+``/ask QUESTION`` asks the model ONE question about the current draft and shows the answer as the
+model's reading, never as the checker's verdict and never as a change. Nothing here calls a model
+or touches a file: ``session_ask`` makes the call.
 
 Interface contract
 ------------------
 ``ASK_QUESTION_CHARS``, ``ASK_ANSWER_WORDS``, ``ASK_ANSWER_CHARS``, ``ASK_ANSWER_LINES``
-  the caps: a question longer than the first is refused (never cut), an answer is cut at the words
-  or the characters or the lines, whichever comes first, and says so.
+  the caps: a longer question is refused (never cut); an answer is cut at the words, characters
+  or lines, whichever comes first, and says so.
 ``ASK_LABEL``, ``ASK_FOOTER``
-  code's own words that frame every answer: the label says it is the model's reading of the draft
-  (not the checker's verdict, not a change) and the footer says nothing was changed.
+  code's own words around every answer: it is the model's reading of the draft, and nothing was
+  changed.
 ``ask_refusal(question) -> str``
-  ``""`` when ``question`` can be asked, else the plain reason (not text, empty, longer than
-  ``ASK_QUESTION_CHARS``, naming the cap). The monitor route and the session both use it.
+  ``""`` when ``question`` can be asked, else the plain reason (not text, empty, too long, naming
+  the cap). The monitor route and the session both use it.
 ``ask_prompt(kind, draft_text, findings, question) -> str``
-  the one user turn of the call. The draft, the checker's findings and the question are DATA between
-  marker lines (a draft line that equals a marker is escaped; the findings and the question are
-  defanged lines, which cannot spell one); the
-  instructions are code's words and forbid proposing a change or promising what the builder cannot
-  build.
+  the one user turn of the call. The draft, the checker's findings and the question are DATA
+  between marker lines (a draft line that equals a marker is escaped; findings and question are
+  defanged lines, which cannot spell one). The instructions are code's words and forbid proposing
+  a change or promising what the builder cannot build.
 ``clean_answer(text) -> str``
-  the model's answer as plain lines: control-stripped, ``[ ] < >`` and backticks defanged, empty
-  lines dropped, cut at the caps with a closing ``(cut)`` line; ``""`` when nothing is left. Never
+  the answer as plain lines: control-stripped, ``[ ] < >`` and backticks defanged, empty lines
+  dropped, cut at the caps with a closing ``(cut)`` line; ``""`` when nothing is left. Never
   raises for what a model wrote.
 """
 

@@ -328,9 +328,9 @@ def _pattern_file(
 def _builtin_executables() -> list:
     """The ``agents`` source of ``executable_sources``: one executable per pattern.
 
-    Lazy on purpose: ``agents.executables`` is imported on the first call, so importing this
-    package loads the ``fsm_llm.engine.executables`` package (its namespaces live there; about ten
-    modules come with it) but not ``agents.executables`` itself (plan ace7a8c8 D-061, D-070).
+    Lazy on purpose: ``agents.executables`` is imported on the first call. Importing this package
+    loads ``fsm_llm.engine.executables`` (the namespaces live there) and must not load
+    ``agents.executables``.
     """
     from .executables import builtin_executables
 
@@ -339,17 +339,17 @@ def _builtin_executables() -> list:
 
 def _builtin_presets() -> list:
     """The ``agent_presets`` source: the shipped presets that no agent class stands behind
-    (``code-review``, ``summarize``, ``data-extraction``; plan a555dcfe D-033). Lazy like the
-    ``agents`` source."""
+    (``code-review``, ``summarize``, ``data-extraction``). Lazy like the ``agents`` source.
+    """
     from .executables import preset_executables
 
     return preset_executables()
 
 
 def _pattern_adapter(envelope, **options):
-    """The ``pattern`` kind of ``executable_kinds``: lazy like the source, so importing this
-    package never imports ``agents.executables`` (D4) and a registry that loads a pattern file
-    gets its executable (plan a555dcfe step 9, D-015)."""
+    """The ``pattern`` kind of ``executable_kinds``, so a registry that loads a pattern file gets its
+    executable. Lazy like the sources: importing this package never imports ``agents.executables``.
+    """
     from .executables import pattern_adapter
 
     return pattern_adapter(envelope, **options)

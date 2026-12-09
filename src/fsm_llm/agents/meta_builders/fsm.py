@@ -1,5 +1,4 @@
-"""``FSMArtifactBuilder``: incrementally builds an ``FSMDefinition`` (plan d454fd62 step 89; the
-class body is the old ``agents/meta_builders.py`` one)."""
+"""``FSMArtifactBuilder``: builds an ``FSMDefinition`` piece by piece."""
 
 from __future__ import annotations
 

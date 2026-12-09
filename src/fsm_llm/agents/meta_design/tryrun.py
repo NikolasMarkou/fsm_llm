@@ -1,43 +1,37 @@
-"""
-Run feedback of a draft: ``RunReport``, the ``RunPort`` protocol and ``FsmTryPort`` (plan 030aea07).
+"""Run feedback of a draft: ``RunReport``, the ``RunPort`` protocol and ``FsmTryPort``.
 
-``/try`` runs the draft and tells the user what happened. An FSM runs IN PROCESS here over messages
-the user typed (``fsm_llm.simulation.play``, each turn under message source ``simulator``); a
-workflow or an agent runs in a child process (``run_port.SubprocessRunPort``). Both return one
-``RunReport`` and neither raises: every failure is a report with status ``error``, ``refused`` or
-``timeout`` (D-006).
+``/try`` runs the draft and tells the user what happened. An FSM runs IN PROCESS over typed messages
+(``fsm_llm.simulation.play``, each turn under message source ``simulator``); a workflow or an agent
+runs in a child process (``run_port.SubprocessRunPort``). Both return one ``RunReport`` and neither
+raises: every failure is a report with status ``error``, ``refused`` or ``timeout``.
 
 Interface contract
 ------------------
 ``RunReport``
-  a frozen record. ``kind`` (``fsm``, ``workflow``, ``agent``), ``status`` (``ok``, ``failed``,
+  a frozen record: ``kind`` (``fsm``, ``workflow``, ``agent``), ``status`` (``ok``, ``failed``,
   ``error``, ``timeout``, ``refused``), ``seconds``, ``reason`` (a plain clause), ``error`` (plain
-  text, set for ``error``, ``timeout`` and ``refused``), ``model``, and then, for an FSM, ``greeting``,
-  ``turns`` (``TurnRecord(message, reply, state, keys)``: what the user typed, what came back, the
-  state after the turn and the NAMES of the public data keys the turn wrote), ``states`` (visited, in
-  order), ``final_state``, ``terminal`` (the conversation ended) and ``data`` (the final public
-  data as ``(key, text)`` pairs); for an executable, ``outputs`` (public ``(key, text)`` pairs)
-  and ``answer``. Every text field is control-stripped, defanged (``[ ] < >`` and backticks) and
-  capped when the report is built, so a report built by hand is as safe as one a port built, and a
-  key that is internal-prefixed or secret-looking is dropped by ``public_data``.
-  ``render(cap)`` is the plain text of the chat (a cut drops turn lines into one ``and K more`` line and
-  keeps the ``States`` and ``Data`` lines), ``digest(cap)`` one paragraph for ``/fix run``
-  (still data: the caller fences it), ``as_dict()`` is JSON-ready for the monitor.
+  text for ``error``, ``timeout`` and ``refused``) and ``model``. For an FSM: ``greeting``, ``turns``
+  (``TurnRecord(message, reply, state, keys)``: what was typed, what came back, the state after and
+  the NAMES of the public data keys the turn wrote), ``states`` (visited, in order),
+  ``final_state``, ``terminal`` and ``data`` (the final public data as ``(key, text)`` pairs). For an
+  executable: ``outputs`` (public ``(key, text)`` pairs) and ``answer``. Every text field is
+  control-stripped, defanged (``[ ] < >`` and backticks) and capped when the report is built, so one
+  built by hand is as safe as one a port built; ``public_data`` drops internal-prefixed and
+  secret-looking keys. ``render(cap)`` is the chat text (a cut drops turn lines into one
+  ``and K more`` line and keeps ``States`` and ``Data``), ``digest(cap)`` one paragraph for
+  ``/fix run`` (still data: the caller fences it), ``as_dict()`` is JSON-ready for the monitor.
 ``RunPort``
   ``run(kind, document, *, name, messages=(), inputs=None, max_seconds) -> RunReport``. NEVER raises
   an ``Exception`` (a ``KeyboardInterrupt`` passes after the port cleaned up). ``name`` is for
   display; ``messages`` are the typed turns of an FSM (at most ``MAX_MESSAGES``); ``inputs`` are
-  the ``KEY=VALUE`` texts of a workflow or an agent (data, never instructions).
+  the ``KEY=VALUE`` texts of a workflow or agent (data, never instructions).
 ``FsmTryPort(llm_interface=None, model=None)``
-  runs an FSM definition in process. ``llm_interface`` is used as given (tests pass a scripted double);
-  without one a ``LiteLLMInterface`` is built for ``llm.resolve_model(model)`` (no built-in model:
-  a missing one is an ``error`` report). A definition holding a ``call`` or a ``synthesize`` state
-  is refused up front (the engine has no executor for it here, as for ``fsm-llm``, D-034 and D-035
-  of plan 276ef57a), and so is one whose role names a connection (a try has no role catalog: it
-  runs with the one model it was given, so a role with only a persona, instructions or a scope
-  runs and shows its persona, and a role with a ``model`` is refused with the role and the
-  connection named; plan 32019baf step 31). The bound ``max_seconds`` is read between turns: a model call in flight is not
-  cut (a limit of running in process; a workflow or an agent runs killable, in a child).
+  runs an FSM definition in process. ``llm_interface`` is used as given; without one a
+  ``LiteLLMInterface`` is built for ``llm.resolve_model(model)`` (a missing model is an ``error``
+  report). A definition holding a ``call`` or ``synthesize`` state is refused up front (a try has no
+  executor or target for it), and so is one whose role names a connection (a try has no role catalog
+  and runs with the one model it was given; a role with only a persona, instructions or a scope
+  runs). ``max_seconds`` is read between turns: a model call in flight is not cut.
 
 ``validate_request`` is the one rule both ports apply to a request, so they refuse the same things.
 """

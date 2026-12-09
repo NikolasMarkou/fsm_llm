@@ -1,23 +1,21 @@
-"""
-``ask`` of a design session (plan 030aea07, step 19): ``AskMixin``.
+"""``ask`` of a design session: ``AskMixin``.
 
 ``/ask QUESTION`` asks the model ONE question about the current draft and returns its answer as the
-model's reading, with its label. It is a read: no version is added, nothing enters the history, the
-requirements, the suggestions or the ideas, and the answer never reaches ``/fix`` or an edit.
+model's reading, with its label. It is a read: no version is added, nothing enters the history,
+the requirements, the suggestions or the ideas, and the answer never reaches ``/fix`` or an edit.
 
 Interface contract
 ------------------
 ``ask(question) -> DesignReply``
-  ONE model call over the current draft (its spec text, else the drawn draft for a draft the builder
-  cannot edit, so a read-only draft can be asked about), the checker's findings and the question,
-  all as fenced data (``ask.ask_prompt``), plain text back (no response format). The reply is
-  ``command`` and its text is ``ASK_LABEL``, the cleaned answer (``ask.clean_answer``: defanged,
-  capped in words, characters and lines) and ``ASK_FOOTER``. No draft yet, an empty question, a
-  question over ``ASK_QUESTION_CHARS``, an outage (``LLMResponseError``) and an answer with nothing
-  in it are ``refused`` with a plain line and no change; the first two make no call. A model that is
-  not configured raises ``ModelNotConfiguredError`` as an edit does. A draft longer than
-  ``MetaDefaults.REFINE_ARTIFACT_CHARS`` is shown to the model as its drawing (at most
-  ``show.MAX_SHOW_CHARS``) instead of its spec text.
+  ONE model call over the current draft, the checker's findings and the question, all as fenced
+  data (``ask.ask_prompt``), plain text back (no response format). The draft is shown as its spec
+  text, or as its drawing (at most ``show.MAX_SHOW_CHARS``) when the builder cannot edit it, so a
+  read-only draft can be asked about, or when it is longer than
+  ``MetaDefaults.REFINE_ARTIFACT_CHARS``. The reply is ``command``: ``ASK_LABEL``, the cleaned
+  answer (``ask.clean_answer``) and ``ASK_FOOTER``. No draft yet, an empty question, one over
+  ``ASK_QUESTION_CHARS``, an outage (``LLMResponseError``) and an empty answer are ``refused`` with
+  a plain line and no change; the first three make no call. A model that is not configured raises
+  ``ModelNotConfiguredError`` as an edit does.
 """
 
 from __future__ import annotations

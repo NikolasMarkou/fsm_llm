@@ -1,55 +1,47 @@
-"""
-The op lane of an FSM edit: a closed list of operations over the compact spec (plan 030aea07, step 8).
+"""The op lane of an FSM edit: a closed list of operations over the compact spec.
 
-To change a saved FSM the model does not rewrite the whole spec: it answers ``{note, ops[]}``
-with operations from a closed list, code applies them to the decompiled spec
-(``decompile.decompile``), the real assembly compiles the result and ``check_fsm`` judges it
-(``editlane.EditLane``). The probe of this plan measured it on the 27b: 7 of 8 FSM cells, half the
-seconds of a refine, and every state and edge the ops do not name stays byte for byte as it was
-(D-017; one exception, D-021 and D-047: an edge added before a state's fallback shifts the priority
-number of the gated edges behind it, because the assembly writes priorities from the edge order). The six ops are the arguments of the mutators of ``agents/meta_builders/fsm.py``
-(``add_state``, ``update_state``, ``remove_state``, ``add_transition``, ``remove_transition``,
-``set_initial_state``), written over the SPEC and not over the builder, so the gate stays a
-``when {key, op, value}`` and the existing assembly writes priorities, keys and extraction entries:
+To change a saved FSM the model does not rewrite the spec: it answers ``{note, ops[]}`` with
+operations from a closed list, code applies them to the decompiled spec (``decompile.decompile``),
+the real assembly compiles the result and ``check_fsm`` judges it (``editlane.EditLane``). Every
+state and edge the ops do not name stays byte for byte as it was, with one exception: an edge added
+before a state's fallback shifts the priority number of the gated edges behind it, because the
+assembly writes priorities from the edge order. The six ops are the mutators of
+``agents/meta_builders/fsm.py`` (``add_state``, ``update_state``, ``remove_state``,
+``add_transition``, ``remove_transition``, ``set_initial_state``) written over the SPEC, so a gate
+stays a ``when {key, op, value}`` and the assembly writes priorities, keys and extraction entries:
 the model never writes raw logic.
 
-This module makes no model call and has no state.
+No model call and no state.
 
 Interface contract
 ------------------
 ``apply_ops(spec, ops, roles=None) -> ApplyResult``
-  ``spec`` is a compact FSM spec (the ``decompile`` shape: ``states`` and ``transitions`` lists);
-  it is never changed. ``roles`` is the operator's names-only ``RoleFacts`` (plan 32019baf, step 31):
-  ``None`` is the six ops below and nothing else; with facts the list also holds the four role ops
-  of ``ops_roles.py`` and ``add_state`` takes a ``role`` (the spec then has a ``roles`` list). ``ops`` is the ``ops`` array of a reply (any JSON value). Never raises for
-  ``ops``; a ``spec`` that is not that shape is a programmer error (``ValueError``).
-  ``ApplyResult`` is frozen: ``spec`` (a new dict; a copy of the input when ``errors`` is not
-  empty), ``applied`` (the ops that changed something; 0 when ``errors`` is not empty), ``errors``
-  (one plain line per refusal) and ``already`` (one plain line per ``add_transition`` that asked for
-  an edge the spec already has, see below). A refusal makes the WHOLE list void: no half-applied
-  edit (the builder's rule, D-003 of plan 276ef57a: a refused item is an error the repair round
-  reads, never dropped).
+  ``spec`` is a compact FSM spec (``states`` and ``transitions`` lists) and is never changed.
+  ``ops`` is the ``ops`` array of a reply (any JSON value). Never raises for ``ops``; a ``spec`` of
+  another shape is a programmer error (``ValueError``). ``roles`` is the operator's names-only
+  ``RoleFacts``: ``None`` gives the six ops and nothing else; with facts the list also holds the
+  four role ops of ``ops_roles.py``, ``add_state`` takes a ``role`` and the spec has a ``roles``
+  list.
+  ``ApplyResult`` is frozen: ``spec`` (a new dict; a copy of the input when there are errors),
+  ``applied`` (the ops that changed something; 0 when there are errors), ``errors`` (one plain
+  line per refusal) and ``already`` (see below). A refusal makes the WHOLE list void: no
+  half-applied edit, and a refused item is never dropped (the repair round reads it).
   Refused: more than ``MAX_OPS`` ops, an op that is not an object or outside the list, an unknown,
   missing or wrong-typed argument, a text over ``MAX_TEXT_CHARS``, an unknown or duplicate state,
   an edge to a state that does not exist, removing the initial state, removing an edge that is not
-  there, a ``remove_transition`` of a pair an earlier op of the same list ADDED an edge to (it
-  removes every edge between the two states, the new one too: remove first, then add; D-017), an
+  there, a ``remove_transition`` of a pair that an earlier op of the list added an edge to (it
+  removes every edge between the two states, the new one too: remove first, then add), an
   ``update_state`` with nothing to change.
-  Not refused, a reported no-op (D-001 of plan fbd481b2): an ``add_transition`` of an edge that
-  already exists (same ends and same gate, the gate compared by what ``compile_when`` makes of it,
-  so ``18`` and ``"18.0"`` are one; edges with different gates between the same two states are
-  new). Nothing is inserted or reordered, it is not counted in ``applied`` and its line is in
-  ``already``, also beside ``errors`` when another op of the list is refused.
-  ``remove_state`` takes every edge into and out of the state with it (what the prompt says and
-  what the probe measured); no edge to a removed state can remain, and a state left with no way in
-  or out is the check's finding (``check_fsm``), not this module's.
+  Not refused but reported in ``already``, also beside ``errors``: an ``add_transition`` of an edge
+  that exists (same ends and same gate, compared by what ``compile_when`` makes of it, so ``18``
+  and ``"18.0"`` are one). Nothing is inserted or reordered and it is not counted in ``applied``.
+  ``remove_state`` takes every edge into and out of the state with it; a state left with no way in
+  or out is a finding of ``check_fsm``, not of this module.
 ``parse_reply(text) -> (note, ops, error)``
-  the JSON object of a reply (``extract_json_from_text``); ``error`` names why no op list could be
-  read.
-``edit_prompt(spec_text, change, requirement="", roles=None) -> str`` and ``RESPONSE_FORMAT`` (with
-  ``roles``: ``ops_roles.response_format``) build the call; the
-  refusals of ``apply_ops`` are the repair lines as they stand (``editlane`` hands them to the
-  builder's own ``repair_message``).
+  the JSON object of a reply; ``error`` says why no op list could be read.
+``edit_prompt(spec_text, change, requirement="", roles=None) -> str`` and ``RESPONSE_FORMAT``
+  (with ``roles``: ``ops_roles.response_format``)
+  build the call. The refusals of ``apply_ops`` are the repair lines as they stand.
 """
 
 from __future__ import annotations
@@ -422,11 +414,13 @@ def _apply_one(
     added: dict[tuple[str, str], int],
     roles: RoleFacts | None = None,
 ) -> str | None:
-    """Apply op #``i`` (already checked) to ``work`` in place. Returns the refusal text, ``None``
-    when the op changed the spec, or an ``_Already`` line when the edge it adds was there and
-    nothing changed. ``added`` maps the (from, target) pair of every edge an earlier op of the list
-    really added to the number of that op (``apply_ops`` owns it, a pair a ``remove_transition``
-    names is refused when it is in it: D-017, the new edge would go too)."""
+    """Apply op number ``i`` (already checked) to ``work`` in place.
+
+    Returns the refusal text, ``None`` when the op changed the spec, or an ``_Already`` line when
+    the edge it adds was already there. ``added`` maps the (from, target) pair of every edge an
+    earlier op of the list really added to the number of that op: a ``remove_transition`` of such
+    a pair is refused, because it would remove the new edge too.
+    """
     name = op["op"]
     label = f"op #{i} ({name})"
     states, edges = work["states"], work["transitions"]

@@ -1,10 +1,8 @@
-"""
-The declarations the mixins of ``DesignSession`` share (mypy only; plan 030aea07, step 11).
+"""The declarations the mixins of ``DesignSession`` share.
 
-What a mixin of ``DesignSession`` may rely on: the attributes its constructor sets and the methods
-``session.py`` defines, declared for mypy only (a runtime no-op, like
-``agents/meta_builder/surface.py``). ``canon`` is the one canonical-JSON form two documents are
-compared by (the no-change rule), shared by the session and its mixins.
+The attributes the constructor of the session sets and the methods the other classes define,
+declared for the type checker and absent at runtime. ``canon`` is the one canonical-JSON form two
+documents are compared by (the no-change rule), shared by the session and its mixins.
 """
 
 from __future__ import annotations

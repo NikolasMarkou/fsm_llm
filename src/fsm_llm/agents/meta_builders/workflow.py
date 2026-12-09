@@ -1,9 +1,9 @@
-"""``WorkflowArtifactBuilder``: incrementally builds a workflow EXECUTABLE (plan 276ef57a,
-D-039; before it the artifact was a spec nothing loaded).
+"""``WorkflowArtifactBuilder``: builds a workflow EXECUTABLE piece by piece.
 
-The builder holds the compact spec (steps with an ``id``, the executable they ``run`` and what they
-``read``); ``to_dict()`` is the compiled document (``executables.compile_workflow``) and
-``validate_complete()`` is the real check of it (``check_document``: V1 to V7 and the data-flow rule).
+The builder holds the compact spec (steps with an ``id``, the executable they ``run`` and what
+they ``read``); ``to_dict()`` is the compiled document (``executables.compile_workflow``) and
+``validate_complete()`` is the real check of it (``check_document``: V1 to V7 and the data-flow
+rule).
 """
 
 from __future__ import annotations

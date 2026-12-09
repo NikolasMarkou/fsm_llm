@@ -45,9 +45,8 @@ class SwarmAgent(BaseAgent):
 
     Nothing in the shipped patterns writes ``next_agent``: a member agent
     hands off only when its own code, a handler or a tool writes it into
-    its context (swarm transfer tools are deferred, D-018 of plan 06a5ec0a).
-    ``handoff_context`` must be a mapping; anything else is ignored with a
-    WARNING.
+    its context (there are no transfer tools). ``handoff_context`` must be
+    a mapping; anything else is ignored with a WARNING.
 
     Example::
 

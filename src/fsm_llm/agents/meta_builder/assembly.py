@@ -1,8 +1,8 @@
-"""Assembly of one build reply on a fresh builder (plan d454fd62 step 90; the old ``agents/meta_builder.py``, same dotted path).
+"""Assembly of one build reply on a fresh builder (``AssemblyMixin``).
 
 ``_assemble_reply`` parses the untrusted reply into a typed spec (``specs.py``) and routes it to
-``_assemble_fsm``, ``_assemble_workflow`` or ``_assemble_agent``; ``_create_builder`` makes the builder of an
-artifact type. ``AssemblyMixin`` holds them.
+``_assemble_fsm``, ``_assemble_workflow`` or ``_assemble_agent``; ``_create_builder`` makes the
+builder of an artifact type.
 """
 
 from __future__ import annotations
@@ -269,7 +269,7 @@ class AssemblyMixin(_MetaBuilderSurface):
     ) -> list[str]:
         """Workflow assembly: the steps in reply order, each with what it runs and reads.
 
-        Returns one error per step the builder refused (D-003 of plan 276ef57a).
+        Returns one error per step the builder refused.
         """
         errors: list[str] = []
         builder.set_overview(name=spec.name, description=spec.description)
@@ -285,7 +285,7 @@ class AssemblyMixin(_MetaBuilderSurface):
     def _assemble_agent(spec: _AgentSpec, builder: AgentArtifactBuilder) -> list[str]:
         """Agent assembly: overview, base pattern, task text, option defaults.
 
-        Returns one error per item the builder refused (D-003 of plan 276ef57a).
+        Returns one error per item the builder refused.
         """
         errors: list[str] = []
         builder.set_overview(

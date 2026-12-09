@@ -1,35 +1,30 @@
-"""
-``suggest_more`` and ``apply_idea`` of a design session (plan 030aea07, step 18): ``IdeasMixin``.
+"""``suggest_more`` and ``apply_idea`` of a design session: ``IdeasMixin``.
 
-``/suggest more`` asks the model ONCE for ideas beyond what the checker found and shows the ones that
-pass ``ideas.filter_ideas`` as a numbered list labelled the model's opinion. Nothing is applied: an
-idea becomes a change only when the user names it with ``/apply N`` (``apply_idea``), and then it is
-ONE ordinary change request through the same edit path as free text (the op lane for an FSM,
-``refine`` for a workflow or agent).
+``/suggest more`` asks the model ONCE for ideas beyond what the checker found and shows those that
+pass ``ideas.filter_ideas``, numbered and labelled the model's opinion. Nothing is applied: an idea
+becomes a change only when the user names it (``/apply N``), and then it is ONE ordinary change
+request through the edit path of free text.
 
 Interface contract
 ------------------
 ``suggest_more() -> DesignReply``
   ONE model call over the current draft (its spec text, the requirement lines and the checker's
-  suggestions as fenced data, ``ideas.ideas_prompt``). No draft, a draft the builder cannot edit
-  (an idea could not be applied) and a draft too long to show are ``refused`` with no call. An
-  outage (``LLMResponseError``) and an answer that holds no list of ideas are ``refused`` with a
-  plain line and the ideas of before are kept; a list that the filter empties is a ``command`` reply
-  that says so in one sentence. Otherwise the reply is ``command``: the numbered ideas, each with its
-  reason, the measured-rate note ``IDEAS_NOTE`` and the line ``/apply N`` that makes one a change.
-  The ideas are held with the version OBJECT they were made for and are shown (``snapshot().ideas``)
-  only while it is the current version; a new version, an undo to another one or a second call
-  replaces them. They never enter ``suggestions``, ``/fix all`` or a requirement. A model that is
-  not configured raises ``ModelNotConfiguredError`` as an edit does.
+  suggestions as fenced data, ``ideas.ideas_prompt``). No draft, a draft the builder cannot edit (an
+  idea could not be applied) and a draft too long to show are ``refused`` with no call. An outage
+  and an answer with no list of ideas are ``refused`` and the earlier ideas are kept; a list the
+  filter empties is a ``command`` reply that says so. Otherwise ``command``: the numbered ideas with
+  their reasons, ``IDEAS_NOTE`` and how to apply one. Ideas are held with the version OBJECT they
+  were made for and shown (``snapshot().ideas``) only while it is current. They never enter
+  ``suggestions``, ``/fix all`` or a requirement. A model that is not configured raises
+  ``ModelNotConfiguredError`` as an edit does.
 ``apply_idea(number) -> DesignReply``
-  the idea ``number`` of the CURRENT version as ONE edit whose change text is ``IDEA_HEAD`` plus the
-  idea text, source ``idea``; the version carries ``IDEA_CARRY`` as its requirement, never the
-  idea text (D-024). The reply names the idea, tells the outcome of the edit as a free-text change
-  does and re-states the check result. A number that is not there, no ideas for this version and no
-  draft are ``refused`` with no model call.
+  idea ``number`` of the CURRENT version as ONE edit whose change text is ``IDEA_HEAD`` plus the
+  idea text, source ``idea``; the version carries ``IDEA_CARRY`` as its requirement, never the idea
+  text. The reply names the idea, tells the outcome of the edit and re-states the check result. A
+  number that is not there, no ideas for this version and no draft are ``refused`` with no call.
 ``ideas_of(version) -> list[dict]``
-  the ideas held for ``version`` as wire dicts (``{number, text, why, label}``); empty unless
-  ``version`` is the one they were made for.
+  the ideas held for ``version`` as wire dicts (``{number, text, why, label}``); empty unless it is
+  the version they were made for.
 ``IDEA_HEAD``, ``IDEA_CARRY``
   code's own words: the lead of the change text and the requirement line a later change carries.
 """

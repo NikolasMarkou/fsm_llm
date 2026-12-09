@@ -1,45 +1,43 @@
-"""
-Model-simulated users for ``/try auto``: the writer's prompts, the report and its summary (plan 030aea07, step 20).
+"""Model-simulated users for ``/try auto``: the writer's prompts, the report and its summary.
 
 ``/try`` plays the messages a person typed. ``/try auto`` has the model WRITE a few user scripts
-(``fsm_llm.simulation.write_scenarios``, purpose ``simulate``), plays each on the draft through the
-same run port a typed try uses, and shows one ``RunReport`` per script with a summary that CODE
-computes. No model gives a verdict: the summary counts endings and names visited and never reached
-states, nothing else. Nothing here calls a model or touches a file: ``session_auto`` makes the calls.
+(``fsm_llm.simulation.write_scenarios``), plays each on the draft through the same run port and
+shows one ``RunReport`` per script with a summary that CODE computes. No model gives a verdict.
+Nothing here calls a model or touches a file: ``session_auto`` makes the calls.
 
 Interface contract
 ------------------
 ``AUTO_DEFAULT``, ``AUTO_MAX``, ``AUTO_SECONDS``, ``AUTO_TURNS``, ``AUTO_TURN_CHARS``, ``AUTO_KINDS``
-  the defaults and caps: scripts written by default and at most, the total seconds of one auto try
-  (writer and plays, below the 300 seconds of one monitor request), the turns per script and the
-  characters per turn, and the closed kinds a script may have.
+  scripts by default and at most, the total seconds of one auto try (writer and plays, kept below
+  the time bound of one monitor request), turns per script, characters per turn and the closed
+  kinds of a script.
 ``count_refusal(count) -> str``
-  ``""`` when ``count`` is a whole number from 1 to ``AUTO_MAX`` (a bool is not one), else the plain
-  reason naming the cap. The monitor route and the session both use it.
+  ``""`` when ``count`` is a whole number from 1 to ``AUTO_MAX`` (a bool is not one), else the
+  plain reason naming the cap. The monitor route and the session both use it.
 ``auto_system(count) -> str``, ``auto_prompt(draft_text, requirements, shortest=None) -> str``
-  the two messages of the writer call. The system message is code's words only. The user message holds
-  the draft and the requirement lines of the user as DATA between marker lines (a draft line that
+  the two messages of the writer call. The system message is code's words only. The user message
+  holds the draft and the user's requirement lines as DATA between marker lines (a draft line that
   equals a marker is escaped, a requirement is one defanged line that cannot spell one).
-  ``shortest`` (``shortest_route(document)``: the fewest transitions to a state with no way out,
-  a count by code) adds one sentence of code's words with the number of turns a normal script has.
+  ``shortest`` (``shortest_route(document)``: the fewest transitions to a state with no way out)
+  adds one sentence with the number of turns a normal script has.
 ``ScriptRun(number, kind, report)``
   one played script: its number from 1, its kind (one of ``AUTO_KINDS``) and its ``RunReport``.
 ``AutoReport(RunReport)``
-  the report of an auto try. The inherited fields are the aggregate in the shape of a typed try (``kind``
-  ``fsm``; ``status`` ``error`` when a script errored, else ``timeout`` when one did, else ``ok``;
-  ``seconds`` of the whole try; ``states`` the states visited by any script; ``terminal`` when a script
-  ended; ``error`` the first failing script's problem; ``turns`` and ``data`` empty), so ``fix_run``,
-  the snapshot and a page that knows nothing of auto read it as they read any report. The added fields
-  are ``scripts``, ``asked`` (scripts requested), ``writer_calls`` (1, or 2 when the first writer call gave no usable script), ``written`` (scripts the writer gave that
-  passed ``write_scenarios``: fewer than asked when some were unusable), ``skipped`` (written and not run: the time
-  budget was spent), ``summary`` (computed by code), ``reached``, ``unreached`` (the draft's states no
-  script visited) and ``endings`` (scripts that ended). ``as_dict()`` is the typed report's keys plus
-  ``mode`` (``auto``), ``summary``, ``scripts`` (``{number, kind, report}``), ``asked``, ``writer_calls``, ``written``, ``skipped``,
-  ``reached``, ``unreached`` and ``endings``. ``render(cap)`` is the plain text for the chat and
-  ``digest(cap)`` the paragraph ``/fix run`` carries: that of the FIRST script that errored (else the
-  first that timed out), headed with its number (the text of the simulated user is never in it).
+  the report of an auto try. The inherited fields are the aggregate in the shape of a typed try,
+  so ``fix_run``, the snapshot and a reader that knows nothing of auto read it as any report:
+  ``kind`` ``fsm``; ``status`` the worst of ``error``, ``failed`` and ``timeout`` found in a
+  script, else ``ok``; ``states`` those visited by any script; ``terminal`` when a script ended;
+  ``error`` the problem of the first script that did not succeed; ``turns`` and ``data`` empty.
+  The added fields are ``scripts``, ``asked``, ``writer_calls`` (2 when the first writer call gave
+  no usable script), ``written`` (usable scripts the writer gave), ``skipped`` (written and not
+  run: the time budget was spent), ``summary``, ``reached``, ``unreached`` (states no script
+  visited) and ``endings`` (scripts that ended). ``as_dict()`` is the typed report's keys plus
+  ``mode`` (``auto``) and those, a script as ``{number, kind, report}``. ``render(cap)`` is the
+  plain text for the chat. ``digest(cap)`` is the paragraph ``/fix run`` carries: that of
+  ``first_failed()`` headed with its number, so a script stopped by the try's own budget never
+  comes before a real error or failure (the text of the simulated user is never in it).
 ``build_report(draft_states, runs, *, written, skipped, seconds, model="", asked=0, writer_calls=1) -> AutoReport``
-  the aggregate and the summary from the played scripts. Never raises.
+  the aggregate and the summary of the played scripts. Never raises.
 """
 
 from __future__ import annotations

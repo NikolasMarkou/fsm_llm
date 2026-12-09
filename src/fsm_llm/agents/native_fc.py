@@ -236,11 +236,12 @@ class NativeFunctionCallingReactAgent(PatternAgent):
 
     # The one pass over the final context before it is returned and judged.
     def _build_trace(self, final_context: dict[str, Any], iteration: int) -> AgentTrace:
-        """The base trace, after: the forced reply and a reply that holds calls are removed (raw
-        arguments never reach the result, D-027 of plan 944e2692), the carried trace becomes
+        """The base trace, taken after the final context is cleaned: the forced reply and a model reply
+        that holds calls are removed (raw arguments never reach the result), the carried trace becomes
         ``agent_trace`` (a run ended from outside never reached ``conclude``), the carried cut-off
-        record of the answering turn is the run's (the last step makes no model call) and the
-        graph's own keys leave the result."""
+        record of the answering turn becomes the run's (the last step makes no model call) and the
+        graph's own keys leave the result.
+        """
         reply = final_context.get(_K.MODEL_REPLY)
         if isinstance(reply, dict) and reply.get("calls"):
             del final_context[_K.MODEL_REPLY]

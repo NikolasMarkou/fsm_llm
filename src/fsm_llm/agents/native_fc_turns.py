@@ -109,10 +109,9 @@ def _turn_calls(reply: Any) -> list[dict[str, Any]] | None:
 def _trace_step(trace: list[Any], call: ToolCall, result: ToolResult) -> dict[str, Any]:
     """The ``agent_trace`` entry of one executed call, parameters redacted.
 
-    Same shape as the ReAct executor's entry (``_build_trace`` reads
-    ``action`` and ``tool_input``; ``tool_status`` is ``result.status``): the
-    call ran with ``call``, the trace holds the ``_shown_call`` copy (D-016 of
-    plan 06a5ec0a).
+    Same shape as the ReAct executor's entry (``_build_trace`` reads ``action`` and ``tool_input``;
+    ``tool_status`` is ``result.status``): the tool ran with ``call``, the trace holds the redacted
+    ``_shown_call`` copy.
     """
     step = AgentStep(
         iteration=next_step_number(trace),

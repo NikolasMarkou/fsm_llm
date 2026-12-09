@@ -1,41 +1,38 @@
-"""
-``Progress``: the stage of the call a design session is making (plan 030aea07, step 21).
+"""``Progress``: the stage of the call a design session is making.
 
 A build, a change, a try or a question can take a minute or more on a local model. The session
-sets the STAGE it is in on this holder, and two readers show it: the monitor page polls
+sets its STAGE on this holder and two readers show it: the monitor page polls
 ``GET /api/builder/progress/{session_id}`` while a request runs, and the CLI chat prints a line
-whenever the stage changes. The holder is the only thing they share: a reader never touches the
-session, the agent or a lock of either, so reading it can never wait for the call it describes.
+when the stage changes. The holder is all they share: a reader never touches the session, the
+agent or a lock of either, so reading it can never wait for the call it describes.
 
 Interface contract
 ------------------
 ``STAGES``
   the closed vocabulary: ``collect`` (the requirement chat before a build), ``build`` (the model
-  writes the first spec of a build or a workflow or agent change), ``edit`` (the model writes the
-  op list of an FSM change), ``repair`` (a repair round, ``round k of n``), ``judge`` (the
-  checker reads a result: code, usually a few milliseconds), ``run`` (a try, ``script i of n`` in
-  an auto try), ``write`` (the scenario writer of an auto try), ``ask`` and ``ideas``.
+  writes the first spec of a build, or a workflow or agent change), ``edit`` (the op list of an
+  FSM change), ``repair`` (a repair round), ``judge`` (the checker reads a result), ``run`` (a
+  try), ``write`` (the scenario writer of an auto try), ``ask`` and ``ideas``.
 ``Progress(clock=time.monotonic)``
   ``call(stage, *, k=None, n=None, word="round")`` is a context manager that opens one CALL at its
-  first stage: a nested ``call`` (a fix is an edit) joins the outer one, and the holder is empty
-  again when the outermost one ends, by any exit. ``stage(stage, *, k=None, n=None,
-  word="round")`` moves the open call to another stage; it does nothing when no call is open (a
-  late report of a worker that outlived its call cannot leave a stage behind). ``k`` and ``n``
-  become the detail ``"<word> <k> of <n>"`` and nothing else ever does: ``word`` is ``round`` or
-  ``script``, ``k`` and ``n`` are whole numbers. ``ValueError`` for a stage or a word outside the
-  vocabulary and for a ``k`` or ``n`` that is not a whole number (a programmer error).
+  first stage: a nested ``call`` joins the outer one, and the holder is empty again when the
+  outermost one ends, by any exit. ``stage(stage, *, k=None, n=None, word="round")`` moves the open
+  call to another stage and does nothing when none is open (a late report of a worker that outlived
+  its call leaves nothing behind). ``k`` and ``n`` become the detail ``"<word> <k> of <n>"`` and
+  nothing else ever does: ``word`` is ``round`` or ``script``, ``k`` and ``n`` are whole numbers.
+  ``ValueError`` for a stage or word outside the vocabulary and for a ``k`` or ``n`` that is not a
+  whole number (a programmer error).
 ``current() -> dict | None``
-  ``None`` with no call open, else ``{"stage", "detail", "seconds", "stage_seconds"}``: the
-  stage, its detail (``""`` for none), the seconds since the call opened and since the stage
-  began (both from the injected clock, never a wall-clock time). Cheap and thread-safe: it takes
-  one leaf lock held only for a few assignments.
+  ``None`` with no call open, else ``{"stage", "detail", "seconds", "stage_seconds"}``: the stage,
+  its detail (``""`` for none) and the seconds since the call opened and since the stage began, on
+  the injected clock. Thread-safe: one leaf lock held for a few assignments.
 ``listen(callback) -> Callable[[], None]``
   ``callback(stage, detail)`` runs on the thread that moved the stage, once for each CHANGE of
-  stage or detail (not for a repeat), outside the lock; an exception it raises is dropped (a
-  broken pipe on a terminal must not end a build). Returns the function that removes it.
+  stage or detail, outside the lock; an exception it raises is dropped (a broken terminal pipe
+  must not end a build). Returns the function that removes it.
 ``agent_round(round, rounds)`` and ``lane(stage, round, rounds)``
-  the two hooks the builders call (``MetaBuilderAgent.stage_hook`` and ``EditLane``'s
-  ``on_stage``); each maps a round number to a stage and sets it.
+  the hooks the builders call (``MetaBuilderAgent.stage_hook``, ``EditLane``'s ``on_stage``); each
+  maps its arguments to a stage and sets it.
 """
 
 # DECISION plan-2026-11-30T235344-030aea07/D-030

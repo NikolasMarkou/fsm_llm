@@ -1,27 +1,30 @@
-"""Workflow and agent builds as executable documents (plan 276ef57a, D-039).
+"""Workflow and agent builds as executable documents.
 
-A model writes a COMPACT spec and code compiles the document: a workflow is steps that each run one
-executable of an allow-list and read the input or an earlier step; an agent is a preset over an
-allowed base pattern with a task template and option defaults. The id, the lifecycle, the keys, the
-closing step and every requirement are code's, never the model's. The verdict is
+A model writes a COMPACT spec and code compiles the document: a workflow is steps that each run
+one executable of an allow-list and read the input or an earlier step; an agent is a preset over
+an allowed base pattern with a task template and option defaults. The id, the lifecycle, the
+keys, the closing step and every requirement are code's, never the model's. The verdict is
 ``core.verify.check.check_executable`` (V1 to V7 and the data-flow rule) at origin ``model``.
 
 Interface contract:
-    - ``Target(id, takes, description)``: one executable a build may name. ``takes`` is the one input
-      name of a workflow target and the declared options (``name=default``) of an agent base.
-    - ``workflow_targets(registry, only=())`` and ``agent_bases(registry, only=())`` -> tuples of
-      ``Target`` from an ``ExecutableRegistry``: the executables that need no callables, take one text
-      input (a base: ``task``, and every variable its file declares is one a standalone
-      ``PatternAgent`` fills, ``DERIVED_VARIABLES``: today only ``plan_execute``) and are not
-      conversational or on the deny list. A non-empty ``only``
-      keeps those ids and raises ``ValueError`` for one that does not qualify.
-    - ``bases_lookup(registry)`` -> the ``bases=`` argument of ``load_executable`` (file patterns).
-    - ``compile_workflow(name, description, steps, takes)`` (a step is ``{id, run, reads}``, ``reads`` a
-      list of ``input`` and/or earlier step ids: one source is a plain ``inputs`` entry, two or more
-      one ``input_parts`` input, D-071) and ``compile_agent(name, description,
-      extends, task_template, options)`` -> the document dict; never raise for any strings. An agent's
-      task template is the model's text followed by ``AGENT_CLOSING`` (D-042 of plan 276ef57a).
-    - ``check_document(doc, ids, lookup=None)`` -> ``CheckReport`` with ``allow`` set to ``ids``.
+
+- ``Target(id, takes, description)``: one executable a build may name. ``takes`` is the one input
+  name of a workflow target and the options (``name=default``) of an agent base that a caller may
+  set.
+- ``workflow_targets(registry, only=())`` and ``agent_bases(registry, only=())`` return tuples of
+  ``Target`` from an ``ExecutableRegistry``: executables that need no callables, take one text
+  input (a base: ``task``, and every variable its file declares is one a standalone
+  ``PatternAgent`` fills, ``DERIVED_VARIABLES``) and are neither conversational nor on the deny
+  list. A non-empty ``only`` keeps those ids and raises ``ValueError`` for one that does not
+  qualify.
+- ``bases_lookup(registry)``: the ``bases=`` argument of ``load_executable`` (file patterns).
+- ``compile_workflow(name, description, steps, takes)`` and ``compile_agent(name, description,
+  extends, task_template, options)`` return the document dict and never raise for any strings. A
+  step is ``{id, run, reads}``, ``reads`` listing ``input`` and/or earlier step ids: one source
+  is a plain ``inputs`` entry, two or more are one ``input_parts`` input. An agent's task
+  template is the model's text followed by ``AGENT_CLOSING``.
+- ``check_document(doc, ids, lookup=None)``: a ``CheckReport`` with ``ids`` as the allowed
+  executables.
 """
 
 from __future__ import annotations

@@ -24,8 +24,8 @@ if TYPE_CHECKING:
 def has_tools(tools: ToolRegistry | None) -> bool:
     """True when a run has at least one tool (``None`` and an empty registry have none).
 
-    The one rule of "this run is toolless": ``pattern_fsm`` selects the ``without_tools`` variant
-    by it and the Plan-and-Execute checker records a step by it (D-041 of plan 276ef57a).
+    The one rule of "this run is toolless": the ``without_tools`` variant of ``pattern_fsm`` and the
+    graph's private runners all decide by it.
     """
     return tools is not None and len(tools) > 0
 
@@ -101,9 +101,9 @@ def recover_tool_input(
         *tool_input* itself (the same object) unless it is empty, the tool is known to
         *registry*, the task is non-empty and the tool has exactly one required parameter
         (all declared parameters when the schema has no ``required``) whose type is a string
-        (or untyped): then ``{param: task}``; an array parameter gets ``{param: [task]}``
-        (D-030 of plan c1d5bfbc); any other type is not recovered. Never raises: a registry
-        that cannot answer returns *tool_input* unchanged.
+        (or untyped): then ``{param: task}``; an array parameter gets ``{param: [task]}``;
+        any other type is not recovered. Never raises: a registry that cannot answer returns
+        *tool_input* unchanged.
     """
     if registry is None or not task or not tool_name or tool_input:
         return tool_input

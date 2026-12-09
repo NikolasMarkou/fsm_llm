@@ -1,9 +1,9 @@
-"""The single-shot API of the meta-builder agent: ``run`` and the build step (plan d454fd62 step 90; the old ``agents/meta_builder.py``, same dotted path).
+"""The single-shot API of the meta-builder agent and its build step (``RunMixin``).
 
-``run`` is one type classification (none for a fixed ``artifact_type``) and the build call;
-``_advance_build`` runs the ``build`` state's step and maps a provider outage or a failed assembly
-handler to ``BuilderError`` (D-006). ``_build_loop`` is the bounded repair loop around it, shared by ``run``
-and the turn-by-turn build turn. ``RunMixin`` holds them.
+``run`` is one type classification and the build call. ``_advance_build`` runs the step of the
+``build`` state and maps a provider outage or a failed assembly handler to ``BuilderError``.
+``_build_loop`` is the bounded repair loop around it, shared by ``run`` and the build turn of a
+session.
 """
 
 from __future__ import annotations

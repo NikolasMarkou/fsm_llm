@@ -1,12 +1,8 @@
-"""The abstract ``ArtifactBuilder`` (plan d454fd62 step 89; the class body is the old
-``agents/meta_builders.py`` one).
+"""The abstract ``ArtifactBuilder``.
 
-Every artifact builder keeps partial state and provides:
-- Mutation methods (add/remove/update)
-- Incremental validation
-- Progress tracking
-- Summary generation for LLM context injection
-- Final serialization to validated definitions
+Every artifact builder keeps partial state and provides mutation (add, remove, update),
+incremental validation, progress tracking, a summary to put in a model prompt and the final
+serialization to a validated definition.
 """
 
 from __future__ import annotations

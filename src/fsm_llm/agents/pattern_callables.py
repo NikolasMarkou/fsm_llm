@@ -1,61 +1,62 @@
-"""The tools a graph pattern applies that are not the run's own (plan 791517ca step 6, D-001 D2).
+"""The tools a graph pattern applies that are not the run's own.
 
-A graph document holds no callable: host code enters it as a TOOL that a ``call`` state applies
-(``engine/api/primitive_run.py``). This module wraps the host callable of a pattern that names one in
-``requires.callables`` (``CALLABLE_TOOLS``: ``evaluation_fn``, the evaluator of
-``evaluator_optimizer``; and ``chain``, whose ``validation_fns`` are the gates of ``prompt_chain``,
-one tool per gated step) as tools, in a registry of the run's own ``API`` and of nothing else. The one
-built-in primitive, ``debate_position``, lives in such a registry too.
+A graph document holds no callable: host code enters it as a TOOL that a ``call`` state applies.
+This module wraps the host callables of a pattern that names them in ``requires.callables``
+(``evaluation_fn``, the evaluator of ``evaluator_optimizer``; and ``chain``, whose
+``validation_fns`` are the gates of ``prompt_chain``, one tool per gated step) as tools, in a
+registry of the run's own ``API`` and of nothing else. ``debate_position``, a primitive with no host
+callable, lives in such a registry too.
 
 Interface contract (callers: ``pattern_graph``):
 
 - ``wrapped_callables(envelope) -> frozenset[str]``: the ``callables=`` names this module wraps
-  (``evaluation_fn``, ``validation_fns``). Empty for every other pattern (a graph ``reflexion`` still
-  takes no ``evaluation_fn``).
-- ``checked_extra_keys(value, *, option, fixed) -> list[str]``: the ``evaluation_context_keys`` (or
-  ``validation_context_keys``) option, duplicates dropped. ``AgentError`` for anything but a list of
+  (``evaluation_fn``, ``validation_fns``). Empty for every other pattern.
+- ``checked_extra_keys(value, *, option, fixed) -> list[str]``: the ``evaluation_context_keys`` or
+  ``validation_context_keys`` option, duplicates dropped. ``AgentError`` for anything but a list of
   public names (no internal prefix, no reserved or secret-looking name), for the *fixed* parameters
-  (always passed) and ``call_result``, for a dotted or ``$`` name and for more names than a call state
-  has parameters for.
+  (always passed) and ``call_result``, for a dotted or ``$`` name and for more names than a call
+  state has parameters for.
 - ``check_wrapped(envelope, options) -> dict``: ``AgentError`` for a wrapping pattern that also runs
-  tools (the wrapper would sit beside a model-chosen routing) and for a bad extra-keys option. Returns
-  the extra-keys options present in *options*, duplicates dropped, for the template to expand.
-- ``tool_timeout(handler_timeout) -> float | None``: the ``timeout_seconds`` of a wrapper tool for the
-  host's ``handler_timeout``. ``None``, ``inf`` and any value past ``MAX_TOOL_TIMEOUT_S`` are no limit;
-  ``AgentError`` for anything else that is not a number above 0 (a bool is not one).
-- ``callable_registry(envelope, options, callables, *, timeout_seconds=None) -> ToolRegistry``: a NEW
-  registry of the wrapped callables of one run, never flagged for approval: the evaluator, or one gate
-  tool per gated step of ``options["steps"]`` (``validation_fns`` is a list aligned with the steps; a
-  function of an ungated step is ignored). *timeout_seconds* is the host's ``handler_timeout``
-  (``tool_timeout``) and bounds the evaluator and each gate. ``AgentError`` for an evaluator or a gated
-  step with no function. Empty for a chain with no gate.
+  tools (the wrapper must never sit where a model picks a tool) and for a bad extra-keys option.
+  Returns the extra-keys options present in *options* for the template to expand.
+- ``tool_timeout(handler_timeout) -> float | None``: the ``timeout_seconds`` of a wrapper tool for
+  the host's ``handler_timeout``. ``None``, ``inf`` and any value from ``MAX_TOOL_TIMEOUT_S`` up are
+  no limit; ``AgentError`` for anything else that is not a number above 0 (a bool is not one).
+- ``callable_registry(envelope, options, callables, *, timeout_seconds=None) -> ToolRegistry``: a
+  NEW registry of the wrapped callables of one run, never flagged for approval: the evaluator, or
+  one gate tool per gated step of ``options["steps"]`` (``validation_fns`` is a list aligned with
+  the steps; a function of an ungated step is ignored). *timeout_seconds* is the host's
+  ``handler_timeout`` (``tool_timeout``) and bounds the evaluator and each gate. ``AgentError`` for
+  a missing evaluator or a gated step with no function. Empty for a chain with no gate.
 - ``applies_position_tool(envelope) -> bool``: the file runs no tool of its own (``requires.tools``
-  ``none``) and a ``call`` state of it targets ``debate_position``. Pure, never raises for a loaded file.
-- ``with_position_tool(envelope, registry) -> ToolRegistry | None``: for such a file a NEW registry of
-  *registry*'s tools (none for ``None``) plus ``debate_position``, *registry* itself never changed; else
-  *registry* as it is. The tool is pure and read-only:
+  ``none``) and a ``call`` state of it targets ``debate_position``. Pure, never raises for a loaded
+  file.
+- ``with_position_tool(envelope, registry) -> ToolRegistry | None``: for such a file a NEW registry
+  of *registry*'s tools (none for ``None``) plus ``debate_position``, *registry* itself never
+  changed; else *registry* as it is. The tool is pure and read-only:
   ``(proposition={"v": text}, rounds=debate_rounds)`` gives ``0``, or, when the text is empty after
-  ``strip()``, the ``round_num`` of the last recorded round whose proposition is not. It returns a number
-  and not the text: the value in a primitive's record is cut at ``MAX_RETURN_VALUE_CHARS``.
+  ``strip()``, the ``round_num`` of the last recorded round whose proposition is not. It returns a
+  number and not the text, because the value in a primitive's record is cut at
+  ``MAX_RETURN_VALUE_CHARS``.
 
-The ``evaluation_fn`` tool takes ``output``, ``task`` and one parameter per extra key (``{"v": value}``,
-so that an absent key is a value like any other and never ``inputs_missing``). The callable receives
-the output as text and a dict of ``task`` plus the extra keys that have a value, and nothing else of
-the context; an internal or secret-looking entry inside such a value is dropped at every depth
-(``clean_context_keys``). A callable that raises or returns no ``EvaluationResult`` is a failed verdict
-(``run_evaluation_fn``), and so is one that outlives the timeout (the call ends
-``failed/tool_timeout``). The tool returns the DECLARED fields of ``EvaluationResult`` alone (a
-subclass's own fields are dropped) as JSON data of at most ``MAX_RETURN_VALUE_CHARS`` characters (the
-feedback is shortened, never the verdict): the document reads the verdict from the call record,
-where the engine replaces a larger value by a marker, and a pass would read as a failure.
+The ``evaluation_fn`` tool takes ``output``, ``task`` and one parameter per extra key
+(``{"v": value}``, so an absent key is a value like any other and never ``inputs_missing``). The
+callable receives the output as text and a dict of ``task`` plus the extra keys that have a value,
+and nothing else of the context; an internal or secret-looking entry inside such a value is dropped
+at every depth (``clean_context_keys``). A callable that raises, returns no ``EvaluationResult`` or
+outlives the timeout (the call ends ``failed/tool_timeout``) is a failed verdict. The tool returns
+the DECLARED fields of ``EvaluationResult`` alone (a subclass's own fields are dropped) as JSON data
+of at most ``MAX_RETURN_VALUE_CHARS`` characters (the feedback is shortened, never the verdict): the
+document reads the verdict from the call record, where the engine replaces a larger value by a
+marker, and a pass would read as a failure.
 
-A gate tool takes ``chain_step_result`` (``{"v": value}``), ``task`` and one parameter per extra key.
-The validation function receives a dict of those that have a value and nothing else of the context; the
-step result is passed as the step produced it, an extra value is filtered as the evaluator's are. The
-tool returns ``{"ok": bool(verdict), "passed": verdict}`` (``passed`` is what ``gate_passed`` records: the
-verdict itself when it is JSON of at most ``_MAX_VERDICT_CHARS``, a longer text cut, else its truth
-value). A function that raises (or whose verdict has no truth value) is a failed call: the chain records
-nothing for that step and goes on, as the gate handler it replaced did.
+A gate tool takes ``chain_step_result`` (``{"v": value}``), ``task`` and one parameter per extra
+key. The validation function receives a dict of those that have a value and nothing else of the
+context; the step result is passed as the step produced it, an extra value is filtered as the
+evaluator's are. The tool returns ``{"ok": bool(verdict), "passed": verdict}`` (``passed`` is what
+``gate_passed`` records: the verdict itself when it is JSON of at most ``_MAX_VERDICT_CHARS``, a
+longer text cut, else its truth value). A function that raises (or whose verdict has no truth value)
+is a failed call: the chain records nothing for that step and goes on.
 """
 
 from __future__ import annotations

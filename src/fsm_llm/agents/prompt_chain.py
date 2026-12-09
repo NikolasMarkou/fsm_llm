@@ -1,14 +1,13 @@
-"""
-PromptChainAgent -- Fixed sequential pipeline with validation gates.
+"""PromptChainAgent -- Fixed sequential pipeline with validation gates.
 
-Chains a user-defined list of LLM steps, each with optional validation
-gates that can short-circuit the pipeline on failure.
+Chains a user-defined list of LLM steps, each with an optional validation gate that can end the
+pipeline early on failure.
 
 The machine is the graph template ``patterns/prompt_chain.json`` run by the graph mode of
-``PatternAgent`` (plan 791517ca step 7): no handler. A step is a speaking state; a gated step is
-followed by a silent ``call`` state that applies its ``validation_fn`` as a tool
-(``pattern_callables``), and the state after it records the verdict. The rules the removed gate
-handler held are the notes above ``PromptChainAgent``; the document must keep them.
+``PatternAgent``, with no handler. A step is a speaking state; a gated step is followed by a silent
+``call`` state that applies its ``validation_fn`` as a tool (``pattern_callables``), and the state
+after it records the verdict. The rules the document must keep are the notes above
+``PromptChainAgent``.
 """
 
 from __future__ import annotations

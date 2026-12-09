@@ -1,12 +1,11 @@
-"""
-``SubprocessRunPort``: try a workflow or an agent draft in a child process (plan 030aea07, D-006).
+"""``SubprocessRunPort``: try a workflow or an agent draft in a child process.
 
-``run_cli``, ``runner`` and ``__main__`` are leaf entry modules no module imports, and a thread
-cannot be cancelled, so the run goes through the command line instead: the draft is written into a
-TEMPORARY library (beside copies of the real library's executables, so a draft that names the user's
-own documents resolves) and ``python -m fsm_llm.run_cli NAME --library TMP --json`` runs it. The
-process is killable and its temporary library is removed in every case. The user's own library is read
-and never written: only ``/save`` writes.
+The entry modules (``run_cli``, ``runner``, ``__main__``) are imported by nothing, and a thread
+cannot be cancelled, so the run goes through the command line: the draft is written into a
+TEMPORARY library (beside copies of the real library's executables, so a draft that names the
+user's own documents resolves) and ``python -m fsm_llm.run_cli NAME --library TMP --json`` runs it.
+The process is killable and the temporary library is removed in every case. The user's library is
+read and never written.
 
 Interface contract
 ------------------
@@ -14,30 +13,28 @@ Interface contract
 model=None, env_file=None, grace_seconds=15.0, max_output_bytes=262144, popen=subprocess.Popen,
 kill_group=<default>)``
   ``library_dir`` is the real library (its ``executables`` folder is copied, never changed);
-  ``extra_executables_dir`` the ``--executables`` directory of the build (copied first, so it wins an
-  id the library shares). ``model`` and ``env_file`` are handed to the child as ``--model`` and
-  ``--env-file`` (no built-in model: the child refuses without one and that is an ``error`` report).
-  ``popen`` and ``kill_group`` are seams for tests: ``popen`` is called as ``subprocess.Popen`` is
-  (it must give ``stdout`` and ``stderr`` binary streams, ``wait(timeout)``, ``kill()`` and ``pid``),
+  ``extra_executables_dir`` the ``--executables`` directory of the build (copied first, so it wins
+  an id the library shares). ``model`` and ``env_file`` reach the child as ``--model`` and
+  ``--env-file`` (there is no built-in model: the child refuses without one, an ``error`` report).
+  ``popen`` and ``kill_group`` are test seams: ``popen`` is called as ``subprocess.Popen`` (it
+  gives binary ``stdout`` and ``stderr``, ``wait(timeout)``, ``kill()`` and ``pid``),
   ``kill_group(pid)`` kills the process group on POSIX (a no-op on Windows).
 ``run(kind, document, *, name, messages=(), inputs=None, max_seconds) -> RunReport``
   ``kind`` is ``workflow`` or ``agent`` (an FSM runs in process: ``FsmTryPort``). The child gets
-  ``--max-seconds max_seconds`` and the port waits ``max_seconds + grace_seconds`` (the budget is read
-  between steps, so a step in flight finishes first), then KILLS the child and its group and reaps it:
+  ``--max-seconds`` and the port waits ``max_seconds + grace_seconds`` (the budget is read between
+  steps, so a step in flight finishes first), then KILLS the child and its group and reaps it:
   status ``timeout``. The child's stdin is closed; stdout and stderr are drained so a chatty child
-  never blocks, and only the LAST bytes of each are kept: ``max_output_bytes`` of stderr and
-  ``_STDOUT_FACTOR`` (4) times that of stdout, where the one-line JSON report is (a report longer
-  than that cannot be read whole and is an ``error`` that says it was cut). The report is read from the
-  last JSON object on stdout (log noise before it is ignored); no report, garbage, a status that is not a
-  ``core.codes.Status`` value or a non-zero exit with no report is status ``error`` with a plain
-  excerpt of stderr; a report whose status is another ``Status`` than ``ok`` (``failed``, ``aborted``,
-  ``running``, ``abstained``) is ``failed``; ``ok`` needs a report that says ``ok`` AND exit code 0.
-  Never raises an ``Exception``; a ``KeyboardInterrupt`` kills the child and cleans up first.
-  Inputs are data: ``--input KEY=VALUE`` pairs after ``validate_request``.
+  never blocks, and only the LAST bytes are kept: ``max_output_bytes`` of stderr and
+  ``_STDOUT_FACTOR`` times that of stdout, where the one-line JSON report is. The report is the
+  last JSON object on stdout; no readable report (one cut at the cap says so) or a status that is
+  not a ``core.codes.Status`` value is ``error`` with an excerpt of stderr. ``ok`` needs a report
+  that says ``ok`` AND exit code 0; a report of another status is ``failed``. Never raises an
+  ``Exception``; a ``KeyboardInterrupt`` kills the child and cleans up first. Inputs are data:
+  ``--input KEY=VALUE`` pairs after ``validate_request``.
 
-Windows: the child starts in a new process group, the kill is ``Popen.kill``, files are written
-as UTF-8 and the cleanup of the temporary directory retries a refused removal. A grandchild of the
-child is not killed there (a named limit; the child starts none of its own).
+Windows: the child starts in a new process group, the kill is ``Popen.kill``, files are written as
+UTF-8 and the removal of the temporary directory retries a refusal. A grandchild is not killed
+there (a named limit; the child starts none of its own).
 """
 
 from __future__ import annotations

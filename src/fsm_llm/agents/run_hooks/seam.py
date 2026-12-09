@@ -3,17 +3,17 @@
 
 Interface contract:
 
-- ``RUN_RESULT``: the ``scope`` key under which ``PatternAgent`` puts the ``AgentResult`` of a finished
-  run for the ``after_run`` hooks; a hook may replace it, and the value left there is what ``run``
-  returns.
-- ``RUN_TASK`` and ``RUN_ATTEMPT``: the ``scope`` keys the run seam sets before each attempt, the
+- ``RUN_RESULT``: the ``scope`` key under which ``PatternAgent`` puts the ``AgentResult`` of a
+  finished run for the ``after_run`` hooks; a hook may replace it, and the value left there is what
+  ``run`` returns.
+- ``RUN_TASK`` and ``RUN_ATTEMPT``: the ``scope`` keys the run sets before each attempt, the
   caller's own task (before any ``before_run`` rewrite) and the attempt number from 0.
-- ``Retry(note)``: the verdict of an ``after_run`` hook that rejects the attempt; the run goes again on
-  the base task followed by ``note``. A hook that accepts returns ``None`` and owns its own bound.
-- ``HookContext(config=None, options={}, callables={}, scope={})``: what a hook factory reads. A frozen
-  value built ONCE PER ATTEMPT by ``PatternAgent`` (``config`` the ``AgentConfig``, ``options`` and
-  ``callables`` read-only copies, ``scope`` the attempt's mutable bag). A factory reads it and never stores
-  it, or anything built from it, on a registry or on ``self`` (D-014 of plan 089d0ec7).
+- ``Retry(note)``: the verdict of an ``after_run`` hook that rejects the attempt; the run goes again
+  on the base task followed by ``note``. A hook that accepts returns ``None`` and owns its own bound.
+- ``HookContext(config=None, options={}, callables={}, scope={})``: what a hook factory reads. A
+  frozen value that ``PatternAgent`` builds per attempt (``config`` the ``AgentConfig``, ``options``
+  and ``callables`` read-only copies, ``scope`` the attempt's mutable bag). A factory reads it and
+  never stores it, or anything built from it, on a registry or on ``self``.
 """
 
 from __future__ import annotations
@@ -38,7 +38,8 @@ RUN_ATTEMPT = "run_attempt"
 @dataclass(frozen=True)
 class Retry:
     """The verdict of an ``after_run`` hook that rejects the attempt: run again on the base task
-    followed by ``note``. A hook that accepts returns ``None`` and owns its own bound (D-032)."""
+    followed by ``note``. A hook that accepts returns ``None`` and owns its own bound.
+    """
 
     note: str
 

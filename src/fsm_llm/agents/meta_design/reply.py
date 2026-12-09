@@ -1,38 +1,35 @@
-"""
-What a design session says back: ``DesignReply`` and ``DesignSnapshot`` (plan 030aea07, step 10).
+"""What a design session says back: ``DesignReply`` and ``DesignSnapshot``.
 
-Plain data, no model call, no I/O. A ``DesignReply`` is the text one call of the session
-answers with, its ``ReplyKind`` and the ``design`` object the monitor page reads (the
-``DesignSnapshot`` of the moment, as a JSON-ready dict). ``DesignSnapshot.as_dict`` is the
-wire shape of ``findings/design-contract.md`` of the plan: the page and the server build to
-that file, so a key added here is a contract change.
+Plain data, no model call, no I/O. A ``DesignReply`` is the text one call of the session answers
+with, its ``ReplyKind`` and the ``design`` object the monitor page reads (a
+``DesignSnapshot.as_dict()``). That dict is the wire shape the page and the server build to, so a
+key added here is a contract change.
 
 Interface contract
 ------------------
 ``ReplyKind``
-  a closed ``str`` Enum, the wire strings are the values: ``collect`` (a turn before the first
+  a closed ``str`` Enum, the values are the wire strings: ``collect`` (a turn before the first
   build), ``build`` (the first accepted build, version 1), ``edit`` (an accepted change, a new
-  version), ``no_change`` (the change gave the draft it already was; no version), ``not_applied``
-  (the change did not go through: refused, invalid, an outage, an unreadable draft; the draft
-  stands), ``command`` (a command that did what it was asked) and ``refused`` (a command that
-  could not: nothing to undo, no such version). ``from_string`` refuses an unknown value.
+  version), ``no_change`` (the change gave the draft as it was; no version), ``not_applied`` (the
+  change did not go through: refused, invalid, an outage or an unreadable draft; the draft stands),
+  ``command`` (a command that did what it was asked) and ``refused`` (one that could not).
+  ``from_string`` refuses an unknown value.
 ``DesignReply(text, kind, design, version=None, reason="")``
-  frozen. ``text`` is plain text for a person; ``design`` is ``DesignSnapshot.as_dict()`` taken
-  after the call (a copy: changing it changes nothing); ``version`` is the number of the current
-  version after the call, ``None`` before the first build; ``reason`` is a short code a caller can
-  branch on when the text alone would not do (``save`` only: ``invalid`` for a draft with check
-  errors, ``changed`` for a library entry changed since this session loaded or saved it, ``exists``
-  for a name this session does not own), else ``""``.
+  frozen. ``text`` is plain text for a person; ``design`` is the snapshot taken after the call (a
+  copy: changing it changes nothing); ``version`` is the current version number after the call,
+  ``None`` before the first build; ``reason`` is a short code for a caller to branch on, ``""``
+  unless set: of ``save``, ``invalid`` (a draft with check errors), ``changed`` (the library entry
+  changed since this session loaded or saved it) or ``exists`` (a name this session does not own);
+  of a fix of a test run, ``bound`` (it was stopped by the try's own time bound).
 ``DesignSnapshot``
   frozen; ``as_dict()`` returns a deep copy with exactly the keys ``active``, ``kind``,
-  ``loaded_name``, ``session_name`` (the name the session is kept under, ``None`` when it is not kept;
-  step 22), ``editable``, ``editable_reason``, ``model_label``, ``banner``, ``versions``,
-  ``can_undo``, ``can_redo``, ``suggestions``, ``ideas``, ``ideas_note``, ``check``, ``diff``, ``run`` and ``progress``.
-  Before the first build ``active`` is false, ``kind`` and ``check`` are ``None`` and the lists are
-  empty. ``diff`` is ``None`` unless the call that made the snapshot compared two versions; ``run``
-  is the report of the last try while the version it ran is the current one (so any snapshot after a
-  try holds it, not only the reply of the try itself); ``progress`` is always ``None`` here (the
-  route reads the holder).
+  ``loaded_name``, ``session_name`` (the name the session is kept under, ``None`` when it is not
+  kept), ``editable``, ``editable_reason``, ``model_label``, ``banner``, ``versions``,
+  ``can_undo``, ``can_redo``, ``suggestions``, ``ideas``, ``ideas_note``, ``check``, ``diff``,
+  ``run`` and ``progress``. Before the first build ``active`` is false, ``kind`` and ``check`` are
+  ``None`` and the lists are empty. ``diff`` is ``None`` unless the call that made the snapshot
+  compared two versions; ``run`` is the report of the last try while the version it ran is the
+  current one; ``progress`` is always ``None`` here (the route reads the holder).
 """
 
 from __future__ import annotations

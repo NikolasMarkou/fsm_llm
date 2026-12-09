@@ -82,25 +82,25 @@ def concluded_on_evidence(leaving: str, context: Mapping[str, Any]) -> bool:
 def make_fresh_keys_handler(
     keys: Iterable[str],
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """Build an entry handler that makes a producing state re-extract ``keys``.
+    """Build a handler that makes a producing state extract ``keys`` again.
 
-    Core extracts a key only while it is unset (skip-if-set, typed
-    ``field_extractions`` included), so a loop value left in context freezes
-    after round 1. Clearing it on entry to the state that produces it lets
-    that state's extraction run again.
+    Core extracts a key only while it is unset (skip-if-set, typed ``field_extractions``
+    included), so a loop value left in context freezes after round 1.
 
-    Interface contract (ParallelReact's think; register with
-    ``on_state_entry(<producing state>)``; a key another state writes for this
-    one to read, such as ``agent_feedback``, is cleared with
-    ``on_state_exit(<consuming state>)`` instead, D-029):
-        - ``keys``: non-empty; the context keys the producing state writes.
-        - Returns a handler whose delta is core ``clear_keys_delta`` (each
-          listed key that holds a value set to ``None``, which core deletes).
-          A ``True`` a forcing handler recorded a reason for
-          (:func:`recorded_forced_reason`) is left untouched; one forced by the
-          bare ``max_iterations_reached`` flag is cleared (the think conclude
-          edge reads the flag itself). The handler never raises.
-        - Raises ``ValueError`` at build time for empty ``keys``.
+    Register it with ``on_state_entry(<producing state>)``. A key that another state writes
+    for this one to read (``agent_feedback``) is instead cleared with
+    ``on_state_exit(<consuming state>)``.
+
+    Args:
+        keys: Non-empty; the context keys the producing state writes. Empty raises
+            ``ValueError`` at build time.
+
+    Returns:
+        A handler that never raises and returns core's ``clear_keys_delta``: each listed
+        key that holds a value is set to ``None``, which core deletes. A ``True`` that a
+        forcing handler recorded a reason for (:func:`recorded_forced_reason`) is kept; one
+        forced by the bare ``max_iterations_reached`` flag is cleared (the think conclude
+        edge reads the flag itself).
     """
     fresh = tuple(dict.fromkeys(keys))
     if not fresh:
@@ -117,12 +117,11 @@ def make_fresh_keys_handler(
 
 
 class ThinkTurnLimiter:
-    """The ReAct-family iteration limiter: counts think turns on the instance.
+    """Iteration limiter that counts think turns on the instance.
 
-    Interface contract (caller: ``ParallelReactAgent``): create one per
-    ``run()`` call (never store it on ``self``, 089d0ec7 D-014) and register
-    :meth:`check_iteration_limit` as the PRE_TRANSITION limiter. Construction
-    never raises.
+    Create one per ``run()`` call and register :meth:`check_iteration_limit` as the
+    PRE_TRANSITION limiter. Never store it on the agent: overlapping runs would share the
+    count. Construction never raises.
     """
 
     def __init__(self) -> None:

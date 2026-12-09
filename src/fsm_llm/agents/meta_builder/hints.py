@@ -1,10 +1,9 @@
-"""Keyword hints of the meta-builder agent: pure functions of one message (plan d454fd62 step 90; the old ``agents/meta_builder.py``, same dotted path).
+"""Keyword hints of the meta-builder agent: pure functions of one message (``HintsMixin``).
 
-Word-boundary matching over a normalized message: whether it asks for the build (``_is_build_trigger``),
-may change the artifact type (``_is_type_switch``), and which type a keyword names
-(``_detect_type_fallback``, used when the type classification gives no type); ``_turn_hints`` bundles them
-into the driver-written context of one turn. ``HintsMixin`` holds the four methods; the patterns, the
-alias table and ``_normalize_message`` are module-level here.
+Word-boundary matching over a normalized message: whether it asks for the build
+(``_is_build_trigger``), may change the artifact type (``_is_type_switch``) and which type a
+keyword names (``_detect_type_fallback``, used when the type classification gives no type).
+``_turn_hints`` bundles them into the driver-written context of one turn.
 """
 
 from __future__ import annotations

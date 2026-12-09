@@ -1,36 +1,34 @@
-"""
-The save seam of a design session: ``SavePort`` and ``LibrarySavePort`` (plan 030aea07, step 11).
+"""The save seam of a design session: ``SavePort`` and ``LibrarySavePort``.
 
-A session never writes a file by itself and no model has a path: ``DesignSession.save`` hands the
-current draft to one injected ``SavePort`` and nothing else in the package writes. The default port
-writes into a library directory exactly as ``fsm-llm-meta --library`` does (``meta_cli._save``): an FSM
-through ``save_fsm``, a workflow or agent through ``save_executable`` at origin ``model`` with the
-allow-list, bases, resolver and adapter of ``checks.save_policy`` (the same construction the draft
-checker uses, so a draft the session calls valid is one the save accepts) and the built-in ids reserved.
+A session never writes an artifact by itself and no model has a path: ``DesignSession.save`` hands
+the current draft to one injected ``SavePort``. The default port writes into a library directory as
+``fsm-llm-meta --library`` does: an FSM through ``save_fsm``, a workflow or agent through
+``save_executable`` at origin ``model`` with the allow-list, bases, resolver and adapter of
+``checks.save_policy`` (the construction the draft checker uses, so a draft the session calls valid
+is one the save accepts) and the built-in ids reserved.
 
 Interface contract
 ------------------
 ``SaveResult(path, name, kind, warnings=())``
-  frozen. ``path`` is the file written, ``name`` the library name (the file stem), ``kind`` the kind
-  saved (``fsm``, ``workflow`` or ``agent``) and ``warnings`` the non-fatal findings of the library's
-  own check, one text each.
+  frozen: the file written, the library name (the file stem), the kind saved (``fsm``,
+  ``workflow`` or ``agent``) and the non-fatal findings of the library's own check, one text each.
 ``SavePort``
   ``save(kind, name, document, *, overwrite) -> SaveResult``. ``overwrite`` False creates the file
-  exclusively (an existing name is a ``LibraryError`` with code ``exists``, atomically); True replaces
-  it. Raises ``fsm_llm.core.fsm_library.LibraryError`` when the library refuses (a bad name, a
-  built-in id, an existing name, a document the library will not store, an I/O failure); nothing is
+  exclusively (an existing name is a ``LibraryError`` with code ``exists``, atomically); True
+  replaces it. Raises ``fsm_llm.core.fsm_library.LibraryError`` when the library refuses (a bad
+  name, a built-in id, an existing name, a document it will not store, an I/O failure); nothing is
   written then.
 ``LibrarySavePort(library_dir, *, registry=None, only=(), adapter=None, reserved=None, roles=None)``
   the port over ``<library_dir>/fsms`` and ``<library_dir>/executables``. ``registry`` is the one
   the build used (``None``: the built-ins), ``only`` the ``--allow-executable`` list of a workflow,
-  ``adapter`` the structure check of ``check_executable`` (``None``: what a save passes), ``reserved``
-  the built-in ids a file may not take (``None``: those of the default registry). ``roles`` is the
-  operator's names-only ``RoleFacts``: an FSM is saved with ``save_fsm(catalog=roles)``, so a role
-  that names a connection, tool or approval the facts lack is a ``LibraryError`` (``invalid``) and
-  nothing is written; ``None`` judges nothing about the host (plan 32019baf step 31).
+  ``adapter`` the structure check of ``check_executable`` (``None``: what a save passes),
+  ``reserved`` the ids a file may not take (``None``: those of the default registry). ``roles`` is
+  the operator's names-only ``RoleFacts``: an FSM is saved with ``save_fsm(catalog=roles)``, so a
+  role naming a connection, tool or approval the facts lack is a ``LibraryError`` (``invalid``) and
+  nothing is written; ``None`` judges nothing about the host.
 ``library_folder(kind) -> str``
-  ``fsms`` for an FSM, ``executables`` for a workflow or an agent: the folder a name lives in, so
-  ``fsms/pizza`` and ``executables/pizza`` are two different files.
+  ``fsms`` for an FSM, ``executables`` for a workflow or an agent, so ``fsms/pizza`` and
+  ``executables/pizza`` are two different files.
 """
 
 from __future__ import annotations

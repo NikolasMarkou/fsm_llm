@@ -1,9 +1,9 @@
-"""Module-level helpers of ``BaseAgent`` (the old module ``fsm_llm.agents.base``, plan d454fd62 step 87).
+"""Module-level helpers of ``BaseAgent``, imported by name by the patterns and ``create_agent``.
 
-The functions the agent patterns, ``create_agent`` and the meta-builder import by name: the
-``AgentConfig.instructions`` prefixing and its overflow error, the one ``response_format`` builder,
-the caller-context strip (the driver-only approval grant and the run outputs a caller may not set),
-the misplaced-keyword refusal.
+The ``AgentConfig.instructions`` prefixing and its overflow error, the one ``response_format``
+builder, the caller-context strip (the driver-only approval grant and the run outputs a caller
+may not set), the caller keys a field prompt lists, the misplaced-keyword refusal and the
+adoption of a ``RunContext``.
 """
 
 from __future__ import annotations
@@ -252,17 +252,15 @@ def pattern_run_output_keys(agent: Any) -> frozenset[str]:
 def caller_prompt_keys(
     context: Mapping[str, Any] | None, exclude: Collection[str] = ()
 ) -> tuple[str, ...]:
-    """Caller context keys a pattern's narrowed field prompts must list.
+    """The caller's context keys that a pattern's narrowed field prompts must list.
 
-    Interface contract (callers: ``ReactAgent``, ``ReflexionAgent``,
-    ``ReasoningReactAgent``, ``ParallelReactAgent``, ``OrchestratorAgent``,
-    ``ADaPTAgent``, ``REWOOAgent`` ``run``): typed field configs name their
-    prompt keys (``context_keys``, D-017 of plan 06a5ec0a), so a caller's
-    hint such as ``suggested_tool`` would otherwise vanish from the prompt.
-    Returns the caller's string keys in order, without internal-prefixed
-    keys, ``RUN_OUTPUT_KEYS``, ``agent_trace`` and ``exclude`` (a pattern's
-    own ``_run_output_keys``). Core's prompt filter still drops
-    secret-looking entries. Never raises.
+    A typed field config names the context keys its prompt shows (``context_keys``), so a
+    caller hint such as ``suggested_tool`` would otherwise vanish from the prompt.
+
+    Returns the string keys of *context* in order, without internal-prefixed keys,
+    ``RUN_OUTPUT_KEYS``, ``agent_trace`` and *exclude* (the pattern's own run-output keys).
+    Secret-looking entries are not filtered here: core's prompt filter drops them. Never
+    raises.
     """
     return tuple(
         key
@@ -291,9 +289,9 @@ _HITL_CTOR_KWARGS: frozenset[str] = frozenset(
 def reject_misplaced_kwargs(pattern: str, api_kwargs: Mapping[str, Any]) -> None:
     """Raise ``TypeError`` when *api_kwargs* holds a name that only lands there by mistake.
 
-    Called by ``BaseAgent.__init__`` and by the meta-builder agent. *pattern*
-    is the concrete class name, used in the message. Every other kwarg is left
-    alone (D-003).
+    Such a name is in ``MISPLACED_AGENT_KWARGS`` or is a ``HumanInTheLoop`` constructor
+    parameter. Agent constructors call this; *pattern* is the class name used in the message.
+    Every other keyword passes through (``API`` and provider settings).
     """
     # DECISION plan-2026-09-29T103145-06a5ec0a/D-003: a denylist, not a
     # whitelist. `hitl=`/`tools=` on a pattern without them used to be forwarded

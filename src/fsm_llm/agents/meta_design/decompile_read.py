@@ -1,23 +1,22 @@
-"""
-The reading half of ``decompile``: a saved document to the builder's compact spec dict.
+"""The reading half of ``decompile``: a saved document to the builder's compact spec dict.
 
-Each reader checks that the builder COULD have written the document (the structural refusals:
-a ``call`` state, gate logic outside the closed ``when`` grammar, a host-bound workflow field, a
-base pattern the builder does not offer) and, when it could, returns the spec as a dict in the
-shape ``_FSMSpec``, ``_WorkflowSpec`` or ``_AgentSpec`` validates. It never judges whether the
-spec compiles back to the document: that is the round trip of ``decompile.py``.
+Each reader checks that the builder COULD have written the document (the structural refusals: a
+``call`` state, gate logic outside the closed ``when`` grammar, a host-bound workflow field, a base
+pattern the builder does not offer) and returns the spec as a dict the spec models validate. It
+never judges whether the spec compiles back to the document: that is ``decompile.py``.
 
 Interface contract
 ------------------
-``read_fsm(doc, why, roles=None)``, ``read_workflow(doc, targets, why)`` and ``read_agent(doc, bases, why)``
+``read_fsm(doc, why, roles=None)``, ``read_workflow(doc, targets, why)``,
+``read_agent(doc, bases, why)``
   return the spec dict, or ``None`` after appending one plain reason per refusal to ``why`` (every
-  name from the document defanged by ``quote``). ``roles`` (the operator's ``RoleFacts``, plan
-  32019baf step 31) lets an FSM document hold ``roles`` and ``state.role``: each role is read as a
-  spec only when ``compile_role`` accepts it (so a call-only field, a connection outside the facts or
-  a text over a cap leaves the document read-only with that line), and a state's ``role`` must name
-  one; with ``None`` both stay fields the builder cannot write. ``targets`` and ``bases`` are the ids of the
-  executables a workflow step may run and an agent may extend. They never raise for a document of
-  JSON types and never change it.
+  name from the document defanged by ``quote``). ``roles`` (the operator's ``RoleFacts``) lets an
+  FSM document hold ``roles`` and ``state.role``: a role is read only when ``compile_role`` accepts
+  it (so a call-only field, a connection outside the facts or a text over a cap leaves the document
+  read-only with that line), and a state's ``role`` must name one; with ``None`` both are fields
+  the builder cannot write. ``targets`` and ``bases`` are the ids of the executables a workflow
+  step may run and an agent may extend. They never raise for a document of JSON types and never
+  change it.
 ``entry_text(entry)``
   the text a person or model wrote in one ``field_extractions`` entry, the inverse of
   ``meta_builders.fsm._field_extractions``.
@@ -337,7 +336,7 @@ def _source_map(chain: list[str], upto: int) -> dict[str, str]:
 def _step_sources(
     sid: str, step: Mapping[str, Any], sources: Mapping[str, str], why: list[str]
 ) -> list[str]:
-    """The ``reads`` of one step from its ``inputs`` or ``input_parts`` (one input, D-071)."""
+    """The ``reads`` of one step, from its one input (``inputs`` or ``input_parts``)."""
     inputs, parts = step.get("inputs") or {}, step.get("input_parts") or {}
     if not isinstance(inputs, dict) or not isinstance(parts, dict):
         why.append(f"step {quote(sid)} has an input the builder does not write")

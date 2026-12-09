@@ -1,38 +1,40 @@
-"""``PatternAgent``: an agent that runs a pattern file (plan a555dcfe step 9, D-015).
+"""``PatternAgent``: the agent that runs a pattern file.
 
 A pattern is an executable document of kind ``pattern`` (see ``pattern_files``): a static FSM
 template, named variants, typed holes and a run block. A file binds no handler: its tools, its
-approval and its private steps are ``call`` states the engine applies (``pattern_graph``, GRAPH mode).
-``PatternAgent`` is the generic run body on ``BaseAgent._standard_run``: per run it instantiates the
-template (``pattern_inputs.pattern_fsm``) and builds a fresh ``HookContext`` for the run hooks.
-``ReactAgent`` is the first class made thin on it; a user file runs through it as it stands.
+approval and its private steps are ``call`` states the engine applies (``pattern_graph``, GRAPH
+mode). ``PatternAgent`` is the one run body on ``BaseAgent._standard_run``: per run it instantiates
+the template (``pattern_inputs.pattern_fsm``) and builds a fresh ``HookContext`` for the run hooks.
+The pattern agent classes are thin subclasses; a user file runs through it as it stands.
 
 Interface contract:
 
 - ``PatternAgent(envelope, tools=None, config=None, hitl=None, options=None, callables=None,
   **api_kwargs)``: ``envelope`` is a LOADED ``PatternEnvelope`` (a preset already resolved).
-  ``tools`` is required and non-empty when the file lists ``tools`` in
-  ``requires.callables``. ``options`` are the caller's options: a boolean option of the same name as
-  a variant selects it; an option named ``approval`` or like an input the agent derives is refused
-  (``AgentError``). ``callables`` are named host objects a hook or a private step reads.
-  The run block honours ``agent_type``, ``answer_keys``, ``success_keys``, ``evidence_keys``,
-  ``judged``, ``context_seed`` and the hooks (D-022, D-032): ``before_run`` rewrites the task once,
-  ``after_run`` hooks run in declared order when each attempt's loop ends, also when it raised, and may
-  replace the result in ``context.scope[RUN_RESULT]`` or return a ``Retry`` (the loop runs again on the
-  task plus its note), ``on_iteration`` hooks run at every step and write only
-  through a writer that refuses an internal-prefixed key. ``run_output_keys`` and ``seconds_exempt`` have
-  no seam yet and are REFUSED at construction (``AgentError``), never ignored; so is ``step_budget`` on a
-  file that is no graph, while a graph pattern reads it as its steps per iteration (``_step_ceiling``).
-- HITL, fail closed: a graph run hands ``hitl`` to the engine as ``API(approver=)``, which asks once per
-  gated call, and ``_refuse_unapprovable_flagged_tools`` runs at construction and at the start of every run.
-  A file whose private primitive runs tools, or that claims tools it cannot ask about, runs
-  ``_refuse_flagged_tools`` at both places (D-021, D-035); a ``HumanInTheLoop`` given to a graph that
-  applies any private primitive, or to a file that is no graph, is refused at construction (a file whose
-  ``requires.tools`` is ``none`` refuses ``tools=`` and ``hitl=`` with the base ``TypeError`` of
-  ``reject_misplaced_kwargs``).
+  ``tools`` is required and non-empty when the file lists ``tools`` in ``requires.callables`` or is
+  a graph whose ``requires.tools`` is not ``none`` (a graph that declares the ``without_tools``
+  variant needs none); every tool named in ``requires.tools`` must be registered. ``options`` are
+  the caller's options: a boolean option with the name of a variant selects it; an option named
+  ``approval`` or like an input the agent derives is refused (``AgentError``). ``callables`` are
+  named host objects a hook or a private step reads.
+- The run block: ``agent_type``, ``answer_keys``, ``success_keys``, ``evidence_keys``, ``judged``,
+  ``context_seed`` and the hooks. ``before_run`` rewrites the task once; ``after_run`` hooks run in
+  declared order when each attempt's loop ends, also when it raised, and may replace the result in
+  ``context.scope[RUN_RESULT]`` or return a ``Retry`` (another attempt on the task plus its note);
+  ``on_iteration`` hooks run at every step and write only through a writer that refuses an
+  internal-prefixed key. ``run_output_keys`` and ``seconds_exempt`` are not supported and are
+  REFUSED at construction (``AgentError``), never ignored; so is ``step_budget`` on a file that is
+  no graph (a graph reads it as its steps per iteration, ``_step_ceiling``).
+- HITL, fail closed: a graph run hands ``hitl`` to the engine as ``API(approver=)``, which asks once
+  per gated call, and a flagged tool the run could not ask about is refused at construction and at
+  the start of every run (``_refuse_run_start``; that includes a file whose private primitive runs
+  tools and a non-graph file that claims tools). A ``HumanInTheLoop`` given to a graph that applies
+  a private primitive, or to a file that is no graph, is refused at construction. A file whose
+  ``requires.tools`` is ``none`` refuses ``tools=`` and ``hitl=`` as ``reject_misplaced_kwargs``
+  does.
 - ``run(task, initial_context=None) -> AgentResult`` and ``run_stream(...)``: one call-local
-  ``HookContext`` per attempt (never stored on ``self``, D-014 of plan 089d0ec7). A subclass that
-  needs another way to build the FSM overrides ``_fsm_for_run(task, initial_context)``.
+  ``HookContext`` per attempt, never stored on ``self``. A subclass that builds the FSM another way
+  overrides ``_fsm_for_run(task, initial_context)``.
 """
 
 from __future__ import annotations
@@ -127,7 +129,7 @@ _FILE_CONFIG_FIELDS = frozenset(
 
 
 def _config_option_names(body: PatternBody) -> list[str]:
-    """The options of the file that are applied to the ``AgentConfig`` (D-033, D-035)."""
+    """The options of the file that are applied to the ``AgentConfig`` (``_FILE_CONFIG_FIELDS``)."""
     return [n for n in body.options_schema.properties if n in _FILE_CONFIG_FIELDS]
 
 
@@ -137,13 +139,13 @@ def _config_from_options(
     given: Mapping[str, Any],
     llm_interface: Any,
 ) -> AgentConfig | None:
-    """*config* with the options of the file that are ``AgentConfig`` field names applied (D-033).
+    """*config* with the options of the file that are applied to ``AgentConfig`` fields.
 
     Only a ``PatternAgent`` itself applies them (a preset or a user file): a thin class such as
     ``PromptChainAgent`` owns its options (its ``max_iterations`` is a step budget, not the config's).
-    Precedence: an option the caller gave, then a field the host's *config* set itself, then the
-    file's default. A preset never names a model (``model`` is no option), so the interface or
-    ``LLM_MODEL`` still decides it. No such option: *config* as it is (possibly ``None``).
+    Precedence: an option the caller gave, then a field the host's *config* set itself, then the file's
+    default. ``model`` is not one of them, so the config, the interface or ``LLM_MODEL`` decides it.
+    With no such option the result is *config* as it is (possibly ``None``).
     """
     fields = _config_option_names(body)
     if not fields:
@@ -300,8 +302,9 @@ class PatternAgent(BaseAgent):
         )
 
     def _text_variables(self) -> dict[str, str] | None:
-        """The agent's own text variables of the file (the maker and checker prompts of
-        ``MakerCheckerAgent``, D-027); none by default."""
+        """The agent's own text variables of the file (such as the maker and checker prompts of
+        ``MakerCheckerAgent``); none by default.
+        """
         return None
 
     def _extra_api_kwargs(self) -> dict[str, Any]:
@@ -389,10 +392,10 @@ class PatternAgent(BaseAgent):
         initial_context: dict[str, Any] | None,
         hooks: HookContext | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any], HookContext]:
-        """The FSM, initial context and call-local hook context of one run, shared by ``run``
-        and ``run_stream`` so the two cannot drift.
+        """The FSM, initial context and call-local hook context of one run, shared by ``run`` and
+        ``run_stream`` so the two cannot drift.
 
-        The refusal comes first (a registry can gain a flagged tool after construction, D-052).
+        The flagged-tool refusal comes first: a registry can gain a flagged tool after construction.
         """
         self._refuse_run_start()
         hooks = hooks or self._hook_context()
@@ -433,8 +436,7 @@ class PatternAgent(BaseAgent):
         initial_context: dict[str, Any] | None,
         hooks: HookContext,
     ) -> AgentResult:
-        """One attempt: the FSM of the file run on *task* with this attempt's call-local context
-        (the seam a ``before_run`` or retry chain wraps, D-032)."""
+        """One attempt: the FSM of the file run on *task* with this attempt's call-local context."""
         fsm_def, context, _ = self._run_inputs(task, initial_context, hooks)
         return self._for_attempt(hooks)._standard_run(
             task,
@@ -492,9 +494,9 @@ class PatternAgent(BaseAgent):
     ) -> Iterator[str]:
         """Run the pattern, streaming the reply of each speaking state (lazy, like ``run``).
 
-        ``before_run`` applies; the ``after_run`` hooks run with an empty result slot (D-025, D-032). A
-        file that binds a hook which can ask for a retry (``run_hooks.hooks.RETRY_HOOKS``) is run whole and
-        yields its answer once, so it never ships an unverified one (D-035).
+        ``before_run`` applies; the ``after_run`` hooks run with an empty result slot. A file that binds a
+        hook which can ask for a retry (``run_hooks.hooks.RETRY_HOOKS``) is run whole and yields its answer
+        once, so it never ships an unverified one.
         """
         if self._retrying:
             yield self.run(task, initial_context).answer

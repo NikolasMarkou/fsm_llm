@@ -71,21 +71,19 @@ RUN_ENDING_ERRORS: tuple[type[Exception], ...] = (
 
 
 class RunEndingErrorHolder:
-    """Carries a budget or timeout error out of an FSM handler or a tool to the driver.
+    """Carries a run-ending error (``RUN_ENDING_ERRORS``: budget, timeout, cancel) out of an FSM
+    handler or a tool to the driver.
 
-    Core's default handler error mode (``continue``) swallows a handler's
-    raise and a tool never raises, so a sub-agent's ``AgentTimeoutError`` / ``BudgetExhaustedError``
-    cannot propagate from inside the handler that ran it. The handler stores it
-    here and stops starting new work; the driver re-raises it once
-    ``_run_conversation_loop`` returns.
+    Core's default handler error mode (``continue``) swallows a handler's raise and a tool never
+    raises, so a sub-agent's error cannot propagate from inside the code that ran it. That code
+    stores it here and stops starting new work; the driver re-raises it after the run loop.
 
-    Interface contract (ADaPT subtasks; Orchestrator workers reuse it):
-        - Create one per ``run()`` call and hand it to the handler closure.
-          Never store it on ``self`` (089d0ec7 D-014: agents are shared across
-          threads and recursive runs).
-        - ``capture(exc)``: True when ``exc`` is one of ``RUN_ENDING_ERRORS``
-          (the first one is kept, later ones only logged), False otherwise, so
-          the caller records any other exception as an ordinary failure.
+    Interface contract (ADaPT subtasks; Orchestrator workers through ``run_holder``):
+        - One per ``run()`` call. Never store it on ``self``: agents are shared across threads and
+          recursive runs.
+        - ``capture(exc)``: True when ``exc`` is one of ``RUN_ENDING_ERRORS`` (the first one is
+          kept, later ones only logged), False otherwise, so the caller records any other exception
+          as an ordinary failure.
         - ``is_set``: True once an error is held; stop starting new work.
         - ``raise_if_set()``: re-raise the held error; no-op when empty.
     """

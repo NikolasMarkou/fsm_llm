@@ -1,12 +1,11 @@
-"""
-ReflexionAgent: ReAct with evaluation, verbal self-critique, and episodic memory.
+"""ReflexionAgent: ReAct with evaluation, verbal self-critique, and episodic memory.
 
 Think -> Act -> Evaluate -> Reflect (if failed) -> Think (loop)
                           -> Conclude (if passed)
 
-The loop is the pattern file ``patterns/reflexion.json``, a GRAPH template (plan b6b24aef step 5: no
-handler, no callable; the evaluation is the model's own ``evaluate`` state), run by ``PatternAgent``.
-This class keeps the constructor and the run-output keys.
+The loop is the pattern file ``patterns/reflexion.json``, a GRAPH template run by ``PatternAgent``:
+no handler and no callable, the evaluation is the model's own ``evaluate`` state. This class keeps
+the constructor and the run-output keys.
 """
 
 from __future__ import annotations
@@ -23,17 +22,15 @@ from .pattern_agent import PatternAgent
 
 
 class ReflexionAgent(PatternAgent):
-    """
-    Reflexion agent that evaluates and self-critiques its own outputs.
+    """Reflexion agent that evaluates and self-critiques its own outputs.
 
     Combines the ReAct tool-use loop with an evaluation gate and episodic
     memory. If evaluation fails, the agent reflects, stores lessons in
     episodic memory, and retries with an improved strategy.
 
-    ``config.max_iterations=N`` gives a run that never passes 1, 1, 2, 3, 4
-    think turns for N = 1..5 (not N: a cycle is four transitions against the
-    three per unit of N of the ``N * 3`` step ceiling), so N = 2 never reflects;
-    use N >= 3 for at least one reflection (D-012 of plan bae35b90).
+    ``config.max_iterations=N`` counts think turns: a run that never
+    concludes takes N of them and N - 1 tool turns (N = 1 behaves like
+    N = 2).
 
     Usage::
 

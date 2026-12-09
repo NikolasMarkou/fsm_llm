@@ -1,19 +1,12 @@
-"""
-Artifact builders for incrementally constructing FSMs, Workflows, and Agents.
+"""Artifact builders that construct FSMs, workflows and agents piece by piece.
 
-Each builder maintains partial state and provides:
-- Mutation methods (add/remove/update)
-- Incremental validation
-- Progress tracking
-- Summary generation for LLM context injection
-- Final serialization to validated definitions
+Modules: ``base`` (``ArtifactBuilder``, the abstract builder), ``fsm`` (``FSMArtifactBuilder``),
+``workflow`` (``WorkflowArtifactBuilder``), ``agent`` (``AgentArtifactBuilder``) and
+``executables`` (a compact workflow or agent spec compiled to a checked executable document).
 
-Package layout (plan d454fd62 step 89, D-041; the old ``agents/meta_builders.py``, same dotted path):
-``base`` (``ArtifactBuilder``, the abstract builder), ``fsm`` (``FSMArtifactBuilder``), ``workflow``
-(``WorkflowArtifactBuilder``) and ``agent`` (``AgentArtifactBuilder``). This ``__init__`` re-exports the
-four public classes with a static ``__all__``; a patch aims at the module that performs the lookup
-(``fsm_llm.agents.meta_builders.agent.AgentConfig``), never the package, and a loguru record is named
-after its module (``fsm_llm.agents.meta_builders.fsm``).
+This package re-exports the four builder classes. A patch aims at the module that performs the
+lookup (``fsm_llm.agents.meta_builders.agent.AgentConfig``), never at the package, and a loguru
+record is named after its module.
 """
 
 from __future__ import annotations

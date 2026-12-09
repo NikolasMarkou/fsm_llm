@@ -1,45 +1,38 @@
-"""
-Load, list and hand-edit of a design session (plan 030aea07, step 11): ``LibraryMixin``.
+"""Load, list and hand-edit of a design session: ``LibraryMixin``.
 
 ``load`` opens a SAVED artifact of the library as version 1, ``library_entries`` lists what can be
-opened, and ``adopt_document`` takes a document the user edited by hand as a new version. A document
-from a file is untrusted text (hand-written files exist, and a model wrote the others): it reaches a
-model only through the same fenced, defanged paths a model-written spec takes (the op lane's spec
-text, the refine fence) and reaches the user only through ``plain``/``show_draft``; this module echoes
-a name only after the library accepted it.
+opened and ``adopt_document`` takes a hand-edited document as a new version. A document from a file
+is untrusted text: it reaches a model only through the fenced, defanged paths a model-written spec
+takes and reaches the user only through ``plain`` and ``show_draft``; this module echoes a name only
+after the library accepted it.
 
 Interface contract
 ------------------
 ``load(name, kind=None) -> DesignReply``
   needs ``library_dir``. ``kind`` is ``fsm``, ``workflow`` or ``agent``; ``None`` looks in the FSM
-  folder and in the executables folder. A name found in both is refused with the kinds listed (say
-  which); a name the library refuses (``bad_name``, ``unsafe_path``, ``not_found``, ``invalid`` for a file
-  over the library cap or not a JSON object, ``io``) is a ``refused`` reply with the library's words,
-  defanged. An executable whose kind is neither ``workflow`` nor ``pattern`` (an agent preset) is
-  refused: a design session edits an FSM, a workflow or an agent. The document becomes version 1
-  (source ``load``, the requirement line code writes, never a user's words), replacing any earlier
-  draft and its versions, and the session now owns that file for a later ``save``. ``editable`` and
-  ``editable_reason`` of the design object come from ``decompile``: a document the builder cannot
-  write again (hand-written gate logic, a ``call`` or ``llm`` state, a field the builder never
-  writes, a document over ``REFINE_ARTIFACT_CHARS``) is READ-ONLY: a change or a fix is refused with
-  the reason and no model call, while show, diff, check, versions, try and save still work. No model
-  call.
+  and the executables folder, and a name found in both is refused with the kinds listed. A name the
+  library refuses is a ``refused`` reply with the library's words, defanged, and so is an
+  executable that is neither a workflow nor a ``pattern`` (an agent preset). The document becomes
+  version 1 (source ``load``, a requirement line code writes), replacing any earlier draft and its
+  versions, and the session now owns that file for a later ``save``. ``editable`` and
+  ``editable_reason`` come from ``decompile``: a document the builder cannot write again is
+  READ-ONLY, so a change or a fix is refused with the reason and no model call, while show, diff,
+  check, versions, try and save still work. No model call.
 ``find_saved(root, name, kind=None) -> SavedDocument`` and ``LibraryMixin.open_saved(saved)``
-  the lookup half and the open half of ``load``, public so the monitor can turn a refusal into an HTTP
-  status before it opens anything: ``find_saved`` raises ``SavedRefusal`` (a ``LibraryError`` with the
-  library's ``code``; ``str(e)`` is plain text) and reads only through the confined library readers.
+  the two halves of ``load``, public so the monitor can turn a refusal into an HTTP status before
+  it opens anything: ``find_saved`` raises ``SavedRefusal`` (a ``LibraryError`` with the library's
+  ``code``; ``str(e)`` is plain text) and reads only through the confined library readers.
 ``library_entries() -> list[dict]``
   ``{name, kind, valid, editable, editable_reason}`` for the picker: FSMs, workflows and agents of
   the library (other executables and unreadable files are skipped), sorted by folder then name, at
   most ``MAX_LIBRARY_ENTRIES``; ``[]`` with no library or an unreadable one. ``valid`` is the
   library's own verdict, ``editable`` the decompile round trip. No model call, never raises.
 ``adopt_document(document) -> DesignReply``
-  the user's hand edit of the current draft (the monitor's Edit JSON) becomes a new version (source
-  ``adopt``, change ``Edited by hand.``) and re-seeds the agent. It is checked, not refused for errors:
-  a draft with check errors is adopted flagged invalid so it can be fixed. A document that cannot be
-  read as a draft is ``refused`` with the reason: not an object, not JSON, over ``MAX_ADOPT_CHARS``,
-  of another kind than the draft, or of no kind a session edits. An equal document is ``no_change``.
-  The next change starts from the adopted document. No model call.
+  the user's hand edit of the current draft becomes a new version (source ``adopt``) and the next
+  change starts from it. It is checked, not refused for errors: a draft with errors is adopted
+  flagged invalid so it can be fixed. ``refused`` for what cannot be read as a draft: not an object,
+  not JSON, over ``MAX_ADOPT_CHARS``, of another kind than the draft or of no kind a session edits.
+  An equal document is ``no_change``. No model call.
 """
 
 from __future__ import annotations

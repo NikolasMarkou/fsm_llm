@@ -171,10 +171,9 @@ _REFUSED_ACTIONS_SENTENCE = (
 def build_conclude_response_instructions(*, refused_actions: bool = False) -> str:
     """Build response instructions for the conclude state.
 
-    ``refused_actions`` (approval-gated FSMs only) adds one sentence: actions
-    listed under the ``refused_actions`` context key were not performed and
-    the answer must say so (D-034 of plan 07ad3f8c). Without it the text is
-    unchanged.
+    ``refused_actions`` (approval-gated FSMs only) adds one sentence: actions listed under the
+    ``refused_actions`` context key were not performed and the answer must say so. Without it the
+    text is unchanged.
     """
     # DECISION plan_2026-05-30_5598b755/D-003 [STALE]
     # Re-anchor the original task: the reply is written with no user message,
@@ -203,9 +202,8 @@ def build_conclude_response_instructions(*, refused_actions: bool = False) -> st
 def build_think_terminate_instructions() -> str:
     """Per-field instructions for a think turn's ``should_terminate`` (bool).
 
-    Permissive on purpose (plan 06a5ec0a D-034/D-035): the conclude edge's
-    evidence guard (D-008 of plan c1d5bfbc) already stops a turn-1 True with
-    no tool run, so the wording must not also forbid it.
+    Permissive on purpose: the evidence guard of the conclude edge already stops a first-turn True
+    with no tool run, so the wording must not also forbid it.
     """
     return (
         "true if you have enough information to answer the task: set it to "
@@ -342,10 +340,8 @@ def build_rewoo_plan_field_instructions(
 ) -> str:
     """Instructions for the REWOO ``plan_blueprint`` typed field.
 
-    The plan is generated, so the text opens with :data:`_COMPOSE`, then the
-    tool list, reference rules and example of
-    :func:`build_rewoo_plan_extraction_instructions` (fix 21.1 of plan
-    06a5ec0a).
+    The plan is generated, so the text opens with :data:`_COMPOSE`, then the tool list, reference
+    rules and example of :func:`build_rewoo_plan_extraction_instructions`.
     """
     return _COMPOSE + build_rewoo_plan_extraction_instructions(
         registry, task_description=task_description
@@ -404,12 +400,10 @@ def build_maker_checker_field_instructions(
 def build_adapt_field_instructions() -> dict[str, str]:
     """Per-field instructions for the ADaPT states' typed fields.
 
-    Returns ``{field_name: instructions}`` for ``attempt_result`` (attempt),
-    ``attempt_succeeded`` (assess), ``subtasks`` and ``operator`` (decompose);
-    fix 21.1 of plan 06a5ec0a. The generated values open with
-    :data:`_COMPOSE`; the ``attempt_succeeded`` wording is permissive (a false
-    costs a whole decomposition). ADaPT runs no tool, so no instruction names
-    one (D-007 of plan 0068b055).
+    Returns ``{field_name: instructions}`` for ``attempt_result`` (attempt), ``attempt_succeeded``
+    (assess), ``subtasks`` and ``operator`` (decompose). The generated values open with
+    :data:`_COMPOSE`; the ``attempt_succeeded`` wording is permissive (a false costs a whole
+    decomposition). ADaPT runs no tool, so no instruction may name one.
     """
     return {
         ContextKeys.ATTEMPT_RESULT: (
@@ -508,12 +502,11 @@ def build_debate_field_instructions(
 ) -> dict[str, str]:
     """Per-field instructions for the debate states' typed fields.
 
-    Returns ``{field_name: instructions}`` for ``proposition`` (propose),
-    ``critique`` (critique), ``counter_argument`` (counter), ``judge_verdict``
-    and ``consensus_reached`` (judge). Each names the context values its
-    prompt shows, so a round is argued against this round's text. The ``consensus_reached`` wording is permissive
-    (plan 06a5ec0a D-035): the judge handler still caps the rounds. The four
-    text fields open with :data:`_COMPOSE`: live, qwen3.5:4b answered them
+    Returns ``{field_name: instructions}`` for ``proposition`` (propose), ``critique`` (critique),
+    ``counter_argument`` (counter), ``judge_verdict`` and ``consensus_reached`` (judge). Each names
+    the context values its prompt shows, so a round is argued against this round's text. The
+    ``consensus_reached`` wording is permissive, since the pattern document caps the rounds. The
+    four text fields open with :data:`_COMPOSE`: a small model (qwen3.5:4b, live) answered them
     null when asked only to extract.
     """
     return {

@@ -1,8 +1,8 @@
-"""``MetaBuilderAgent``, the shell of the meta-builder agent (plan d454fd62 step 90; the old ``agents/meta_builder.py``, same dotted path).
+"""``MetaBuilderAgent``: construction and session state of the meta-builder agent.
 
-The class is a shell (construction and the session attributes) composed of six mixins:
-``HintsMixin`` (``hints.py``), ``HandlersMixin`` (``handlers.py``), ``AssemblyMixin`` (``assembly.py``),
-``RunMixin`` (``runs.py``), ``SessionMixin`` (``session.py``) and ``ResultsMixin`` (``results.py``).
+The behaviour comes from six mixins: ``HintsMixin`` (``hints.py``), ``HandlersMixin``
+(``handlers.py``), ``AssemblyMixin`` (``assembly.py``), ``RunMixin`` (``runs.py``),
+``SessionMixin`` (``session.py``) and ``ResultsMixin`` (``results.py``).
 """
 
 from __future__ import annotations

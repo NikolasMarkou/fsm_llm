@@ -69,8 +69,9 @@ def save_artifact(artifact: dict[str, Any], path: str | Path) -> Path:
 
 
 def strict_failed(result: MetaBuilderResult, *, strict: bool) -> bool:
-    """True when ``--strict`` is on and the build carries any warning (the one rule of the CLI's
-    exit code, its save and its report; D-064 of plan 276ef57a)."""
+    """True when ``--strict`` is on and the build carries any warning: the one rule behind the CLI's
+    exit code, its save and its report.
+    """
     return strict and bool(result.validation_warnings)
 
 

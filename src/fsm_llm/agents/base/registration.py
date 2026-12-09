@@ -1,7 +1,7 @@
 """The handler registration helpers of ``BaseAgent`` (``RegistrationMixin``).
 
-The iteration limiter, the tool executor, the ReAct-family think bookkeeping and the lifecycle handlers every
-run registers. The method bodies are the old ones (plan d454fd62 step 87).
+The iteration limiter, the tool executor, the think-loop bookkeeping and the lifecycle handlers
+every run registers.
 """
 
 from __future__ import annotations
@@ -58,15 +58,13 @@ class RegistrationMixin(_AgentSurface):
     def _register_think_loop_handlers(
         self, api: API, fresh_keys: Sequence[str]
     ) -> None:
-        """Register the ReAct-family think bookkeeping (parallel_react).
+        """Register the bookkeeping of a handler-driven think loop.
 
-        ``fresh_keys`` are the loop values ``think`` produces; they are cleared
-        on think entry so think extracts them again (skip-if-set, D-008 of plan
-        06a5ec0a). A ``should_terminate`` the limiter forced is cleared too
-        (the think conclude edge reads ``max_iterations_reached`` itself), so
-        the last think turn gives its own verdict; one a forcing handler
-        recorded a reason for is kept (D-051). ``agent_feedback`` is cleared
-        on think exit, once the think turn has read it.
+        ``fresh_keys`` are the loop values ``think`` produces. They are cleared on think entry, so
+        think extracts them again. A ``should_terminate`` that the limiter forced is cleared with
+        them (the think conclude edge reads ``max_iterations_reached`` itself), so the last think
+        turn gives its own verdict; one that a forcing handler recorded a reason for is kept.
+        ``agent_feedback`` is cleared on think exit, once the think turn has read it.
         """
         # DECISION plan-2026-09-29T103145-06a5ec0a/D-051: do NOT keep a
         # limiter-forced should_terminate on think entry: the model is then

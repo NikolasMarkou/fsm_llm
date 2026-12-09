@@ -1,37 +1,34 @@
-"""
-Suggestions: what to fix next in a draft, derived by code from the checker's findings.
+"""Suggestions: what to fix next in a draft, derived by code from the checker's findings.
 
 No model call. ``suggestions_from(check)`` turns the findings of a ``DraftCheck`` into numbered
 ``Suggestion`` records; ``change_for(suggestions, which)`` turns a choice of them into ONE change
-text for the refine path (``/fix 2``, ``/fix all``, D-007 of plan 030aea07). The words come from
-one table, ``TEMPLATES``, with an entry for EVERY check code; the finding's own message is echoed
-(defanged and capped) and never trusted as an instruction.
+text for the edit path (``/fix 2``, ``/fix all``). The words come from one table, ``TEMPLATES``,
+with an entry for EVERY check code; the finding's own message is echoed (defanged and capped) and
+never trusted as an instruction.
 
 Interface contract
 ------------------
 ``suggestions_from(check, *, cap=SUGGESTION_CAP) -> tuple[Suggestion, ...]``
-  (an agent's ``contract`` findings and its shared call result ``body`` warning are the base
-  pattern's own and are left out, D-022)
-  numbered 1..n in a stable order: errors, then warnings, then notes (a finding the checker never
-  asks a model to repair is severity ``info``), each group in the order of the report; findings
-  of one ``(code, where)`` are one suggestion (a document-level finding, ``where == ""``, is kept
-  apart by its message, so two refused executables stay two); at most ``cap`` are returned.
-  ``ValueError`` for a ``cap`` below 1.
+  numbered from 1 in a stable order: errors, then warnings, then notes (a finding the checker never
+  asks a model to repair is severity ``info``), each group in report order. Findings of one
+  ``(code, where)`` are one suggestion (a document-level finding, ``where == ""``, is kept apart by
+  its message, so two refused executables stay two). For an agent, the ``contract`` findings and
+  the shared call result ``body`` warning belong to the base pattern and are left out. At most
+  ``cap``; ``ValueError`` for a ``cap`` below 1.
 ``change_for(suggestions, which) -> str``
-  ``which`` is ``"all"`` (every error and warning; the notes only once no error or warning is
-  left, so one ``/fix all`` after another reaches them) or an iterable of
-  suggestion numbers. One line of at most ``CHANGE_CHARS`` characters, with no control character,
-  no ``[ ] < >`` and no backtick, so it cannot spell a fence or a marker line of the refine prompt.
-  When the items do not all fit, the first ones are kept and a closing clause counts the rest.
-  ``ValueError`` (a plain message) for no suggestions, an unknown number, an empty choice, a
-  non-number.
+  ``which`` is ``"all"`` (every error and warning; the notes only once none is left, so one
+  ``/fix all`` after another reaches them) or an iterable of suggestion numbers. One line of at
+  most ``CHANGE_CHARS`` characters with no control character, ``[ ] < >`` or backtick, so it cannot
+  spell a fence or marker line of a prompt. When the items do not all fit, the first are kept and a
+  closing clause counts the rest. ``ValueError`` (a plain message) for no suggestions, an unknown
+  number, an empty choice or a non-number.
 ``Suggestion`` (frozen)
-  ``number``, ``severity`` (``error``, ``warning`` or ``info``), ``code``, ``where``, ``title``
-  (templated, a plain sentence), ``detail`` (the finding's message, defanged), ``change`` (the
-  sentence sent to refine).
+  ``number``, ``severity`` (``error``, ``warning`` or ``info``), ``code``, ``where``, ``title`` (a
+  templated plain sentence), ``detail`` (the finding's message, defanged), ``change`` (the sentence
+  sent to the edit).
 ``TEMPLATES``
   ``code -> (title, change)``, ``str.format`` strings over ``at`` (``state 'x'`` or ``the draft``),
-  ``detail`` and ``hint``. A code that has no entry gets ``GENERIC``; a test fails when a code the
+  ``detail`` and ``hint``. A code with no entry gets ``GENERIC``; a test fails when a code the
   checker can emit has none.
 """
 

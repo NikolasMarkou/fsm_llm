@@ -1,11 +1,10 @@
-"""``BaseAgent``, the shell of the abstract base of every fsm_llm agent pattern, and ``accepts_tools``.
+"""``BaseAgent``, the abstract base of every agent pattern, and ``accepts_tools``.
 
-The common conversation loop, budget enforcement, answer extraction, trace building and context
-filtering shared by the FSM agent patterns. Split at plan d454fd62 step 87: the class is a shell
-(construction, the context seed, ``_run_outcome``, the abstract hooks) composed of four mixins:
-``HitlGateMixin`` (``hitl_gate.py``), ``OutcomeMixin`` (``outcome.py``), ``RunsMixin`` (``runs.py``)
-and ``RegistrationMixin`` (``registration.py``). ``_run_outcome`` and ``accepts_tools`` stay here
-because they name ``BaseAgent`` itself.
+The class holds construction, the context seed, the success rule (``_run_outcome``) and the
+abstract hooks. The rest comes from four mixins: ``HitlGateMixin`` (``hitl_gate.py``),
+``OutcomeMixin`` (``outcome.py``), ``RunsMixin`` (``runs.py``) and ``RegistrationMixin``
+(``registration.py``). ``_run_outcome`` and ``accepts_tools`` live here because they name
+``BaseAgent`` itself.
 """
 
 from __future__ import annotations
@@ -120,11 +119,10 @@ class BaseAgent(HitlGateMixin, OutcomeMixin, RunsMixin, RegistrationMixin, ABC):
             raise AgentError("Cannot create agent with empty tool registry")
 
     def _require_handlers(self, handlers: _H | None) -> _H:
-        """Return *handlers*; raise ``AgentError`` when a ReAct-family
-        ``_register_handlers`` got none.
+        """Return *handlers*; raise ``AgentError`` for ``None``.
 
-        ``run()`` always passes its call-local handlers (D-014 of plan
-        2026-09-12T065608-089d0ec7); ``None`` here is a programming error.
+        For a ``_register_handlers`` override that takes call-local handler state: ``run()``
+        must pass it, so ``None`` is a programming error.
         """
         if handlers is None:
             raise AgentError(
@@ -276,28 +274,20 @@ class BaseAgent(HitlGateMixin, OutcomeMixin, RunsMixin, RegistrationMixin, ABC):
         answer_cut_off: bool = False,
         answered: bool = True,
     ) -> tuple[bool, StopReason]:
-        """Compute ``(success, stop_reason)`` for a finished FSM run.
+        """The one success rule for every pattern whose result comes from an FSM run.
 
-        Interface contract (callers: ``_standard_run``; ``ADaPTAgent.run``
-        for an undecomposed run): the one success rule for every pattern
-        whose result comes from an FSM run.
+        Returns ``(success, stop_reason)``. The first rule that applies wins. Never raises.
 
-        Returns:
-            ``(False, <forced reason>)`` when the run was forced to stop
-            (``_forced_stop_reason``, ``judged`` passed through);
-            ``(False, "truncated")`` with ``answer_cut_off`` (the caller's
-            ``_answer_was_cut_off``; no forced reason outranks it, so a judged
-            pattern's bare limiter flag does not hide a cut);
-            ``(False, "no_result")`` in planner mode when ``answered`` is False (the run
-            said nothing: evidence of steps is not an answer, D-041 of plan 276ef57a);
-            ``(False, "no_result")`` when a handler recorded
-            ``StopReason.NO_RESULT`` under ``forced_stop_reason`` (the run
-            ended without a result its own rule accepts: native_fc); else, in
-            planner mode
-            (``execution_evidence_keys``), ``(True, "evidence")`` with real
-            execution evidence; otherwise ``(True, "answered")`` when
-            ``_completion_is_real`` (an answer key or an executed tool call);
-            and ``(False, "no_result")`` in every other case. Never raises.
+        1. A forced stop (``_forced_stop_reason``, with ``judged``): failure with that reason.
+        2. ``answer_cut_off`` (the caller's ``_answer_was_cut_off``): ``truncated``. A judged
+           pattern's bare limiter flag is not a forced stop, so it does not hide a cut.
+        3. A handler recorded ``StopReason.NO_RESULT`` under ``forced_stop_reason`` (the run
+           ended without a result its own rule accepts: native_fc, plan_execute): ``no_result``.
+        4. Planner mode (``execution_evidence_keys``): ``evidence`` (success) when ``answered``
+           and the context holds execution evidence, else ``no_result``. Evidence of steps with
+           no answer is not a result.
+        5. Otherwise ``answered`` (success) when ``_completion_is_real`` (an answer key or an
+           executed tool call), else ``no_result``.
         """
         # DECISION plan-2026-09-29T103145-06a5ec0a/D-011: a forced stop, forced
         # pass or stall reports success=False with its reason, and the caller
@@ -347,16 +337,11 @@ class BaseAgent(HitlGateMixin, OutcomeMixin, RunsMixin, RegistrationMixin, ABC):
 
     @abstractmethod
     def _register_handlers(self, api: API) -> None:
-        """Register pattern-specific handlers. Implemented by each agent.
+        """Register the pattern's handlers on *api*. Implemented by each agent.
 
-        Most overrides keep exactly this ``(self, api)`` shape. A handful
-        of patterns that need call-local handler state (``react.py``,
-        ``parallel_react.py`` — see D-014) widen their OWN override with an
-        extra optional ``handlers`` parameter; adding an optional parameter
-        to an override is LSP-compatible (every caller of the narrower base
-        signature still works unchanged), so this abstract signature is
-        deliberately left unwidened — see ``_standard_run``'s docstring for
-        the full ``handlers=`` threading contract.
+        An override that needs per-run state widens its own signature with an optional
+        ``handlers`` parameter (``_astandard_run`` states the contract). The abstract signature
+        stays ``(api)``, so every override is compatible with it.
         """
         ...
 

@@ -22,7 +22,7 @@ from ._common import _by_id, _edge, _finalize_fsm, _flag_condition, _state
 def build_meta_builder_fsm() -> dict[str, Any]:
     """Build the meta-builder FSM: classify, collect, build, build_failed, done.
 
-    Contract: returns a v4.1 FSM definition dict that loads as
+    Contract: returns an FSM definition dict that loads as
     ``FSMDefinition`` (no arguments; the artifact type, requirements and
     build request live in context, never in the definition). States
     (``MetaBuilderStates``):

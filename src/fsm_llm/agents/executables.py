@@ -1,66 +1,55 @@
-"""The built-in agent patterns as executables (roadmap E2.4; plan ace7a8c8 D-061).
+"""The agent patterns as executables of kind ``pattern``.
 
-``builtin_executables()`` returns one ``PatternExecutable`` per pattern of ``create_agent``
-(the ``pattern_agents`` namespace, ``PATTERN_AGENTS``: the one id list, never copied here). ``fsm_llm.agents`` registers
-that function as the ``agents`` source of the ``executable_sources`` namespace, so
-``ExecutableRegistry().load_sources()`` serves them by id without the engine importing this
-package. The executable builds the agent PER RUN through ``create_agent`` (never the class table
-directly, no per-run state on the executable: plan 089d0ec7 D-014, plan 06a5ec0a D-052) and calls
-its ``run``. A pattern with a file under ``agents/patterns/`` (``pattern_files.PATTERN_ORDER``) is
-served by a ``PatternExecutable`` built from its file (plan a555dcfe step 9, D-015); the others stay
-code-backed under the same ids. ``pattern_adapter`` is the ``pattern`` kind of the
-``executable_kinds`` namespace, so a registry loads a user pattern file the same way, and
-``preset_executables()`` serves the shipped presets that have no agent class.
+``builtin_executables()`` serves one ``PatternExecutable`` per id of the ``pattern_agents``
+namespace (``PATTERN_AGENTS``, the one id list: never copy it here). ``preset_executables()``
+serves the shipped presets that no agent class stands behind, and ``pattern_adapter`` is the
+``pattern`` kind of ``executable_kinds``, so a registry loads a user pattern file the same way.
+``fsm_llm.agents`` registers all three, so ``ExecutableRegistry().load_sources()`` serves the
+patterns by id without the engine importing this package.
+
+The agent is built PER RUN through ``create_agent`` (never through the class table directly) and
+no per-run state is kept on the executable.
 
 Interface contract:
 
-- ``PatternExecutable(pattern)``: kind ``pattern``, lifecycle ``builtin``, contract input
-  ``task`` (a ``str``); every agent pattern but the meta-builder also accepts the optional input
-  ``initial_context`` (a mapping; the agent strips caller grant and run-output keys itself), the
-  meta-builder takes ``task`` only. ``requires.callables`` lists the host objects the constructor NEEDS (``tools``,
-  ``chain``, ``evaluation_fn`` (evaluator_optimizer), ``maker_instructions`` and ``checker_instructions``, ``agents``
-  and ``entry_agent`` for swarm): a pattern that needs one is therefore not ``launchable`` (serve and
-  the monitor refuse it). The optional objects of a row (``hitl``, ``config``, ``tools``
-  of plan_execute, adapt and orchestrator, ``worker_factory``,
-  ``memory``) are read from ``RunContext.callables`` when present. A name is the keyword of the
-  pattern's constructor; ``tools`` and ``config`` reach ``create_agent``'s own parameters.
-- Run: the cancel token is checked before the run starts and, for an agent class that takes a
-  context (all but ``self_consistency``, ``swarm`` and ``meta_builder``), between its steps; a
-  ``RunCancelledError`` the agent raises, or that sits in the ``__cause__`` chain of its error
-  (eight hops), ends ``aborted/cancelled``;
-  ``context.max_seconds`` becomes ``AgentConfig.timeout_seconds`` (the smaller of it and the host config's own, never wider); ``context.max_steps``
-  is refused (``ValueError`` naming ``max_iterations``); an agent class that takes a context is
-  given the context itself (interface, event log, token, shared ledger), ``self_consistency``
-  and ``meta_builder`` only the interface and the event log, a swarm nothing (its members own
-  theirs). The run is the
-  agent's sync ``run`` on a worker thread (``aoffload``: a cancelled await leaves the worker
-  running, the documented cancel hazard). ``BudgetExhaustedError`` and ``AgentTimeoutError`` end
-  ``aborted/budget_spent`` (``detail["shared_budget"]`` names a spent ``RunContext.budget``, a fact
-  of the context and not of the text); any other error propagates. The result is ``AgentResult.run_result()``
-  with ``identity = (template digest, None)`` (a code-backed pattern has no static instance: the
-  per-run tools shape the instructions) and ``handle
-  None``; ``detail`` gains ``pattern``.
-- ``RunContext.instructions`` (host-set operator text) is applied as a PREFIX of the host config's
-  instructions (``config_with``; with no host config the default one), and the context's interface,
-  tool registry and ``hitl`` are the run's. Text longer than ``AgentConfig`` allows (2000 characters
-  with the host's own) fails before any model call, as ``failed/unexpected_error``. (The role of a
-  ``call`` state used to set it through delegated mode, which was removed in plan 984b4c50.)
-- HITL (census D1): the executable never builds a ``HumanInTheLoop`` and never writes an approval
-  grant; the host's ``hitl`` passes through unchanged and the agent's own gate stays the only
-  place a grant is made. A ``requires_approval`` tool with no ``hitl`` raises ``AgentError`` at
-  construction, before any model call.
-- ``PatternExecutable(pattern, envelope=None, agent_class=None, pins=None)`` with an ``envelope``: a loaded
-  ``PatternEnvelope`` as an executable (``pattern_adapter`` builds it). Header fields, contract and requires come from the envelope, ``template_identity``
-  is the envelope digest (``identity_of``: stable across releases, never reads a task or an option),
-  there is no instance identity (the tool text depends on the per-run registry), the objects it
-  reads are the envelope's ``requires.callables`` plus the optional ``config`` (and ``hitl`` for a
-  file that claims the ``hitl`` capability). A run builds the agent per run: the packaged class
-  through ``create_agent`` (``agent_class`` given) or a ``PatternAgent`` for a user file. ``pins``
-  is accepted for the registry's call and unused (an executable that is code runs no retained
-  instance). The HITL rules of this module hold unchanged: the host's ``hitl`` passes through and
-  the agent's own gate is the only place a grant is made.
-- The meta-builder is single-shot (``run(task)``): ``MetaBuilderResult.is_valid`` false is
-  ``failed`` (no reason), the artifact in ``outputs``, the validation errors in ``detail``.
+- ``PatternExecutable(pattern)``, a pattern with no file: lifecycle ``builtin``, contract input
+  ``task`` (a ``str``) and, except for the meta-builder, the optional input ``initial_context``
+  (also taken by every pattern file; a mapping; the agent strips caller grant and run-output keys itself). ``requires.callables``
+  lists the host objects the constructor NEEDS (``chain``, ``tools``, ...: ``_ROWS``), so a
+  pattern that needs one is not ``launchable`` and serve and the monitor refuse it. The optional
+  objects of its row (``hitl``, ``config``, ``tools``, ``worker_factory``, ``memory``) are read
+  from ``RunContext.callables`` when present. A name is the keyword of the pattern's
+  constructor; ``tools`` and ``config`` reach the parameters of ``create_agent``.
+- ``PatternExecutable(pattern, envelope=...)``, a loaded pattern file: header, contract and
+  requires come from the envelope. ``template_identity`` is the digest of the document (stable
+  across releases, never of a task or an option) and there is no instance identity (the tool
+  text depends on the registry of the run). A run builds the packaged class (``agent_class``
+  given) or a ``PatternAgent`` for any other file. ``pins`` is accepted for the registry's call
+  and unused: code runs no retained instance.
+- Budgets and cancel: the token is checked before the run and, for an agent class with
+  ``takes_context`` (all but ``self_consistency``, ``swarm`` and ``meta_builder``), between its
+  steps. A ``RunCancelledError``, raised or in the ``__cause__`` chain of the agent's error, ends
+  ``aborted/cancelled``. ``context.max_seconds`` narrows ``AgentConfig.timeout_seconds`` and
+  never widens the host's own; ``context.max_steps`` is a ``ValueError`` (set
+  ``max_iterations``). ``BudgetExhaustedError`` and ``AgentTimeoutError`` end
+  ``aborted/budget_spent``, with ``detail["shared_budget"]`` for a spent ``RunContext.budget``.
+  Any other error propagates.
+- What reaches the agent: one that takes a context is given the context itself (interface, event
+  log, token, shared ledger); ``self_consistency`` and ``meta_builder`` only the interface and
+  the event log; a swarm nothing (its members own theirs). ``tools`` and ``hitl`` come from
+  ``RunContext.callables``.
+- ``RunContext.instructions`` (operator text) is put IN FRONT of the host config's
+  ``instructions``. Over 2000 characters together raises ``ValidationError`` before any model
+  call.
+- The run is the agent's sync ``run`` on a worker thread (``aoffload``): a cancelled await
+  leaves the worker running.
+- Result: ``AgentResult.run_result()`` with ``detail["pattern"]`` and the identity of the call
+  (a template digest and no instance identity). For the meta-builder (a single ``run(task)``) the artifact is in ``outputs``, and an invalid one is ``failed`` with the
+  validation errors in ``detail``.
+- HITL: the executable never builds a ``HumanInTheLoop`` and never writes an approval grant. The
+  host's ``hitl`` passes through unchanged and the agent's own gate stays the only place a grant
+  is made. A ``requires_approval`` tool with no ``hitl`` raises ``AgentError`` at construction,
+  before any model call.
 """
 
 from __future__ import annotations
@@ -187,12 +176,12 @@ class PatternExecutable(CodeBackedExecutable):
     def _init_from_file(
         self, envelope: PatternEnvelope, agent_class: type | None
     ) -> None:
-        """Header, contract and objects from a loaded pattern file (D-015).
+        """Header, contract and objects from a loaded pattern file.
 
-        ``template_identity`` is the digest of the document (never a release or a caller), the
-        lifecycle is the document's, and the objects read are its ``requires.callables`` plus the
-        optional ``tools`` (when the file may use some), ``hitl`` (a file that claims the
-        capability) and ``config``.
+        ``template_identity`` is the digest of the document (never of a release or a caller),
+        the lifecycle is the document's, and the objects read are its ``requires.callables``
+        plus the optional ``tools`` (when the file may use some), ``hitl`` (a file that claims
+        the capability), ``config`` and the ``optional_callables`` of the class.
         """
         required = tuple(envelope.requires.callables)
         some_tools = envelope.requires.tools not in ("none", [])
@@ -414,8 +403,9 @@ def builtin_executables() -> list[PatternExecutable]:
 
 
 def preset_executables() -> list[PatternExecutable]:
-    """One executable per shipped preset with no agent class (the ``agent_presets`` source, D-033):
-    a ``PatternAgent`` runs it, ``contract.input_templates`` render the caller's arguments."""
+    """One executable per shipped preset with no agent class: a ``PatternAgent`` runs it and
+    ``contract.input_templates`` render the caller's arguments.
+    """
     return [
         PatternExecutable(name, envelope=load_envelope(name))
         for name in PATTERN_ORDER
