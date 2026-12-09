@@ -43,7 +43,7 @@ def main():
         print("Install with: pip install -e '.[agents]'")
         return
 
-    config = MetaBuilderConfig(model=model, max_iterations=20, temperature=0.5)
+    config = MetaBuilderConfig(model=model, temperature=0.5)
 
     # Track build results for verification
     build_results = {"fsm": None, "workflow": None, "agent": None}

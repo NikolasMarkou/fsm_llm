@@ -110,7 +110,7 @@ Builders:
 - `WorkflowArtifactBuilder(targets)` holds `{id, run, reads}` steps: an empty or repeated id, the id `done` (the closing step), an empty `run` and a `reads` that is not `input` or an earlier step raise `BuilderError`; `to_dict()` is the compiled executable document and `validate_complete()` the real check of it (an id off the allow-list is an error). `AgentArtifactBuilder(bases, lookup)` holds a name, a base, a task text with `{{request}}` and option defaults; an option the base lacks is an error of the check. The conftest has `new_workflow_builder()`, `new_agent_builder()`.
 
 Definitions and exceptions:
-- `MetaBuilderConfig` defaults: `temperature 0.7`, `max_tokens 4096`, `max_turns 50`; `max_iterations` is the inherited `AgentConfig` field (default 10, accepted, unread); `build_max_iterations`, `build_timeout_seconds`, `build_temperature` and `output_path` raise `ValidationError` (`extra="forbid"`). `max_turns=0` raises "max_turns must be at least 1". Temperature must be in 0.0-2.0, `max_tokens >= 1`.
+- `MetaBuilderConfig` defaults: `temperature 0.7`, `max_tokens 4096`, `max_turns 50`; `MetaBuilderConfig` is a standalone model (plan f2de25c6 D-016), so `max_iterations`, `instructions` and the other settings of an `Agent` it never reads raise `ValidationError` too (`test_standalone_models.py`); `build_max_iterations`, `build_timeout_seconds`, `build_temperature` and `output_path` raise `ValidationError` (`extra="forbid"`). `max_turns=0` raises "max_turns must be at least 1". Temperature must be in 0.0-2.0, `max_tokens >= 1`.
 - `BuildProgress.is_complete` is false when `total_required == 0`.
 - `BuilderError.action`, `MetaValidationError.errors` (default `[]`), `OutputError.path`; each subclasses `MetaBuilderError`.
 

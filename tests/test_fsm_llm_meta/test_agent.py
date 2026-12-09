@@ -612,25 +612,22 @@ class TestRunsThroughCore:
 
 
 class TestMetaBuilderThroughCreateAgent:
-    """F-AB-01: a plain AgentConfig reaching the meta pattern becomes a
-    MetaBuilderConfig; unset fields keep the meta defaults."""
+    """``create_agent("meta_builder", config=)`` takes a ``MetaBuilderConfig`` (plan f2de25c6 D-016: a
+    plain ``AgentConfig`` is refused, see ``test_standalone_models.py``)."""
 
-    def test_create_agent_plain_config_becomes_meta_config(self):
+    def test_create_agent_keeps_the_meta_config_and_its_defaults(self):
         from fsm_llm.agents import create_agent
-        from fsm_llm.agents.definitions import AgentConfig
 
-        agent = create_agent("meta_builder", config=AgentConfig(model="x"))
+        agent = create_agent("meta_builder", config=MetaBuilderConfig(model="x"))
         assert isinstance(agent.meta_config, MetaBuilderConfig)
         assert agent.meta_config.model == "x"
         assert agent.meta_config.max_turns == 50
         assert agent.meta_config.temperature == 0.7
         assert agent.meta_config.max_tokens == 4096
 
-    def test_explicit_plain_fields_are_kept(self):
-        from fsm_llm.agents.definitions import AgentConfig
-
+    def test_explicit_fields_are_kept(self):
         agent = MetaBuilderAgent(
-            config=AgentConfig(model="x", temperature=0.2, max_tokens=100)
+            config=MetaBuilderConfig(model="x", temperature=0.2, max_tokens=100)
         )
         assert agent.meta_config.temperature == 0.2
         assert agent.meta_config.max_tokens == 100
@@ -642,35 +639,10 @@ class TestMetaBuilderThroughCreateAgent:
 
     def test_start_and_send_do_not_raise_attribute_error(self):
         from fsm_llm.agents import create_agent
-        from fsm_llm.agents.definitions import AgentConfig
 
-        agent = create_agent("meta_builder", config=AgentConfig(model="m"))
+        agent = create_agent("meta_builder", config=MetaBuilderConfig(model="m"))
         agent.start()
         agent.send("a chatbot")
-
-    def test_create_agent_meta_builder_with_prompt_cache_is_refused(self):
-        """F-AM-05: the plain config's non-default unread field reaches
-        ``from_agent_config`` and is refused (the parent accepted and ignored it)."""
-        from pydantic import ValidationError
-
-        from fsm_llm.agents import create_agent
-        from fsm_llm.agents.definitions import AgentConfig
-
-        with pytest.raises(ValidationError, match="enable_prompt_cache"):
-            create_agent(
-                "meta_builder", config=AgentConfig(model="x", enable_prompt_cache=True)
-            )
-
-    def test_an_unread_field_at_its_default_is_accepted(self):
-        """Guard: the meta-builder refusal compares values, never ``model_fields_set``
-        (a host may set an unread field at its default)."""
-        from fsm_llm.agents import create_agent
-        from fsm_llm.agents.definitions import AgentConfig
-
-        agent = create_agent(
-            "meta_builder", config=AgentConfig(model="m", enable_prompt_cache=False)
-        )
-        assert agent.meta_config.enable_prompt_cache is False
 
 
 def _trigger(message: str) -> bool:

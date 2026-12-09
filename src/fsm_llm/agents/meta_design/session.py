@@ -95,7 +95,7 @@ from pathlib import Path
 from typing import Any
 
 from fsm_llm.agents.constants import META_BUILD_TRIGGERS
-from fsm_llm.agents.definitions import AgentConfig
+from fsm_llm.agents.definitions import MetaBuilderConfig
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.core.fsm_library import LibraryError, safe_name
 from fsm_llm.core.verify.roles import RoleFacts, read_facts
@@ -187,7 +187,7 @@ class DesignSession(
         self,
         llm_interface: LLMInterface | None = None,
         *,
-        config: AgentConfig | None = None,
+        config: MetaBuilderConfig | None = None,
         registry: ExecutableRegistry | None = None,
         allow_executables: Iterable[str] = (),
         executables_dir: str | Path | None = None,

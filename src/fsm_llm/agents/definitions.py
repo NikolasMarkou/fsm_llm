@@ -203,37 +203,19 @@ class AgentConfig(BaseModel):
     )
     @classmethod
     def refuse_bool_number(cls, v: Any) -> Any:
-        # DECISION plan-2026-11-06T093029-0068b055/D-020: do NOT accept a bool
-        # as a number. ``True`` is an ``int`` subclass and pydantic coerces it
-        # to 1 / 1.0, so ``temperature=True`` or ``max_iterations=True`` would
-        # run as a silent 1; it is a caller mistake, not a value. Digit strings
-        # and integral floats still coerce as before.
-        if isinstance(v, bool):
-            raise ValueError("must be a number, not a bool")
-        return v
+        return _refuse_bool_number(v)
 
     @field_validator(
         "max_iterations", "max_tokens", "max_history_size", "reflect_every_n"
     )
     @classmethod
     def bound_int_limit(cls, v: int | None) -> int | None:
-        # DECISION plan-2026-11-06T093029-0068b055/D-030 (extends D-020,
-        # step 12.35): an int field stops at ``Defaults.MAX_INT_LIMIT``, the bound
-        # ``require_int_limit`` puts on every constructor limit. Do NOT accept
-        # more: ``max_iterations=10**5000`` was valid and its ``repr()`` raised
-        # (the 4300-digit conversion limit), as did every log line and JSON
-        # dump of the config. Do NOT clamp (a refusal tells the caller);
-        # ``auto_summarize_after`` is already capped far below this.
-        if v is not None and v > Defaults.MAX_INT_LIMIT:
-            raise ValueError(f"must be at most {Defaults.MAX_INT_LIMIT}")
-        return v
+        return _bound_int_limit(v)
 
     @field_validator("model")
     @classmethod
     def validate_model(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("model must not be blank")
-        return v
+        return _check_model(v)
 
     @field_validator("max_history_size", "reflect_every_n", "auto_summarize_after")
     @classmethod
@@ -264,16 +246,12 @@ class AgentConfig(BaseModel):
     @field_validator("max_tokens")
     @classmethod
     def validate_max_tokens(cls, v: int) -> int:
-        if v < 1:
-            raise ValueError("max_tokens must be at least 1")
-        return v
+        return _check_max_tokens(v)
 
     @field_validator("temperature")
     @classmethod
     def validate_temperature(cls, v: float) -> float:
-        if not (0.0 <= v <= 2.0):
-            raise ValueError("temperature must be between 0.0 and 2.0")
-        return v
+        return _check_temperature(v)
 
     @field_validator("force_final_tool")
     @classmethod
@@ -292,13 +270,100 @@ class AgentConfig(BaseModel):
     @field_validator("timeout_seconds")
     @classmethod
     def validate_timeout_seconds(cls, v: float) -> float:
-        # NaN passes ``v <= 0`` and inf is no limit at all: both are refused.
-        if not math.isfinite(v) or v <= 0:
-            raise ValueError("timeout_seconds must be a finite positive number")
-        return v
+        return _check_timeout_seconds(v)
+
+
+_LimitT = TypeVar("_LimitT", bound="int | None")
+
+
+# The rules of the settings a config shares with ``MetaBuilderConfig``: one function each, so the
+# two models cannot drift (the checks of one limit are the checks of the other).
+
+
+def _refuse_bool_number(v: Any) -> Any:
+    # DECISION plan-2026-11-06T093029-0068b055/D-020: do NOT accept a bool
+    # as a number. ``True`` is an ``int`` subclass and pydantic coerces it
+    # to 1 / 1.0, so ``temperature=True`` or ``max_iterations=True`` would
+    # run as a silent 1; it is a caller mistake, not a value. Digit strings
+    # and integral floats still coerce as before.
+    if isinstance(v, bool):
+        raise ValueError("must be a number, not a bool")
+    return v
+
+
+def _bound_int_limit(v: _LimitT) -> _LimitT:
+    # DECISION plan-2026-11-06T093029-0068b055/D-030 (extends D-020,
+    # step 12.35): an int field stops at ``Defaults.MAX_INT_LIMIT``, the bound
+    # ``require_int_limit`` puts on every constructor limit. Do NOT accept
+    # more: ``max_iterations=10**5000`` was valid and its ``repr()`` raised
+    # (the 4300-digit conversion limit), as did every log line and JSON
+    # dump of the config. Do NOT clamp (a refusal tells the caller);
+    # ``auto_summarize_after`` is already capped far below this.
+    if v is not None and v > Defaults.MAX_INT_LIMIT:
+        raise ValueError(f"must be at most {Defaults.MAX_INT_LIMIT}")
+    return v
+
+
+def _check_model(v: str) -> str:
+    if not v.strip():
+        raise ValueError("model must not be blank")
+    return v
+
+
+def _check_max_tokens(v: int) -> int:
+    if v < 1:
+        raise ValueError("max_tokens must be at least 1")
+    return v
+
+
+def _check_temperature(v: float) -> float:
+    if not (0.0 <= v <= 2.0):
+        raise ValueError("temperature must be between 0.0 and 2.0")
+    return v
+
+
+def _check_timeout_seconds(v: float) -> float:
+    # NaN passes ``v <= 0`` and inf is no limit at all: both are refused.
+    if not math.isfinite(v) or v <= 0:
+        raise ValueError("timeout_seconds must be a finite positive number")
+    return v
 
 
 _ConfigT = TypeVar("_ConfigT", bound=AgentConfig)
+_ModelConfigT = TypeVar("_ModelConfigT", bound=BaseModel)
+
+
+def config_for_interface(
+    config_cls: type[_ModelConfigT],
+    llm_interface: Any = None,
+    *,
+    model_owned_elsewhere: bool = False,
+    **fields: Any,
+) -> _ModelConfigT:
+    """A *config_cls* for an agent that may hold an injected interface; *fields* are set on it.
+
+    Interface contract (callers: ``default_agent_config`` and ``MetaBuilderAgent``, the
+    meta-builder executable):
+        - ``config_cls``: a model with a ``model`` field (``AgentConfig``, ``MetaBuilderConfig``).
+        - ``llm_interface``: the interface injected into the agent, or ``None``.
+        - ``model_owned_elsewhere``: the caller holds an interface it has not
+          built yet (a ``RunContext.llm_factory``, which must not be called an
+          extra time); it counts as an interface for the model only.
+        - No interface and not owned elsewhere: ``config_cls(**fields)``, which raises
+          ``ModelNotConfiguredError`` when no ``LLM_MODEL`` is set and *fields* name no model.
+        - An interface: its own ``model`` string, else ``LLM_MODEL`` when set,
+          else ``PLACEHOLDER_MODEL``; never raises for the model, because the
+          interface, not this config, decides which model answers. A ``model`` in *fields* wins.
+    """
+    # DECISION plan-2026-11-12T073150-d454fd62/D-005
+    # Do NOT build ``AgentConfig()`` eagerly for an agent that holds an injected
+    # interface: with no built-in model it would raise for a user test that
+    # passes only a double. Do NOT read a model from the interface any other
+    # way than ``interface_model`` (a mock attribute is not a model).
+    if llm_interface is None and not model_owned_elsewhere:
+        return config_cls(**fields)
+    model = interface_model(llm_interface) or model_or_placeholder()
+    return config_cls(**{"model": model, **fields})
 
 
 def default_agent_config(
@@ -307,29 +372,11 @@ def default_agent_config(
     *,
     model_owned_elsewhere: bool = False,
 ) -> _ConfigT:
-    """The config an agent gets when the caller passed none.
-
-    Interface contract (callers: ``BaseAgent.__init__``, ``create_agent``,
-    ``MetaBuilderAgent``):
-        - ``llm_interface``: the interface injected into the agent, or ``None``.
-        - ``config_cls``: ``AgentConfig`` or a subclass.
-        - ``model_owned_elsewhere``: the caller holds an interface it has not
-          built yet (a ``RunContext.llm_factory``, which must not be called an
-          extra time); it counts as an interface for the model only.
-        - No interface and not owned elsewhere: ``config_cls()``, which raises
-          ``ModelNotConfiguredError`` when no ``LLM_MODEL`` is set.
-        - An interface: its own ``model`` string, else ``LLM_MODEL`` when set,
-          else ``PLACEHOLDER_MODEL``; never raises for the model, because the
-          interface, not this config, decides which model answers.
-    """
-    # DECISION plan-2026-11-12T073150-d454fd62/D-005
-    # Do NOT build ``AgentConfig()`` eagerly for an agent that holds an injected
-    # interface: with no built-in model it would raise for a user test that
-    # passes only a double. Do NOT read a model from the interface any other
-    # way than ``interface_model`` (a mock attribute is not a model).
-    if llm_interface is None and not model_owned_elsewhere:
-        return config_cls()
-    return config_cls(model=interface_model(llm_interface) or model_or_placeholder())
+    """The config an agent gets when the caller passed none: ``config_for_interface`` of *config_cls*
+    (``AgentConfig`` or a subclass)."""
+    return config_for_interface(
+        config_cls, llm_interface, model_owned_elsewhere=model_owned_elsewhere
+    )
 
 
 def config_with(base: AgentConfig, **updates: Any) -> AgentConfig:
@@ -511,34 +558,28 @@ class BuildProgress(BaseModel):
         return len(self.missing) == 0 and self.total_required > 0
 
 
-# AgentConfig fields the meta-builder never reads (checked against
-# the agents/meta_builder/ package, which uses model, temperature, max_tokens, timeout_seconds
-# and max_turns only). ``max_iterations`` (D-012) and ``instructions`` stay
-# accepted.
-_UNREAD_AGENT_FIELDS = (
-    "enable_prompt_cache",
-    "max_history_size",
-    "transition_config",
-    "output_schema",
-    "reflect_every_n",
-    "auto_summarize_after",
-    "verification_fn",
-    "force_final_tool",
-)
-
-
-class MetaBuilderConfig(AgentConfig):
-    """Configuration for the meta-builder agent.
+class MetaBuilderConfig(BaseModel):
+    """Configuration of the meta-builder agent: the settings it reads and no others.
 
     ``model``, ``temperature`` and ``max_tokens`` configure the conversation's
     LLM interface; ``timeout_seconds`` is its per-request timeout;
-    ``max_turns`` caps ``send`` calls. ``max_iterations`` is inherited from
-    ``AgentConfig`` and not read by the meta-builder (kept so existing callers
-    that pass it keep validating, D-012), and so is ``instructions`` (ignored,
-    documented). The other inherited fields the meta-builder never reads
-    (``_UNREAD_AGENT_FIELDS``) are refused when set to a non-default value.
+    ``max_turns`` caps ``send`` calls; ``max_repair_rounds`` and ``max_repair_seconds`` bound
+    the repair loop of an FSM build.
+
+    A standalone model (plan f2de25c6 D-016), no longer a subclass of ``AgentConfig``. It is
+    ``extra="forbid"``: every setting of an agent that the meta-builder never reads
+    (``max_iterations``, ``instructions``, ``enable_prompt_cache``, ``max_history_size``,
+    ``transition_config``, ``output_schema``, ``reflect_every_n``, ``auto_summarize_after``,
+    ``verification_fn``, ``force_final_tool``) is refused by name, whatever its value.
     """
 
+    model_config = ConfigDict(extra="forbid")
+
+    model: str = Field(default_factory=resolve_agent_model)
+    """litellm model id. Default: env ``LLM_MODEL`` at construction; unset
+    raises ``ModelNotConfiguredError`` (there is no built-in model)."""
+
+    timeout_seconds: float = Defaults.TIMEOUT_SECONDS
     temperature: float = MetaDefaults.TEMPERATURE
     max_tokens: int = MetaDefaults.MAX_TOKENS
     max_turns: int = MetaDefaults.MAX_TURNS
@@ -549,24 +590,35 @@ class MetaBuilderConfig(AgentConfig):
     )
     max_repair_seconds: float = Field(default=MetaDefaults.MAX_REPAIR_SECONDS, gt=0)
 
+    @field_validator("timeout_seconds", "temperature", "max_tokens", mode="before")
     @classmethod
-    def from_agent_config(cls, config: AgentConfig) -> MetaBuilderConfig:
-        """``config`` as a ``MetaBuilderConfig``.
+    def refuse_bool_number(cls, v: Any) -> Any:
+        return _refuse_bool_number(v)
 
-        A ``MetaBuilderConfig`` is returned unchanged. Any other
-        ``AgentConfig`` gives a new one carrying only the fields the caller set
-        (``model_fields_set``), so an unset ``temperature``/``max_tokens`` keep
-        the meta defaults (0.7/4096), not the ``AgentConfig`` ones. Raises
-        ``ValidationError`` when a carried value is invalid.
-        """
-        # DECISION plan-2026-11-05T134105-5ed71cf2/D-013: the meta pattern
-        # needs ``max_turns`` and the 0.7/4096 defaults, which a plain
-        # AgentConfig (what create_agent passes) lacks. Do NOT
-        # relax MetaBuilderConfig's extra="forbid" or copy every field of the
-        # plain config: that would turn its unset defaults into explicit values.
-        if isinstance(config, cls):
-            return config
-        return cls(**{name: getattr(config, name) for name in config.model_fields_set})
+    @field_validator("max_tokens")
+    @classmethod
+    def bound_int_limit(cls, v: int) -> int:
+        return _bound_int_limit(v)
+
+    @field_validator("model")
+    @classmethod
+    def validate_model(cls, v: str) -> str:
+        return _check_model(v)
+
+    @field_validator("max_tokens")
+    @classmethod
+    def validate_max_tokens(cls, v: int) -> int:
+        return _check_max_tokens(v)
+
+    @field_validator("temperature")
+    @classmethod
+    def validate_temperature(cls, v: float) -> float:
+        return _check_temperature(v)
+
+    @field_validator("timeout_seconds")
+    @classmethod
+    def validate_timeout_seconds(cls, v: float) -> float:
+        return _check_timeout_seconds(v)
 
     @field_validator("max_turns")
     @classmethod
@@ -575,39 +627,20 @@ class MetaBuilderConfig(AgentConfig):
             raise ValueError("max_turns must be at least 1")
         return v
 
-    @model_validator(mode="after")
-    def refuse_unread_agent_fields(self) -> MetaBuilderConfig:
-        """Raise ``ValueError`` naming an unread inherited field set off its default.
 
-        Contract: runs on every construction (``from_agent_config`` and
-        ``config_with`` included); returns ``self`` unchanged otherwise.
-        """
-        # DECISION plan-2026-11-06T093029-0068b055/D-010: the meta-builder
-        # reads only model, temperature, max_tokens, timeout_seconds and
-        # max_turns, so a non-default value for these fields would be accepted
-        # and ignored. Refuse it (D-038, never drop). Do NOT consult
-        # ``model_fields_set``: a host may set any of them explicitly at its
-        # default, so the signal is the value against the field default. Do NOT silently accept or honour them
-        # here (that would copy BaseAgent._create_api logic).
-        for name in _UNREAD_AGENT_FIELDS:
-            default = AgentConfig.model_fields[name].get_default(
-                call_default_factory=True
-            )
-            if getattr(self, name) != default:
-                raise ValueError(
-                    f"{name} is not used by the meta-builder agent and cannot "
-                    f"be set (default {default!r})"
-                )
-        return self
+class MetaBuilderResult(BaseModel):
+    """Result of a meta-builder session.
 
+    A standalone model (plan f2de25c6 D-016), no longer a subclass of ``AgentResult``: it holds
+    the build and how it ended, and nothing of an agent trace. ``status`` is how the session
+    ended (``success`` is derived from it, so ``MetaBuilderResult(success=...)`` is refused);
+    ``run_result()`` projects it onto the core ``RunResult`` envelope.
+    """
 
-class MetaBuilderResult(AgentResult):
-    """Result of a meta-builder session."""
+    model_config = ConfigDict(extra="forbid")
 
-    # Defaults for the two fields AgentResult requires
     answer: str = ""
     status: Status = Status.OK
-
     artifact_type: ArtifactType = ArtifactType.FSM
     artifact: dict[str, Any] = Field(default_factory=dict)
     artifact_json: str = ""
@@ -636,6 +669,41 @@ class MetaBuilderResult(AgentResult):
         default=0.0, description="Seconds the build call and its repair rounds took."
     )
     conversation_turns: int = 0
+    final_context: dict[str, Any] = Field(default_factory=dict)
+    """The artifact, its type and the verdict of the check, as the session ended with them."""
+
+    @property
+    def success(self) -> bool:
+        """True exactly when the session ended ``ok`` (derived from ``status``)."""
+        return self.status is Status.OK
+
+    def run_result(self) -> RunResult:
+        """This result as the core ``RunResult`` envelope.
+
+        ``status`` is ``failed`` for an invalid artifact whatever ``status`` says; ``answer``
+        carries over; ``outputs`` holds ``artifact`` and ``artifact_type``; ``detail`` holds
+        ``is_valid`` and ``validation_errors`` and the three facts of an agent run the envelope
+        has always carried for this result (``stop_reason`` none, ``iterations_used`` 0,
+        ``tools_used`` empty: a build is no tool loop).
+        """
+        return RunResult(
+            status=self.status if self.is_valid else Status.FAILED,
+            outputs={
+                "artifact": self.artifact,
+                "artifact_type": self.artifact_type.value,
+            },
+            answer=self.answer,
+            detail={
+                "stop_reason": None,
+                "iterations_used": 0,
+                "tools_used": [],
+                "is_valid": self.is_valid,
+                "validation_errors": list(self.validation_errors),
+            },
+        )
+
+    def __str__(self) -> str:
+        return self.answer
 
 
 class MetaDraft(BaseModel):

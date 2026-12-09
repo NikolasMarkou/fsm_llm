@@ -2489,6 +2489,21 @@
       "delta": 2,
       "reason": "plan f2de25c6 step 5.2 (D-034): two new anchor tokens of D-034 (AgentStep.execute and export_agent_result read a RunResult); no anchor lost",
       "token": "plan-2026-12-09T152531-f2de25c6/D-034"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f2de25c6 step 5.3 (D-035, D-036): one new anchor token of D-035 (the meta-builder refuses a keyword it does not read by name, meta_builder/agent.py); two anchors go with the code they bound, D-013 of plan 5ed71cf2 (MetaBuilderConfig.from_agent_config, the conversion of a plain AgentConfig) and D-010 of plan 0068b055 (refuse_unread_agent_fields, the value-comparing validator), both deleted by D-016; the anchors D-020, D-030 of plan 0068b055 and D-005 of plan d454fd62 moved into module functions of agents/definitions.py with no change of count",
+      "token": "plan-2026-11-05T134105-5ed71cf2/D-013"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f2de25c6 step 5.3 (D-035, D-036): one new anchor token of D-035 (the meta-builder refuses a keyword it does not read by name, meta_builder/agent.py); two anchors go with the code they bound, D-013 of plan 5ed71cf2 (MetaBuilderConfig.from_agent_config, the conversion of a plain AgentConfig) and D-010 of plan 0068b055 (refuse_unread_agent_fields, the value-comparing validator), both deleted by D-016; the anchors D-020, D-030 of plan 0068b055 and D-005 of plan d454fd62 moved into module functions of agents/definitions.py with no change of count",
+      "token": "plan-2026-11-06T093029-0068b055/D-010"
+    },
+    {
+      "delta": 1,
+      "reason": "plan f2de25c6 step 5.3 (D-035, D-036): one new anchor token of D-035 (the meta-builder refuses a keyword it does not read by name, meta_builder/agent.py); two anchors go with the code they bound, D-013 of plan 5ed71cf2 (MetaBuilderConfig.from_agent_config, the conversion of a plain AgentConfig) and D-010 of plan 0068b055 (refuse_unread_agent_fields, the value-comparing validator), both deleted by D-016; the anchors D-020, D-030 of plan 0068b055 and D-005 of plan d454fd62 moved into module functions of agents/definitions.py with no change of count",
+      "token": "plan-2026-12-09T152531-f2de25c6/D-035"
     }
   ]
 }

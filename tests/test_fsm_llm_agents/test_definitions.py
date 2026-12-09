@@ -327,13 +327,14 @@ class TestAgentConfigIntegerBound:
         with pytest.raises(ValueError):
             AgentConfig(max_tokens=1e30)
 
-    def test_meta_builder_config_inherits_the_bound(self):
+    def test_meta_builder_config_keeps_the_bound(self):
+        """``MetaBuilderConfig`` shares the module function of the bound (plan f2de25c6 D-036); it has
+        no ``max_iterations`` any more (D-035), so ``max_tokens`` is its one int limit."""
         from fsm_llm.agents.definitions import MetaBuilderConfig
 
-        for field in ("max_iterations", "max_tokens"):
-            with pytest.raises(ValueError, match="must be at most"):
-                MetaBuilderConfig(**{field: 10**5000})
-        assert repr(MetaBuilderConfig(max_tokens=Defaults.MAX_INT_LIMIT))
+        with pytest.raises(ValueError, match="must be at most"):
+            MetaBuilderConfig(model="m", max_tokens=10**5000)
+        assert repr(MetaBuilderConfig(model="m", max_tokens=Defaults.MAX_INT_LIMIT))
 
 
 class TestAgentResult:

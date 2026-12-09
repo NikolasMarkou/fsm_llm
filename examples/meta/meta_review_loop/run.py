@@ -57,7 +57,7 @@ def main():
     # ── Stage 1: Programmatic FSM Generation ──
     print("\n[Stage 1] Generating FSM definition via MetaBuilderAgent...")
 
-    build_config = MetaBuilderConfig(model=model, max_iterations=20, temperature=0.5)
+    build_config = MetaBuilderConfig(model=model, temperature=0.5)
 
     try:
         builder = MetaBuilderAgent(config=build_config)

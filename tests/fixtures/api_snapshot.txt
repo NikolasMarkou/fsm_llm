@@ -1306,7 +1306,7 @@ fsm_llm.agents.MemorySessionStore class(SessionStore)
   def save_memory(self, session_id: str, memory: WorkingMemory) -> None
   def save_session_with_memory(self, session_id: str, state: SessionState, memory: WorkingMemory) -> None
 fsm_llm.agents.MetaBuilderAgent class
-  def __init__(self, config: AgentConfig | None = None, *, registry: ExecutableRegistry | None = None, allow_executables: Iterable[str] = (), roles: RoleFacts | None = None, **api_kwargs: Any) -> None
+  def __init__(self, config: MetaBuilderConfig | None = None, *, registry: ExecutableRegistry | None = None, allow_executables: Iterable[str] = (), roles: RoleFacts | None = None, **api_kwargs: Any) -> None
   def adopt(self, artifact: dict[str, Any], *, artifact_type: ArtifactType | str, spec: str | None = None, requirements: Iterable[str] = (), warnings: Iterable[str] = (), is_valid: bool = True) -> None
   def arun(self, task: str, initial_context: dict[str, Any] | None = None, *, artifact_type: ArtifactType | str | None = None) -> MetaBuilderResult
   def get_draft(self) -> MetaDraft | None
@@ -1318,36 +1318,25 @@ fsm_llm.agents.MetaBuilderAgent class
   def run_interactive(self) -> MetaBuilderResult
   def send(self, message: str) -> str
   def start(self, initial_message: str = '', *, artifact_type: ArtifactType | str | None = None) -> str
-fsm_llm.agents.MetaBuilderConfig class(AgentConfig)
+fsm_llm.agents.MetaBuilderConfig class(BaseModel)
   field model: str = factory
-  field max_iterations: int = 10
   field timeout_seconds: float = 300.0
   field temperature: float = 0.7
   field max_tokens: int = 4096
-  field output_schema: type | None = None
-  field transition_config: Any = None
-  field max_history_size: int | None = None
-  field enable_prompt_cache: bool = False
-  field reflect_every_n: int | None = None
-  field auto_summarize_after: int | None = None
-  field verification_fn: Callable[..., Any] | None = None
-  field force_final_tool: str | None = None
-  field instructions: str | None = None
   field max_turns: int = 50
   field max_repair_rounds: int = factory
   field max_repair_seconds: float = 300.0
-  classmethod def from_agent_config(cls, config: AgentConfig) -> MetaBuilderConfig
-  def refuse_unread_agent_fields(self) -> MetaBuilderConfig
+  classmethod def bound_int_limit(cls, v: int) -> int
+  classmethod def refuse_bool_number(cls, v: Any) -> Any
+  classmethod def validate_max_tokens(cls, v: int) -> int
   classmethod def validate_max_turns(cls, v: int) -> int
+  classmethod def validate_model(cls, v: str) -> str
+  classmethod def validate_temperature(cls, v: float) -> float
+  classmethod def validate_timeout_seconds(cls, v: float) -> float
 fsm_llm.agents.MetaBuilderError class(AgentError)
-fsm_llm.agents.MetaBuilderResult class(AgentResult)
+fsm_llm.agents.MetaBuilderResult class(BaseModel)
   field answer: str = ''
   field status: Status = Status.OK
-  field reason: Reason | None = None
-  field trace: AgentTrace = factory
-  field final_context: dict[str, Any] = factory
-  field structured_output: Any = None
-  field stop_reason: StopReason | None = None
   field artifact_type: ArtifactType = ArtifactType.FSM
   field artifact: dict[str, Any] = factory
   field artifact_json: str = ''
@@ -1357,6 +1346,9 @@ fsm_llm.agents.MetaBuilderResult class(AgentResult)
   field repair_rounds_used: int = 0
   field repair_seconds: float = 0.0
   field conversation_turns: int = 0
+  field final_context: dict[str, Any] = factory
+  def run_result(self) -> RunResult
+  property success
 fsm_llm.agents.MetaDraft class(BaseModel)
   field artifact_type: ArtifactType required
   field artifact: dict[str, Any] required

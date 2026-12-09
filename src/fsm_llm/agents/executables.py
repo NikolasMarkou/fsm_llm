@@ -60,9 +60,9 @@ from typing import Any, Literal
 
 from fsm_llm.agents import Agent, create_agent, fsm_definitions
 from fsm_llm.agents.definitions import (
+    MetaBuilderConfig,
     MetaBuilderResult,
-    config_with,
-    default_agent_config,
+    config_for_interface,
 )
 from fsm_llm.agents.pattern_chain import CHAIN_DERIVED_OPTIONS
 from fsm_llm.agents.pattern_files import PATTERN_ORDER, load_envelope
@@ -319,8 +319,8 @@ class PatternExecutable(CodeBackedExecutable):
             # DECISION plan-2026-11-20T055240-ace7a8c8/D-068: a run budget sets the agent's timeout and
             # there is no host choice to keep. Do NOT assign `max_seconds` of a run that has none.
             if context.max_seconds is not None:
-                kwargs["config"] = config_with(
-                    default_agent_config(llm), timeout_seconds=context.max_seconds
+                kwargs["config"] = config_for_interface(
+                    MetaBuilderConfig, llm, timeout_seconds=context.max_seconds
                 )
             return create_agent(pattern, tools, **kwargs)
         # an `Agent` takes the context itself (interface, log, token, ledger, `max_seconds`) and the
@@ -338,7 +338,9 @@ class PatternExecutable(CodeBackedExecutable):
         return create_agent(pattern, tools, **kwargs)
 
     def _result(self, outcome: Any, identity: Identity) -> RunResult:
-        base = outcome if isinstance(outcome, RunResult) else outcome.run_result()
+        base = (
+            outcome.run_result() if isinstance(outcome, MetaBuilderResult) else outcome
+        )
         # the facts that no pattern executable result ever carried stay out (`steps` and `final_state` of
         # the engine body, the `trace` of the agent): the `detail` of a pattern run keeps its keys (a frozen
         # parity row holds them)
@@ -347,20 +349,10 @@ class PatternExecutable(CodeBackedExecutable):
             "kind": self.kind,
             "pattern": self.pattern,
         }
-        status, outputs = base.status, base.outputs
-        if isinstance(outcome, MetaBuilderResult):
-            outputs = {
-                "artifact": outcome.artifact,
-                "artifact_type": outcome.artifact_type.value,
-            }
-            detail["is_valid"] = outcome.is_valid
-            detail["validation_errors"] = list(outcome.validation_errors)
-            if not outcome.is_valid:
-                status = Status.FAILED
         return RunResult(
-            status=status,
+            status=base.status,
             reason=base.reason,
-            outputs=outputs,
+            outputs=base.outputs,
             answer=base.answer,
             detail=detail,
             identity=identity,
