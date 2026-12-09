@@ -153,6 +153,7 @@ class ContextKeys(metaclass=MirroredConstants):
 
     # Self-Consistency
     SAMPLES = "samples"
+    SAMPLE_ENTRIES = "sample_entries"
     AGGREGATED_ANSWER = "aggregated_answer"
 
     # Orchestrator-Workers

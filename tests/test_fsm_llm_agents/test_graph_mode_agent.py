@@ -163,6 +163,7 @@ GRAPH_PATTERNS = (
     "plan_execute",
     "orchestrator",
     "adapt",
+    "self_consistency",
     "native_fc",
 )
 

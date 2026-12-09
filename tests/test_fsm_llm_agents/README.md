@@ -98,7 +98,7 @@ To see what happened inside a run, several files wrap agent internals: `_on_loop
 - `test_remote_agent.py` - `AgentServer` and `RemoteAgentTool` imports without the extras, `/invoke` timeout (per-test skips).
 - `test_rewoo.py` - REWOOAgent, its FSM, `#E1` evidence substitution, plan execution.
 - `test_run_stream.py` - `run_stream` through the real `API`: model text only, no state markers, verified and memory streams.
-- `test_self_consistency.py` - SelfConsistencyAgent, its FSM, `_majority_vote`, aggregation failures, lifecycle handlers, per-sample temperature.
+- `test_self_consistency.py` - SelfConsistencyAgent, its sample FSM, `majority_vote`, `tally`, aggregation failures, the private primitives, per-sample temperature.
 - `test_secret_hygiene.py` - secret-looking tool arguments and memory values stay out of observations, traces, logs (fallback DEBUG lines included) and listings.
 - `test_self_consistency_parallel.py` - parallel sampling matches serial.
 - `test_semantic_memory.py` - `SemanticMemoryStore` and its `remember`/`recall` tools, loaders.

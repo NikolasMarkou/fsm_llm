@@ -400,20 +400,20 @@
   "none/plain": "19b7b0939b96f511cef4998abd865fe6b550223285a63b7f2cc34cef2f0d9969"
  },
  "tests/fixtures/executables/agents/self_consistency.json": {
-  "''/json": "f00b479537918748053f58ec609de2fe9cdebd23497cfadfa97c6174871489cc",
-  "''/plain": "72f3cbded69fc8a7560b57c87a71dd0400a608a7a9d7dc6ca631d63db74f6249",
-  "'hello'/json": "b05da4d4790d1b3ff2b0ceb94239264f0c726c63006cf4f16d73aef893005c32",
-  "'hello'/plain": "8ed142066b227f1a10b9d3ddb1c779ff52f62cf177e497e9b3ba9f1e386b17cf",
-  "none/json": "d92e2eb85d44b7096ed1711020829752d4750d569d9d3d4ce064716392c75026",
-  "none/plain": "2f4cd6ffe0934923349124700fa765af933a4ebd3ceaa75b5ab95689f765e75a"
+  "''/json": "9aaed342f4fbbde8f25ff75e5177dc27b868dc32ee56acb2d39e2e079bc1c6de",
+  "''/plain": "56cf3d1802e43ddfd5529b803bbb994418df7a1273494a19a57a299b0a85044b",
+  "'hello'/json": "74932b7b65a3ec0bd883dfcd47bc78736556d08b6aa9a9a75d3cb79fa38a1f32",
+  "'hello'/plain": "8649fa8d590941146a520bf5c67ad8d7240faa289c3df7b2ed7505e547c984a2",
+  "none/json": "be5316a2cf3ecf0a3cc52d0f66a89bd81cd9bc4b94cffc5c3cdb63567b340a54",
+  "none/plain": "651e54ae307111419f6b54a8b532d8c9968aadc336a1a639baa8dc4c31eede94"
  },
  "tests/fixtures/executables/agents/self_consistency_task.json": {
-  "''/json": "f00b479537918748053f58ec609de2fe9cdebd23497cfadfa97c6174871489cc",
-  "''/plain": "72f3cbded69fc8a7560b57c87a71dd0400a608a7a9d7dc6ca631d63db74f6249",
-  "'hello'/json": "b05da4d4790d1b3ff2b0ceb94239264f0c726c63006cf4f16d73aef893005c32",
-  "'hello'/plain": "8ed142066b227f1a10b9d3ddb1c779ff52f62cf177e497e9b3ba9f1e386b17cf",
-  "none/json": "d92e2eb85d44b7096ed1711020829752d4750d569d9d3d4ce064716392c75026",
-  "none/plain": "2f4cd6ffe0934923349124700fa765af933a4ebd3ceaa75b5ab95689f765e75a"
+  "''/json": "9aaed342f4fbbde8f25ff75e5177dc27b868dc32ee56acb2d39e2e079bc1c6de",
+  "''/plain": "56cf3d1802e43ddfd5529b803bbb994418df7a1273494a19a57a299b0a85044b",
+  "'hello'/json": "74932b7b65a3ec0bd883dfcd47bc78736556d08b6aa9a9a75d3cb79fa38a1f32",
+  "'hello'/plain": "8649fa8d590941146a520bf5c67ad8d7240faa289c3df7b2ed7505e547c984a2",
+  "none/json": "be5316a2cf3ecf0a3cc52d0f66a89bd81cd9bc4b94cffc5c3cdb63567b340a54",
+  "none/plain": "651e54ae307111419f6b54a8b532d8c9968aadc336a1a639baa8dc4c31eede94"
  },
  "tests/fixtures/executables/reasoning/abductive.json": {
   "''/json": "2c9d419d7bf6d5c6c61826a29f4e5b70ca1e49516da67893d1cb92c6db683f1d",

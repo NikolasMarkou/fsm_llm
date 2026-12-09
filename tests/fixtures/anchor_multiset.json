@@ -2349,6 +2349,11 @@
       "delta": 1,
       "reason": "step 9.3 adds the first anchor token of D-034 (events _log_off)",
       "token": "plan-2026-12-08T223831-e2f26d0e/D-034"
+    },
+    {
+      "delta": 1,
+      "reason": "plan e2f26d0e step 10.1: D-040 anchor added at the self-consistency primitive rows in pattern_primitives.py; the D-037 and D-038 anchors moved to self_consistency_steps.py with their code (counts unchanged)",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-040"
     }
   ]
 }

@@ -2,7 +2,7 @@
 Method 3: Workflow Orchestrating Agent FSMs
 =============================================
 
-Uses ``build_self_consistency_fsm()`` output with ``conversation_step()`` in
+Uses the one-state sample FSM of self-consistency (``SAMPLE_FSM``) with ``conversation_step()`` in
 the workflow DSL. Demonstrates how a workflow can orchestrate an
 agent FSM as a step in a larger pipeline.
 
@@ -24,6 +24,7 @@ Run:
 """
 
 import asyncio
+import copy
 import os
 import sys
 
@@ -42,7 +43,7 @@ except ImportError:
 
 # Try to import agents (for FSM definitions)
 try:
-    from fsm_llm.agents.fsm_definitions import build_self_consistency_fsm
+    from fsm_llm.agents.self_consistency_steps import SAMPLE_FSM
 
     _HAS_AGENTS = True
 except ImportError:
@@ -81,7 +82,7 @@ def post_process(context: dict) -> dict:
 async def run_workflow(model: str, task: str) -> dict:
     """Build and run the workflow."""
     # Build a self-consistency FSM (no tool execution needed)
-    agent_fsm = build_self_consistency_fsm()
+    agent_fsm = copy.deepcopy(SAMPLE_FSM)
 
     # Create workflow: setup -> agent conversation -> post-process
     wf_builder = create_workflow("agent_workflow", "Workflow with Agent FSM")

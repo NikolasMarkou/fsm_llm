@@ -55,7 +55,7 @@ Interface contract:
   reads the states ``tool_ran`` and ``call_failed`` of the shipped graphs; a run without
   ``PatternAgent`` keeps every entry. No grant and no ask is read or written.
 - ``graph_run_output_keys(envelope) -> frozenset[str]``: the keys the graph writes for itself (the
-  document's ``handler_only_keys``, the ``call_result`` record and what a private primitive writes).
+  document's ``handler_only_keys``, the ``call_result`` and ``parallel_result`` records and what a private primitive writes).
   A caller's ``initial_context`` may not seed them (dropped with a WARNING): a forged
   ``call_result`` would stand for a tool result nobody ran, a forged ``forced_stop_reason`` or
   ``refused_actions`` would write into the verdict and the closing prompt.
@@ -117,6 +117,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.core.definitions.expand import is_template
+from fsm_llm.core.definitions.limits import DEFAULT_PARALLEL_RESULT_KEY
 from fsm_llm.tools import smart_truncate
 
 if TYPE_CHECKING:
@@ -327,7 +328,13 @@ def graph_run_output_keys(envelope: PatternEnvelope) -> frozenset[str]:
     keys = fsm.get("handler_only_keys") if isinstance(fsm, Mapping) else None
     named = {k for k in keys if isinstance(k, str)} if isinstance(keys, list) else set()
     return frozenset(
-        {*named, DEFAULT_CALL_RESULT_KEY, CARRIED_CUT_OFF, *primitive_writes(envelope)}
+        {
+            *named,
+            DEFAULT_CALL_RESULT_KEY,
+            DEFAULT_PARALLEL_RESULT_KEY,
+            CARRIED_CUT_OFF,
+            *primitive_writes(envelope),
+        }
     )
 
 

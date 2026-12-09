@@ -287,6 +287,12 @@
    "warning contract/undeclared-read": "plan_all:_cut_off"
   }
  },
+ "self_consistency": {
+  "default": {
+   "warning silent-state": "done start"
+  },
+  "document": {}
+ },
  "summarize": {
   "approval": {
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",

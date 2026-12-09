@@ -50,6 +50,7 @@ PATTERN_ORDER: tuple[str, ...] = (
     "native_fc",
     "orchestrator",
     "adapt",
+    "self_consistency",
     "rewoo",
     "plan_execute",
     "maker_checker",

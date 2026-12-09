@@ -71,8 +71,8 @@ class TestToClassificationSchema:
 
 class TestSelfConsistencyFsmShape:
     def test_self_consistency_fsm_is_valid_dict(self):
-        """build_self_consistency_fsm() should produce a valid FSM definition."""
-        from fsm_llm.agents.fsm_definitions import build_self_consistency_fsm
+        """The graph of a self-consistency run is a valid FSM definition."""
+        from tests.pattern_fsms import build_self_consistency_fsm
 
         fsm_def = build_self_consistency_fsm()
 

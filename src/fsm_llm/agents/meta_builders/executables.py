@@ -55,10 +55,11 @@ MAX_TEMPLATE_CHARS = 2000
 # A model never gets these as a step target or a base: each needs host code (a worker factory, a
 # builder's own conversation).
 _DENIED = frozenset({"orchestrator", "meta_builder", "swarm"})
-# A workflow step may run these, an agent preset may not extend them: `adapt` runs its subtasks through
-# a private tool its agent class binds by code, and a model-built preset must not rest on that (the
-# parent's `adapt` was code-backed and no base either; plan e2f26d0e D-021).
-_NOT_BASES = frozenset({"adapt"})
+# A workflow step may run these, an agent preset may not extend them: `adapt` runs its subtasks and
+# `self_consistency` its samples and its vote through private tools bound by code, and a model-built
+# preset must not rest on that (the parents of both were code-backed and no base either; plan e2f26d0e
+# D-021, D-041).
+_NOT_BASES = frozenset({"adapt", "self_consistency"})
 DESCRIPTION_CHARS = 120
 
 

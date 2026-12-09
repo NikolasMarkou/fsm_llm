@@ -5,16 +5,27 @@ from __future__ import annotations
 import ast
 import inspect
 import textwrap
+from functools import partial
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 
 from fsm_llm import API, LiteLLMInterface
-from fsm_llm.agents.constants import ContextKeys, Defaults, SelfConsistencyStates
+from fsm_llm.agents.base.runs import RunsMixin
+from fsm_llm.agents.constants import (
+    ContextKeys,
+    Defaults,
+    ErrorMessages,
+    SelfConsistencyStates,
+)
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.fsm_definitions import build_self_consistency_fsm
-from fsm_llm.agents.self_consistency import SelfConsistencyAgent, _majority_vote
+from fsm_llm.agents.self_consistency import SelfConsistencyAgent
+from fsm_llm.agents.self_consistency_steps import (
+    SAMPLE_FSM,
+    majority_vote,
+    take_sample,
+    tally,
+)
 from fsm_llm.core.definitions import AgentError, FSMDefinition
 from fsm_llm.testing import PromptGroundedLLM
 from tests.test_fsm_llm.test_llm_complete import _Provider, _reply
@@ -27,7 +38,7 @@ class TestSelfConsistencyCreation:
         agent = SelfConsistencyAgent()
         assert agent.num_samples == Defaults.NUM_SAMPLES
         assert agent.config is not None
-        assert agent.aggregation_fn is _majority_vote
+        assert agent.aggregation_fn is majority_vote
 
     def test_create_with_custom_num_samples(self):
         agent = SelfConsistencyAgent(num_samples=7)
@@ -67,52 +78,30 @@ class TestSelfConsistencyCreation:
         assert callable(getattr(agent, "run", None))
 
 
-class TestSelfConsistencyFSM:
-    """Tests for build_self_consistency_fsm function."""
+class TestSelfConsistencySampleFSM:
+    """Tests for ``SAMPLE_FSM``, the one-state FSM a sample runs."""
 
     def test_basic_fsm_structure(self):
-        fsm = build_self_consistency_fsm()
-        assert fsm["name"] == "self_consistency_sample"
-        assert fsm["initial_state"] == "generate"
-        assert "generate" in fsm["states"]
+        assert SAMPLE_FSM["name"] == "self_consistency_sample"
+        assert SAMPLE_FSM["initial_state"] == "generate"
+        assert set(SAMPLE_FSM["states"]) == {SelfConsistencyStates.GENERATE}
 
     def test_fsm_is_valid_definition(self):
-        """The generated FSM should be parseable as an FSMDefinition."""
-        fsm = build_self_consistency_fsm()
-        fsm_def = FSMDefinition(**fsm)
+        """The sample FSM should be parseable as an FSMDefinition."""
+        fsm_def = FSMDefinition(**SAMPLE_FSM)
         assert fsm_def.name == "self_consistency_sample"
 
     def test_generate_state_is_terminal(self):
-        fsm = build_self_consistency_fsm()
-        assert fsm["states"]["generate"]["transitions"] == []
+        assert SAMPLE_FSM["states"]["generate"]["transitions"] == []
 
-    def test_only_one_state(self):
-        fsm = build_self_consistency_fsm()
-        assert len(fsm["states"]) == 1
-        assert "generate" in fsm["states"]
-
-    def test_builder_takes_no_task(self):
-        import inspect
-
-        # The task never enters definition text (D-002 of plan a555dcfe).
-        assert (
-            "task_description"
-            not in inspect.signature(build_self_consistency_fsm).parameters
-        )
-
-    def test_default_task_description(self):
-        fsm = build_self_consistency_fsm()
-        assert fsm["description"] == "Self-consistency single sample"
-
-    def test_persona_mentions_precise(self):
-        fsm = build_self_consistency_fsm()
-        assert "precise" in fsm["persona"].lower()
+    def test_description_and_persona(self):
+        assert SAMPLE_FSM["description"] == "Self-consistency single sample"
+        assert "precise" in SAMPLE_FSM["persona"].lower()
 
     def test_generate_state_asks_for_an_answer_line_and_extracts_nothing(self):
         # PAT-05: a terminal initial state never extracts, so its bulk
         # instructions were dead; the reply's Answer: line is what is voted on.
-        fsm = build_self_consistency_fsm()
-        generate = fsm["states"]["generate"]
+        generate = SAMPLE_FSM["states"]["generate"]
         assert generate["extraction_instructions"] == ""
         assert "Answer:" in generate["response_instructions"]
 
@@ -140,34 +129,34 @@ class TestSelfConsistencyConstants:
 
 
 class TestMajorityVote:
-    """Tests for the _majority_vote default aggregation function."""
+    """Tests for the majority_vote default aggregation function."""
 
     def test_majority_vote_simple(self):
-        result = _majority_vote(["Paris", "Paris", "London"])
+        result = majority_vote(["Paris", "Paris", "London"])
         assert result == "Paris"
 
     def test_majority_vote_all_same(self):
-        result = _majority_vote(["yes", "yes", "yes"])
+        result = majority_vote(["yes", "yes", "yes"])
         assert result == "yes"
 
     def test_majority_vote_empty_list(self):
-        result = _majority_vote([])
+        result = majority_vote([])
         assert result == ""
 
     def test_majority_vote_whitespace_normalization(self):
-        result = _majority_vote(["  Paris ", "Paris", " Paris"])
+        result = majority_vote(["  Paris ", "Paris", " Paris"])
         assert result == "Paris"
 
     def test_majority_vote_single_element(self):
-        result = _majority_vote(["only"])
+        result = majority_vote(["only"])
         assert result == "only"
 
     def test_majority_vote_skips_empty_strings(self):
-        result = _majority_vote(["", "", "answer", "answer"])
+        result = majority_vote(["", "", "answer", "answer"])
         assert result == "answer"
 
     def test_majority_vote_all_empty(self):
-        result = _majority_vote(["", "  ", ""])
+        result = majority_vote(["", "  ", ""])
         assert result == ""
 
 
@@ -185,6 +174,17 @@ class _SampleProbe:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, num_samples: int = 3) -> None:
         self.llm = PromptGroundedLLM(default_response=self.REPLY)
         self.calls: list[str] = []
+        self.sample_apis: list[API] = []
+        create = RunsMixin._create_api
+        probe = self
+
+        def _create(agent: Any, fsm_def: dict[str, Any], **kw: Any) -> API:
+            api = create(agent, fsm_def, **kw)
+            if fsm_def["name"] == SAMPLE_FSM["name"]:
+                probe.sample_apis.append(api)
+            return api
+
+        monkeypatch.setattr(RunsMixin, "_create_api", _create)
         self.histories: list[list[dict[str, str]]] = []
         for name in (
             "start_conversation",
@@ -200,7 +200,8 @@ class _SampleProbe:
         probe = self
 
         def _end(api: API, conversation_id: str) -> None:
-            probe.histories.append(api.get_conversation_history(conversation_id))
+            if api in probe.sample_apis:
+                probe.histories.append(api.get_conversation_history(conversation_id))
             end(api, conversation_id)
 
         monkeypatch.setattr(API, "end_conversation", _end)
@@ -214,7 +215,8 @@ class _SampleProbe:
         real = getattr(API, name)
 
         def _entry(api: API, *args: Any, **kwargs: Any) -> Any:
-            self.calls.append(name)
+            if api in self.sample_apis:
+                self.calls.append(name)
             return real(api, *args, **kwargs)
 
         monkeypatch.setattr(API, name, _entry)
@@ -254,10 +256,8 @@ class TestSampleIsOneTurn:
         assert "Continue" not in request.system_prompt
         assert "What is the capital of Australia?" in request.system_prompt
 
-    def test_generate_single_holds_no_loop(self):
-        source = textwrap.dedent(
-            inspect.getsource(SelfConsistencyAgent._generate_single)
-        )
+    def test_take_sample_holds_no_loop(self):
+        source = textwrap.dedent(inspect.getsource(take_sample))
         nodes = list(ast.walk(ast.parse(source)))
 
         assert not [n for n in nodes if isinstance(n, ast.While | ast.For)]
@@ -269,15 +269,11 @@ class TestSampleIsOneTurn:
         assert {"start_conversation", "end_conversation"} <= called
         assert not called & {"converse", "advance", "run_until_terminal"}
 
-    def test_builder_keeps_its_signature_and_loads(self):
-        # examples/agents/workflow_agent/run.py calls it with no argument.
-        assert list(inspect.signature(build_self_consistency_fsm).parameters) == []
-        fsm = build_self_consistency_fsm()
-
-        definition = FSMDefinition(**fsm)
+    def test_sample_fsm_loads_and_greets(self):
+        definition = FSMDefinition(**SAMPLE_FSM)
         assert definition.initial_state == SelfConsistencyStates.GENERATE
         assert definition.states[SelfConsistencyStates.GENERATE].transitions == []
-        api = API.from_definition(fsm, llm_interface=PromptGroundedLLM())
+        api = API.from_definition(SAMPLE_FSM, llm_interface=PromptGroundedLLM())
         conv_id, greeting = api.start_conversation({"task": "x"})
         assert greeting == "ok"
         assert api.has_conversation_ended(conv_id) is True
@@ -297,7 +293,14 @@ class TestAggregationFailureIsAnAgentError:
     def test_a_raising_function(self):
         with pytest.raises(AgentError) as info:
             self._agent(lambda _s: 1 / 0).run("Capital of France?")
-        assert isinstance(info.value.__cause__, ZeroDivisionError)
+        # D-041: the run wrapper adds one AgentError link ("execution failed") to the chain
+        chain = []
+        error: BaseException | None = info.value
+        while error is not None:
+            chain.append(type(error))
+            error = error.__cause__
+        assert chain[-1] is ZeroDivisionError
+        assert "aggregation_fn failed" in str(info.value)
 
     def test_a_non_str_result(self):
         with pytest.raises(AgentError):
@@ -305,23 +308,82 @@ class TestAggregationFailureIsAnAgentError:
 
     def test_none_is_no_result(self):
         result = self._agent(lambda _s: None).run("Capital of France?")
+        # D-041: the answer is the shared no-answer text of every pattern, no longer ""
         assert (result.answer, result.success, result.stop_reason) == (
-            "",
+            ErrorMessages.NO_ANSWER,
             False,
             "no_result",
         )
 
 
-class TestNoEndConversationMarker:
-    """F-AP-10: the lifecycle handlers write no key nothing reads."""
+class TestTally:
+    """``tally``, the body of the vote primitive."""
 
-    def test_no_end_conversation_handler(self):
+    @staticmethod
+    def _entries(*samples: str | None) -> dict[str, Any]:
+        return {
+            ContextKeys.SAMPLE_ENTRIES: [
+                {"status": "ok", "reason": None, "value": {"sample": s}}
+                if s is not None
+                else {"status": "failed", "reason": "tool_error", "value": None}
+                for s in samples
+            ]
+        }
+
+    def test_failed_entries_do_not_vote_and_order_is_kept(self):
+        out = tally(self._entries("a", None, "b", "a"), None)
+        assert out[ContextKeys.SAMPLES] == ["a", "b", "a"]
+        assert out[ContextKeys.AGGREGATED_ANSWER] == "a"
+        assert out[ContextKeys.CONFIDENCE] == pytest.approx(2 / 3)
+        assert out[ContextKeys.ITERATION_COUNT] == 3
+
+    @pytest.mark.parametrize(
+        "context",
+        [{}, {ContextKeys.SAMPLE_ENTRIES: []}, {ContextKeys.SAMPLE_ENTRIES: "x"}],
+    )
+    def test_no_samples_is_all_samples_failed(self, context):
+        with pytest.raises(AgentError, match="All samples failed"):
+            tally(context, None)
+
+    def test_malformed_entries_are_ignored(self):
+        context = {
+            ContextKeys.SAMPLE_ENTRIES: [
+                "x",
+                {"status": "ok", "value": "not a dict"},
+                {"status": "ok", "value": {"sample": 3}},
+                {"status": "ok", "value": {"sample": "fine"}},
+            ]
+        }
+        assert tally(context, None)[ContextKeys.SAMPLES] == ["fine"]
+
+    def test_a_custom_aggregation_gets_the_samples(self):
+        out = tally(self._entries("aa", "b"), lambda samples: max(samples, key=len))
+        assert out[ContextKeys.AGGREGATED_ANSWER] == "aa"
+
+
+class TestPrivatePrimitives:
+    """The two primitives are private to the pattern file and bound by code."""
+
+    def test_the_file_applies_exactly_the_two_primitives(self):
+        from fsm_llm.agents.pattern_files import load_envelope
+        from fsm_llm.agents.pattern_primitives import (
+            SAMPLE_TOOL,
+            VOTE_TOOL,
+            applied_primitives,
+        )
+
+        assert set(applied_primitives(load_envelope("self_consistency"))) == {
+            SAMPLE_TOOL,
+            VOTE_TOOL,
+        }
+
+    def test_the_sample_binds_the_api_without_the_graph_extras(self):
         agent = SelfConsistencyAgent(llm_interface=PromptGroundedLLM())
-        api = MagicMock()
-        agent._register_lifecycle_handlers(api, "x")
-        names = [c.args[0] for c in api.create_handler.call_args_list if c.args]
-        assert "AgentEndConversation" not in names
-        assert "AgentContextCompactor" in names
+        from fsm_llm.agents.pattern_primitives import _PRIMITIVES, SAMPLE_TOOL
+
+        body = _PRIMITIVES[SAMPLE_TOOL].bind(agent)
+        assert isinstance(body, partial)
+        assert body.keywords["create_api"].keywords == {"with_extras": False}
 
 
 class TestSelfConsistencySampleTemperatures:

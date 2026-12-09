@@ -165,14 +165,14 @@
     "sha256": "31ef2a03f05925b6c76f4f443679c41f2bacb20c10bcb47a9df9e7852bf802b1"
   },
   "agents/self_consistency": {
-    "digest64": "b1456cc8d203c0be1f5b05acfeebb6045e6a68a8729d7627d639867a5de763a7",
-    "fsm_id": "fsm_self_consistency_sample_b1456cc8",
-    "sha256": "f0f9e85e97a224be48ee11161aadb870b5a43e94088f885b8587ebefd65b8cd5"
+    "digest64": "6b4c96b786aec904f38c3ab84b8dcc52bdb1b266e264152d6b7a6d2436cf5703",
+    "fsm_id": "fsm_self_consistency_agent_6b4c96b7",
+    "sha256": "61444e731450cfe0193c9a8fa34cf12a4beca2c9296ef5a16f78ed317504ff3f"
   },
   "agents/self_consistency_task": {
-    "digest64": "b1456cc8d203c0be1f5b05acfeebb6045e6a68a8729d7627d639867a5de763a7",
-    "fsm_id": "fsm_self_consistency_sample_b1456cc8",
-    "sha256": "f0f9e85e97a224be48ee11161aadb870b5a43e94088f885b8587ebefd65b8cd5"
+    "digest64": "8fb8ca46dcf2295a55a238eaa5e37077c03ed911ed1ec1a6dd65bd5a357f87fa",
+    "fsm_id": "fsm_self_consistency_agent_8fb8ca46",
+    "sha256": "e86ca9ec74b9299944997c6a001d46709bd5bd7195e2fad545ffc757710ff997"
   },
   "reasoning/abductive": {
     "digest64": "b262fb8f2886e0c38afd49fd36838cb580738dbc7338fd74b710b3bd2aaaccff",

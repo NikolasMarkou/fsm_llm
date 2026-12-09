@@ -1,23 +1,157 @@
 {
-  "name": "self_consistency_sample",
-  "description": "Self-consistency single sample",
-  "initial_state": "generate",
+  "name": "self_consistency_agent",
+  "description": "Self-consistency: sample, then vote",
+  "initial_state": "start",
   "persona": "You are a precise AI assistant. Answer the given task directly and concisely.",
-  "states": {
-    "generate": {
-      "id": "generate",
-      "description": "Generate an answer to the task",
-      "purpose": "Produce a direct, complete answer to the task",
-      "extraction_instructions": "",
-      "response_instructions": "Reply in two parts: first your reasoning in one or two sentences, then a last line that is exactly 'Answer: <your answer>', stating only the answer. Always include that last line.",
-      "transitions": []
-    }
-  },
   "handler_only_keys": [
     "max_iterations_reached",
     "forced_stop_reason",
-    "iteration_count",
     "observation_count",
     "refused_actions"
-  ]
+  ],
+  "version": "5.0",
+  "states": {
+    "start": {
+      "id": "start",
+      "description": "Seed the run",
+      "purpose": "Write the keys the samples and the vote read",
+      "response_instructions": "",
+      "transitions": [
+        {
+          "target_state": "sample_all",
+          "description": "Begin sampling",
+          "priority": 100
+        }
+      ],
+      "set": {
+        "temperatures": [
+          0.5
+        ],
+        "sample_entries": []
+      },
+      "origin": "self_consistency_graph"
+    },
+    "sample_all": {
+      "id": "sample_all",
+      "description": "Generate one sample per temperature",
+      "purpose": "Run the samples side by side and join them in one record",
+      "response_instructions": "",
+      "parallel": {
+        "map": {
+          "over": "temperatures",
+          "target": "self_consistency_sample",
+          "inputs": {
+            "task": {
+              "obj": [
+                "v",
+                {
+                  "var": "task"
+                }
+              ]
+            },
+            "temperature": {
+              "obj": [
+                "v",
+                {
+                  "var": "item"
+                }
+              ]
+            }
+          }
+        },
+        "max_concurrency": 4,
+        "returns": {
+          "sample_entries": "value"
+        },
+        "on_failure": "vote"
+      },
+      "transitions": [
+        {
+          "target_state": "vote",
+          "description": "The samples have been taken, or some did not come: vote on what there is",
+          "priority": 100,
+          "conditions": [
+            {
+              "description": "The fan-out is over",
+              "logic": {
+                "in": [
+                  {
+                    "var": "parallel_result.status"
+                  },
+                  [
+                    "ok",
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "origin": "self_consistency_graph"
+    },
+    "vote": {
+      "id": "vote",
+      "description": "Vote on the samples",
+      "purpose": "Aggregate the samples that came into one answer",
+      "response_instructions": "",
+      "call": {
+        "target": "self_consistency_vote",
+        "inputs": {
+          "sample_entries": {
+            "obj": [
+              "v",
+              {
+                "var": "sample_entries"
+              }
+            ]
+          }
+        },
+        "returns": {
+          "samples": "value.samples",
+          "aggregated_answer": "value.aggregated_answer",
+          "confidence": "value.confidence",
+          "iteration_count": "value.iteration_count"
+        },
+        "on_failure": "done"
+      },
+      "transitions": [
+        {
+          "target_state": "done",
+          "description": "The vote is over",
+          "priority": 100,
+          "conditions": [
+            {
+              "description": "The call is over",
+              "logic": {
+                "in": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  [
+                    "ok",
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "origin": "self_consistency_graph"
+    },
+    "done": {
+      "id": "done",
+      "description": "The run is over",
+      "purpose": "End the run",
+      "response_instructions": "",
+      "result": {
+        "status": "ok"
+      },
+      "transitions": [],
+      "origin": "self_consistency_graph"
+    }
+  }
 }

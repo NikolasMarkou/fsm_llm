@@ -502,7 +502,6 @@ class TestAgentUnderContext:
         with pytest.raises(TypeError, match="RunContext, got dict"):
             A.ReactAgent(_agent_tools(), config=r.pr._config(), context={"a": 1})
         for cls, args in (
-            (A.SelfConsistencyAgent, ()),
             (
                 A.SwarmAgent,
                 (
@@ -623,6 +622,7 @@ class TestAgentUnderContext:
                 ),
                 "ParallelReactAgent": A.ParallelReactAgent(t, **kw),
                 "ADaPTAgent": A.ADaPTAgent(t, **kw),
+                "SelfConsistencyAgent": A.SelfConsistencyAgent(**kw),
                 "VerifiedReactAgent": A.VerifiedReactAgent(t, **kw),
                 "AutoMemoryReactAgent": A.AutoMemoryReactAgent(
                     t, memory=pr._memory_store(), **kw

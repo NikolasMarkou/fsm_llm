@@ -1697,7 +1697,9 @@ class TestSelfConsistencyVote:
         assert result.stop_reason == "answered"
 
     def test_text_without_answer_line_votes_casefolded(self):
-        from fsm_llm.agents.self_consistency import _majority_vote
+        from fsm_llm.agents.self_consistency_steps import (
+            majority_vote as _majority_vote,
+        )
 
         assert _majority_vote(["Paris", " paris ", "London"]) == "Paris"
 
@@ -3258,7 +3260,6 @@ class TestSuccessReflectsWhoConcluded:
 
     def test_every_agent_fsm_declares_the_framework_keys_handler_only(self):
         from fsm_llm.agents import ReactAgent, ToolRegistry
-        from fsm_llm.agents import fsm_definitions as fd
         from fsm_llm.agents.definitions import ChainStep
         from fsm_llm.agents.parallel_react import build_parallel_react_fsm
         from tests import pattern_fsms as pf
@@ -3270,7 +3271,7 @@ class TestSuccessReflectsWhoConcluded:
             pf.build_reflexion_fsm(registry, "t"),
             pf.build_plan_execute_fsm(registry, "t"),
             ReactAgent(registry, llm_interface=object())._fsm_for_run("t", None),
-            fd.build_self_consistency_fsm(),
+            pf.build_self_consistency_fsm(),
             pf.build_debate_fsm(),
             pf.build_rewoo_fsm(registry, "t"),
             pf.build_evalopt_fsm(),

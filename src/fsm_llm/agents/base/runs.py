@@ -2,7 +2,7 @@
 
 The conversation loop on core's bounded run, its budgets, the API factory and the standard run
 with its stream form. Every clock read for a ``BaseAgent`` run budget is in this module
-(``_check_budgets``, ``_run_budgets``, ``_astandard_run``, ``_astandard_run_stream``), so a test
+(``_run_budgets``, ``_astandard_run``, ``_astandard_run_stream``), so a test
 patches one ``time``.
 """
 
@@ -239,16 +239,6 @@ class RunsMixin(_AgentSurface):
         between-step logic and call ``super()``.
         """
 
-    def _check_budgets(self, start_time: float) -> None:
-        """Raise ``AgentTimeoutError`` when the wall clock of a run is spent.
-
-        For callers that are not inside a core bounded run (SelfConsistency
-        samples). FSM runs pass their budgets to core instead
-        (``_run_budgets``).
-        """
-        if time.monotonic() - start_time > self.config.timeout_seconds:
-            raise AgentTimeoutError(self.config.timeout_seconds)
-
     def _run_budgets(
         self, start_time: float, max_iterations: int | None = None
     ) -> tuple[int, float]:
@@ -322,8 +312,11 @@ class RunsMixin(_AgentSurface):
         """
         return {}
 
-    def _create_api(self, fsm_def: dict[str, Any]) -> API:
+    def _create_api(self, fsm_def: dict[str, Any], *, with_extras: bool = True) -> API:
         """Create an API instance from an FSM definition.
+
+        ``with_extras=False`` leaves out ``_extra_api_kwargs`` (the graph's tools and approver): the
+        FSM is a run of its own that the pattern's primitive makes, not the graph of the pattern.
 
         ``config.model``, ``temperature`` and ``max_tokens`` configure the
         interface core builds; with an injected ``llm_interface`` they are not
@@ -335,7 +328,8 @@ class RunsMixin(_AgentSurface):
             self._context.cancel.raise_if_cancelled()
         kwargs = dict(self._api_kwargs)
         # a pattern's own keywords for the API of a run (graph mode: tools and approver)
-        kwargs.update(self._extra_api_kwargs())
+        if with_extras:
+            kwargs.update(self._extra_api_kwargs())
         if self.config.transition_config is not None:
             kwargs["transition_config"] = self.config.transition_config
         # Additive opt-in config passthroughs (defaults reproduce prior behavior).

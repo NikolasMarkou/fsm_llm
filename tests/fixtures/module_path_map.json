@@ -133,7 +133,6 @@
       "build_meta_builder_fsm": "fsm_llm.agents.fsm_definitions.meta_builder",
       "build_native_fc_fsm": "fsm_llm.agents.fsm_definitions.native_fc",
       "build_parallel_react_fsm": "fsm_llm.agents.fsm_definitions.parallel_react",
-      "build_self_consistency_fsm": "fsm_llm.agents.fsm_definitions.self_consistency",
       "conclude_on_evidence_logic": "fsm_llm.agents.fsm_definitions._loop",
       "loop_field_context_keys": "fsm_llm.agents.fsm_definitions._loop"
     },
@@ -1056,6 +1055,7 @@
     "fsm_llm.agents.rewoo",
     "fsm_llm.agents.run_hooks",
     "fsm_llm.agents.self_consistency",
+    "fsm_llm.agents.self_consistency_steps",
     "fsm_llm.agents.semantic_memory",
     "fsm_llm.agents.semantic_tools",
     "fsm_llm.agents.summarization",

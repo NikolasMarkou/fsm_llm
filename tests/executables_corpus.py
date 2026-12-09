@@ -140,8 +140,8 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
         True,
     ),
     # self-consistency
-    "self_consistency": (lambda: fd.build_self_consistency_fsm(), True),
-    "self_consistency_task": (lambda: fd.build_self_consistency_fsm(), True),
+    "self_consistency": (lambda: pf.build_self_consistency_fsm(), True),
+    "self_consistency_task": (lambda: pf.build_self_consistency_fsm((0.5,), 4), True),
     # debate
     "debate": (lambda: pf.build_debate_fsm(), True),
     "debate_personas": (

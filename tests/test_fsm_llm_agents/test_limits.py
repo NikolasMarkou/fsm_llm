@@ -216,6 +216,8 @@ class TestEverySiblingKeepsItsMinimum:
 
     def test_the_largest_limit_is_accepted_and_one_more_refused(self, row):
         _, make, name, _, error = row
+        if row[0].startswith("self_consistency"):
+            pytest.skip("the file bounds it: see TestSelfConsistencyCeilings")
         assert make(**{name: Defaults.MAX_INT_LIMIT}) is not None
         with pytest.raises(error):
             make(**{name: Defaults.MAX_INT_LIMIT + 1})
@@ -316,3 +318,22 @@ class TestCheckTimeoutMessageIsBounded:
         with pytest.raises(ToolExecutionError) as info:
             check_timeout("slow", bad)
         assert len(str(info.value)) < 300
+
+
+class TestSelfConsistencyCeilings:
+    """``num_samples`` and ``max_workers`` stop at the bounds of ``patterns/self_consistency.json``
+    (64 and 32, plan e2f26d0e D-041): refused at construction, never clamped."""
+
+    @pytest.mark.parametrize(
+        ("name", "ceiling"), [("num_samples", 64), ("max_workers", 32)]
+    )
+    def test_the_ceiling_is_accepted_and_one_more_refused(self, name, ceiling):
+        assert SelfConsistencyAgent(llm_interface=_llm(), **{name: ceiling})
+        with pytest.raises(AgentError, match=f"{name} must be an int from 1 to"):
+            SelfConsistencyAgent(llm_interface=_llm(), **{name: ceiling + 1})
+
+    def test_a_huge_int_is_refused_at_once(self):
+        with pytest.raises(AgentError):
+            SelfConsistencyAgent(
+                llm_interface=_llm(), num_samples=Defaults.MAX_INT_LIMIT
+            )

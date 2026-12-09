@@ -159,7 +159,7 @@ class TestTheAllowLists:
     def test_the_lookup_gives_the_envelope_of_a_pattern_file_and_nothing_else(self):
         lookup = bases_lookup(meta_registry())
         assert lookup("plan_execute").id == "plan_execute"
-        assert lookup("self_consistency") is None  # code-backed: no envelope
+        assert lookup("swarm") is None  # code-backed: no envelope
         assert lookup("reasoning.analytical") is None
         assert lookup("nope") is None
 

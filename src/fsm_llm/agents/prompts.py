@@ -426,7 +426,7 @@ def build_chain_step_field_instructions(
 def build_generate_response_instructions() -> str:
     """Build response instructions for the self-consistency generate state.
 
-    The closing ``Answer:`` line is what ``self_consistency._majority_vote``
+    The closing ``Answer:`` line is what ``self_consistency_steps.majority_vote``
     counts, so samples that agree in different prose still agree.
     """
     return (

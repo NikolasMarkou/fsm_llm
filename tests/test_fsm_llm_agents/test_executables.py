@@ -753,7 +753,7 @@ class TestBudgetsAndErrors:
         self, spy: list[_SpyAgent], tmp_path: Path
     ) -> None:
         context = RunContext(llm_interface=_Filler(), event_log=str(tmp_path / "logs"))
-        _exe("self_consistency").run({"task": TASK}, context=context)
+        _exe("meta_builder").run({"task": TASK}, context=context)
         _exe("swarm").run(
             {"task": TASK},
             context=RunContext(

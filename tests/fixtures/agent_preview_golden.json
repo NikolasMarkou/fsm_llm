@@ -4092,31 +4092,93 @@
       "route": "file"
     },
     "self_consistency": {
+      "route": "file",
       "graph": {
-        "edges": [],
         "nodes": [
           [
-            "generate",
-            true,
+            "done",
+            false,
             true
+          ],
+          [
+            "sample_all",
+            false,
+            false
+          ],
+          [
+            "start",
+            true,
+            false
+          ],
+          [
+            "vote",
+            false,
+            false
+          ]
+        ],
+        "edges": [
+          [
+            "sample_all",
+            "vote",
+            100
+          ],
+          [
+            "start",
+            "sample_all",
+            100
+          ],
+          [
+            "vote",
+            "done",
+            100
           ]
         ]
       },
       "placeholders": [],
       "real": {
+        "states": 4,
         "graph": {
-          "edges": [],
           "nodes": [
             [
-              "generate",
-              true,
+              "done",
+              false,
               true
+            ],
+            [
+              "sample_all",
+              false,
+              false
+            ],
+            [
+              "start",
+              true,
+              false
+            ],
+            [
+              "vote",
+              false,
+              false
+            ]
+          ],
+          "edges": [
+            [
+              "sample_all",
+              "vote",
+              100
+            ],
+            [
+              "start",
+              "sample_all",
+              100
+            ],
+            [
+              "vote",
+              "done",
+              100
             ]
           ]
-        },
-        "states": 1
-      },
-      "route": "builder"
+        }
+      }
     },
     "summarize": {
       "graph": {
@@ -4945,9 +5007,9 @@
       "id": "reflexion"
     },
     "SelfConsistencyAgent": {
+      "id": "self_consistency",
       "class": "fsm_llm.agents.self_consistency.SelfConsistencyAgent",
-      "fsm_digest": "f0f9e85e97a224be48ee11161aadb870b5a43e94088f885b8587ebefd65b8cd5",
-      "id": "self_consistency"
+      "fsm_digest": "d6e25ebaf86d319fd041c6990aa5a866dd8d4454b2b30e09d484c544b9230037"
     }
   },
   "g3": {
@@ -4962,7 +5024,7 @@
       "swarm": "no FSM: its members own theirs"
     },
     "placeholder": "<{}>",
-    "regenerated_cells": "plan b6b24aef step 5: g1 react and reflexion (graph, placeholders, real) and g2 ReactAgent and ReflexionAgent (fsm_digest) rewritten from the tree where both ids ship as graph templates; every other cell is the parent's, unchanged; plan 791517ca step 3: g1 auto_memory, verified_react, code-review, data-extraction and summarize (graph, placeholders, and real for the two with an agent class) rewritten from the tree where the five presets extend the graph react; every other cell is unchanged; plan 86494fb1 step 3: g1 plan_execute and g2 PlanExecuteAgent rewritten from the tree where plan_execute ships as a graph template; every other cell is unchanged; plan 86494fb1 step 6: g1 reasoning_react (graph and real) rewritten from the tree where ReasoningReactAgent is the graph react with one more tool; every other cell is unchanged",
+    "regenerated_cells": "plan b6b24aef step 5: g1 react and reflexion (graph, placeholders, real) and g2 ReactAgent and ReflexionAgent (fsm_digest) rewritten from the tree where both ids ship as graph templates; every other cell is the parent's, unchanged; plan 791517ca step 3: g1 auto_memory, verified_react, code-review, data-extraction and summarize (graph, placeholders, and real for the two with an agent class) rewritten from the tree where the five presets extend the graph react; every other cell is unchanged; plan 86494fb1 step 3: g1 plan_execute and g2 PlanExecuteAgent rewritten from the tree where plan_execute ships as a graph template; every other cell is unchanged; plan 86494fb1 step 6: g1 reasoning_react (graph and real) rewritten from the tree where ReasoningReactAgent is the graph react with one more tool; every other cell is unchanged; plan e2f26d0e step 10.1: g1 self_consistency (graph, placeholders, real, route) and g2 SelfConsistencyAgent (fsm_digest) rewritten from the tree where self_consistency ships as a graph template; every other cell is unchanged",
     "stub_tool": "lookup",
     "task": "Summarize the quarterly report.",
     "written_from": "git archive of the parent commit ab2b4499"

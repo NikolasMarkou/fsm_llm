@@ -333,6 +333,11 @@ _BUILTIN_DIGESTS = {
         "9a0e2b21f0216c6113a2503fb8203c281db91550c8b61cf6fbaa7049df230eee",
         "a449e117668cb55f9ee5dd2275701b6b1b0f4c9b5b41d389b783a42ad3bdb488",
     ),
+    # plan e2f26d0e step 10.1: the sample fan-out and the vote are a graph template (new identities)
+    "self_consistency": (
+        "eae906223c6aab3136806381b6d9125d8748622d9ae2a17fec0d5054373fc0d1",
+        "529439e1b378d88a32f639d7cf14ac6e2a349db54a121b250b20985785321261",
+    ),
     "auto_memory": (
         "f546b58ccd6ce8439e6aa5c718ef6600b0b1a9e1e532dda3b740bd20a543fc8d",
         None,
@@ -441,6 +446,7 @@ class TestNoTemplateKeepsEveryDigest:
             "plan_execute",
             "orchestrator",
             "adapt",
+            "self_consistency",
         }
 
     def test_an_option_with_a_marker_still_fills_a_plain_hole_as_before(self):

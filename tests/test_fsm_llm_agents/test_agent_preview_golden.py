@@ -63,6 +63,7 @@ FILE_IDS = {
     "react",
     "reflexion",
     "rewoo",
+    "self_consistency",
     "verified_react",
     *PRESET_IDS,
 }
@@ -70,7 +71,6 @@ BUILDER_IDS = {
     "meta_builder",
     "parallel_react",
     "reasoning_react",
-    "self_consistency",
 }
 
 
@@ -115,7 +115,12 @@ class TestTheGoldenFile:
         assert [p for p, r in routes.items() if r == "none"] == ["swarm"]
 
     def test_a_file_fills_its_variables_with_placeholders(self, golden):
-        for pattern in FILE_IDS - {"evaluator_optimizer", "prompt_chain"}:
+        # evaluator_optimizer, prompt_chain and self_consistency name no caller key in their text
+        for pattern in FILE_IDS - {
+            "evaluator_optimizer",
+            "prompt_chain",
+            "self_consistency",
+        }:
             assert golden["g1"][pattern]["placeholders"], pattern
         assert golden["meta"]["placeholder"] == "<{}>"
 

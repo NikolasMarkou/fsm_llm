@@ -61,17 +61,6 @@ class TestBaseAgentCallable:
 class TestBaseAgentBudgets:
     """Tests for budget enforcement."""
 
-    def test_check_budgets_timeout(self):
-        agent = ConcreteAgent(config=AgentConfig(timeout_seconds=0.001))
-        time.sleep(0.01)
-        with pytest.raises(AgentTimeoutError):
-            agent._check_budgets(time.monotonic() - 1.0)
-
-    def test_check_budgets_ok(self):
-        agent = ConcreteAgent(config=AgentConfig(max_iterations=10))
-        # Should not raise
-        agent._check_budgets(time.monotonic())
-
     def test_run_budgets_are_the_step_ceiling_and_the_remaining_time(
         self, timing_factor
     ):

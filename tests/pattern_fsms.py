@@ -1,4 +1,4 @@
-"""The FSM dict of eight shipped pattern files, instantiated the way ``PatternAgent`` does (``reflexion``: the graph).
+"""The FSM dict of nine shipped pattern files, instantiated the way ``PatternAgent`` does (``reflexion``: the graph).
 
 ``fsm_llm.agents.fsm_definitions`` held a ``build_<x>_fsm`` wrapper for each of these patterns
 that no source module read (plan 32019baf step 41); the tests still read the dict a pattern
@@ -42,6 +42,17 @@ def build_adapt_fsm(
         tools=None,
         options={"max_depth": max_depth},
         context_keys=context_keys,
+    )
+
+
+def build_self_consistency_fsm(
+    temperatures: Sequence[float] = (0.5, 0.75, 1.0), max_workers: int = 1
+) -> dict[str, Any]:
+    """The graph of a self-consistency run (the one-state sample FSM is ``SAMPLE_FSM``)."""
+    return pattern_fsm(
+        load_envelope("self_consistency"),
+        tools=None,
+        options={"temperatures": list(temperatures), "max_workers": max_workers},
     )
 
 

@@ -722,7 +722,7 @@ PRESET_ROWS: tuple[str, ...] = (
 
 def _converted_cases() -> dict[str, Case]:
     """The patterns that ship as handler-free graph templates (maker_checker, evaluator_optimizer,
-    prompt_chain, debate, rewoo, plan_execute, orchestrator, adapt), run by their own classes. Their rows left the handler goldens (``pattern_request_bytes.json``,
+    prompt_chain, debate, rewoo, plan_execute, orchestrator, adapt, self_consistency), run by their own classes. Their rows left the handler goldens (``pattern_request_bytes.json``,
     ``pattern_handler_order.json``) for ``pattern_graph_request_bytes.json``; the request hashes of
     each row are the ones the handler golden held, with one named exception: in a chain, the reply of
     the state entered after a gate no longer carries an ``<extracted_data>`` block (the extraction was
@@ -731,7 +731,8 @@ def _converted_cases() -> dict[str, Case]:
     three ``plan_execute`` rows the one reply differs too: its context holds ``call_result`` and the
     turn count (plan 86494fb1 D-006). The two ``adapt`` rows have no handler golden (the class was a handler
     pattern with no row here); their bytes against the parent's are the enumerated differences of
-    decision D-021 of plan e2f26d0e, held by ``test_adapt.py``."""
+    decision D-021 of plan e2f26d0e, held by ``test_adapt.py``. The ``self_consistency`` row was checked against
+    the parent's classes by hand (three samples, every request field equal; decision D-041 of plan e2f26d0e)."""
     return {
         "maker_checker": Case(
             lambda m: A.MakerCheckerAgent("make it", "check it", **_kw(m))
@@ -771,6 +772,10 @@ def _converted_cases() -> dict[str, Case]:
         # depth bound); `adapt_one_level` stops that at depth 1 (plan e2f26d0e step 7)
         "adapt": Case(lambda m: A.ADaPTAgent(**_kw(m))),
         "adapt_one_level": Case(lambda m: A.ADaPTAgent(max_depth=1, **_kw(m))),
+        # three samples, one at a time (the scripted model is not thread safe); plan e2f26d0e step 10.1
+        "self_consistency": Case(
+            lambda m: A.SelfConsistencyAgent(num_samples=3, **_kw(m))
+        ),
         "debate": Case(lambda m: A.DebateAgent(**_kw(m))),
         "debate_stream": Case(lambda m: A.DebateAgent(**_kw(m)), stream=True),
         "debate_personas": Case(
@@ -805,6 +810,7 @@ CONVERTED_ROWS: tuple[str, ...] = (
     "orchestrator",
     "adapt",
     "adapt_one_level",
+    "self_consistency",
 )
 
 

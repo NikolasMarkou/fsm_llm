@@ -2236,6 +2236,31 @@
    }
   ]
  },
+ "self_consistency": {
+  "outcome": {
+   "answer": "Answer: ok",
+   "status": "ok",
+   "stop_reason": "answered",
+   "tools": []
+  },
+  "requests": [
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "5577f86b9a7ffbe9b5c00ce7a2db63cb88c154c07de8ff23cb89bb0f6336fb06"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "ba8054e86239bbc566d603157d573213046d3490a48d74f00d1436e6a1c6163b"
+   },
+   {
+    "call": "generate_response",
+    "label": "reply",
+    "sha256": "b7af760ea617ce67ccdbcc860aa84c1ff83a993d7424daabe72772e6da8516c6"
+   }
+  ]
+ },
  "verified_react_approval": {
   "outcome": {
    "answer": "Answer: ok",

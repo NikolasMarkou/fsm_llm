@@ -62,10 +62,7 @@ from fsm_llm.agents.constants import (
 )
 from fsm_llm.agents.definitions import AgentResult, EvaluationResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
-from fsm_llm.agents.fsm_definitions import (
-    build_parallel_react_fsm,
-    build_self_consistency_fsm,
-)
+from fsm_llm.agents.fsm_definitions import build_parallel_react_fsm
 from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.run_hooks.hooks import _REFLECTION_NOTE
 from fsm_llm.core.codes import Status
@@ -90,6 +87,7 @@ from tests.pattern_fsms import (
     build_prompt_chain_fsm,
     build_reflexion_fsm,
     build_rewoo_fsm,
+    build_self_consistency_fsm,
 )
 from tests.test_fsm_llm_agents.test_grounded_patterns import _TurnAwareLLM
 
@@ -2868,7 +2866,6 @@ class TestStateClassesNameEveryState:
             ("OrchestratorStates", "orchestrator"),
             ("DebateStates", "debate"),
             ("MakerCheckerStates", "maker_checker"),
-            ("SelfConsistencyStates", "self_consistency"),
         ],
     )
     def test_class_lists_every_state_of_its_fsm(self, owner: str, pattern: str):

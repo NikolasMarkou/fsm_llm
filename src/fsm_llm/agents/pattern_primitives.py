@@ -2,16 +2,17 @@
 
 A graph document holds no code. The private primitives are ``rewoo_execute`` (``rewoo_plan``),
 ``plan_execute_describe`` and ``plan_execute_check`` (``plan_execute_steps``), ``orchestrator_delegate``
-(``orchestrator_workers``), ``adapt_subtasks`` (``adapt_subtasks``) and ``native_fc_turn``,
-``native_fc_forced`` and ``native_fc_repair`` (``native_fc_turns``). What a pattern did in a handler (read context keys, compute, write
-context keys) it does as a TOOL that one ``call`` state applies after the turn committed
-(``engine/api/primitive_run.py``). Such a tool is private: it lives in a registry of the run's own
+(``orchestrator_workers``), ``adapt_subtasks`` (``adapt_subtasks``), ``self_consistency_sample`` and
+``self_consistency_vote`` (``self_consistency_steps``) and ``native_fc_turn``, ``native_fc_forced`` and
+``native_fc_repair`` (``native_fc_turns``). What a pattern did in a handler (read context keys, compute, write
+context keys) it does as a TOOL that one ``call`` or ``parallel`` state applies after the turn committed
+(``engine/api/primitive_run.py``, ``engine/api/parallel_run.py``). Such a tool is private: it lives in a registry of the run's own
 ``API`` and nowhere a model picks tools from. ``fsm_llm.tools.models.handler_tool`` builds each one.
 
 Interface contract:
 
-- ``applied_primitives(envelope) -> tuple[str, ...]``: the private primitives a ``call`` state of the
-  file names as its literal ``target`` (``()`` for every other file). Pure, never raises. None of them
+- ``applied_primitives(envelope) -> tuple[str, ...]``: the private primitives a ``call`` or ``parallel``
+  state of the file names as a literal ``target`` (``()`` for every other file). Pure, never raises. None of them
   asks an approval, so ``PatternAgent`` refuses a ``HumanInTheLoop`` for such a file, and none can name a
   tool of the agent's registry (the run's ``API`` gets the private one alone).
 - ``runs_tools(names) -> bool``: whether one of those primitives runs the agent's tools, with NO approval
@@ -35,11 +36,13 @@ Interface contract:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+import math
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from fsm_llm.agents.adapt_subtasks import adapt_subtasks, sub_run
+from fsm_llm.agents.base import pattern_run_output_keys, run_owned_keys
 from fsm_llm.agents.constants import ContextKeys, Defaults, NativeFCContextKeys
 from fsm_llm.agents.native_fc_turns import check_repair, run_forced, run_turn
 from fsm_llm.agents.orchestrator_workers import delegate_to_workers
@@ -54,6 +57,8 @@ from fsm_llm.agents.plan_execute_steps import (
 )
 from fsm_llm.agents.rewoo_plan import execute_plans
 from fsm_llm.agents.run_guards import run_holder
+from fsm_llm.agents.run_hooks.seam import RUN_DEADLINE, RUN_SEED
+from fsm_llm.agents.self_consistency_steps import take_sample, tally
 from fsm_llm.agents.tools import has_tools
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
@@ -61,6 +66,7 @@ from fsm_llm.core.definitions import (
     AgentError,
 )
 from fsm_llm.core.definitions.executable import PatternEnvelope
+from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.tools import ToolRegistry, require_int_limit
 from fsm_llm.tools.models import handler_tool
 
@@ -76,6 +82,8 @@ __all__ = [
     "NATIVE_REPAIR_TOOL",
     "NATIVE_TURN_TOOL",
     "PLAN_TOOL",
+    "SAMPLE_TOOL",
+    "VOTE_TOOL",
     "applied_primitives",
     "drop_record_value",
     "failed_critical_call",
@@ -95,6 +103,9 @@ CHECK_TOOL = "plan_execute_check"
 DELEGATE_TOOL = "orchestrator_delegate"
 #: The primitive of ``patterns/adapt.json``: every subtask of a decomposition, each a recursive run.
 ADAPT_TOOL = "adapt_subtasks"
+#: The primitives of ``patterns/self_consistency.json``: one sample (a branch of its fan-out) and the vote.
+SAMPLE_TOOL = "self_consistency_sample"
+VOTE_TOOL = "self_consistency_vote"
 #: The primitives of ``patterns/native_fc.json``: apply the reply of each of its three model turns.
 NATIVE_TURN_TOOL = "native_fc_turn"
 NATIVE_FORCED_TOOL = "native_fc_forced"
@@ -164,6 +175,28 @@ def _bind_adapt(agent: PatternAgent) -> _Body:
         max_depth=agent._options["max_depth"],
         holder=run_holder({} if agent._scope is None else agent._scope),
     )
+
+
+def _bind_sample(agent: PatternAgent) -> _Body:
+    scope = {} if agent._scope is None else agent._scope
+    return partial(
+        take_sample,
+        # the one API seam, without the graph's own tools and approver: a sample is a plain FSM run
+        create_api=partial(agent._create_api, with_extras=False),
+        seed=filter_caller_inputs(
+            scope.get(RUN_SEED),
+            side=InputSide.IN_PROCESS,
+            source="SelfConsistencyAgent initial_context",
+            owned=run_owned_keys(pattern_run_output_keys(agent)),
+        ),
+        deadline=scope.get(RUN_DEADLINE, math.inf),
+        timeout_seconds=agent.config.timeout_seconds,
+        holder=run_holder(scope),
+    )
+
+
+def _bind_vote(agent: PatternAgent) -> _Body:
+    return partial(tally, aggregate=agent._callables.get("aggregation_fn"))
 
 
 def _parser(agent: PatternAgent) -> Callable[[str], Any] | None:
@@ -312,6 +345,34 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         description="Run the subtasks of a decomposition, each one level down.",
         runs_tools=False,
     ),
+    # DECISION plan-2026-12-08T223831-e2f26d0e/D-040
+    # A sample is the greeting of ONE one-state FSM, run by a branch of the `parallel` state: it never runs
+    # a turn (the outer conversation would be held for it), takes its seed and clock from the attempt's
+    # scope as `adapt_subtasks` does (D-020), and the vote is a second, critical primitive so that "all
+    # samples failed" and a failing `aggregation_fn` end the run as an `AgentError`. Do NOT make the sample
+    # a graph (a branch of a parallel state is a tool) and do NOT give the sample's API the graph's tools.
+    # See decisions.md D-040.
+    SAMPLE_TOOL: _Primitive(
+        reads=(ContextKeys.TASK, "temperature"),
+        writes=("sample",),
+        bind=_bind_sample,
+        description="Take one sample of the task at a temperature.",
+        runs_tools=False,
+    ),
+    VOTE_TOOL: _Primitive(
+        reads=(ContextKeys.SAMPLE_ENTRIES,),
+        writes=(
+            ContextKeys.SAMPLES,
+            ContextKeys.AGGREGATED_ANSWER,
+            ContextKeys.CONFIDENCE,
+            ContextKeys.ITERATION_COUNT,
+        ),
+        bind=_bind_vote,
+        description="Vote on the samples that came.",
+        runs_tools=False,
+        callables=("aggregation_fn",),
+        critical=True,
+    ),
 }
 
 
@@ -333,6 +394,21 @@ def plan_step_ceiling(max_iterations: int, max_replans: int) -> tuple[int, str]:
     )
 
 
+def _call_targets(state: Mapping[str, Any]) -> Iterator[str]:
+    """The literal ``target`` of a ``call`` state and of the ``map`` and ``branches`` of a ``parallel`` state."""
+    call = state.get("call")
+    parallel = state.get("parallel")
+    applications = [call] if isinstance(call, Mapping) else []
+    if isinstance(parallel, Mapping):
+        applications += [
+            parallel["map"] if isinstance(parallel.get("map"), Mapping) else {},
+            *(b for b in parallel.get("branches") or () if isinstance(b, Mapping)),
+        ]
+    for application in applications:
+        if isinstance(target := application.get("target"), str):
+            yield target
+
+
 def applied_primitives(envelope: PatternEnvelope) -> tuple[str, ...]:
     """The private primitives the file applies (see the module text)."""
     body: Any = envelope.body.fsm
@@ -343,8 +419,7 @@ def applied_primitives(envelope: PatternEnvelope) -> tuple[str, ...]:
         target
         for state in states.values()
         if isinstance(state, Mapping)
-        and isinstance(call := state.get("call"), Mapping)
-        and isinstance(target := call.get("target"), str)
+        for target in _call_targets(state)
     }
     return tuple(name for name in _PRIMITIVES if name in targets)
 

@@ -458,7 +458,7 @@ def _builder_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
             registry, "Compare cities"
         ),
         "agents/prompt-chain": pf.build_prompt_chain_fsm(chain),
-        "agents/self-consistency": fd.build_self_consistency_fsm(),
+        "agents/self-consistency": pf.build_self_consistency_fsm(),
         "agents/debate": pf.build_debate_fsm("Pro", "Con", "Judge", 2),
         "agents/rewoo": pf.build_rewoo_fsm(registry, "Plan then solve", ["city"]),
         "agents/evalopt": pf.build_evalopt_fsm(),

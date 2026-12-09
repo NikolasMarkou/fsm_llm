@@ -27,7 +27,7 @@ Interface contract:
   given) or a ``PatternAgent`` for any other file. ``pins`` is accepted for the registry's call
   and unused: code runs no retained instance.
 - Budgets and cancel: the token is checked before the run and, for an agent class with
-  ``takes_context`` (all but ``self_consistency``, ``swarm`` and ``meta_builder``), between its
+  ``takes_context`` (all but ``swarm`` and ``meta_builder``), between its
   steps. A ``RunCancelledError``, raised or in the ``__cause__`` chain of the agent's error, ends
   ``aborted/cancelled``. ``context.max_seconds`` narrows ``AgentConfig.timeout_seconds`` and
   never widens the host's own; ``context.max_steps`` is a ``ValueError`` (set
@@ -35,7 +35,7 @@ Interface contract:
   ``aborted/budget_spent``, with ``detail["shared_budget"]`` for a spent ``RunContext.budget``.
   Any other error propagates.
 - What reaches the agent: one that takes a context is given the context itself (interface, event
-  log, token, shared ledger); ``self_consistency`` and ``meta_builder`` only the interface and
+  log, token, shared ledger); ``meta_builder`` only the interface and
   the event log; a swarm nothing (its members own theirs). ``tools`` and ``hitl`` come from
   ``RunContext.callables``.
 - ``RunContext.instructions`` (operator text) is put IN FRONT of the host config's
@@ -228,7 +228,6 @@ class PatternExecutable(CodeBackedExecutable):
             lambda: "", name="lookup", description="A stub tool."
         )
         build = {
-            "self_consistency": fsm_definitions.build_self_consistency_fsm,
             "meta_builder": fsm_definitions.build_meta_builder_fsm,
             "parallel_react": lambda: fsm_definitions.build_parallel_react_fsm(stub),
             # the graph react of that agent: the stub tool and its own ``reason``

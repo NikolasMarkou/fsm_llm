@@ -1458,9 +1458,8 @@ fsm_llm.agents.RemoteAgentTool class
 fsm_llm.agents.RetryingToolRegistry class(ToolRegistry)
   def __init__(self, max_retries: int = 2, backoff_seconds: float = 0.0) -> None
   def execute(self, tool_call: ToolCall, *, gated: bool = False) -> ToolResult
-fsm_llm.agents.SelfConsistencyAgent class(BaseAgent)
+fsm_llm.agents.SelfConsistencyAgent class(PatternAgent)
   def __init__(self, config: AgentConfig | None = None, num_samples: int = 5, aggregation_fn: Callable[[list[str]], str] | None = None, max_workers: int = 1, **api_kwargs: Any) -> None
-  def run(self, task: str, initial_context: dict[str, Any] | None = None) -> AgentResult
 fsm_llm.agents.SemanticMemoryStore class
   def __init__(self, embedding_model: str | None = None, persist_path: str | None = None, embed_fn: EmbedFn | None = None, max_entries: int | None = None) -> None
   def add(self, text: str, metadata: dict[str, Any] | None = None, entry_id: str | None = None) -> str
