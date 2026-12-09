@@ -1,46 +1,41 @@
-"""The executable envelope: one JSON document around an FSM body (roadmap E1.1, plan ace7a8c8 C7).
+"""The executable envelope: one JSON document that wraps a runnable body (V1 of its load).
 
 An executable is a header (``schema``, ``schema_version``, ``kind``, ``id``, ``version``,
 ``name``, ``description``, ``contract``, ``requires``, ``capabilities``, ``lifecycle``,
-``variables``, ``metadata``) and a ``body`` that the ``kind`` discriminates: ``fsm`` (``{fsm}``),
-``strategy`` (``{fsm, strategy}``), ``procedure`` (``{fsm, provenance}``) and ``pattern`` (the
-template body of ``executable_pattern``: holes, variants, options, a run block) and ``workflow``
-(the step documents of ``executable_workflow``, run by the workflows adapter). ``FSMDefinition`` and
-``State`` gain no field: ``body.fsm`` is the FSM dict, checked by the body loader (V2, ``core.verify.executable``)
-and loaded exactly as ``API`` loads it by ``instantiate_envelope``.
+``variables``, ``metadata``) and a ``body`` that ``kind`` discriminates: ``fsm`` (``{fsm}``),
+``strategy`` (``{fsm, strategy}``), ``procedure`` (``{fsm, provenance}``), ``pattern`` (the
+template body of ``executable_pattern``) and ``workflow`` (the step documents of
+``executable_workflow``, run by the workflows adapter). ``FSMDefinition`` and ``State`` have
+no field for any of this: ``body.fsm`` is the FSM dict, checked by the body loader (V2,
+``core.verify.executable``) and loaded by ``instantiate_envelope`` exactly as ``API`` loads
+it.
 
-Two identities (roadmap C11): the TEMPLATE identity is ``canonical_digest`` of the envelope's
-canonical dump (``exclude_defaults``, by alias, so a later defaulted field moves nothing), the
-INSTANCE identity is ``definition_digest`` of the instantiated FSM body. ``identity_of`` yields
-both as a ``core.results.Identity`` and is the only non-FSM recipe. The identities and the
-instantiation live in ``executable_instance.py`` (a pure move of plan a555dcfe step 1). A caller's task never enters
-either: ``contract.input_templates`` render caller arguments into an input VALUE, ``variables`` are
-operator values and may not be named like an input (Principle 14).
+``lifecycle``, ``capabilities``, ``contract`` and ``requires`` are CLAIMS of the document,
+never authorization. Document text is data: nothing here executes, imports or resolves it by
+name. A caller's input is data too: ``contract.input_templates`` render caller arguments
+into an input VALUE, and ``variables`` are operator values that may not be named like an
+input.
 
-``lifecycle``, ``capabilities``, ``contract`` and ``requires`` are CLAIMS of the document, never
-authorization. Document text is data: nothing here executes, imports or resolves it by name.
+The two identities (the digest of the document as written, and of the instantiated body) and
+the instantiation are in ``executable_instance``, which imports this module; this module
+never imports it.
 
 Interface contract:
 
-- ``parse_executable(data) -> ExecutableEnvelope``: V1. Raises ``ExecutableDocumentError`` (its
-  ``problems`` are one line per refusal) for a non-mapping, a document nested deeper than
-  ``MAX_DOCUMENT_DEPTH``, an unknown ``kind``, or any model error. Never raises anything else.
-- ``instantiate_envelope(envelope, *, options=None, variables=None) -> (FSMDefinition, record)`` (in
-  ``executable_instance``):
-  ``{{name}}`` placeholders of DECLARED variables are replaced in the string leaves of
-  ``body.fsm`` (never keys; a value is never rescanned); a declared name without a value, a value
-  for an undeclared name, a non-text value, non-empty ``options`` (no kind has an option schema
-  yet) or a body that does not load raise ``InstantiationError``. ``record`` is
-  ``{"options": {}, "variables": {sorted}}``. ``rebuild_instance`` (same module) re-instantiates from a record
-  and raises ``InstanceIdentityMismatchError`` unless the digest equals the logged one.
+- ``parse_executable(data) -> ExecutableEnvelope``: raises ``ExecutableDocumentError`` (its
+  ``problems`` hold one line per refusal) for a non-mapping, a document nested deeper than
+  ``MAX_DOCUMENT_DEPTH``, an unknown ``kind`` or any model error, and nothing else.
 - ``newer_envelope_fields(envelope)``: findings for fields newer than the declared
-  ``schema_version`` (its own table, never ``schema.newer_fields``, which reads ``.version``).
-- ``executable_json_schema()`` / ``schema_text()``: the generated JSON Schema and its canonical
-  text; ``SCHEMA_PATH`` is the shipped file, written by ``python -m tests.executables_corpus
-  --write``, and held equal to the models by a test (its bytes depend on the pinned pydantic).
+  ``schema_version`` (its own table, never ``schema.newer_fields``, which reads
+  ``.version``).
+- ``executable_json_schema()`` and ``schema_text()``: the generated JSON Schema and its
+  canonical text. ``SCHEMA_PATH`` is the shipped file, written by
+  ``python -m tests.executables_corpus --write`` and held equal to the models by a test (its
+  bytes depend on the pinned pydantic).
+- ``scan_placeholders(node)``: the ``{{name}}`` placeholders in the leaves and in the keys.
 
-Imported by name (``from fsm_llm.core.definitions.executable import parse_executable``); neither
-``fsm_llm/__init__.py`` nor ``core/definitions/__init__.py`` imports it.
+Imported by name (``from fsm_llm.core.definitions.executable import parse_executable``);
+neither ``fsm_llm/__init__.py`` nor ``core/definitions/__init__.py`` imports it.
 """
 
 from __future__ import annotations
@@ -300,7 +295,7 @@ class ExecutableEnvelope(_Model):
 
     @model_validator(mode="after")
     def _caller_input_is_data(self) -> Self:
-        """Principle 14: operator variables are never named like a caller's input."""
+        """A caller's input is data: no variable or option is named like one."""
         inputs = set(self.contract.inputs)
         templates = self.contract.input_templates
         if stray := sorted(set(templates) - inputs):

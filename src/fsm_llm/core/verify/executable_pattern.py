@@ -1,31 +1,29 @@
-"""The checks of a ``pattern`` executable that ``load_executable`` adds (plan a555dcfe D-012).
+"""The rules ``load_executable`` adds for a ``pattern`` executable.
 
-``core.verify.executable`` runs the load sequence; this module holds the pattern rules as pure
-functions that return problem lines, so the sequence stays one reading order and the E4.6
-meta-builder can reuse a rule without the whole load. Each rule says which step it belongs to:
+``core.verify.executable`` runs the load sequence; the pattern rules live here as pure
+functions that return problem lines:
 
-- V2 ``build_instances``: the FSM a pattern would run with every default (the DEFAULT instance)
-  and with EVERY variant applied once in declaration order; the caller validates both as it
-  validates an FSM body. An option with no default, a refused variant patch or a hole of the
-  wrong type is one line each (``InstantiationError`` text, which never holds a value).
-- V3 ``handler_names`` and ``hitl_problems``: the handler and hook names a pattern
-  uses, for the caller's resolver, and the rule that holds two things equal: the ``hitl``
-  capability and a ``call`` state that sets ``approval_required``.
-- V4 ``hole_text_problems``: a hole whose option is free text may not stand where instruction
-  text is read; only a declared ``{{variable}}`` is the text channel of a template. The same rule
-  holds for an expression of a template body (``{"$": ...}``, the ``over`` and ``$key`` of a
-  ``$each``) that reads such an option. ``template_problems``: a template header that is not
-  ``{id}`` and an expression that reads an option the schema does not declare (statically, so it
-  needs no default instance).
-- V7 ``model_problems``: what a document written by a model may not carry (hooks, variants, an
-  options schema, and the run fields that name code or the driver channel).
+- V2 ``build_instances``: the FSM a pattern would run with every default (the DEFAULT
+  instance) and with EVERY variant applied once in declaration order; the caller validates
+  both as FSM bodies. An option with no default, a refused variant patch or a hole of the
+  wrong type is one line (``InstantiationError`` text, which never holds a value).
+- V3 ``handler_names`` and ``hitl_problems``: the handler and hook names a pattern uses,
+  for the caller's resolver, and the rule that the ``hitl`` capability and a ``call`` state
+  that sets ``approval_required`` come together.
+- V4 ``hole_text_problems``: a free-text option may not stand where instruction text is
+  read, as a hole or through an expression of a template body (``{"$": ...}``, the ``over``
+  and ``$key`` of a ``$each``); only a declared ``{{variable}}`` is the text channel of a
+  template. ``template_problems``: a template header that is not ``{id}`` and an expression
+  that reads an option the schema does not declare (found statically).
+- V7 ``model_problems``: what a document written by a model may not carry (run hooks,
+  variants, declared options and the run fields that name code or the driver channel).
 
-Interface contract: ``build_instances(envelope, variables) -> PatternInstances`` (never raises;
-``problems`` are ``[body]`` error lines); ``handler_names(envelope) -> list[str]`` (each name once,
-in document order);
-``hitl_problems(envelope, bodies) -> list[str]``; ``hole_text_problems(body) -> list[str]``;
-``template_problems(body) -> list[str]``; ``model_problems(envelope) -> list[str]``. A name that came from a document reaches a line only
-through ``capped_line``. Imports no engine module; lazy like ``core.verify.executable``.
+Interface contract: ``build_instances(envelope, variables) -> PatternInstances`` (never
+raises; ``problems`` are ``[body]`` error lines); ``handler_names(envelope) -> list[str]``;
+``hitl_problems(envelope, bodies)``, ``hole_text_problems(body)``,
+``template_problems(body)`` and ``model_problems(envelope)`` -> ``list[str]``. A name that
+came from a document reaches a line only through ``capped_line``. Imports no engine module;
+lazy like ``core.verify.executable``.
 """
 
 from __future__ import annotations
@@ -140,7 +138,7 @@ def build_instances(
 def handler_names(envelope: PatternEnvelope) -> list[str]:
     """The names *envelope* uses that a resolver must know (V3), each once, in document order.
 
-    ``requires.handlers`` and the run hooks (hooks live in that namespace, D-004).
+    ``requires.handlers`` and the run hooks (hooks live in the ``handlers`` namespace).
     """
     hooks = (hook.hook for hook in envelope.body.run.hooks)
     return list(dict.fromkeys([*envelope.requires.handlers, *hooks]))

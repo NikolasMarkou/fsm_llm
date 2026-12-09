@@ -1,23 +1,16 @@
 """The field-introduction registry: which definition version added each field.
 
-A leaf core module: it imports nothing from ``fsm_llm`` (so ``definitions``
-can import `SCHEMA_VERSION_DEFAULT` from it), never logs and never raises on a
-loaded definition. `newer_fields` returns frozen findings; the loader and the
-validator decide how to report them.
+A leaf core module: it imports nothing from ``fsm_llm`` (so ``definitions`` can import
+``SCHEMA_VERSION_DEFAULT`` from it), never logs and never raises on a loaded definition.
+``newer_fields`` returns frozen findings; the loader and the validator decide how to report
+them.
 
-The tiers are honest but coarse. A field of the 4.0 schema is "4.0": the 2-pass
-package at commit 586f412f (version default "4.0") already declares
-`Transition.llm_description` and `TransitionCondition.evaluation_priority`
-beside the common name/state/transition fields. The fields first seen at the
-"4.1" default (commit 4fb5a8b6: `State.extraction_instructions` and
-`response_instructions`) and every field shipped since (each added as "v4.1
-unchanged", so one tier is all the history supports) are "4.1";
-`State.llm` (the 4.1 field `completion`, renamed at 5.0) is "5.0" and its fields stay "4.1";
-`State.synthesize` and every `SynthesizeConfig` field are "4.2"; `State.call` and every
-`CallStateConfig`, `CallChoose` and `CallTargetsFrom` field are "4.3"; `FSMDefinition.roles`,
-`State.role` and every `Role` field are "4.4". A test walks the annotations
-reachable from `FSMDefinition`, so a field or nested model missing from
-`FIELD_VERSIONS` fails the build.
+``FIELD_VERSIONS`` holds one tier per field of every model reachable from ``FSMDefinition``;
+a test walks the annotations, so a field or nested model missing from the table fails the
+build. The tiers are coarse on purpose: everything the 4.0 schema already had is ``4.0`` and
+everything added during the 4.1 line is ``4.1``. A renamed field takes the tier of its new
+name while the model it holds keeps its own: ``State.llm`` (``completion`` before) is
+``5.0`` and the ``LLMStateConfig`` fields are ``4.1``.
 """
 
 from __future__ import annotations

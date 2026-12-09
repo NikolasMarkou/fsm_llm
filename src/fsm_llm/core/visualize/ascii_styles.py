@@ -1,9 +1,7 @@
 """The three ASCII diagram styles: full, compact and minimal.
 
-Layer ``core`` (plan 0bcc06f1, step 11): split out of ``ascii_render`` as a pure move so
-that module keeps its headroom under the size cap. ``visualize_fsm_ascii`` in
-``ascii_render`` picks one of these generators; the geometry they use is in
-``ascii_layout``.
+``visualize_fsm_ascii`` (``ascii_render``) picks one of these generators; the geometry they
+use is in ``ascii_layout``.
 """
 
 from __future__ import annotations

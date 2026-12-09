@@ -1,11 +1,10 @@
-"""The llm kind's hooks: the lint of its raw state, its result-key and declared-tool
+"""The ``llm`` kind's hooks: the lint of its raw state, its result-key and declared-tool
 readers and its state check.
 
-A leaf core module beside ``kind_call`` (plan baa37f40, step 20.1, D-037): standard library only,
-never logs, imports nothing from ``fsm_llm``. Moved text for text out of ``state_kinds.py``, which
-imports the six names back and builds the ``LLM`` spec from them; the contract of each hook
-is the module docstring of ``state_kinds`` (``lint_raw``, ``raw_result_key``, ``declared_tools``,
-``raw_declared_tools``, ``check_state``).
+A leaf core module beside ``kind_call``: standard library only, never logs, imports nothing
+from ``fsm_llm``. ``state_kinds`` builds the ``LLM`` spec from these hooks; the contract of
+each (``lint_raw``, ``raw_result_key``, ``declared_tools``, ``raw_declared_tools``,
+``check_state``) is in its module docstring.
 """
 
 from __future__ import annotations

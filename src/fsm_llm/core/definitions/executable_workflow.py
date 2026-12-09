@@ -1,39 +1,40 @@
 """The body of a ``workflow`` executable: step documents as data, and the names they hold.
 
-A workflow document (roadmap E5.1, plan 7d9c0955) is an envelope of kind ``workflow`` whose
-``body`` is ``{initial_step_id, steps: {step_id: {type, ...fields}}}``: the ``serialize(callables=)``
-form of a ``WorkflowDefinition`` minus ``workflow_id``, ``name``, ``description`` and ``metadata``,
-which the envelope header carries (``workflow_id`` is ``envelope.id``). The steps stay UNTYPED dicts
-here: core is below ``fsm_llm.workflows``, so the step classes, the loader and V2 (structure) run in
-the workflows adapter, and V1 judges shape and size only.
+The ``body`` is ``{initial_step_id, steps: {step_id: {type, ...fields}}}``: the
+``serialize(callables=)`` form of a ``WorkflowDefinition`` minus ``workflow_id``, ``name``,
+``description`` and ``metadata``, which the envelope header carries (``workflow_id`` is
+``envelope.id``). The steps stay UNTYPED dicts here: core is below ``fsm_llm.workflows``, so
+the step classes, the loader and V2 (structure) run in the workflows adapter, and V1 judges
+shape and size only.
 
-This leaf module holds what core and ``workflows`` both need and must not copy: the two tables of
+This leaf also holds what core and ``workflows`` both need and must not copy: the tables of
 step fields that hold a NAME instead of an object (``STEP_CALLABLE_EXCLUDE_FIELDS``,
-``NAMED_OBJECT_FIELDS``: ``workflows.definitions`` and ``workflows.loader`` import them), the one
-iterative walker over the step documents and the name collector built on it.
+``NAMED_OBJECT_FIELDS``), the keys steps write and the one walker over step documents.
 
 Interface contract:
 
-- ``walk_steps(steps) -> Iterator[(step, level, owner)]``: every step document under the mapping
-  *steps*, the nested ``step`` (a mapping) and ``steps`` (a list of mappings) of a step included, in
-  document order. ``level`` is 1 for a top-level step, ``owner`` the key of the top-level step it sits
-  under. Iterative (no recursion), lazy (a caller stops it), skips what is no mapping; it follows
-  whatever the dict holds, so a caller that was not given a ``WorkflowBody`` bounds it.
-- ``workflow_names(steps) -> WorkflowNames``: the names held by the fields of ``NAMED_OBJECT_FIELDS``
-  (``callables``) and the ``target`` of every ``ExecutableStep`` (``executables``), each sorted and
-  unique. Reads the BODY, never a claim of the header. Non-text values are ignored.
-- ``step_targets(step) -> set[str]``: the step ids a step document routes to (every non-empty text
-  value of a field whose name ends in ``_step_id``, and the values of ``cases``), through the step
-  a ``RetryStep`` wraps: ``WorkflowStep.referenced_step_ids`` read from a document.
-- ``step_writes(step) -> frozenset[str] | None``: the context keys a step document may write, or
-  ``None`` when they cannot be known without running it (an ``action``, an aggregation, any step
-  type this table does not model). ``ExecutableStep`` keys come from ``executable_step_keys``, the
-  ONE table ``workflows.steps.executable`` writes by, so the verifier and the engine cannot drift.
-- ``executable_step_reads(step) -> list``: the context keys an ``ExecutableStep`` document reads (its
-  ``inputs`` values and the keys of its ``input_parts``): the one reader the data-flow rule uses.
-- ``WorkflowBody``: V1. A ``ValueError`` (pydantic wraps it) names keys and levels, never a value of a
-  step. Imports no ``executable`` module. Lazy: nothing at ``import fsm_llm`` loads it, and
-  ``fsm_llm.workflows`` imports only the two tables.
+- ``walk_steps(steps) -> Iterator[(step, level, owner)]``: every step document under the
+  mapping *steps*, the nested ``step`` (a mapping) and ``steps`` (a list) of a step included,
+  in document order. ``level`` is 1 for a top-level step, ``owner`` the key of the top-level
+  step it sits under. Iterative and lazy, skips what is no mapping, and follows whatever the
+  dict holds, so a caller that was not given a ``WorkflowBody`` bounds it.
+- ``workflow_names(steps) -> WorkflowNames``: the names held by ``NAMED_OBJECT_FIELDS``
+  (``callables``) and the ``target`` of every ``ExecutableStep`` (``executables``), each
+  sorted and unique. Reads the BODY, never a claim of the header; non-text is ignored.
+- ``step_targets(step) -> set[str]``: the step ids a step document routes to (every
+  non-empty text value of a field of the step or of its ``config`` whose name ends in
+  ``_step_id``, and the values of ``cases``), through the step a ``RetryStep`` wraps:
+  ``WorkflowStep.referenced_step_ids`` read from a document.
+- ``step_writes(step) -> frozenset[str] | None``: the context keys a step document may write,
+  or ``None`` when they cannot be known without running it (an ``action``, an aggregation,
+  any step type this module does not model). The ``ExecutableStep`` keys are built on
+  ``executable_result_prefixes``, which the step itself writes under, so the verifier and
+  the engine cannot drift.
+- ``executable_step_reads(step) -> list``: the context keys an ``ExecutableStep`` document
+  reads (its ``inputs`` values and the keys of its ``input_parts``).
+- ``WorkflowBody``: V1. A refusal names keys and levels, never a value of a step.
+
+Imports no ``executable`` module. Lazy: nothing at ``import fsm_llm`` loads it.
 """
 
 from __future__ import annotations

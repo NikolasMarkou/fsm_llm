@@ -1,8 +1,4 @@
-"""Graph analysis of ``FSMValidator`` (``GraphMixin``): complexity, cycles, traps, paths.
-
-Layer ``core`` (plan d454fd62, step 75): split out of the old ``fsm_llm.validator``;
-the method bodies are unchanged.
-"""
+"""Graph analysis of ``FSMValidator`` (``GraphMixin``): complexity, cycles, traps, paths."""
 
 from __future__ import annotations
 

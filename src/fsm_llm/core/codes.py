@@ -1,37 +1,34 @@
 """The shared vocabulary of run statuses, reason codes and completion kinds.
 
-The closed vocabularies below are each a ``str`` enum whose values are the strings
-already on the wire (or, for ``Lifecycle`` and ``MessageSource``, the strings of
-the envelope and the event log), so a member and its string are interchangeable
-for ``==``, hashing, ``in``, ``json.dumps`` and pydantic:
+The closed vocabularies below are each a ``str`` enum whose values are the strings on the
+wire, in the executable envelope and in the event log, so a member and its string are
+interchangeable for ``==``, hashing, ``in``, ``json.dumps`` and pydantic:
 
-- ``Status``: how a run or a step ended (``ok``, ``failed``, ``aborted``,
+- ``Status``: how a run, a step or a tool call ended (``ok``, ``failed``, ``aborted``,
   ``running``, ``abstained``).
-- ``Reason``: why, when a status needs one. The 15 reason codes of
-  ``fsm_llm.synthesis`` in their pinned order, plus ``needs_user_input`` and
-  ``cancelled`` (a run stopped from outside).
-- ``CompletionKind``: the ``kind`` of a ``CompletionResponse`` (``calls``,
-  ``final``, ``malformed``).
-- ``Lifecycle``: the lifecycle claim of an executable or a library procedure
-  (``draft``, ``verified``, ``trusted``, ``deprecated``, ``builtin``). A claim,
-  never authorization.
-- ``MessageSource``: who sent a message or an input (``user``, ``run``,
-  ``remote_client``, ``simulator``). ``run/start`` and ``turn/start`` write it;
-  ``message_source`` is the scope a caller sets around its ``converse`` call.
-- ``ToolErrorCode``, ``Purpose`` and ``LlmFailureCode``: why a tool call or a model
-  call failed, and what a model call was for (event log rows 1.15 and 1.16).
+- ``Reason``: why, when a status needs one. The first 15 are the reason codes of
+  ``fsm_llm.synthesis`` in their pinned order.
+- ``CompletionKind``: the ``kind`` of a ``CompletionResponse`` (``calls``, ``final``,
+  ``malformed``).
+- ``Lifecycle``: the lifecycle claim of an executable or a library procedure (``draft``,
+  ``verified``, ``trusted``, ``deprecated``, ``builtin``). A claim, never authorization.
+- ``MessageSource``: who sent a message or an input (``user``, ``run``, ``remote_client``,
+  ``simulator``). ``turn/start`` records it; ``message_source`` is the scope a caller sets
+  around its ``converse`` call.
+- ``ToolErrorCode``, ``Purpose`` and ``LlmFailureCode``: why a tool call failed, what a
+  model call was for and why a model call failed.
 
-Three small pure mappers translate the agents' own vocabularies into it.
-They take plain strings or a bool and import nothing, so this module has no
-dependency on agents or synthesis. The modules that own those vocabularies
-keep their strings; a test (``tests/test_fsm_llm/test_codes.py``) reads them
-and fails when one drifts from the vocabulary here.
+Three pure mappers (``status_of_stop_reason``, ``status_of_tool_status``,
+``approval_code``) translate the agents' own vocabularies into this one. They take plain
+strings or a bool, so this module depends on neither agents nor synthesis. The modules that
+own those vocabularies keep their strings; ``tests/test_fsm_llm/test_codes.py`` fails when
+one drifts from the vocabulary here.
 
-Do not format a member with an f-string or ``str()``: that differs between
-Python versions for a ``str`` mixin enum. Use ``.value``.
+Do not format a member with an f-string or ``str()``: that differs between Python versions
+for a ``str`` mixin enum. Use ``.value``.
 
-Imported by name (``from fsm_llm.core.codes import Status``); ``fsm_llm/__init__.py``
-does not import it. Standard library only.
+Imported by name (``from fsm_llm.core.codes import Status``); ``fsm_llm/__init__.py`` does
+not import it. Standard library only.
 """
 
 from __future__ import annotations
@@ -333,14 +330,12 @@ _TOOL_STATUS_CODES: dict[str, tuple[Status, Reason | None]] = {
 def status_of_stop_reason(stop_reason: str) -> tuple[Status, Reason | None]:
     """Map an agent ``AgentResult.stop_reason`` to a status and a reason.
 
-    Lossy: only a spent ``max_iterations`` budget gets a reason
-    (``budget_spent``), and the kind of budget stays in ``stop_reason``. The
-    other forced stops (``forced_pass``, ``stalled``, ``verification_failed``,
-    ``no_result``, ``gate_failed``, ``truncated``) map to ``failed`` with no
-    reason, and ``ended`` (closed from outside) to ``aborted`` with none;
-    ``stop_reason`` stays the wire field and carries the detail. The
-    ``aborted`` and ``failed`` choices are a judgement a later plan may
-    revise. Raises ``ValueError`` for a value it does not know.
+    Lossy: only a spent ``max_iterations`` budget gets a reason (``budget_spent``), and the
+    kind of budget stays in ``stop_reason``. The other forced stops (``forced_pass``,
+    ``stalled``, ``verification_failed``, ``no_result``, ``gate_failed``, ``truncated``) map to
+    ``failed`` with no reason, and ``ended`` (closed from outside) to ``aborted`` with none;
+    ``stop_reason`` stays the wire field and carries the detail. Raises ``ValueError`` for a
+    value it does not know.
     """
     try:
         return _STOP_REASON_CODES[stop_reason]
@@ -354,14 +349,13 @@ def status_of_stop_reason(stop_reason: str) -> tuple[Status, Reason | None]:
 def status_of_tool_status(tool_status: str) -> tuple[Status, Reason | None]:
     """Map a ``ToolResult.status`` to a status and a reason.
 
-    ``rejected`` is ``failed`` with ``approval_denied``; ``awaiting_approval``
-    is ``running`` with ``approval_required``; ``skipped`` is ``abstained``.
+    ``rejected`` is ``failed`` with ``approval_denied``; ``awaiting_approval`` is ``running``
+    with ``approval_required``; ``skipped`` is ``abstained``.
 
-    ``unknown`` (a timed-out call) is deliberately NOT mapped: it raises
-    ``ValueError``. The call may still be running and may still take effect,
-    so an unknown outcome must not be reported as failed (``failed`` reads as
-    safe to run again; the D-043 rule at ``agents/plan_execute_steps.py``). Any other
-    unrecognised value raises too.
+    ``unknown`` (a timed-out call) is deliberately NOT mapped: it raises ``ValueError``. The
+    call may still be running and may still take effect, so an unknown outcome must not be
+    reported as failed (``failed`` reads as safe to run again). Any other unrecognised value
+    raises too.
     """
     if tool_status == "unknown":
         raise ValueError(

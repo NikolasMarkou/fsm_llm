@@ -49,11 +49,10 @@ def cat(*args: Any) -> str:
 def _membership(needle: Any, haystack: Any) -> bool:
     """``in``: is *needle* in *haystack*.
 
-    On a ``str`` haystack an ``int`` needle (never a ``bool``) is matched by
-    its decimal text, as JavaScript does (``{"in": [5, "a5b"]}`` is True);
-    any other non-``str`` needle is False there. Elsewhere Python membership,
-    False for a haystack without ``__contains__`` or an unhashable probe.
-    Never raises (audit B8).
+    On a ``str`` haystack an ``int`` needle (never a ``bool``) is matched by its decimal text,
+    as JavaScript does (``{"in": [5, "a5b"]}`` is True); any other non-``str`` needle is False
+    there. Elsewhere Python membership, False for a haystack without ``__contains__`` or an
+    unhashable probe. Never raises.
     """
     if isinstance(haystack, str):
         if isinstance(needle, int) and not isinstance(needle, bool):

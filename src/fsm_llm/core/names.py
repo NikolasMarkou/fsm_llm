@@ -1,39 +1,38 @@
-"""One registry primitive for names (roadmap 0.17, contract C10): ``NameRegistry``.
+"""One registry primitive for names: ``NameRegistry``.
 
-A ``NameRegistry[T]`` maps names to objects inside one namespace (``state_kinds``,
-later ``executable_kinds``, ``executable_sources``, ``callables`` and the rest of the
-C10 list). Definitions refer to objects by name only; the registry is where a name
-becomes code, which keeps "no code in a definition" true.
+A ``NameRegistry[T]`` maps names to objects inside one namespace (state kinds, tools,
+executable kinds and sources, handlers, callables). Definitions refer to objects by name
+only; the registry is where a name becomes code, which keeps "no code in a definition" true.
 
 Interface contract:
 
-- ``NameRegistry(namespace, *, entry_point_group=None)``. A registry is a plain
-  instance: a global one is a named module constant, a per-run one is a local. There is
-  no process-wide registry of registries.
+- ``NameRegistry(namespace, *, entry_point_group=None)``. A registry is a plain instance: a
+  global one is a named module constant, a per-run one a local. There is no process-wide
+  registry of registries.
 - ``register(name, obj, *, override=False)``: a taken name is refused with
   ``NameCollisionError`` unless ``override=True``, which replaces it. One OBJECT under a
   second name is refused whatever ``override`` says, so ``name_of`` is unambiguous
-  (identity, ``is``). After ``freeze()`` it raises ``RegistryFrozenError``. A name must
-  be a non-blank ``str`` (``TypeError`` and ``ValueError`` otherwise).
+  (identity, ``is``). After ``freeze()`` it raises ``RegistryFrozenError``. A name must be a
+  non-blank ``str`` (``TypeError`` and ``ValueError`` otherwise).
 - ``get(name, default=None)``, ``resolve(name)`` (``NameNotFoundError`` on a miss),
   ``name in registry``, ``list()`` (sorted names; a pure read), ``items()`` (``(name,
   object)`` pairs in registration order, a snapshot; a replaced name keeps its first
   position), ``name_of(obj)`` (the name or ``None``), ``frozen``, ``namespace``.
-- Entry points: when ``entry_point_group`` names a group, the group is read ONCE, on the
-  first miss of ``get``, ``resolve`` or ``in``, or by ``load_entry_points()`` or
-  ``freeze()`` (a frozen registry is complete). Each entry point ``name = module:attr``
-  registers the loaded object under its name, never overriding: an existing name wins and
-  the entry is warned and skipped; an entry whose load fails is warned once and skipped. A
-  later miss never reloads. ``list()`` shows only what is registered or already loaded.
-  ``entry_point_group=None`` (the default) loads nothing.
+- Entry points: when ``entry_point_group`` names a group, it is read ONCE, on the first
+  miss of ``get``, ``resolve`` or ``in``, or by ``load_entry_points()`` or ``freeze()`` (a
+  frozen registry is complete). Each entry point ``name = module:attr`` registers the loaded
+  object under its name, never overriding: an existing name wins and the entry is warned and
+  skipped; an entry whose load fails is warned once and skipped. A later miss never reloads.
+  ``list()`` shows only what is registered or already loaded. ``entry_point_group=None``
+  (the default) loads nothing.
 - Locking: one leaf lock guards the two dicts; no loader, logger or other callback runs
   under it. A separate re-entrant lock serialises the one entry-point load, so a thread
   that misses while another loads waits for it instead of reporting a false miss, and a
   loaded module may read the same registry without deadlock.
 
-Imported by name (``from fsm_llm.core.names import NameRegistry``);
-``fsm_llm/__init__.py`` does not import it. ``importlib.metadata`` is imported inside
-``load_entry_points``, so importing this module costs nothing.
+Imported by name (``from fsm_llm.core.names import NameRegistry``); ``fsm_llm/__init__.py``
+does not import it. ``importlib.metadata`` is imported inside ``load_entry_points``, so
+importing this module costs nothing.
 """
 
 from __future__ import annotations

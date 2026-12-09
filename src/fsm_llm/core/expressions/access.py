@@ -69,11 +69,10 @@ _ABSENT = object()
 def is_missing(data: dict[str, Any], var_name: Any) -> bool:
     """True when ``var_name`` is absent from ``data``, or holds ``None`` or ``""``.
 
-    Interface contract: ``data`` any mapping, ``var_name`` a (dotted) path as
-    accepted by ``get_var``. Never raises. ``0``, ``False`` and empty
-    containers are present. The single "missing" predicate behind the
-    ``missing`` / ``missing_some`` operators and ``TransitionCondition.
-    requires_context_keys`` (D-013 of plan-2026-09-21T203800-8a03483a).
+    Interface contract: ``data`` any mapping, ``var_name`` a (dotted) path as accepted by
+    ``get_var``. Never raises. ``0``, ``False`` and empty containers are present. This is the
+    one "missing" predicate behind the ``missing`` and ``missing_some`` operators and
+    ``TransitionCondition.requires_context_keys``; do not write a second one.
     """
     value = get_var(data, var_name, _ABSENT)
     return value is _ABSENT or value is None or (isinstance(value, str) and not value)

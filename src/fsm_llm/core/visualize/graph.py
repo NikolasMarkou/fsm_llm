@@ -1,6 +1,5 @@
 """Graph data (``FSMGraph``) and the Mermaid and DOT exporters.
 
-Layer ``core`` (plan d454fd62, step 76): split out of the old ``fsm_llm.visualizer``.
 ``to_mermaid``, ``to_dot`` and the monitor's visualization all read ``build_fsm_graph``.
 """
 

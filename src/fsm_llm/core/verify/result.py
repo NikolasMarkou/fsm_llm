@@ -1,7 +1,4 @@
-"""The result container of one validation run (errors, warnings, info).
-
-Layer ``core`` (plan d454fd62, step 75): split out of the old ``fsm_llm.validator``.
-"""
+"""The result container of one validation run (errors, warnings, info)."""
 
 from __future__ import annotations
 

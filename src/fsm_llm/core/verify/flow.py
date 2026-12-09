@@ -1,13 +1,12 @@
 """Static analysis over FSM graphs: shared components, data flow, liveness.
 
-A pure core module (it imports no subpackage and nothing from the pipeline,
-only `definitions` and the leaf `state_kinds`, the kind registry the result-key
-rule is read from). The validator's trap detection and the data-flow and
-liveness analyses of runtime FSM synthesis (plan 2cefeb61) share one graph
-primitive here, so a graph rule lives once. The analyses take a typed
-`FSMDefinition` and return plain findings; they never log and never raise on a
-definition the loader accepted. `FSMValidator.validate()` calls none of them
-(it must never be stricter than the loader).
+A pure core module (it imports no subpackage and nothing from the engine, only
+``definitions`` and the leaf ``state_kinds``, from which the result-key rule is read). The
+validator's trap detection and the data-flow and liveness analyses share one graph primitive
+here, so a graph rule lives once. The analyses take a typed ``FSMDefinition`` and return
+plain findings; they never log and never raise on a definition the loader accepted.
+``FSMValidator.validate()`` calls neither analysis (it must never be stricter than the
+loader).
 """
 
 from __future__ import annotations
@@ -115,10 +114,10 @@ class FlowFinding:
 def _produced(
     state: State, handler_only: frozenset[str], results: frozenset[str]
 ) -> frozenset[str]:
-    """Keys `state` can write on arrival or while the conversation sits in it
-    (its kind's `produced_keys` hook, which also reads the one minting rule).
-    `results` are the result keys of the definition: classification may write a
-    listed handler-only key, never one of them (D-002 of plan 52ce5464)."""
+    """Keys ``state`` can write on arrival or while the conversation sits in it (its kind's
+    ``produced_keys`` hook). ``results`` are the result keys of the definition:
+    classification may write a listed handler-only key, never one of them.
+    """
     return kind_of(state).produced_keys(state, handler_only, results)
 
 

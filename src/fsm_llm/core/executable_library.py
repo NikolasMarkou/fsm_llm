@@ -1,35 +1,40 @@
 """A small human-named store of executable documents: ``<root>/executables/<name>.json``.
 
-Layer ``core`` (plan 276ef57a, D-037). It shares the name rule, the confinement,
-the exclusive create and the object reader of ``core.fsm_library`` (the same ``LibraryError``).
-The documents are ENVELOPES a model may write (a workflow, an agent preset). A directory registry
-loads a file as OPERATOR origin and never applies V7, so a save is where the model-origin check runs.
+It shares the name rule, the confinement, the exclusive create, the object reader and the
+``LibraryError`` of ``core.fsm_library``. The documents are ENVELOPES a model may write (a
+workflow, an agent preset). A directory registry loads a file as OPERATOR origin and never
+applies V7, so a save is where the model-origin check runs.
 
-Interface contract (``root`` is a path, resolved on each call; nothing is created before a save):
-    - ``executable_path(root, name)`` -> the confined ``<root>/executables/<safe_name>.json``;
-      a symlink anywhere on it is ``unsafe_path``.
+Interface contract (``root`` is a path, resolved on each call; nothing is created before a
+save):
+    - ``executable_path(root, name)`` -> the confined
+      ``<root>/executables/<safe_name>.json``; a symlink anywhere on it is ``unsafe_path``.
     - ``save_executable(root, name, doc, *, allow, bases=None, resolver=None, reserved=(),
-      overwrite=False, adapter=None)`` -> ``SaveResult``. ``allow``, ``bases`` and ``resolver`` are
-      those of ``load_executable(origin="model")`` (a preset needs ``bases`` and e.g.
-      ``namespace_resolver()``, which core cannot import); ``adapter`` is that of
-      ``check_executable`` (V2 of a workflow: the registry's own refusals, so a saved document is one
-      the registry loads; an entry point passes ``adapter_problems`` after importing the package that
-      registers the kind). The ``id`` is set to the name by code. A name equal in any case to
-      an id in ``reserved`` (the built-ins a registry serves) is ``bad_name``. Any error of
-      ``check_executable`` is ``invalid`` and writes nothing; warnings are ``SaveResult.warnings``.
+      overwrite=False, adapter=None)`` -> ``SaveResult``. ``allow``, ``bases`` and
+      ``resolver`` are those of ``load_executable(origin="model")`` (a preset needs
+      ``bases`` and a resolver such as ``namespace_resolver()``, which core cannot import);
+      ``adapter`` is that of ``check_executable`` (V2 of a workflow: the registry's own
+      refusals, so a saved document is one the registry loads; an entry point passes
+      ``adapter_problems`` after importing the package that registers the kind). The ``id``
+      is set to the name by code. A name equal in any case to an id in ``reserved`` (the
+      built-ins a registry serves) is ``bad_name``. Any error of ``check_executable`` is ``invalid`` and
+      writes nothing; warnings are ``SaveResult.warnings``.
     - ``load_executable_doc(root, name)`` -> the stored object, not validated.
-    - ``refuse_reserved(path, reserved)`` -> ``None``, or ``LibraryError`` ``bad_name`` when the stem of
-      ``path`` equals in any case an id of ``reserved``: the one rule ``save_executable`` and a
-      caller's early check share.
-    - ``executables_dir(root)`` -> the confined ``<root>/executables`` directory, or ``None`` when
-      it does not exist (it is never created); a symlink on the way is ``unsafe_path``. The one
-      way a runner or a builder finds the files of a library.
-    - ``executables_path(root)`` -> the same confined path whether or not it exists yet (the monitor
-      names it as a registry source before the first save creates it).
-    - ``list_executables(root, *, bases=None, resolver=None, adapter=None)`` -> ``[{name, kind,
-      valid, mtime, description}]`` by name; ``valid`` is "loads as an operator document" (no
-      allow-list; with ``adapter`` the registry's own structure check is part of it).
-A file edited by hand after the save is operator input at load; the residuals of ``fsm_library`` hold.
+    - ``refuse_reserved(path, reserved)`` -> ``None``, or ``LibraryError`` ``bad_name`` when
+      the stem of ``path`` equals in any case an id of ``reserved``: the one rule of
+      ``save_executable`` and of a caller's early check.
+    - ``executables_dir(root)`` -> the confined ``<root>/executables`` directory, or
+      ``None`` when it does not exist (it is never created); a symlink on the way is
+      ``unsafe_path``. The one way a runner or a builder finds the files of a library.
+    - ``executables_path(root)`` -> the same confined path whether or not it exists yet (a
+      caller can name it as a registry source before the first save).
+    - ``list_executables(root, *, bases=None, resolver=None, adapter=None)`` ->
+      ``[{name, kind, valid, mtime, description}]`` by name; ``valid`` is "loads as an
+      operator document" (no allow-list; with ``adapter`` the registry's own structure check
+      is part of it).
+
+A file edited by hand after the save is operator input at load; the residuals of
+``fsm_library`` hold here too.
 """
 
 from __future__ import annotations

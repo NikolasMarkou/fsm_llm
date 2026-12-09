@@ -8,12 +8,32 @@ from typing import Any
 
 
 def soft_equals(a: Any, b: Any) -> bool:
-    """
-    Implement the '==' operator with loose, JavaScript-flavoured coercion.
+    """Implement the ``==`` operator with loose, JavaScript-flavoured coercion.
 
-    The coercion is *inspired by* JavaScript equality but deliberately
-    diverges from it in two places (the ``None`` guards and the bool-vs-string
-    rule); see Note for the rules that actually apply.
+    It deliberately differs from JavaScript on ``None``, on a bool against a string and on
+    the case of two strings. The rules below are checked in order; the FIRST match wins:
+
+    1. Either value is a ``bool``:
+
+       - the other is ``None``: identity, so ``soft_equals(True, None)`` is False.
+       - the other is a ``str``: both are rendered with ``str()`` and compared LOWERCASED.
+         This accepts the lowercase JSON booleans models emit: ``soft_equals(True, "true")``
+         is True, ``soft_equals(True, "1")`` is False.
+       - otherwise both are coerced with ``bool()``, so ``soft_equals(True, 1)`` is True.
+
+    2. Both are ``str``: case-INSENSITIVE comparison (model casing varies; use ``===`` when
+       case matters).
+
+    3. Exactly one is a ``str``: False when the other is ``None`` (an unset variable never
+       equals the string ``"None"``), else a case-SENSITIVE ``str(a) == str(b)``.
+
+    4. Otherwise: Python equality.
+
+    Rules 3 and 4 also accept numerically equal operands (``_numeric_equal``: ``1.0 == "1"``),
+    so ``==`` agrees with ``<=``/``>=`` on a number against a numeric string; those two accept
+    some pairs ``==`` refuses (see ``_numeric_equal``). A ``bool`` and two strings are never
+    numerically coerced: ``"01" == "1"`` is False, because zip codes and account numbers are
+    strings whose leading zeros matter.
 
     Args:
         a: First value to compare
@@ -33,40 +53,6 @@ def soft_equals(a: Any, b: Any) -> bool:
         False
         >>> soft_equals("hello", "hello")
         True
-
-    Note:
-        The rules are checked in this order — the FIRST match wins:
-
-        1. Either value is a ``bool``:
-
-           - and the other is ``None`` -> identity, so ``soft_equals(True,
-             None)`` is False.
-           - and the other is a ``str`` -> both are rendered with ``str()``
-             and compared LOWERCASED. This is a *string* comparison, not a
-             bool coercion: ``soft_equals(True, "true")`` is True but
-             ``soft_equals(True, "1")`` is False. The rule exists to accept
-             the lowercase JSON booleans LLMs emit, not to mimic JS.
-           - otherwise -> both are coerced with ``bool()``, so
-             ``soft_equals(True, 1)`` is True.
-
-        2. Both values are ``str`` -> case-INSENSITIVE comparison (LLM
-           casing varies; use ``===`` when case matters).
-
-        3. Exactly one value is a ``str`` -> False if the other is ``None``
-           (see the D-017 guard below), otherwise a case-SENSITIVE
-           ``str(a) == str(b)``, so ``soft_equals("5", 5)`` is True.
-
-        4. Otherwise -> standard Python equality.
-
-        Rules 3-4 also accept numerically equal operands (``_numeric_equal``:
-        ``1.0 == "1"``), so ``==`` agrees with ``<=``/``>=`` on mixed
-        number/string operands only. ``<=``/``>=`` go further (two strings
-        and a bool against a numeric string, see ``_numeric_equal``), so they
-        accept some pairs that ``==`` refuses. Rule 1 (any ``bool``) is never
-        numerically coerced, and rule 2 (two strings) never is either:
-        ``"01" == "1"`` is False, as in JavaScript, because identifiers such
-        as zip codes and account numbers are strings whose leading zeros
-        matter.
     """
     # Boolean comparison — guard None, handle bool+string ("true"==True)
     if isinstance(a, bool) or isinstance(b, bool):
@@ -249,18 +235,16 @@ def _holds_pairwise(
 def _numeric_equal(a: Any, b: Any) -> bool:
     """True when both sides are ``float()``-able and equal (``1`` and ``"1.0"``).
 
-    Interface contract: ``a``/``b`` any values; never raises (an uncoercible
-    side, including ``None``, is simply not numerically equal). Shared by
-    ``soft_equals`` (rules 3-4 only: never two strings, never a ``bool``) and
-    ``<=``/``>=`` (any pair). The three agree on a number against a numeric
-    string (D-013 of plan-2026-09-21T203800-8a03483a, superseding the earlier
-    D-023 that kept ``soft_equals`` out of it) but NOT everywhere: ``<=``/``>=``
-    also accept two numeric strings spelled differently (``"01" <= "1"``,
-    ``"1" >= "1.0"``) and a ``bool`` against a numeric string (``True <= "1"``),
-    all of which ``==`` rejects. ``<`` and ``>`` never use this helper, but gate
-    their own string operands the same way (padding trimmed). A
-    ``str`` side must be a plain decimal/scientific literal
-    (``_PLAIN_NUMBER_RE``); ``"1_000"``, ``" 1 "``, ``"inf"`` are not numbers.
+    Interface contract: ``a``/``b`` any values; never raises (an uncoercible side, ``None``
+    included, is not numerically equal). A ``str`` side must be a plain decimal or scientific
+    literal (``_PLAIN_NUMBER_RE``): ``"1_000"``, ``" 1 "`` and ``"inf"`` are not numbers.
+
+    Shared by ``soft_equals`` (rules 3-4 only: never two strings, never a ``bool``) and
+    ``<=``/``>=`` (any pair). The three agree on a number against a numeric string but NOT
+    everywhere: ``<=``/``>=`` also accept two numeric strings spelled differently
+    (``"01" <= "1"``, ``"1" >= "1.0"``) and a ``bool`` against a numeric string
+    (``True <= "1"``), all of which ``==`` rejects. ``<`` and ``>`` never use this helper, but
+    gate their own string operands the same way (padding trimmed).
     """
     # DECISION plan-2026-09-21T203800-8a03483a/D-048: a string operand must
     # be a PLAIN decimal/scientific literal. Do NOT go back to bare `float()`
@@ -306,13 +290,11 @@ _PLAIN_NUMBER_RE = re.compile(
 def _number(value: Any) -> float:
     """The one operand coercion of the arithmetic operators.
 
-    Interface contract: ``value`` any object; returns a ``float``. A ``str``
-    must be a plain number after ``strip()`` (``_PLAIN_NUMBER_RE``, the rule
-    ``<`` and ``>`` apply to a string side: not "inf", "nan", "1_000" or
-    non-ASCII digits); anything else raises ``ValueError`` whose text names no
-    value. Every other type goes through ``float()`` as before (``int``,
-    ``float``, ``bool``), so ``None`` and containers raise ``TypeError``. The
-    caller is ``evaluate_logic``, which reads either error as UNDEFINED.
+    Interface contract: ``value`` any object; returns a ``float``. A ``str`` must be a plain
+    number after ``strip()`` (``_PLAIN_NUMBER_RE``, the rule ``<`` and ``>`` apply to a string
+    side: not "inf", "nan", "1_000" or non-ASCII digits), else ``ValueError`` whose text
+    names no value. Every other type goes through ``float()``, so ``None`` and containers raise
+    ``TypeError``. The caller is ``evaluate_logic``, which reads either error as UNDEFINED.
     """
     # DECISION plan-2026-11-28T050702-8525c797/D-008: ONE numeric-string rule
     # for every JsonLogic operand. Do NOT go back to bare `float()` in `+ - * /

@@ -1,10 +1,9 @@
 """The redaction walk: replace secret-shaped context values before they are logged.
 
-Layer ``core`` (plan d454fd62, step 95): moved down verbatim from ``fsm_llm.context.filtering``
-so the tool layer (``fsm_llm.tools.arguments.redact_secret_entries``) reads it without importing
-``context``, a sibling layer. ``redact_context`` is the one redaction walk of the CLI log dump
-and of the tool registry's debug logs; it replaces a matched value and keeps the key.
-Imports the kernel only (``constants``, ``logging``).
+``redact_context`` is the walk behind the CLI context dump, the tool and field debug logs
+and the event log; it replaces a matched value and keeps the key. It lives in ``core`` so
+the tool layer can use it without importing ``context``, a sibling layer. Imports the kernel
+only (``constants``, ``logging``).
 """
 
 from __future__ import annotations

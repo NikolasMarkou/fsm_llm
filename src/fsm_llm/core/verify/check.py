@@ -1,10 +1,11 @@
 """``check_fsm``: the one real check of an FSM definition, composed from the parts that exist.
 
-Layer ``core`` (plan 276ef57a, step 2). Three consumers need the same answer to "is this FSM
-sound": the meta-builder judge and its repair loop, the library save and the monitor validate
-route. The answer composes the loader (``FSMDefinition``), ``FSMValidator``, the data-flow and
-liveness analyses of ``flow`` and three model-free rules of this module. ``FSMValidator.validate()``
-stays what it was (never stricter than the loader) and ``fsm-llm-validate`` is unchanged.
+The meta-builder judge and its repair loop, the library save and the monitor validate route
+need the same answer to "is this FSM sound". It composes the loader (``FSMDefinition``),
+``FSMValidator``, the data-flow and liveness analyses of ``flow``, the model-free rules of
+this module and the role rules of ``roles``. These checks stay outside
+``FSMValidator.validate()``, which is never stricter than the loader. ``check_executable``
+gives an executable document the same report shape.
 """
 
 from __future__ import annotations
@@ -510,41 +511,44 @@ def check_fsm(
     Interface contract (callers: the meta-builder judge, the library save, the monitor
     validate route):
         data: any value, never mutated. ``inputs``: key names the driver provides at the
-        initial state. Returns a ``CheckReport``. Errors: a loader or validator error, an
-        FSM that does not load, a flow defect of ``_FLOW_ERRORS`` (data-flow and liveness).
-        Warnings: validator warnings, ``bulk-extraction``, ``path-exceeds-budget`` and the
-        rules ``hollow-state`` (a state declares required_context_keys and every edge out of
-        it is unconditional), ``silent-state`` (no response_instructions; a router that
-        extracts nothing and tests a value on every edge is exempt), ``negation-operands``
-        (``!`` or ``!!`` with more than one operand: ``!`` reads only the first, ``!!`` is
-        always false) and
-        ``pass-through-gate`` (every edge out of a non-initial state waits only for keys
-        that every path into it already collected) and ``narration-state`` (a non-initial
-        state that only narrates, no ``?`` or word "ask" and no extraction, whose winning
-        edge has no gate, so it moves on at the user's next message; a note: never repaired,
-        never an error, never in ``FSMValidator.validate()``) and ``redundant-gate`` (a state with an
-        edge that has a condition and another edge to the SAME target that has none, nothing able
-        to win between them: the state goes there whether or not the condition holds) and
-        ``unused-role`` (an entry of ``roles`` that no state names with ``role``: a repairable
-        warning of ``roles.py``, only for a definition that declares roles). A gate on
-        ``exists`` is a gate. The flow and rule findings run only on a definition that
-        loads.
+        initial state. Returns a ``CheckReport``. The flow and rule findings run only on a
+        definition that loads.
 
-        ``catalog``: ``None`` (the default) judges nothing about the host, so a report is
-        byte for byte what it was before the argument existed. A host ``RoleCatalog`` (or any
-        object with ``facts()``, such as the names-only ``roles.RoleFacts`` of the monitor and
-        the builders, or a plain mapping of the frozen facts shape) adds the role
-        catalog rules of ``roles.py`` for a definition that declares roles: the errors
-        ``role-connection-unknown``, ``role-tool-unknown``, ``role-approval-unknown`` and
-        ``role-flagged-tool-no-approval`` and the warnings ``role-side-effect-unapproved`` and
-        ``role-taint`` (a note, never repaired). A definition with no roles is reported the
-        same with or without a catalog.
+        Errors: a loader or validator error, an FSM that does not load, and a flow defect of
+        ``_FLOW_ERRORS`` (data flow and liveness).
 
-        ``options``: the template options (only for a template document, one with a top-level
-        ``template`` header: it is EXPANDED first, so the report judges the definition that
-        runs, ``core/definitions/expand.py``; a failed expansion is one ``structure`` error
-        finding that starts with "Template expansion failed"). A document with no header is
-        checked exactly as before.
+        Warnings: the validator's, the other flow codes (such as ``bulk-extraction`` and
+        ``path-exceeds-budget``) and these rules:
+
+        - ``hollow-state``: ``required_context_keys`` declared and every edge out
+          unconditional.
+        - ``silent-state``: no ``response_instructions`` (a router, which extracts nothing and
+          tests a value on every edge, is exempt).
+        - ``negation-operands``: ``!`` or ``!!`` with more than one operand (``!`` reads only
+          the first, ``!!`` is then always false).
+        - ``pass-through-gate``: every edge out of a non-initial state waits only for keys
+          every path into it already collected.
+        - ``narration-state``: a non-initial state that only narrates (no ``?`` or word "ask",
+          no extraction) and whose winning edge has no gate, so it moves on at the user's next
+          message. A note: never repaired.
+        - ``redundant-gate``: an edge with a condition and another to the SAME target with
+          none, nothing able to win between them.
+        - ``unused-role``: a ``roles`` entry no state names.
+
+        A bare existence gate (keys, no ``logic``) counts as a gate.
+
+        ``catalog``: ``None`` (the default) judges nothing about the host. A ``RoleCatalog``,
+        any object with ``facts()`` (such as ``roles.RoleFacts``) or a mapping of the facts
+        shape adds the role catalog rules of ``roles.py`` for a definition that declares
+        roles: the errors ``role-connection-unknown``, ``role-tool-unknown``,
+        ``role-approval-unknown``, ``role-flagged-tool-no-approval`` and
+        ``role-approval-without-tools`` and the warnings ``role-side-effect-unapproved`` and
+        ``role-taint`` (a note, never repaired). A definition with no roles gets the same
+        report with or without a catalog.
+
+        ``options``: template options. A document with a top-level ``template`` header is
+        EXPANDED first, so the report judges the definition that runs; a failed expansion is
+        one ``structure`` error starting "Template expansion failed".
 
         Never raises for a document; a MALFORMED ``catalog`` (a host bug) raises
         ``ValueError`` before anything is checked.

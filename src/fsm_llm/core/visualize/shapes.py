@@ -1,6 +1,5 @@
 """Shape checks and small readers shared by the ASCII renderer and the graph exporters.
 
-Layer ``core`` (plan d454fd62, step 76): split out of the old ``fsm_llm.visualizer``.
 ``_require_definition_shapes``, ``_require_initial_state`` and
 ``_require_valid_transition_targets`` are the one malformed-input contract of every
 renderer; the rest reads the optional state fields.
@@ -15,27 +14,30 @@ _DEFAULT_NAME = "Unnamed FSM"
 
 
 def _transitions_of(state: dict[str, Any]) -> list[dict[str, Any]]:
-    """A state's transitions, with an explicit ``"transitions": null`` read as
-    none (C9: ``.get(k, [])`` returns that ``None`` and every style crashed).
+    """A state's transitions, with an explicit ``"transitions": null`` read as none
+    (``.get(k, [])`` would return that ``None``).
+
     Any other value is returned as is, so a falsy non-list (``{}``, ``""``) reaches
-    ``_require_definition_shapes`` and is refused, not read as terminal."""
+    ``_require_definition_shapes`` and is refused, not read as terminal.
+    """
     transitions = state.get("transitions")
     return [] if transitions is None else transitions
 
 
 def _one_line(value: Any, default: str) -> str:
-    """``value`` as a single display line: whitespace runs (newlines included)
-    collapse to one space, so a multi-line FSM name cannot break the header
-    box (C9); a missing/blank value falls back to ``default``."""
+    """``value`` as a single display line: whitespace runs (newlines included) collapse to one
+    space, so a multi-line FSM name cannot break the header box; a missing or blank value
+    falls back to ``default``.
+    """
     return " ".join(str(value).split()) if value else default
 
 
 def _role_tag(role: Any) -> str:
     """``[role: name]``, the text of the role mark in every rendering, ``""`` for no role.
 
-    The one place the mark is spelled: the Mermaid, DOT and ASCII renderers (plan
-    32019baf, step 18) call it only for a state that wears a role, so a state with
-    no role adds no byte to any output. A value that is not non-empty text is no role.
+    The one place the mark is spelled: the Mermaid, DOT and ASCII renderers call it only for
+    a state that wears a role, so a state with no role adds no byte to any output. A value
+    that is not non-empty text is no role.
     """
     return f"[role: {_one_line(role, '')}]" if role and isinstance(role, str) else ""
 
@@ -108,21 +110,19 @@ def _require_definition_shapes(states: Any) -> None:
 def _require_text_fields(fsm_data: dict[str, Any]) -> None:
     """Reject a definition whose optional text fields hold something but text.
 
-    Every style of ``visualize_fsm_ascii`` reads these fields as text (a ``None``
-    or an absent one is read as empty), so a number or a list was an
-    ``AttributeError`` in the full and compact styles and was rendered in
-    ``minimal``. Called after ``_require_definition_shapes``, by the ASCII
+    Every style of ``visualize_fsm_ascii`` reads these fields as text (a ``None`` or an
+    absent one is read as empty). Called after ``_require_definition_shapes``, by the ASCII
     renderer only: the graph exporters refuse the same input through pydantic.
 
     Args:
-        fsm_data: the whole FSM definition; ``_require_definition_shapes`` has
-            already passed over its ``states``.
+        fsm_data: the whole FSM definition; ``_require_definition_shapes`` has already
+            passed over its ``states``.
 
     Raises:
-        ValueError: ``description``, ``purpose`` or ``persona`` of the
-            definition, ``description`` or ``purpose`` of a state, or
-            ``description`` of a transition is not text. The message names the
-            field and, for a state or a transition, the state.
+        ValueError: ``description``, ``purpose`` or ``persona`` of the definition,
+            ``description`` or ``purpose`` of a state, or ``description`` of a transition
+            is not text. The message names the field and, for a state or a transition,
+            the state.
     """
 
     def check(owner: dict[str, Any], field: str, where: str) -> None:

@@ -1,51 +1,45 @@
 """The rules the result-key kinds share, and the home of the ``call`` kind's hooks.
 
 A leaf core module like ``state_kinds`` (standard library only, never imports a
-``fsm_llm`` module, never logs): ``state_kinds`` imports it, so it can import
-nothing back (it takes what it needs from ``state_kinds`` as arguments).
+``fsm_llm`` module, never logs): ``state_kinds`` imports it, so it can import nothing back
+(it takes what it needs from ``state_kinds`` as arguments).
 
 Interface contract:
 
-- ``check_result_edges(definition, state, evaluator, logic_keys, *, kind,
-  producer, outcome, result_key, on_failure, inputs, return_names,
-  return_entry, samples, owned)``: the loader's cross-state edge rule of a kind
-  whose driver writes ``context[result_key]`` after the state was entered
-  (``synthesize`` today). Returns a message (without the ``State '<id>':``
-  prefix) or ``None``. *definition* and *state* are read by ``getattr``;
+- ``check_result_edges(definition, state, evaluator, logic_keys, *, kind, producer, outcome,
+  result_key, on_failure, inputs, return_names, return_entry, samples, owned)``: the
+  loader's cross-state edge rule of a kind whose driver writes ``context[result_key]``
+  after the state was entered (``synthesize`` and ``call``). Returns a message (without the
+  ``State '<id>':`` prefix) or ``None``. *definition* and *state* are read by ``getattr``;
   *evaluator* is the real ``TransitionEvaluator`` (``transition_passes`` and
-  ``winning_targets``) and *logic_keys* is
-  ``definitions.logic_referenced_keys`` (handed in: this leaf cannot import
-  them); *samples* is the tuple of ``(label, result)`` the edges are run on
-  (``None`` is "no result yet", each result has a ``status``); *owned* is a
-  zero-argument callable returning ``{result key: label}`` of the whole
-  definition (``state_kinds.owned_result_keys``), called only when the edge
-  rules passed. The four wording parameters name the kind in the messages:
-  *kind* (``synthesize``), *producer* (``the runner`` for synthesize: loader wording recorded as wire text), *outcome* (``the
-  procedure``) and *return_entry* (``return_keys``, the label of the
-  *return_names* list). Never raises on a loaded state.
+  ``winning_targets``) and *logic_keys* is ``definitions.logic_referenced_keys`` (handed
+  in: this leaf cannot import them); *samples* is the tuple of ``(label, result)`` the edges
+  are run on (``None`` is "no result yet", each result has a ``status``); *owned* is a
+  zero-argument callable returning ``{result key: label}`` of the whole definition
+  (``state_kinds.owned_result_keys``), called only when the edge rules passed. The wording
+  parameters *kind*, *producer*, *outcome* and *return_entry* (the label of the
+  *return_names* list) name the kind in the messages, which are wire text. Never raises on a
+  loaded state.
 - ``CALL_SAMPLES``: the sample results the loader runs a call state's edges on (``None`` is
-  "no result yet"), shaped as the engine writes ``call_result`` (the C13 projection
-  ``{status, reason, target, template_identity, instance_identity}``; the strings are the
+  "no result yet"), shaped as the engine writes ``call_result``
+  (``{status, reason, target, template_identity, instance_identity}``; the strings are the
   wire values of ``codes.Status`` and ``codes.Reason``, pinned by ``test_codes``).
 - ``call_check_state(state)``: the call kind's ``check_state`` (a message or ``None``).
-- ``call_check_definition(definition, state, evaluator, logic_keys, owned)``: the call
-  kind's ``check_definition``: ``check_result_edges`` in the call wording over the state's
-  ``call`` config (read by ``getattr``; its ``choose`` key is a read, not a result key).
-- ``call_read_keys(state)``: the call kind's ``read_keys``: the keys its ``inputs`` read (the list
-  form names them, a mapping of expressions reads them, a string names the key of the argument
-  object: ``CallStateConfig.input_reads``) then its
-  ``choose`` key (duplicates dropped), the keys G3 must find declared on arrival.
-- ``call_raw_declared_targets(state)``: the call kind's ``raw_declared_targets``: the executable ids a
-  RAW call state names (its ``target``, every ``choose.targets`` entry, the ``choose.fallback``),
-  one entry each, ``None`` for a value with no readable name (not a non-empty string). Never
-  raises on a raw dict; a value the loader refuses (a ``choose`` that is not an object, a
-  ``targets`` that is not a list) is one ``None`` entry, so a caller that judges names fails
-  closed. Read by V7 (``core/verify/executable.py``) and gate G5.
+- ``call_check_definition(definition, state, evaluator, logic_keys, owned)``:
+  ``check_result_edges`` in the call wording over the state's ``call`` config (its
+  ``choose`` key is a read, not a result key).
+- ``call_read_keys(state)``: the keys its ``inputs`` read (``CallStateConfig.input_reads``:
+  the list form names them, a mapping of expressions reads them, a string names the key of
+  the argument object), then its ``choose`` key, duplicates dropped.
+- ``call_raw_declared_targets(state)``: the executable ids a RAW call state names (its
+  ``target``, every ``choose.targets`` entry, the ``choose.fallback``), one entry each,
+  ``None`` for a value that is not a non-empty string. Never raises; a value the loader
+  refuses (a ``choose`` that is no object, a ``targets`` that is no list) is one ``None``
+  entry, so a caller that judges names fails closed. Read by V7 and gate G5.
 - ``call_raw_result_key(state, services)`` and ``call_lint_raw(state_id, state, fsm_data,
-  services)``: the raw twins the validator reads (the result key a call state writes, a
-  WARNING when its ``choose`` key can be written by nothing). Never raise on a raw dict
-  (a malformed value is the loader's refusal to report, not the lint's); never stricter than
-  the loader.
+  services)``: the raw twins the validator reads (the result key a call state writes, and
+  its warnings). Never raise on a raw dict (a malformed value is the loader's refusal to
+  report) and never stricter than the loader.
 """
 
 from __future__ import annotations
@@ -356,13 +350,12 @@ def _declared_names(state: Any) -> set[str]:
 def call_lint_raw(
     state_id: str, state: dict[str, Any], fsm_data: dict[str, Any], services: Any
 ) -> list[str]:
-    """Two WARNINGS (never an error): a call state that shares its result key with an earlier
-    call state (D-025), and a call state whose ``choose`` key nothing can write.
+    """Two WARNINGS, never an error, for one RAW call state.
 
-    The key is written by a handler (then ``handler_only_keys`` should list it) or by an
-    extraction of an earlier state; a call state declares no extraction of its own. With no
-    value the call takes its ``fallback`` or ends ``failed`` (``unknown_target``). Quiet for
-    any raw shape the loader refuses.
+    An earlier call state writes the same result key; or the ``choose`` key is extracted by
+    no state and not listed in ``handler_only_keys`` (with no value the call takes its
+    ``fallback`` or ends ``failed``, ``unknown_target``). The second rule does not see a
+    ``set`` or a ``returns`` that writes the key. Quiet for a raw shape the loader refuses.
     """
     return [
         *_shared_key_lint(state_id, state, fsm_data, services),

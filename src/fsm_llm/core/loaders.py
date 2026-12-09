@@ -1,7 +1,4 @@
-"""Loading FSM definition files.
-
-Layer ``core`` (plan d454fd62, step 72): split out of the old ``fsm_llm.utilities``.
-"""
+"""Loading FSM definition files (layer ``core``)."""
 
 from __future__ import annotations
 

@@ -1,7 +1,6 @@
-"""``FSMValidator``: the validation run (schema, structure, graph) and ``validate_fsm_from_file``.
-
-Layer ``core`` (plan d454fd62, step 75): the shell of the old ``fsm_llm.validator``; the
-structure checks are ``StructureMixin`` and the graph analysis ``GraphMixin``.
+"""``FSMValidator``: the validation run (schema, structure, graph) and
+``validate_fsm_from_file``. The structure checks are in ``StructureMixin`` and the graph
+analysis in ``GraphMixin``.
 """
 
 from __future__ import annotations

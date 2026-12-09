@@ -1,75 +1,82 @@
-"""``load_executable``: the load sequence V1 to V5 and V7 of an executable (roadmap 6.5.6, E1.3).
+"""``load_executable``: the load sequence V1 to V5 and V7 of an executable document.
 
-One call reports EVERY failure it can find in a document, each message tagged by its step:
-``[schema]`` (V1: the generated models, ``parse_executable``; a failure ends the call), ``[body]``
-(V2: ``FSMValidator`` over the FSM body, errors and warnings copied), ``[variables]`` and
-``[inputs]`` (V4: variables and the Principle 14 rule: no caller input renders into instruction or
-persona text), ``[contract]`` (V5: the data-flow and liveness analyses against the declared
-contract, WARNINGS only, so a built-in is never refused by a finding), ``[names]`` (V3: the
-llm tool names and the ``roles`` tool names against ``requires.tools``, and every
-required name through an injected resolver) and ``[model]`` (V7, only for ``origin="model"``). V6 (strict mode) is not built.
+One call reports EVERY failure it can find, each line tagged by its step: ``[schema]`` (V1,
+``parse_executable``; a failure ends the call), ``[body]`` (V2, ``FSMValidator`` over the
+FSM body, errors, warnings and info copied), ``[variables]`` and ``[inputs]`` (V4: no caller
+input renders into instruction or persona text), ``[contract]`` (V5, the data-flow and
+liveness analyses against the declared contract; WARNINGS only for an FSM body, so a
+built-in is never refused by such a finding), ``[names]`` (V3: the llm tool names and the
+``roles`` tool names against a listed ``requires.tools``, and every required name through
+the injected resolver) and ``[model]`` (V7, only for ``origin="model"``). V6 (strict mode)
+is not built.
 
-A ``workflow`` document (plan 7d9c0955 D-006) takes its own rules, read from the BODY and never from
-a claim: names, placeholders, the host-bound fields, the data-flow rule (V5, an ERROR: a key read that
-no earlier step writes, plan 276ef57a D-037) and, for a model, a closed list of step types
-(``core.verify.executable_workflow``); V2 for it runs in the workflows adapter.
+A ``workflow`` document has rules of its own, read from the BODY
+(``core.verify.executable_workflow``; there V5 is an error); its V2 runs in the workflows
+adapter.
 
-A ``pattern`` document (plan a555dcfe D-012) takes the same sequence over INSTANCES: V2 checks the
-default instance (every option at its default, every variant unselected) and the instance with
-every variant applied once, each as an FSM body, and a template with a required option (no default)
-is one ``[body]`` error; V4 refuses a ``{{name}}`` that is not a declared variable and a hole of a
-free-text option under an instruction-text key; V3 resolves the handler and hook names
-it uses and holds the ``hitl`` capability and a ``call`` state that sets ``approval_required``
-equal; V7 refuses what binds code. The rules live in ``core.verify.executable_pattern``. NO name of a
-pattern resolves without a resolver: a pattern that uses any handler or hook name and gets
-none is refused.
+A ``pattern`` document takes the sequence over INSTANCES
+(``core.verify.executable_pattern``): V2 checks the default instance and, when it has
+variants, the one with every variant applied; V4 also refuses a ``{{name}}`` that is not a
+declared variable and a free-text option in instruction text; V3 also resolves its handler
+and hook names and holds the ``hitl`` capability and a ``call`` state that sets
+``approval_required`` equal; V7 also refuses what binds code.
 
 Interface contract:
 
 ``load_executable(data, *, variables=None, resolver=None, origin="operator", allow=None,
-bases=None)
--> (envelope | None, FSMValidationResult)``.
+bases=None, base_unavailable=False) -> (envelope | None, FSMValidationResult)``.
 
-- ``data``: anything; a non-document, a document nested too deep or one the models refuse is an
-  invalid result, never an exception. The envelope is returned only when the result is valid.
+- ``data``: anything; a non-document, a document nested too deep or one the models refuse is
+  an invalid result, never an exception. The envelope is returned only when the result is
+  valid.
 - ``variables``: ``None`` checks the template as written (declared variables are noted, not
-  required); a mapping, possibly empty, fills the variables first: a missing, undeclared or
-  non-text value is a ``[variables]`` error, and V2 then checks the FILLED body.
-- ``resolver``: ``Callable[[str, str], bool]`` called with ``(category, name)`` pairs, the
-  category one of ``tools``, ``handlers``, ``callables``, ``executables`` (the names of a
-  pattern's run hooks go under ``handlers``); build it from the
-  ``NameRegistry`` namespaces (``lambda ns, n: n in namespaces[ns]``). ``None`` skips resolution
-  and says so once, except for a pattern that uses a handler or hook name (refused).
-  This module reads no registry.
-- ``bases`` (``id -> PatternEnvelope | None``, D-033): where a PRESET (a pattern whose body
-  ``extends`` another) finds its base; the result is the FLAT envelope (the base with the preset
-  applied, ``core.definitions.executable_preset``), checked like any pattern. A preset with no
-  ``bases``, an unknown base, a cycle or a chain over ``MAX_EXTENDS_DEPTH`` is one ``[schema]``
-  error. V7 judges the preset AS WRITTEN: its ``extends`` is an implied ``requires.executables``
-  name, so a model-origin preset may extend only a base on ``allow["executables"]``.
-- ``origin``: ``"operator"`` (a file a person wrote: V7 never applies) or ``"model"`` (model-written
-  text, the synthesis and meta-builder output of roadmap E4.6: V7 applies). ``allow``: category
-  to the names a model may require; ``None`` is an empty list, so every name is refused (fail
-  closed). V7: every ``requires`` name must be on the list; every tool the BODY declares in a
-  llm state (read from the body as written and from the variable-filled body) must be on
-  the ``tools`` list whatever ``requires.tools`` says, and ``requires.tools`` may not be ``"some"``
-  nor ``"none"`` beside declared tools (a PRESET may not write ``requires.tools`` ``"none"`` at all:
-  it would replace its base's claim, D-035); the body may not set a persona, a ``model`` or
-  ``prompt_config`` on a classification entry, a validation-rule ``pattern``, a ``synthesize``
-  state, a non-empty ``roles`` table or a state ``role`` (a copy of what synthesis gate G5
-  refuses, D-053; roles per phase, plan 32019baf step 5); ``requires.handlers`` must be empty (a
-  handler binding comes from a template, never from a model), and ``lifecycle`` may only be
-  ``draft``. V7 is NOT gate G5: text length, key names, unknown keys, priorities and the abort edge
-  stay G5's. Lifecycle, capabilities and contract are CLAIMS of the document, never
-  authorization. A pattern document a model wrote may carry no ``handlers``, run ``hooks``,
-  ``variants``, ``options_schema``, ``run.agent_type``, ``run.run_output_keys`` or
-  ``run.context_seed`` (one message each, whatever the claims say); an ``fsm`` body key that binds
-  code (``handlers``) is refused by V1 for every origin.
-- Model-authored text (names, keys, state ids) is capped and control-stripped before it reaches a
-  message (``fsm_llm.text.capped_line``): a message may be shown to a model by a repair loop.
+  required); a mapping, possibly empty, fills them first: a missing, undeclared or non-text
+  value is a ``[variables]`` error, and V2 then checks the FILLED body.
+- ``resolver``: ``Callable[[str, str], bool]`` called with ``(category, name)``, the
+  category one of ``tools``, ``handlers``, ``callables``, ``executables`` (the run hooks of
+  a pattern go under ``handlers``). ``None`` skips resolution and says so once, except that
+  a pattern using a handler or hook name is then refused (fail closed). This module reads
+  no registry.
+- ``bases`` (``id -> PatternEnvelope | None``): where a PRESET (a pattern whose body
+  ``extends`` another) finds its base. What is returned is the FLAT envelope
+  (``core.definitions.executable_preset``), checked like any pattern. A preset with no
+  ``bases``, an unknown base, a cycle or a chain over ``MAX_EXTENDS_DEPTH`` is one
+  ``[schema]`` error.
+- ``base_unavailable``: see ``load_executable``.
+- ``origin``: ``"operator"`` (a file a person wrote: V7 never applies) or ``"model"``
+  (model-written text: V7 applies).
+- ``allow``: category to the names a model may require or use; ``None`` is empty, so every
+  name is refused (fail closed).
 
-Imports no engine module, calls no model and executes nothing from the document. Lazy: nothing
-imports it at module top (``fsm_llm.core.verify.cli`` imports it inside the function), so
+V7, judged on the content, never on a claim of the document:
+
+- Every ``requires`` tool, callable and executable is on ``allow``. Every llm tool and
+  ``call`` target the BODY declares (as written and as filled) is on ``allow`` whatever
+  ``requires`` says, and a call target is also in ``requires.executables``.
+- ``requires.tools`` may not be ``"some"``, nor ``"none"`` beside declared tools;
+  ``requires.handlers`` is empty (a handler binding comes from a template, never from a
+  model); ``lifecycle`` is ``draft``.
+- The body carries no persona, template syntax, non-empty ``roles`` table, state ``role``,
+  state ``origin``, ``synthesize`` state, ``model`` or ``prompt_config`` on a
+  classification entry or validation-rule ``pattern`` (a copy of what synthesis gate G5
+  refuses, which this layer may not import).
+- Its ``set``, ``clear`` and ``call`` keys name nothing reserved, internal-prefixed,
+  secret-looking or handler-only, no ``set`` reads a computed or empty name and
+  ``call.inputs`` is not the string form.
+- A preset is judged AS WRITTEN: its base must be on ``allow["executables"]`` and it may not
+  write ``requires.tools`` ``"none"`` (that would replace its base's claim).
+- A pattern may carry no run ``hooks``, ``variants``, declared options,
+  ``run.agent_type``, ``run.run_output_keys`` or ``run.context_seed``.
+
+V7 is not gate G5: text length, unknown keys, priorities and the abort edge stay G5's.
+Lifecycle, capabilities and contract are CLAIMS of the document, never authorization.
+
+Model-authored text (names, keys, state ids) is capped and control-stripped before it
+reaches a line (``fsm_llm.text.capped_line``): a line may be shown to a model by a repair
+loop.
+
+Imports no engine module, calls no model and executes nothing from the document. Lazy:
+nothing imports it at module top (callers import it inside the function), so
 ``import fsm_llm`` and ``fsm-llm-validate`` on an FSM file never load it.
 """
 
@@ -176,9 +183,10 @@ def _tool_names(fsm: Mapping[str, Any]) -> set[str]:
 
 
 def _role_tool_names(fsm: Mapping[str, Any]) -> set[str]:
-    """The tool names the RAW ``roles`` table lists (``Role.tools``), read like ``_tool_names``
-    so a body that does not load is still read: a role that holds a tool needs it in
-    ``requires.tools`` as an llm state does (plan 32019baf step 8)."""
+    """The tool names the RAW ``roles`` table lists (``Role.tools``), read from the dict so a
+    body that does not load is still judged: a role that holds a tool needs it in
+    ``requires.tools`` as an llm state does.
+    """
     roles = fsm.get("roles")
     names: set[str] = set()
     for role in roles.values() if isinstance(roles, dict) else ():
@@ -354,7 +362,7 @@ def _model_problems(
     """V7: what a model-origin document may not claim, require, declare or set.
 
     *bodies* are the FSM body as written and, when variables were filled, the filled one: the
-    tools and settings of the body are judged whatever ``requires`` says (D-053).
+    tools and settings of the body are judged whatever ``requires`` says.
     """
     requires = envelope.requires
     problems = []
@@ -449,7 +457,7 @@ def load_executable(
 ) -> tuple[ExecutableEnvelope | None, FSMValidationResult]:
     """Load *data* as an executable and report every failure at once (see the module text).
 
-    *base_unavailable* (operator origin only, D-068) says the caller has no registry to load a
+    *base_unavailable* (operator origin only) says the caller has no registry to load a
     preset's base from (``fsm-llm-validate``): the preset gets one INFO line and is checked no
     further, where without ``bases=`` it is an error.
     """

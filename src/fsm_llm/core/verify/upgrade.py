@@ -1,14 +1,12 @@
 """``upgrade_fsm_file``: bring an older FSM file to the current definition version in place.
 
 The upgrade is a structural transform then a stamp: the state field ``completion`` becomes
-``llm`` (definition version 5.0, ``core.definitions.legacy``), then the version string is
-set, and the result must load as an ``FSMDefinition`` before anything is written.
+``llm`` (``core.definitions.legacy``), the version string is set, and the result must load as
+an ``FSMDefinition`` before anything is written.
 
-``--upgrade`` is the one place a user's file is rewritten: it validates first and
-rewrites only a 4.0, 4.1, 4.2, 4.3 or 4.4 file (any version from 4.0 up to below the
-default; see ``upgrade_fsm_file``).
-
-Layer ``core`` (plan d454fd62, step 75): split out of the old ``fsm_llm.validator``.
+``fsm-llm-validate --upgrade`` is the one place a user's file is rewritten: it validates
+first and rewrites only a file of a version from 4.0 up to below the current default (see
+``upgrade_fsm_file``).
 """
 
 from __future__ import annotations

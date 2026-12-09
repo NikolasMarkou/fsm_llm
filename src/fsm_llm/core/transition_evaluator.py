@@ -372,13 +372,11 @@ class TransitionEvaluator:
         evaluated: list[dict[str, Any]],
         current_state: State,
     ) -> TransitionEvaluation:
-        """
-        Determine the final evaluation result from the evaluated transitions.
+        """Determine the final evaluation result from the evaluated transitions.
 
-        Among the passing transitions, the unique lowest ``priority`` value is
-        DETERMINISTIC. Two or more tied at the lowest priority are AMBIGUOUS,
-        and only that tied group becomes the classifier's candidate set. None
-        passing is BLOCKED (D-003).
+        Among the passing transitions, the unique lowest ``priority`` value is DETERMINISTIC.
+        Two or more tied at the lowest priority are AMBIGUOUS, and only that tied group becomes
+        the classifier's candidate set. None passing is BLOCKED.
 
         Args:
             evaluated: The dicts of ``_evaluate_individual_transitions``

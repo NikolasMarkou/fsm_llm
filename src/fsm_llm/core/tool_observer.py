@@ -1,28 +1,30 @@
-"""The tool observer seam (plan 3f4530d3, step 3): how a tool call reaches the event log.
+"""The tool observer seam: how a tool call reaches the event log.
 
 ``ToolRegistry.execute`` (layer ``tools``) is the one choke point where a tool body runs. The
 event log (layer ``runtime``) lives above ``tools`` and a ``tools`` module may not import it
-(contract ``l3-layers-import-no-llm``, since ``runtime.scope`` imports ``llm``). So the registry
-calls the two helpers below and a consumer installs an object that implements ``ToolObserver``,
-exactly as ``llm.observer`` does for the provider request. This module knows no consumer and
-imports the standard library only.
+(``runtime.scope`` imports ``llm``). So ``tools`` and ``policy`` call the helpers below and a
+consumer installs an object that implements ``ToolObserver``, as ``llm.observer`` does for
+the provider request. This module knows no consumer.
 
 Interface contract:
-- ``install_tool_observer(observer) -> Token`` makes ``observer`` the active one for the current
-  context (a ``ContextVar``, never process-global); ``reset_tool_observer(token)`` undoes it, in
-  the context that installed it. ``install_tool_observer(None)`` installs "no observer". A thread
-  sees the observer only when started through ``contextvars.copy_context().run`` (the tool
-  timeout worker is; a plain ``ThreadPoolExecutor`` is not).
-- ``begin_tool(name, arguments, *, side_effecting, gated)`` returns ``None`` without an observer
-  (one ``ContextVar`` read, nothing built), else a ``ToolHandle``. The observer gets a READ-ONLY
-  view of the arguments: it must not change what the tool receives. An exception from
-  ``ToolObserver.begin_tool`` PROPAGATES (fail closed: the registry turns it into a failed
-  ``ToolResult`` and the tool body never runs).
-- ``end_tool(handle, ...)`` never raises: an observer error is a WARNING (type name only) and the
-  call goes on. The caller that ran the tool writes it, once, after the body returned, raised or
-  timed out; a worker thread never does.
-- ``begin_approval`` and ``end_approval`` bracket one ask of ``HumanInTheLoop`` (D-007): BEST EFFORT,
-  they never raise, so an unwritable log changes no verdict; nothing reads their handle back.
+
+- ``install_tool_observer(observer) -> Token`` makes ``observer`` the active one for the
+  current context (a ``ContextVar``, never process-global); ``reset_tool_observer(token)``
+  undoes it, in the context that installed it. ``install_tool_observer(None)`` installs "no
+  observer". A thread sees the observer only when started through
+  ``contextvars.copy_context().run`` (the tool timeout worker is; a plain
+  ``ThreadPoolExecutor`` is not).
+- ``begin_tool(name, arguments, *, side_effecting, gated)`` returns ``None`` without an
+  observer (one ``ContextVar`` read, nothing built), else a ``ToolHandle``. The observer
+  gets a READ-ONLY view of the arguments: it must not change what the tool receives. An
+  exception from ``ToolObserver.begin_tool`` PROPAGATES (fail closed: the registry turns it
+  into a failed ``ToolResult`` and the tool body never runs).
+- ``end_tool(handle, ...)`` never raises: an observer error is a WARNING (type name only)
+  and the call goes on. The caller that ran the tool writes it, once, after the body
+  returned, raised or timed out; a worker thread never does.
+- ``begin_approval`` and ``end_approval`` bracket one ask of ``HumanInTheLoop``: BEST
+  EFFORT, they never raise, so an unwritable log changes no verdict, and nothing reads their
+  handle back.
 """
 
 from __future__ import annotations

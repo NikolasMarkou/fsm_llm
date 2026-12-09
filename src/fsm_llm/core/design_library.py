@@ -1,25 +1,27 @@
 """The plain-file store of design sessions: ``<root>/design/<name>.json``.
 
-Layer ``core`` (plan 030aea07, step 22). It is the third folder of the library beside ``fsms/``
-(``core.fsm_library``) and ``executables/`` (``core.executable_library``), shares their helpers (the
-confinement, the exclusive create, the capped read) and knows nothing of what a design session is:
-the file is one JSON object, its meaning is ``fsm_llm.agents.meta_design.store``.
+The third folder of the library beside ``fsms/`` (``core.fsm_library``) and ``executables/``
+(``core.executable_library``). It shares their helpers (confinement, exclusive create,
+capped read) and knows nothing of what a design session is: the file is one JSON object, its
+meaning is ``fsm_llm.agents.meta_design.store``.
 
-Interface contract (``root`` is a path, expanded and resolved on each call; nothing is created until
-the first save):
-    - ``design_path(root, name)`` -> the confined path ``<root>/design/<safe_name(name)>.json``; a
-      symlink anywhere on it is ``LibraryError`` ``unsafe_path``, a bad name ``bad_name``.
-    - ``save_design(root, name, doc, *, overwrite=False)`` -> the path written. ``doc`` is a JSON
-      object; text over ``MAX_DESIGN_BYTES`` is ``invalid`` (nothing written). ``overwrite=False``
-      creates exclusively (an existing name is ``exists``, atomically), ``True`` replaces by a temp
-      file in the same folder and ``os.replace`` (a reader sees the old file or the new one). The
-      file is created with mode 0600 (owner only): it holds the user's own words (D-041).
-    - ``load_design(root, name)`` -> the object as stored; ``not_found``, ``io`` or ``invalid`` (over
-      ``MAX_DESIGN_BYTES``, not JSON, not an object, nested too deep, not a regular file).
-    - ``list_designs(root)`` -> ``[(name, mtime, document_or_None)]`` of the ``MAX_DESIGNS_LISTED``
-      NEWEST files (by modified time, then name), sorted by name; ``None`` for a file that cannot
-      be read as an object. A symlink, a directory or a file that is no library name is skipped;
-      ``[]`` for no folder.
+Interface contract (``root`` is a path, expanded and resolved on each call; nothing is
+created until the first save):
+    - ``design_path(root, name)`` -> the confined ``<root>/design/<safe_name(name)>.json``;
+      a symlink anywhere on it is ``LibraryError`` ``unsafe_path``, a bad name ``bad_name``.
+    - ``save_design(root, name, doc, *, overwrite=False)`` -> the path written. ``doc`` is a
+      JSON object; anything else, or text over ``MAX_DESIGN_BYTES``, is ``invalid`` (nothing
+      written). ``overwrite=False`` creates exclusively (an existing name is ``exists``,
+      atomically), ``True`` replaces through a temp file in the same folder and
+      ``os.replace`` (a reader sees the old file or the new one). The file is created with
+      mode 0600 (owner only): it holds the user's own words.
+    - ``load_design(root, name)`` -> the object as stored; ``not_found``, ``io`` or
+      ``invalid`` (over ``MAX_DESIGN_BYTES``, not JSON, not an object, nested too deep, not
+      a regular file).
+    - ``list_designs(root)`` -> ``[(name, mtime, document_or_None)]`` of the
+      ``MAX_DESIGNS_LISTED`` NEWEST files (by modified time, then name), sorted by name;
+      ``None`` for a file that cannot be read as an object. A symlink, a directory or a file
+      that is no library name is skipped; ``[]`` for no folder.
     - ``LibraryError`` (``core.fsm_library``) carries the ``code`` of every refusal.
 """
 

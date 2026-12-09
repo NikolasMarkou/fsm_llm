@@ -1,26 +1,24 @@
-"""The one renamed state field of definition version 5.0, and what reads a 4.x spelling of it.
+"""The one renamed state field of definition version 5.0 and the reader of its 4.x spelling.
 
-A leaf of ``core.definitions``: it imports only ``schema`` (the version parser) and never logs.
-Plan 31d45e86 (One Graph v3), D-021: the state field ``completion`` is ``llm`` since definition
-version 5.0 (the kind is ``llm`` too, ``core.state_kinds``). ``fsm_llm`` reads no old shape
-(D-011) with this one exception, which the owner plan allows for plain FSM files: an upgrade
-step in the reader.
+The state field ``completion`` is ``llm`` since definition version 5.0. ``fsm_llm`` reads no
+old shape with this one exception, for plain FSM files: an upgrade step in the reader. A leaf
+of ``core.definitions``: it imports only ``schema`` (the version parser) and never logs.
 
 Interface contract:
 
 - ``REMOVED_STATE_FIELDS``: ``{old name: new name}`` of the state fields renamed at 5.0.
-- ``rename_removed_state_fields(data)``: ``data`` is a raw definition dict. Returns a COPY whose
-  states hold the new name where they held the old one (key order of each state kept), or
-  ``data`` itself when no state holds an old name. Raises ``ValueError`` when one state holds
-  both spellings. Never mutates ``data``. This is the structural transform that
-  ``fsm-llm-validate --upgrade`` applies (``core.verify.upgrade``).
-- ``read_older_definition(data)``: the READER step, run by ``FSMDefinition`` before validation.
-  It applies ``rename_removed_state_fields`` only when the dict declares an explicit
-  ``version`` that parses and is below 5.0; an omitted version means the default (5.0) and a
-  version that does not parse is unknown, so both leave the old name in place for the state
-  model to refuse. Raises ``ValueError`` as above.
-- ``removed_state_field_problem(data)``: the refusal text for a state dict that still holds a
-  removed name, else ``None``; called by ``State`` for every state the reader did not rewrite.
+- ``rename_removed_state_fields(data)``: ``data`` is a raw definition dict. Returns a COPY
+  whose states hold the new name where they held the old one (key order of each state
+  kept), or ``data`` itself when no state holds an old name. Raises ``ValueError`` when one
+  state holds both spellings. Never mutates ``data``. ``fsm-llm-validate --upgrade`` applies
+  this same transform (``core.verify.upgrade``).
+- ``read_older_definition(data)``: the READER step, run by ``FSMDefinition`` before
+  validation. It renames only when the dict declares an explicit ``version`` that parses
+  and is below 5.0; an omitted version means the default and an unparsable one is unknown,
+  so both leave the old name for the state model to refuse. Raises ``ValueError`` as above.
+- ``removed_state_field_problem(data)``: the refusal text for a state mapping that holds a
+  removed name, else ``None``; ``State`` calls it for every state the reader did not
+  rewrite.
 """
 
 from __future__ import annotations

@@ -1,22 +1,18 @@
-"""The hooks of a ``KindSpec`` that read no registry: the defaults and two kind hooks.
+"""The ``KindSpec`` hooks that read no registry: the defaults and two ``synthesize`` hooks.
 
-Layer ``core`` (plan 32019baf, step 3: a pure move out of ``state_kinds.py``, which had come
-within the headroom of the module-size cap and gains the role hooks next). A sibling leaf of
-``kind_call`` and ``kind_llm``: it imports only the standard library, never ``fsm_llm``,
-never logs and never raises on a loaded state. ``state_kinds`` imports every name below and
-builds the specs from them; nothing else imports this module.
+A sibling leaf of ``kind_call`` and ``kind_llm``: it imports only the standard library,
+never ``fsm_llm``, never logs and never raises on a loaded state. Only ``state_kinds``
+imports it, to build the specs.
 
 Interface contract (all private to ``state_kinds``; a state is read by ``getattr`` only):
 
-- ``_no_*``: the default of a ``KindSpec`` hook that a kind does not set (no result key, no
-  minted key, no lint, no raw result key, no declared tool or target, no read key, no state
-  problem, no sample result, no definition problem). They return ``None``, ``()`` or ``[]``.
+- ``_no_*``: the default of a hook a kind does not set; each returns ``None``, ``()`` or
+  ``[]``.
 - ``_mentioned_keys(state)`` and ``_typed_keys(state)``: the default ``mentioned_keys`` and
-  ``typed_keys`` (see the contract in ``state_kinds``).
+  ``typed_keys`` (contract in ``state_kinds``).
 - ``_result_key_of(config_field)``: the hook reading ``<config_field>.result_key``.
-- ``_synthesize_raw_result_key(state, services)`` and ``_synthesize_check_state(state)``: the
-  synthesize kind's hooks that need no registry (the others read ``KINDS`` or the kind's own
-  spec and stay in ``state_kinds``).
+- ``_synthesize_raw_result_key(state, services)`` and ``_synthesize_check_state(state)``:
+  the ``synthesize`` hooks that need no registry (the others stay in ``state_kinds``).
 """
 
 from __future__ import annotations

@@ -1,46 +1,49 @@
-"""Identities and instantiation of an executable envelope (roadmap E1.1, plan ace7a8c8 C7).
+"""Identities and instantiation of an executable envelope.
 
-Split from ``executable.py`` by a pure move (plan a555dcfe step 1): the two identities of
-``canonical_digest`` and ``identity_of``, the ``{{name}}`` substitution and the instantiation of
-an envelope into an ``FSMDefinition`` (``instantiate_envelope``, ``rebuild_instance``). The
-models, the errors, ``parse_executable`` and ``scan_placeholders`` (the envelope validator reads
-it) stay in ``executable.py``, which this module imports; the reverse import never happens.
+Two identities: the TEMPLATE identity is ``canonical_digest`` of the envelope's canonical
+dump (``exclude_defaults``, by alias, so a later defaulted field moves nothing); it never
+reads the options or variants a caller chose. The INSTANCE identity is
+``definition_digest`` of the instantiated, loaded FSM. A caller's task enters neither.
 
-A ``workflow`` envelope (plan 7d9c0955 D-005) has no FSM to instantiate: ``instantiate_envelope`` and
-``rebuild_instance`` refuse it with one ``InstantiationError`` (its adapter builds the definition),
-and ``identity_of`` hashes an instance given for it AS WRITTEN (``canonical_digest`` of its JSON
-tree), never through the FSM loader, so a body can never be read as an FSM.
+By kind:
 
-A ``pattern`` envelope (plan a555dcfe D-011) instantiates through ``instantiate_body(envelope,
-options=None, *, variants=(), variables=None) -> dict``: a fresh FSM DICT (so key order is
-observable), built from the variants the caller selected (declaration order), the options (given,
-else default, validated) and the text variables, with the record ``{"options": resolved,
-"variables": {...}, "variants": [selected]}`` that ``instantiate_envelope`` returns beside the
-loaded ``FSMDefinition`` and ``rebuild_instance`` replays. Template identity never
-reads options or variants chosen; instance identity is the digest of the instantiated FSM.
+- ``fsm``, ``strategy``, ``procedure``: the declared ``{{name}}`` variables are filled in the
+  string leaves of ``body.fsm``.
+- ``pattern``: a fresh FSM dict is built from the variants the caller selected (declaration
+  order), the options (given, else default, validated) and the text variables. A body with a
+  ``template`` header is then EXPANDED over the resolved options
+  (``core.definitions.expand``). The order is fixed (options, variants, holes and variables,
+  expansion): an expanded document has no ``$hole`` left to fill, and an option value that
+  carries a ``$`` key or a ``{{`` marker is refused before anything is evaluated. The
+  instance identity is that of the EXPANDED definition. A refused expansion is a
+  ``TemplateExpansionError`` with a ``code`` of ``EXPANSION_CODES``; its text holds no value.
+- ``workflow``: no FSM exists. ``instantiate_envelope`` and ``rebuild_instance`` refuse it
+  (its adapter builds the definition), and ``identity_of`` hashes an instance given for it
+  as a JSON tree, never through the FSM loader.
 
-A pattern body that carries a ``template`` header (plan b6b24aef step 1, ``core.definitions.expand``)
-is a TEMPLATE. The order is fixed: options resolved, variants applied, holes and text variables
-filled, then the template EXPANDED over the resolved options (``expand_with_options``: the header
-is ``{id}`` alone, the options of the pattern are the only options). Holes and variables are
-filled first because an expanded document has no ``$hole`` left to fill (the expander refuses
-every ``$`` key but its own), so an option value reaches the expander as document text: one with a
-``$`` key or a ``{{`` marker is refused before anything is evaluated (``option_syntax``,
-``option_marker``). The instance identity is the ``definition_digest`` of the EXPANDED, loaded
-definition (every state carries ``origin`` = the template id); the template identity is, as
-always, the digest of the document as written, so a body with no header keeps every digest it had.
-An expansion refusal is one ``TemplateExpansionError`` (an ``InstantiationError``) with the stable
-``code`` of ``EXPANSION_CODES``; its text never holds a value.
+Interface contract (every refusal is an ``InstantiationError`` that names things, never a
+value):
 
-Interface contract: as the ``executable`` module docstring states it for ``identity_of``,
-``instantiate_envelope`` and ``rebuild_instance``. ``canonical_digest(payload) -> str`` is the
-64-hex sha256 of the sorted-key JSON; ``substitute_variables(node, values)`` is a pure copy;
-``variable_problems(envelope, values) -> list[str]`` is empty when the values fill the declared
-variables. ``render_inputs(contract, inputs, *, optional=())`` renders ``contract.input_templates``
-from the caller's arguments into input values (D-033).
+- ``instantiate_envelope(envelope, *, options=None, variables=None, variants=()) ->
+  (FSMDefinition, record)``: refuses a declared variable with no value, a value for an
+  undeclared name, a non-text value, ``options`` or ``variants`` on a kind that is no
+  pattern, and a body that does not load. ``record`` is ``{"options", "variables"}``, plus
+  ``"variants"`` for a pattern.
+- ``instantiate_body(envelope, options=None, *, variants=(), variables=None) -> dict``: the
+  FSM dict of a pattern, before it is loaded.
+- ``rebuild_instance(envelope, record, expected_instance_identity)``: instantiates again
+  from a record and raises ``InstanceIdentityMismatchError`` unless the digest matches.
+- ``identity_of(template, instance=None) -> Identity``.
+- ``canonical_digest(payload) -> str``: 64-hex sha256 of the sorted-key JSON.
+- ``substitute_variables(node, values)``: a filled copy.
+  ``variable_problems(envelope, values) -> list[str]`` is empty when the values fill the
+  declared variables.
+- ``render_inputs(contract, inputs, *, optional=())``: renders ``contract.input_templates``
+  from the caller's arguments into input values.
 
-Imported by name (``from fsm_llm.core.definitions.executable_instance import identity_of``);
-neither ``fsm_llm/__init__.py`` nor ``core/definitions/__init__.py`` imports it.
+``executable`` holds the models and errors and never imports this module. Imported by name
+(``from fsm_llm.core.definitions.executable_instance import identity_of``); neither
+``fsm_llm/__init__.py`` nor ``core/definitions/__init__.py`` imports it.
 """
 
 from __future__ import annotations
@@ -107,9 +110,9 @@ class TemplateExpansionError(InstantiationError):
 def canonical_digest(payload: Mapping[str, Any]) -> str:
     """The 64-hex sha256 of ``json.dumps(payload, sort_keys=True)``: the one non-FSM recipe.
 
-    The same two lines as ``definition_canonical`` (which carries the byte-pinned D-030 anchor on
-    the hot path of every conversation id and cannot import this lazy module); the test
-    ``test_the_canonical_digest_of_an_fsm_dump_is_the_fsm_recipe`` holds them equal.
+    It is the recipe of ``definition_canonical``, which cannot import this lazy module and
+    must not change a byte (it makes every conversation's ``fsm_id``); the test
+    ``test_the_canonical_digest_of_an_fsm_dump_is_the_fsm_recipe`` holds the two equal.
     """
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
@@ -169,10 +172,10 @@ def identity_of(
     """Both identities: of *template* (its canonical dump) and, when given, of *instance*.
 
     The instance identity of an FSM body is ``definition_digest`` of its ``FSMDefinition``
-    whether the caller holds the definition or a dict that loads as one (D-054: one instance, one
-    identity, so a log keyed by either form matches). For a workflow template the instance is
-    always hashed as written by ``canonical_digest`` of its JSON tree (D-005), as is any other
-    mapping that does not load as an FSM; ``None`` when no instance is given. Raises
+    whether the caller holds the definition or a dict that loads as one (one instance, one
+    identity, so a log keyed by either form matches). A workflow instance is always hashed
+    as written (``canonical_digest`` of its JSON tree), as is any other mapping that does
+    not load as an FSM. The instance identity is ``None`` when no instance is given. Raises
     ``ExecutableDocumentError`` only for a tree nested past ``MAX_DOCUMENT_DEPTH``.
     """
     # DECISION plan-2026-11-20T055240-ace7a8c8/D-056: pydantic dumps only the shallow header;
@@ -214,12 +217,11 @@ def substitute_variables(node: Any, values: Mapping[str, str]) -> Any:
     """A copy of *node* with ``{{name}}`` replaced by ``values[name]`` in every string LEAF.
 
     Keys are left alone, an unknown ``{{name}}`` stays as text and a replacement is never
-    rescanned. A Mapping becomes a dict, a list stays a list and a tuple a tuple. A container
-    reached twice by two paths (a shared, acyclic one) is filled and copied in both places, as the
-    old recursive walk did. Walked with an explicit stack, as ``_json_tree`` is (a host that is
-    already deep in its own stack must not meet ``RecursionError``); the caller still bounds the
-    depth (``MAX_DOCUMENT_DEPTH``). Raises ``ValueError`` (no value in the text) for a cyclic
-    structure: it has no finite copy, and the old walk ended it with ``RecursionError``.
+    rescanned. A Mapping becomes a dict, a list stays a list and a tuple a tuple. A
+    container reached by two paths (shared, acyclic) is filled and copied in both places.
+    The walk uses an explicit stack (a caller already deep in its own stack must not meet
+    ``RecursionError``); the caller still bounds the depth (``MAX_DOCUMENT_DEPTH``). Raises
+    ``ValueError`` (no value in the text) for a cyclic structure: it has no finite copy.
     """
     # DECISION plan-2026-11-28T050702-8525c797/D-007: do NOT make this recursive again: a
     # document under the depth cap raised `RecursionError` when its caller stood deep in the stack.
@@ -412,7 +414,7 @@ def _pattern_instance(
 
 
 def _refuse_workflow(envelope: ExecutableEnvelope) -> None:
-    """A workflow has no FSM to instantiate: its adapter builds the definition (D-005)."""
+    """A workflow has no FSM to instantiate: its adapter builds the definition."""
     if isinstance(envelope.body, WorkflowBody):
         raise InstantiationError("a workflow is instantiated by its adapter")
 

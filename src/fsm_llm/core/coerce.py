@@ -1,7 +1,6 @@
 """Coercion of model-supplied values: confidence, numbers and bool words.
 
-Layer ``core`` (plan d454fd62, step 72): split out of the old ``fsm_llm.utilities``.
-Standard library only.
+Layer ``core``, standard library only.
 """
 
 from __future__ import annotations

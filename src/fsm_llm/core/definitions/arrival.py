@@ -1,40 +1,41 @@
 """``StateResult`` and the arrival rules of a state (definition schema 5.0).
 
-Layer ``core`` (plan 31d45e86, step 3). A state may carry five optional fields beside its kind:
-``set`` (context key to a JsonLogic expression, evaluated in insertion order when the state is
-entered), ``clear`` (keys dropped on entry, before ``set``), ``say`` (static text shown to the
-user with no model call), ``result`` (a ``StateResult`` on a terminal state, the outcome the run
-reports) and ``origin`` (written by a macro expander only). Core LOADS and JUDGES them here and
-the analyses read them (``produced_keys``, G3); the engine applies them in a later step. None of
-them is a state kind: a kind stays decided by its config field (``core.state_kinds``).
+Beside its kind a state may carry five optional fields: ``set`` (context key to a JsonLogic
+expression, evaluated in insertion order when the state is entered), ``clear`` (keys dropped
+on entry, before ``set``), ``say`` (static text shown to the user with no model call),
+``result`` (a ``StateResult`` on a terminal state, the outcome the run reports) and
+``origin`` (written by the template expander). This module loads and judges them, the
+analyses read them and the engine applies them. None of them is a state kind: a kind is
+decided by its config field alone (``core.state_kinds``).
 
 Interface contract:
 
-- ``StateResult``: a frozen pydantic model, ``extra="forbid"``. ``status`` is a core ``Status``
-  (default ``ok``), ``reason`` a core ``Reason`` or ``None``. It labels a terminal state; it is
-  never read as an authorization.
+- ``StateResult``: frozen, ``extra="forbid"``; ``status`` is a core ``Status`` (default
+  ``ok``), ``reason`` a core ``Reason`` or ``None``. It labels a terminal state and is never
+  read as an authorization.
 - ``arrival_state_problem(state)``: the first rule one state breaks, as a message without the
-  ``State '<id>':`` prefix, else ``None``. Read by ``getattr``. It refuses a ``say`` on a state
-  that also sets ``response_instructions`` (two reply sources), a ``set`` or ``clear``
-  key that is not a public name (blank, internal-prefixed, reserved, ``visits``, secret-looking,
-  too long: ``checked_public_names``, the one name rule of the host keys; ``agent_trace`` is a
-  public name for a ``set`` only, plan 984b4c50 D-005), a ``clear`` that lists a
-  key twice, a ``set`` expression that is not well-formed JsonLogic over the operator allow-list
-  (``check_logic_operators``, the one gate rule) and a ``result`` on a state that has
-  transitions. The loader applies it for EVERY origin: a model-origin gate (G5, V7) adds the
-  refusals that depend on who wrote the document, never fewer.
-- ``VisitCounts``, ``visit_overlay(data)``, ``definition_counts_visits(definition)`` and
-  ``checked_visits(value, state_ids)``: the visit counter (below). The engine keeps the counts under
-  the internal key ``_visits`` and a gate or a ``set`` expression reads them as ``visits.<state_id>``
-  through the overlay; an unvisited state reads 0. The engine counts only for a definition that
-  ``definition_counts_visits`` says reads them, so any other definition keeps its context bytes.
-  ``checked_visits`` is the one shape rule for counts that come from a file (a session or a log).
-- ``arrival_problem(definition, result_keys)``: the cross-state rule: a ``set`` or ``clear`` key
-  may not be a result key of the definition (``result_key_names``, handed in because
-  ``fsm`` imports this module). The message starts with ``State '<id>':``.
+  ``State '<id>':`` prefix, else ``None``; reads by ``getattr``. It refuses a ``say`` beside
+  ``response_instructions`` (two reply sources); a ``set`` or ``clear`` key that is not a
+  public name (``checked_public_names``, the one name rule of the host keys: blank,
+  internal-prefixed, reserved, ``visits``, secret-looking and over-long names are refused;
+  ``agent_trace`` is allowed in a ``set`` only); a ``clear`` that lists a key twice; a
+  ``set`` expression that is not well-formed JsonLogic over the operator allow-list
+  (``check_logic_operators``, the one gate rule); and a ``result`` on a state with
+  transitions. The loader applies it to EVERY origin: a model-origin gate (G5, V7) adds the
+  refusals that depend on who wrote the document and never removes one.
+- ``arrival_problem(definition, result_keys)``: the cross-state rule: no ``set`` or
+  ``clear`` key may be a result key of the definition (``result_key_names``, handed in
+  because ``fsm`` imports this module). The message starts with ``State '<id>':``.
+- The visit counter: the engine keeps the counts under the internal key ``_visits`` and a
+  gate or expression reads them as ``visits.<state_id>`` through ``visit_overlay(data)`` (a
+  ``VisitCounts``; an unvisited state reads 0). The engine counts only when
+  ``definition_counts_visits(definition)`` says so, so the context of any other definition
+  gains no key. ``checked_visits(value, state_ids)`` is the one shape rule for counts read
+  from a file (a session or a log).
 
-Never raises on a loaded state or definition; ``FSMDefinition`` and ``State`` raise the messages
-as ``ValueError``, so ``FSMValidator`` reports the same defects and is never stricter.
+Nothing here raises on a loaded state or definition. ``FSMDefinition`` and ``State`` raise
+the messages as ``ValueError``, so ``FSMValidator`` reports the same defects and is never
+stricter than the loader.
 """
 
 from __future__ import annotations
@@ -212,12 +213,11 @@ _COUNTS_MEMO_LIMIT = 256
 def definition_counts_visits(definition: Any) -> bool:
     """Whether the engine keeps the visit counter for *definition*.
 
-    Contract: *definition* is a loaded ``FSMDefinition``. True when a gate or a ``set``
+    Contract: *definition* is a loaded ``FSMDefinition``. True when a gate, a ``set``
     expression or a ``call`` input expression reads ``visits`` (a computed read name counts: it
-    may name it), or a state has
-    ``set``, ``clear`` or ``say``; False otherwise, and then the engine writes no ``_visits`` key,
-    so the context, the snapshots and the log blobs of such a definition are as they were before
-    the counter existed. The answer is memoized per definition object. Never raises.
+    may name it), or a state has ``set``, ``clear`` or ``say``; False otherwise, and then the
+    engine writes no ``_visits`` key, so the context, snapshots and log blobs of such a
+    definition hold nothing for it. The answer is memoized per definition object. Never raises.
     """
     entry = _COUNTS_MEMO.get(id(definition))
     if entry is not None and entry[0] is definition:

@@ -1,31 +1,33 @@
-"""The checks of a ``workflow`` executable that ``load_executable`` runs (plan 7d9c0955, D-006).
+"""The checks of a ``workflow`` executable that ``load_executable`` runs.
 
-``core.verify.executable`` runs the load sequence; the workflow rules live here as one pure
-function, so the sequence stays one reading order. The steps are untyped dicts in core (the step
-classes live in ``fsm_llm.workflows``, a layer above), so these rules read the DOCUMENT through the
-one iterative walker of ``core.definitions.executable_workflow``; V2 (structure) runs in the
-workflows adapter when a registry loads the document, and V1 (shape and size) was done by the body
-model. Per step of the sequence:
+The steps are untyped dicts in core (the step classes live in ``fsm_llm.workflows``, a
+layer above), so these rules read the DOCUMENT through the one iterative walker of
+``core.definitions.executable_workflow``, and never a claim of the document. V1 (shape and
+size) is the body model's; V2 (structure) runs in the workflows adapter when a registry
+loads the document, and one info line says so.
 
-- V3 names: the callable names and executable targets the BODY uses against ``requires`` (a used
-  name missing from the claim is an error, a claimed name no step uses a warning), a named-object
-  field that holds no text, a name that is blank or starts with the reserved ``$run.`` prefix (the
-  adapter binds names of its own under it), then the caller's resolver. A claim is never what decides.
-- V4: a workflow takes no variables, so a ``{{name}}`` anywhere in the steps is filled by nothing.
-- V5: one info line (structure is the adapter's) and the data-flow rule ``flow_findings``: every
-  key an ``ExecutableStep`` reads (``inputs`` values and the keys of ``input_parts``), a ``SwitchStep`` switches on (``key``) or
-  ``contract.outputs`` names must be a contract input or a key a step that can run before it may
-  write; a document that reads a key nothing writes loads and then fails at run time.
-- Host-bound, EVERY origin: a step that sets ``registry`` or ``callables`` (they bind to the run
-  context at run time, never to a document).
-- V7 (``origin="model"``): a closed allow-list of step types applied to every nested step, every
-  body callable and target on the caller's allow-list, no handler, no tool, ``draft`` only.
+- V3 names: the callable names and executable targets the BODY uses against ``requires``
+  (a used name missing from the claim is an error, a claimed name no step uses a warning),
+  a named-object field that holds no text, a name that is blank or starts with the reserved
+  ``$run.`` prefix (the adapter binds names of its own under it), then the caller's
+  resolver.
+- V4: a workflow takes no variables, so a ``{{name}}`` anywhere in the steps is refused.
+- V5 ``flow_findings``, an ERROR for every origin: every key an ``ExecutableStep`` reads
+  (``inputs`` values and the keys of ``input_parts``), a ``SwitchStep`` switches on or
+  ``contract.outputs`` names must be a contract input or a key some step that can run
+  before it may write. A reader is not judged when such a step writes unknown keys.
+- Host-bound, every origin: a step may not set ``registry`` or ``callables`` (they bind to
+  the run context at run time).
+- V7 (``origin="model"``): a closed allow-list of step types applied to every nested step,
+  every body callable and target on the caller's allow-list, no handler, no tool, ``draft``
+  only.
 
-Interface contract: ``workflow_findings(envelope, resolver=None) -> list[(tag, severity, text)]``
-(tags ``names``, ``variables``, ``body``, ``contract``; severities ``error``, ``warning``, ``info``; never
-raises) and ``model_problems(envelope, allow) -> list[str]`` (V7, deduplicated). A name or key that
-came from a document reaches a line only through ``capped_line``; no line holds a value of a step.
-Imports no workflows module, no engine module; lazy like ``core.verify.executable``.
+Interface contract: ``workflow_findings(envelope, resolver=None) ->
+list[(tag, severity, text)]`` (tags ``names``, ``variables``, ``body``, ``contract``;
+severities ``error``, ``warning``, ``info``; never raises) and
+``model_problems(envelope, allow) -> list[str]`` (V7, deduplicated). A name or key that
+came from a document reaches a line only through ``capped_line``; no line holds a value of
+a step. Imports no workflows or engine module; lazy like ``core.verify.executable``.
 """
 
 from __future__ import annotations

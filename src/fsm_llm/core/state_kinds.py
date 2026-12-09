@@ -1,187 +1,126 @@
 """The state kinds: which kinds of state exist and the rules each kind owns.
 
-A state is one of four kinds today: ``conversation`` (the default: field,
-bulk and classification extraction, then a reply), ``llm`` (Pass 1 is
-one model completion over a consumer-owned transcript), ``synthesize`` (an executor
-outside core, ``fsm_llm.synthesis.SynthesizeExecutor``, obtains a compiled procedure and the
-engine runs it as a child; an engine with no such executor refuses the state, ``requires_executor``)
-and ``call`` (the engine runs one target and merges its outputs). Until this module the rules
-of the first two non-default kinds were spelled out in the State validator, the
-definition loader, the data-flow and liveness analyses, the dry-run gate, the
-pipeline and ``API.push_fsm``. Row 0.14 of the roadmap gathered them here, one
-spec per kind: those places now read the spec instead of testing
-``state.llm`` or ``state.synthesize`` (an AST test bans the reads in the
-engine and the analyses).
+A state is one of four kinds: ``conversation`` (the default: field, bulk and classification
+extraction, then a reply), ``llm`` (Pass 1 is one model completion over a consumer-owned
+transcript), ``synthesize`` (an executor outside core obtains a compiled procedure and the
+engine runs it as a child; an engine without that executor refuses the state) and ``call``
+(the engine runs one target and merges its outputs). The rules of a kind live in its spec,
+once: the loader, the analyses, the dry-run gate and the engine read the spec and never
+test ``state.llm`` or ``state.synthesize`` themselves (an AST test bans it).
 
-A leaf core module, like ``definitions.schema`` and ``codes``: it imports only the
-standard library and its sibling leaves ``kind_call`` (the edge rule the result-key
-kinds share), ``kind_llm`` (the llm hooks, D-037) and ``kind_hooks`` (the
-hook defaults and the hooks that read no registry, plan 32019baf), never logs and
-never raises on a loaded state. A state is read
-through ``getattr`` (its kind config by field name), so this module needs no
-``State`` import and ``definitions`` can import it. ``fsm_llm/__init__.py`` does
-not import it; the registry is internal until the kind extension point is
-public (roadmap C10).
+A leaf core module: it imports only the standard library and its sibling leaves
+``kind_call`` (the ``call`` hooks and the edge rule the result-key kinds share),
+``kind_llm`` and ``kind_hooks`` (the hook defaults), never logs and never raises on a loaded
+state. A state is read through ``getattr`` (its kind config by field name), so there is no
+``State`` import and ``definitions`` can import this module. ``fsm_llm/__init__.py`` does not
+import it; the registry is internal.
 
 Interface contract:
 
-- ``KINDS``: the ordered tuple of specs, the default kind first. The order is
-  the detection order: ``kind_of`` returns the first config-bearing spec whose
-  config field is set, else the default. A state holding two configs is refused
-  by the State validator; ``model_construct`` and ``model_copy(update=)`` can
-  bypass that, which is why the order is fixed.
-- ``kind_of(state)``: the ``KindSpec`` of a state or any object with the same
-  attributes. Never raises; an object without a config attribute is the default
-  kind.
+- ``KINDS``: the ordered tuple of specs, the default kind first. The order is the detection
+  order: ``kind_of`` returns the first spec whose config field is set, else the default. The
+  State validator refuses two configs, but ``model_construct`` and ``model_copy(update=)``
+  bypass it, which is why the order is fixed.
+- ``kind_of(state)``: the ``KindSpec`` of a state or any object with the same attributes.
+  Never raises.
 - ``get_kind(name)``: the spec with that name, ``KeyError`` for an unknown one.
-- ``KindSpec`` fields (declarative rules and verifier hooks; what a kind does
-  in Pass 1 of a turn is the engine's, in ``fsm_llm.engine.kinds``):
+- ``KindSpec`` fields (declarative rules and verifier hooks; what a kind does in Pass 1 is
+  the engine's, in ``fsm_llm.engine.kinds``):
 
   - ``name``: the kind name, the value of ``State.kind``.
-  - ``config_field``: the ``State`` field holding the kind's config model, or
-    ``None`` for the default kind (declared by the absence of any config).
-  - ``result_key(state)``: the context key the kind writes its result to, or
-    ``None``. Such a key is handler-only: no extraction may write it.
-  - ``inherits_result_on_push``: ``False`` when ``API.push_fsm`` must drop the
-    parent's value of the result key from the child's initial context.
-  - ``forbidden_declarations``: the ``State`` fields the kind cannot also
-    declare (they would be dead config); the loader refuses them (see
-    ``state_problem``). Data, not a hook: a field is declared when its value is
-    truthy.
-  - ``check_state(state)``: the kind's own structural rule over one state, a
-    message (without the ``State '<id>':`` prefix) or ``None`` when the state is
-    fine. Called after the forbidden declarations; default accepts.
-  - ``dryrun_judged``: ``False`` when gate G6a does not judge the edges that
-    leave a state of the kind.
-  - ``minted_keys(state)``: the ordered names the pipeline mints a plain
-    extraction for in the state: the auto-minted keys (``required_context_keys``
-    then each edge's ``requires_context_keys``, first occurrence order, minus
-    the keys a ``classification_extractions`` entry owns, minus the names an
-    explicit extraction overrides) followed by the explicit
-    ``field_extractions`` names, in list order. Empty for a kind that
-    mints nothing (llm, synthesize). The ONE minting rule: the pipeline
-    builds its extraction configs from it and the data-flow and liveness
-    analyses read the same tuple (never re-spell it elsewhere).
-  - ``produced_keys(state, handler_only, result_names=None)``: the keys the
-    state can write on arrival or while the conversation sits in it:
-    ``minted_keys`` minus ``handler_only``, plus its classification fields minus
-    ``result_names`` (the result keys of the whole definition: classification may
-    write a listed ``handler_only`` key, never a result key; ``None`` closes
-    classification by ``handler_only`` too), plus its own ``result_key`` (only
-    that state writes it), plus the keys of its ``set`` (the engine writes them on
-    arrival, handler-only or not). A ``frozenset``. The one arrival rule of G3 and G4
-    (``core.verify.flow.declared_available``).
-  - ``read_keys(state)``: the key names the state READS on arrival, in order: a
-    kind that takes host keys (``call``: its ``inputs`` then its ``choose`` key).
-    Empty by default, so it is empty for ``synthesize`` too: its ``inputs`` are
-    not judged by G3 (five baseline records would gain a finding, plan baa37f40
-    D-016; the executor re-checks them at run time). Gate G3 finds each declared on every path to the state
-    (``undeclared-input``); a read key is not a write, so it never enters
-    ``produced_keys``.
-  - ``sample_results(state)``: the sample results the loader runs the state's
-    edges on, a tuple of ``(label, result)`` (``None`` is "no result yet");
-    empty for a kind that has none. Shaped as the kind's executor writes its
-    result key.
-  - ``check_definition(definition, state, evaluator, logic_keys)``: the kind's
-    cross-state rule, which needs the whole definition: a message (without the
-    ``State '<id>':`` prefix) or ``None``. The loader hands in the two services
-    this leaf may not import, the real ``TransitionEvaluator`` (its
-    ``transition_passes(transition, context)`` judges the sample results) and
-    ``definitions.logic_referenced_keys``; ``definition`` is read by ``getattr``
-    (``states``, ``handler_only_keys``). Default accepts. The edge check stays
-    in the loader, never in ``validator.py`` (it may not be stricter than the
-    loader): see the anchor at ``kind_call.check_result_edges``.
+  - ``config_field``: the ``State`` field holding the kind's config model, ``None`` for the
+    default kind.
+  - ``result_key(state)``: the context key the kind writes its result to, or ``None``. Such
+    a key is handler-only: no extraction may write it.
+  - ``inherits_result_on_push``: ``False`` when ``API.push_fsm`` must drop the parent's value
+    of the result key from the child's initial context.
+  - ``forbidden_declarations``: the ``State`` fields the kind cannot also declare (they would
+    be dead config); a field is declared when its value is truthy.
+  - ``check_state(state)``: the kind's structural rule over one state, called after the
+    forbidden declarations: a message without the ``State '<id>':`` prefix, or ``None``.
+  - ``dryrun_judged``: ``False`` when gate G6a does not judge the edges leaving the state.
+  - ``minted_keys(state)``: the ordered names the pipeline mints a plain extraction for: the
+    auto-minted keys (``required_context_keys`` then each edge's ``requires_context_keys``,
+    first occurrence order, minus the keys a ``classification_extractions`` entry owns and
+    the names an explicit extraction overrides), then the explicit ``field_extractions``
+    names in list order. Empty for the other kinds. This is the ONE minting rule: the
+    pipeline and the flow analyses read the same tuple; never spell it elsewhere.
+  - ``produced_keys(state, handler_only, result_names=None)``: a ``frozenset`` of the keys
+    the state can write on arrival or while the conversation sits in it, the one arrival rule
+    of G3 and G4: ``minted_keys`` minus ``handler_only``; the classification fields minus
+    ``result_names`` (the result keys of the whole definition: classification may write a
+    listed ``handler_only`` key, never a result key; ``None`` closes classification by
+    ``handler_only`` too); the state's own ``result_key``; the keys of its ``set``
+    (handler-only or not); and, for ``call``, the parent keys of its ``returns``.
+  - ``read_keys(state)``: the keys the state READS on arrival, in order (``call``: those its
+    ``inputs`` read, then its ``choose`` key). Gate G3 finds each declared on every path to
+    the state (``undeclared-input``); a read is not a write. Empty for ``synthesize`` too:
+    G3 does not judge its ``inputs`` (the executor checks them at run time).
+  - ``sample_results(state)``: ``((label, result), ...)`` the loader runs the state's edges
+    on, ``None`` for "no result yet", shaped as the kind writes its result key. Empty for a
+    kind with none.
+  - ``check_definition(definition, state, evaluator, logic_keys)``: the cross-state rule: a
+    message or ``None``. The loader hands in the two services this leaf may not import, the
+    real ``TransitionEvaluator`` and ``definitions.logic_referenced_keys``. The edge check
+    stays in the loader, never in ``validator.py``, which may not be stricter than the
+    loader.
+  - ``mentioned_keys(state)``: the keys the state declares or requires, duplicates kept:
+    ``required_context_keys``, the ``set`` keys, each field and classification extraction
+    name and each condition's ``requires_context_keys``. Reading a key in a gate's logic is
+    no mention, nor is a ``result_key``. Gate G6a narrows a key to a type only when no other
+    state mentions it.
+  - ``typed_keys(state)``: ``{key: (kind, intents)}`` for the keys the state's own
+    extraction types: ``"intent"`` (a classification, with its intent names), ``"bool"`` or
+    ``"number"`` (a typed field) or ``"any"`` (every other field type; a later entry of the
+    same name wins). G6a drops the ``"any"`` entries.
+  - ``lint_raw(state_id, state_dict, fsm_data, services)``: lint over the RAW dict of one
+    state (``FSMValidator`` never builds a ``State``): a list of WARNING messages, never an
+    error. Called only when the raw ``config_field`` value is a dict; ``services`` is a
+    ``RawLintServices``.
+  - ``raw_result_key(state_dict, services)``: the raw twin of ``result_key``; the validator
+    warns on an extraction channel naming such a key.
+  - ``declared_tools(state)``: the names of the tools the config declares (``llm.tools``,
+    each entry's ``function.name``), unnamed entries skipped. Read through
+    ``declared_tool_names``.
+  - ``raw_declared_tools(state_dict)``: the raw twin for gate G5: one entry per declared
+    tool, ``None`` for one with no readable name (G5 refuses it). Never raises.
+  - ``raw_declared_targets(state_dict)``: the executable ids a RAW config names as targets
+    (``call``: ``target``, every ``choose.targets`` entry, ``choose.fallback``), ``None`` for
+    an unreadable one. V7 requires each on ``allow["executables"]`` and
+    ``requires.executables``; gate G5 refuses a state of a kind that names any. Never raises.
+  - ``supported_in_procedure``: ``False`` when a stored procedure may not hold the kind
+    (refused with ``completion_unsupported``).
+  - ``requires_executor``: ``True`` when the kind may not run as ``conversation``: an engine
+    with no executor of the kind refuses the definition with ``MissingExecutorError``
+    (``executor_for`` is the one rule). Only ``synthesize``.
+  - ``requires_targets``: ``True`` when the state names its target by id: an engine with no
+    ``TargetResolver`` (``API(targets=)``) refuses the definition with
+    ``MissingExecutorError``. Only ``call``.
+  - ``role_fields``: the ``Role`` fields a state of the kind takes; empty means a role is
+    refused at load (``definitions.role.role_problem``). ``conversation``: ``persona``,
+    ``instructions``, ``model``, ``context_scope``. ``call``: ``persona``, ``instructions``,
+    ``model``, ``tools``, ``approval``, ``max_seconds``. ``llm`` and ``synthesize``: none.
 
-  - ``mentioned_keys(state)``: the key names the state declares or requires
-    (``required_context_keys``, the keys of its ``set``, each extraction's ``field_name``, each
-    classification's ``field_name``, each edge condition's
-    ``requires_context_keys``), in that order, duplicates kept; a gate that only
-    reads a key in its logic does not mention it, and a ``result_key`` is not a
-    mention (it is handler-only). Gate G6a narrows a key to a type only when no
-    other state mentions it. The default reads the fields by ``getattr``, so a
-    kind that replaces Pass 1 (no extraction fields) still mentions the keys its
-    edges require.
-  - ``typed_keys(state)``: ``{key: (kind, intents)}`` for the keys whose value the
-    state's own extraction types: ``kind`` is ``"intent"`` (a classification,
-    ``intents`` its intent names), ``"bool"`` or ``"number"`` (a typed field,
-    ``intents`` empty) or ``"any"`` (every other field type, a later entry of the
-    same name wins). Plain data; G6a drops the ``"any"`` entries.
-  - ``lint_raw(state_id, state_dict, fsm_data, services)``: the kind's lint over
-    the RAW dict of one state (``FSMValidator`` never builds a ``State``, so it
-    cannot use the typed hooks above): a list of WARNING messages, empty when
-    there is nothing to say. Called only for a state whose raw ``config_field``
-    value is a dict. Never stricter than the loader: a warning, never an error.
-    ``services`` is a ``RawLintServices`` (see below).
-  - ``raw_result_key(state_dict, services)``: the raw twin of ``result_key``: the
-    key a state of the kind writes its result to, or ``None``; the validator warns
-    on an extraction channel naming such a key (it is never extracted).
+- ``RawLintServices``: the facts the raw lint needs and this leaf may not import: the reply
+  kinds of a completion, the default result keys of the three kinds that have one and the
+  reader of the string literals of a JsonLogic node. ``validator`` builds it.
+- ``raw_kinds(state_dict)``: the specs a raw state dict holds a config for, in registry
+  order.
+- ``state_problem(state)``: the one State-level refusal: for every kind whose config the
+  state holds, in registry order, its first forbidden declaration (``a <kind> state cannot
+  also declare [...]``), then ``check_state``. The State validator raises
+  ``ValueError(f"State '<id>': {problem}")`` from it, so the loader and ``fsm-llm-validate``
+  give one verdict. Every set config is judged, not only that of ``kind_of``.
+- ``definition_problem(definition, state, evaluator, logic_keys)``: the first
+  ``check_definition`` message over the same kinds, else ``None``; the loader prefixes it
+  with the state id.
+- ``owned_result_keys(states)``: ``{result key: "result_key of a <kind> state"}`` in
+  registry order (a later kind wins a shared key): the labels of the loader's collision
+  refusal.
 
-  - ``declared_tools(state)``: the names of the tools the state's config declares
-    (``llm.tools``, each entry's ``function.name``), in declaration order;
-    an entry with no readable name is skipped. Empty for a kind that declares no
-    tools. Read through ``declared_tool_names`` (below), the one place that
-    spells the rule.
-  - ``raw_declared_tools(state_dict)``: the raw twin, for gate G5, which judges
-    the dict a model wrote before it is loaded: one entry per declared tool, the
-    name or ``None`` for an entry with no readable name (G5 refuses it). Never
-    raises on a malformed ``tools`` value. Called only for a state whose raw
-    ``config_field`` value is a dict.
-  - ``raw_declared_targets(state_dict)``: the executable ids the kind's config names as a
-    target (``call``: its ``target``, every ``choose.targets`` entry and the ``choose.fallback``),
-    one entry each, ``None`` for a value with no readable name. The raw judges of a
-    model-written body read it: V7 compares the names with ``allow["executables"]`` and
-    ``requires.executables`` and gate G5 refuses a state of a kind that has any (plan
-    8525c797 D-003). Never raises on a malformed value. Called only for a state whose raw
-    ``config_field`` value is a dict. Empty for a kind that names no target.
-  - ``supported_in_procedure``: ``False`` when a stored procedure may not hold a
-    state of the kind (``runnable_reason`` refuses it with ``completion_unsupported``).
-    Data, not a hook.
-  - ``requires_executor``: ``True`` when a state of the kind may not run as
-    ``conversation``: the engine then refuses a definition holding such a state, for
-    an ``API`` with no executor of the kind, with ``MissingExecutorError``
-    (``executor_for`` is the one rule). Data, not a hook; ``synthesize`` sets it (plan baa37f40
-    D-041, which supersedes the "a bare converse stays BLOCKED" rule of plan 2cefeb61 D-002).
-  - ``requires_targets``: ``True`` when a state of the kind names its target by id and the
-    engine resolves it through a ``TargetResolver`` (``API(targets=)``): an ``API`` with no
-    resolver then refuses a definition holding such a state, with ``MissingExecutorError``
-    naming the resolver (plan baa37f40 D-021). Data, not a hook; only ``call`` sets it.
-  - ``role_fields``: the ``Role`` field names a state of the kind takes (plan 32019baf, step 4;
-    ``docs/agents_in_fsm.md``): ``conversation`` takes ``persona``, ``instructions``, ``model`` and
-    ``context_scope``; ``call`` takes ``persona``, ``instructions``, ``model``, ``tools``,
-    ``approval`` and ``max_seconds``; ``llm`` and ``synthesize`` take none, so a role on
-    one is refused at load. Data, not a hook, read by ``definitions.role.role_problem`` (the
-    loader rule) and never through ``state.<field>``; names only, core resolves nothing.
-
-- ``RawLintServices``: the facts the raw lint needs and this leaf may not
-  import (``result_kinds`` the reply kinds of a completion reply read off
-  ``CompletionResponse``, ``default_result_key`` the llm result key a
-  state without one gets, ``string_literals`` the string leaves of a JsonLogic
-  node, ``default_synthesis_result_key`` the synthesize result key a state
-  without one gets, defaulted because this leaf cannot import ``limits``);
-  ``validator`` builds one from its own imports.
-
-- ``raw_kinds(state_dict)``: the specs a raw state dict holds a config for, in
-  registry order (the raw twin of ``kind_of``, used by the validator's lint).
-- ``state_problem(state)``: the one State-level refusal rule: for every kind
-  whose config the state holds, in registry order, the first forbidden
-  declaration found (``a <kind> state cannot also declare [...]``), then the
-  kind's ``check_state``; ``None`` when nothing is wrong. The State validator
-  raises ``ValueError(f"State '<id>': {problem}")`` from it, so the loader and
-  ``fsm-llm-validate`` keep one verdict. Every set config is judged, not only
-  ``kind_of``'s: a state built around the validator with two configs is judged
-  by both.
-- ``definition_problem(definition, state, evaluator, logic_keys)``: the one
-  definition-level refusal rule: the ``check_definition`` of every kind whose
-  config the state holds, in registry order; the first message, else ``None``.
-  ``FSMDefinition._check_synthesize_states`` raises
-  ``ValueError(f"State '<id>': {problem}")`` from it for each state.
-- ``owned_result_keys(states)``: ``{result key: "result_key of a <kind>
-  state"}`` over the given states, in registry order (a later kind wins a shared
-  key); the labels of the loader's collision refusal.
-
-``State.kind`` is a plain property over ``kind_of`` (never a field, a computed
-field or a private attribute: any of them would reach ``model_dump`` and move
-``fsm_id`` and the library digest).
+``State.kind`` is a plain property over ``kind_of``, never a field, a computed field or a
+private attribute: any of them would reach ``model_dump`` and move ``fsm_id`` and the
+library digest.
 """
 
 from __future__ import annotations
@@ -311,8 +250,8 @@ def _produced_keys(
 ) -> frozenset[str]:
     """The default ``produced_keys``: see the module contract.
 
-    A classification field is closed only by a result key (``result_names``), as
-    at run time; ``None`` closes it by ``handler_only``, the pre-D-002 rule.
+    A classification field is closed only by a result key (``result_names``), as at run
+    time; with no ``result_names`` it is closed by ``handler_only``.
     """
     spec = kind_of(state)
     closed = handler_only if result_names is None else result_names
@@ -388,8 +327,9 @@ def owned_result_keys(states: Iterable[Any]) -> dict[str, str]:
 def _synthesize_check_definition(
     definition: Any, state: Any, evaluator: Any, logic_keys: Callable[[Any], set[str]]
 ) -> str | None:
-    """Cross-state rules for a synthesize state: ``kind_call.check_result_edges``
-    (the one body, with its D-034/D-035 anchor) in the synthesize wording."""
+    """Cross-state rules of a synthesize state: ``kind_call.check_result_edges`` in the
+    synthesize wording.
+    """
     config = state.synthesize
     return check_result_edges(
         definition,

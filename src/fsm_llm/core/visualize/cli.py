@@ -1,7 +1,4 @@
-"""``visualize_fsm_from_file`` and the ``fsm-llm-visualize`` console script (``main``, ``main_cli``).
-
-Layer ``core`` (plan d454fd62, step 76): split out of the old ``fsm_llm.visualizer``.
-"""
+"""``visualize_fsm_from_file`` and the ``fsm-llm-visualize`` script (``main``, ``main_cli``)."""
 
 from __future__ import annotations
 

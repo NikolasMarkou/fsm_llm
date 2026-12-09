@@ -1,40 +1,43 @@
 """A small human-named store of FSM definitions: ``<root>/fsms/<name>.json``.
 
-Layer ``core`` (plan 276ef57a, step 4). The CLI (``fsm-llm --library``), the meta-builder and
-the monitor share it. It is not the synthesis ``FSMLibrary`` (digest-named, model-written
-procedures, a subpackage the others must not import): this one holds FSMs a person named.
+The CLI (``fsm-llm --library``), the meta-builder and the monitor share it. It is not the
+synthesis ``FSMLibrary`` (digest-named, model-written procedures, in a subpackage the others
+must not import): this one holds FSMs a person named.
 
 Interface contract (every function takes ``root`` as a path; it is expanded and resolved on
 each call, and nothing is created until the first save):
-    - ``safe_name(name)`` -> the library name. Surrounding space is cut, letters are lowercased
-      and runs of whitespace become ``-``; the result must fully match ``[a-z0-9][a-z0-9_-]{0,63}``,
-      else ``LibraryError(code="bad_name")``. Nothing else is rewritten: a path separator, a dot,
-      ``..``, a NUL, a drive letter, punctuation, a non-ASCII letter or a longer name is refused.
-    - ``fsm_path(root, name)`` -> the resolved path, confined to the root. A symlink anywhere on
-      it (``fsms/`` or the file) is ``unsafe_path`` (the resolved path must equal the plain one).
+    - ``safe_name(name)`` -> the library name. Surrounding space is cut, letters are
+      lowercased and runs of whitespace become ``-``; the result must fully match
+      ``[a-z0-9][a-z0-9_-]{0,63}``, else ``LibraryError(code="bad_name")``. Nothing else is
+      rewritten: a path separator, a dot, ``..``, a NUL, a drive letter, punctuation, a
+      non-ASCII letter or a longer name is refused.
+    - ``fsm_path(root, name)`` -> the resolved path, confined to the root. A symlink
+      anywhere on it (``fsms/`` or the file) is ``unsafe_path`` (the resolved path must equal
+      the plain one).
     - ``save_fsm(root, name, data, *, overwrite=False, inputs=(), catalog=None)`` ->
       ``SaveResult(path, name, warnings)``. ``inputs`` are the context key names the driver
-      provides (``check_fsm``). Refused with ``invalid`` (nothing written) only when the loader
-      or ``FSMValidator`` finds an error; every other finding of ``check_fsm`` comes back in
-      ``warnings``, because the flow analysis flags hand-written FSMs that run. ``catalog`` is
-      the one of ``check_fsm`` (a ``RoleCatalog``, a ``core.verify.roles.RoleFacts`` or any
-      object with ``facts()``; plan 32019baf step 22): given one, a role the catalog cannot back
-      (a connection, tool or approval it does not have, a flagged tool with no approval) is an
-      error and the save is refused with ``invalid``, nothing written; its warnings come back in
-      ``warnings``. ``None`` (the default) judges nothing about the host and saves exactly as
-      before. A MALFORMED ``catalog`` is a host bug and raises ``ValueError`` before anything
-      is written. ``overwrite=False`` creates exclusively: of several concurrent creators
-      exactly one wins and the rest get ``exists``.
+      provides (``check_fsm``). Refused with ``invalid`` (nothing written) only when the
+      loader or ``FSMValidator`` finds an error; every other finding of ``check_fsm`` comes
+      back in ``warnings``, because the flow analysis flags hand-written FSMs that run.
+      ``catalog`` is that of ``check_fsm``: given one, a role it cannot back (a connection,
+      tool or approval it does not have, a flagged tool with no approval) is an error and the
+      save is refused; ``None`` (the default) judges nothing about the host. A MALFORMED
+      ``catalog`` is a host bug and raises ``ValueError`` before anything is written.
+      ``overwrite=False`` creates exclusively: of several concurrent creators exactly one
+      wins and the rest get ``exists``.
     - ``list_fsms(root)`` -> ``[{name, states, valid, mtime, description}]`` sorted by name,
-      ``[]`` for a root with no ``fsms/``. ``valid`` is "loads and passes the validator". A file
-      that is not a JSON object is listed with ``valid: False`` and ``states: 0``; a symlink, a
-      directory or a file whose stem is no library name is skipped.
+      ``[]`` for a root with no ``fsms/``. ``valid`` is "loads and passes the validator". A
+      file that is not a JSON object is listed with ``valid: False`` and ``states: 0``; a
+      symlink, a directory or a file whose stem is no library name is skipped.
     - ``load_fsm(root, name)`` -> the JSON object as stored (not validated); ``not_found``,
-      or ``invalid`` for a file that is not a JSON object or is over ``MAX_FSM_BYTES``.
-    - ``LibraryError(message, *, code, details=None)``: ``code`` is one of ``LIBRARY_CODES``.
-Residual: a symlink swapped in between the check and the open still wins (a hostile local
-process is out of scope, as for ``resolve_within``); the directory entry is not fsynced; a
-create needs a file system with hard links (else ``io``).
+      ``io``, or ``invalid`` for a file that is not a JSON object or is over
+      ``MAX_FSM_BYTES``.
+    - ``LibraryError(message, *, code, details=None)``: ``code`` is one of
+      ``LIBRARY_CODES``.
+
+Residual: a directory swapped for a symlink between the check and the open still wins (a
+hostile local process is out of scope, as for ``resolve_within``); the directory entry is not
+fsynced; a create needs a file system with hard links (else ``io``).
 """
 
 from __future__ import annotations

@@ -35,14 +35,13 @@ from .transition import logic_referenced_keys
 
 
 def result_key_names(definition: FSMDefinition) -> frozenset[str]:
-    """The ``result_key`` of every llm and synthesize state: the keys no
-    extraction channel may write, classification included (only the state's own
-    completion call writes its key, D-021, and only the synthesize executor writes a
-    synthesize key, D-002 of plan 2cefeb61, D-041 of plan baa37f40).
+    """The ``result_key`` of every state whose kind has one (llm, synthesize, call): the keys
+    no extraction channel may write, classification included. Only the executor of the
+    state's kind writes its key.
 
-    Read from the kind registry (``KindSpec.result_key``), never from a branch on
-    the kind configs. Takes a loaded definition, returns a new frozenset (empty
-    for a definition with no such state), never raises.
+    Read from the kind registry (``KindSpec.result_key``), never from a branch on the kind
+    configs. Takes a loaded definition, returns a new frozenset (empty for a definition with no
+    such state), never raises.
     """
     return frozenset(
         key
@@ -52,14 +51,12 @@ def result_key_names(definition: FSMDefinition) -> frozenset[str]:
 
 
 def handler_only_names(definition: FSMDefinition) -> frozenset[str]:
-    """Keys no field or bulk extraction may write (D-033): the FSM author's
-    ``handler_only_keys`` plus ``result_key_names``.
+    """Keys no field or bulk extraction may write: the FSM author's ``handler_only_keys``
+    plus ``result_key_names``.
 
-    The one answer shared by ``MessagePipeline._handler_only_keys`` and
-    ``flow_analysis``. Classification is a separate channel: it may write a
-    LISTED key (D-033 trade-off (c), kept by D-002 of plan 52ce5464) and never a
-    result key. Takes a loaded definition, returns a new frozenset (empty for a
-    definition with none of the three), never raises.
+    The one answer of the engine and the flow analyses. Classification is a separate channel: it
+    may write a LISTED key and never a result key (do not close a listed key to it). Takes a
+    loaded definition, returns a new frozenset, never raises.
     """
     return frozenset(definition.handler_only_keys) | result_key_names(definition)
 

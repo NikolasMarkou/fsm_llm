@@ -1,35 +1,37 @@
 """The role file: the ONE data-only JSON format that names a host catalog without holding it.
 
-Layer ``core`` (plan 32019baf, step 22, D-019). The format, its record rules and the credential
-refusals are written once in ``docs/agents_in_fsm.md`` ("The role file"); this module is the code
-of that section. A caller that must check a definition against a catalog and hold no live
-connection, tool or approval (the monitor ``--roles FILE``, the builders ``--role-catalog FILE``)
-reads it, because a request can never supply code (D-058 of plan 276ef57a).
+The format, its record rules and the credential refusals are written once in
+``docs/agents_in_fsm.md`` ("The role file"); this module is the code of that section. A
+caller that must check a definition against a catalog and holds no live connection, tool or
+approval (the monitor ``--roles FILE``, the builders ``--role-catalog FILE``) reads it,
+because a request can never supply code.
 
-Trust: the file is DATA and operator configuration, as trusted as the process environment. A
-connection names WHICH environment variable carries its key (``api_key_env``) and WHERE requests
-go (``api_base``), and the monitor sends that variable's value to that host; the format cannot
-limit either. Never load a file from another party. A key is never in the file: a credential-
-looking field name or value is refused, and a refusal names the part and the rule, never a value.
-A connection with ``api_base`` and no ``api_key_env`` leaves the key to litellm, whose
-OpenAI-compatible path falls back to the ambient ``OPENAI_API_KEY``.
+Trust: the file is DATA and operator configuration, as trusted as the process environment.
+A connection names WHICH environment variable carries its key (``api_key_env``) and WHERE
+requests go (``api_base``), and the monitor sends that variable's value to that host; the
+format cannot limit either. Never load a file from another party. A key is never in the
+file: a credential-looking field name or value is refused, and a refusal names the part and
+the rule, never a value. A connection with ``api_base`` and no ``api_key_env`` leaves the
+key to litellm, whose OpenAI-compatible path falls back to the ambient ``OPENAI_API_KEY``.
 
 Interface contract:
 
 - ``read_role_file(path) -> RoleFile``: reads and validates the file. Every failure is ONE
-  ``ValueError`` (``"role file: ..."``) naming the class of the problem, never the content or the
-  path (a bad path, an unreadable or oversized file, bad UTF-8 or JSON, a duplicate key, a
-  non-finite number, an integer over Python's 4300-digit limit, too deep a document, any rule).
-- ``read_role_document(data) -> RoleFile``: the same rules over a parsed mapping; no I/O, never
-  mutates ``data``.
-- ``read_connection_records(data) -> dict[str, ConnectionRecord]``: the connection rules alone
-  (the value of ``connections``); the monitor builds its interfaces from these records.
-- ``RoleFile``: ``connections`` (read-only, sorted name to ``ConnectionRecord``) and ``facts``
-  (the ``RoleFacts`` of the same parse). ``ConnectionRecord``: ``model``, ``temperature``,
-  ``max_tokens``, ``api_base``, ``api_key_env`` (frozen, unset optionals ``None``); neither holds a
-  key, only the NAME of the variable that does.
+  ``ValueError`` (``"role file: ..."``) naming the class of the problem, never the content
+  or the path (a bad path, an unreadable or oversized file, bad UTF-8 or JSON, a duplicate
+  key, a non-finite number, an integer over Python's digit limit, too deep a document, any
+  rule).
+- ``read_role_document(data) -> RoleFile``: the same rules over a parsed mapping; no I/O,
+  never mutates ``data``.
+- ``read_connection_records(data) -> dict[str, ConnectionRecord]``: the connection rules
+  alone (the value of ``connections``); the monitor builds its interfaces from these.
+- ``RoleFile``: ``connections`` (read-only, sorted, name to ``ConnectionRecord``) and
+  ``facts`` (the ``RoleFacts`` of the same parse). ``ConnectionRecord``: ``model``,
+  ``temperature``, ``max_tokens``, ``api_base``, ``api_key_env`` (frozen, unset optionals
+  ``None``); neither holds a key, only the NAME of the variable that does.
 
-Imports only ``core`` and the kernel (``fsm_llm.constants``), never an interface or a registry.
+Imports only ``core`` and the kernel (``fsm_llm.constants``), never an interface or a
+registry.
 """
 
 from __future__ import annotations

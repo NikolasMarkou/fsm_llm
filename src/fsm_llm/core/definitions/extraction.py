@@ -110,13 +110,12 @@ class FieldExtractionConfig(BaseModel):
     def _check_validation_rule_types(rules: dict[str, Any]) -> None:
         """Type-check the rules the extractor compares against at runtime.
 
-        Raises ``ValueError`` naming the offending key, so a bad rule fails at
-        load instead of as a ``TypeError`` on the first extraction turn (D-023).
-        ``min_value``/``max_value`` stay ``float()``-coerced at use, so they
-        must be a finite number or a string ``float()`` reads as one (not a
-        bool, ``None`` or a container): the extractor skips a numeric check
-        when the VALUE is not a number, which is right, but it would also skip
-        it for a non-numeric RULE and silently disable the check.
+        Raises ``ValueError`` naming the offending key, so a bad rule fails at load instead of
+        as a ``TypeError`` on the first extraction turn. ``min_value`` and ``max_value`` are
+        ``float()``-coerced at use, so each must be a finite number or a string ``float()``
+        reads as one (not a bool, ``None`` or a container): the extractor skips a numeric check
+        when the VALUE is not a number, which is right, but it would also skip it for a
+        non-numeric RULE and silently disable the check.
         """
         for key in ("min_value", "max_value"):
             if key in rules and not _is_finite_number(rules[key]):
@@ -200,27 +199,21 @@ def typed_field_extraction(
 
     Contract (callers: the agents FSM builders, the reasoning FSMs):
         - Returns a raw dict for ``State(field_extractions=[...])`` that
-          :class:`FieldExtractionConfig` accepts: ``field_name`` declared as
-          ``field_type``, ``context_keys`` as given (order kept, duplicates
-          dropped), ``required`` as given (a null required field costs one
-          retry call), and instructions that tell the model to read the value
-          from the task and the listed keys in the per-field prompt's
-          ``FIELD_PROMPT_CONTEXT_LABEL`` section, followed by
-          ``instructions``.
-        - ``context_keys`` must be non-empty: ``None`` (all visible context)
-          is the unnarrowed prompt this builder exists to avoid (D-017 of plan
-          06a5ec0a). An internal-prefixed key is refused (it names framework
-          state, never a value the model should read).
-        - Raises ``ValueError`` for a ``field_type`` outside
-          :data:`TypedFieldType`, a ``field_name`` in
-          ``constants.EXTRACTION_ENVELOPE_KEYS`` (D-035 of plan 06a5ec0a), a
-          ``context_keys`` that is ``None``, a bare ``str`` or not a
-          collection of ``str`` (:func:`checked_key_names`), an empty
-          ``context_keys``, or an internal-prefixed context key.
+          :class:`FieldExtractionConfig` accepts: ``field_name`` declared as ``field_type``,
+          ``context_keys`` as given (order kept, duplicates dropped), ``required`` as given
+          (a null required field costs one retry call), and instructions that tell the model to
+          read the value from the task and the listed keys in the per-field prompt's
+          ``FIELD_PROMPT_CONTEXT_LABEL`` section, followed by ``instructions``.
+        - ``context_keys`` must be non-empty: ``None`` (all visible context) is the unnarrowed
+          prompt this builder exists to avoid. An internal-prefixed key is refused (it names
+          framework state, never a value the model should read).
+        - Raises ``ValueError`` for a ``field_type`` outside :data:`TypedFieldType`, a
+          ``field_name`` in ``constants.EXTRACTION_ENVELOPE_KEYS``, a ``context_keys`` that is
+          ``None``, a bare ``str`` or not a collection of ``str`` (:func:`checked_key_names`),
+          an empty ``context_keys``, or an internal-prefixed context key.
 
-    Pair it with an empty state-level ``extraction_instructions`` (D-009 of
-    plan 06a5ec0a): core then runs only these per-field calls, each on its own
-    narrowed context, and makes no bulk call for the state.
+    Pair it with an empty state-level ``extraction_instructions``: core then runs only these
+    per-field calls, each on its own narrowed context, and makes no bulk call for the state.
     """
     if field_type not in get_args(TypedFieldType):
         raise ValueError(f"unsupported typed field type: {field_type!r}")

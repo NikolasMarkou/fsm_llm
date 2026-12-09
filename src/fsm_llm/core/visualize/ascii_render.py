@@ -1,9 +1,8 @@
 """The ASCII renderer: ``visualize_fsm_ascii`` and its sections.
 
-Layer ``core`` (plan d454fd62, step 76): split out of the old ``fsm_llm.visualizer``.
-The header, metadata, persona, states and transitions sections and the legend; the
-geometry they use is in ``ascii_layout`` and the full, compact and minimal diagram
-generators are in ``ascii_styles`` (plan 0bcc06f1, step 11).
+The header, metadata, persona, states and transitions sections and the legend. The geometry
+they use is in ``ascii_layout``; the full, compact and minimal diagram generators are in
+``ascii_styles``.
 """
 
 from __future__ import annotations

@@ -1,39 +1,43 @@
 """The body of a ``pattern`` executable: an FSM template with holes, variants and a run block.
 
-A pattern document (roadmap E4.1 and E4.2, plan a555dcfe D-011) is an envelope of kind
-``pattern`` whose ``body`` is ``PatternBody``: exactly one of ``fsm`` (an object, the template)
-and ``extends`` (the id of a base pattern), ``options_schema``
-and ``options`` (the typed values a caller may give, and their defaults), ``variants`` (named
-RFC 6902 patches) and ``run`` (how an agent runs the FSM). This module holds the models and the
-pure functions that turn a body and its options into a fresh FSM dict; the envelope classes
-live in ``executable``, which imports this module, and the instantiation entry points live in
-``executable_instance``, which converts ``PatternBodyError`` into ``InstantiationError``.
+``PatternBody`` holds exactly one of ``fsm`` (the template) and ``extends`` (the id of a base
+pattern), ``options_schema`` and ``options`` (the typed values a caller may give, and their
+defaults), ``variants`` (named RFC 6902 patches) and ``run`` (how an agent runs the FSM).
+This module holds the models and the pure functions that turn a body and its options into a
+fresh FSM dict. The envelope classes are in ``executable``, which imports this module, and
+the instantiation entry points in ``executable_instance``, which turns ``PatternBodyError``
+into ``InstantiationError``. This module imports neither.
 
-The model of a template:
+The template:
 
-- A HOLE is the leaf mapping ``{"$hole": "<option name>"}``. It stands for one whole JSON value of
-  any option type, replaces the leaf in place and is deep-copied. It is never a key, never beside
-  other keys, never inside another hole and never the root; its value is inserted verbatim and
-  never rescanned for ``{{name}}`` text (a text variable is a different channel).
-- ``options_schema`` is a closed subset (``OptionSpec``: ``string``, ``integer``, ``number``,
-  ``boolean`` and ``array`` of those or of FLAT objects (D-016: ``items.type = object`` with scalar
-  ``properties``, every property required, no extra key) or of ``json`` entries (D-021: any NESTED
-  JSON value, at most ``MAX_JSON_DEPTH`` levels and ``MAX_JSON_NODES`` nodes, the shape of a tool
-  schema); ``minimum``, ``maximum``, ``maxLength``,
-  ``maxItems``, ``enum``; no ``$ref``, no top-level ``object``), each value checked by a pydantic
-  ``TypeAdapter`` (strict: a bool is no integer); an option with no entry in ``options`` has no
-  default and is required.
-- ``variants`` are chosen only by the caller of ``instantiate_body`` (never by an option), applied
-  one ``apply_json_patch`` each in DECLARATION order, before the holes are filled.
+- A HOLE is the leaf mapping ``{"$hole": "<option name>"}``. It stands for one whole JSON
+  value of any option type, replaces the leaf in place and is deep-copied. It is never a
+  key, never beside other keys, never inside another hole and never the root; its value is
+  inserted verbatim and never rescanned for ``{{name}}`` text (a text variable is a
+  different channel).
+- ``options_schema`` is a closed subset (``OptionSpec``): ``string``, ``integer``,
+  ``number``, ``boolean`` and ``array``; the entries of an array are scalars, FLAT objects
+  (scalar ``properties``, every one required, no extra key) or ``json`` (any NESTED JSON
+  value up to ``MAX_JSON_DEPTH`` levels and ``MAX_JSON_NODES`` values). Bounds are
+  ``minimum``, ``maximum``, ``maxLength``, ``maxItems`` and ``enum``; there is no ``$ref``
+  and no top-level ``object``. Values are checked strictly (a bool is no integer), and an
+  option with no entry in ``options`` has no default and is required.
+- ``variants`` are chosen only by the caller of ``instantiate_body``, never by an option,
+  and applied one patch each in DECLARATION order, before the holes are filled.
 
-Interface contract: ``scan_holes(node, where) -> (names, problems)`` (iterative; one line per
-malformed hole); ``resolve_options(body, given) -> dict`` (every option, defaults first, validated;
-never mutates ``given``); ``apply_variants(body, selected) -> dict`` (the patched FSM, a new dict
-when any variant ran, else ``body.fsm`` itself: read only); ``fill_holes(node, values, render_text)
--> copy`` (iterative, key order kept, a hole becomes a copy of ``values[name]``, every text leaf
-goes through ``render_text``). The functions raise ``PatternBodyError`` (an ``FSMError`` and a
-``ValueError``) with a message that names options, variants and paths, never a value. Imports no
-``executable`` module. Lazy: nothing at ``import fsm_llm`` loads it.
+Interface contract:
+
+- ``scan_holes(node, where) -> (names, problems)``: one line per malformed hole.
+- ``resolve_options(body, given) -> dict``: every option (given, else default), validated;
+  ``given`` is never mutated.
+- ``apply_variants(body, selected) -> dict``: a new dict when a variant ran, else
+  ``body.fsm`` itself (read only).
+- ``fill_holes(node, values, render_text) -> copy``: key order kept, a hole becomes a copy
+  of ``values[name]``, every text leaf goes through ``render_text``.
+
+The walks are iterative. Refusals are ``PatternBodyError`` (an ``FSMError`` and a
+``ValueError``) with a message that names options, variants and paths, never a value. Lazy:
+nothing at ``import fsm_llm`` loads this module.
 """
 
 from __future__ import annotations
@@ -216,10 +220,11 @@ class PropertySpec(_ScalarSpec):
 
 
 def _json_entry(value: Any) -> Any:
-    """*value* as a deep copy when it is bounded JSON (D-021), else ``ValueError``.
+    """*value* as a deep copy when it is bounded JSON, else ``ValueError``.
 
-    Object keys are text, numbers are finite, nothing but dict, list, text, number, boolean and
-    null; at most ``MAX_JSON_DEPTH`` levels and ``MAX_JSON_NODES`` values. One iterative walk.
+    Object keys are text, numbers are finite, and there is nothing but dict, list, text,
+    number, boolean and null; at most ``MAX_JSON_DEPTH`` levels and ``MAX_JSON_NODES``
+    values. One iterative walk.
     """
     stack = [(value, 1)]
     nodes = 0

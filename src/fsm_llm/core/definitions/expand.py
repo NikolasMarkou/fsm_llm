@@ -1,10 +1,9 @@
 """The template expander: a pure function from a template document to a core definition dict.
 
-Layer ``core`` (One Graph plan 984b4c50, step 5, D-004 and D-007). A TEMPLATE is an FSM document
-with a top-level ``template`` header and two pieces of syntax; ``expand_document`` evaluates it at
-load, BEFORE ``FSMDefinition`` validation, so every later stage (check, run) sees a plain
-definition. A document with no ``template`` key is returned as the same object, untouched: its
-``fsm_id`` and every byte of its requests stay what they were.
+A TEMPLATE is an FSM document with a top-level ``template`` header and two pieces of syntax.
+``expand_document`` evaluates it at load, BEFORE ``FSMDefinition`` validation, so every later
+stage (check, run) sees a plain definition. A document with no ``template`` key is returned as
+the same object, untouched, so its ``fsm_id`` and request bytes do not depend on this module.
 
 Syntax (every other ``$``-prefixed key inside a template is a ``reserved_key`` error; a value that
 must be spelled with a ``$`` key is built by an expression, ``{"$": {"obj": ["$ref", "x"]}}``):
@@ -45,11 +44,10 @@ Interface contract:
   of the expander's own syntax at any depth (``$``, ``$each``, ``$key``, ``$value``); the model
   refusals (G5 and V7, code ``template-set``) read it. ``$hole`` of a pattern body is another
   mechanism and is not syntax of this module.
-- ``expand_with_options(doc, options) -> dict``: the entry of a ``pattern`` body (plan b6b24aef
-  step 1): the header is ``{"id": ...}`` alone, the effective options are exactly the *options*
-  the pattern resolved (one option mechanism, so a header ``options`` is ``bad_header``), and an
-  option value that could carry syntax into the document is refused first
-  (``refuse_option_syntax``).
+- ``expand_with_options(doc, options) -> dict``: the entry of a ``pattern`` body: the header is
+  ``{"id": ...}`` alone, the effective options are exactly the *options* the pattern resolved
+  (one option mechanism, so a header ``options`` is ``bad_header``), and an option value that
+  could carry syntax into the document is refused first (``refuse_option_syntax``).
 - ``refuse_option_syntax(options)``: ``ExpansionError`` code ``option_syntax`` for a dict key
   starting with ``$`` at any depth of an option value, ``option_marker`` for a text holding
   ``{{``; ``details["option"]`` names the option, never its value.

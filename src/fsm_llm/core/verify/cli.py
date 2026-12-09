@@ -1,7 +1,4 @@
-"""The ``fsm-llm-validate`` console script: ``main`` (the run) and ``main_cli`` (the argparse entry).
-
-Layer ``core`` (plan d454fd62, step 75): split out of the old ``fsm_llm.validator``.
-"""
+"""The ``fsm-llm-validate`` console script: ``main`` (the run) and ``main_cli`` (argparse)."""
 
 from __future__ import annotations
 

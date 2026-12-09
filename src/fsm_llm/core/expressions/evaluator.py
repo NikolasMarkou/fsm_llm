@@ -310,68 +310,37 @@ def _evaluate_short_circuit(
 def evaluate_logic(
     logic: Any, data: dict[str, Any] | None = None, _depth: int = 0
 ) -> Any:
-    """
-    Evaluate a JsonLogic expression against provided data.
+    """Evaluate a JsonLogic expression against *data*: the one entry point.
 
-    Arithmetic on a missing operand evaluates to a module-private UNDEFINED
-    value inside the expression (see the module docstring); the outermost
-    call (``_depth == 0``) returns it as ``None``.
-
-    This is the main entry point for evaluating JsonLogic expressions. It recursively
-    processes the expression structure and applies the appropriate operators.
+    A value that is not a dict is returned as is. A dict is one operation: its single key is
+    the operator, its value the argument or argument list. ``var``, ``missing``,
+    ``missing_some``, ``has_context``, ``context_length`` and the array operators (``map``,
+    ``filter``, ``reduce``, ``all``, ``some``, ``none``) read their raw arguments and the data;
+    ``and``, ``or`` and ``if`` evaluate only the operands they need; every other operator
+    evaluates all arguments first. The None and UNDEFINED rules are in the package docstring; an
+    UNDEFINED result of the outermost call (``_depth == 0``) is returned as ``None``.
 
     Args:
-        logic: The JsonLogic expression to evaluate. Can be:
-            - Primitive values (str, int, float, bool, None) - returned as-is
-            - Dict with single key-value pair representing operation and arguments
+        logic: The JsonLogic expression to evaluate.
         data: The data object to evaluate against (default: empty dict)
 
     Returns:
         Any: The result of evaluating the expression
 
     Raises:
-        Exception: Various exceptions possible during evaluation (logged but not re-raised)
+        TransitionEvaluationError: a disallowed operator, an object with more than one key, a
+            division or modulo by zero, a malformed argument of ``missing_some``, ``obj`` or an
+            array operator, or an expression or result past its bound (``MAX_JSONLOGIC_DEPTH``,
+            ``MAX_JSONLOGIC_ITERATIONS``, the result size caps). Any other failure of an
+            operator is logged, never raised: arithmetic gives UNDEFINED, the rest ``False``.
 
     Example:
-        Basic comparisons::
-
-            >>> evaluate_logic({"==": [1, 1]})
-            True
-            >>> evaluate_logic({"!=": ["hello", "world"]})
-            True
-
-        Variable access::
-
-            >>> data = {"user": {"name": "Alice", "age": 30}}
-            >>> evaluate_logic({"var": "user.name"}, data)
-            'Alice'
-
-        Complex conditions::
-
-            >>> logic = {
-            ...     "and": [
-            ...         {">=": [{"var": "age"}, 18]},
-            ...         {"==": [{"var": "has_id"}, True]}
-            ...     ]
-            ... }
-            >>> evaluate_logic(logic, {"age": 20, "has_id": True})
-            True
-
-    Note:
-        JsonLogic expressions are structured as:
-
-        - Primitive values are returned as-is
-        - Objects with a single key represent operations:
-          - Key: operator name (e.g., "and", "==", "var")
-          - Value: arguments to that operator (single value or list)
-
-        Special operators with direct data access:
-
-        - "var": Variable access with dot notation
-        - "missing": Find missing variables
-        - "missing_some": Conditional missing check
-        - "has_context": Check key existence
-        - "context_length": Get length of context value
+        >>> data = {"user": {"name": "Alice", "age": 30}}
+        >>> evaluate_logic({"var": "user.name"}, data)
+        'Alice'
+        >>> logic = {"and": [{">=": [{"var": "age"}, 18]}, {"==": [{"var": "has_id"}, True]}]}
+        >>> evaluate_logic(logic, {"age": 20, "has_id": True})
+        True
     """
     if _depth != 0:
         return _evaluate_logic(logic, data, _depth)

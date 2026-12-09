@@ -1,38 +1,35 @@
-"""``Role``: the per-phase persona, connection, tools, approval and budget of a state.
+"""``Role``: the persona, connection, tools, approval and budget a state may wear.
 
-Layer ``core`` (plan 32019baf, step 4; design record ``docs/agents_in_fsm.md``). A definition may
-carry a table ``FSMDefinition.roles`` of name to ``Role``, and any state may name one entry with
-``State.role``. A role holds NAMES and operator text only: ``model`` names a connection,
-``tools`` name tools, ``approval`` names an approval object. Core loads and judges the shape
-and imports nothing that could resolve a name (no ``llm``, ``policy``, ``tools`` or
-``agents``); the host gives the objects behind the names in a catalog the engine reads. A role
-is a claim and never authorizes anything.
+A definition may carry a table ``FSMDefinition.roles`` of name to ``Role``, and any state may
+name one entry with ``State.role``. A role holds NAMES and operator text only: ``model``
+names a connection, ``tools`` name tools, ``approval`` names an approval object. Core loads
+and judges the shape and imports nothing that could resolve a name (no ``llm``, ``policy``,
+``tools`` or ``agents``); the host gives the objects behind the names in a catalog the
+engine reads. A role is a claim and never authorizes anything. Design record:
+``docs/agents_in_fsm.md``.
 
 Interface contract:
 
-- ``Role``: a pydantic model, ``extra="forbid"`` (a removed or misspelt keyword raises). Every
-  field is optional: ``persona`` and ``instructions`` operator text (capped like state text),
-  ``model`` a connection NAME (``ROLE_NAME_PATTERN``, which refuses ``/`` and ``:``, so a
-  provider model id cannot be written), ``tools`` a list of distinct tool names (the charset of
-  a registered tool, ``ROLE_TOOL_NAME_PATTERN``), ``approval`` an approval NAME,
-  ``context_scope`` a ``ContextScope``, ``max_seconds`` a finite number above zero.
-- ``role_problem(definition)``: the one loader rule over a loaded ``FSMDefinition`` (read by
-  ``getattr``: ``roles`` and ``states``): the first defect as a message, else ``None``. It
-  refuses a role name that is not an ASCII identifier, a state that names an unknown role, a
-  role on a kind that takes none (``KindSpec.role_fields`` empty), and a role that sets a field
-  the kind of a state using it does not take (a role shared by two kinds may set only the fields
-  both take). Never raises on a loaded definition. ``FSMDefinition`` raises it as a
-  ``ValueError``, so ``FSMValidator`` reports the same defect as a schema error and is never
-  stricter than the loader.
-- ``catalog_need(model, approval, tools) -> (kind, name) | None``: the first thing a role needs
-  from a host catalog (connection, approval, then the first tool), else ``None``. Never raises.
-- ``role_digest(name, role) -> str``: the 64-hex content digest of one role, the evidence the
-  ``executable/resolve`` event of a role call carries (plan 32019baf step 16). It is
-  ``executable_instance.canonical_digest`` (the one non-FSM recipe: sha256 of the sorted-key JSON)
-  over ``{"name": name, "role": role.model_dump(mode="json", exclude_none=True)}``: the same role
-  under the same name always gives the same digest, a changed field or name gives another, and an
-  unset field and an absent one are the same. The digest is one-way: it is the only form of the role
-  text that ever reaches a log. Never raises for a loaded ``Role``.
+- ``Role``: ``extra="forbid"``. Every field is optional: ``persona`` and ``instructions``
+  operator text (capped like state text), ``model`` a connection NAME
+  (``ROLE_NAME_PATTERN`` refuses ``/`` and ``:``, so a provider model id cannot be
+  written), ``tools`` distinct tool names (``ROLE_TOOL_NAME_PATTERN``, the charset of a
+  registered tool), ``approval`` an approval NAME, ``context_scope`` a ``ContextScope``,
+  ``max_seconds`` a finite number above zero.
+- ``role_problem(definition)``: the one loader rule over a loaded ``FSMDefinition``: the
+  first defect as a message, else ``None``. It refuses a role name that is not an ASCII
+  identifier, a state that names an unknown role, a role on a kind that takes none
+  (``KindSpec.role_fields`` empty) and a role that sets a field the kind of a state wearing
+  it does not take (so a role shared by two kinds may set only the fields both take).
+  ``FSMDefinition`` raises it as a ``ValueError``, so ``FSMValidator`` reports the same
+  defect and is never stricter than the loader.
+- ``catalog_need(model, approval, tools) -> (kind, name) | None``: the first thing a role
+  needs from a host catalog (connection, approval, then the first tool). Never raises.
+- ``role_digest(name, role) -> str``: the 64-hex content digest of one role
+  (``canonical_digest`` over the name and the dump without ``None`` fields), the evidence a
+  call wearing a role adds to its ``executable/resolve`` event. A changed field or name
+  gives another digest; an unset and an absent field are the same. It is one-way: that event
+  never holds the role text. Never raises for a loaded ``Role``.
 """
 
 from __future__ import annotations

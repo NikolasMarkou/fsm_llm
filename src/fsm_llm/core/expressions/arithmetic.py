@@ -23,11 +23,10 @@ def _safe_div(a: Any, b: Any) -> float:
 def _safe_mod(a: Any, b: Any) -> float:
     """Modulo with error on zero divisor.
 
-    Python floored-modulo semantics: the result takes the sign of the
-    DIVISOR, so ``{"%": [-7, 3]}`` is ``2.0`` (JavaScript's ``%``, and so
-    reference JsonLogic, gives ``-1``: the sign of the dividend). Kept on
-    purpose: changing it would silently flip deployed conditions on negative
-    operands (audit B8).
+    Python floored-modulo semantics: the result takes the sign of the DIVISOR, so
+    ``{"%": [-7, 3]}`` is ``2.0`` (JavaScript's ``%``, and so reference JsonLogic, gives ``-1``:
+    the sign of the dividend). Kept on purpose: changing it would silently flip deployed
+    conditions on negative operands.
     """
     divisor = _number(b)
     if divisor == 0:

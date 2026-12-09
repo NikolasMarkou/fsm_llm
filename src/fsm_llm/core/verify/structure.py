@@ -1,8 +1,4 @@
-"""Structure, key and kind checks of ``FSMValidator`` (``StructureMixin``).
-
-Layer ``core`` (plan d454fd62, step 75): split out of the old ``fsm_llm.validator``;
-the method bodies are unchanged.
-"""
+"""Structure, key and kind checks of ``FSMValidator`` (``StructureMixin``)."""
 
 from __future__ import annotations
 
@@ -83,11 +79,10 @@ def _string_literals(node: Any) -> set[str]:
 def _condition_keys(state: dict[str, Any]) -> set[str]:
     """Every context key a state's transition conditions gate on or read.
 
-    Contract: ``state`` is a raw state dict (already known well-typed); returns
-    the union of each condition's ``requires_context_keys`` and the keys its
-    ``logic`` reads (``definitions.logic_referenced_keys``). D-011 of plan
-    21cd7f8e: every optional list is read with ``or []``, never ``.get(k, [])``
-    (a dumped FSM holds an explicit ``None`` for an absent one).
+    Contract: ``state`` is a raw state dict (already known well-typed); returns the union of
+    each condition's ``requires_context_keys`` and the keys its ``logic`` reads
+    (``definitions.logic_referenced_keys``). Read every optional list with ``or []``, never
+    ``.get(k, [])``: a dumped FSM holds an explicit ``None`` for an absent one.
     """
     keys: set[str] = set()
     for transition in state.get("transitions") or []:
@@ -225,24 +220,13 @@ class StructureMixin:
             )
 
     def _validate_required_context_keys(self):
-        """
-        Validate that required context keys are properly handled.
+        """Warn on a required context key that nothing gates on.
 
-        Checks:
-        - Each declared required_context_key is actually named by some transition
-          condition, either in its requires_context_keys or read by its logic
-          (``definitions.logic_referenced_keys``: ``var`` including the first
-          segment of a dotted path, ``missing``, ``missing_some``)
-        - Warns (never errors) if a declared key is gated on by nothing
-
-        F-15: this used to ask only "does ANY transition have ANY non-empty
-        `requires_context_keys`?", so a state declaring `["email"]` whose only
-        gate referenced `["phone"]` passed silently -- the exact defect the check
-        exists to catch. The comparison is now per-key.
-
-        WARNING tier by design: an ungated required key is a design smell, not an
-        FSM the loader rejects, and promoting it would make `fsm-llm-validate`
-        stricter than `API.from_file`.
+        Each declared ``required_context_keys`` entry must itself be named by some transition
+        condition of the state, in its ``requires_context_keys`` or read by its ``logic``
+        (``definitions.logic_referenced_keys``): a gate on another key does not count. WARNING
+        tier by design: an ungated required key is a design smell the loader accepts, so an
+        error would make ``fsm-llm-validate`` stricter than ``API.from_file``.
         """
         for state_id, state in self.states.items():
             # DECISION plan-2026-09-19T175721-21cd7f8e/D-011
@@ -277,21 +261,16 @@ class StructureMixin:
                 )
 
     def _validate_handler_only_keys(self):
-        """D-051: report a ``handler_only_keys`` entry that may protect nothing.
+        """Report a ``handler_only_keys`` entry that may protect nothing.
 
-        A security control whose failure mode is silence: a typo in the list
-        is accepted and guards no key. Never an error (the validator stays no
-        stricter than ``API.from_file``). A listed key that is a
-        ``classification_extractions`` field name is a WARNING (the
-        classification channel is not covered by the list). A listed key no
-        state references is an INFO line: that is what a key written only by
-        a handler looks like, and the validator cannot see handlers.
-
-        A condition's ``logic`` references the keys
-        ``definitions.logic_referenced_keys`` returns (``var`` names including
-        the first segment of a dotted path, ``missing``/``missing_some``
-        names); a key that only appears as a compared literal is not read.
-        It only runs for a non-empty list.
+        A security control whose failure mode is silence: a typo in the list is accepted and
+        guards no key. Never an error (the validator stays no stricter than ``API.from_file``).
+        A listed key that is a ``classification_extractions`` field name is a WARNING (the
+        list does not cover the classification channel). A listed key no state references is an
+        INFO line: that is what a key written only by a handler looks like, and the validator
+        cannot see handlers. A condition's ``logic`` references the keys
+        ``definitions.logic_referenced_keys`` returns; a key that only appears as a compared
+        literal is not read. Runs only for a non-empty list.
         """
         listed = self.fsm_data.get("handler_only_keys") or []
         if not listed:
@@ -325,20 +304,17 @@ class StructureMixin:
     def _validate_kind_states(self) -> None:
         """Warn on kind-specific designs that fail silently at run time.
 
-        The raw-dict twin of the state kinds (``state_kinds``): this validator
-        never builds a ``State``, so it asks each kind's ``lint_raw`` and
-        ``raw_result_key`` for the rules over the raw dicts. Two WARNINGs (never
-        errors: the loader accepts both shapes):
+        This validator never builds a ``State``, so it asks each kind's ``lint_raw`` and
+        ``raw_result_key`` for the rules over the raw dicts. All WARNINGs, never errors (the
+        loader accepts these shapes):
 
-        - Each kind's own lint (today: an llm state whose transitions do
-          not cover a result kind it can produce).
-        - An extraction channel (``field_extractions``,
-          ``classification_extractions``, ``required_context_keys``) naming a
-          handler-owned key: a kind's ``raw_result_key`` (closed to every
-          channel, classification included: D-002 of plan 52ce5464), or a
-          ``handler_only_keys`` entry (classification may write one, so that
-          channel is reported by ``_validate_handler_only_keys`` instead). The
-          pipeline never extracts such a key, so the declaration is dead.
+        - Each kind's own lint (``llm``: a result kind no transition covers; ``call``: see
+          ``kind_call.call_lint_raw``).
+        - An extraction channel (``field_extractions``, ``classification_extractions``,
+          ``required_context_keys``) naming a handler-owned key: a kind's ``raw_result_key``
+          (closed to every channel, classification included) or a ``handler_only_keys`` entry
+          (classification may write one, so ``_validate_handler_only_keys`` reports that
+          channel). The pipeline never extracts such a key, so the declaration is dead.
         """
         services = RawLintServices(
             result_kinds=_RESULT_KINDS,
@@ -473,14 +449,12 @@ class StructureMixin:
     def _validate_transition_classification_keys(self) -> None:
         """Warn on a ``transition_classification`` key that names no target.
 
-        Every key but the reserved threshold key names a target state of one
-        of the state's own transitions; the pipeline reads the config for the
-        tied options only (``config.get(opt.target_state, {})``), so a key
-        naming anything else (a typo, a state of another transition list) is
-        never used. WARNING tier only (D-008 of plan 9925aa3a, see
-        ``_validate_unknown_keys``): the loader accepts the shape, so an error
-        would make this validator stricter than ``API.from_file``. Shape errors
-        are the loader's (stage 0).
+        Every key but the reserved threshold key names a target state of one of the state's own
+        transitions; the pipeline reads the config for the tied options only
+        (``config.get(opt.target_state, {})``), so a key naming anything else (a typo, a state
+        of another transition list) is never used. WARNING only: the loader accepts the shape,
+        so an error would make this validator stricter than ``API.from_file``. Shape errors are
+        the loader's.
         """
         for state_id, state in self.states.items():
             config = state.get("transition_classification")

@@ -1,22 +1,19 @@
-"""The result envelope of a run (roadmap 0.16, contract C13): ``RunResult`` and ``Identity``.
+"""The result envelope of a run: ``RunResult`` and ``Identity``.
 
-``RunResult`` is what a run of anything reports: ``status`` and ``reason`` from the
-closed vocabularies of ``fsm_llm.core.codes``, the declared ``outputs``, the
-``answer`` text, a kind-specific ``detail``, the ``identity`` of what ran and a
-``handle`` to resume or inspect it. ``success`` is derived from ``status`` and is
-never stored, passed or dumped.
+``RunResult`` is what a run of anything reports: ``status`` and ``reason`` from the closed
+vocabularies of ``fsm_llm.core.codes``, the declared ``outputs``, the ``answer`` text, a
+kind-specific ``detail``, the ``identity`` of what ran and a ``handle`` to resume or inspect
+it. ``success`` is derived from ``status`` and is never stored, passed or dumped. A runner
+with a result type of its own projects it onto this one.
 
-``Identity`` carries the two digests of C11: the ``template_identity`` of the
-document that was loaded and the ``instance_identity`` of the instantiated FSM
-body. Either may be ``None`` (a code-backed built-in has no static instance, a
-result built by a projection may know neither); ``RunResult.identity`` is
-always an ``Identity``, never ``None``.
+``Identity`` carries two digests: the ``template_identity`` of the document that was loaded
+and the ``instance_identity`` of the instantiated FSM body. Either may be ``None`` (a
+code-backed built-in has no static instance, a projected result may know neither);
+``RunResult.identity`` is always an ``Identity``, never ``None``.
 
-Both models are frozen and refuse an unknown keyword. Each runner exposes its own
-result as a projection onto this type (plan ace7a8c8 steps C4a and C4b).
-
-Imported by name (``from fsm_llm.core.results import RunResult``);
-``fsm_llm/__init__.py`` does not import it. Imports the codes and pydantic only.
+Both models are frozen and refuse an unknown keyword. Imported by name
+(``from fsm_llm.core.results import RunResult``); ``fsm_llm/__init__.py`` does not import
+it. Imports the codes and pydantic only.
 """
 
 from __future__ import annotations

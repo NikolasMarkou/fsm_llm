@@ -1,47 +1,48 @@
-"""The role rules of ``check_fsm``: what a ``roles`` table says that no state uses, and what the
-host catalog cannot back.
+"""The role rules of ``check_fsm``: a role no state uses, and what the host catalog cannot back.
 
-Layer ``core`` (plan 32019baf; design record and rule prose in ``docs/agents_in_fsm.md``, the
-codes in ``docs/api_reference.md``). The loader (``core.definitions.role.role_problem``) refuses a
-role that is WRONG; the rules here report a role that is merely PROBABLY a mistake
-(``unused-role``) and, given the facts of a host catalog, a role the host cannot serve. They sit
-beside ``check.py``, never inside ``FSMValidator.validate()`` (never stricter than the loader).
-Trust: the facts are the host's own, read duck-typed (core imports nothing above it); a role is
-NEVER judged by what it claims, and a name in a role is only a name.
+The design is in ``docs/agents_in_fsm.md``, the codes in ``docs/api_reference.md``. The
+loader (``core.definitions.role.role_problem``) refuses a role that is WRONG; the rules here
+report a role that is PROBABLY a mistake (``unused-role``) and, given the facts of a host
+catalog, a role the host cannot serve. They sit beside ``check.py``, never inside
+``FSMValidator.validate()`` (never stricter than the loader). Trust: the facts are the
+host's own, read duck-typed (core imports nothing above it); a role is NEVER judged by what
+it claims, and a name in a role is only a name.
 
 Interface contract:
 
-- ``unused_role_findings(definition) -> list[CheckFinding]``: a LOADED ``FSMDefinition``; one
-  repairable warning per ``roles`` entry no state names, ``state`` empty; ``[]`` with no table.
-- ``read_facts(source) -> RoleFacts``: the one normaliser of catalog facts. ``source`` is an object
-  with ``facts()`` (a ``RoleCatalog``) or a mapping of the frozen shape ``{"connections": [...],
-  "tools": {name: {"requires_approval", "read_only", "open_world"}}, "approvals": {name:
-  "flagged" | "policy" | "none"}}``. Fails closed with ``ValueError`` naming the part (a malformed
-  catalog is a host bug, not a finding).
-- ``RoleFacts``: the names-only, frozen plain-data form of what a catalog can back, for a caller
-  that holds no live object (the monitor, the builders, ``save_fsm``). ``from_catalog``,
-  ``from_dict`` and ``from_json`` (format in ``role_file.py``) fail closed (``ValueError``);
-  every name is held to the pattern a role's own field has. It stands wherever a catalog does
-  (``check_fsm``, ``check_executable``, ``save_fsm`` take ``catalog=``).
-  ``RoleFacts.allow_list()`` is a builder's facts with no host (``host`` False): the catalog rules
-  give ``[]`` for it.
-- ``catalog_findings(definition, facts) -> list[CheckFinding]``: every role of the table, in table
-  order, static (only ``role-taint`` reads states); a ``None`` field names nothing, and ``tools``
-  ``None`` keeps the host's binding and is not judged. The four errors set ``CheckFinding.role``
-  and ``.subject``, which ``API(roles=)`` reads to refuse the same defect (one rule, one code).
-- ``role_errors(name, role, facts)``: the error findings of ONE role, the same rules read against
-  the live registry (the run-time check of a role call was removed with delegated mode).
+- ``unused_role_findings(definition) -> list[CheckFinding]``: a LOADED ``FSMDefinition``;
+  one repairable warning per ``roles`` entry no state names, ``state`` empty; ``[]`` with
+  no table.
+- ``read_facts(source) -> RoleFacts``: the one normaliser of catalog facts. ``source`` is an
+  object with ``facts()`` (a ``RoleCatalog``) or a mapping of the frozen shape
+  ``{"connections": [...], "tools": {name: {"requires_approval", "read_only",
+  "open_world"}}, "approvals": {name: "flagged" | "policy" | "none"}}``. Fails closed with
+  ``ValueError`` naming the part (a malformed catalog is a host bug, not a finding).
+- ``RoleFacts``: the names-only, frozen plain-data form of what a catalog can back, for a
+  caller that holds no live object (the monitor, the builders, ``save_fsm``).
+  ``from_catalog``, ``from_dict`` and ``from_json`` (format in ``role_file.py``) fail closed
+  (``ValueError``); every name is held to the pattern a role's own field has. It stands
+  wherever a catalog does (``check_fsm``, ``check_executable`` and ``save_fsm`` take
+  ``catalog=``). ``RoleFacts.allow_list()`` is a builder's facts with no host (``host``
+  False): the catalog rules give ``[]`` for it.
+- ``catalog_findings(definition, facts) -> list[CheckFinding]``: every role of the table, in
+  table order, static (only ``role-taint`` reads states); a ``None`` field names nothing,
+  and ``tools`` ``None`` keeps the host's binding and is not judged. The errors set
+  ``CheckFinding.role`` and ``.subject``, which ``API(roles=)`` reads to refuse the same
+  defect (one rule, one code).
+- ``role_errors(name, role, facts)``: the error findings of ONE role, by the same rules.
 
 Codes: errors ``role-connection-unknown``, ``role-tool-unknown``, ``role-approval-unknown``,
-``role-flagged-tool-no-approval``, ``role-approval-without-tools`` (an approval gates only the
-tools the role LISTS, so one with no ``tools`` would replace the host's gate on tools it never
-named; the run side refuses the same shape); warnings ``role-side-effect-unapproved`` and
-``role-taint``. A ``policy`` approval is host-decided: it is never proof of cover, and on tools the
-role lists it may ask for less than the host's own gate, so the checker only warns. A tool with
-``read_only`` ``None`` is UNANNOTATED, not side-effecting, and is worded so. ``role-taint`` follows
-DIRECT edges only (an open-world source state to a call state taking its returned key while its
-role holds a tool that is not read-only): a longer path is not followed, so its absence is no
-proof; it is a note in ``check._NOT_REPAIRED``.
+``role-flagged-tool-no-approval`` and ``role-approval-without-tools`` (an approval gates only
+the tools the role LISTS, so one with no ``tools`` would replace the host's gate on tools it
+never named; the run side refuses the same shape); warnings ``role-side-effect-unapproved``
+and ``role-taint``. A ``policy`` approval is host-decided: it is never proof of cover, and on
+tools the role lists it may ask for less than the host's own gate, so the checker only
+warns. A tool with ``read_only`` ``None`` is UNANNOTATED, not side-effecting, and is worded
+so. ``role-taint`` follows DIRECT edges only (from a call state whose role holds an
+open-world tool to a call state that reads one of its returned keys and whose role holds a
+tool that is not read-only): a longer path is not followed, so its absence is no proof; it
+is a note in ``check._NOT_REPAIRED``.
 """
 
 from __future__ import annotations
@@ -135,10 +136,9 @@ class RoleFacts:
 
     ``host`` is ``True`` for the facts of a host catalog (every constructor but ``allow_list``)
     and ``False`` for ``allow_list()``: what a BUILDER may write with no host catalog behind it
-    (``fsm-llm-meta --allow-roles``). The catalog rules (``catalog_findings``, ``role_errors``'
-    callers) judge a role against host facts only, so a role that names a connection is not
-    "unknown to the host catalog" when there is none; ``facts()`` and the frozen dict shape do
-    not carry it.
+    (``fsm-llm-meta --allow-roles``). ``catalog_findings`` judges a role against host facts
+    only, so a role that names a connection is not "unknown to the host catalog" when there is
+    none; ``facts()`` and the frozen dict shape do not carry ``host``.
     """
 
     connections: tuple[str, ...]

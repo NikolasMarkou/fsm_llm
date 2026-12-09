@@ -1,6 +1,5 @@
 """ASCII drawing constants, box geometry, state ordering and the state boxes.
 
-Layer ``core`` (plan d454fd62, step 76): split out of the old ``fsm_llm.visualizer``.
 The glyph tables (``BOX_STYLES``, ``ARROW_STYLES``, ``ICONS``), the row-fitting helpers,
 the graph walks (depths, longest path, loops, ordering) and ``build_state_boxes``.
 """

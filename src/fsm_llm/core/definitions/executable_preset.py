@@ -1,20 +1,25 @@
-"""Presets: a ``pattern`` document that ``extends`` another one (plan a555dcfe step 22, D-033).
+"""Presets: a ``pattern`` document that ``extends`` another one.
 
-A preset names a base pattern by id and adds options, option defaults and run hooks; it carries no
-template. ``resolve_extends`` walks the chain through a caller-supplied lookup and returns the FLAT
-document (the base's body with the preset applied), which the caller parses and checks like any
-pattern: no consumer of an envelope learns about ``extends``.
+A preset names a base pattern by id and adds options, option defaults and run hooks; it
+carries no template. ``resolve_extends`` walks the chain through a caller-supplied lookup
+and returns the FLAT document (the base with the preset applied), which the caller parses
+and checks like any pattern: no consumer of an envelope learns about ``extends``.
 
-Interface contract: ``resolve_extends(preset, lookup) -> dict`` (a document dict, deep copies only;
-``lookup(id) -> PatternEnvelope | None`` returns the base as written or already flat; the chain has
-at most ``MAX_EXTENDS_DEPTH`` links). ``PresetError`` (a ``PatternBodyError``: an ``FSMError`` and a
-``ValueError``) names the chain for a cycle, a chain that is too deep, a base that is unknown or has
-no template, and an option the preset redeclares; it never holds a value. Header fields (``id``,
-``name``, ``description``, ``version``, ``lifecycle``, ``metadata``) are the preset's own;
-``contract`` fields and ``requires.tools`` the preset wrote replace the base's; ``requires.handlers``,
-``callables``, ``executables``, ``capabilities``, ``variables`` and ``run.hooks`` are the base's then
-the preset's, and ``extends`` joins ``requires.executables``. Pure, imports no engine module. Lazy:
-nothing at ``import fsm_llm`` loads it.
+Interface contract: ``resolve_extends(preset, lookup) -> dict`` (a new document dict;
+``lookup(id) -> PatternEnvelope | None`` returns the base as written or already flat; the
+chain has at most ``MAX_EXTENDS_DEPTH`` links). ``PresetError`` (a ``PatternBodyError``)
+names the chain for a cycle, a chain that is too deep or a base that cannot be found, and the
+clashing options for an option the preset redeclares; it never holds a value. In the flat
+document:
+
+- the header (``schema``, ``schema_version``, ``id``, ``version``, ``name``,
+  ``description``, ``lifecycle``, ``metadata``) is the preset's own;
+- the ``contract`` fields and ``requires.tools`` the preset wrote replace the base's;
+- ``requires.handlers``, ``callables`` and ``executables``, ``capabilities``, ``variables``
+  and ``run.hooks`` are the base's then the preset's, and ``extends`` joins
+  ``requires.executables``.
+
+Pure, imports no engine module. Lazy: nothing at ``import fsm_llm`` loads it.
 """
 
 from __future__ import annotations
