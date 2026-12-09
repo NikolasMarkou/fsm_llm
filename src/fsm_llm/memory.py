@@ -250,7 +250,7 @@ class WorkingMemory:
 
     # DECISION plan-2026-09-20T114608-a8e47b88/D-026
     # Single buffer-creation chokepoint for `set()` (it was also the one of
-    # `create_buffer()` and `update_buffer()`, deleted as unused) -- those call
+    # two buffer methods, deleted as unused) -- those call
     # sites each used to inline their own
     # `if name not in self._buffers: self._buffers[name] = {}` copy. Centralizing
     # means the D-026 reserved-name guard below is written and tested ONCE,
