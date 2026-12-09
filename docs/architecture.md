@@ -70,7 +70,7 @@ Plugin architecture with a timing point for each stage of a turn. Handlers self-
 - `extract_field(request)` -- Extract a targeted field from input (Pass 1)
 - `generate_response_stream(request)` -- Stream the Pass-2 response token-by-token
 - `extract_bulk_data(request)` -- Bulk extraction for states with `extraction_instructions`
-- `complete(request: CompletionRequest) -> CompletionResponse` -- The one primitive for tool calling, plain and structured completion (classifier, llm states, the agents' LLM judge). Not abstract: the base method raises `NotImplementedError`
+- `complete(request: CompletionRequest) -> CompletionResponse` -- The one primitive for tool calling, plain and structured completion (classifier, llm states). Not abstract: the base method raises `NotImplementedError`
 
 Every method has an async twin named with an `a` prefix (`acomplete`, `agenerate_response`, `agenerate_response_stream`, `aextract_field`, `aextract_bulk_data`), none abstract. The default runs the sync method on a worker thread, so a sync-only interface works from async code; `LiteLLMInterface` implements the twins natively over `acompletion` and its sync names are thin `run_sync` wrappers over them (`fsm_llm.aio`, a kernel module), so a sync caller needs no event loop and a patch of `llm` still intercepts the sync names.
 

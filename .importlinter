@@ -453,7 +453,6 @@ forbidden_modules =
     fsm_llm.agents.agent_graph
     fsm_llm.agents.agent_skills
     fsm_llm.agents.auto_memory
-    fsm_llm.agents.composition
     fsm_llm.agents.debate
     fsm_llm.agents.evaluator_optimizer
     fsm_llm.agents.maker_checker
@@ -464,7 +463,6 @@ forbidden_modules =
     fsm_llm.agents.meta_design
     fsm_llm.agents.meta_output
     fsm_llm.agents.meta_prompts
-    fsm_llm.agents.meta_tools
     fsm_llm.agents.native_fc
     fsm_llm.agents.okf
     fsm_llm.agents.orchestrator
@@ -500,7 +498,7 @@ forbidden_modules =
     fsm_llm.agents.base.agent
 
 # Step 89 (agents/meta_builders.py became the package agents/meta_builders/, D-041). The artifact
-# builders are what `meta_tools`, `meta_prompts` and `MetaBuilderAgent` read, so the package imports
+# builders are what `meta_prompts` and `MetaBuilderAgent` read, so the package imports
 # no pattern module, no other meta-builder module, no transport and not `agents.base`
 # (all of them reach it or sit beside it; the reverse would be a cycle): it reads its
 # sibling support modules (`constants`, `definitions`, `exceptions`) and `core`.
@@ -515,7 +513,6 @@ forbidden_modules =
     fsm_llm.agents.agent_skills
     fsm_llm.agents.auto_memory
     fsm_llm.agents.base
-    fsm_llm.agents.composition
     fsm_llm.agents.debate
     fsm_llm.agents.evaluator_optimizer
     fsm_llm.agents.maker_checker
@@ -525,7 +522,6 @@ forbidden_modules =
     fsm_llm.agents.meta_design
     fsm_llm.agents.meta_output
     fsm_llm.agents.meta_prompts
-    fsm_llm.agents.meta_tools
     fsm_llm.agents.native_fc
     fsm_llm.agents.okf
     fsm_llm.agents.orchestrator
@@ -566,7 +562,7 @@ forbidden_modules =
 # Step 90 (agents/meta_builder.py became the package agents/meta_builder/, MetaBuilderAgent as mixins over
 # a shell). The meta-builder agent drives the meta FSM on a core `API` and assembles each build reply on
 # the artifact builders, so the package imports no pattern module, no transport and no consumer of the
-# agent (`meta_cli`, `meta_tools`: the reverse would be a cycle); it reads `agents.base` (the
+# agent (`meta_cli`: the reverse would be a cycle); it reads `agents.base` (the
 # misplaced-keyword refusal), `meta_builders`, `meta_output`, `meta_prompts` and the sibling support
 # modules (`constants`, `definitions`, `exceptions`, `fsm_definitions`) and the layers below `agents`.
 [importlinter:contract:agents-meta-builder-imports-no-pattern]
@@ -579,14 +575,12 @@ forbidden_modules =
     fsm_llm.agents.agent_graph
     fsm_llm.agents.agent_skills
     fsm_llm.agents.auto_memory
-    fsm_llm.agents.composition
     fsm_llm.agents.debate
     fsm_llm.agents.evaluator_optimizer
     fsm_llm.agents.maker_checker
     fsm_llm.agents.mcp
     fsm_llm.agents.meta_cli
     fsm_llm.agents.meta_design
-    fsm_llm.agents.meta_tools
     fsm_llm.agents.native_fc
     fsm_llm.agents.okf
     fsm_llm.agents.orchestrator
@@ -629,7 +623,7 @@ forbidden_modules =
 # that). It may read `meta_builder`, `meta_builders`, `meta_output`, `meta_prompts`, `agents.base`
 # and the sibling support modules (`constants`, `definitions`, `exceptions`) and the layers below
 # `agents` (core, llm, simulation, engine, runtime, tools, policy, the kernel); it imports no agent
-# pattern, no transport and neither `meta_cli` nor `meta_tools` (the entry module imports it).
+# pattern, no transport and not `meta_cli` (the entry module imports it).
 [importlinter:contract:agents-meta-design-imports-no-pattern]
 name = fsm_llm.agents.meta_design imports no agent pattern, transport or consumer of itself
 type = forbidden
@@ -640,13 +634,11 @@ forbidden_modules =
     fsm_llm.agents.agent_graph
     fsm_llm.agents.agent_skills
     fsm_llm.agents.auto_memory
-    fsm_llm.agents.composition
     fsm_llm.agents.debate
     fsm_llm.agents.evaluator_optimizer
     fsm_llm.agents.maker_checker
     fsm_llm.agents.mcp
     fsm_llm.agents.meta_cli
-    fsm_llm.agents.meta_tools
     fsm_llm.agents.native_fc
     fsm_llm.agents.okf
     fsm_llm.agents.orchestrator

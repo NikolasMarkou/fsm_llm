@@ -1,7 +1,7 @@
 # test_fsm_llm_meta
 
 Path: `tests/test_fsm_llm_meta`
-Purpose: Pytest suite for the meta-builder in `fsm_llm.agents`: builders, builder tools, prompts, definitions, output helpers, the meta FSM (`build_meta_builder_fsm`) and `MetaBuilderAgent`, which drives that FSM through core.
+Purpose: Pytest suite for the meta-builder in `fsm_llm.agents`: builders, prompts, definitions, output helpers, the meta FSM (`build_meta_builder_fsm`) and `MetaBuilderAgent`, which drives that FSM through core.
 
 ## Scope
 
@@ -10,7 +10,6 @@ Covers these source modules (all under `src/fsm_llm/agents/`):
 - `meta_builder/` (`MetaBuilderAgent`, the driver, a package since step 90 of plan d454fd62: the shell `agent.py` over the mixins `hints.py` (keyword hints), `handlers.py`, `assembly.py`, `runs.py`, `session.py` and `results.py`; `specs.py`, `names.py`, `surface.py`)
 - `fsm_definitions/meta_builder.py` (`build_meta_builder_fsm`: `classify`, `collect`, `build`, `build_failed`, `done`)
 - `meta_builders/` (the package of `base.py`, `fsm.py`, `workflow.py`, `agent.py`; `FSMArtifactBuilder`, `WorkflowArtifactBuilder`, `AgentArtifactBuilder`)
-- `meta_tools.py` (`create_fsm_tools`, `create_workflow_tools`, `create_agent_tools`, `create_builder_tools`)
 - `meta_prompts.py` (`build_welcome_message`, `build_review_presentation`, `build_meta_collect_response_instructions`, `artifact_schema`, `build_response_format`, `build_artifact_prompt`)
 - `meta_output.py` (`format_artifact_json`, `format_summary`, `save_artifact`)
 - `definitions.py` (`ArtifactType`, `BuildProgress`, `MetaBuilderConfig`, `MetaBuilderResult`, `ToolCall`)
@@ -26,9 +25,8 @@ Not covered here: the one-shot paths of `meta_cli.py` beyond the pinned exit cod
 Test layers, from pure to LLM-adjacent:
 
 1. Pure builder tests (`test_builders.py`, `test_builders_elaborate.py`): call builder methods, assert on `states`/`steps`/`tools`, returned warning lists, raised `BuilderError`, `to_dict()`, `validate_complete()`, `get_summary(level)`.
-2. Tool tests (`test_tools.py`, part of `test_integration.py`): build a `ToolRegistry` over a builder, call `registry.execute(ToolCall(...))`, assert the builder was mutated in place.
-3. FSM tests (`test_meta_fsm.py`): `build_meta_builder_fsm()` loads as `FSMDefinition`, validates clean, priorities distinct, silent states silent, handler-only keys, routing on `===` gates, the build state's request (schemas with the `step_type` and `agent_type` enums), and the FSM run through core.
-4. Agent tests (`test_agent.py`, `test_meta_conversation.py`, part of `test_integration.py`): drive `MetaBuilderAgent` through its public driver (`start`/`send`/`run`/`run_interactive`) on the real FSM and core `API`; there is no session state in Python to set (the agent reads everything from the conversation's context).
+2. FSM tests (`test_meta_fsm.py`): `build_meta_builder_fsm()` loads as `FSMDefinition`, validates clean, priorities distinct, silent states silent, handler-only keys, routing on `===` gates, the build state's request (schemas with the `step_type` and `agent_type` enums), and the FSM run through core.
+3. Agent tests (`test_agent.py`, `test_meta_conversation.py`, part of `test_integration.py`): drive `MetaBuilderAgent` through its public driver (`start`/`send`/`run`/`run_interactive`) on the real FSM and core `API`; there is no session state in Python to set (the agent reads everything from the conversation's context).
 
 LLM isolation methods used:
 
@@ -50,7 +48,6 @@ LLM isolation methods used:
 | `test_builder_roles_build.py` | Roles ON in a build: schema, prompt, builder, assembly, scripted end to end, the five `check_fsm` sites |
 | `test_builder_prompt_bytes.py` | Roles OFF is byte-identical to the parent, the builder surfaces and, from step 31, the design session ones: ops, edit prompt, refusals, lane request, show, diff (`builder_bytes_corpus.py` against `tests/fixtures/builder_prompt_bytes.json`) |
 | `test_meta_cli_roles.py` | `--allow-roles` and `--role-catalog FILE` of `fsm-llm-meta` (plan 32019baf step 30): the flags, a bad file as one stderr line and exit 1 with no content, a one-shot build with roles on and off, `--strict` on a role warning |
-| `test_tools.py` | Tool registries; the `_make_call(tool_name, **kwargs)` helper is at the file bottom |
 | `test_integration.py` | Cross-piece checks |
 | `test_definitions.py` | Pydantic models and enum |
 | `test_prompts.py` | Prompt text builders |
@@ -92,15 +89,10 @@ Fixtures in `conftest.py` (all function-scoped):
 
 Also in `conftest.py`: `ScriptedMetaLLM` (class, contract in its docstring) and `SCRIPTED_REPLY` (its default collect reply, ending with the build sentence).
 
-Helper in `test_tools.py`:
-
-- `_make_call(tool_name: str, **kwargs) -> ToolCall`: returns `ToolCall(tool_name=tool_name, parameters=kwargs)` for `registry.execute(...)`.
-
 ## Data shapes
 
 - `populated_fsm_builder`: `set_overview("GreetingBot", "A simple greeting bot", persona="Friendly assistant")`; states added as `add_state(state_id, description, purpose, ...)`: `greeting`, `ask_name` (with `extraction_instructions` and `response_instructions`), `farewell`; transitions `greeting -> ask_name` and `ask_name -> farewell`, the second with `conditions=[{"description": "Name is set", "logic": {"has_context": "user_name"}}]`. `validate_complete()` returns `[]`. Many tests assert exact strings from it ("GreetingBot", "States (3)", "-> ask_name", "Persona:").
 - `meta_config`: `MetaBuilderConfig(model="gpt-4o-mini", temperature=0.5, max_tokens=1000, max_turns=20)`. No test in the directory requests this fixture at present (`agent.meta_config` in `test_agent.py` is the agent attribute, not the fixture).
-- `ToolCall` (from `fsm_llm.tools`): `tool_name` plus a `parameters` dict. Tool results are read through `result.success` and `result.result`.
 
 ## Invariants and constraints
 
@@ -116,10 +108,6 @@ Builders:
 - `validate_complete()` reports missing name, unreachable (orphan) states, and transitions to nonexistent states.
 - `get_summary(level)` levels: `minimal` < `standard` <= `full`; default equals `full`; only `full` includes `extraction:`; `minimal` on an empty FSM builder contains "none yet". Headers: "FSM Builder Status", "Workflow Builder Status", "Agent Builder Status".
 - `WorkflowArtifactBuilder(targets)` holds `{id, run, reads}` steps: an empty or repeated id, the id `done` (the closing step), an empty `run` and a `reads` that is not `input` or an earlier step raise `BuilderError`; `to_dict()` is the compiled executable document and `validate_complete()` the real check of it (an id off the allow-list is an error). `AgentArtifactBuilder(bases, lookup)` holds a name, a base, a task text with `{{request}}` and option defaults; an option the base lacks is an error of the check. The conftest has `new_workflow_builder()`, `new_agent_builder()`.
-
-Tools:
-- Tool errors are returned as text: `result.success` stays `True` and `"Error"` is in `result.result` (bad transition, invalid agent type).
-- `create_builder_tools(builder, artifact_type)` raises `TypeError` on a builder/type mismatch.
 
 Definitions and exceptions:
 - `MetaBuilderConfig` defaults: `temperature 0.7`, `max_tokens 4096`, `max_turns 50`; `max_iterations` is the inherited `AgentConfig` field (default 10, accepted, unread); `build_max_iterations`, `build_timeout_seconds`, `build_temperature` and `output_path` raise `ValidationError` (`extra="forbid"`). `max_turns=0` raises "max_turns must be at least 1". Temperature must be in 0.0-2.0, `max_tokens >= 1`.
@@ -138,7 +126,7 @@ Agent:
 - `_result_from(data)` with no build gives `success is False`, `is_valid is False`; with a valid build, `final_context` has `artifact_json` and `artifact_type` ("fsm").
 - `get_internal_state()` keys the monitor reads (`phase`, `turn_count`, `is_complete`, `started`, `message_count`, `artifact_type`, `builder_progress`, `builder_summary`, `artifact_preview`, `validation_errors`, `is_valid`) come from the conversation context.
 - `save_artifact` writes to the resolved path (`..` segments collapsed); it does not confine the path.
-- `fsm_llm.agents` exports `MetaBuilderAgent`, the builders, `ArtifactType`, `MetaBuilderConfig`, `MetaBuilderResult`, `MetaBuilderError`, `create_builder_tools`, `create_fsm_tools`, `__version__`.
+- `fsm_llm.agents` exports `MetaBuilderAgent`, the builders, `ArtifactType`, `MetaBuilderConfig`, `MetaBuilderResult`, `MetaBuilderError`, `__version__`.
 
 ## Dependencies
 
@@ -155,7 +143,7 @@ Agent:
 ## Working here
 
 - Run: `.venv/bin/python -m pytest tests/test_fsm_llm_meta/ -q` from the repo root.
-- Use the conftest fixtures instead of building builders inline; for new tool tests use `_make_call` in `test_tools.py`.
+- Use the conftest fixtures instead of building builders inline.
 - Inject `ScriptedMetaLLM` with `llm_interface=` (or patch `fsm_llm.llm.providers.litellm.completion`); do not add tests that need a live provider (`test_live_build.py` is the one opt-in exception: `real_llm`, skipped unless `FSM_LLM_LIVE_BUILD_MODEL` is set).
 - Read the DECISION notes in `TestSchemaEchoRejection`, `TestLlmCallProviderFailure`, `TestWorkflowStepTypeEnum` and the D-0xx references of plan 944e2692 in `test_meta_fsm.py`, `test_meta_conversation.py` before changing the behavior they pin.
 - No document states this suite's test count; measure it with `.venv/bin/python -m pytest tests/test_fsm_llm_meta --collect-only -q | tail -1`.

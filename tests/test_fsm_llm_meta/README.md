@@ -13,9 +13,7 @@ Most tests work on plain builder objects with no LLM at all. The meta-builder it
 ```mermaid
 flowchart LR
     conftest[conftest.py fixtures] --> builders[test_builders*.py]
-    conftest --> tools[test_tools.py]
     builders --> B[FSMArtifactBuilder / WorkflowArtifactBuilder / AgentArtifactBuilder]
-    tools --> T[create_*_tools registries]
     agent[test_agent.py, test_meta_conversation.py, test_integration.py] --> M[MetaBuilderAgent on the meta FSM]
     fsm[test_meta_fsm.py] --> F[build_meta_builder_fsm]
     out[test_meta_output.py, test_meta_cli.py] --> O[save_artifact, fsm-llm-meta]
@@ -33,8 +31,7 @@ flowchart LR
 - `test_builders_elaborate.py` - builder edge cases (the compiled workflow and agent documents), exception attributes and hierarchy, `MetaBuilderConfig` range checks, summary content.
 - `test_builder_roles.py`, `test_builder_roles_build.py`, `test_builder_prompt_bytes.py` - roles in the builders (plan 32019baf): the safety core, roles on in a build, and the byte differential with roles off (golden written from a `git archive` of the parent by `builder_bytes_corpus.py`).
 - `test_meta_cli_roles.py` - the `fsm-llm-meta` flags `--allow-roles` and `--role-catalog FILE` (plan 32019baf, step 30): parse, one-line refusal of a bad file, one-shot build on and off, `--strict` on a role warning.
-- `test_tools.py` - tool registries from `create_fsm_tools`, `create_workflow_tools`, `create_agent_tools`, `create_builder_tools`, plus the newer classes: `TestToolReplyText` pins the exact reply text of every meta tool as a golden script run on a fresh builder (so later replies depend on earlier calls), and `TestToolWarningIsolation` runs 8 threads against one registry and checks each call's reply carries only its own warnings, and that warnings left by direct builder mutators do not leak into a later reply.
-- `test_integration.py` - reachability errors, workflow transitions, tool registries mutating a builder, `final_context` on the result, type alias ordering.
+- `test_integration.py` - reachability errors, workflow transitions, `final_context` on the result, type alias ordering.
 - `test_definitions.py` - `ArtifactType`, `BuildProgress`, `MetaBuilderConfig`, `MetaBuilderResult`.
 - `test_prompts.py` - welcome, review and collect-turn messages from `fsm_llm.agents.meta_prompts`.
 - `test_meta_output.py` - `save_artifact`: an atomic write, a failed replace keeps the old file, an unserialisable artifact creates no directory.

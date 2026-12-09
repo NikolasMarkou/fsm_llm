@@ -1,8 +1,8 @@
 """
 Integration tests for the agentic meta builder.
 
-Tests reachability validation, builder tools,
-type detection, and result building.
+Tests reachability validation, type detection,
+and result building.
 """
 
 from __future__ import annotations
@@ -10,12 +10,8 @@ from __future__ import annotations
 from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.agents.meta_builder.hints import _TYPE_ALIASES
-from fsm_llm.agents.meta_builders import (
-    FSMArtifactBuilder,
-    WorkflowArtifactBuilder,
-)
+from fsm_llm.agents.meta_builders import FSMArtifactBuilder
 from fsm_llm.agents.meta_prompts import build_welcome_message
-from fsm_llm.agents.meta_tools import create_builder_tools
 from tests.test_fsm_llm_meta.conftest import new_workflow_builder
 
 # ---------------------------------------------------------------------------
@@ -136,51 +132,3 @@ class TestBuildResultFinalContext:
 
     def test_no_build_empty_context(self):
         assert MetaBuilderAgent()._result_from({}).final_context == {}
-
-
-# ---------------------------------------------------------------------------
-# Agentic builder creates correct tool registries
-# ---------------------------------------------------------------------------
-
-
-class TestAgenticToolSelection:
-    def test_fsm_tools_created(self):
-        b = FSMArtifactBuilder()
-        tools = create_builder_tools(b, ArtifactType.FSM)
-        names = {t.name for t in tools.list_tools()}
-        assert "set_overview" in names
-        assert "add_state" in names
-        assert "add_transition" in names
-        assert "validate" in names
-
-    def test_workflow_tools_created(self):
-        b = WorkflowArtifactBuilder()
-        tools = create_builder_tools(b, ArtifactType.WORKFLOW)
-        names = {t.name for t in tools.list_tools()}
-        assert "add_step" in names
-        assert "remove_step" in names
-
-    def test_builder_tools_mutate_builder(self):
-        """Tools modify the builder in place — confirming closure pattern works."""
-        from fsm_llm.tools import ToolCall
-
-        b = FSMArtifactBuilder()
-        tools = create_builder_tools(b, ArtifactType.FSM)
-        tools.execute(
-            ToolCall(
-                tool_name="set_overview",
-                parameters={"name": "Test", "description": "A test"},
-            )
-        )
-        assert b.name == "Test"
-        tools.execute(
-            ToolCall(
-                tool_name="add_state",
-                parameters={
-                    "state_id": "s1",
-                    "description": "State 1",
-                    "purpose": "P1",
-                },
-            )
-        )
-        assert "s1" in b.states

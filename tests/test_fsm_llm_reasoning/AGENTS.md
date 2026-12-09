@@ -67,11 +67,8 @@ Pinned `ContextKeys` strings include `problem_statement`, `problem_type`, `probl
 Model behaviour pinned in `test_definitions.py`:
 
 - `TimestampedModel.timestamp` is timezone-aware; `age_seconds >= 0`.
-- `ReasoningStep`: default `confidence == 0.0`, bounds 0 to 1; content is stripped and whitespace-only raises `ValueError`; empty evidence entries dropped. `confidence_level` for 0.3/0.6/0.8/0.95 is `LOW`/`MEDIUM`/`HIGH`/`VERY_HIGH`.
-- `ValidationResult`: `passed_checks`, `total_checks`, `pass_rate` (0.0 with no checks), `has_issues`, `validation_summary` contains `"Valid"` or `"Invalid"`.
 - `ReasoningTrace`: `reasoning_complexity` is `simple` (3 steps, 1 type), `moderate` (8, 2), `complex` (15, 3), `highly_complex` (25, 4); `average_step_time = execution_time_seconds / steps`, `None` when empty; computed fields passed as input (`total_steps`, `unique_states_visited`) are ignored; `reasoning_types_used` dumps as a sorted list (python and JSON mode) that `redacting_json_default` leaves intact.
 - `ReasoningClassificationResult`: `alternatives` de-duplicated in order.
-- `ProblemContext`: statement shorter than 3 chars or blank raises; `priority="urgent"` makes `is_high_priority` true; `context_size > 0`.
 
 ## Invariants and constraints
 

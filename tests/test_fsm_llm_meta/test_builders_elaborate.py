@@ -15,7 +15,6 @@ from fsm_llm.agents.meta_builders import (
     FSMArtifactBuilder,
     WorkflowArtifactBuilder,
 )
-from fsm_llm.agents.meta_tools import create_fsm_tools
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
 
@@ -373,10 +372,8 @@ class TestLazyWarnings:
         b.add_state("a", "desc", "purpose")
         b.update_state("a", description=None)
         assert any("None" in w for w in b.take_warnings())
-        registry = create_fsm_tools(b)
-        for name in ("validate", "get_summary"):
-            out = registry.get(name).execute_fn()
-            assert isinstance(out, str)
+        assert isinstance(b.validate_complete(), list)
+        assert isinstance(b.get_summary(), str)
 
     def test_instances_do_not_share_warnings(self):
         a, b = FSMArtifactBuilder(), FSMArtifactBuilder()

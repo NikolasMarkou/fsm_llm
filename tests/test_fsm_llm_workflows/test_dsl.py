@@ -18,9 +18,6 @@ from fsm_llm.workflows.dsl import (
     auto_step,
     condition_step,
     conversation_step,
-    create_conditional_workflow,
-    create_event_driven_workflow,
-    create_linear_workflow,
     create_workflow,
     create_workflow_builder,
     llm_step,
@@ -407,61 +404,6 @@ class TestWorkflowBuilderConvention:
         assert isinstance(cause, WorkflowValidationError)
         assert ei.value.errors == cause.validation_errors
         assert any("nowhere" in e for e in ei.value.errors)
-
-
-class TestLinearWorkflow:
-    """Test create_linear_workflow factory."""
-
-    def test_basic(self):
-        s1 = auto_step("s1", "Step 1", "s2")
-        s2 = auto_step("s2", "Step 2", "done")
-        wf = create_linear_workflow("wf-1", "Linear", [s1, s2])
-        assert wf.initial_step_id == "s1"
-        assert "s1" in wf.steps
-        assert "s2" in wf.steps
-
-    def test_empty_raises(self):
-        with pytest.raises(ValueError, match="at least one step"):
-            create_linear_workflow("wf-1", "Empty", [])
-
-
-class TestConditionalWorkflow:
-    """Test create_conditional_workflow factory."""
-
-    def test_basic(self):
-        init = auto_step("init", "Init", "check")
-        check = condition_step("check", "Check", lambda ctx: True, "yes", "no")
-        yes_step = auto_step("yes", "Yes", "done")
-        no_step = auto_step("no", "No", "done")
-
-        wf = create_conditional_workflow(
-            "wf-1", "Cond", init, check, [yes_step], [no_step]
-        )
-        assert wf.initial_step_id == "init"
-        assert "check" in wf.steps
-        assert "yes" in wf.steps
-        assert "no" in wf.steps
-
-
-class TestEventDrivenWorkflow:
-    """Test create_event_driven_workflow factory."""
-
-    def test_with_setup(self):
-        setup = auto_step("setup", "Setup", "wait")
-        wait = wait_event_step("wait", "Wait", "event", "process")
-        process = auto_step("process", "Process", "done")
-
-        wf = create_event_driven_workflow("wf-1", "Event", [setup], wait, [process])
-        assert wf.initial_step_id == "setup"
-        assert "wait" in wf.steps
-        assert "process" in wf.steps
-
-    def test_without_setup(self):
-        wait = wait_event_step("wait", "Wait", "event", "process")
-        process = auto_step("process", "Process", "done")
-
-        wf = create_event_driven_workflow("wf-1", "Event", [], wait, [process])
-        assert wf.initial_step_id == "wait"
 
 
 if __name__ == "__main__":

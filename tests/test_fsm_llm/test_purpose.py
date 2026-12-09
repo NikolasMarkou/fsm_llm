@@ -20,7 +20,6 @@ from unittest.mock import patch
 import pytest
 
 from fsm_llm import API
-from fsm_llm.agents.composition import _default_complete
 from fsm_llm.constants import USAGE_KIND_BY_CALL_TYPE
 from fsm_llm.context.compactor import ContextCompactor
 from fsm_llm.core.codes import Purpose
@@ -181,21 +180,17 @@ def _roots(log: EventLog) -> list[str]:
 
 
 class TestSettersAtTheRealCallSites:
-    def test_the_judge_and_the_summary_are_labeled_through_their_real_code(
-        self, log: EventLog
-    ) -> None:
+    def test_the_summary_is_labeled_through_its_real_code(self, log: EventLog) -> None:
         with (
             bind(log, ROOT),
             patch(COMPLETION, lambda **kw: _reply('{"message": "ok"}')),
         ):
-            _default_complete("gpt-4o", "grade this")
             conversation = Conversation(max_history_size=100)
             conversation.add_user_message("Hello, I am Alice")
             conversation.add_system_message("Nice to meet you")
             ContextCompactor().summarize(conversation, LiteLLMInterface(model="gpt-4o"))
         requests = _events(log, ROOT, "llm/request")
         assert [(e["call_type"], e["purpose"]) for e in requests] == [
-            ("completion", "judge"),
             ("response_generation", "summarize"),
         ]
 

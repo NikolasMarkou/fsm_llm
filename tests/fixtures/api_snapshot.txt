@@ -1562,22 +1562,16 @@ fsm_llm.agents.WorkflowArtifactBuilder class(DocumentBuilder)
 fsm_llm.agents.augment_task_with_memories def(task: str, memory: MemoryBackend, recall_k: int = 3, header: str = '[Relevant things you remember]', min_score: float = 0.0) -> str
 fsm_llm.agents.build_parallel_react_fsm def(registry: ToolRegistry, task_description: str = '', output_schema: type | None = None, context_keys: Sequence[str] = ()) -> dict[str, Any]
 fsm_llm.agents.create_agent def(pattern: str = 'react', tools: list | ToolRegistry | None = None, *, registry: ExecutableRegistry | None = None, config: AgentConfig | None = None, system_prompt: str | None = None, **kwargs)
-fsm_llm.agents.create_agent_tools def(builder: AgentArtifactBuilder) -> ToolRegistry
-fsm_llm.agents.create_builder_tools def(builder: FSMArtifactBuilder | WorkflowArtifactBuilder | AgentArtifactBuilder, artifact_type: ArtifactType) -> ToolRegistry
-fsm_llm.agents.create_fsm_tools def(builder: FSMArtifactBuilder) -> ToolRegistry
 fsm_llm.agents.create_memory_tools def(memory: WorkingMemory) -> list[ToolDefinition]
 fsm_llm.agents.create_okf_tools def(bundle: OKFBundle, *, registry: ToolRegistry | None = None, include_deprecated: bool = False) -> ToolRegistry
 fsm_llm.agents.create_semantic_memory_tools def(store: SemanticMemoryStore, top_k: int = 5) -> list[ToolDefinition]
 fsm_llm.agents.create_skill_tools def(catalog: SkillCatalog, *, registry: ToolRegistry | None = None) -> ToolRegistry
-fsm_llm.agents.create_workflow_tools def(builder: WorkflowArtifactBuilder) -> ToolRegistry
-fsm_llm.agents.default_llm_judge def(model: str | None = None, criteria: str = '', threshold: float = 0.7, complete_fn: Callable[[str, str], str] | None = None) -> JudgeFn
 fsm_llm.agents.export_agent_result def(result: AgentResult, directory: str | Path, *, task: str | None = None, overwrite: bool = False) -> Path
 fsm_llm.agents.export_semantic_memory def(store: SemanticMemoryStore, directory: str | Path, *, overwrite: bool = False) -> list[Path]
 fsm_llm.agents.format_artifact_json def(artifact: dict[str, Any]) -> str
 fsm_llm.agents.format_summary def(result: MetaBuilderResult) -> str
 fsm_llm.agents.load_working_memory def(path: str) -> WorkingMemory
 fsm_llm.agents.make_observation_summarizer def(threshold: int, keep_last: int | None = None, summarize_fn: SummarizeFn | None = None) -> Callable[[dict[str, Any]], dict[str, Any]]
-fsm_llm.agents.react_worker_factory def(tools: ToolRegistry, config: AgentConfig | None = None, agent_cls: type[ReactAgent] = ReactAgent, **agent_kwargs: Any) -> WorkerFn
 fsm_llm.agents.remember_interaction def(memory: MemoryBackend, task: str, answer: str, metadata: dict[str, Any] | None = None) -> None
 fsm_llm.agents.save_artifact def(artifact: dict[str, Any], path: str | Path) -> Path
 fsm_llm.agents.save_working_memory def(memory: WorkingMemory, path: str) -> None
@@ -1946,20 +1940,6 @@ fsm_llm.monitor.app FastAPI
 fsm_llm.monitor.configure def(*, manager: InstanceManager | None = None, cors_origins: list[str] | None = None, api_key: str | None = None, trusted_hosts: list[str] | None = None) -> None
 fsm_llm.monitor.model_to_dict def(obj: Any) -> dict[str, Any] | None
 # fsm_llm.reasoning
-fsm_llm.reasoning.ProblemContext class(TimestampedModel)
-  field timestamp: datetime = factory
-  field problem_statement: str required
-  field domain: ProblemDomain | str | None = None
-  field constraints: list[str] = factory
-  field initial_context: dict[str, Any] = factory
-  field priority: Literal['low', 'medium', 'high', 'urgent'] = 'medium'
-  field expected_solution_type: str | None = None
-  field user_preferences: dict[str, Any] = factory
-  property context_size
-  property has_constraints
-  property is_high_priority
-  classmethod def validate_constraints(cls, v: list[str]) -> list[str]
-  classmethod def validate_problem_not_empty(cls, v: str) -> str
 fsm_llm.reasoning.ReasoningClassificationError class(ReasoningError)
 fsm_llm.reasoning.ReasoningClassificationResult class(TimestampedModel)
   field timestamp: datetime = factory
@@ -1982,18 +1962,6 @@ fsm_llm.reasoning.ReasoningError class(FSMError)
 fsm_llm.reasoning.ReasoningExecutionError class(ReasoningError)
   def __init__(self, message: str, reasoning_type: str | None = None, **kwargs)
 fsm_llm.reasoning.ReasoningRegistryError class(ReasoningError, ValueError)
-fsm_llm.reasoning.ReasoningStep class(TimestampedModel)
-  field timestamp: datetime = factory
-  field step_type: ReasoningStepType required
-  field content: str required
-  field confidence: float = 0.0
-  field evidence: list[str] = factory
-  field context_keys_used: set[str] = factory
-  field execution_time_ms: float | None = None
-  property confidence_level
-  property has_evidence
-  classmethod def validate_content_not_empty(cls, v: str) -> str
-  classmethod def validate_evidence_items(cls, v: list[str]) -> list[str]
 fsm_llm.reasoning.ReasoningTrace class(TimestampedModel)
   field timestamp: datetime = factory
   field steps: list[dict[str, Any]] = factory
@@ -2020,19 +1988,6 @@ fsm_llm.reasoning.SolveStream class(Iterator)
   def __init__(self, solve: Generator[str, None, SolveResult]) -> None
   def close(self) -> None
   def result(self) -> SolveResult
-fsm_llm.reasoning.ValidationResult class(TimestampedModel)
-  field timestamp: datetime = factory
-  field is_valid: bool required
-  field confidence: float = 0.0
-  field checks: dict[str, bool] = factory
-  field issues: list[str] = factory
-  field recommendations: list[str] = factory
-  field validation_criteria: list[str] = factory
-  property has_issues
-  property pass_rate
-  property passed_checks
-  property total_checks
-  property validation_summary
 fsm_llm.reasoning.get_available_reasoning_types def(*, registry: ExecutableRegistry | None = None) -> dict[str, str]
 # fsm_llm.simulation
 fsm_llm.simulation.Budget class
@@ -2511,9 +2466,6 @@ fsm_llm.workflows.api_step def(step_id: str, name: str, api_function: Callable, 
 fsm_llm.workflows.auto_step def(step_id: str, name: str, next_step_id: str, action: Callable | None = None, description: str = '', error_step_id: str | None = None, timeout_seconds: float | None = None) -> AutoStep
 fsm_llm.workflows.condition_step def(step_id: str, name: str, condition: Callable, true_step_id: str, false_step_id: str, description: str = '', error_step_id: str | None = None, timeout_seconds: float | None = None) -> ConditionStep
 fsm_llm.workflows.conversation_step def(step_id: str, name: str, success_step_id: str = '', fsm_file: str | None = None, fsm_definition: Any | None = None, model: str | None = None, initial_context: dict[str, str] | None = None, context_mapping: dict[str, str] | None = None, auto_messages: list[str] | None = None, max_turns: int = 20, error_step_id: str | None = None, description: str = '', conversation_timeout: float | None = None, timeout_seconds: float | None = None, require_completion: bool = False, use_user_input: bool = False) -> ConversationStep
-fsm_llm.workflows.create_conditional_workflow def(workflow_id: str, name: str, initial_step: WorkflowStep, condition_step: ConditionStep, true_branch: list[WorkflowStep], false_branch: list[WorkflowStep], description: str = '') -> WorkflowDefinition
-fsm_llm.workflows.create_event_driven_workflow def(workflow_id: str, name: str, setup_steps: list[WorkflowStep], event_step: WaitEventStep, processing_steps: list[WorkflowStep], description: str = '') -> WorkflowDefinition
-fsm_llm.workflows.create_linear_workflow def(workflow_id: str, name: str, steps: list[WorkflowStep], description: str = '') -> WorkflowDefinition
 fsm_llm.workflows.create_workflow def(workflow_id: str, name: str, description: str = '') -> WorkflowDefinition
 fsm_llm.workflows.create_workflow_builder def(workflow_id: str, name: str, description: str = '') -> WorkflowBuilder
 fsm_llm.workflows.executable_step def(step_id: str, name: str, target: str, registry: Any, inputs: dict[str, str] | None = None, returns: dict[str, str] | None = None, success_step_id: str = '', error_step_id: str | None = None, callables: Any = None, max_steps: int | None = None, max_seconds: float | None = None, description: str = '', timeout_seconds: float | None = None, input_parts: dict[str, list[Any]] | None = None) -> ExecutableStep

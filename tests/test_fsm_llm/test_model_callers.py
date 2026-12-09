@@ -18,7 +18,6 @@ from fsm_llm.agents import (
     ReactAgent,
     ToolRegistry,
     create_agent,
-    default_llm_judge,
     tool,
 )
 from fsm_llm.agents.meta_builders import AgentArtifactBuilder
@@ -106,10 +105,6 @@ class TestAgentConfigRaisesWhenUnset:
     def test_explicit_model_needs_no_environment(self, unset):
         assert AgentConfig(model="m/x").model == "m/x"
 
-    def test_the_judge_without_a_model_raises(self, unset):
-        with pytest.raises(ModelNotConfiguredError):
-            default_llm_judge()
-
 
 class TestInjectedInterfaceNeedsNoAgentModel:
     def test_create_agent_with_a_double_and_no_model(self, unset):
@@ -161,7 +156,3 @@ class TestOtherEntryPoints:
         from fsm_llm.agents import MetaBuilderAgent
 
         assert MetaBuilderAgent(llm_interface=_Double()).meta_config.model
-
-    def test_the_judge_with_a_custom_backend_needs_no_model(self, unset):
-        judge = default_llm_judge(complete_fn=lambda model, prompt: "{}")
-        assert callable(judge)

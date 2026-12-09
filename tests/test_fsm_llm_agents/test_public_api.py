@@ -24,7 +24,6 @@ from fsm_llm.agents import (
     ReactAgent,
     ToolRegistry,
     create_agent,
-    default_llm_judge,
 )
 from fsm_llm.agents.base.helpers import _with_instructions
 from fsm_llm.agents.definitions import MetaBuilderConfig
@@ -171,19 +170,6 @@ class TestModelResolution:
 
         with pytest.raises(ModelNotConfiguredError):
             AgentConfig()
-
-    def test_default_llm_judge_resolves_model_the_same_way(self, monkeypatch):
-        monkeypatch.setenv("LLM_MODEL", "judge-env")
-        seen: list[str] = []
-
-        def complete(model: str, prompt: str) -> str:
-            seen.append(model)
-            return '{"passed": true, "score": 0.9, "feedback": "ok"}'
-
-        default_llm_judge(complete_fn=complete)("out", {"task": "t"})
-        default_llm_judge(model="explicit", complete_fn=complete)("out", {})
-
-        assert seen == ["judge-env", "explicit"]
 
 
 class TestPromptSlotOverflow:

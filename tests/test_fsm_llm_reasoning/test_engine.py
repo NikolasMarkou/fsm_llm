@@ -14,12 +14,7 @@ from fsm_llm.logging import logger
 from fsm_llm.reasoning import __main__ as cli
 from fsm_llm.reasoning.choice import _strategy_for as _choose_strategy
 from fsm_llm.reasoning.constants import ContextKeys, Defaults, ReasoningType
-from fsm_llm.reasoning.definitions import (
-    ReasoningClassificationResult,
-    ReasoningStep,
-    ReasoningStepType,
-    ValidationResult,
-)
+from fsm_llm.reasoning.definitions import ReasoningClassificationResult
 from fsm_llm.reasoning.engine import ReasoningEngine
 from fsm_llm.reasoning.exceptions import (
     ReasoningClassificationError,
@@ -33,32 +28,6 @@ from .test_engine_scripted import _PROBLEM, _VALID_SCRIPT, _engine, _ScriptedLLM
 
 class TestReasoningModels:
     """Test Pydantic models."""
-
-    def test_validation_result(self):
-        """Test ValidationResult model."""
-        result = ValidationResult(
-            is_valid=True,
-            confidence=0.95,
-            checks={"has_solution": True, "complete": True},
-            issues=[],
-        )
-
-        assert result.is_valid is True
-        assert result.confidence == 0.95
-        assert len(result.issues) == 0
-
-    def test_reasoning_step(self):
-        """Test ReasoningStep model."""
-        step = ReasoningStep(
-            step_type=ReasoningStepType.ANALYSIS,
-            content="Breaking down the problem",
-            confidence=0.8,
-            evidence=["observation1", "observation2"],
-        )
-
-        assert step.step_type == ReasoningStepType.ANALYSIS
-        assert step.confidence == 0.8
-        assert len(step.evidence) == 2
 
     def test_classification_result(self):
         """Test ReasoningClassificationResult model."""

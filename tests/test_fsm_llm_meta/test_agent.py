@@ -259,8 +259,6 @@ class TestMetaAgentImports:
         assert hasattr(fsm_llm.agents, "MetaBuilderConfig")
         assert hasattr(fsm_llm.agents, "MetaBuilderResult")
         assert hasattr(fsm_llm.agents, "MetaBuilderError")
-        assert hasattr(fsm_llm.agents, "create_builder_tools")
-        assert hasattr(fsm_llm.agents, "create_fsm_tools")
 
     def test_version(self):
         from fsm_llm.agents import __version__

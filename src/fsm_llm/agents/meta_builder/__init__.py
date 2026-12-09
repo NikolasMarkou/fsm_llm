@@ -19,10 +19,6 @@ that write the build request and assemble each build reply on a fresh
 texts (welcome, build complete, build failed, collect fallback, and the build
 prompt that closes every collect reply when the model dropped it).
 
-The tool registries in ``meta_tools.py`` (``create_fsm_tools`` and friends)
-are a separate public API for driving a builder programmatically; this agent
-does not use them.
-
 Package layout (plan d454fd62 step 90; the old ``agents/meta_builder.py``, same dotted path):
 
 - ``agent`` - ``MetaBuilderAgent``, the shell (construction and the session attributes), composed of

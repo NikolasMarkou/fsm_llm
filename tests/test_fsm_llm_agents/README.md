@@ -55,7 +55,6 @@ To see what happened inside a run, several files wrap agent internals: `_on_loop
 - `test_base_agent.py` - `BaseAgent` budgets, answer extraction, trace building, context filtering, `create_agent` (an empty registry is refused), and the layout of the `fsm_llm.agents.base` package (facade, MRO of the shell, every `_AgentSurface` declaration backed).
 - `test_cli_entrypoints.py` - `fsm-llm-meta` (`meta_cli.main_cli`) and `python -m fsm_llm.agents`.
 - `test_completion_guard.py` - `BaseAgent._completion_is_real` and `_has_execution_evidence`.
-- `test_composition.py` - `react_worker_factory`, `default_llm_judge` (a malformed score fails), `_default_complete` error wrapping.
 - `test_constants.py` - constants classes are strings, unique and format correctly.
 - `test_debate.py` - DebateAgent, its FSM, typed `consensus_reached`, limiter boundary, the base answer lookup.
 - `test_definitions.py` - pydantic models, including the tool name rule (ASCII, 1 to 64 chars).

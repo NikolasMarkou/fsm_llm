@@ -30,11 +30,8 @@ from fsm_llm.engine.executables.namespaces import EXECUTABLE_SOURCES
 from .__version__ import __version__
 from .constants import ReasoningType
 from .definitions import (
-    ProblemContext,
     ReasoningClassificationResult,
-    ReasoningStep,
     ReasoningTrace,
-    ValidationResult,
 )
 from .engine import ReasoningEngine
 from .exceptions import (
@@ -68,11 +65,8 @@ __all__ = [
     "ReasoningType",
     "SolveStream",
     # Models
-    "ReasoningStep",
     "ReasoningTrace",
-    "ValidationResult",
     "ReasoningClassificationResult",
-    "ProblemContext",
     # Exceptions
     "ReasoningError",
     "ReasoningExecutionError",

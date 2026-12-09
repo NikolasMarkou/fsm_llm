@@ -51,7 +51,6 @@ from fsm_llm.agents import (
     create_agent,
     tool,
 )
-from fsm_llm.agents.composition import default_llm_judge
 from fsm_llm.agents.definitions import default_agent_config
 from fsm_llm.agents.meta_builders import AgentArtifactBuilder
 from fsm_llm.agents.pattern_agent import PatternAgent
@@ -392,10 +391,6 @@ def _agents_semantic_registry(tmp_path: Path) -> None:
     SemanticToolRegistry(embed_fn=lambda texts: [[0.0, 1.0] for _ in texts])
 
 
-def _agents_judge_with_a_backend(tmp_path: Path) -> None:
-    default_llm_judge(complete_fn=lambda system, user: "{}")
-
-
 def _meta_agent_starts(tmp_path: Path) -> None:
     assert MetaBuilderAgent(llm_interface=_double()).start()
 
@@ -442,7 +437,6 @@ _NO_MODEL_NEEDED: dict[str, Any] = {
         _agents_context_with_a_double
     ),
     "agents: SemanticToolRegistry(embed_fn=)": _agents_semantic_registry,
-    "agents: default_llm_judge(complete_fn=)": _agents_judge_with_a_backend,
     "meta: MetaBuilderAgent(llm_interface=).start()": _meta_agent_starts,
     "meta: AgentArtifactBuilder builds a document with no model": (
         _meta_artifact_builder
@@ -593,10 +587,6 @@ def _need_api_context_without_interface(tmp_path: Path) -> None:
     API.from_definition(_FSM, context=RunContext())
 
 
-def _need_judge_without_backend(tmp_path: Path) -> None:
-    default_llm_judge()
-
-
 def _need_synthesizer_by_model(tmp_path: Path) -> None:
     FSMSynthesizer(model=resolve_model())
 
@@ -644,7 +634,6 @@ _MODEL_REQUIRED: dict[str, Any] = {
     "core: API(context=RunContext()) names no interface": (
         _need_api_context_without_interface
     ),
-    "agents: default_llm_judge() without a backend": _need_judge_without_backend,
     "synthesis: FSMSynthesizer(model=resolve_model())": _need_synthesizer_by_model,
     "eval: run_cases without a factory": _need_eval_run_cases,
     "eval: run_dataset without a factory": _need_eval_run_dataset,

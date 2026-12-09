@@ -49,7 +49,7 @@ In `simple_calculator` the model only writes the problem as a single arithmetic 
 - `engine.py` - `ReasoningEngine`: builds the orchestrator and classifier, registers handlers, runs one solve through the handlers; the strategy is pushed by the `call` state of the orchestrator.
 - `strategies/*.json` - the FSM definitions as package data, one `fsm-llm/executable` file per FSM (orchestrator, classifier, and the nine strategies); `strategy_files.py` reads them and holds the two explicit name orders.
 - `handlers.py` - answer validation, trace recording, context pruning, picking the final answer.
-- `definitions.py` - Pydantic models for steps, traces, validation, classification, problems and solutions.
+- `definitions.py` - Pydantic models for the reasoning trace and the classification result.
 - `constants.py` - reasoning types, state names, context key names, limits, and message text.
 - `executables.py` - the nine strategies as `strategy` executables (`reasoning.<name>`) and the whole engine as `reasoning.solve`, registered as the `reasoning` source of the `executable_sources` namespace when the package is imported. See `docs/executables.md`.
 - `utilities.py` - load an FSM definition, map loose words like "math" to a strategy, list strategies.

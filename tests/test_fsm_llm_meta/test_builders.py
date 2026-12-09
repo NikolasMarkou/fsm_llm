@@ -241,6 +241,9 @@ class TestFSMBuilderSummary:
         summary = fsm_builder.get_summary()
         assert "FSM Builder Status" in summary
         assert "(not set)" in summary
+        assert summary.endswith(
+            "\nStill missing:\n  - FSM name\n  - FSM description\n  - At least one state"
+        )
 
     def test_summary_populated(self, populated_fsm_builder: FSMArtifactBuilder):
         summary = populated_fsm_builder.get_summary()

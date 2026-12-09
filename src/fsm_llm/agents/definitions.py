@@ -44,8 +44,8 @@ class AgentTrace(BaseModel):
 def resolve_agent_model(model: str | None = None) -> str:
     """The model an agent uses: *model*, else env ``LLM_MODEL``; never a default.
 
-    Interface contract (2 call sites: the ``AgentConfig.model`` default factory
-    and ``composition.default_llm_judge``):
+    Interface contract (callers: the ``AgentConfig.model`` default factory and
+    ``model_or_placeholder``):
         - A non-empty *model* wins. Otherwise a non-blank ``LLM_MODEL`` (read
           now, stripped). Always returns a non-empty string.
         - Raises ``ModelNotConfiguredError`` (an ``FSMError`` and a
@@ -73,11 +73,10 @@ def resolve_agent_model(model: str | None = None) -> str:
 def model_or_placeholder(model: str | None = None) -> str:
     """*model*, else env ``LLM_MODEL``, else ``PLACEHOLDER_MODEL``; never raises.
 
-    Interface contract (callers: ``default_agent_config``,
-    ``composition.default_llm_judge``, ``SwarmAgent``): for a
-    config that must hold a model string although the model is owned elsewhere
-    (an injected interface, a custom backend, member agents) or is not used at
-    all (validating a template). Where an agent is really built from a
+    Interface contract (callers: ``default_agent_config``, ``SwarmAgent`` and
+    its executable): for a config that must hold a model string although the
+    model is owned elsewhere (an injected interface, member agents) or is not
+    used at all (validating a template). Where an agent is really built from a
     config, ``AgentConfig()`` and ``resolve_agent_model`` keep raising
     ``ModelNotConfiguredError``. The placeholder names nothing and is never
     sent to a provider.
