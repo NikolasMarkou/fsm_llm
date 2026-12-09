@@ -206,11 +206,13 @@ class OverlayToolRegistry(ToolRegistry):
     Interface contract: built from the caller's registry ``base``; a LIVE view
     of ``base`` (a tool registered on ``base`` later is listed, flagged and
     executed with its current definition) plus the tools registered on this
-    object (the ``reason`` pseudo-tool, a pattern's private primitives). A name ``base`` holds always resolves
-    to ``base``. ``execute`` of such a name goes to ``base.execute``, so a
-    ``CachingToolRegistry``/``RetryingToolRegistry`` keeps its behaviour
-    (REACT-05: a plain copy dropped it); any other name runs here. Semantic
-    prompt filtering (``SemanticToolRegistry.retrieve``) is not carried over.
+    object (the ``reason`` pseudo-tool, a pattern's private primitives). A name
+    registered on THIS object always resolves here, so a tool the caller
+    registers later under a private name never takes its place; every other
+    name ``base`` holds resolves to ``base``, and ``execute`` of it goes to
+    ``base.execute``, so a ``CachingToolRegistry``/``RetryingToolRegistry``
+    keeps its behaviour (REACT-05: a plain copy dropped it). Semantic prompt
+    filtering (``SemanticToolRegistry.retrieve``) is not carried over.
     """
 
     # DECISION plan-2026-09-29T103145-06a5ec0a/D-052: a live view, not a
@@ -226,15 +228,27 @@ class OverlayToolRegistry(ToolRegistry):
         self._base = base
 
     def _own_tools(self) -> list[ToolDefinition]:
-        return [t for t in super().list_tools() if t.name not in self._base]
+        return super().list_tools()
 
+    def _owns(self, name: str) -> bool:
+        return super().__contains__(name)
+
+    # DECISION plan-2026-12-08T223831-e2f26d0e/D-052
+    # A name registered on the overlay (a private primitive of a pattern, the `reason` tool) resolves
+    # to the overlay, whatever `base` holds. Do NOT let `base` win a name the overlay holds (a tool the
+    # host registered on the agent's registry after the run started took the place of the private
+    # record tool for the rest of the run, the reverse of D-014 for `_PrivateTools`), and do NOT drop
+    # the check at the start of a run (`NameCollisionError`: it is the clear early error). See
+    # decisions.md D-052.
     def list_tools(self) -> list[ToolDefinition]:
-        return self._base.list_tools() + self._own_tools()
+        own = self._own_tools()
+        names = {t.name for t in own}
+        return [t for t in self._base.list_tools() if t.name not in names] + own
 
     def get(self, name: str) -> ToolDefinition:
-        if name in self._base:
-            return self._base.get(name)
-        return super().get(name)
+        if self._owns(name):
+            return super().get(name)
+        return self._base.get(name)
 
     @property
     def tool_names(self) -> list[str]:
@@ -244,7 +258,7 @@ class OverlayToolRegistry(ToolRegistry):
         return len(self.list_tools())
 
     def __contains__(self, name: str) -> bool:
-        return name in self._base or super().__contains__(name)
+        return name in self._base or self._owns(name)
 
     def subset(self, names: Iterable[str]) -> OverlayToolRegistry:
         """The named tools: the caller's registry narrowed by ITS ``subset`` (so its wrapper
@@ -253,7 +267,9 @@ class OverlayToolRegistry(ToolRegistry):
         from the narrowed base. See ``ToolRegistry.subset``."""
         wanted = self._resolve_names(names)
         narrowed = OverlayToolRegistry(
-            self._base.subset([name for name in wanted if name in self._base])
+            self._base.subset(
+                [name for name in wanted if name in self._base and not self._owns(name)]
+            )
         )
         for tool in self._own_tools():
             if tool.name in wanted:
@@ -261,10 +277,10 @@ class OverlayToolRegistry(ToolRegistry):
         return narrowed
 
     def execute(self, tool_call: ToolCall, *, gated: bool = False) -> ToolResult:
-        """Run a caller tool on the caller's registry, else the own tool.
+        """Run an own tool here, else the caller's tool on the caller's registry.
 
         ``gated`` reaches whichever registry runs the call.
         """
-        if tool_call.tool_name in self._base:
+        if not self._owns(tool_call.tool_name) and tool_call.tool_name in self._base:
             return self._base.execute(tool_call, gated=gated)
         return super().execute(tool_call, gated=gated)

@@ -2434,6 +2434,11 @@
       "delta": 1,
       "reason": "plan e2f26d0e completion fix 9.4: D-049 (per-branch cap of a parallel merge) and D-050 (approval flag judged on the tool that runs) added",
       "token": "plan-2026-12-08T223831-e2f26d0e/D-050"
+    },
+    {
+      "delta": 1,
+      "reason": "plan e2f26d0e completion fix 10.4: D-052 (an overlay answers its own names first) added; the D-042 anchor text reworded, its token unchanged",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-052"
     }
   ]
 }

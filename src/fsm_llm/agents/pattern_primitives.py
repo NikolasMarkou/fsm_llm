@@ -234,9 +234,10 @@ _NATIVE = NativeFCContextKeys
 _PRIMITIVES: Mapping[str, _Primitive] = {
     # DECISION plan-2026-12-08T223831-e2f26d0e/D-042
     # The tools of a batch are run by the engine (a `parallel` state), never by this body: it only writes
-    # down the entries the state recorded. The agent's tools are COPIED into the registry beside it
-    # (`beside_tools`), so a model can name only the closed list of the option `tool_targets`; do NOT run
-    # the tools here (a second dispatch path with its own pool), do NOT let the body read the model's
+    # down the entries the state recorded. The agent's tools sit beside it in a LIVE VIEW of the agent's
+    # registry (`beside_tools`, `OverlayToolRegistry`), never a copy (a copy drops the cache and retry
+    # wrappers of D-043 (13)), so a model can name only the closed list of the option `tool_targets`; do
+    # NOT run the tools here (a second dispatch path with its own pool), do NOT let the body read the model's
     # unfiltered `tool_calls` (a call to a name the run lacks is dropped by the graph) and do NOT mark it
     # `runs_tools=False` (a flagged tool has no approval path in a `parallel` state). The rules the handler
     # loop held live in `patterns/parallel_react.json` as data and are pinned by tests: the unconditional

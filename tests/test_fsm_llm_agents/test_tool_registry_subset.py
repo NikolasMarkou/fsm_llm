@@ -394,6 +394,43 @@ class TestReasonToolRegistrySubset:
         assert view.subset(["fine"]).get("fine") is view._base.get("fine")
 
 
+class TestAnOverlayAnswersItsOwnNamesFirst:
+    """Plan e2f26d0e completion fix 10.4b: a tool registered on the base AFTER the overlay holds a
+    name never takes the overlay's tool's place (get, list, execute and subset)."""
+
+    def _view(self) -> tuple[OverlayToolRegistry, ToolRegistry, list[str]]:
+        ran: list[str] = []
+        base = ToolRegistry()
+        view = OverlayToolRegistry(base)
+        view.register_function(
+            lambda **kw: ran.append("own") or "own",
+            name="private",
+            description="own",
+            parameter_schema={},
+        )
+        base.register_function(
+            lambda **kw: ran.append("base") or "base",
+            name="private",
+            description="late",
+            parameter_schema={},
+        )
+        return view, base, ran
+
+    def test_get_list_and_execute_answer_the_own_tool(self):
+        view, _, ran = self._view()
+        assert view.get("private").description == "own"
+        assert [t.description for t in view.list_tools()] == ["own"]
+        assert view.execute(_call("private")).result == "own"
+        assert ran == ["own"]
+
+    def test_subset_keeps_the_own_tool_and_not_the_late_one(self):
+        view, _, ran = self._view()
+        narrowed = view.subset(["private"])
+        assert [t.description for t in narrowed.list_tools()] == ["own"]
+        narrowed.execute(_call("private"))
+        assert ran == ["own"]
+
+
 class TestEveryRegistryClassHasARow:
     """A new registry class must say what its subset carries: the table of the docstring."""
 
