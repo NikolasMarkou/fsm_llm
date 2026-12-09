@@ -8,11 +8,12 @@ the run's own keys), ``setup`` (the lifecycle handlers of every agent run and th
 and ``finish`` (the agent verdict: the one outcome rule of ``agents.base``). It loops over nothing and
 starts no thread: the engine body is the only runner.
 
-Scope of this class today (strangler, plan f2de25c6 steps 1, 3, 4.1 and 4.2): the GRAPH patterns of the files
+Scope of this class today (strangler, plan f2de25c6 steps 1, 3 and 4): the GRAPH patterns of the files
 ``react``, ``reflexion``, ``rewoo``, ``debate``, ``maker_checker``, ``evaluator_optimizer``,
 ``plan_execute``, ``prompt_chain``, ``orchestrator``, ``adapt``, ``self_consistency`` and
 ``parallel_react``, ``native_fc`` (provider-native function calling: its three private primitives, the system
-message, the transcript seed) and the react presets ``verified_react``, ``auto_memory``, ``code-review``, ``summarize``
+message, the transcript seed), ``reasoning_react`` (the react file with a ``reason`` tool, the keywords
+``reasoning_model`` and ``reasoning_registry``) and the react presets ``verified_react``, ``auto_memory``, ``code-review``, ``summarize``
 and ``data-extraction`` (and a user file that needs no more than they do): the run hooks of a file through the
 seam of ``run_hooks.drive`` (D-026) and, natively, ``agents.rewoo_cut_off_answer`` and
 ``agents.raise_run_ending_error``, the private primitives of those files and the wrapped host callables
@@ -135,6 +136,7 @@ from fsm_llm.agents.pattern_primitives import (
     plan_step_ceiling,
     runs_tools,
 )
+from fsm_llm.agents.reasoning_tool import ReasonToolMixin
 from fsm_llm.agents.run_guards import run_holder, stopped_result
 from fsm_llm.agents.run_hooks.drive import (
     AFTER_RUN,
@@ -187,6 +189,8 @@ _SERVED_PRIMITIVES = frozenset(
     }
 )
 _NATIVE_FC = "native_fc"
+#: The id of the react file with a ``reason`` tool (``ReasonToolMixin``): no file of its own, ``react`` is run.
+_REASONING_REACT = "reasoning_react"
 _SERVED_CALLABLES = frozenset({EVALUATION_TOOL, GATE_CALLABLES})
 
 #: The ``AgentConfig`` fields a file's option is applied to, in the order they are read (the same
@@ -203,7 +207,9 @@ _SETTINGS = (
 )
 
 
-class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, RegistrationMixin):
+class Agent(
+    HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin, RegistrationMixin
+):
     """Run a graph pattern file on ``FsmInstance.arun``; see the module docstring."""
 
     takes_context = True
@@ -211,6 +217,8 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, RegistrationMixin):
     stops_are_values = True
     #: The scope of the attempt a private primitive keeps its error and its seed in (``_for_attempt``).
     _scope: dict[str, Any] | None = None
+    #: The label of a run in logs and errors when it is not the id of the file (``reasoning_react``).
+    _agent_type: str | None = None
 
     def __init__(
         self,
@@ -240,6 +248,13 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, RegistrationMixin):
         options: Mapping[str, Any] | None = None,
         **pattern_kwargs: Any,
     ) -> None:
+        reasoning = pattern == _REASONING_REACT
+        if reasoning:
+            # the react file with a `reason` tool in the agent's view of the registry (``ReasonToolMixin``)
+            pattern = "react"
+            reasoning_model = pattern_kwargs.pop("reasoning_model", None)
+            reasoning_registry = pattern_kwargs.pop("reasoning_registry", None)
+            tools = self._reason_view(tools if tools is not None else ToolRegistry())
         if isinstance(pattern, str):
             # read on the first agent (the package import loads no pattern file)
             from fsm_llm.agents.pattern_files import load_envelope
@@ -366,6 +381,12 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, RegistrationMixin):
             self._callables["parse_structured"] = self._try_parse_structured_output
         self._refuse_prompt_cache_with_injected_interface()
         self._refuse_run_start()
+        if reasoning:
+            self._agent_type = _REASONING_REACT
+            self._solve_context = self._context_of_a_solve(
+                reasoning_model, self._event_log
+            )
+            self._registry = reasoning_registry
         if (
             MEMORY_CALLABLE in self._callables
             and tools is not None
@@ -592,7 +613,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, RegistrationMixin):
         ceiling = self._step_ceiling(
             pattern_iterations(envelope, self._options, self.config.max_iterations)
         )
-        agent_type = envelope.body.run.agent_type or envelope.id
+        agent_type = self._agent_type or envelope.body.run.agent_type or envelope.id
         holder: dict[str, API] = {}
 
         def setup(api: API) -> Callable[[str, int], None]:

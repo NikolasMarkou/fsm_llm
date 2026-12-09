@@ -868,6 +868,29 @@ class NativeFcOnAgent(PatternOnAgent):
         self._build("native_fc", tools, config, **api_kwargs)
 
 
+class ReasoningReactOnAgent(PatternOnAgent):
+    """``ReasoningReactAgent(tools, config=None, hitl=None, reasoning_model=None, registry=None, **api_kwargs)``
+    over ``Agent("reasoning_react")`` (the registry that serves the solve is ``reasoning_registry``: ``registry``
+    of ``Agent`` is not a keyword, the one name does not serve two jobs)."""
+
+    keys_only_parameters = True
+
+    def __init__(
+        self,
+        tools: ToolRegistry,
+        config: AgentConfig | None = None,
+        hitl: HumanInTheLoop | None = None,
+        reasoning_model: str | None = None,
+        registry: Any = None,
+        **api_kwargs: Any,
+    ) -> None:
+        if reasoning_model is not None:
+            api_kwargs["reasoning_model"] = reasoning_model
+        if registry is not None:
+            api_kwargs["reasoning_registry"] = registry
+        self._build("reasoning_react", tools, config, hitl=hitl, **api_kwargs)
+
+
 class RewooOnAgent(PatternOnAgent):
     """``REWOOAgent(tools, config=None, **api_kwargs)`` over ``Agent``."""
 

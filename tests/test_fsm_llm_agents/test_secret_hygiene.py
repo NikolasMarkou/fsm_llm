@@ -35,7 +35,7 @@ from fsm_llm.memory import BUFFER_CORE, BUFFER_METADATA, WorkingMemory
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolRegistry, redact_secret_entries
-from tests.pattern_runs import NativeFcOnAgent, ScriptedModel
+from tests.pattern_runs import NativeFcOnAgent, ReasoningReactOnAgent, ScriptedModel
 from tests.pattern_seams import execute_all_plans
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
@@ -301,7 +301,8 @@ class TestSiblingExecutors:
         ],
         ids=["undeclared-key", "inside-the-problem"],
     )
-    def test_reasoning_react_reason_tool(self, tool_input, problem):
+    @pytest.mark.parametrize("on_agent", [False, True], ids=["class", "agent"])
+    def test_reasoning_react_reason_tool(self, tool_input, problem, on_agent):
         from fsm_llm.agents.reasoning_react import ReasoningReactAgent
 
         registry = ToolRegistry()
@@ -316,7 +317,7 @@ class TestSiblingExecutors:
                 return {"tool_name": "reason", "tool_input": tool_input}.get(name)
 
         llm = _OneCall(default_response="done")
-        agent = ReasoningReactAgent(
+        agent = (ReasoningReactOnAgent if on_agent else ReasoningReactAgent)(
             tools=registry,
             config=AgentConfig(model="mock/model", max_iterations=4),
             llm_interface=llm,
@@ -328,7 +329,7 @@ class TestSiblingExecutors:
             return RunResult(status=Status.OK, answer="solved")
 
         with (
-            patch.object(agent, "_solve", side_effect=solve),
+            patch.object(getattr(agent, "agent", agent), "_solve", side_effect=solve),
             _Capture() as lines,
         ):
             result = agent.run("Question")

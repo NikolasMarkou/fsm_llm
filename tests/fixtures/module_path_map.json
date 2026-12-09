@@ -1036,6 +1036,7 @@
     "fsm_llm.agents.python_tools",
     "fsm_llm.agents.react",
     "fsm_llm.agents.reasoning_react",
+    "fsm_llm.agents.reasoning_tool",
     "fsm_llm.agents.reflexion",
     "fsm_llm.agents.remote",
     "fsm_llm.agents.rewoo",

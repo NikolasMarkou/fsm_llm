@@ -51,6 +51,7 @@ from tests.pattern_runs import (
     MakerCheckerOnAgent,
     NativeFcOnAgent,
     ReactOnAgent,
+    ReasoningReactOnAgent,
     ReflexionOnAgent,
 )
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
@@ -708,12 +709,17 @@ def _reflexion(**kwargs: Any) -> Any:
     return ReflexionAgent(**kwargs)
 
 
+def _reasoning_react_on_agent(**kwargs: Any) -> Any:
+    return ReasoningReactOnAgent(**kwargs)
+
+
 _HITL_AGENTS = [
     ReactAgent,
     _reflexion,
     _reasoning_react,
     ReactOnAgent,
     ReflexionOnAgent,
+    _reasoning_react_on_agent,
 ]
 _HITL_IDS = [
     "react",
@@ -721,6 +727,7 @@ _HITL_IDS = [
     "reasoning_react",
     "react_on_agent",
     "reflexion_on_agent",
+    "reasoning_react_on_agent",
 ]
 
 
@@ -1398,13 +1405,17 @@ class TestFlaggedToolsFailClosed:
             agent.run("do it")
         assert runs == []
 
-    def test_reasoning_react_sees_a_flag_re_registered_on_the_caller_registry(self):
+    @pytest.mark.parametrize("reasoning", ["class", "agent"], ids=["class", "agent"])
+    def test_reasoning_react_sees_a_flag_re_registered_on_the_caller_registry(
+        self, reasoning
+    ):
         pytest.importorskip("fsm_llm.reasoning")
         from fsm_llm.agents.reasoning_react import ReasoningReactAgent
 
+        build = ReasoningReactAgent if reasoning == "class" else ReasoningReactOnAgent
         harness = _Harness()
         registry = _security_review_fixes_safe_registry()
-        agent = ReasoningReactAgent(
+        agent = build(
             tools=registry,
             config=_cfg(),
             hitl=HumanInTheLoop(approval_callback=harness.deny),

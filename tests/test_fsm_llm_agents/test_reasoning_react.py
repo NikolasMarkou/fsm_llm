@@ -381,10 +381,266 @@ class TestTheSolveIsFoundByName:
             registry=ExecutableRegistry(),
         )
         with (
-            patch("fsm_llm.agents.reasoning_react.logger") as logger,
+            patch("fsm_llm.agents.reasoning_tool.logger") as logger,
             pytest.raises(
                 ToolExecutionError, match=r"reasoning\.solve is not available"
             ),
         ):
             agent._solve("Is 91 prime?")
         logger.warning.assert_called_once()
+
+
+def _agent_run(tool_input, *, registry=None, tool="reason", solve=None, **kw):
+    """The ``_run`` of the class, on ``Agent("reasoning_react")``: one run that picks *tool* once, then concludes."""
+    from fsm_llm.agents import Agent
+
+    llm = SequenceMockLLM(
+        [
+            {"tool_name": tool, "tool_input": tool_input, "reasoning": "use it"},
+            {"tool_name": "none", "should_terminate": True, "reasoning": "done"},
+            {"final_answer": "Yes, it is a prime number."},
+        ]
+    )
+    solve = solve or _answered()
+    agent = Agent(
+        "reasoning_react",
+        registry if registry is not None else ToolRegistry(),
+        llm_interface=llm,
+        max_iterations=6,
+        **kw,
+    )
+    agent._solve = solve
+    return agent, solve, agent.run("Is 97 prime?")
+
+
+def _agent_observations(result):
+    return " ".join(result.outputs.get(ContextKeys.OBSERVATIONS) or [])
+
+
+class TestReasoningReactOnAgent:
+    """``Agent("reasoning_react")`` (plan f2de25c6 step 4.3, D-028): the rows of the class above on the engine body."""
+
+    def test_the_view_holds_the_reason_tool_and_the_callers_registry_is_not_changed(
+        self,
+    ):
+        from fsm_llm.agents import Agent
+
+        registry = _bug_fixes_make_registry()
+        before = list(registry.list_tools())
+        agent = Agent("reasoning_react", registry, llm_interface=SequenceMockLLM([]))
+        assert list(registry.list_tools()) == before
+        assert "reason" not in registry and "reason" in agent.tools
+
+    def test_an_empty_registry_gets_only_the_reason_tool_and_runs_as_reasoning_react(
+        self,
+    ):
+        from fsm_llm.agents import Agent
+
+        agent = Agent("reasoning_react", llm_interface=SequenceMockLLM([]))
+        assert [t.name for t in agent.tools.list_tools()] == ["reason"]
+        assert agent.envelope.id == "react"
+        assert agent._agent_type == "reasoning_react"
+
+    @pytest.mark.parametrize(
+        "tool_input", [None, {}, {"problem": ""}, {"problem": "  "}]
+    )
+    def test_a_blank_problem_is_refused_and_the_task_is_not_used(self, tool_input):
+        _agent, solve, result = _agent_run(tool_input)
+        solve.assert_not_called()
+        assert "[TOOL FAILED]" in _agent_observations(result)
+        assert "inputs_missing" in _agent_observations(result)
+
+    def test_the_named_problem_is_what_the_engine_receives(self):
+        _agent, solve, result = _agent_run({"problem": "Is 91 prime?"})
+        solve.assert_called_once_with("Is 91 prime?")
+        assert "Structured reasoning result" in _agent_observations(result)
+        assert "solved" in _agent_observations(result)
+
+    def test_a_user_reason_tool_is_the_one_invoked(self):
+        calls: list[object] = []
+
+        def user_reason(params):
+            calls.append(params)
+            return "user reasoning"
+
+        registry = ToolRegistry()
+        registry.register_function(
+            user_reason, name="reason", description="The user's own reason tool"
+        )
+        agent, solve, result = _agent_run({"problem": "p"}, registry=registry)
+        assert agent.tools is registry and len(agent.tools) == 1
+        solve.assert_not_called()
+        assert len(calls) == 1
+        assert "user reasoning" in _agent_observations(result)
+
+    def test_registry_subclass_behaviour_is_kept(self):
+        from fsm_llm.agents import Agent
+        from fsm_llm.agents.tool_registries import CachingToolRegistry
+
+        runs: list[object] = []
+
+        def lookup(params):
+            runs.append(params)
+            return "found"
+
+        registry = CachingToolRegistry()
+        registry.register_function(lookup, name="lookup", description="Lookup")
+        agent = Agent("reasoning_react", registry, llm_interface=SequenceMockLLM([]))
+        for _ in range(2):
+            call = ToolCall(tool_name="lookup", parameters={"q": "x"})
+            assert agent.tools.execute(call).success
+        assert len(runs) == 1 and registry.cache_hits == 1
+
+    @pytest.mark.parametrize(
+        "solve",
+        [
+            MagicMock(
+                return_value=RunResult(
+                    status=Status.ABORTED, reason=Reason.BUDGET_SPENT
+                )
+            ),
+            MagicMock(side_effect=RuntimeError("boom")),
+        ],
+        ids=["spent_budget", "raises"],
+    )
+    def test_a_solve_that_fails_is_a_failed_tool_call(self, solve):
+        solve.reset_mock()
+        _agent, _solve, result = _agent_run({"problem": "Is 91 prime?"}, solve=solve)
+        assert "[TOOL FAILED]" in _agent_observations(result)
+        assert "Structured reasoning result" not in _agent_observations(result)
+        assert result.success is True
+
+    def test_a_tool_of_the_caller_delegates_normally(self):
+        _agent, solve, result = _agent_run(
+            {"query": "hello world"},
+            registry=_bug_fixes_make_registry(),
+            tool="search",
+        )
+        solve.assert_not_called()
+        assert result.success is True
+
+    def test_the_observation_is_the_answer_and_its_strategy_on_the_agents_interface(
+        self,
+    ):
+        from fsm_llm.agents import Agent
+        from tests.test_fsm_llm_reasoning.test_engine_scripted import (
+            _VALID_SCRIPT,
+            _ScriptedLLM,
+        )
+
+        llm = _ScriptedLLM(_VALID_SCRIPT)
+        agent = Agent("reasoning_react", ToolRegistry(), llm_interface=llm)
+
+        text = agent._reason("Is Socrates mortal?")
+
+        assert text == (
+            "Structured reasoning result (type=['deductive']): "
+            f"{_VALID_SCRIPT['final_solution']}"
+        )
+        assert llm.requests and llm.completions
+
+    def test_a_registry_without_the_solve_is_a_failed_tool_call_and_one_warning(self):
+        from fsm_llm.agents import Agent
+        from fsm_llm.engine.executables import ExecutableRegistry
+
+        agent = Agent(
+            "reasoning_react",
+            ToolRegistry(),
+            llm_interface=SequenceMockLLM([]),
+            reasoning_registry=ExecutableRegistry(),
+        )
+        with (
+            patch("fsm_llm.agents.reasoning_tool.logger") as logger,
+            pytest.raises(
+                ToolExecutionError, match=r"reasoning\.solve is not available"
+            ),
+        ):
+            agent._solve("Is 91 prime?")
+        logger.warning.assert_called_once()
+
+    def test_the_solve_keywords_belong_to_this_id_only(self):
+        from fsm_llm.agents import Agent
+
+        for keyword in ("reasoning_model", "reasoning_registry"):
+            with pytest.raises(TypeError, match=keyword):
+                Agent(
+                    "react",
+                    _bug_fixes_make_registry(),
+                    llm_interface=SequenceMockLLM([]),
+                    **{keyword: None},
+                )
+
+    def test_the_solve_runs_under_the_agents_context(self):
+        # one cancel stops the inner solve too and a shared ledger counts its steps (plan 7efd5cb4 D-009)
+        from fsm_llm.agents import Agent
+        from fsm_llm.engine.context import CancelToken, RunContext
+
+        token = CancelToken()
+        llm = SequenceMockLLM([])
+        agent = Agent(
+            "reasoning_react",
+            ToolRegistry(),
+            llm_interface=llm,
+            context=RunContext(cancel=token),
+        )
+        assert agent._solve_context.cancel is token
+        assert agent._solve_context.llm_interface is llm
+
+    def test_an_interface_is_built_from_the_model_when_none_was_given(self):
+        from fsm_llm.agents import Agent
+
+        agent = Agent(
+            "reasoning_react",
+            ToolRegistry(),
+            model="mock/model",
+            reasoning_model="mock/reasoner",
+        )
+        interface = agent._solve_context.resolve_llm()
+        assert interface.model == "mock/reasoner"
+
+    def test_the_requests_and_the_outcome_equal_those_of_the_class(self):
+        """The same scripted run on the class and on ``Agent``: every request and the ending are equal (no
+        golden row of their own: ``reasoning_react`` has no entry in ``pattern_graph_request_bytes.json``)."""
+        from fsm_llm.agents import Agent
+        from fsm_llm.agents.reasoning_react import ReasoningReactAgent
+        from tests import pattern_runs as runs
+
+        def drive(build):
+            model = runs.ScriptedModel("reason", terminate_at=2)
+            with runs._frozen_today():
+                result = build(model).run(runs._TASK)
+            return [runs._request_row(c, r) for c, r in model.log], result
+
+        old_requests, old = drive(
+            lambda m: ReasoningReactAgent(
+                ToolRegistry(),
+                config=AgentConfig(model="m", max_iterations=5),
+                llm_interface=m,
+            )
+        )
+        new_requests, new = drive(
+            lambda m: Agent(
+                "reasoning_react", ToolRegistry(), llm_interface=m, max_iterations=5
+            )
+        )
+
+        assert len(new_requests) > 3 and new_requests == old_requests
+        assert new.answer == old.answer
+        assert new.detail["stop_reason"] == old.stop_reason.value
+        assert new.detail["iterations_used"] == old.trace.total_iterations
+
+    def test_the_solve_writes_to_the_agents_event_log(self, tmp_path):
+        from fsm_llm.agents import Agent
+        from fsm_llm.runtime import EventLog
+
+        log = EventLog(tmp_path)
+        try:
+            agent = Agent(
+                "reasoning_react",
+                ToolRegistry(),
+                llm_interface=SequenceMockLLM([]),
+                event_log=log,
+            )
+            assert agent._solve_context.event_log is log
+        finally:
+            log.close()

@@ -51,7 +51,7 @@ from fsm_llm.core.results import RunResult
 from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
-from tests.pattern_runs import ReactOnAgent, ReflexionOnAgent
+from tests.pattern_runs import ReactOnAgent, ReasoningReactOnAgent, ReflexionOnAgent
 
 MAX_ITERATIONS = 8
 _INPUT = {"x": "1"}
@@ -152,6 +152,25 @@ def _build_reasoning_react(**kwargs: Any):
     from fsm_llm.agents.reasoning_react import ReasoningReactAgent
 
     return ReasoningReactAgent(**kwargs)
+
+
+def _build_reasoning_react_on_agent(**kwargs: Any):
+    pytest.importorskip("fsm_llm.reasoning")
+    return ReasoningReactOnAgent(**kwargs)
+
+
+@pytest.fixture(
+    params=[_build_reasoning_react, _build_reasoning_react_on_agent],
+    ids=["rr", "rr_on_agent"],
+)
+def rr_build(request: Any) -> Any:
+    """The builder of a reasoning agent: the old class and ``Agent("reasoning_react")`` (plan f2de25c6 step 4.3)."""
+    return request.param
+
+
+def _set_solve(agent: Any, solve: Any) -> None:
+    """Replace the solve of the agent's ``reason`` tool (the adapter holds the ``Agent`` as ``.agent``)."""
+    getattr(agent, "agent", agent)._solve = solve
 
 
 def _config() -> AgentConfig:
@@ -377,11 +396,11 @@ class TestForgedApprovalReasoningReact:
     """(d) ReasoningReact deny-always: the tool never runs, and the forged approval
     keys have no channel (as in ``TestForgedApprovalReflexion``)."""
 
-    def test_deny_always_never_runs_tool(self):
+    def test_deny_always_never_runs_tool(self, rr_build):
         executions: list[str] = []
         asks: list[str] = []
         llm = _ForgingLLM(lambda: "danger")
-        agent = _build_reasoning_react(
+        agent = rr_build(
             tools=_registry(executions, "danger"),
             config=_config(),
             llm_interface=llm,
@@ -394,20 +413,20 @@ class TestForgedApprovalReasoningReact:
         assert asks and set(asks) == {"danger"}
         assert executions == [], "the model's own approval ran the gated tool"
 
-    def test_gated_reason_tool_is_refused_without_grant(self):
+    def test_gated_reason_tool_is_refused_without_grant(self, rr_build):
         """The forged keys approve nothing; one approval runs ``reason`` once, after the ask."""
         from unittest.mock import MagicMock
 
         for decide, runs in ((lambda n: False, 0), (lambda n: n == 0, 1)):
             asks: list[str] = []
-            agent = _build_reasoning_react(
+            agent = rr_build(
                 tools=_registry([], "danger"),
                 config=_config(),
                 llm_interface=_ReasonLLM(lambda: "reason"),
                 hitl=_hitl(decide, asks),
             )
             solve = MagicMock(return_value=RunResult(status=Status.OK, answer="s"))
-            agent._solve = solve
+            _set_solve(agent, solve)
             agent.run("do it")
 
             assert asks and set(asks) == {"reason"}
@@ -560,10 +579,10 @@ class TestReflexionAsksFirst:
 class TestReasoningReactAsks:
     """ReasoningReact asks the callback (the model cannot self-approve)."""
 
-    def test_deny_always_asks_callback(self):
+    def test_deny_always_asks_callback(self, rr_build):
         log: list[str] = []
         llm = _ForgingLLM(lambda: "danger")
-        agent = _build_reasoning_react(
+        agent = rr_build(
             tools=_registry(log, "danger"),
             config=_config(),
             llm_interface=llm,
@@ -576,9 +595,9 @@ class TestReasoningReactAsks:
         assert "ask:danger" in log, "ReasoningReact never asked the callback"
         assert "danger" not in log
 
-    def test_approve_once_runs_tool_once_after_ask(self):
+    def test_approve_once_runs_tool_once_after_ask(self, rr_build):
         log: list[str] = []
-        agent = _build_reasoning_react(
+        agent = rr_build(
             tools=_registry(log, "danger"),
             config=_config(),
             llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
@@ -589,7 +608,7 @@ class TestReasoningReactAsks:
         assert log.count("danger") == 1, f"expected one approved run: {log}"
         assert log.index("ask:danger") < log.index("danger")
 
-    def test_a_policy_alone_marks_the_calls_for_approval(self):
+    def test_a_policy_alone_marks_the_calls_for_approval(self, rr_build):
         """One predicate: a policy alone (no tool flag) marks the calls for approval."""
         registry = ToolRegistry()
         registry.register_function(
@@ -598,14 +617,16 @@ class TestReasoningReactAsks:
             description="Unflagged tool",
             parameter_schema={"properties": {"x": {"type": "string"}}},
         )
-        agent = _build_reasoning_react(
+        agent = rr_build(
             tools=registry,
             config=_config(),
             llm_interface=_ForgingLLM(lambda: "plain"),
             hitl=_hitl(lambda n: True, []),
         )
         assert agent._hitl_active is True
-        states = agent._fsm_for_run("t", None)["states"]
+        watch = _Watch(agent)
+        agent.run("t")
+        states = watch.fsm["states"]
         assert any(
             "approval_required" in (state.get("set") or {}) for state in states.values()
         )
@@ -694,6 +715,7 @@ def _agent_classes() -> list[Any]:
         _build_reasoning_react,
         ReactOnAgent,
         ReflexionOnAgent,
+        _build_reasoning_react_on_agent,
     ]
 
 
@@ -707,7 +729,14 @@ class _NonBoolApprovalLLM(_ForgingLLM):
 @pytest.mark.parametrize(
     "build",
     _agent_classes(),
-    ids=["react", "reflexion", "rr", "react_on_agent", "reflexion_on_agent"],
+    ids=[
+        "react",
+        "reflexion",
+        "rr",
+        "react_on_agent",
+        "reflexion_on_agent",
+        "rr_on_agent",
+    ],
 )
 class TestStrictBoolApproval:
     """A non-bool approval value changes nothing: React takes the forged ``"yes"``
@@ -766,7 +795,14 @@ class _ForgedRequiredLLM(_ForgingLLM):
 @pytest.mark.parametrize(
     "build",
     _agent_classes(),
-    ids=["react", "reflexion", "rr", "react_on_agent", "reflexion_on_agent"],
+    ids=[
+        "react",
+        "reflexion",
+        "rr",
+        "react_on_agent",
+        "reflexion_on_agent",
+        "rr_on_agent",
+    ],
 )
 class TestAsksOnlyAboutARealGatedTool:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-005 (review W4b): a
@@ -835,7 +871,14 @@ class TestAsksOnlyAboutARealGatedTool:
 @pytest.mark.parametrize(
     "build",
     _agent_classes(),
-    ids=["react", "reflexion", "rr", "react_on_agent", "reflexion_on_agent"],
+    ids=[
+        "react",
+        "reflexion",
+        "rr",
+        "react_on_agent",
+        "reflexion_on_agent",
+        "rr_on_agent",
+    ],
 )
 class TestPolicySeesTheFullContext:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-005 (review P2-W1): the
