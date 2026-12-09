@@ -40,7 +40,6 @@ flowchart LR
     agents --> engine
     agents --> tools
     agents --> policy
-    agents -. permanent debt, D-016 c .-> reasoning
     monitor --> engine
     monitor -.-> agents
     monitor -.-> workflows
@@ -62,7 +61,7 @@ flowchart LR
     llm --> core
 ```
 
-Each arrow is an allowed import (a subpackage names the layer package it reads; the full order is the `layers-section-5-2` contract of `.importlinter` and the root `AGENTS.md`). Solid arrows between a subpackage and a layer are required, dotted arrows are optional or named debts.
+Each arrow is an allowed import (a subpackage names the layer package it reads; the full order is the `layers-section-5-2` contract of `.importlinter` and the root `AGENTS.md`). Solid arrows between a subpackage and a layer are required, dotted arrows are optional or named debts. `agents` does not import `reasoning` (`ReasoningReactAgent` finds `reasoning.solve` by name in a registry).
 
 ## Key files
 

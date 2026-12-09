@@ -58,9 +58,9 @@ exclude_type_checking_imports = True
 # `memory`, `cli_support`: held by the kernel contract), the entry modules (`run_cli`, `runner`, `__main__`) and
 # `testing` (held by the entry and testing contracts).
 # Debts, each measured by the first run of this contract on the real tree (progress.md "Step 95"):
-# three named (D-016 a, b, c): a (`synthesis` to `eval`, retired by roadmap 6.6, plan c720601d) and
-# b (`synthesis` to `agents.semantic_tools`, retired by P7.4a, plan c720601d) are gone, c is
-# permanent. Six more edges the first run listed were fixed by moving a symbol down instead (D-042).
+# three named (D-016 a, b, c): a (`synthesis` to `eval`, retired by roadmap 6.6, plan c720601d), b
+# (`synthesis` to `agents.semantic_tools`, retired by P7.4a, plan c720601d) and c (`agents` to
+# `reasoning`, retired by plan e2f26d0e step 6.6) are gone. Six more edges the first run listed were fixed by moving a symbol down instead (D-042).
 [importlinter:contract:layers-section-5-2]
 name = Section 5.2 layers: a layer package imports only the layers below it
 type = layers
@@ -77,10 +77,6 @@ layers =
     runtime
     llm
     core
-ignore_imports =
-    # permanent (D-016 c): `ReasoningReactAgent` is the agents pattern built on the reasoning
-    # engine, and no roadmap row retires the edge; it is reported to the user as a decision.
-    fsm_llm.agents.reasoning_react -> fsm_llm.reasoning
 
 # 2. The kernel (D-014, D-016): modules every layer may read, so they read no layer package, no
 # subpackage, no `testing` and no entry module. A kernel module imports only the standard library
@@ -215,21 +211,16 @@ ignore_imports =
     fsm_llm.__main__ -> fsm_llm.runner
 
 # Stricter than the layers contract, which lets `monitor`, `eval` and `serve` import `reasoning`
-# (they sit above it): only `agents.reasoning_react` does, the one permanent debt of D-016 c (the
-# same edge is an ignore line of the layers contract, with the same tag).
-[importlinter:contract:reasoning-is-imported-by-agents-only]
-name = no module outside fsm_llm.reasoning and fsm_llm.agents imports fsm_llm.reasoning
+# (they sit above it): `agents` does not (plan e2f26d0e step 6.6: `ReasoningReactAgent` runs
+# `reasoning.solve` by name through an `ExecutableRegistry`, the entry point
+# `fsm_llm.executable_sources` serves it; the permanent debt D-016 c is retired).
+[importlinter:contract:agents-import-no-reasoning]
+name = no module of fsm_llm.agents imports fsm_llm.reasoning
 type = forbidden
 source_modules =
-    fsm_llm.*
+    fsm_llm.agents
 forbidden_modules =
     fsm_llm.reasoning
-ignore_imports =
-    # permanent: the package's own modules import each other
-    fsm_llm.reasoning.** -> fsm_llm.reasoning.**
-    # permanent (D-016 c): ReasoningReactAgent is the agents pattern built on the reasoning
-    # engine, and no roadmap row retires the edge; it is reported to the user as a decision.
-    fsm_llm.agents.reasoning_react -> fsm_llm.reasoning
 
 # Step 67 (security split): the first layer package. `security` is a KERNEL module (D-014,
 # D-016): it imports the standard library only, today and by contract, which is stricter

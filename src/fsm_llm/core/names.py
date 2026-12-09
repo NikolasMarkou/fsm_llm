@@ -22,7 +22,8 @@ Interface contract:
   miss of ``get``, ``resolve`` or ``in``, or by ``load_entry_points()`` or ``freeze()`` (a
   frozen registry is complete). Each entry point ``name = module:attr`` registers the loaded
   object under its name, never overriding: an existing name wins and the entry is warned and
-  skipped; an entry whose load fails is warned once and skipped. A later miss never reloads.
+  skipped (silently when the name already holds that very object: a package that registers
+  itself at import and is also named by an entry point); an entry whose load fails is warned once and skipped. A later miss never reloads.
   ``list()`` shows only what is registered or already loaded. ``entry_point_group=None``
   (the default) loads nothing.
 - Locking: one leaf lock guards the two dicts; no loader, logger or other callback runs
@@ -230,6 +231,9 @@ class NameRegistry(Generic[T]):
                     f"{type(error).__name__}: {error}"
                 )
                 continue
+            with self._lock:
+                if self._objects.get(entry.name) is obj:
+                    continue  # the package registered itself when it was imported
             try:
                 self.register(entry.name, obj)
             except NameRegistryError as error:

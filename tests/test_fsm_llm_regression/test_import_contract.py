@@ -45,19 +45,16 @@ needs_linter = pytest.mark.skipif(
 
 # `a.** -> a.**` lines: the modules of one package importing each other. They are tagged
 # `permanent` like every other ignore (the tag check has no special case for them), and the
-# wildcard is allowed for these three edges only (`test_no_ignore_line_is_a_blanket`).
+# wildcard is allowed for these two edges only (`test_no_ignore_line_is_a_blanket`).
 PACKAGE_OWN_IGNORES = {
     "fsm_llm.core.** -> fsm_llm.core.**",
-    "fsm_llm.reasoning.** -> fsm_llm.reasoning.**",
     "fsm_llm.security.** -> fsm_llm.security.**",
 }
 
-# The named debts: every ignore line of `.importlinter`, the three own-package lines included.
+# The named debts: every ignore line of `.importlinter`, the two own-package lines included.
 # Edge -> how it ends. A new line is a new debt: it needs a row that retires it or a written
 # reason, and an entry here, in the same commit.
 NAMED_DEBTS = {
-    # D-016 c: no roadmap row retires it; reported to the user for a decision
-    "fsm_llm.agents.reasoning_react -> fsm_llm.reasoning": "permanent",
     # D-033, D-042: the engine's one module on OKF
     "fsm_llm.engine.okf_bridge -> fsm_llm.okf": "permanent",
     "fsm_llm.engine.okf_bridge -> fsm_llm.okf.memory_export": "permanent",
@@ -283,7 +280,7 @@ def _untagged_ignores() -> list[tuple[str, str, str]]:
 
 class TestTheDebts:
     def test_every_ignore_line_is_a_tagged_named_debt(self) -> None:
-        # no exemption: the three `a.** -> a.**` lines carry `# permanent: ...` like the rest
+        # no exemption: the two `a.** -> a.**` lines carry `# permanent: ...` like the rest
         assert _untagged_ignores() == []
 
     @pytest.mark.parametrize("edge", sorted(PACKAGE_OWN_IGNORES))

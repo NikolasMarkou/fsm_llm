@@ -95,3 +95,6 @@ class ReasoningIntegrationKeys:
     """The names of the reasoning-agent integration."""
 
     REASONING_TOOL_NAME = "reason"
+    #: The id of the executable the tool runs: a name only, `agents` imports no `reasoning`
+    #: (a test holds it equal to `fsm_llm.reasoning.constants.SOLVE_ID`).
+    SOLVE_EXECUTABLE_ID = "reasoning.solve"

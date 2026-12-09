@@ -7,7 +7,7 @@ Purpose: Multi-strategy structured reasoning on top of core `fsm_llm`: an orches
 
 Subpackage of the `llm-fsm` distribution (core package `src`, which runs JSON-style FSM definitions through a 2-pass LLM pipeline: Pass 1 extracts data and evaluates transitions, Pass 2 writes the reply). Here: `solve`/`asolve`, the FSM definitions (one JSON envelope per FSM under `strategies/`, package data read by `strategy_files.py`), the private primitives of those graphs, and the `python -m fsm_llm.reasoning` CLI. No third-party deps beyond core; the pyproject `reasoning` extra is empty. Version is `fsm_llm.__version__` (0.13.0), re-exported via `__version__.py`.
 
-Not here: the FSM runtime (`API`, `call` states, stacking) lives in core `fsm_llm`. Consumers: `fsm_llm.agents.reasoning_react` (`ReasoningReactAgent`, imported conditionally), and `examples/reasoning/math_tutor`.
+Not here: the FSM runtime (`API`, `call` states, stacking) lives in core `fsm_llm`. Consumers: `fsm_llm.agents.reasoning_react` (`ReasoningReactAgent`, which runs `reasoning.solve` by name through an `ExecutableRegistry` and imports no `fsm_llm.reasoning`), and `examples/reasoning/math_tutor`.
 
 ## Architecture
 

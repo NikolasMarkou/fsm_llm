@@ -12,6 +12,7 @@ from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.results import RunResult
 from fsm_llm.tools import ToolCall, ToolRegistry
+from fsm_llm.tools.errors import ToolExecutionError
 from tests.test_fsm_llm_agents.support import (
     SequenceMockLLM,
     _bug_fixes_make_registry,
@@ -26,8 +27,13 @@ def _dummy_tool(params):
 class TestReasoningIntegrationKeys:
     def test_reason_tool_name_is_the_one_name(self):
         names = [k for k in vars(ReasoningIntegrationKeys) if not k.startswith("_")]
-        assert names == ["REASONING_TOOL_NAME"]
+        assert names == ["REASONING_TOOL_NAME", "SOLVE_EXECUTABLE_ID"]
         assert ReasoningIntegrationKeys.REASONING_TOOL_NAME == "reason"
+
+    def test_the_solve_id_is_the_one_the_reasoning_package_registers(self):
+        from fsm_llm.reasoning.constants import SOLVE_ID
+
+        assert ReasoningIntegrationKeys.SOLVE_EXECUTABLE_ID == SOLVE_ID
 
 
 class TestReasoningReactAgentImport:
@@ -326,3 +332,42 @@ class TestReasonToolRunsASolve:
         )
         solve.assert_not_called()
         assert result.success is True
+
+
+class TestTheSolveIsFoundByName:
+    """Plan e2f26d0e step 6.6: `agents` imports no `reasoning`; the entry point serves it."""
+
+    def test_a_fresh_process_finds_the_solve_without_importing_reasoning(self):
+        import subprocess
+        import sys
+
+        code = (
+            "import sys\n"
+            "import fsm_llm.agents\n"
+            "assert 'fsm_llm.reasoning' not in sys.modules\n"
+            "from fsm_llm.engine.executables import ExecutableRegistry\n"
+            "r = ExecutableRegistry(); r.load_sources()\n"
+            "assert r.get('reasoning.solve').kind == 'fsm'\n"
+        )
+        done = subprocess.run(
+            [sys.executable, "-I", "-c", code], capture_output=True, text=True
+        )
+        assert done.returncode == 0, done.stderr
+
+    def test_a_registry_without_the_solve_is_a_failed_tool_call_and_one_warning(self):
+        from fsm_llm.agents.reasoning_react import ReasoningReactAgent
+        from fsm_llm.engine.executables import ExecutableRegistry
+
+        agent = ReasoningReactAgent(
+            tools=ToolRegistry(),
+            llm_interface=SequenceMockLLM([]),
+            registry=ExecutableRegistry(),
+        )
+        with (
+            patch("fsm_llm.agents.reasoning_react.logger") as logger,
+            pytest.raises(
+                ToolExecutionError, match=r"reasoning\.solve is not available"
+            ),
+        ):
+            agent._solve("Is 91 prime?")
+        logger.warning.assert_called_once()

@@ -142,6 +142,12 @@ fsm-llm-eval = "fsm_llm.eval.__main__:run"
 fsm-llm-okf = "fsm_llm.okf.cli:main_cli"
 fsm-llm-skills = "fsm_llm.skills.cli:main_cli"
 
+# The executable sources a registry reads without importing their package (plan e2f26d0e step 6.6):
+# `ReasoningReactAgent` runs `reasoning.solve` by name and `fsm_llm.agents` imports no
+# `fsm_llm.reasoning`. After a change here run `pip install -e . --no-deps` again.
+[project.entry-points."fsm_llm.executable_sources"]
+reasoning = "fsm_llm.reasoning:_builtin_executables"
+
 # Docs site tooling (roadmap row 0.7; `mkdocs.yml`, `make docs`). A PEP 735 dependency GROUP,
 # not an extra, on purpose: mkdocs-material needs Python >= 3.11 and these tools are for
 # maintainers and CI, never for a user of the library, so they must not appear in the package

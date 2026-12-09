@@ -1,9 +1,11 @@
 """
 ReasoningReactAgent: the graph ``react`` with a ``reason`` tool.
 
-``reason`` is a real tool that runs a structured reasoning solve (``fsm_llm.reasoning.solve``),
+``reason`` is a real tool that runs a structured reasoning solve (the executable ``reasoning.solve``),
 so the agent decides when to use structured reasoning and when to use a regular tool. The loop, the
 HITL boundary, the stream and the result are those of ``ReactAgent``; no handler is bound.
+The solve is found by name in an ``ExecutableRegistry``: this module imports no
+``fsm_llm.reasoning`` (the entry point ``fsm_llm.executable_sources`` names it).
 """
 
 from __future__ import annotations
@@ -17,10 +19,10 @@ from fsm_llm import API, LiteLLMInterface
 from fsm_llm.agents.constants import ReasoningIntegrationKeys
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunContext
+from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
 from fsm_llm.policy import HumanInTheLoop
-from fsm_llm.reasoning import solve
 from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry, ToolResult
 from fsm_llm.tools.errors import ToolArgumentError, ToolExecutionError
 
@@ -137,6 +139,7 @@ class ReasoningReactAgent(ReactAgent):
         config: AgentConfig | None = None,
         hitl: HumanInTheLoop | None = None,
         reasoning_model: str | None = None,
+        registry: ExecutableRegistry | None = None,
         **api_kwargs: Any,
     ) -> None:
         """
@@ -146,6 +149,8 @@ class ReasoningReactAgent(ReactAgent):
         :param config: Agent configuration
         :param hitl: Optional HITL manager
         :param reasoning_model: Model of the solve (defaults to config.model)
+        :param registry: Registry that serves ``reasoning.solve`` (default: one built on
+            the first call from the registered executable sources)
         :param api_kwargs: Additional kwargs of ``ReactAgent`` and ``fsm_llm.API``
         """
         name = ReasoningIntegrationKeys.REASONING_TOOL_NAME
@@ -191,6 +196,7 @@ class ReasoningReactAgent(ReactAgent):
         super().__init__(view, config=config, hitl=hitl, **api_kwargs)
 
         self._solve_context = self._context_of_a_solve(reasoning_model)
+        self._registry = registry
 
     def _context_of_a_solve(self, reasoning_model: str | None) -> RunContext:
         """The context every ``reason`` call runs under: the agent's own (one cancel stops the
@@ -219,8 +225,25 @@ class ReasoningReactAgent(ReactAgent):
         return "reasoning_react"
 
     def _solve(self, problem: str) -> RunResult:
-        """The solve of one ``reason`` call."""
-        return solve(problem, context=self._solve_context)
+        """The solve of one ``reason`` call: ``reasoning.solve`` by name, run under the context."""
+        registry = self._registry
+        if registry is None:
+            registry = ExecutableRegistry()
+            registry.load_sources()
+            self._registry = registry
+        solve_id = ReasoningIntegrationKeys.SOLVE_EXECUTABLE_ID
+        try:
+            executable = registry.get(solve_id)
+        except Exception as error:
+            # the class name only: the text of a registry error may name a path
+            logger.warning(
+                f"ReasoningReactAgent: the registry has no {solve_id!r} "
+                f"({type(error).__name__}); install the reasoning source or pass registry="
+            )
+            raise ToolExecutionError(
+                f"{solve_id} is not available", tool_name="reason"
+            ) from error
+        return executable.run({"problem": problem}, context=self._solve_context)
 
     def _reason(self, problem: str = "") -> str:
         """The ``reason`` tool. No per-run state: concurrent runs share this method."""

@@ -41,7 +41,6 @@ flowchart TD
     eval --> engine
     eval --> simulation
     agents --> engine
-    agents -- ReasoningReactAgent, permanent debt D-016 c --> reasoning
     reasoning --> engine
     workflows --> engine
     synthesis --> engine
@@ -61,7 +60,7 @@ flowchart TD
     layers -.-> kernel
 ```
 
-An arrow is an allowed import direction, and so is a path of arrows (a row may import every row below it, the kernel is importable from anywhere); a pair with no downward path is forbidden. The rules are `.importlinter` (the layers contract of the roadmap's Section 5.2, the kernel contract and the contracts the layers cannot express, for example `policy-imports-no-sibling-layer`), run by `make lint-imports` and by `tests/test_fsm_llm_regression/test_import_contract.py`. The labelled edge is the named debt: `agents` to `reasoning` (permanent: `ReasoningReactAgent` is built on the reasoning solve). One more, `engine.okf_bridge` to `okf`, sits inside the layers; every `ignore_imports` line of the file carries a `# retired by:` or `# permanent:` comment.
+An arrow is an allowed import direction, and so is a path of arrows (a row may import every row below it, the kernel is importable from anywhere); a pair with no downward path is forbidden. The rules are `.importlinter` (the layers contract of the roadmap's Section 5.2, the kernel contract and the contracts the layers cannot express, for example `policy-imports-no-sibling-layer`), run by `make lint-imports` and by `tests/test_fsm_llm_regression/test_import_contract.py`. `agents` imports no `reasoning` (the forbidden contract `agents-import-no-reasoning`: `ReasoningReactAgent` runs `reasoning.solve` by name through an `ExecutableRegistry`, which reads the source of the entry point `fsm_llm.executable_sources` in `pyproject.toml`; after a change of the entry points run `pip install -e . --no-deps` again). One edge, `engine.okf_bridge` to `okf`, sits inside the layers; every `ignore_imports` line of the file carries a `# retired by:` or `# permanent:` comment.
 
 2-pass flow per `converse` (`src/fsm_llm/engine/turn/`): Pass 1 extracts data (LLM), context update, classification extractions, rule-based transition evaluation (an LLM classifier only on AMBIGUOUS), state transition, then Pass 2 writes the reply (LLM) from the post-transition state. Pass 2 is skipped when `response_instructions` is empty: a silent state makes no LLM call, returns `""` and adds nothing to history. Transition outcomes: one winner is DETERMINISTIC, a tie at the lowest priority is AMBIGUOUS, none passing is BLOCKED (stay).
 

@@ -1437,7 +1437,7 @@ fsm_llm.agents.ReactAgent class(PatternAgent)
   def run(self, task: str, initial_context: dict[str, Any] | None = None) -> AgentResult
   def run_stream(self, task: str, initial_context: dict[str, Any] | None = None) -> Iterator[str]
 fsm_llm.agents.ReasoningReactAgent class(ReactAgent)
-  def __init__(self, tools: ToolRegistry, config: AgentConfig | None = None, hitl: HumanInTheLoop | None = None, reasoning_model: str | None = None, **api_kwargs: Any) -> None
+  def __init__(self, tools: ToolRegistry, config: AgentConfig | None = None, hitl: HumanInTheLoop | None = None, reasoning_model: str | None = None, registry: ExecutableRegistry | None = None, **api_kwargs: Any) -> None
 fsm_llm.agents.ReflexionAgent class(PatternAgent)
   def __init__(self, tools: ToolRegistry, config: AgentConfig | None = None, max_reflections: int = 3, hitl: HumanInTheLoop | None = None, **api_kwargs: Any) -> None
 fsm_llm.agents.ReflexionMemory class(BaseModel)

@@ -307,6 +307,21 @@ class TestEntryPoints:
         assert registry.resolve("taken") is built_in
         assert len(recorder.warnings) == 1 and "taken" in recorder.warnings[0]
 
+    def test_an_entry_naming_the_object_already_registered_under_it_is_no_warning(
+        self, entry_points, monkeypatch
+    ):
+        """A package that registers itself at import and is also named by an entry point
+        (plan e2f26d0e step 6.6): the same name, the same object, nothing to say."""
+        recorder = _Recorder()
+        monkeypatch.setattr(names, "logger", recorder)
+        shared = _Thing("shared")
+        entry_points["entries"] = [_EntryPoint("shared", obj=shared)]
+        registry: NameRegistry[Any] = NameRegistry("demo", entry_point_group="g")
+        registry.register("shared", shared)
+        registry.load_entry_points()
+        assert registry.resolve("shared") is shared
+        assert recorder.warnings == []
+
     def test_entry_points_that_cannot_be_listed_warn_once(
         self, entry_points, monkeypatch
     ):
