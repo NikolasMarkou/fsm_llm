@@ -275,8 +275,8 @@ class TestInvocationState:
         assert len(results) == 1
         assert results[0] == ("core", "name", "Alice")
 
-    def test_metadata_excluded_from_scoped_view(self):
-        """Metadata buffer data does NOT appear in to_scoped_view()."""
+    def test_metadata_excluded_from_the_flat_view(self):
+        """Metadata buffer data does NOT appear in get_all_data()."""
         mem = WorkingMemory(
             buffers=("core", "metadata"),
             hidden_buffers={"metadata"},
@@ -284,7 +284,7 @@ class TestInvocationState:
         mem.set("core", "name", "Alice")
         mem.set("metadata", "tier", "premium")
 
-        view = mem.to_scoped_view(["name", "tier"])
+        view = mem.get_all_data()
         assert "name" in view
         assert "tier" not in view
 

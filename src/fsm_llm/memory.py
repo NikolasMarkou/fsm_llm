@@ -26,8 +26,7 @@ BUFFER_METADATA = "metadata"
 
 DEFAULT_BUFFERS = (BUFFER_CORE, BUFFER_SCRATCH, BUFFER_ENVIRONMENT, BUFFER_REASONING)
 
-# Hidden buffers are excluded from aggregate views (get_all_data,
-# to_scoped_view) and search.  They carry orchestration metadata
+# Hidden buffers are excluded from aggregate views (get_all_data) and search.  They carry orchestration metadata
 # (user permissions, retry counts, routing decisions, billing tier)
 # that should flow through multi-agent pipelines without polluting
 # LLM context.
@@ -83,9 +82,6 @@ class WorkingMemory:
         # Flat view of every buffer
         all_data = memory.get_all_data()  # {"user_name": "Alice", "search_result": {...}}
 
-        # Key-filtered view (public helper; the pipeline does not use it)
-        scoped = memory.to_scoped_view(["user_name"])  # {"user_name": "Alice"}
-
         # Search across all buffers
         results = memory.search("Alice")  # [("core", "user_name", "Alice")]
     """
@@ -108,7 +104,7 @@ class WorkingMemory:
                 ``core`` buffer is among *buffers* the data is dropped and
                 a warning is logged naming the key count and buffer list.
             hidden_buffers: Buffer names to exclude from aggregate views
-                (``get_all_data``, ``to_scoped_view``) and ``search``.
+                (``get_all_data``) and ``search``.
                 Hidden buffers carry orchestration metadata that should
                 not appear in LLM prompts.  Defaults to ``{"metadata"}``.
 
@@ -131,7 +127,7 @@ class WorkingMemory:
         # DECISION plan-2026-07-19T191147-4b664252/D-007 [STALE]: single NON-REENTRANT lock guarding
         # every read and write of `_buffers`. Acquisitions must NEVER nest: a public
         # method that needs another's body calls the lock-free `_*_locked()` twin
-        # (`_get_all_data_locked`, `_update_buffer_locked`), mirroring
+        # (`_get_all_data_locked`), mirroring
         # `fsm_llm/agents/semantic_memory.py`'s `_save_locked` pattern. Do NOT
         # "simplify" this to an RLock to allow nesting — the shell/`_locked()` split
         # is what makes the lock scope auditable at each call site.
@@ -242,20 +238,6 @@ class WorkingMemory:
                 raise KeyError(f"Buffer '{name}' does not exist")
             return dict(self._buffers[name])
 
-    def clear_buffer(self, name: str) -> None:
-        """Clear all data from a buffer without removing it.
-
-        Args:
-            name: Buffer name.
-
-        Raises:
-            KeyError: If the buffer does not exist.
-        """
-        with self._lock:
-            if name not in self._buffers:
-                raise KeyError(f"Buffer '{name}' does not exist")
-            self._buffers[name].clear()
-
     def list_buffers(self) -> list[str]:
         """Return the names of all buffers."""
         with self._lock:
@@ -266,25 +248,13 @@ class WorkingMemory:
         with self._lock:
             return name in self._buffers
 
-    def create_buffer(self, name: str) -> None:
-        """Create a new empty buffer.
-
-        No-op if the buffer already exists.
-
-        Raises:
-            ValueError: If *name* is the reserved name ``"_hidden_buffers"``
-                (see ``to_dict``).
-        """
-        with self._lock:
-            self._create_buffer_locked(name)
-
     # DECISION plan-2026-09-20T114608-a8e47b88/D-026
-    # Single buffer-creation chokepoint for `set()`, `create_buffer()` and
-    # `_update_buffer_locked()` (hence `update_buffer()`/`import_flat_data()`
-    # too) -- those four call sites each used to inline their own
+    # Single buffer-creation chokepoint for `set()` (it was also the one of
+    # `create_buffer()` and `update_buffer()`, deleted as unused) -- those call
+    # sites each used to inline their own
     # `if name not in self._buffers: self._buffers[name] = {}` copy. Centralizing
     # means the D-026 reserved-name guard below is written and tested ONCE,
-    # not kept in lockstep across 3-4 near-duplicate sites (review-iter-3
+    # not kept in lockstep across near-duplicate sites (review-iter-3
     # WARNING 1: `to_dict()` unconditionally overwrites
     # `result["_hidden_buffers"]`, so a buffer literally named that --
     # reachable from LLM-chosen input via `fsm_llm/agents/memory_tools.py`'s
@@ -331,8 +301,8 @@ class WorkingMemory:
     def _get_all_data_locked(self) -> dict[str, Any]:
         """Lock-free body of :meth:`get_all_data`.
 
-        Caller MUST already hold ``self._lock``. Exists so :meth:`to_scoped_view`
-        can reuse the merge without re-acquiring the non-reentrant lock.
+        Caller MUST already hold ``self._lock``: the merge is the one body behind the
+        lock, so a caller already inside the lock does not re-acquire it.
         """
         merged: dict[str, Any] = {}
         shadowed: list[str] = []
@@ -357,26 +327,6 @@ class WorkingMemory:
             logger.debug(f"Working memory: shadowed keys during flatten: {shadowed}")
 
         return merged
-
-    def to_scoped_view(self, read_keys: list[str]) -> dict[str, Any]:
-        """Return a subset of all data matching the given keys.
-
-        Searches across all non-hidden buffers. If a key exists in multiple
-        buffers, core wins (same as ``get_all_data``).
-
-        This is a public convenience helper for callers; the message
-        pipeline does not build any prompt through it (it uses
-        ``FSMContext.get_user_visible_data()`` and its own scoping).
-
-        Args:
-            read_keys: Keys to include in the view.
-
-        Returns:
-            Dict containing only the requested keys that exist.
-        """
-        with self._lock:
-            all_data = self._get_all_data_locked()
-        return {key: all_data[key] for key in read_keys if key in all_data}
 
     # ------------------------------------------------------------------
     # Search
@@ -418,7 +368,7 @@ class WorkingMemory:
         # D-007 chose a non-reentrant lock deliberately so lock scope stays
         # answerable by inspection; the sanctioned escape when a critical
         # section needs another method's body is the shell/`_locked()` split
-        # (`_get_all_data_locked`, `_update_buffer_locked`). Here even that
+        # (`_get_all_data_locked`). Here even that
         # would not help — the callee is not ours, so the only correct answer is
         # to not be holding the lock when it runs.
         #
@@ -516,49 +466,6 @@ class WorkingMemory:
                 pass
 
         return results[:limit]
-
-    # ------------------------------------------------------------------
-    # Bulk operations
-    # ------------------------------------------------------------------
-
-    def update_buffer(self, buffer: str, data: dict[str, Any]) -> None:
-        """Merge data into a buffer.
-
-        Creates the buffer if it does not exist.
-
-        Args:
-            buffer: Buffer name.
-            data: Key-value pairs to merge.
-        """
-        with self._lock:
-            self._update_buffer_locked(buffer, data)
-
-    def _update_buffer_locked(self, buffer: str, data: dict[str, Any]) -> None:
-        """Lock-free body of :meth:`update_buffer`.
-
-        Caller MUST already hold ``self._lock``. Exists so :meth:`import_flat_data`
-        can reuse the merge without re-acquiring the non-reentrant lock.
-
-        Raises:
-            ValueError: If *buffer* is the reserved name ``"_hidden_buffers"``
-                (see ``_create_buffer_locked``).
-        """
-        self._create_buffer_locked(buffer)
-        self._buffers[buffer].update(data)
-
-    def import_flat_data(
-        self, data: dict[str, Any], target_buffer: str = BUFFER_CORE
-    ) -> None:
-        """Import a flat dict into a buffer.
-
-        Useful for migrating existing FSMContext.data into structured memory.
-
-        Args:
-            data: Flat dictionary to import.
-            target_buffer: Which buffer to import into.
-        """
-        with self._lock:
-            self._update_buffer_locked(target_buffer, data)
 
     # ------------------------------------------------------------------
     # Serialization
@@ -750,7 +657,7 @@ class WorkingMemory:
         # DECISION plan-2026-07-19T191147-4b664252/D-032 [STALE]
         # `frozenset(...)`, NOT a bare assignment, and NOT `set(...)`.
         # `_hidden_buffers` is declared `frozenset[str]` (see the attribute above)
-        # because it gates `get_all_data`/`to_scoped_view`/`search` -- i.e. what
+        # because it gates `get_all_data`/`search` -- i.e. what
         # reaches an LLM prompt -- so its immutability is a deliberate control,
         # not an incidental choice. D-027 rebuilt it as a mutable `set` while
         # fixing the live-reference race, and EVERY copy/deepcopy/pickle then

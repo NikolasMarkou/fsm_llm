@@ -517,8 +517,6 @@ fsm_llm.TransitionOption class(BaseModel)
   field priority: int = 100
 fsm_llm.WorkingMemory class
   def __init__(self, buffers: tuple[str, ...] | list[str] | None = None, initial_data: dict[str, Any] | None = None, hidden_buffers: frozenset[str] | set[str] | None = None) -> None
-  def clear_buffer(self, name: str) -> None
-  def create_buffer(self, name: str) -> None
   def delete(self, buffer: str, key: str) -> bool
   classmethod def from_dict(cls, data: dict[str, Any], hidden_buffers: frozenset[str] | builtins.set[str] | None = None) -> WorkingMemory
   def get(self, buffer: str, key: str, default: Any = None) -> Any
@@ -526,13 +524,10 @@ fsm_llm.WorkingMemory class
   def get_buffer(self, name: str) -> dict[str, Any]
   def has_buffer(self, name: str) -> bool
   property hidden_buffers
-  def import_flat_data(self, data: dict[str, Any], target_buffer: str = 'core') -> None
   def list_buffers(self) -> list[str]
   def search(self, query: str, limit: int = 20) -> list[tuple[str, str, Any]]
   def set(self, buffer: str, key: str, value: Any) -> None
   def to_dict(self) -> dict[str, Any]
-  def to_scoped_view(self, read_keys: list[str]) -> dict[str, Any]
-  def update_buffer(self, buffer: str, data: dict[str, Any]) -> None
 fsm_llm.build_classification_json_schema def(schema: ClassificationSchema, *, multi_intent: bool = False, max_intents: int = 3, include_reasoning: bool = True, include_entities: bool = True) -> dict
 fsm_llm.build_classification_system_prompt def(schema: ClassificationSchema, config: ClassificationPromptConfig | None = None, *, user_message: str | None = '') -> str
 fsm_llm.build_fsm_graph def(fsm: FSMDefinition | dict[str, Any]) -> FSMGraph

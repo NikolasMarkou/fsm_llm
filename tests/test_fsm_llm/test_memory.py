@@ -215,58 +215,10 @@ class TestWorkingMemoryBuffers:
         with pytest.raises(KeyError, match="does not exist"):
             memory.get_buffer("nonexistent")
 
-    def test_clear_buffer(self):
-        memory = WorkingMemory()
-        memory.set(BUFFER_CORE, "a", 1)
-        memory.set(BUFFER_CORE, "b", 2)
-        memory.clear_buffer(BUFFER_CORE)
-        assert memory.get_buffer(BUFFER_CORE) == {}
-
-    def test_clear_nonexistent_buffer_raises(self):
-        memory = WorkingMemory()
-        with pytest.raises(KeyError, match="does not exist"):
-            memory.clear_buffer("nonexistent")
-
     def test_has_buffer(self):
         memory = WorkingMemory()
         assert memory.has_buffer(BUFFER_CORE) is True
         assert memory.has_buffer("nonexistent") is False
-
-    def test_create_buffer(self):
-        memory = WorkingMemory()
-        memory.create_buffer("custom")
-        assert memory.has_buffer("custom")
-
-    def test_create_buffer_idempotent(self):
-        memory = WorkingMemory()
-        memory.set(BUFFER_CORE, "key", "value")
-        memory.create_buffer(BUFFER_CORE)  # Should not clear
-        assert memory.get(BUFFER_CORE, "key") == "value"
-
-    def test_update_buffer(self):
-        memory = WorkingMemory()
-        memory.set(BUFFER_CORE, "a", 1)
-        memory.update_buffer(BUFFER_CORE, {"b": 2, "c": 3})
-        assert memory.get(BUFFER_CORE, "a") == 1
-        assert memory.get(BUFFER_CORE, "b") == 2
-        assert memory.get(BUFFER_CORE, "c") == 3
-
-    def test_update_buffer_creates_if_missing(self):
-        memory = WorkingMemory()
-        memory.update_buffer("new", {"key": "val"})
-        assert memory.has_buffer("new")
-        assert memory.get("new", "key") == "val"
-
-    def test_import_flat_data(self):
-        memory = WorkingMemory()
-        memory.import_flat_data({"a": 1, "b": 2})
-        assert memory.get(BUFFER_CORE, "a") == 1
-        assert memory.get(BUFFER_CORE, "b") == 2
-
-    def test_import_flat_data_custom_buffer(self):
-        memory = WorkingMemory()
-        memory.import_flat_data({"result": "ok"}, target_buffer=BUFFER_ENVIRONMENT)
-        assert memory.get(BUFFER_ENVIRONMENT, "result") == "ok"
 
 
 class TestWorkingMemoryGetAllData:
@@ -323,36 +275,6 @@ class TestWorkingMemoryGetAllData:
         # ... but adding a key to the returned mapping does not touch memory.
         d[BUFFER_CORE]["new"] = "x"
         assert memory.get(BUFFER_CORE, "new") is None
-
-
-class TestWorkingMemoryScopedView:
-    """Test scoped view generation."""
-
-    def test_scoped_view_filters_keys(self):
-        memory = WorkingMemory()
-        memory.set(BUFFER_CORE, "name", "Alice")
-        memory.set(BUFFER_CORE, "email", "alice@example.com")
-        memory.set(BUFFER_CORE, "age", 30)
-        scoped = memory.to_scoped_view(["name", "email"])
-        assert scoped == {"name": "Alice", "email": "alice@example.com"}
-
-    def test_scoped_view_missing_keys_ignored(self):
-        memory = WorkingMemory()
-        memory.set(BUFFER_CORE, "name", "Alice")
-        scoped = memory.to_scoped_view(["name", "missing"])
-        assert scoped == {"name": "Alice"}
-
-    def test_scoped_view_empty_keys(self):
-        memory = WorkingMemory()
-        memory.set(BUFFER_CORE, "name", "Alice")
-        assert memory.to_scoped_view([]) == {}
-
-    def test_scoped_view_cross_buffer(self):
-        memory = WorkingMemory()
-        memory.set(BUFFER_CORE, "name", "Alice")
-        memory.set(BUFFER_ENVIRONMENT, "search_result", "found")
-        scoped = memory.to_scoped_view(["name", "search_result"])
-        assert scoped == {"name": "Alice", "search_result": "found"}
 
 
 class TestWorkingMemorySearch:
@@ -787,28 +709,13 @@ class TestWorkingMemoryReservedBufferNameRejected:
     passes a free-form string straight into ``WorkingMemory.set()`` -- had
     its ENTIRE CONTENTS silently destroyed the next time ``to_dict()`` ran
     (``result["_hidden_buffers"] = hidden`` unconditionally overwrote it).
-    Every buffer-creation entry point now rejects the name outright instead.
+    Every buffer-creation entry point (`set`, the constructor) rejects the name outright instead.
     """
 
     def test_set_rejects_the_reserved_name(self):
         memory = WorkingMemory()
         with pytest.raises(ValueError, match="_hidden_buffers"):
             memory.set("_hidden_buffers", "x", 1)
-
-    def test_create_buffer_rejects_the_reserved_name(self):
-        memory = WorkingMemory()
-        with pytest.raises(ValueError, match="_hidden_buffers"):
-            memory.create_buffer("_hidden_buffers")
-
-    def test_update_buffer_rejects_the_reserved_name(self):
-        memory = WorkingMemory()
-        with pytest.raises(ValueError, match="_hidden_buffers"):
-            memory.update_buffer("_hidden_buffers", {"x": 1})
-
-    def test_import_flat_data_rejects_the_reserved_name(self):
-        memory = WorkingMemory()
-        with pytest.raises(ValueError, match="_hidden_buffers"):
-            memory.import_flat_data({"x": 1}, target_buffer="_hidden_buffers")
 
     def test_constructor_rejects_the_reserved_name(self):
         with pytest.raises(ValueError, match="_hidden_buffers"):
@@ -985,17 +892,12 @@ class TestWorkingMemoryConcurrency:
                 memory.get_buffer(BUFFER_CORE)
                 memory.list_buffers()
                 memory.has_buffer(BUFFER_CORE)
-                memory.create_buffer("extra")
-                memory.update_buffer("extra", {"a": 1})
-                memory.import_flat_data({"b": 2})
                 memory.get_all_data()
-                memory.to_scoped_view(["name", "a", "b"])
                 memory.search("Alice")
                 memory.to_dict()
                 len(memory)
                 repr(memory)
                 memory.delete(BUFFER_CORE, "k")
-                memory.clear_buffer("extra")
             except BaseException as e:  # reported to the main thread
                 error.append(e)
             finally:
@@ -1197,21 +1099,6 @@ class TestWorkingMemoryConcurrency:
         assert [(b, k) for b, k, _ in memory.search("2345")] == [
             (BUFFER_CORE, "c_match_2")
         ]
-
-    def test_import_flat_data_still_merges_after_lock_split(self):
-        """`import_flat_data` routes through `_update_buffer_locked`, not `update_buffer`."""
-        memory = WorkingMemory()
-        memory.set(BUFFER_CORE, "existing", 1)
-        memory.import_flat_data({"imported": 2})
-        assert memory.get(BUFFER_CORE, "existing") == 1
-        assert memory.get(BUFFER_CORE, "imported") == 2
-
-    def test_to_scoped_view_still_reads_through_locked_body(self):
-        """`to_scoped_view` reuses `_get_all_data_locked`, preserving core-wins."""
-        memory = WorkingMemory()
-        memory.set(BUFFER_SCRATCH, "shared", "scratch")
-        memory.set(BUFFER_CORE, "shared", "core")
-        assert memory.to_scoped_view(["shared"]) == {"shared": "core"}
 
 
 class TestWorkingMemoryCopySemantics:
