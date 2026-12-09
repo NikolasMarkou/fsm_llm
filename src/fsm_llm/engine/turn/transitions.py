@@ -272,9 +272,11 @@ class TransitionsMixin(_PipelineSurface):
         decide among the tied options from the per-call context alone.
 
         Returns the selected target state id, or ``None`` when no transition
-        should happen (classifier failure, or the fallback intent). The caller
-        treats any truthy return as a transition, so "stay" must be ``None``
-        and never ``instance.current_state``.
+        should happen (classifier failure, a confidence below the schema's
+        threshold, or the fallback intent). The caller treats any truthy
+        return as a transition, so "stay" must be ``None`` and never
+        ``instance.current_state``. Raises ``InvalidTransitionError`` for an
+        intent that is not one of the tied targets.
         """
         log = logger.bind(conversation_id=conversation_id)
         log.debug(
@@ -401,12 +403,13 @@ class TransitionsMixin(_PipelineSurface):
         ``history`` is the last ``CLASSIFIER_HISTORY_EXCHANGES`` exchanges
         without the in-flight user message (the classifier receives that as
         its user turn). With ``user_message`` of ``None`` no exchange is in
-        flight, so a trailing user entry is a past message and stays. ``data`` is ``get_user_visible_data()`` (WorkingMemory
-        included, data wins) scoped by the state's ``read_keys`` and then, when
-        given, narrowed to ``context_keys`` (the intersection: ``context_keys``
-        can never expose a key ``read_keys`` hides). Security filtering,
+        flight, so a trailing user entry is a past message and stays.
+        ``data`` is ``get_user_visible_data()`` (WorkingMemory included, data
+        wins) scoped by the state's ``read_keys`` and then, when given,
+        narrowed to ``context_keys`` (the intersection: ``context_keys`` can
+        never expose a key ``read_keys`` hides). Security filtering,
         sanitization and the per-line history cap happen where it is rendered
-        (``prompts.build_classification_context_block``).
+        (``context.layout.classification.build_classification_context_block``).
         """
         # DECISION plan-2026-09-21T203800-8a03483a/D-004: one builder for
         # both classifier call sites (extraction and ambiguous transition).

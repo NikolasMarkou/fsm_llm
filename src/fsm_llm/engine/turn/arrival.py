@@ -65,8 +65,9 @@ def _refuse_unsafe(state: State, key: str, value: Any = _NOTHING) -> None:
     """Raise unless *key* (and *value*, when given) may be written or dropped by an arrival.
 
     The loader already refuses these names; this is the run-time guard, so a state built around
-    the loader (``model_construct``, a mutated definition) cannot reach an internal key such as
-    the driver-only approval grant, a reserved name or a secret-looking entry.
+    the loader (``model_construct``, a mutated definition) cannot reach an internal key (an
+    approval-looking one such as ``_approval_granted`` included), a reserved name or a
+    secret-looking entry.
     """
     unsafe = (
         has_internal_prefix(key)
