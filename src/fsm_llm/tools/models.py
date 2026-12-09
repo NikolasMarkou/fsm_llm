@@ -1,9 +1,28 @@
-"""The tool models: a tool's behaviour hints, its definition, a call to it and its result."""
+"""The tool models: a tool's behaviour hints, its definition, a call to it and its result.
+
+And ``handler_tool``, the tool form of a private primitive: a function a ``call`` state of a graph
+applies after the turn committed (``engine/api/primitive_run.py``), registered in a registry of
+one run's ``API`` and nowhere a model picks tools from.
+
+Interface contract:
+
+- ``handler_tool(name, body, *, reads, writes, description, timeout_seconds=None) -> ToolDefinition``:
+  *body* is ``f(context) -> updates``. The tool has one parameter per name of *reads*, each the object
+  ``{"v": value}`` (so an absent key is a value like any other and never ``inputs_missing``); *body*
+  gets a dict of the reads that have a value. The tool returns one entry per name of *writes*: what
+  *body* returned, else the value it read. The document writes both sides:
+  ``inputs: {key: {"obj": ["v", {"var": key}]}}`` and ``returns: {key: "value.<key>"}``. A write with
+  neither (``None``) fails the whole call and nothing is merged. A *body* that raises fails the call.
+  An internal key (a transcript) goes by its name without the leading ``_`` as parameter and as field.
+  A read that holds raw tool arguments or tool results is wrapped as ``{"secret": ...}`` instead, so the event
+  log's built-in redaction writes ``<redacted>`` for it in ``tool/call`` and in the request record of the call
+  (the model calls and the context itself are logged as before).
+"""
 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -116,6 +135,40 @@ class ToolDefinition(BaseModel):
                 f"with underscores or hyphens: '{v}'"
             )
         return v
+
+
+_Body = Callable[[dict[str, Any]], dict[str, Any]]
+
+
+def handler_tool(
+    name: str,
+    body: _Body,
+    *,
+    reads: Sequence[str],
+    writes: Sequence[str],
+    description: str,
+    timeout_seconds: float | None = None,
+) -> ToolDefinition:
+    """The tool form of the handler-shaped *body* (see the module text)."""
+
+    def apply(**inputs: Any) -> dict[str, Any]:
+        # one-entry wrapper objects; the entry's name only matters to the event log
+        values = {key: next(iter(inputs[key.lstrip("_")].values())) for key in reads}
+        context = {key: value for key, value in values.items() if value is not None}
+        updates = body(dict(context))
+        return {key.lstrip("_"): updates.get(key, context.get(key)) for key in writes}
+
+    return ToolDefinition(
+        name=name,
+        description=description,
+        parameter_schema={
+            "type": "object",
+            "properties": {key.lstrip("_"): {"type": "object"} for key in reads},
+            "required": [key.lstrip("_") for key in reads],
+        },
+        execute_fn=apply,
+        timeout_seconds=timeout_seconds,
+    )
 
 
 class ToolCall(BaseModel):

@@ -26,7 +26,6 @@ from fsm_llm.agents.pattern_graph import graph_api_kwargs, graph_run_output_keys
 from fsm_llm.agents.pattern_primitives import (
     PLAN_TOOL,
     applied_primitives,
-    handler_tool,
     primitive_writes,
 )
 from fsm_llm.agents.rewoo_plan import (
@@ -44,6 +43,7 @@ from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.engine.roles import RoleCatalog
 from fsm_llm.tools import ToolCall, ToolRegistry
+from fsm_llm.tools.models import handler_tool
 from tests import pattern_runs as runs
 from tests import rewoo_rows as rows
 from tests.pattern_fsms import build_rewoo_fsm

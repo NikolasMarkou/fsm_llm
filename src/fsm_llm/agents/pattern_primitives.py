@@ -6,21 +6,10 @@ A graph document holds no code. The private primitives are ``rewoo_execute`` (``
 (``native_fc_turns``). What a pattern did in a handler (read context keys, compute, write
 context keys) it does as a TOOL that one ``call`` state applies after the turn committed
 (``engine/api/primitive_run.py``). Such a tool is private: it lives in a registry of the run's own
-``API`` and nowhere a model picks tools from.
+``API`` and nowhere a model picks tools from. ``fsm_llm.tools.models.handler_tool`` builds each one.
 
 Interface contract:
 
-- ``handler_tool(name, body, *, reads, writes, description, timeout_seconds=None) -> ToolDefinition``:
-  *body* is ``f(context) -> updates``. The tool has one parameter per name of *reads*, each the object
-  ``{"v": value}`` (so an absent key is a value like any other and never ``inputs_missing``); *body*
-  gets a dict of the reads that have a value. The tool returns one entry per name of *writes*: what
-  *body* returned, else the value it read. The document writes both sides:
-  ``inputs: {key: {"obj": ["v", {"var": key}]}}`` and ``returns: {key: "value.<key>"}``. A write with
-  neither (``None``) fails the whole call and nothing is merged. A *body* that raises fails the call.
-  An internal key (a transcript) goes by its name without the leading ``_`` as parameter and as field.
-  A read that holds raw tool arguments or tool results is wrapped as ``{"secret": ...}`` instead, so the event
-  log's built-in redaction writes ``<redacted>`` for it in ``tool/call`` and in the request record of the call
-  (the model calls and the context itself are logged as before).
 - ``applied_primitives(envelope) -> tuple[str, ...]``: the private primitives a ``call`` state of the
   file names as its literal ``target`` (``()`` for every other file). Pure, never raises. None of them
   asks an approval, so ``PatternAgent`` refuses a ``HumanInTheLoop`` for such a file, and none can name a
@@ -71,7 +60,8 @@ from fsm_llm.core.definitions import (
     AgentError,
 )
 from fsm_llm.core.definitions.executable import PatternEnvelope
-from fsm_llm.tools import ToolDefinition, ToolRegistry, require_int_limit
+from fsm_llm.tools import ToolRegistry, require_int_limit
+from fsm_llm.tools.models import handler_tool
 
 if TYPE_CHECKING:
     from .pattern_agent import PatternAgent
@@ -87,7 +77,6 @@ __all__ = [
     "applied_primitives",
     "drop_record_value",
     "failed_critical_call",
-    "handler_tool",
     "plan_step_ceiling",
     "primitive_callables",
     "primitive_registry",
@@ -111,37 +100,6 @@ NATIVE_REPAIR_TOOL = "native_fc_repair"
 _RAISED = "primitive_error"
 
 _Body = Callable[[dict[str, Any]], dict[str, Any]]
-
-
-def handler_tool(
-    name: str,
-    body: _Body,
-    *,
-    reads: Sequence[str],
-    writes: Sequence[str],
-    description: str,
-    timeout_seconds: float | None = None,
-) -> ToolDefinition:
-    """The tool form of the handler-shaped *body* (see the module text)."""
-
-    def apply(**inputs: Any) -> dict[str, Any]:
-        # one-entry wrapper objects; the entry's name only matters to the event log
-        values = {key: next(iter(inputs[key.lstrip("_")].values())) for key in reads}
-        context = {key: value for key, value in values.items() if value is not None}
-        updates = body(dict(context))
-        return {key.lstrip("_"): updates.get(key, context.get(key)) for key in writes}
-
-    return ToolDefinition(
-        name=name,
-        description=description,
-        parameter_schema={
-            "type": "object",
-            "properties": {key.lstrip("_"): {"type": "object"} for key in reads},
-            "required": [key.lstrip("_") for key in reads],
-        },
-        execute_fn=apply,
-        timeout_seconds=timeout_seconds,
-    )
 
 
 class _Primitive(NamedTuple):
