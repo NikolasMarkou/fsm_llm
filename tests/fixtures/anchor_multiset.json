@@ -2329,6 +2329,21 @@
       "delta": 1,
       "reason": "plan e2f26d0e step 9.1: second anchor token of D-030 (V7 parallel refusal)",
       "token": "plan-2026-12-08T223831-e2f26d0e/D-030"
+    },
+    {
+      "delta": 1,
+      "reason": "step 9.2 adds the first anchor tokens of D-031 (parallel_run), D-032 (aio aoffload_all) and D-033 (primitive_run)",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-031"
+    },
+    {
+      "delta": 1,
+      "reason": "step 9.2 adds the first anchor tokens of D-031 (parallel_run), D-032 (aio aoffload_all) and D-033 (primitive_run)",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-032"
+    },
+    {
+      "delta": 1,
+      "reason": "step 9.2 adds the first anchor tokens of D-031 (parallel_run), D-032 (aio aoffload_all) and D-033 (primitive_run)",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-033"
     }
   ]
 }

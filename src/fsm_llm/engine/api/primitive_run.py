@@ -88,16 +88,42 @@ if TYPE_CHECKING:
     from .stack import FSMStackFrame
     from .surface import _ApiSurface
 
-__all__ = ["PRIMITIVE_OUTPUT", "is_primitive_running", "settle_primitive"]
+__all__ = [
+    "PRIMITIVE_OUTPUT",
+    "STARTED",
+    "failure_reason",
+    "frame_is_top",
+    "is_primitive_running",
+    "returned",
+    "settle_primitive",
+]
 
 #: The one output a primitive has: the value the tool returned (``returns`` maps it to a parent key).
 PRIMITIVE_OUTPUT = "value"
 
 #: The marker key of a record whose tool was started.
-_STARTED = "started"
+STARTED = "started"
 
 #: What ``settle`` calls to write the final record of a call it cannot run (``calls._refuse``).
 _Refuse = Callable[..., Awaitable[None]]
+
+
+def frame_is_top(
+    api: _ApiSurface, root_id: str, top: FSMStackFrame, state_id: str
+) -> bool:
+    """Whether *top* is still the top frame of ``root_id``'s stack, idle, in the state *state_id*.
+
+    Contract: read after a tool ran, before a final record is written with ``update_context``
+    (which writes to the TOP frame, so a tool that pushed a frame on its own conversation would
+    otherwise receive the record in the child). ``False`` for a frame that is gone, has a turn in
+    flight, changed state or is no longer the top. Never raises; takes no turn gate.
+    """
+    peek = api.fsm_manager.peek_turn(top.conversation_id)
+    if peek is None or peek[1] or peek[0] != state_id:
+        return False
+    with api._stack_lock:
+        frames = api.conversation_stacks.get(root_id) or []
+        return bool(frames) and frames[-1].conversation_id == top.conversation_id
 
 
 def is_primitive_running(record: Any, state_id: str) -> TypeGuard[dict[str, Any]]:
@@ -156,7 +182,7 @@ async def settle_primitive(
         await refuse(api, root_id, state.id, config, reason, target, primitive)
         return True
 
-    if record.get(_STARTED) is not None:
+    if record.get(STARTED) is not None:
         return await end(Reason.RUN_LOST)  # started, never ended: never run twice
     if state.role is not None:
         return await end(
@@ -187,7 +213,7 @@ async def settle_primitive(
     from fsm_llm.tools import ToolCall  # lazy: `import fsm_llm` loads no tool layer
 
     # the marker, then the tool: no await in between
-    api.update_context(root_id, {key: {**record, _STARTED: True}})
+    api.update_context(root_id, {key: {**record, STARTED: True}})
     call = ToolCall(tool_name=target, parameters=inputs)
     with event_scope(api, root_id):
         # DECISION plan-2026-10-01T093600-944e2692/D-008: a call an approver granted runs with
@@ -204,16 +230,27 @@ async def settle_primitive(
     status, reason = Status.OK, None
     if outcome.success:
         value = None if outcome.result is None else bounded_value(outcome.result)
-        returned = _returned(state.id, target, config.returns, outcome.result)
-        if returned is None:
+        values = returned(state.id, target, config.returns, outcome.result)
+        if values is None:
             status, reason = Status.FAILED, Reason.RETURN_KEYS_MISSING
         else:
-            merged = returned
+            merged = values
     else:
-        status, reason = Status.FAILED, _failure_reason(outcome)
+        status, reason = Status.FAILED, failure_reason(outcome)
         logger.warning(
             f"Call state {state.id!r}: tool {target!r} failed ({reason.value})"
         )
+    # DECISION plan-2026-12-08T223831-e2f26d0e/D-033
+    # `update_context` writes to the TOP frame: a tool that pushed a frame on its own conversation
+    # (or ended it) must not receive the final record in the child. Do NOT write it then and do NOT
+    # search for the frame: the record stays `running` with its marker and the next entry ends it
+    # `run_lost`, as for a cancel. See decisions.md D-033.
+    if not frame_is_top(api, root_id, top, state.id):
+        logger.warning(
+            f"Call state {state.id!r}: the conversation moved on while tool {target!r} "
+            "ran; the result is not written"
+        )
+        return False
     final = final_record(
         state.id, status, reason, target, primitive.template_identity, None
     )
@@ -231,7 +268,7 @@ async def settle_primitive(
 # Do NOT merge `bounded_value` here (the record's 8000 character cut lost results silently and made
 # a tool and a graph behave differently), do NOT cut or mark a value over the hard cap (fail the
 # call and merge nothing), and do NOT raise the bound of the RECORD: prompts show it.
-def _returned(
+def returned(
     state_id: str, target: str, returns: Mapping[str, str], result: Any
 ) -> dict[str, Any] | None:
     """What the declared *returns* of a successful tool merge into the parent, or ``None`` when
@@ -264,7 +301,7 @@ def _returned(
     return merged
 
 
-def _failure_reason(outcome: Any) -> Reason:
+def failure_reason(outcome: Any) -> Reason:
     """The closed reason of a failed tool result: never read from its message."""
     if getattr(outcome, "timed_out", False):
         return Reason.TOOL_TIMEOUT

@@ -87,13 +87,17 @@ class ArrivalMixin(_PipelineSurface):
     """``clear``, ``set`` and the visit counter of the state an instance has just entered."""
 
     def blank_stale_record(self, instance: FSMInstance, conversation_id: str) -> None:
-        """Start a new call: blank the record that the call or llm state *instance* is in now stamped
+        """Start a new call: blank the record that the call, parallel or llm state *instance* is in now stamped
         on an earlier visit (see the module docstring). A state of another kind, no record and a
         record with no stamp or another state's are left alone. Never raises for a loaded state.
         """
         state = self.get_state(instance, conversation_id)
         spec = kind_of(state)
-        if spec.name not in (StateKindName.CALL.value, StateKindName.LLM.value):
+        if spec.name not in (
+            StateKindName.CALL.value,
+            StateKindName.PARALLEL.value,
+            StateKindName.LLM.value,
+        ):
             return
         key = spec.result_key(state)
         data = instance.context.data

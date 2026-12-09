@@ -691,6 +691,62 @@ class TestTheStartedMarker:
         assert CALLS == [{"tool": "shout", "topic": "why"}]
 
 
+_PUSHED = {
+    "name": "Pushed",
+    "description": "A frame a tool pushes on its own conversation",
+    "initial_state": "s",
+    "states": {
+        "s": {
+            "id": "s",
+            "description": "d",
+            "purpose": "p",
+            "response_instructions": "hi",
+            "transitions": [
+                {
+                    "target_state": "t",
+                    "description": "never",
+                    "conditions": [{"description": "never", "logic": {"==": [1, 2]}}],
+                }
+            ],
+        },
+        "t": {"id": "t", "description": "d", "purpose": "p"},
+    },
+}
+
+
+class TestAToolThatMovesTheStack:
+    """plan e2f26d0e D-033: ``update_context`` writes to the TOP frame, so a tool that pushes a
+    frame on its own conversation must not receive the final record in the child."""
+
+    async def test_the_final_record_never_lands_in_a_frame_the_tool_pushed(self):
+        holder: dict[str, Any] = {}
+
+        def push(topic: str) -> str:
+            """Push a child frame on the conversation that runs this tool."""
+            CALLS.append({"tool": "push"})
+            holder["api"].push_fsm(holder["cid"], _PUSHED, inherit_context=False)
+            return topic
+
+        tools = ToolRegistry()
+        tools.register_function(push, name="push", description="push")
+        api = API.from_definition(
+            _definition(_config("push")),
+            llm_interface=ScriptedLLM(default_response="r"),
+            tools=tools,
+        )
+        cid, _ = await api.astart_conversation({"topic": "why"})
+        holder.update(api=api, cid=cid)
+        parent = api.conversation_stacks[cid][0].conversation_id
+        await api.aadvance(cid)
+        frames = api.conversation_stacks[cid]
+        assert len(frames) == 2 and CALLS == [{"tool": "push"}]
+        child = api.fsm_manager.copy_raw_context_data(frames[1].conversation_id)
+        assert "call_result" not in child and "answer" not in child
+        # the parent keeps its running record with the marker: the next entry ends it run_lost
+        before = _record(api, parent)
+        assert before["status"] == "running" and before["started"] is True
+
+
 class TestTheResultKeyStaysHandlerOnly:
     def test_the_result_key_is_a_framework_result_key(self):
         definition = FSMDefinition(**_definition())

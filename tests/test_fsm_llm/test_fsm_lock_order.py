@@ -458,6 +458,44 @@ class TestSettleKeepsTheOrder:
         assert sum(1 for n, w, _ in events if n == "conv" and w == "acquire-nb") >= 3
 
 
+class TestSettleOfAParallelStateKeepsTheOrder:
+    """The branches of a ``parallel`` state (plan e2f26d0e step 9.2) run on worker threads while
+    ``settle`` holds no conversation lock: the whole flow, with a tool that reads its own
+    conversation from a worker, takes no manager lock under a conversation lock and awaits no
+    conversation lock while ``_lock`` is held, and a worker takes none of them on a lane."""
+
+    async def test_a_whole_parallel_flow_keeps_the_lock_rules(self):
+        from fsm_llm import API
+        from fsm_llm.tools import ToolRegistry
+        from tests.test_fsm_llm.test_one_graph_parallel_form import _definition
+
+        holder: dict[str, object] = {}
+
+        def peek(query: str) -> str:
+            """Read the conversation from a worker thread."""
+            holder["api"].get_data(holder["cid"])  # type: ignore[attr-defined]
+            return query
+
+        tools = ToolRegistry()
+        tools.register_function(peek, name="search", description="peek")
+        api = API.from_definition(
+            _definition(), llm_interface=ScriptedLLM(default_response="r"), tools=tools
+        )
+        cid, _ = await api.astart_conversation({"queries": ["a", "b", "c"]})
+        holder.update(api=api, cid=cid)
+        manager = api.fsm_manager
+        events: list[tuple[str, str, int]] = []
+        manager._lock = _RecLock("lock", manager._lock, events)  # type: ignore[assignment]
+        manager._fsm_cache_lock = _RecLock("cache", manager._fsm_cache_lock, events)  # type: ignore[assignment]
+        manager._conversation_locks = _Recording(manager._conversation_locks, events)  # type: ignore[assignment]
+        await api.arun_until_terminal(cid, max_steps=10)
+        frame = api.conversation_stacks[cid][0].conversation_id
+        assert manager.get_conversation_state(frame) == "done"
+        assert order_problems(events) == []
+        # not vacuous: the three reads of the workers took the locks too
+        assert sum(1 for n, w, _ in events if n == "conv" and w == "release") >= 3
+
+
 class TestNoManagerLockInALaneJob:
     """A boundary write of the event log runs on a lane thread (plan 3f4530d3 step 8b, D7): a
     lane job never takes ``_lock``, a ``conv_lock`` or the definition cache lock, because the

@@ -92,6 +92,7 @@ from fsm_llm.logging import logger
 from fsm_llm.runtime.signals import FrameSignals
 from fsm_llm.runtime.usage import watch_frame_signals, watch_provider_errors
 
+from .parallel_run import settle_parallel
 from .pop_outcome import _child_view, _outcome, _pushed_target
 from .primitive_run import is_primitive_running, settle_primitive
 
@@ -99,9 +100,10 @@ if TYPE_CHECKING:
     from .stack import FSMStackFrame
     from .surface import _ApiSurface
 
-#: The state kinds whose records settle applies: ``call`` it judges itself, ``synthesize`` it
-#: asks its executor about (``StateExecutor.serves_requests``, plan baa37f40 D-038).
-_SETTLED_KINDS = frozenset({"call", "synthesize"})
+#: The state kinds whose records settle applies: ``call`` and ``parallel`` it judges itself
+#: (``parallel`` never pushes a frame, ``parallel_run.py``), ``synthesize`` it asks its executor
+#: about (``StateExecutor.serves_requests``, plan baa37f40 D-038).
+_SETTLED_KINDS = frozenset({"call", "synthesize", "parallel"})
 
 #: A settle step is one push or one pop; nesting is bounded by the stack depth, so a loop that
 #: does not end by then is a defect, not a long run.
@@ -389,7 +391,13 @@ async def _try_push(
     state = _settled_state(top, state_id)
     if state is None:
         return False
-    if kind_of(state).name != "call":
+    kind = kind_of(state).name
+    if kind == "parallel":
+        # tools applied in place after the commit, once, never pushed (plan e2f26d0e step 9)
+        data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
+        assert state.parallel is not None  # kind_of read it
+        return await settle_parallel(api, root_id, frames, state, state.parallel, data)
+    if kind != "call":
         return await _try_push_requested(api, root_id, frames, state, greetings)
     config = state.call
     if config is None:

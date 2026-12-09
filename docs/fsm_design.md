@@ -422,6 +422,15 @@ A state may declare the optional `parallel` field (definition version 5.0) when 
 - The loader judges the edges as it does for a `call` state: no edge may pass before a result exists, and the edge to `on_failure` must pass for `failed` and `aborted` and win outright (write it as `status in [failed, aborted]`).
 - A model never writes the field: the synthesis gate G5 refuses a `parallel` state (code `call-state`) and V7 refuses the key at model origin.
 
+How the engine applies it, in `settle`, after the turn committed (the same place and the same rules as a `call` state that applies a tool):
+
+- The branches run once, at most `max_concurrency` at a time, each as one tool call under the same tool seam (one `tool/call` and one `tool/result` event per branch). A branch that cannot run (a name that is no tool, a missing or mistyped input) is its own failed entry and the others still run.
+- The record at `result_key` is `{status, state, reason, value, mode: "parallel"}`; `value` is the list of `{status, reason, value}` entries in declared order (the `map` order for a `map`). `status` is `ok` only when every entry is `ok`; otherwise `failed` with `reason` `branch_failed`. `returns` takes the whole list (up to the primitive return limit) and is merged even when a branch failed, so the next state decides what a partial result is worth.
+- No branch asks for approval: a flagged tool in any branch, or an approver with a policy, ends the state `failed/approval_required` before anything runs. Use a `call` state for a tool that needs a human.
+- One `started` marker is written before the branches start. A crash, a restore of a snapshot taken during the run, or a cancel of the await leaves the record `running` with the marker, and the next entry ends it `failed/run_lost` and runs nothing again: the outcome of the branches that did start is unknown.
+- A run budget (`API(context=)`) cancel token set before the start ends the state `failed/cancelled`; set during the run, the branches not yet started are `failed/cancelled` entries.
+- A final record is written only while the conversation is still in the state and on top of its stack: a tool that pushed a frame on its own conversation gets nothing written, and the state is `run_lost` on the next entry.
+
 ## Roles per Phase (`roles`, `role`)
 
 A definition may carry a table `roles` and any state may wear one entry of it with `role` (definition version 4.4). A role says who speaks in that phase: a `persona` and `instructions` (operator text), a `model`, and for a `call` state the `tools`, the `approval` and a `max_seconds` budget. It is a property of a phase and not a state kind, so the graph stays the control flow and each phase wears its role. The design record, with the tiers and the limits, is [Agents in an FSM](./agents_in_fsm.md).

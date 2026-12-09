@@ -11,7 +11,7 @@ Interface contract:
 
 - ``call_inputs(config, data, *, copy_values=False) -> dict[str, Any] | None``: the values the
   target receives, keyed by parameter name, in declaration order; ``None`` when ANY value is
-  missing. ``config`` is a ``CallStateConfig``; ``data`` the context data of the frame (internal
+  missing. ``config`` is a ``CallApplication`` (a ``CallStateConfig`` or one branch of a ``parallel`` state); ``data`` the context data of the frame (internal
   keys included: a gate and a ``set`` expression read the same mapping).
 
   - List form: ``data[name]``; a missing or ``None`` value is a missing input.
@@ -69,7 +69,7 @@ from fsm_llm.constants import (
     has_internal_prefix,
     is_forbidden_context_entry,
 )
-from fsm_llm.core.definitions import CallStateConfig, FSMDefinition, result_key_names
+from fsm_llm.core.definitions import CallApplication, FSMDefinition, result_key_names
 from fsm_llm.core.definitions.arrival import visit_overlay
 from fsm_llm.core.definitions.kinds import checked_public_names
 from fsm_llm.core.definitions.limits import ARRIVAL_MAX_KEYS
@@ -81,7 +81,7 @@ __all__ = ["InputSide", "call_inputs", "filter_caller_inputs"]
 
 
 def call_inputs(
-    config: CallStateConfig, data: Mapping[str, Any], *, copy_values: bool = False
+    config: CallApplication, data: Mapping[str, Any], *, copy_values: bool = False
 ) -> dict[str, Any] | None:
     """The input values of a call, or ``None`` when one is missing (see the module docstring)."""
     declared = config.inputs

@@ -29,7 +29,7 @@ from typing import Any
 from fsm_llm.context import commit_with_key_rollback
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
-    CallStateConfig,
+    CallApplication,
     DataExtractionResponse,
     FSMInstance,
 )
@@ -218,7 +218,7 @@ def commit_arrival(
     )
 
 
-def chosen_target(config: CallStateConfig, data: Mapping[str, Any]) -> str | None:
+def chosen_target(config: CallApplication, data: Mapping[str, Any]) -> str | None:
     """The target id a call state calls now, or ``None``.
 
     Contract: ``config`` is ``state.call``; ``data`` the context of the frame. The fixed

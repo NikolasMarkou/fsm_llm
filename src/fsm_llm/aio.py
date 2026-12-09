@@ -16,6 +16,7 @@ empty Context (probed on 3.11, 3.14 and 3.15), so it does not.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import inspect
 import threading
 from collections.abc import (
@@ -25,18 +26,21 @@ from collections.abc import (
     Coroutine,
     Iterable,
     Iterator,
+    Sequence,
 )
 from contextlib import AbstractContextManager, aclosing
 from contextvars import ContextVar
 from typing import Any, TypeVar, cast
 
 __all__ = [
+    "NOT_RUN",
     "SYNC",
     "SuspendedInSyncModeError",
     "acall",
     "acall_stream",
     "aiterate",
     "aoffload",
+    "aoffload_all",
     "async_name",
     "asteps",
     "iterate_sync",
@@ -49,6 +53,9 @@ T = TypeVar("T")
 SYNC: ContextVar[bool] = ContextVar("fsm_llm_sync", default=False)
 
 _DONE = object()
+
+#: The slot of a call ``aoffload_all`` never started (a cancel or an earlier failure).
+NOT_RUN: Any = object()
 
 
 class SuspendedInSyncModeError(RuntimeError):
@@ -91,6 +98,108 @@ async def aoffload(fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
     if SYNC.get():
         return fn(*args, **kwargs)
     return await asyncio.to_thread(fn, *args, **kwargs)
+
+
+# DECISION plan-2026-12-08T223831-e2f26d0e/D-032
+# `aoffload_all` is the ONE fan-out of the library: a bounded set of worker hops, joined. Do NOT run
+# the calls of a fan-out on a pool of our own or on the default executor (a hop is `to_thread`, so
+# each worker reads a copy of the caller's Context and the turn scope with it), do NOT run them
+# concurrently in sync mode on a loop that is already running (that blocks it: the sync rule is
+# inline, one by one), do NOT start a call after a failure or after `cancelled()` answers True (the
+# worker reads both BEFORE its call, so a stop is seen by every call not yet started) and do NOT
+# swallow a failure (the first one is re-raised after the join; the others are dropped). See
+# decisions.md D-032.
+async def aoffload_all(
+    calls: Sequence[Callable[[], T]],
+    *,
+    limit: int,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> list[T]:
+    """Run the plain callables *calls* at most *limit* at a time and join them.
+
+    Interface contract: returns one slot per call, in order: the value of the call, or
+    ``NOT_RUN`` for a call that was never started (``cancelled()`` was true, or an earlier call
+    raised, when its turn came). The first exception any call raises (``BaseException`` too) stops
+    the calls not yet started and is raised after every started call ended. Async mode: each call
+    is one ``to_thread`` hop under a semaphore of *limit* inside a ``TaskGroup``; a cancel of the
+    await stops the calls not yet started and returns at once while started ones run to their end
+    (their late results are dropped, as for ``aoffload``). Sync mode (``SYNC`` set): inline, one by
+    one, each in its own copy of the Context, when *limit* or the number of calls is at most 1 or
+    when a loop is already running on this thread; otherwise on one private thread that runs its
+    own loop with ``SYNC`` cleared. ``limit`` must be at least 1.
+    """
+    stop = threading.Event()
+    results: list[Any] = [NOT_RUN] * len(calls)
+    raised: list[BaseException] = []
+
+    def branch(index: int) -> None:
+        if stop.is_set() or cancelled():
+            return
+        try:
+            results[index] = calls[index]()
+        except BaseException as error:
+            raised.append(error)
+            stop.set()
+
+    async def fan() -> None:
+        slots = asyncio.Semaphore(limit)
+
+        async def one(index: int) -> None:
+            async with slots:
+                await asyncio.to_thread(branch, index)
+
+        try:
+            async with asyncio.TaskGroup() as group:
+                for index in range(len(calls)):
+                    group.create_task(one(index))
+        except BaseException:
+            stop.set()
+            raise
+
+    if not SYNC.get():
+        await fan()
+    elif min(limit, len(calls)) <= 1 or _loop_running():
+        for index in range(len(calls)):
+            contextvars.copy_context().run(branch, index)
+    else:
+        _on_private_loop(fan, stop)
+    if raised:
+        raise raised[0]
+    return cast(list[T], results)
+
+
+def _loop_running() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+def _on_private_loop(fan: Callable[[], Any], stop: threading.Event) -> None:
+    """Run ``fan()`` on its own thread and loop with ``SYNC`` cleared, and join it."""
+    failure: list[BaseException] = []
+
+    def body() -> None:
+        SYNC.set(False)
+        try:
+            asyncio.run(fan())
+        except BaseException as error:
+            failure.append(error)
+
+    thread = threading.Thread(
+        target=contextvars.copy_context().run, args=(body,), name="fsm-llm-fan-out"
+    )
+    thread.start()
+    try:
+        thread.join()
+    except (
+        BaseException
+    ):  # an interrupt of the joining thread: stop what has not started
+        stop.set()
+        raise
+    if failure:
+        raise failure[0]
 
 
 def _step(awaitable: Any) -> Any:

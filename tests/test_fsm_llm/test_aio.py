@@ -22,11 +22,13 @@ import pytest
 
 from fsm_llm import aio
 from fsm_llm.aio import (
+    NOT_RUN,
     SYNC,
     SuspendedInSyncModeError,
     acall,
     aiterate,
     aoffload,
+    aoffload_all,
     async_name,
     iterate_sync,
     run_sync,
@@ -534,14 +536,114 @@ class TestModule:
 
         assert roots <= set(sys.stdlib_module_names)
         assert sorted(aio.__all__) == [
+            "NOT_RUN",
             "SYNC",
             "SuspendedInSyncModeError",
             "acall",
             "acall_stream",
             "aiterate",
             "aoffload",
+            "aoffload_all",
             "asteps",
             "async_name",
             "iterate_sync",
             "run_sync",
         ]
+
+
+class TestAoffloadAll:
+    """The one fan-out (plan e2f26d0e D-032): bounded, ordered, stoppable, never swallowing."""
+
+    async def test_results_come_back_in_order_and_the_limit_bounds_the_overlap(self):
+        guard = threading.Lock()
+        live = {"now": 0, "peak": 0}
+
+        def work(n: int) -> int:
+            with guard:
+                live["now"] += 1
+                live["peak"] = max(live["peak"], live["now"])
+            threading.Event().wait(0.02)
+            with guard:
+                live["now"] -= 1
+            return n * n
+
+        out = await aoffload_all([lambda n=n: work(n) for n in range(6)], limit=2)
+        assert out == [0, 1, 4, 9, 16, 25] and live["peak"] == 2
+
+    async def test_a_call_runs_in_a_copy_of_the_callers_context(self):
+        var: ContextVar[str] = ContextVar("probe", default="unset")
+        var.set("seen")
+        assert await aoffload_all([var.get, var.get], limit=2) == ["seen", "seen"]
+
+    async def test_a_call_not_started_when_cancelled_reads_true_is_not_run(self):
+        ran: list[int] = []
+        stop = threading.Event()
+
+        def first() -> int:
+            ran.append(0)
+            stop.set()
+            return 0
+
+        calls = [first] + [lambda i=i: ran.append(i) for i in (1, 2)]
+        out = await aoffload_all(calls, limit=1, cancelled=stop.is_set)
+        assert ran == [0] and out == [0, NOT_RUN, NOT_RUN]
+
+    async def test_the_first_failure_stops_later_calls_and_is_raised_after_the_join(
+        self,
+    ):
+        ran: list[int] = []
+
+        def bad() -> None:
+            ran.append(0)
+            raise KeyboardInterrupt
+
+        with pytest.raises(KeyboardInterrupt):
+            await aoffload_all(
+                [bad, lambda: ran.append(1), lambda: ran.append(2)], limit=1
+            )
+        assert ran == [0]
+
+    async def test_in_sync_mode_on_a_running_loop_it_runs_inline_one_by_one(self):
+        threads: list[int] = []
+        calls = [lambda: threads.append(threading.get_ident()) for _ in range(3)]
+        run_sync(aoffload_all(calls, limit=3))
+        assert threads == [threading.get_ident()] * 3
+
+    def test_in_sync_mode_with_no_loop_the_calls_overlap_on_a_private_loop(self):
+        barrier = threading.Barrier(2, timeout=5)
+        seen: list[bool] = []
+
+        def meet() -> int:
+            seen.append(SYNC.get())  # the private loop clears the flag
+            barrier.wait()
+            return 1
+
+        assert run_sync(aoffload_all([meet, meet], limit=2)) == [1, 1]
+        assert seen == [False, False]
+
+    def test_in_sync_mode_a_limit_of_one_runs_inline_on_the_callers_thread(self):
+        threads: list[int] = []
+        calls = [lambda: threads.append(threading.get_ident()) for _ in range(2)]
+        run_sync(aoffload_all(calls, limit=1))
+        assert threads == [threading.get_ident()] * 2
+
+    async def test_a_cancelled_await_stops_the_calls_not_yet_started(self):
+        started = threading.Event()
+        release = threading.Event()
+        ran: list[int] = []
+
+        def first() -> None:
+            ran.append(0)
+            started.set()
+            release.wait(5)
+
+        task = asyncio.ensure_future(
+            aoffload_all([first, lambda: ran.append(1)], limit=1)
+        )
+        await asyncio.to_thread(started.wait, 5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        release.set()
+        await asyncio.sleep(0.05)
+        assert ran == [0]

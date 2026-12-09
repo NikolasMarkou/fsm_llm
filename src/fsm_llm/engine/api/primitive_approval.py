@@ -148,7 +148,7 @@ class _Refused(Exception):
         self.reason = reason
 
 
-def _cancelled(api: _ApiSurface) -> bool:
+def cancelled(api: _ApiSurface) -> bool:
     """Whether the run's cancel token (``API(context=)``) is set; no context has no token."""
     token = getattr(getattr(api, "_context", None), "cancel", None)
     return bool(getattr(token, "cancelled", False))
@@ -250,7 +250,7 @@ async def review(
         return Review.run(inputs)
     if not approver.has_approval_policy and not flagged:
         return Review.run(inputs)  # nothing gates this call: no ask, no suspension
-    if not approver.has_approval_policy and _cancelled(api):
+    if not approver.has_approval_policy and cancelled(api):
         # a flagged tool is certainly asked about: do not ask a human about a stopped run
         return Review.refuse(Reason.CANCELLED)
     try:
@@ -273,7 +273,7 @@ async def review(
         return Review.run(again) if same and again is not None else Review.moved_on()
     if not answer:
         return Review.refuse(Reason.APPROVAL_DENIED)
-    if _cancelled(api):
+    if cancelled(api):
         return Review.refuse(Reason.CANCELLED)  # a cancel that landed during the ask
     grant = ApprovalGrant(digest)
     again = call_inputs(config, fresh, copy_values=True)
