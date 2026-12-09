@@ -235,6 +235,9 @@ class FSMValidator(StructureMixin, GraphMixin):
                     "string_unicode",
                     "dict_type",
                     "list_type",
+                    # A value that is no sequence given to a tuple field (`branches` of a
+                    # parallel state, plan e2f26d0e step 9.1): the loader refuses it.
+                    "tuple_type",
                     # Typed sub-models with `extra="forbid"` (ContextScope,
                     # D-015): a non-dict value and an unknown key.
                     "model_type",

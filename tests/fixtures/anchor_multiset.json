@@ -2319,6 +2319,16 @@
       "delta": 1,
       "reason": "plan e2f26d0e step 7 (D-020): adapt is a pattern file; fsm_definitions/adapt.py and the handler code of adapt.py are deleted, the anchors of the rules that live on moved to adapt.py and adapt_subtasks.py (3e4eb3e5/D-002 two edge anchors of the builder are one block above the class, 06a5ec0a/D-014 two mentions are one anchor); 3e4eb3e5/D-003 went with make_iteration_limiter, which only ADaPT used; D-020 of e2f26d0e added",
       "token": "plan-2026-12-08T223831-e2f26d0e/D-020"
+    },
+    {
+      "delta": 1,
+      "reason": "plan e2f26d0e step 9.1: first anchor token of D-030 (kind_call parallel_raw_declared_targets)",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-030"
+    },
+    {
+      "delta": 1,
+      "reason": "plan e2f26d0e step 9.1: second anchor token of D-030 (V7 parallel refusal)",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-030"
     }
   ]
 }

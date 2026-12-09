@@ -408,6 +408,20 @@ The string is read as `{"var": "tool_input"}` reads it (a dotted path reads a ne
 
 The reference is the Call state section of [api_reference.md](./api_reference.md).
 
+## Applying Several Tools At Once (`parallel`)
+
+A state may declare the optional `parallel` field (definition version 5.0) when one step must apply several tools and wait for all of them: ask three search tools, run one tool per item of a list. Every branch is ONE primitive call (a tool of `API(tools=)`), read exactly as a `call` state reads its target and inputs; no branch is a frame, and a tool that needs approval is refused (`approval_required` for the whole state). The state is silent, declares no extraction and takes no role.
+
+```json
+"parallel": {"map": {"over": "queries", "target": "search", "inputs": {"query": {"var": "item"}}},
+             "max_concurrency": 3, "returns": {"hits": "value"}, "on_failure": "apology"}
+```
+
+- Exactly one of `branches` (a list of calls, each `target` or `choose` plus `inputs`, at most 64) or `map` (`over` is a context key holding a list, at most 64 items; the same call shape applies to each item). In a `map` the current item is read as `item` by the `inputs` expressions (`{"var": "item.query"}`, the way `visits` is read), and a `choose` reads its `key` from the item itself, so one reply that lists `{"tool": "search", "args": {...}}` entries becomes one call per entry (`"choose": {"key": "tool", "targets": [...]}`, `"inputs": "item.args"`).
+- `max_concurrency` (1 to 32, default 4) bounds how many branches run at once. `result_key` defaults to `parallel_result`; `returns` maps a parent key to the one output `value` (the whole list of entries).
+- The loader judges the edges as it does for a `call` state: no edge may pass before a result exists, and the edge to `on_failure` must pass for `failed` and `aborted` and win outright (write it as `status in [failed, aborted]`).
+- A model never writes the field: the synthesis gate G5 refuses a `parallel` state (code `call-state`) and V7 refuses the key at model origin.
+
 ## Roles per Phase (`roles`, `role`)
 
 A definition may carry a table `roles` and any state may wear one entry of it with `role` (definition version 4.4). A role says who speaks in that phase: a `persona` and `instructions` (operator text), a `model`, and for a `call` state the `tools`, the `approval` and a `max_seconds` budget. It is a property of a phase and not a state kind, so the graph stays the control flow and each phase wears its role. The design record, with the tiers and the limits, is [Agents in an FSM](./agents_in_fsm.md).

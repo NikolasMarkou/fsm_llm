@@ -1,4 +1,4 @@
-"""Configuration models of the state kinds: context scope, llm, synthesize and call states."""
+"""Configuration models of the state kinds: context scope, llm, synthesize, call and parallel states."""
 
 from __future__ import annotations
 
@@ -30,9 +30,14 @@ from .limits import (
     ARRIVAL_MAX_KEYS,
     ASCII_IDENTIFIER_PATTERN,
     DEFAULT_CALL_RESULT_KEY,
+    DEFAULT_PARALLEL_CONCURRENCY,
+    DEFAULT_PARALLEL_RESULT_KEY,
     DEFAULT_SYNTHESIS_RESULT_KEY,
     EXECUTABLE_ID_MAX_LENGTH,
     EXECUTABLE_ID_PATTERN,
+    PARALLEL_ITEM_NAME,
+    PARALLEL_MAX_BRANCHES,
+    PARALLEL_MAX_CONCURRENCY,
     SYNTHESIZE_GOAL_MAX_LENGTH,
     SYNTHESIZE_KEY_MAX_LENGTH,
 )
@@ -404,38 +409,11 @@ class CallChoose(BaseModel):
         return self
 
 
-class CallStateConfig(BaseModel):
-    """The work of a call state (``State.call``): run one target and merge its outputs.
-
-    Exactly one of ``target`` (an executable id) or ``choose`` (see ``CallChoose``).
-    ``inputs`` are handed to the target (declared inputs only, never the whole context): a
-    list of parent context key names (each is handed over under its own name, the shorthand),
-    or, since definition version 5.0, a mapping ``{parameter: JsonLogic expression}``
-    evaluated by the one evaluator over the context data plus the ``visits`` overlay when the
-    call is decided (a parameter name is a public, non-reserved name; it MAY look like a
-    secret, ``password`` or ``key``, because it names a parameter of the target and not a host
-    context key; a model-written document may not use such a name, G5 and V7; an
-    expression is well-formed JsonLogic over the gate allow-list that reads no key by a
-    computed name), or a string: the key that holds the whole argument object, read as
-    ``{"var": <string>}`` reads it (a dotted path reads a nested value; the string and its
-    first segment are public, non-secret names). An absent or ``None`` object is no
-    arguments; anything but an object of at most as many parameter names as the mapping form
-    may declare fails the call with ``inputs_missing``. A listed or mapped value that is
-    missing (``None``) fails the call closed with ``inputs_missing``. ``returns`` maps a
-    parent key to a child output name (``{parent_key: child_output}``, empty is allowed; the
-    outputs of a tool are ``value`` and ``value.<field>``, a field of a dict result),
-    ``on_failure`` is a state id one transition reaches. The engine writes ``context[result_key]`` (a dict with a
-    ``status`` and, once known, a ``reason``, the ``target`` and both identities), which the
-    pipeline makes handler-only; the loader runs the state's edges on sample results
-    (``kind_call.check_result_edges``): no edge may pass before the engine wrote a result
-    and an edge to ``on_failure`` must pass for ``failed`` and for ``aborted``, so write it
-    as ``status in [failed, aborted]``, and it must WIN there (the unique lowest priority
-    number among the passing edges; an earlier edge that also passes and a tie are refused:
-    keep it to the result key and put a retry gate on an edge with a LOWER number).
-    ``max_steps`` and ``max_seconds`` bound the call
-    (the budget of the pushed frame). Every key name is public and not secret-looking and
-    ``result_key`` is none of the inputs, the parent return keys or the choose key.
-    Core only loads it. Frozen; extras refused.
+class CallApplication(BaseModel):
+    """What one call applies: a ``target`` (an executable id) or a ``choose`` from a closed
+    list, and the ``inputs`` handed to it. The part a ``call`` state and a branch of a
+    ``parallel`` state share (``CallStateConfig`` documents the three forms of ``inputs``).
+    Exactly one of ``target`` and ``choose``. Frozen; extras refused.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -443,17 +421,6 @@ class CallStateConfig(BaseModel):
     target: _TargetId | None = None
     choose: CallChoose | None = None
     inputs: tuple[str, ...] | str | dict[str, Any] = ()
-    returns: dict[str, str] = Field(default_factory=dict)
-    on_failure: str = Field(
-        min_length=1, max_length=100, pattern=ASCII_IDENTIFIER_PATTERN
-    )
-    result_key: str = Field(
-        default=DEFAULT_CALL_RESULT_KEY,
-        min_length=1,
-        max_length=SYNTHESIZE_KEY_MAX_LENGTH,
-    )
-    max_steps: int | None = Field(default=None, ge=1, strict=True)
-    max_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
     @field_validator("inputs", mode="before")
     @classmethod
@@ -520,6 +487,61 @@ class CallStateConfig(BaseModel):
             dict.fromkeys(k for k in keys if k not in RESERVED_PUBLIC_CONTEXT_KEYS)
         )
 
+    @model_validator(mode="after")
+    def _validate_application(self) -> CallApplication:
+        if (self.target is None) == (self.choose is None):
+            raise ValueError("a call declares exactly one of target or choose")
+        return self
+
+
+class CallStateConfig(CallApplication):
+    """The work of a call state (``State.call``): run one target and merge its outputs.
+
+    Exactly one of ``target`` (an executable id) or ``choose`` (see ``CallChoose``).
+    ``inputs`` are handed to the target (declared inputs only, never the whole context): a
+    list of parent context key names (each is handed over under its own name, the shorthand),
+    or, since definition version 5.0, a mapping ``{parameter: JsonLogic expression}``
+    evaluated by the one evaluator over the context data plus the ``visits`` overlay when the
+    call is decided (a parameter name is a public, non-reserved name; it MAY look like a
+    secret, ``password`` or ``key``, because it names a parameter of the target and not a host
+    context key; a model-written document may not use such a name, G5 and V7; an
+    expression is well-formed JsonLogic over the gate allow-list that reads no key by a
+    computed name), or a string: the key that holds the whole argument object, read as
+    ``{"var": <string>}`` reads it (a dotted path reads a nested value; the string and its
+    first segment are public, non-secret names). An absent or ``None`` object is no
+    arguments; anything but an object of at most as many parameter names as the mapping form
+    may declare fails the call with ``inputs_missing``. A listed or mapped value that is
+    missing (``None``) fails the call closed with ``inputs_missing``. ``returns`` maps a
+    parent key to a child output name (``{parent_key: child_output}``, empty is allowed; the
+    outputs of a tool are ``value`` and ``value.<field>``, a field of a dict result),
+    ``on_failure`` is a state id one transition reaches. The engine writes ``context[result_key]`` (a dict with a
+    ``status`` and, once known, a ``reason``, the ``target`` and both identities), which the
+    pipeline makes handler-only; the loader runs the state's edges on sample results
+    (``kind_call.check_result_edges``): no edge may pass before the engine wrote a result
+    and an edge to ``on_failure`` must pass for ``failed`` and for ``aborted``, so write it
+    as ``status in [failed, aborted]``, and it must WIN there (the unique lowest priority
+    number among the passing edges; an earlier edge that also passes and a tie are refused:
+    keep it to the result key and put a retry gate on an edge with a LOWER number).
+    ``max_steps`` and ``max_seconds`` bound the call
+    (the budget of the pushed frame). Every key name is public and not secret-looking and
+    ``result_key`` is none of the inputs, the parent return keys or the choose key.
+    Core only loads it. Frozen; extras refused.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    returns: dict[str, str] = Field(default_factory=dict)
+    on_failure: str = Field(
+        min_length=1, max_length=100, pattern=ASCII_IDENTIFIER_PATTERN
+    )
+    result_key: str = Field(
+        default=DEFAULT_CALL_RESULT_KEY,
+        min_length=1,
+        max_length=SYNTHESIZE_KEY_MAX_LENGTH,
+    )
+    max_steps: int | None = Field(default=None, ge=1, strict=True)
+    max_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
     @field_validator("returns", mode="before")
     @classmethod
     def _validate_returns(cls, value: object) -> object:
@@ -547,8 +569,6 @@ class CallStateConfig(BaseModel):
 
     @model_validator(mode="after")
     def _validate_config(self) -> CallStateConfig:
-        if (self.target is None) == (self.choose is None):
-            raise ValueError("a call state declares exactly one of target or choose")
         if not is_public_result_key(self.result_key):
             raise ValueError(
                 f"call result_key {self.result_key!r} must be a public, "
@@ -564,5 +584,114 @@ class CallStateConfig(BaseModel):
         if self.result_key in taken:
             raise ValueError(
                 "call result_key cannot be an input, a return key or the choose key"
+            )
+        return self
+
+
+class ParallelMap(CallApplication):
+    """The ``map`` of a ``parallel`` state: one call per item of a list in the context.
+
+    ``over`` names the context key that holds the list. Each item is read as ``item`` by the
+    ``inputs`` expressions (the way ``visits`` is read: ``{"var": "item.query"}``), and a
+    ``choose`` reads its ``key`` from the item itself (a field of an item that is an object),
+    never from the context. Frozen; extras refused.
+    """
+
+    over: str = Field(min_length=1, max_length=SYNTHESIZE_KEY_MAX_LENGTH)
+
+    @field_validator("over", mode="before")
+    @classmethod
+    def _validate_over(cls, value: object) -> object:
+        checked_public_names([value], argument="parallel map over")
+        return value
+
+
+class ParallelStateConfig(BaseModel):
+    """The work of a ``parallel`` state (``State.parallel``): apply many tools, join once.
+
+    Exactly one of ``branches`` (a fixed list of calls, at most ``PARALLEL_MAX_BRANCHES``) or
+    ``map`` (one call per item of a context list, see ``ParallelMap``; a longer list fails the
+    state ``inputs_missing``). Every branch is ONE primitive call (a tool of ``API(tools=)``)
+    with the targets and inputs a ``call`` state reads, and a tool that needs approval is
+    refused. ``max_concurrency`` (1 to ``PARALLEL_MAX_CONCURRENCY``) bounds how many run at
+    once. The engine writes ``context[result_key]``: ``status`` ``ok`` only when every branch is
+    ``ok``, else ``failed`` with reason ``branch_failed``, and ``value``, one entry
+    ``{status, reason, value}`` per branch in order. ``returns`` maps a parent key to the output
+    ``value`` (the whole list of entries). ``on_failure`` is a state id one transition reaches;
+    the loader runs the edges on sample results as it does for a ``call`` state. Every key name
+    is public and not secret-looking, and ``result_key`` is none of the keys the state reads or
+    returns. Core only loads it. Frozen; extras refused.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    branches: tuple[CallApplication, ...] | None = Field(
+        default=None, min_length=1, max_length=PARALLEL_MAX_BRANCHES
+    )
+    map: ParallelMap | None = None
+    max_concurrency: int = Field(
+        default=DEFAULT_PARALLEL_CONCURRENCY,
+        ge=1,
+        le=PARALLEL_MAX_CONCURRENCY,
+        strict=True,
+    )
+    returns: dict[str, str] = Field(default_factory=dict)
+    on_failure: str = Field(
+        min_length=1, max_length=100, pattern=ASCII_IDENTIFIER_PATTERN
+    )
+    result_key: str = Field(
+        default=DEFAULT_PARALLEL_RESULT_KEY,
+        min_length=1,
+        max_length=SYNTHESIZE_KEY_MAX_LENGTH,
+    )
+
+    @field_validator("returns", mode="before")
+    @classmethod
+    def _validate_returns(cls, value: object) -> object:
+        if not isinstance(value, dict):
+            raise ValueError(
+                f"parallel returns must be a mapping, not {type(value).__name__}"
+            )
+        checked_public_names(list(value), argument="parallel returns")
+        checked_public_names(list(value.values()), argument="parallel returns")
+        if any(output != "value" for output in value.values()):
+            raise ValueError(
+                "parallel returns may name only the output 'value' (the list of entries)"
+            )
+        return value
+
+    @property
+    def reads(self) -> tuple[str, ...]:
+        """The context keys read when the branches are derived: the key of a ``map`` and what
+        its ``inputs`` read (``item`` is the engine's overlay, not a key), or what each branch's
+        ``inputs`` and ``choose`` read. First appearance, no duplicates."""
+        if self.map is not None:
+            keys = [
+                self.map.over,
+                *(k for k in self.map.input_reads if k != PARALLEL_ITEM_NAME),
+            ]
+        else:
+            keys = [
+                key
+                for branch in self.branches or ()
+                for key in (
+                    *branch.input_reads,
+                    *((branch.choose.key,) if branch.choose is not None else ()),
+                )
+            ]
+        return tuple(dict.fromkeys(keys))
+
+    @model_validator(mode="after")
+    def _validate_config(self) -> ParallelStateConfig:
+        if (self.branches is None) == (self.map is None):
+            raise ValueError("a parallel state declares exactly one of branches or map")
+        if not is_public_result_key(self.result_key):
+            raise ValueError(
+                f"parallel result_key {self.result_key!r} must be a public, "
+                "non-reserved context key"
+            )
+        if self.result_key in {*self.returns, *self.reads}:
+            raise ValueError(
+                "parallel result_key cannot be a key the state reads or a return key"
             )
         return self

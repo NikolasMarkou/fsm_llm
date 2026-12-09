@@ -114,6 +114,8 @@ class Reason(str, Enum):
     waiting past the tool's own timeout. The outcome is UNKNOWN: the tool may still run and its
     side effect may still land, so a host must not assume it did not happen. The record's status
     is ``failed`` (so the ``on_failure`` edge fires), the reason says the outcome is not known.
+    ``BRANCH_FAILED`` is the 23rd: a ``parallel`` state in which at least one branch did not end
+    ``ok``; the record keeps one entry, with its own status and reason, per branch.
     """
 
     INPUTS_MISSING = "inputs_missing"
@@ -138,6 +140,7 @@ class Reason(str, Enum):
     PROMPT_TOO_LARGE = "prompt_too_large"
     MALFORMED_OUTPUT = "malformed_output"
     TOOL_TIMEOUT = "tool_timeout"
+    BRANCH_FAILED = "branch_failed"
 
     @classmethod
     def from_string(cls, value: Reason | str) -> Reason:

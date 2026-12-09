@@ -1248,6 +1248,13 @@ _REFUSED_FIELDS: dict[
         None,
         _set_ask("call", {"target": "t", "on_failure": "done"}),
     ),
+    # plan e2f26d0e step 9.1: G5 reads a parallel state as one that names a target
+    # (`KindSpec.raw_declared_targets`, whatever its shape); V7 refuses the form outright
+    ("State", "parallel"): (
+        "call-state",
+        "is a parallel state",
+        _set_ask("parallel", {"map": {"over": "xs", "target": "t"}, "on_failure": "x"}),
+    ),
     ("ClassificationExtractionConfig", "model"): (
         "model-setting",
         "sets model",
@@ -1286,6 +1293,21 @@ _REFUSED_INSIDE: dict[
         "call-state",
         None,
         lambda f: _set_ask("call", {"target": "t", f: "x"}),
+    ),
+    "ParallelStateConfig": (
+        "call-state",
+        "is a parallel state",
+        lambda f: _set_ask("parallel", {"map": {"over": "xs", "target": "t"}, f: "x"}),
+    ),
+    "ParallelMap": (
+        "call-state",
+        "is a parallel state",
+        lambda f: _set_ask("parallel", {"map": {"target": "t", f: "x"}}),
+    ),
+    "CallApplication": (
+        "call-state",
+        "is a parallel state",
+        lambda f: _set_ask("parallel", {"branches": [{"target": "t", f: "x"}]}),
     ),
     "CallChoose": (
         "call-state",

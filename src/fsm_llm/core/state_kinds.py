@@ -1,15 +1,16 @@
 """The state kinds: which kinds of state exist and the rules each kind owns.
 
-A state is one of four kinds: ``conversation`` (the default: field, bulk and classification
+A state is one of five kinds: ``conversation`` (the default: field, bulk and classification
 extraction, then a reply), ``llm`` (Pass 1 is one model completion over a consumer-owned
 transcript), ``synthesize`` (an executor outside core obtains a compiled procedure and the
-engine runs it as a child; an engine without that executor refuses the state) and ``call``
-(the engine runs one target and merges its outputs). The rules of a kind live in its spec,
+engine runs it as a child; an engine without that executor refuses the state), ``call``
+(the engine runs one target and merges its outputs) and ``parallel`` (the engine applies several
+tools at once and joins them in one record). The rules of a kind live in its spec,
 once: the loader, the analyses, the dry-run gate and the engine read the spec and never
 test ``state.llm`` or ``state.synthesize`` themselves (an AST test bans it).
 
 A leaf core module: it imports only the standard library and its sibling leaves
-``kind_call`` (the ``call`` hooks and the edge rule the result-key kinds share),
+``kind_call`` (the ``call`` and ``parallel`` hooks and the edge rule the result-key kinds share),
 ``kind_llm`` and ``kind_hooks`` (the hook defaults), never logs and never raises on a loaded
 state. A state is read through ``getattr`` (its kind config by field name), so there is no
 ``State`` import and ``definitions`` can import this module. ``fsm_llm/__init__.py`` does not
@@ -132,13 +133,17 @@ from typing import Any, TypeVar
 
 from fsm_llm.core.kind_call import (
     CALL_SAMPLES,
+    PARALLEL_SAMPLES,
     call_check_definition,
-    call_check_state,
     call_lint_raw,
     call_raw_declared_targets,
     call_raw_result_key,
     call_read_keys,
     check_result_edges,
+    parallel_check_definition,
+    parallel_raw_declared_targets,
+    parallel_raw_result_key,
+    parallel_read_keys,
 )
 from fsm_llm.core.kind_hooks import (
     _mentioned_keys,
@@ -153,8 +158,8 @@ from fsm_llm.core.kind_hooks import (
     _no_result_key,
     _no_samples,
     _no_state_problem,
+    _on_failure_check,
     _result_key_of,
-    _synthesize_check_state,
     _synthesize_raw_result_key,
     _typed_keys,
 )
@@ -171,6 +176,7 @@ __all__ = [
     "LLM",
     "CONVERSATION",
     "KINDS",
+    "PARALLEL",
     "SYNTHESIZE",
     "SYNTHESIZE_SAMPLES",
     "StateKindName",
@@ -189,7 +195,7 @@ _E = TypeVar("_E", bound=Enum)
 
 
 class StateKindName(str, Enum):
-    """The names of the four built-in state kinds (the values of ``State.kind``).
+    """The names of the five built-in state kinds (the values of ``State.kind``).
 
     Named for the state kinds, not ``codes.CompletionKind`` (the ``kind`` of a
     model reply: calls, final, malformed). Use ``.value`` in messages.
@@ -199,6 +205,7 @@ class StateKindName(str, Enum):
     LLM = "llm"
     SYNTHESIZE = "synthesize"
     CALL = "call"
+    PARALLEL = "parallel"
 
     @classmethod
     def from_string(cls: type[_E], value: str) -> _E:
@@ -276,19 +283,25 @@ class RawLintServices:
     string_literals: Callable[[Any], set[str]]
     default_synthesis_result_key: str = "synthesis_result"
     default_call_result_key: str = "call_result"
+    default_parallel_result_key: str = "parallel_result"
 
 
-def _call_produced_keys(
-    state: Any,
-    handler_only: frozenset[str],
-    result_names: frozenset[str] | None = None,
-) -> frozenset[str]:
-    """``produced_keys`` of a call state: the default (its result key) plus the parent
-    keys its ``returns`` can write (a coarse "can write": the guaranteed tier of G3 still
+def _produced_with_returns(
+    config_field: str,
+) -> Callable[..., frozenset[str]]:
+    """``produced_keys`` of a call or parallel state: the default (its result key) plus the
+    parent keys its ``returns`` can write (a coarse "can write": the guaranteed tier of G3 still
     needs an edge that requires the key)."""
-    return _produced_keys(state, handler_only, result_names) | frozenset(
-        state.call.returns
-    )
+
+    def produced(
+        state: Any,
+        handler_only: frozenset[str],
+        result_names: frozenset[str] | None = None,
+    ) -> frozenset[str]:
+        returns = getattr(state, config_field).returns
+        return _produced_keys(state, handler_only, result_names) | frozenset(returns)
+
+    return produced
 
 
 # Sample results the loader runs a synthesize state's edges on (D-035). Shaped as
@@ -360,6 +373,23 @@ def _call_check_definition(
 ) -> str | None:
     """Cross-state rules for a call state: ``kind_call.call_check_definition``."""
     return call_check_definition(
+        definition,
+        state,
+        evaluator,
+        logic_keys,
+        lambda: owned_result_keys(getattr(definition, "states", {}).values()),
+    )
+
+
+def _parallel_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
+    return PARALLEL_SAMPLES
+
+
+def _parallel_check_definition(
+    definition: Any, state: Any, evaluator: Any, logic_keys: Callable[[Any], set[str]]
+) -> str | None:
+    """Cross-state rules for a parallel state: ``kind_call.parallel_check_definition``."""
+    return parallel_check_definition(
         definition,
         state,
         evaluator,
@@ -457,7 +487,7 @@ SYNTHESIZE = KindSpec(
     inherits_result_on_push=False,
     forbidden_declarations=("llm", *_EXTRACTION_DECLARATIONS),
     dryrun_judged=False,
-    check_state=_synthesize_check_state,
+    check_state=_on_failure_check("synthesize"),
     sample_results=_synthesize_samples,
     check_definition=_synthesize_check_definition,
     raw_result_key=_synthesize_raw_result_key,
@@ -480,10 +510,10 @@ CALL = KindSpec(
     inherits_result_on_push=False,
     forbidden_declarations=("llm", "synthesize", *_EXTRACTION_DECLARATIONS),
     dryrun_judged=False,
-    check_state=call_check_state,
+    check_state=_on_failure_check("call"),
     sample_results=_call_samples,
     check_definition=_call_check_definition,
-    produced_keys=_call_produced_keys,
+    produced_keys=_produced_with_returns("call"),
     lint_raw=call_lint_raw,
     raw_result_key=call_raw_result_key,
     read_keys=call_read_keys,
@@ -500,7 +530,28 @@ CALL = KindSpec(
     ),
 )
 
-KINDS: tuple[KindSpec, ...] = (CONVERSATION, LLM, SYNTHESIZE, CALL)
+# Plan e2f26d0e D-006 (the `parallel` kind, version 1): the engine writes its result key (one
+# record with an entry per branch); the edges are judged by the same rule as a call state's, in
+# the parallel wording. It names tools, never a frame, so `requires_targets` stays False; no
+# `role_fields` (a role on a parallel state is refused at load).
+PARALLEL = KindSpec(
+    name=StateKindName.PARALLEL.value,
+    config_field="parallel",
+    result_key=_result_key_of("parallel"),
+    inherits_result_on_push=False,
+    forbidden_declarations=("llm", "synthesize", "call", *_EXTRACTION_DECLARATIONS),
+    dryrun_judged=False,
+    check_state=_on_failure_check("parallel"),
+    sample_results=_parallel_samples,
+    check_definition=_parallel_check_definition,
+    produced_keys=_produced_with_returns("parallel"),
+    raw_result_key=parallel_raw_result_key,
+    read_keys=parallel_read_keys,
+    raw_declared_targets=parallel_raw_declared_targets,
+    supported_in_procedure=False,
+)
+
+KINDS: tuple[KindSpec, ...] = (CONVERSATION, LLM, SYNTHESIZE, CALL, PARALLEL)
 
 
 def get_kind(name: str) -> KindSpec:

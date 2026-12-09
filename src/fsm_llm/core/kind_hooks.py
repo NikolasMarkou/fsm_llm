@@ -1,4 +1,4 @@
-"""The ``KindSpec`` hooks that read no registry: the defaults and two ``synthesize`` hooks.
+"""The ``KindSpec`` hooks that read no registry: the defaults, the shared ``on_failure`` rule and a ``synthesize`` hook.
 
 A sibling leaf of ``kind_call`` and ``kind_llm``: it imports only the standard library,
 never ``fsm_llm``, never logs and never raises on a loaded state. Only ``state_kinds``
@@ -11,8 +11,10 @@ Interface contract (all private to ``state_kinds``; a state is read by ``getattr
 - ``_mentioned_keys(state)`` and ``_typed_keys(state)``: the default ``mentioned_keys`` and
   ``typed_keys`` (contract in ``state_kinds``).
 - ``_result_key_of(config_field)``: the hook reading ``<config_field>.result_key``.
-- ``_synthesize_raw_result_key(state, services)`` and ``_synthesize_check_state(state)``:
-  the ``synthesize`` hooks that need no registry (the others stay in ``state_kinds``).
+- ``_synthesize_raw_result_key(state, services)``: a ``synthesize`` hook that needs no
+  registry (the others stay in ``state_kinds``).
+- ``_on_failure_check(config_field)``: the ``check_state`` of ``synthesize``, ``call`` and
+  ``parallel``: ``on_failure`` must be a transition target.
 """
 
 from __future__ import annotations
@@ -101,14 +103,21 @@ def _no_state_problem(state: Any) -> str | None:
     return None
 
 
-def _synthesize_check_state(state: Any) -> str | None:
-    on_failure = state.synthesize.on_failure
-    if on_failure not in {t.target_state for t in state.transitions or []}:
-        return (
-            f"synthesize on_failure {on_failure!r} must be one of the state's "
-            "transition targets (a terminal state has none)"
-        )
-    return None
+def _on_failure_check(config_field: str) -> Callable[[Any], str | None]:
+    """The ``check_state`` of a result-key kind: its ``on_failure`` is one of the state's
+    transition targets (a terminal state has none). The message is wire text, one wording per
+    kind (``synthesize``, ``call``, ``parallel``)."""
+
+    def check(state: Any) -> str | None:
+        on_failure = getattr(state, config_field).on_failure
+        if on_failure not in {t.target_state for t in state.transitions or []}:
+            return (
+                f"{config_field} on_failure {on_failure!r} must be one of the state's "
+                "transition targets (a terminal state has none)"
+            )
+        return None
+
+    return check
 
 
 def _no_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:

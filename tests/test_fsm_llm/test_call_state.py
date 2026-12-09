@@ -181,7 +181,7 @@ class TestCallLoads:
         state = FSMDefinition(**_parent()).states["work"]
         assert state.kind == "call"
         assert kind_of(state) is get_kind("call")
-        assert KINDS[-1].name == "call"
+        assert KINDS[3].name == "call"
 
     def test_choose_key_may_be_a_handler_only_key(self):
         """D-015 (3): the orchestrator's choice key is written by a handler."""

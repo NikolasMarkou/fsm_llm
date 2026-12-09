@@ -20,6 +20,7 @@ from .kinds import (
     CallStateConfig,
     ContextScope,
     LLMStateConfig,
+    ParallelStateConfig,
     SynthesizeConfig,
 )
 from .legacy import removed_state_field_problem
@@ -204,6 +205,20 @@ class State(BaseModel):
             "Call state: the engine runs one target (an executable id, or one "
             "chosen from a closed list by a context key) and writes the outcome to "
             "result_key. Excludes llm, synthesize and every extraction field."
+        ),
+    )
+
+    # Plan e2f26d0e D-006 (the `parallel` form, version 1, definition version 5.0): one optional
+    # field, so no `fsm_id` moves for a definition that omits it. Core only LOADS it; the engine's
+    # parallel executor decides and `settle` applies the branches. Do NOT make it a conversation
+    # or llm option, do NOT give a branch a frame (every branch is one tool), and do NOT let a
+    # model write it (G5 through `KindSpec.raw_declared_targets`, V7 outright).
+    parallel: ParallelStateConfig | None = Field(
+        default=None,
+        description=(
+            "Parallel state: the engine applies several tools at once (a fixed list of "
+            "branches, or one per item of a context list) and writes one record to "
+            "result_key. Excludes llm, synthesize, call and every extraction field."
         ),
     )
 
@@ -438,6 +453,6 @@ class State(BaseModel):
     @property
     def kind(self) -> str:
         """The state's kind name: ``conversation``, ``llm``,
-        ``synthesize`` or ``call`` (see ``fsm_llm.core.state_kinds``). Derived from the config
+        ``synthesize``, ``call`` or ``parallel`` (see ``fsm_llm.core.state_kinds``). Derived from the config
         fields; not part of the definition, its dump or its ``fsm_id``."""
         return kind_of(self).name

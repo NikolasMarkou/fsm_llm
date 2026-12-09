@@ -76,9 +76,9 @@ class TestMembers:
             "abstained",
         ]
 
-    def test_reason_values_are_the_pinned_tuple_then_six_more(self):
+    def test_reason_values_are_the_pinned_tuple_then_seven_more(self):
         values = [m.value for m in Reason]
-        assert len(values) == 22
+        assert len(values) == 23
         assert values[:15] == list(synth_constants.REASONS)
         assert values[15] == "needs_user_input"
         assert values[16] == "cancelled"
@@ -87,6 +87,7 @@ class TestMembers:
         assert values[19] == "prompt_too_large"
         assert values[20] == "malformed_output"
         assert values[21] == "tool_timeout"  # plan 31d45e86 step 7
+        assert values[22] == "branch_failed"  # plan e2f26d0e step 9.1
 
     def test_prompt_too_large_is_outside_the_pinned_reasons(self):
         # `prompt_too_large` (plan 276ef57a D-048): a request refused for an over-cap prompt, which
@@ -316,6 +317,23 @@ class TestAgainstThePinnedVocabularies:
             assert set(sample) >= {"status", "target", "template_identity"}
             if "reason" in sample:
                 assert Reason.from_string(sample["reason"]) in Reason
+
+    def test_parallel_samples_use_status_and_reason_values(self):
+        """The parallel samples live in the `kind_call` leaf too: every status and reason string
+        in them is a member of the enums (plan e2f26d0e step 9.1)."""
+        from fsm_llm.core.kind_call import PARALLEL_SAMPLES
+
+        assert [label for label, _ in PARALLEL_SAMPLES] == [
+            "absent",
+            "running",
+            "failed",
+            "aborted",
+        ]
+        for _, sample in PARALLEL_SAMPLES:
+            if sample is not None:
+                assert Status.from_string(sample["status"]) in Status
+                if "reason" in sample:
+                    assert Reason.from_string(sample["reason"]) in Reason
 
 
 class TestStatusOfStopReason:

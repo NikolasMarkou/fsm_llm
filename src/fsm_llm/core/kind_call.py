@@ -1,4 +1,4 @@
-"""The rules the result-key kinds share, and the home of the ``call`` kind's hooks.
+"""The rules the result-key kinds share, and the home of the ``call`` and ``parallel`` kinds' hooks.
 
 A leaf core module like ``state_kinds`` (standard library only, never imports a
 ``fsm_llm`` module, never logs): ``state_kinds`` imports it, so it can import nothing back
@@ -24,7 +24,6 @@ Interface contract:
   "no result yet"), shaped as the engine writes ``call_result``
   (``{status, reason, target, template_identity, instance_identity}``; the strings are the
   wire values of ``codes.Status`` and ``codes.Reason``, pinned by ``test_codes``).
-- ``call_check_state(state)``: the call kind's ``check_state`` (a message or ``None``).
 - ``call_check_definition(definition, state, evaluator, logic_keys, owned)``:
   ``check_result_edges`` in the call wording over the state's ``call`` config (its
   ``choose`` key is a read, not a result key).
@@ -36,6 +35,14 @@ Interface contract:
   ``None`` for a value that is not a non-empty string. Never raises; a value the loader
   refuses (a ``choose`` that is no object, a ``targets`` that is no list) is one ``None``
   entry, so a caller that judges names fails closed. Read by V7 and gate G5.
+- ``PARALLEL_SAMPLES``, ``parallel_check_definition(definition, state, evaluator, logic_keys,
+  owned)``, ``parallel_read_keys(state)``, ``parallel_raw_result_key(state, services)`` and
+  ``parallel_raw_declared_targets(state)``: the hooks of the ``parallel`` kind. The samples are
+  shaped as the engine writes its result key (``status``, ``reason`` when set; the strings are
+  wire values pinned by ``test_codes``); the edge rule is ``check_result_edges`` in the
+  parallel wording; the read keys are ``ParallelStateConfig.reads``; the raw targets name every
+  target a RAW parallel state names, one entry per name, ``None`` for an unreadable one, never
+  empty and never raising (gate G5 reads "names a target" as "refuse the state").
 - ``call_raw_result_key(state, services)`` and ``call_lint_raw(state_id, state, fsm_data,
   services)``: the raw twins the validator reads (the result key a call state writes, and
   its warnings). Never raise on a raw dict (a malformed value is the loader's refusal to
@@ -49,13 +56,17 @@ from typing import Any
 
 __all__ = [
     "CALL_SAMPLES",
+    "PARALLEL_SAMPLES",
     "call_check_definition",
-    "call_check_state",
     "call_lint_raw",
     "call_raw_declared_targets",
     "call_raw_result_key",
     "call_read_keys",
     "check_result_edges",
+    "parallel_check_definition",
+    "parallel_raw_declared_targets",
+    "parallel_raw_result_key",
+    "parallel_read_keys",
 ]
 
 _RUNNING = "running"
@@ -240,17 +251,6 @@ CALL_SAMPLES: tuple[tuple[str, dict[str, Any] | None], ...] = (
 )
 
 
-def call_check_state(state: Any) -> str | None:
-    """The call kind's own rule: ``on_failure`` is one of the state's transition targets."""
-    on_failure = state.call.on_failure
-    if on_failure not in {t.target_state for t in state.transitions or []}:
-        return (
-            f"call on_failure {on_failure!r} must be one of the state's "
-            "transition targets (a terminal state has none)"
-        )
-    return None
-
-
 def call_check_definition(
     definition: Any,
     state: Any,
@@ -328,6 +328,79 @@ def call_raw_declared_targets(state: dict[str, Any]) -> tuple[str | None, ...]:
     if choose.get("fallback") is not None:
         entries.append(_target_name(choose["fallback"]))
     return tuple(entries)
+
+
+# The `parallel` kind (plan e2f26d0e D-006) shares the edge rule above and reads like a call state.
+PARALLEL_SAMPLES: tuple[tuple[str, dict[str, Any] | None], ...] = (
+    ("absent", None),
+    ("running", {"status": "running"}),
+    ("failed", {"status": "failed", "reason": "branch_failed"}),
+    ("aborted", {"status": "aborted", "reason": "cancelled"}),
+)
+
+
+def parallel_check_definition(
+    definition: Any,
+    state: Any,
+    evaluator: Any,
+    logic_keys: Callable[[Any], set[str]],
+    owned: Callable[[], Mapping[str, str]],
+) -> str | None:
+    """Cross-state rules of a parallel state: ``check_result_edges`` in the parallel wording."""
+    config = state.parallel
+    return check_result_edges(
+        definition,
+        state,
+        evaluator,
+        logic_keys,
+        kind="parallel",
+        producer="the branches",
+        outcome="the fan-out",
+        result_key=config.result_key,
+        on_failure=config.on_failure,
+        inputs=config.reads,
+        return_names=tuple(config.returns),
+        return_entry="returns",
+        samples=PARALLEL_SAMPLES,
+        owned=owned,
+    )
+
+
+def parallel_read_keys(state: Any) -> tuple[str, ...]:
+    """The keys a parallel state reads when it decides: see ``ParallelStateConfig.reads``."""
+    keys: tuple[str, ...] = state.parallel.reads
+    return keys
+
+
+def parallel_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
+    """The result key of a RAW parallel state (the default when absent or not a string)."""
+    key = state["parallel"].get("result_key")
+    return key if isinstance(key, str) and key else services.default_parallel_result_key
+
+
+# DECISION plan-2026-12-08T223831-e2f26d0e/D-030
+# A model never writes a `parallel` state (version 1). Gate G5 has no code of its own for it: it
+# reads this hook as "the state names a target" and refuses the state (`call-state`), so the hook
+# must NEVER return an empty tuple, whatever the shape (a malformed `parallel` is one `None`
+# entry), and V7 refuses the key outright (`core/verify/executable.py`). Do NOT return `()` for a
+# shape that names nothing, do NOT judge branch targets against an allow-list here (a fan-out has
+# no allow-list answer yet), and do NOT add the field to `synthesis/policy.py` (it is within 50
+# lines of the module cap). See decisions.md D-030.
+def parallel_raw_declared_targets(state: dict[str, Any]) -> tuple[str | None, ...]:
+    """The targets a RAW parallel state names (see the module contract)."""
+    config = state["parallel"]
+    branches = config.get("branches")
+    applications = branches if isinstance(branches, list) else [config.get("map")]
+    names = [
+        name
+        for application in applications
+        for name in (
+            call_raw_declared_targets({"call": application})
+            if isinstance(application, dict)
+            else (None,)
+        )
+    ]
+    return tuple(names) or (None,)
 
 
 def _declared_names(state: Any) -> set[str]:

@@ -70,7 +70,7 @@ _TABLE: dict[str, dict[str, str]] = {
         "4.2": "synthesize",
         "4.3": "call",
         "4.4": "role",
-        "5.0": "set clear say result origin llm",
+        "5.0": "set clear say result origin llm parallel",
     },
     "StateResult": {"5.0": "status reason"},
     "Transition": {
@@ -116,6 +116,13 @@ _TABLE: dict[str, dict[str, str]] = {
     },
     "CallChoose": {"4.3": "key targets targets_from fallback"},
     "CallTargetsFrom": {"4.3": "capability"},
+    # `parallel` is a 5.0 field (unreleased, so no `fsm_id` moves): the shared base of a call and a
+    # branch holds the three fields a call has had since 4.3, and the new models are 5.0 whole.
+    "CallApplication": {"5.0": "target choose inputs"},
+    "ParallelMap": {"5.0": "target choose inputs over"},
+    "ParallelStateConfig": {
+        "5.0": "branches map max_concurrency returns on_failure result_key"
+    },
     "Role": {
         "4.4": "persona instructions model tools approval context_scope max_seconds",
     },

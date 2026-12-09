@@ -331,6 +331,11 @@ def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
         problems += _arrival_key_problems(where, state, handler_only)
         if "synthesize" in state:
             problems.append(f"{where} is a synthesize state: a model may not write one")
+        # DECISION plan-2026-12-08T223831-e2f26d0e/D-030
+        # a model never writes `parallel` (G5: `kind_call.parallel_raw_declared_targets`). Do NOT
+        # let it through for allow-listed targets as a `call` state is: a fan-out is not judged.
+        if "parallel" in state:
+            problems.append(f"{where} is a parallel state: a model may not write one")
         for entry in (
             e
             for e in _items(state.get("classification_extractions"))

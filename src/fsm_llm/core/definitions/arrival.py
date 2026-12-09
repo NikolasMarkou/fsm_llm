@@ -238,17 +238,29 @@ def _reads_visits(logic: Any) -> bool:
         return True
 
 
+def _applications(state: Any) -> list[Any]:
+    """The calls a state applies: its ``call``, or the branches (or the ``map``) of its
+    ``parallel``."""
+    parallel = getattr(state, "parallel", None)
+    return [
+        getattr(state, "call", None),
+        *(getattr(parallel, "branches", None) or ()),
+        getattr(parallel, "map", None),
+    ]
+
+
 def _scan_counts_visits(definition: Any) -> bool:
     for state in getattr(definition, "states", {}).values():
         if getattr(state, "set", None) or getattr(state, "clear", None):
             return True
         if getattr(state, "say", None) is not None:
             return True
-        inputs = getattr(getattr(state, "call", None), "inputs", None)
-        if isinstance(inputs, Mapping) and any(
-            _reads_visits(expression) for expression in inputs.values()
-        ):
-            return True  # a call input expression reads the counter
+        for application in _applications(state):
+            inputs = getattr(application, "inputs", None)
+            if isinstance(inputs, Mapping) and any(
+                _reads_visits(expression) for expression in inputs.values()
+            ):
+                return True  # a call or branch input expression reads the counter
         for transition in getattr(state, "transitions", None) or ():
             for condition in getattr(transition, "conditions", None) or ():
                 if _reads_visits(getattr(condition, "logic", None)):

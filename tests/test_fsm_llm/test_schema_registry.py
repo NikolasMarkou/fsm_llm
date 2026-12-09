@@ -20,6 +20,7 @@ import pytest
 from pydantic import BaseModel
 
 from fsm_llm.core.definitions import (
+    CallApplication,
     CallChoose,
     CallStateConfig,
     CallTargetsFrom,
@@ -29,6 +30,8 @@ from fsm_llm.core.definitions import (
     FSMDefinition,
     IntentDefinition,
     LLMStateConfig,
+    ParallelMap,
+    ParallelStateConfig,
     Role,
     State,
     StateResult,
@@ -57,8 +60,11 @@ REGISTERED_MODELS = {
     LLMStateConfig,
     SynthesizeConfig,
     CallStateConfig,
+    CallApplication,
     CallChoose,
     CallTargetsFrom,
+    ParallelMap,
+    ParallelStateConfig,
     Role,
     StateResult,
 }
@@ -267,6 +273,18 @@ class TestRegistryTiers:
         ]
         assert names
         assert {FIELD_VERSIONS[k] for k in names} == {"4.3"}
+
+    def test_every_parallel_field_is_5_0(self):
+        names = [
+            k
+            for k in FIELD_VERSIONS
+            if k.startswith(
+                ("ParallelStateConfig.", "ParallelMap.", "CallApplication.")
+            )
+        ]
+        assert names
+        assert {FIELD_VERSIONS[k] for k in names} == {"5.0"}
+        assert FIELD_VERSIONS["State.parallel"] == "5.0"
 
     def test_every_role_field_is_4_4(self):
         names = [k for k in FIELD_VERSIONS if k.startswith("Role.")]

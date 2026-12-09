@@ -58,12 +58,13 @@ def _model_config_fields() -> set[str]:
 
 
 class TestRegistryShape:
-    def test_names_are_the_four_built_in_kinds_in_order(self):
+    def test_names_are_the_five_built_in_kinds_in_order(self):
         assert [spec.name for spec in sk.KINDS] == [
             "conversation",
             "llm",
             "synthesize",
             "call",
+            "parallel",
         ]
 
     def test_the_default_kind_is_the_first_and_the_only_one_without_a_config_field(
@@ -1936,6 +1937,7 @@ class TestToolAndProcedureHooks:
             "llm": False,
             "synthesize": True,
             "call": False,
+            "parallel": False,
         }
 
     def test_the_runner_refusal_equals_the_parent_over_the_corpus(self):

@@ -1042,6 +1042,16 @@ def _maximal_fsm_data():
                         "description": "Fallback to the call turn.",
                         "priority": 960,
                     },
+                    {
+                        "target_state": "fan_turn",
+                        "description": "Fallback to the fan-out of branches.",
+                        "priority": 970,
+                    },
+                    {
+                        "target_state": "map_turn",
+                        "description": "Fallback to the fan-out over a list.",
+                        "priority": 980,
+                    },
                 ],
                 "field_extractions": [
                     {
@@ -1172,6 +1182,75 @@ def _maximal_fsm_data():
                     }
                 ],
             },
+            # A parallel state (plan e2f26d0e step 9.1): anchors ParallelStateConfig and CallApplication
+            # (its branches), and ParallelMap on a second state.
+            "fan_turn": {
+                "id": "fan_turn",
+                "description": "A parallel state.",
+                "purpose": "Apply several tools at once.",
+                "response_instructions": "",
+                "parallel": {
+                    "branches": [
+                        {"target": "tool.alpha", "inputs": ["name"]},
+                        {"target": "tool.beta", "inputs": {"who": {"var": "name"}}},
+                    ],
+                    "max_concurrency": 3,
+                    "returns": {"fan_hits": "value"},
+                    "on_failure": "done",
+                    "result_key": "fan_result",
+                },
+                "transitions": [
+                    {
+                        "target_state": "done",
+                        "description": "Finish once the tools settled.",
+                        "conditions": [
+                            {
+                                "description": "A result exists.",
+                                "requires_context_keys": ["fan_result"],
+                                "logic": {
+                                    "in": [
+                                        {"var": "fan_result.status"},
+                                        ["ok", "failed", "aborted"],
+                                    ]
+                                },
+                            }
+                        ],
+                    }
+                ],
+            },
+            "map_turn": {
+                "id": "map_turn",
+                "description": "A parallel state.",
+                "purpose": "Apply several tools at once.",
+                "response_instructions": "",
+                "parallel": {
+                    "map": {
+                        "over": "names",
+                        "target": "tool.alpha",
+                        "inputs": {"who": {"var": "item"}},
+                    },
+                    "on_failure": "done",
+                    "result_key": "map_result",
+                },
+                "transitions": [
+                    {
+                        "target_state": "done",
+                        "description": "Finish once the tools settled.",
+                        "conditions": [
+                            {
+                                "description": "A result exists.",
+                                "requires_context_keys": ["map_result"],
+                                "logic": {
+                                    "in": [
+                                        {"var": "map_result.status"},
+                                        ["ok", "failed", "aborted"],
+                                    ]
+                                },
+                            }
+                        ],
+                    }
+                ],
+            },
             "done": {
                 "id": "done",
                 "description": "The terminal state.",
@@ -1216,6 +1295,9 @@ _MODEL_ANCHORS = {
     "CallStateConfig": ("states", "call_turn", "call"),
     "CallChoose": ("states", "call_turn", "call", "choose"),
     "CallTargetsFrom": ("states", "call_turn", "call", "choose", "targets_from"),
+    "ParallelStateConfig": ("states", "fan_turn", "parallel"),
+    "CallApplication": ("states", "fan_turn", "parallel", "branches", 0),
+    "ParallelMap": ("states", "map_turn", "parallel", "map"),
     "Role": ("roles", "speaker"),
     "StateResult": ("states", "done", "result"),
 }
@@ -1327,6 +1409,41 @@ _VALIDATOR_VIOLATIONS = {
     ("CallChoose", "_validate_choose"): (
         ("states", "call_turn", "call", "choose", "fallback"),
         "strategy.elsewhere",
+    ),
+    # Plan e2f26d0e step 9.1: one application (a branch or a map: exactly one of target and
+    # choose, key-name inputs), the map's list key, and the parallel config (public returns, a
+    # result key that is none of its returns).
+    ("CallApplication", "_validate_inputs"): (
+        ("states", "fan_turn", "parallel", "branches", 0, "inputs"),
+        ["_internal_only"],
+    ),
+    ("CallApplication", "_validate_application"): (
+        ("states", "fan_turn", "parallel", "branches", 0, "target"),
+        None,
+    ),
+    ("CallStateConfig", "_validate_application"): (
+        ("states", "call_turn", "call", "choose"),
+        None,
+    ),
+    ("ParallelMap", "_validate_inputs"): (
+        ("states", "map_turn", "parallel", "map", "inputs"),
+        ["_internal_only"],
+    ),
+    ("ParallelMap", "_validate_application"): (
+        ("states", "map_turn", "parallel", "map", "target"),
+        None,
+    ),
+    ("ParallelMap", "_validate_over"): (
+        ("states", "map_turn", "parallel", "map", "over"),
+        "_internal_only",
+    ),
+    ("ParallelStateConfig", "_validate_returns"): (
+        ("states", "fan_turn", "parallel", "returns"),
+        {"_internal_only": "value"},
+    ),
+    ("ParallelStateConfig", "_validate_config"): (
+        ("states", "fan_turn", "parallel", "result_key"),
+        "fan_hits",
     ),
     ("TransitionCondition", "_validate_logic"): (
         ("states", "start", "transitions", 0, "conditions", 0, "logic"),
