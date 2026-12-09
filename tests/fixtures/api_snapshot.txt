@@ -1527,7 +1527,7 @@ fsm_llm.agents.create_memory_tools def(memory: WorkingMemory) -> list[ToolDefini
 fsm_llm.agents.create_okf_tools def(bundle: OKFBundle, *, registry: ToolRegistry | None = None, include_deprecated: bool = False) -> ToolRegistry
 fsm_llm.agents.create_semantic_memory_tools def(store: SemanticMemoryStore, top_k: int = 5) -> list[ToolDefinition]
 fsm_llm.agents.create_skill_tools def(catalog: SkillCatalog, *, registry: ToolRegistry | None = None) -> ToolRegistry
-fsm_llm.agents.export_agent_result def(result: AgentResult, directory: str | Path, *, task: str | None = None, overwrite: bool = False) -> Path
+fsm_llm.agents.export_agent_result def(result: RunResult, directory: str | Path, *, task: str | None = None, overwrite: bool = False) -> Path
 fsm_llm.agents.export_semantic_memory def(store: SemanticMemoryStore, directory: str | Path, *, overwrite: bool = False) -> list[Path]
 fsm_llm.agents.format_artifact_json def(artifact: dict[str, Any]) -> str
 fsm_llm.agents.format_summary def(result: MetaBuilderResult) -> str

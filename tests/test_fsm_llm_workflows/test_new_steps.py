@@ -10,6 +10,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from fsm_llm.core.codes import Status
+from fsm_llm.core.results import RunResult
 from fsm_llm.workflows.engine import WorkflowEngine
 from fsm_llm.workflows.models import WorkflowStepResult
 from fsm_llm.workflows.steps import (
@@ -206,11 +208,9 @@ class TestAgentStep:
 
     async def test_basic_execution(self):
         mock_agent = MagicMock()
-        mock_result = MagicMock()
-        mock_result.answer = "The answer is 42"
-        mock_result.success = True
-        mock_result.final_context = {"key": "value"}
-        mock_agent.run.return_value = mock_result
+        mock_agent.run.return_value = RunResult(
+            status=Status.OK, answer="The answer is 42", outputs={"key": "value"}
+        )
 
         step = AgentStep(
             step_id="research",
@@ -231,11 +231,9 @@ class TestAgentStep:
 
     async def test_context_mapping_answer_key(self):
         mock_agent = MagicMock()
-        mock_result = MagicMock()
-        mock_result.answer = "Summary text"
-        mock_result.success = True
-        mock_result.final_context = {"task": "Summarize X"}  # non-empty so mapping runs
-        mock_agent.run.return_value = mock_result
+        mock_agent.run.return_value = RunResult(
+            status=Status.OK, answer="Summary text", outputs={"task": "Summarize X"}
+        )
 
         step = AgentStep(
             step_id="summarize",
@@ -306,7 +304,7 @@ class TestStepsOverTheRealCore:
 
     async def test_agent_step_runs_a_react_agent_to_success(self, converse_calls):
         pytest.importorskip("fsm_llm.agents")
-        from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry
+        from fsm_llm.agents import Agent, ToolRegistry
         from fsm_llm.testing import PromptGroundedLLM
 
         answer = "The capital of France is Paris."
@@ -329,11 +327,7 @@ class TestStepsOverTheRealCore:
         step = AgentStep(
             step_id="research",
             name="Research",
-            agent=ReactAgent(
-                tools=registry,
-                config=AgentConfig(max_iterations=6),
-                llm_interface=llm,
-            ),
+            agent=Agent("react", registry, max_iterations=6, llm_interface=llm),
             task_template="What is the capital of {country}?",
             success_step_id="report",
             context_mapping={"finding": "answer", "calls": "observation_count"},
@@ -349,6 +343,61 @@ class TestStepsOverTheRealCore:
         assert result.data["calls"] == 1
         assert converse_calls == []
         assert {request.user_message for _, request in llm.requests} == {None}
+
+    async def test_agent_step_maps_the_outputs_and_the_parsed_model_of_an_agent(self):
+        """Plan f2de25c6 step 5.2 (R5): an ``Agent`` returns a ``RunResult``, whose public context is
+        ``outputs`` and whose structured output is ``agent.parsed(result)``. Red on the parent: the step
+        read ``final_context`` and ``structured_output`` by ``getattr`` with a default, so a mapping of
+        either found nothing and the workflow went on with the keys missing, with no error."""
+        from pydantic import BaseModel
+
+        class Fact(BaseModel):
+            city: str
+
+        class _Parsing:
+            def run(self, task, **kwargs):
+                return RunResult(
+                    status=Status.OK, answer="Paris", outputs={"k": "v", "n": 2}
+                )
+
+            def parsed(self, result):
+                return Fact(city=result.answer)
+
+        step = AgentStep(
+            step_id="a",
+            name="A",
+            agent=_Parsing(),
+            success_step_id="next",
+            context_mapping={"got": "k", "fact": "structured_output", "said": "answer"},
+        )
+        result = await step.execute({"task": "t"})
+        assert result.success is True
+        assert result.data["got"] == "v"
+        assert result.data["fact"] == Fact(city="Paris")
+        assert result.data["said"] == "Paris"
+
+    async def test_an_agent_that_returns_another_type_is_a_loud_failure(self):
+        """The old duck type (an object with ``answer`` and ``success``) read its context through a
+        default: a result that is no ``RunResult`` fails the step in words instead."""
+
+        class _Old:
+            def run(self, task, **kwargs):
+                class _R:
+                    answer, success, final_context = "x", True, {"k": "v"}
+
+                return _R()
+
+        step = AgentStep(
+            step_id="a",
+            name="A",
+            agent=_Old(),
+            success_step_id="next",
+            error_step_id="err",
+            context_mapping={"got": "k"},
+        )
+        result = await step.execute({"task": "t"})
+        assert result.success is False and result.next_step_id == "err"
+        assert "RunResult" in str(result.error)
 
     async def test_conversation_step_sends_its_auto_messages_as_user_turns(
         self, converse_calls, monkeypatch

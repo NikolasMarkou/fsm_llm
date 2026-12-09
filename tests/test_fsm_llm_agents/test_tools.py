@@ -15,7 +15,9 @@ import pytest
 from pydantic import BaseModel
 
 from fsm_llm.agents.tools import normalize_tool_input, register_agent
+from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.names import NameCollisionError
+from fsm_llm.core.results import RunResult
 from fsm_llm.tools import (
     ToolCall,
     ToolDefinition,
@@ -401,10 +403,7 @@ class TestRegisterAgent:
     def test_register_agent_basic(self):
         class FakeAgent:
             def run(self, task):
-                class FakeResult:
-                    answer = f"Result for: {task}"
-
-                return FakeResult()
+                return RunResult(status=Status.OK, answer=f"Result for: {task}")
 
         registry = ToolRegistry()
         registry.register_agent(
@@ -415,10 +414,7 @@ class TestRegisterAgent:
     def test_register_agent_execute(self):
         class FakeAgent:
             def run(self, task):
-                class FakeResult:
-                    answer = f"Answer: {task}"
-
-                return FakeResult()
+                return RunResult(status=Status.OK, answer=f"Answer: {task}")
 
         registry = ToolRegistry()
         registry.register_agent(
@@ -442,10 +438,7 @@ class TestRegisterAgent:
     def test_register_agent_chaining(self):
         class FakeAgent:
             def run(self, task):
-                class R:
-                    answer = "ok"
-
-                return R()
+                return RunResult(status=Status.OK, answer="ok")
 
         registry = ToolRegistry()
         result = registry.register_agent(
@@ -455,12 +448,66 @@ class TestRegisterAgent:
         assert len(registry) == 2
 
     @staticmethod
-    def _agent_returning(**fields):
+    def _agent_returning(*, answer, success=True):
+        """An agent whose run returns the ``RunResult`` an ``Agent`` run returns."""
+
         class FakeAgent:
             def run(self, task):
-                return SimpleNamespace(**fields)
+                return RunResult(
+                    status=Status.OK if success else Status.FAILED, answer=answer
+                )
 
         return FakeAgent()
+
+    def test_a_result_with_no_answer_is_an_empty_tool_result(self):
+        """Plan f2de25c6 step 5.2 (R5): ``RunResult.answer`` may be ``None``. Red on the parent: the tool
+        returned ``str(getattr(result, "answer", result))``, the four letters ``None``, to the model."""
+        registry = ToolRegistry()
+        registry.register_agent(
+            self._agent_returning(answer=None), name="helper", description="d"
+        )
+
+        result = registry.execute(
+            ToolCall(tool_name="helper", parameters={"task": "x"})
+        )
+
+        assert result.success is True and result.result == ""
+
+    @pytest.mark.parametrize(
+        "reason", [Reason.BUDGET_SPENT, Reason.CANCELLED], ids=["budget", "cancel"]
+    )
+    def test_a_stopped_run_fails_the_call_with_what_it_had(self, reason):
+        """A stop is a value now (D-004): ``aborted`` is not a success whatever the answer says."""
+
+        class Stopped:
+            def run(self, task):
+                return RunResult(status=Status.ABORTED, reason=reason, answer="partial")
+
+        registry = ToolRegistry()
+        registry.register_agent(Stopped(), name="helper", description="d")
+
+        result = registry.execute(
+            ToolCall(tool_name="helper", parameters={"task": "x"})
+        )
+
+        assert result.success is False and "partial" in result.error
+
+    def test_a_result_that_is_no_run_result_fails_loudly(self):
+        """The old duck type (any object with an ``answer``) found no ``success`` and counted as a success;
+        a result of another type is a failed call that names the type instead."""
+
+        class Old:
+            def run(self, task):
+                return SimpleNamespace(answer="x")
+
+        registry = ToolRegistry()
+        registry.register_agent(Old(), name="helper", description="d")
+
+        result = registry.execute(
+            ToolCall(tool_name="helper", parameters={"task": "x"})
+        )
+
+        assert result.success is False and "RunResult" in result.error
 
     def test_failed_sub_agent_is_a_failed_tool_result(self):
         """TOOL-14: a sub-agent reporting success=False must not look successful."""

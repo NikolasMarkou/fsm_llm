@@ -47,6 +47,7 @@ from fsm_llm.constants import (
 from fsm_llm.context.filtering import redacting_json_default
 from fsm_llm.context.layout import sanitize_text_for_prompt
 from fsm_llm.core.definitions import OKFError
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.okf_bridge import bundle_from_memory_entries
 from fsm_llm.logging import logger
 from fsm_llm.okf import (
@@ -60,7 +61,6 @@ from fsm_llm.okf import (
 from fsm_llm.text import capped_line, strip_unsafe_text
 from fsm_llm.tools import READ_ONLY_ANNOTATIONS, ToolRegistry, redact_secret_entries
 
-from .definitions import AgentResult
 from .semantic_memory import SemanticMemoryStore
 
 __all__ = [
@@ -628,7 +628,7 @@ def _call_line(index: int, tool_name: str, parameters: Any) -> str:
 
 
 def export_agent_result(
-    result: AgentResult,
+    result: RunResult,
     directory: str | Path,
     *,
     task: str | None = None,
@@ -640,9 +640,10 @@ def export_agent_result(
         - One concept: ``type: Agent Run``, id ``runs/<UTC timestamp>-<8 hex>``
           (two calls never collide), body = the task (when given), the answer
           and the tool-call trace, each cut at 20,000 characters (at most 50
-          calls, 300 characters each). The trace is ``result.trace`` (the
-          already-redacted tool inputs, re-redacted here through
-          ``redact_secret_entries``); ``result.final_context`` is NEVER read.
+          calls, 300 characters each). The trace is ``result.detail["trace"]``
+          (the dumped tool calls of an ``Agent`` run, with the already-redacted
+          tool inputs, re-redacted here through ``redact_secret_entries``);
+          ``result.outputs`` (the public context) is NEVER read.
         - ``status: draft`` when ``result.success`` is False (a forced stop
           keeps its answer but is not a verified one); ``generated`` is
           ``{by: fsm-llm/<version>, at: now in UTC with an offset}``; there is
@@ -653,8 +654,18 @@ def export_agent_result(
           directory).
     """
     now = datetime.now(UTC)
-    answer = strip_unsafe_text(result.answer, multiline=True)[:_RUN_TEXT_CHARS]
-    calls = result.trace.tool_calls
+    # DECISION plan-2026-12-09T152531-f2de25c6/D-034
+    # The result is a `RunResult`: its facts are `answer`, `success` and `detail` (`trace`,
+    # `iterations_used`, `tools_used`, `stop_reason`). Do NOT read them through a defaulted `getattr`
+    # (a `RunResult` has no `trace` attribute: the run would export with no calls and no error), and do
+    # NOT read `outputs`: the public context never goes into a bundle.
+    answer = strip_unsafe_text(result.answer or "", multiline=True)[:_RUN_TEXT_CHARS]
+    detail = result.detail
+    calls = [
+        c
+        for c in (detail.get("trace") or {}).get("tool_calls") or []
+        if isinstance(c, dict)
+    ]
     sections = []
     if task is not None:
         clean_task = strip_unsafe_text(task, multiline=True)[:_RUN_TEXT_CHARS]
@@ -662,26 +673,23 @@ def export_agent_result(
     sections.append(f"## Answer\n\n{answer}\n")
     if calls:
         lines = [
-            _call_line(i, c.tool_name, c.parameters)
+            _call_line(i, str(c.get("tool_name", "")), c.get("parameters") or {})
             for i, c in enumerate(calls[:_RUN_MAX_CALLS], start=1)
         ]
         if len(calls) > _RUN_MAX_CALLS:
             lines.append(f"... {len(calls) - _RUN_MAX_CALLS} more call(s) not listed")
         sections.append("## Tool calls\n\n" + "\n".join(lines) + "\n")
-    subject = capped_line(task, 80) if task else capped_line(result.answer, 80)
-    stop = (
-        capped_line(result.stop_reason.value if result.stop_reason else "", 40)
-        or "unknown"
-    )
+    subject = capped_line(task, 80) if task else capped_line(result.answer or "", 80)
+    stop = capped_line(str(detail.get("stop_reason") or ""), 40) or "unknown"
     concept = OKFConcept(
         id=f"runs/{now.strftime('%Y%m%dT%H%M%S')}-{secrets.token_hex(4)}",
         type="Agent Run",
         title=f"Agent run: {subject}" if subject else "Agent run",
         description=(
             f"{'Finished' if result.success else 'Stopped'} ({stop}) after "
-            f"{result.trace.total_iterations} iteration(s) and {len(calls)} tool call(s)."
+            f"{detail.get('iterations_used') or 0} iteration(s) and {len(calls)} tool call(s)."
         ),
-        tags=["agent-run", *result.tools_used[:_RUN_MAX_TAGS]],
+        tags=["agent-run", *(detail.get("tools_used") or [])[:_RUN_MAX_TAGS]],
         generated={"by": f"fsm-llm/{__version__}", "at": now},
         status=None if result.success else "draft",
         extra={"run": {"success": result.success, "stop_reason": stop}},

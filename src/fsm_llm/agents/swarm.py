@@ -139,6 +139,9 @@ class SwarmAgent:
         at once and the loop keeps running to its end."""
         return await aoffload(self.run, task, initial_context)
 
+    # `workflows.AgentStep` keeps the engine executor for an `arun` that only offloads `run` (D-065)
+    arun._fsm_llm_offloads_run = True  # type: ignore[attr-defined]
+
     def run(
         self,
         task: str,

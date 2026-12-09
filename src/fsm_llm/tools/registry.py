@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from fsm_llm.core.codes import Status, ToolErrorCode
 from fsm_llm.core.names import NameRegistry
+from fsm_llm.core.results import RunResult
 from fsm_llm.core.tool_observer import ToolHandle, begin_tool, end_tool
 from fsm_llm.logging import logger
 
@@ -544,11 +545,12 @@ class ToolRegistry:
     ) -> ToolRegistry:
         """Register an agent as a tool, enabling supervisor/orchestrator patterns.
 
-        The agent must have a ``run(task: str)`` method returning an object with
-        an ``answer`` attribute (i.e. :class:`AgentResult`). A result whose
-        ``success`` is ``False`` fails the tool call (``ToolExecutionError``,
-        so the caller sees a failed ``ToolResult``); a result without a
-        ``success`` attribute counts as successful.
+        The agent must have a ``run(task: str)`` method returning a core
+        ``RunResult`` (what an ``Agent`` returns). A result that is not ``ok``
+        (``success`` is ``False``: a failed or aborted run) fails the tool call
+        (``ToolExecutionError``, so the caller sees a failed ``ToolResult``); a
+        result with no ``answer`` is the empty string, never the word ``None``;
+        a result of another type fails the call naming the type.
 
         Args:
             agent: An agent instance with a ``.run()`` method.
@@ -564,8 +566,13 @@ class ToolRegistry:
 
         def _agent_tool(task: str) -> str:
             result = agent.run(task)
-            answer = str(getattr(result, "answer", result))
-            if getattr(result, "success", True) is False:
+            if not isinstance(result, RunResult):
+                raise ToolExecutionError(
+                    f"Agent '{name}' returned {type(result).__name__}, not a RunResult",
+                    tool_name=name,
+                )
+            answer = result.answer or ""
+            if not result.success:
                 raise ToolExecutionError(
                     f"Agent '{name}' did not succeed: {answer}", tool_name=name
                 )

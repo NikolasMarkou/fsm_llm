@@ -11,6 +11,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from pydantic import Field, ValidationError
 
+from fsm_llm.core.codes import Status
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.workflows import (
     WorkflowEngine,
@@ -526,12 +528,13 @@ if __name__ == "__main__":
     pytest.main([__file__, "-v"])
 
 
-class _AgentResult:
-    def __init__(self, answer, success=True, final_context=None):
-        self.answer = answer
-        self.success = success
-        self.final_context = final_context or {}
-        self.structured_output = None
+def _AgentResult(answer, success=True, final_context=None):
+    """What an ``Agent`` run returns: a ``RunResult`` (the public context is ``outputs``)."""
+    return RunResult(
+        status=Status.OK if success else Status.FAILED,
+        answer=answer,
+        outputs=final_context or {},
+    )
 
 
 class _RecordingAgent:
@@ -1724,12 +1727,10 @@ class TestStepKindEdgesWaitsAndConversation:
         assert names == [threading.current_thread().name]
         assert not any(n.startswith("conv92") for n in names)
 
-    async def test_an_agent_result_without_a_success_flag_is_a_failure(self):
-        class _Result:
-            answer = "partial"
-
+    async def test_an_agent_result_that_is_not_ok_is_a_failure(self):
+        """A run that did not end ``ok`` (a forced stop, an aborted run) fails the step with its answer."""
         agent = MagicMock()
-        agent.run.return_value = _Result()
+        agent.run.return_value = RunResult(status=Status.ABORTED, answer="partial")
         result = await AgentStep(step_id="a", name="A", agent=agent).execute(
             {"task": "go"}
         )

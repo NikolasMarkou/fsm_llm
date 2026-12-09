@@ -2484,6 +2484,11 @@
       "delta": 1,
       "reason": "plan f2de25c6 step 5.1 (D-029, D-031): two new anchor tokens of D-029 (the pattern executable awaits agent.arun in agents/executables.py; the swarm reads its members through outputs and detail in agents/swarm.py) and one of D-031 (the monitor reads the result of an agent as a RunResult); no anchor lost",
       "token": "plan-2026-12-09T152531-f2de25c6/D-031"
+    },
+    {
+      "delta": 2,
+      "reason": "plan f2de25c6 step 5.2 (D-034): two new anchor tokens of D-034 (AgentStep.execute and export_agent_result read a RunResult); no anchor lost",
+      "token": "plan-2026-12-09T152531-f2de25c6/D-034"
     }
   ]
 }

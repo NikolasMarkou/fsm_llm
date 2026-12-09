@@ -22,6 +22,8 @@ import pytest
 
 import fsm_llm
 from fsm_llm import API
+from fsm_llm.core.codes import Status
+from fsm_llm.core.results import RunResult
 from fsm_llm.llm import LLMInterface
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.workflows.steps import AgentStep, ConversationStep, LLMStep, ParallelStep
@@ -286,11 +288,13 @@ class TestConversationStepIsNative:
 # ---- AgentStep --------------------------------------------------------------------------------
 
 
-class _Answer:
-    def __init__(self, answer: str, success: bool = True, final_context: Any = None):
-        self.answer, self.success = answer, success
-        self.final_context = final_context or {}
-        self.structured_output = None
+def _Answer(answer: str, success: bool = True, final_context: Any = None) -> RunResult:
+    """What an ``Agent`` run returns: a ``RunResult`` (the public context is ``outputs``)."""
+    return RunResult(
+        status=Status.OK if success else Status.FAILED,
+        answer=answer,
+        outputs=final_context or {},
+    )
 
 
 class _NativeAgent:
@@ -383,15 +387,13 @@ class TestAgentStepIsNative:
         from concurrent.futures import ThreadPoolExecutor
 
         from fsm_llm.agents.base import BaseAgent
-        from fsm_llm.agents.definitions import AgentResult
-        from fsm_llm.core.codes import Status
 
         threads: list[str] = []
 
         class Plain(BaseAgent):
             def run(self, task, initial_context=None):
                 threads.append(threading.current_thread().name)
-                return AgentResult(answer="plain answer", status=Status.OK)
+                return RunResult(status=Status.OK, answer="plain answer")
 
             def _register_handlers(self, api):
                 pass

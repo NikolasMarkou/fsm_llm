@@ -6,6 +6,7 @@ from typing import Any
 
 from pydantic import Field, field_validator
 
+from fsm_llm.core.results import RunResult
 from fsm_llm.logging import logger
 
 from ..exceptions import WorkflowStepError
@@ -17,21 +18,23 @@ from .helpers import _call_user_callable, _error_text, _is_async_callable
 class AgentStep(WorkflowStep):
     """Execute an FSM-LLM agent as a workflow step.
 
-    Wraps any ``BaseAgent.run()`` call so agents can participate in
-    workflows alongside other step types. ``agent.run`` must return an
-    ``AgentResult``-like object (``answer``, ``success``, optional
-    ``final_context`` / ``structured_output``) or a plain string answer.
+    Wraps any ``Agent.run()`` call so agents can participate in
+    workflows alongside other step types. ``agent.run`` must return a core
+    ``RunResult`` (what an ``Agent`` returns: ``answer``, ``success``, the public
+    context as ``outputs``) or a plain string answer; anything else fails the step
+    with a message naming the type. A ``context_mapping`` value ``structured_output``
+    maps ``agent.parsed(result)``, the model instance of the agent's ``output_schema``.
 
     An agent whose class has its own ``async def arun`` is awaited on the loop (a real cancel at
     the time limit, no executor thread, plan ace7a8c8 X5.1); any other agent runs its ``run``
-    through ``_call_user_callable`` (the engine ``executor=``), as before. The default
-    ``BaseAgent.arun`` (it only runs ``run`` on a worker, marked ``_fsm_llm_offloads_run``) is not
+    through ``_call_user_callable`` (the engine ``executor=``), as before. An ``arun`` that
+    only runs ``run`` on a worker (marked ``_fsm_llm_offloads_run``, as the swarm's) is not
     native: such an agent keeps that route (D-065).
 
     Example::
 
-        from fsm_llm.agents import ReactAgent
-        agent = ReactAgent(tools=registry)
+        from fsm_llm.agents import Agent
+        agent = Agent("react", registry)
         step = AgentStep(
             step_id="research",
             name="Research Step",
@@ -47,14 +50,14 @@ class AgentStep(WorkflowStep):
     """
 
     agent: Any = Field(exclude=True)
-    """A ``BaseAgent`` instance (or any object with a ``run(task)`` method)."""
+    """An ``Agent`` (or any object with a ``run(task)`` method that returns a ``RunResult``)."""
     task_template: str = "{task}"
     """Format string for the agent task.  Placeholders are filled from context."""
     success_step_id: str = ""
     context_mapping: dict[str, str] = Field(default_factory=dict)
     """OUTPUT mapping ``{workflow_key: agent_result_key}``. ``agent_result_key``
-    is looked up in ``final_context``; ``"answer"``, ``"success"`` and
-    ``"structured_output"`` also map the matching result attribute."""
+    is looked up in ``outputs`` (the public context of the run); ``"answer"``,
+    ``"success"`` and ``"structured_output"`` also map the matching result attribute."""
     input_mapping: dict[str, str] = Field(default_factory=dict)
     """INPUT mapping ``{agent_context_key: workflow_key}`` passed to
     ``agent.run(task, initial_context=...)`` (only when non-empty)."""
@@ -96,17 +99,31 @@ class AgentStep(WorkflowStep):
                 run = _call_user_callable(self.agent.run, task, **kwargs)
             result = await self._with_timeout(run)
 
+            # DECISION plan-2026-12-09T152531-f2de25c6/D-034
+            # The result is a `RunResult` or a str and nothing else. Do NOT read `final_context` or
+            # `structured_output` through `getattr` with a default: a `RunResult` has neither, so the
+            # mapping of an agent's keys would find nothing and the workflow would go on with the keys
+            # missing and no error. The model instance of `output_schema` is `agent.parsed(result)`.
             answer: Any
             success: bool
             final_context: Any
             structured: Any
             if isinstance(result, str):
                 answer, success, final_context, structured = result, True, {}, None
+            elif isinstance(result, RunResult):
+                answer, success, final_context = (
+                    result.answer,
+                    result.success,
+                    result.outputs,
+                )
+                parsed = getattr(self.agent, "parsed", None)
+                structured = parsed(result) if callable(parsed) else None
             else:
-                answer = getattr(result, "answer", None)
-                success = bool(getattr(result, "success", False))
-                final_context = getattr(result, "final_context", None) or {}
-                structured = getattr(result, "structured_output", None)
+                raise WorkflowStepError(
+                    f"agent returned {type(result).__name__}, not a RunResult (what an Agent "
+                    "returns) or a str: its outputs could not be read",
+                    step_id=self.step_id,
+                )
 
             attrs = {
                 "answer": answer,

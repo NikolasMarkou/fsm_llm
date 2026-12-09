@@ -33,7 +33,6 @@ from fsm_llm.agents import (
 from fsm_llm.agents import __all__ as agents_all
 from fsm_llm.agents import okf as okf_module
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.definitions import AgentTrace
 from fsm_llm.agents.fsm_definitions import build_native_fc_fsm
 from fsm_llm.agents.fsm_definitions.native_fc import native_system_message
 from fsm_llm.agents.okf import (
@@ -48,8 +47,9 @@ from fsm_llm.constants import (
     OKF_READ_PAGE_CHARS,
     OKF_SUMMARY_MAX_ITEMS,
 )
-from fsm_llm.core.codes import Status
+from fsm_llm.core.codes import Status, status_of_stop_reason
 from fsm_llm.core.definitions import OKFError
+from fsm_llm.core.results import RunResult
 from fsm_llm.logging import logger
 from fsm_llm.okf import (
     OKFBundle,
@@ -863,27 +863,39 @@ class TestExportSemanticMemory:
         assert "embedding" not in text
 
 
-def _result(**fields: Any) -> AgentResult:
-    base: dict[str, Any] = {
-        "answer": "Done \x1b[31mred\x1b[0m.",
-        "trace": AgentTrace(
-            tool_calls=[
-                ToolCall(
-                    tool_name="okf_read",
-                    parameters={
-                        "id": "docs/zephyr",
-                        "api_key": "sk-LEAK0123456789abcdef",
-                    },
-                ),
-                ToolCall(tool_name="okf_search", parameters={"query": "x"}),
-            ],
-            total_iterations=3,
-        ),
-        "final_context": {"password": "FCSECRET", "note": "FCLEAK"},
-        "stop_reason": "answered",
-    }
-    base.update(fields)
-    return AgentResult(**base)
+def _result(**fields: Any) -> RunResult:
+    """A finished ``Agent`` run: a ``RunResult`` whose trace is in ``detail`` (the public context is ``outputs``)."""
+    stop = fields.pop("stop_reason", "answered")
+    iterations = fields.pop("iterations", 3)
+    calls = fields.pop(
+        "calls",
+        [
+            {
+                "tool_name": "okf_read",
+                "parameters": {
+                    "id": "docs/zephyr",
+                    "api_key": "sk-LEAK0123456789abcdef",
+                },
+                "reasoning": "",
+            },
+            {"tool_name": "okf_search", "parameters": {"query": "x"}, "reasoning": ""},
+        ],
+    )
+    answer = fields.pop("answer", "Done \x1b[31mred\x1b[0m.")
+    assert not fields, fields
+    status, reason = status_of_stop_reason(stop)
+    return RunResult(
+        status=status,
+        reason=reason,
+        answer=answer,
+        outputs={"password": "FCSECRET", "note": "FCLEAK"},
+        detail={
+            "stop_reason": stop,
+            "iterations_used": iterations,
+            "tools_used": sorted({c["tool_name"] for c in calls}),
+            "trace": {"tool_calls": calls, "total_iterations": iterations},
+        },
+    )
 
 
 class TestExportAgentResult:
@@ -939,12 +951,9 @@ class TestExportAgentResult:
 
     def test_long_trace_and_text_stay_loadable(self, tmp_path: Path):
         calls = [
-            ToolCall(tool_name="t", parameters={"blob": "z" * 5000}) for _ in range(80)
+            {"tool_name": "t", "parameters": {"blob": "z" * 5000}} for _ in range(80)
         ]
-        result = _result(
-            answer="a" * 100_000,
-            trace=AgentTrace(tool_calls=calls, total_iterations=80),
-        )
+        result = _result(answer="a" * 100_000, calls=calls, iterations=80)
         path = export_agent_result(result, tmp_path / "kb", task="q" * 100_000)
         assert path.stat().st_size < 120_000
         text = path.read_text(encoding="utf-8")

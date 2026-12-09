@@ -254,14 +254,13 @@ def _conversation_row(work_dir: Path) -> dict[str, Any]:
 
 
 def _agent_row(pattern: str, work_dir: Path) -> dict[str, Any]:
-    from fsm_llm import agents
+    from fsm_llm.agents import Agent
     from fsm_llm.workflows import agent_step
     from tests import pattern_runs as pr
 
     model = pr.ScriptedModel()
-    agent = getattr(agents, pattern)(
-        pr._tools(many=True), config=pr._config(), llm_interface=model
-    )
+    # the pattern id: the step reads an `Agent` result (`RunResult`); the request bytes are the golden's
+    agent = Agent(pattern, pr._tools(many=True), max_iterations=5, llm_interface=model)
     step = agent_step(
         "work",
         "work",
@@ -312,8 +311,8 @@ def workflow_rows() -> dict[str, Callable[[Path], dict[str, Any]]]:
     return {
         "workflow/llm": _llm_row,
         "workflow/conversation": _conversation_row,
-        "workflow/agent_react": partial(_agent_row, "ReactAgent"),
-        "workflow/agent_plan_execute": partial(_agent_row, "PlanExecuteAgent"),
+        "workflow/agent_react": partial(_agent_row, "react"),
+        "workflow/agent_plan_execute": partial(_agent_row, "plan_execute"),
         "workflow/executable": _executable_row,
         "workflow/parallel": _parallel_row,
         "workflow/retry": _retry_row,
