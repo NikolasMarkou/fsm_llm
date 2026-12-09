@@ -206,7 +206,7 @@ The reasoning orchestrator is the first user: its `execute_reasoning` state is a
 
 ### State Kinds and Executors
 
-A state has exactly one kind, derived from the config it carries: `conversation` (the default: field, bulk and classification extraction, then a reply), `llm` (an `llm` config), `synthesize` (a `synthesize` config) or `call` (a `call` config). `State.kind` returns the name. It is a plain read-only property, not a field: it is absent from `model_dump`, `model_fields` and the JSON schema, so a definition cannot declare it and no `fsm_id` or library digest moves.
+A state has exactly one kind, derived from the config it carries: `conversation` (the default: field, bulk and classification extraction, then a reply), `llm` (an `llm` config), `synthesize` (a `synthesize` config), `call` (a `call` config) or `parallel` (a `parallel` config: several tool calls applied at once in `settle`, one record, `docs/fsm_design.md`, "Applying Several Tools At Once"). `State.kind` returns the name. It is a plain read-only property, not a field: it is absent from `model_dump`, `model_fields` and the JSON schema, so a definition cannot declare it and no `fsm_id` or library digest moves.
 
 The extension point has two halves, and a new kind needs both:
 

@@ -15,8 +15,11 @@ Interface contract (callers: the other ``engine/api`` modules; *api* is an ``API
       ``self._event_log`` and ``self._owns_event_log`` (a test reads these assignments).
     - ``event_scope(api, conversation_id)``: a context manager that binds the turn scope (root id
       = *conversation_id*, frame = stack depth minus one) around one manager call; a shared no-op
-      context with the log off or for an id with no stack (the caller's own lookup raises the
-      public error).
+      context for an id with no stack (the caller's own lookup raises the public error) and with
+      the log off, EXCEPT that a log-off API running under ANOTHER log's scope (a tool or an
+      executable that runs a turn of its own API on a worker thread that copied the Context) runs
+      detached (``runtime.scope.detach``), so its calls are never written into the outer log
+      (plan e2f26d0e D-034; ``start_event_scope`` and ``child_event_scope`` follow the same rule).
     - ``event_stream(api, conversation_id, stream)``: *stream* itself with the log off, else
       ``runtime.scoped_iter`` over it, or ``aio.asteps`` for an async generator (the scope is
       bound only while the stream runs a step, so a stream consumed on another thread or task
@@ -125,12 +128,25 @@ from fsm_llm.runtime import (
     scoped_iter,
     warn_on_failure,
 )
+from fsm_llm.runtime.scope import current_scope, detach
 
 from .budget import logged_limits
 from .surface import _ApiSurface
 
 #: One shared, reusable no-op context for the log-off path.
 _NO_SCOPE: AbstractContextManager[Any] = nullcontext()
+
+
+# DECISION plan-2026-12-08T223831-e2f26d0e/D-034
+# An API with NO event log must not run under the scope of ANOTHER log: a tool or an executable that
+# runs a turn of its own log-less API on a worker thread copied the Context of the outer turn, so its
+# model calls were appended to the outer conversation's log and `resume` failed on them. Do NOT leave
+# the shared no-op for that case (it inherits the outer scope), do NOT detach when no scope is bound
+# (the log-off path stays one ContextVar read and nothing else), and do NOT bind the outer scope
+# again for the inner API: its records are its own or nobody's. See decisions.md D-034.
+def _log_off() -> AbstractContextManager[Any]:
+    """The context a log-off API runs a turn in: the shared no-op, or ``detach`` under a scope."""
+    return _NO_SCOPE if current_scope() is None else detach()
 
 
 def open_event_log(
@@ -160,7 +176,9 @@ def _scope_of(api: _ApiSurface, conversation_id: str) -> TurnScope | None:
 def event_scope(api: _ApiSurface, conversation_id: str) -> AbstractContextManager[Any]:
     """Return the context manager that binds the turn scope (see the module docstring)."""
     scope = _scope_of(api, conversation_id)
-    return _NO_SCOPE if scope is None else activate(scope)
+    if scope is not None:
+        return activate(scope)
+    return _log_off() if getattr(api, "_event_log", None) is None else _NO_SCOPE
 
 
 _Stream = TypeVar("_Stream", AsyncGenerator[str, None], Iterator[str])
@@ -182,7 +200,7 @@ def child_event_scope(
     """Return the context manager that binds the scope of the frame a push is adding."""
     log = getattr(api, "_event_log", None)
     if log is None:
-        return _NO_SCOPE
+        return _log_off()
     with api._stack_lock:
         stack = api.conversation_stacks.get(conversation_id)
         frame = len(stack) if stack else None
@@ -205,7 +223,11 @@ def start_event_scope(api: _ApiSurface, conversation_id: str | None) -> Iterator
     """Bind frame 0 of *conversation_id* around a start (a no-op for ``None``); a failure of
     the start releases the writer, and the failure is re-raised."""
     log = getattr(api, "_event_log", None)
-    if log is None or conversation_id is None:
+    if log is None:
+        with _log_off():
+            yield
+        return
+    if conversation_id is None:
         yield
         return
     try:
