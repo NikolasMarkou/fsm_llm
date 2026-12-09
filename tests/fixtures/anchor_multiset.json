@@ -2444,6 +2444,11 @@
       "delta": 1,
       "reason": "plan f2de25c6 step 1.1: D-019 anchor on the three seams of FsmInstance.arun",
       "token": "plan-2026-12-09T152531-f2de25c6/D-019"
+    },
+    {
+      "delta": 1,
+      "reason": "plan f2de25c6 step 1.2: the D-007 forced-stop-flag comment of plan c1d5bfbc moved with the seed into agents/agent.py (one token added; the base.py one stays until the old class is deleted)",
+      "token": "plan-2026-09-24T091842-c1d5bfbc/D-007"
     }
   ]
 }

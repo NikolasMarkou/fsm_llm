@@ -63,6 +63,7 @@ from fsm_llm.tools import (
 
 from .__version__ import __version__
 from .adapt import ADaPTAgent
+from .agent import Agent
 from .agent_graph import AgentGraph, AgentGraphBuilder
 from .agent_skills import create_skill_tools
 from .auto_memory import (
@@ -360,6 +361,7 @@ EXECUTABLE_KINDS.register("pattern", _pattern_adapter, override=True)
 
 __all__ = [
     # Main classes
+    "Agent",
     "BaseAgent",
     "ReactAgent",
     "REWOOAgent",

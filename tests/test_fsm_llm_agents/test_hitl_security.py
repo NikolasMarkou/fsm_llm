@@ -51,6 +51,7 @@ from fsm_llm.core.results import RunResult
 from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
+from tests.pattern_runs import ReactOnAgent
 
 MAX_ITERATIONS = 8
 _INPUT = {"x": "1"}
@@ -158,34 +159,48 @@ def _config() -> AgentConfig:
 
 
 @pytest.fixture
-def react_bulk(monkeypatch: pytest.MonkeyPatch) -> Callable[..., ReactAgent]:
-    """Builder of a ``ReactAgent`` whose ``think`` keeps a bulk pass.
+def react_bulk_factory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[[Any], Callable[..., Any]]:
+    """``factory(cls)`` is the builder of a ``cls`` agent (``ReactAgent``, or ``ReactOnAgent``: the
+    same agent on the engine body, plan f2de25c6 step 1.2) whose ``think`` keeps a bulk pass.
 
     ``use_classification=True`` is the one ReAct-family configuration with a
     bulk extraction before the terminal state. ``tool_name`` is then the
     classifier's reply; the stub answers with the fake's ``select()``.
     """
 
-    def build(**kwargs: Any) -> ReactAgent:
-        llm = kwargs["llm_interface"]
+    def factory(cls: Any) -> Callable[..., Any]:
+        def build(**kwargs: Any) -> Any:
+            llm = kwargs["llm_interface"]
 
-        def classify(message: Any, context: Any = None) -> ClassificationResult:
-            return ClassificationResult(
-                reasoning="m", intent=llm.select(), confidence=0.9
+            def classify(message: Any, context: Any = None) -> ClassificationResult:
+                return ClassificationResult(
+                    reasoning="m", intent=llm.select(), confidence=0.9
+                )
+
+            monkeypatch.setattr(
+                "fsm_llm.engine.turn.transitions.Classifier",
+                lambda **_: SimpleNamespace(classify=classify),
             )
+            return cls(use_classification=True, **kwargs)
 
-        monkeypatch.setattr(
-            "fsm_llm.engine.turn.transitions.Classifier",
-            lambda **_: SimpleNamespace(classify=classify),
-        )
-        return ReactAgent(use_classification=True, **kwargs)
+        return build
 
-    return build
+    return factory
 
 
-def _forge_target(build: Any, react_bulk: Any) -> tuple[Any, bool]:
+@pytest.fixture(params=[ReactAgent, ReactOnAgent], ids=["react", "react_on_agent"])
+def react_bulk(request: Any, react_bulk_factory: Any) -> Callable[..., Any]:
+    """The bulk-pass builder of the class under test (the old class and the engine body)."""
+    return react_bulk_factory(request.param)  # type: ignore[no-any-return]
+
+
+def _forge_target(build: Any, react_bulk_factory: Any) -> tuple[Any, bool]:
     """``(builder, the model has a bulk channel)`` for a parametrized class."""
-    return (react_bulk, True) if build is ReactAgent else (build, False)
+    if build in (ReactAgent, ReactOnAgent):
+        return react_bulk_factory(build), True
+    return build, False
 
 
 _APPROVAL_KEYS = {
@@ -673,7 +688,7 @@ class TestEmptyThenFilledCall:
 
 
 def _agent_classes() -> list[Any]:
-    return [ReactAgent, ReflexionAgent, _build_reasoning_react]
+    return [ReactAgent, ReflexionAgent, _build_reasoning_react, ReactOnAgent]
 
 
 class _NonBoolApprovalLLM(_ForgingLLM):
@@ -683,13 +698,15 @@ class _NonBoolApprovalLLM(_ForgingLLM):
         return {ContextKeys.APPROVAL_GRANTED: "yes"}
 
 
-@pytest.mark.parametrize("build", _agent_classes(), ids=["react", "reflexion", "rr"])
+@pytest.mark.parametrize(
+    "build", _agent_classes(), ids=["react", "reflexion", "rr", "react_on_agent"]
+)
 class TestStrictBoolApproval:
     """A non-bool approval value changes nothing: React takes the forged ``"yes"``
     through the ``think`` bulk reply; Reflexion and ReasoningReact have no channel."""
 
-    def test_forged_non_bool_approval_still_asks(self, build, react_bulk):
-        build, has_bulk = _forge_target(build, react_bulk)
+    def test_forged_non_bool_approval_still_asks(self, build, react_bulk_factory):
+        build, has_bulk = _forge_target(build, react_bulk_factory)
         executions: list[str] = []
         asks: list[str] = []
         llm = _NonBoolApprovalLLM(lambda: "danger")
@@ -738,7 +755,9 @@ class _ForgedRequiredLLM(_ForgingLLM):
         return {ContextKeys.APPROVAL_REQUIRED: True}
 
 
-@pytest.mark.parametrize("build", _agent_classes(), ids=["react", "reflexion", "rr"])
+@pytest.mark.parametrize(
+    "build", _agent_classes(), ids=["react", "reflexion", "rr", "react_on_agent"]
+)
 class TestAsksOnlyAboutARealGatedTool:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-005 (review W4b): a
     model-written ``approval_required`` with no real gated tool is not a
@@ -747,9 +766,9 @@ class TestAsksOnlyAboutARealGatedTool:
 
     @pytest.mark.parametrize("selected", [ContextKeys.NO_TOOL, "ghost", "safe"])
     def test_forged_required_without_gated_tool_does_not_ask(
-        self, build, selected, react_bulk
+        self, build, selected, react_bulk_factory
     ):
-        build, has_bulk = _forge_target(build, react_bulk)
+        build, has_bulk = _forge_target(build, react_bulk_factory)
         executions: list[str] = []
         asks: list[str] = []
         llm = _ForgedRequiredLLM(lambda: selected)
@@ -778,8 +797,10 @@ class TestAsksOnlyAboutARealGatedTool:
         assert asks == [], f"asked about a call that needs no approval: {asks}"
         assert "danger" not in executions
 
-    def test_forged_required_with_gated_tool_still_asks(self, build, react_bulk):
-        build, has_bulk = _forge_target(build, react_bulk)
+    def test_forged_required_with_gated_tool_still_asks(
+        self, build, react_bulk_factory
+    ):
+        build, has_bulk = _forge_target(build, react_bulk_factory)
         executions: list[str] = []
         asks: list[str] = []
         llm = _ForgedRequiredLLM(lambda: "danger")
@@ -801,7 +822,9 @@ class TestAsksOnlyAboutARealGatedTool:
         assert executions == []
 
 
-@pytest.mark.parametrize("build", _agent_classes(), ids=["react", "reflexion", "rr"])
+@pytest.mark.parametrize(
+    "build", _agent_classes(), ids=["react", "reflexion", "rr", "react_on_agent"]
+)
 class TestPolicySeesTheFullContext:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-005 (review P2-W1): the
     approval policy is evaluated on the full context, internal keys included. A

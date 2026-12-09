@@ -87,7 +87,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 from fsm_llm.agents.base import caller_prompt_keys, pattern_run_output_keys
@@ -118,7 +118,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.core.definitions.expand import is_template
 from fsm_llm.core.definitions.limits import DEFAULT_PARALLEL_RESULT_KEY
-from fsm_llm.tools import smart_truncate
+from fsm_llm.tools import ToolRegistry, smart_truncate
 
 if TYPE_CHECKING:
     from .pattern_agent import PatternAgent
@@ -132,7 +132,9 @@ __all__ = [
     "carried_cut_off",
     "cut_observations",
     "graph_api_kwargs",
+    "graph_definition",
     "graph_fsm",
+    "graph_options",
     "graph_run_output_keys",
     "graph_step_ceiling",
     "is_graph_pattern",
@@ -409,18 +411,60 @@ def cut_observations(api: Any, conversation_id: str) -> None:
         api.update_context(conversation_id, update)
 
 
-def _graph_options(agent: PatternAgent) -> dict[str, Any]:
-    """The caller's resolved options plus the agent's own ``max_iterations`` and ``max_reflections``."""
-    declared = agent.envelope.body.options_schema.properties
-    options = dict(agent._options)
+def graph_options(
+    envelope: PatternEnvelope, options: Mapping[str, Any], max_iterations: int
+) -> dict[str, Any]:
+    """The caller's resolved *options* plus the run's own ``max_iterations`` and ``max_reflections``.
+
+    Contract (callers: ``graph_fsm`` and ``agents.agent.Agent``): *envelope* is a graph pattern,
+    *options* its resolved options, *max_iterations* the run's limit; returns a new dict, raises
+    ``AgentError`` for a bad extra-keys option (``check_wrapped``).
+    """
+    declared = envelope.body.options_schema.properties
+    out = dict(options)
     # duplicate extra keys given by id are dropped here, as the classes drop them: the template
     # would refuse to expand them
-    options.update(check_wrapped(agent.envelope, options))
+    out.update(check_wrapped(envelope, out))
     if "max_iterations" in declared:
-        options["max_iterations"] = agent.config.max_iterations
+        out["max_iterations"] = max_iterations
     if "max_reflections" in declared:
-        options.setdefault("max_reflections", Defaults.MAX_REFLECTIONS)
-    return options
+        out.setdefault("max_reflections", Defaults.MAX_REFLECTIONS)
+    return out
+
+
+def graph_definition(
+    envelope: PatternEnvelope,
+    *,
+    tools: ToolRegistry | None,
+    approval: bool,
+    options: Mapping[str, Any],
+    output_schema: type | None,
+    task: str,
+    initial_context: Mapping[str, Any] | None,
+    hidden: Collection[str],
+    text_variables: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """The instantiated FSM of one graph run: ``pattern_fsm`` over the options a run derives.
+
+    Contract (callers: ``graph_fsm`` and ``agents.agent.Agent``): *options* are the output of
+    ``graph_options``; *approval* selects the ``approval`` variant (the caller's one HITL predicate);
+    *hidden* are the keys left out of the field prompt keys; *text_variables* are the agent's own
+    texts, merged after the derived ones. Returns the FSM dict; raises ``AgentError``.
+    """
+    variables: dict[str, str] = {}
+    if "tool_names" in envelope.variables and tools is not None:
+        variables["tool_names"] = ", ".join(t.name for t in tools.list_tools())
+    variables.update(text_variables or {})
+    return pattern_fsm(
+        envelope,
+        tools=tools,
+        task_description=task[: Defaults.MAX_TASK_PREVIEW_LENGTH],
+        approval=approval,
+        options=options,
+        output_schema=output_schema,
+        context_keys=caller_prompt_keys(initial_context, hidden),
+        variables=variables,
+    )
 
 
 def graph_fsm(
@@ -435,22 +479,18 @@ def graph_fsm(
     if not applied_primitives(agent.envelope):
         refuse_execute_without_gated(agent.tools)
     envelope = agent.envelope
-    variables: dict[str, str] = {}
-    if "tool_names" in envelope.variables and agent.tools is not None:
-        variables["tool_names"] = ", ".join(t.name for t in agent.tools.list_tools())
-    # the agent's own texts (a pattern's system message, D-027 of plan a555dcfe), merged after
-    variables.update(agent._text_variables() or {})
     hidden = graph_run_output_keys(envelope)
     if applied_primitives(envelope):
         # the pattern's own outputs stay out of the field prompt keys
         hidden |= pattern_run_output_keys(agent)
-    return pattern_fsm(
+    return graph_definition(
         envelope,
         tools=agent.tools,
-        task_description=task[: Defaults.MAX_TASK_PREVIEW_LENGTH],
         approval=agent._hitl_active,
-        options=_graph_options(agent),
+        options=graph_options(envelope, agent._options, agent.config.max_iterations),
         output_schema=agent.config.output_schema,
-        context_keys=caller_prompt_keys(initial_context, hidden),
-        variables=variables,
+        task=task,
+        initial_context=initial_context,
+        hidden=hidden,
+        text_variables=agent._text_variables(),
     )

@@ -123,9 +123,14 @@ def _run(
     tool_input: dict[str, Any],
     *,
     approver: HumanInTheLoop | None = None,
+    no_approver: bool = False,
     **script: Any,
 ) -> tuple[Any, runs.ScriptedModel]:
     model = runs.ScriptedModel(tool, tool_input=tool_input, **script)
+    if approver is None and document == "react" and not no_approver:
+        # `Agent` refuses a flagged tool with nobody to ask at construction (D-020 of plan f2de25c6), so a
+        # row that is not about that refusal gives it an approver that is never reached for its tool
+        approver = HumanInTheLoop(approval_callback=lambda request: False)
     agent = runs.graph_agent(
         runs.graph_doc(document),
         tools=shop.tools,
@@ -356,15 +361,25 @@ class TestApproval:
     @pytest.mark.parametrize("document", ["react", "reflexion"])
     def test_a_flagged_tool_with_no_approver_never_runs(self, document):
         shop = _Shop()
-        _run(
-            document,
-            shop,
-            "convert",
-            {"amount": 5, "unit": "km"},
-            approver=None,
-            terminate_at=None,
-            pass_at=None,
-        )
+
+        def run() -> Any:
+            return _run(
+                document,
+                shop,
+                "convert",
+                {"amount": 5, "unit": "km"},
+                approver=None,
+                no_approver=True,
+                terminate_at=None,
+                pass_at=None,
+            )
+
+        if document == "react":
+            # `Agent` fails closed earlier than the template: nobody could be asked, so it never starts
+            with pytest.raises(AgentError, match="nobody can approve"):
+                run()
+        else:
+            run()
         assert shop.calls == []
         assert shop.asks == []
 

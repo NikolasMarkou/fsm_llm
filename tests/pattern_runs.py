@@ -76,6 +76,7 @@ from fsm_llm.core.definitions import (
     LLMResponseError,
     ResponseGenerationResponse,
 )
+from fsm_llm.core.results import RunResult
 from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import hash_embed
@@ -562,6 +563,16 @@ def graph_agent(
     carries a ``template`` header, plan b6b24aef) runs on ``GraphAgent`` with the *variants* given. The
     signature is the same, so a row built on it compares the two paths unchanged.
     """
+    if not isinstance(pattern, str) and pattern.stem == "react":
+        # the react rows run on the one engine body (plan f2de25c6 step 1.2) and read the
+        # ``AgentResult`` surface; the other graph templates stay on the prototype until their ports
+        return ReactOnAgent(
+            tools,
+            config or _config(),
+            approver,
+            llm_interface=model,
+            options=dict(options or {}),
+        )
     if not isinstance(pattern, str) and _is_graph_document(pattern):
         return GraphAgent(
             pattern,
@@ -582,6 +593,131 @@ def graph_agent(
         callables=dict(callables or {}),
         llm_interface=model,
     )
+
+
+class _ViaAgent(A.AgentResult):
+    """An ``AgentResult`` built from the ``RunResult`` of an ``Agent`` run (its trace holds a mark per key)."""
+
+
+class ReactOnAgent:
+    """The constructor and the result surface of ``ReactAgent`` over ``Agent`` (plan f2de25c6 step 1.2).
+
+    A proof tool of the strangler: the HITL and trust rows that build a ``ReactAgent`` and read an
+    ``AgentResult`` run unchanged on the engine body through this class. ``ReactOnAgent(tools, config=None,
+    hitl=None, use_classification=False, **api_kwargs)`` builds ``Agent("react", ...)`` (the config
+    fields the caller set become keywords; an API keyword ``Agent`` has no home for, such as
+    ``handler_timeout``, is the ``TypeError`` of ``Agent`` itself, so a row that needs one fails visibly).
+    ``run(task, initial_context=None)`` returns an ``AgentResult`` built from the ``RunResult``
+    (``final_context`` is ``outputs``); an engine stop that has no stop reason (a spent budget or a
+    cancel, the VALUES of D-004) keeps its ``status`` and ``reason``. Other attributes are the agent's.
+    """
+
+    def __init__(
+        self,
+        tools: ToolRegistry | None = None,
+        config: AgentConfig | None = None,
+        hitl: HumanInTheLoop | None = None,
+        use_classification: bool = False,
+        options: Mapping[str, Any] | None = None,
+        **api_kwargs: Any,
+    ) -> None:
+        from fsm_llm.agents.agent import Agent
+
+        settings: dict[str, Any] = {}
+        if config is not None:
+            for name in config.model_fields_set:
+                if name in _AGENT_SETTINGS:
+                    settings[name] = getattr(config, name)
+        self.agent = Agent(
+            "react",
+            tools,
+            hitl=hitl,
+            options={
+                **(options or {}),
+                **({"classification": True} if use_classification else {}),
+            }
+            or None,
+            **settings,
+            **api_kwargs,
+        )
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.__dict__["agent"], name)
+
+    def _on_loop_iteration(
+        self, api: Any, conversation_id: str, iteration: int
+    ) -> None:
+        """What a row replaces to see every step (the hook of ``PatternAgent``): called before each step."""
+
+    def _create_api(self, fsm_def: dict[str, Any]) -> Any:
+        """What a row replaces to see the FSM of the run (the API factory of ``PatternAgent``): called with the
+        definition as a dict before the run starts; its result is not used."""
+
+    def run(
+        self, task: str, initial_context: dict[str, Any] | None = None
+    ) -> A.AgentResult:
+        from fsm_llm.engine.executables.adapters import FsmInstance
+
+        adapter = self
+
+        class Spy(FsmInstance):
+            async def arun(self, inputs: Any, *, setup: Any = None, **kw: Any) -> Any:
+                adapter._create_api(
+                    self.definition.model_dump(mode="json", exclude_none=True)
+                )
+
+                def wrapped(api: Any) -> Any:
+                    hook = setup(api) if setup is not None else None
+
+                    def before(conversation_id: str, step: int) -> None:
+                        if hook is not None:
+                            hook(conversation_id, step)
+                        adapter._on_loop_iteration(api, conversation_id, step)
+
+                    return before
+
+                return await super().arun(inputs, setup=wrapped, **kw)
+
+        with mock.patch("fsm_llm.agents.agent.FsmInstance", Spy):
+            result = self.agent.run(task, initial_context)
+        return self.as_agent_result(result)
+
+    def as_agent_result(self, result: RunResult) -> A.AgentResult:
+        """The ``AgentResult`` view of *result* (the fields ``ReactAgent`` rows read)."""
+        from fsm_llm.agents.constants import StopReason
+        from fsm_llm.agents.definitions import AgentTrace
+
+        detail = result.detail
+        stop = detail.get("stop_reason")
+        fields: dict[str, Any] = {
+            "answer": result.answer or "",
+            "final_context": dict(result.outputs),
+            "structured_output": self.agent.parsed(result),
+            "trace": AgentTrace(**detail["trace"])
+            if "trace" in detail
+            else AgentTrace(),
+        }
+        if stop is not None:
+            return _ViaAgent(stop_reason=StopReason.from_string(stop), **fields)
+        return _ViaAgent(status=result.status, reason=result.reason, **fields)
+
+
+#: The ``AgentConfig`` fields ``ReactOnAgent`` hands to ``Agent`` when the caller set them.
+_AGENT_SETTINGS = frozenset(
+    {
+        "model",
+        "max_iterations",
+        "timeout_seconds",
+        "temperature",
+        "max_tokens",
+        "max_history_size",
+        "enable_prompt_cache",
+        "output_schema",
+        "transition_config",
+        "instructions",
+        "auto_summarize_after",
+    }
+)
 
 
 def graph_pattern_agent(
@@ -894,7 +1030,13 @@ def _outcome(result: Any) -> dict[str, Any]:
         "answer": normalise(str(result.answer)),
         "status": str(getattr(result.status, "value", result.status)),
         "stop_reason": str(getattr(result.stop_reason, "value", result.stop_reason)),
-        "tools": [[c.tool_name, c.parameters] for c in trace.tool_calls],
+        "tools": [
+            [
+                c.tool_name,
+                list(c.parameters) if isinstance(result, _ViaAgent) else c.parameters,
+            ]
+            for c in trace.tool_calls
+        ],
     }
 
 

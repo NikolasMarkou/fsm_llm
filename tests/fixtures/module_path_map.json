@@ -954,6 +954,7 @@
     "fsm_llm.agents.__version__",
     "fsm_llm.agents.adapt",
     "fsm_llm.agents.adapt_subtasks",
+    "fsm_llm.agents.agent",
     "fsm_llm.agents.agent_graph",
     "fsm_llm.agents.agent_skills",
     "fsm_llm.agents.auto_memory",

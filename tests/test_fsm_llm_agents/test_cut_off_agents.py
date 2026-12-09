@@ -29,6 +29,7 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
 from fsm_llm.testing import PromptGroundedLLM
+from tests.pattern_runs import ReactOnAgent
 from tests.test_fsm_llm_agents.test_advance_driver import (
     _ANSWER,
     _FACTS,
@@ -115,10 +116,22 @@ class _CutFirstToolNameLLM(PromptGroundedLLM):
         return super().extract_field(request)
 
 
-def _react(llm: PromptGroundedLLM, runs: list[str]) -> ReactAgent:
-    return ReactAgent(tools=_registry(runs), llm_interface=llm)
+#: The class ``_react`` builds: the old ``ReactAgent`` and the same agent on the engine body (``Agent``,
+#: plan f2de25c6 step 1.2); the ``react_class`` fixture sets it per row.
+_REACT: Any = ReactAgent
 
 
+@pytest.fixture(params=[ReactAgent, ReactOnAgent], ids=["react", "react_on_agent"])
+def react_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.setattr(f"{__name__}._REACT", request.param)
+    return request.param
+
+
+def _react(llm: PromptGroundedLLM, runs: list[str]) -> Any:
+    return _REACT(tools=_registry(runs), llm_interface=llm)
+
+
+@pytest.mark.usefixtures("react_class")
 class TestReactFinalReplyCut:
     def test_a_normal_run_is_unchanged(self):
         runs: list[str] = []
@@ -177,7 +190,7 @@ class TestReactFinalReplyCut:
         )
         from fsm_llm.agents import AgentConfig
 
-        agent = ReactAgent(
+        agent = _REACT(
             tools=_registry(runs),
             config=AgentConfig(max_iterations=3),
             llm_interface=llm,
@@ -377,6 +390,7 @@ class TestTheAnswerSourceDecidesTruncation:
         assert result.answer == _stage(1)
         assert (result.success, result.stop_reason) == (True, StopReason.ANSWERED)
 
+    @pytest.mark.usefixtures("react_class")
     def test_react_cut_final_reply_is_still_truncated(self):
         """RED guard: the answer IS the reply, so the cut still counts."""
         llm = _CutReplyLLM(

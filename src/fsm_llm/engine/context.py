@@ -30,8 +30,9 @@ Interface contract:
   (``engine.kinds.primitives``) for the ``call`` states of a run. ``api_settings`` is a mapping
   of the settings of the run's own ``API`` that no other field carries, read-only after
   construction (a copy, so a later change of the caller's dict changes nothing): ONLY
-  ``max_history_size`` (an ``int`` of at least 1, never a ``bool``) and ``transition_config`` (a
-  ``TransitionEvaluatorConfig``); any other key, above all the five that ``API`` must never take
+  ``max_history_size`` (an ``int`` of at least 1, never a ``bool``), ``transition_config`` (a
+  ``TransitionEvaluatorConfig``) and ``handler_timeout`` (finite seconds above 0, never a ``bool``;
+  plan f2de25c6 D-020); any other key, above all the five that ``API`` must never take
   from a context (``tools``, ``approver``, ``llm_interface``, ``event_log``, ``targets``), is a
   ``ValueError`` naming it, and a value that is not a mapping a ``TypeError``. ``derive`` and
   ``dataclasses.replace`` carry it. A context holds no approver and no approval grant. A
@@ -84,6 +85,7 @@ and ``engine/__init__.py`` import nothing of it (the laziness table pins that).
 from __future__ import annotations
 
 import dataclasses
+import math
 import os
 import threading
 from collections.abc import Callable, Mapping
@@ -354,7 +356,7 @@ class RunContext:
 #: The settings of the run's own ``API`` a context may carry (plan f2de25c6 D-003). Everything else
 #: an ``API`` takes is either another field of the context or host authority (``tools``,
 #: ``approver``), never a context's.
-API_SETTINGS = ("max_history_size", "transition_config")
+API_SETTINGS = ("max_history_size", "transition_config", "handler_timeout")
 
 
 def _checked_api_settings(settings: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -377,6 +379,17 @@ def _checked_api_settings(settings: Mapping[str, Any]) -> Mapping[str, Any]:
         raise ValueError(
             f"api_settings max_history_size must be an int of at least 1, got {size!r}"
         )
+    if "handler_timeout" in copy:
+        seconds = copy["handler_timeout"]
+        if (
+            isinstance(seconds, bool)
+            or not isinstance(seconds, (int, float))
+            or not math.isfinite(seconds)
+            or seconds <= 0
+        ):
+            raise ValueError(
+                f"api_settings handler_timeout must be finite seconds above 0, got {seconds!r}"
+            )
     if "transition_config" in copy and not isinstance(
         copy["transition_config"], TransitionEvaluatorConfig
     ):

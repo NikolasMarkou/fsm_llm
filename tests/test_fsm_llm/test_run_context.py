@@ -82,8 +82,9 @@ class TestRunContextFields:
 
 
 class TestApiSettings:
-    """``RunContext.api_settings`` (plan f2de25c6 step 1.1, D-003): the allow-listed settings of the
-    run's own ``API`` (``max_history_size`` and ``transition_config``), frozen, carried by ``derive``."""
+    """``RunContext.api_settings`` (plan f2de25c6 step 1.1, D-003, D-020): the allow-listed settings of the
+    run's own ``API`` (``max_history_size``, ``transition_config``, ``handler_timeout``), frozen, carried
+    by ``derive``."""
 
     def test_a_bare_context_has_none(self) -> None:
         assert RunContext().api_settings is None
@@ -142,6 +143,20 @@ class TestApiSettings:
     def test_a_bad_history_size_is_refused(self, bad: object) -> None:
         with pytest.raises(ValueError, match="max_history_size"):
             RunContext(api_settings={"max_history_size": bad})
+
+    def test_a_handler_timeout_is_kept(self) -> None:
+        context = RunContext(api_settings={"handler_timeout": 0.5})
+        assert dict(context.api_settings or {}) == {"handler_timeout": 0.5}
+        assert dict(
+            RunContext(api_settings={"handler_timeout": 3}).api_settings or {}
+        ) == {"handler_timeout": 3}
+
+    @pytest.mark.parametrize(
+        "bad", [0, -1, 0.0, True, float("inf"), float("nan"), "5", None]
+    )
+    def test_a_bad_handler_timeout_is_refused(self, bad: object) -> None:
+        with pytest.raises(ValueError, match="handler_timeout"):
+            RunContext(api_settings={"handler_timeout": bad})
 
     @pytest.mark.parametrize("bad", [{}, "strict", 1, None])
     def test_a_transition_config_that_is_none_of_the_evaluator_config_is_refused(

@@ -45,7 +45,19 @@ from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolCall, ToolRegistry
+from tests.pattern_runs import ReactOnAgent
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
+
+#: The class the react rows of this module build: the old ``ReactAgent`` and the same agent on the engine
+#: body (``Agent``, plan f2de25c6 step 1.2); the ``react_class`` fixture sets it per row.
+_REACT: Any = ReactAgent
+
+
+@pytest.fixture(params=[ReactAgent, ReactOnAgent], ids=["react", "react_on_agent"])
+def react_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.setattr(f"{__name__}._REACT", request.param)
+    return request.param
+
 
 _INPUT = {"x": "1"}
 _FORGED_GRANT = {
@@ -134,8 +146,8 @@ class _Harness:
         self.asks.append(request.tool_name)
         return False
 
-    def react(self, select_tool: bool = True) -> ReactAgent:
-        return ReactAgent(
+    def react(self, select_tool: bool = True) -> Any:
+        return _REACT(
             tools=self.registry,
             config=AgentConfig(model="mock/model", max_iterations=6),
             hitl=HumanInTheLoop(
@@ -155,6 +167,7 @@ def test_tool_counts_real_invocations():
     assert harness.runs == ["1"]
 
 
+@pytest.mark.usefixtures("react_class")
 class TestForgedDriverGrant:
     """SEC-01: a forged ``_approval_granted`` in caller context never runs a
     gated tool; the callback is asked for the model's own selection."""
@@ -187,6 +200,7 @@ class TestForgedDriverGrant:
         assert result.final_context.get(ContextKeys.TOOL_NAME) != "danger"
 
 
+@pytest.mark.usefixtures("react_class")
 class TestForgedRunOutputs:
     """LOOP-12: forged evidence and termination keys do not become the run's
     answer or evidence."""
@@ -694,8 +708,8 @@ def _reflexion(**kwargs: Any) -> Any:
     return ReflexionAgent(**kwargs)
 
 
-_HITL_AGENTS = [ReactAgent, _reflexion, _reasoning_react]
-_HITL_IDS = ["react", "reflexion", "reasoning_react"]
+_HITL_AGENTS = [ReactAgent, _reflexion, _reasoning_react, ReactOnAgent]
+_HITL_IDS = ["react", "reflexion", "reasoning_react", "react_on_agent"]
 
 
 class TestFlagDerivedApproval:
@@ -986,6 +1000,7 @@ class TestNoHitlPatternsRefuseGatedTools:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("react_class")
 class TestTimedOutApprovedCallRunsOnce:
     """Real ``ReactAgent`` run with ``handler_timeout``: the approved tool blocks past the
     timeout. Its outcome is unknown: it is asked for once and never run again."""
@@ -1019,7 +1034,7 @@ class TestTimedOutApprovedCallRunsOnce:
             harness.asks.append(request.tool_name)
             return next(answers, False)
 
-        agent = ReactAgent(
+        agent = _REACT(
             tools=harness.registry,
             config=AgentConfig(model="mock/model", max_iterations=6),
             hitl=HumanInTheLoop(approval_callback=decide),
@@ -1259,6 +1274,7 @@ def _security_review_fixes_safe_registry() -> ToolRegistry:
     return registry
 
 
+@pytest.mark.usefixtures("react_class")
 class TestFlaggedToolsFailClosed:
     @pytest.mark.parametrize("cls", _HITL_AGENTS, ids=_HITL_IDS)
     @pytest.mark.parametrize("hitl", [None, "empty"], ids=["no_hitl", "empty_hitl"])
@@ -1317,8 +1333,10 @@ class TestFlaggedToolsFailClosed:
         assert runs == []
 
     def test_run_stream_refuses_too(self):
+        if not hasattr(_REACT, "run_stream"):
+            pytest.skip("Agent has no stream (D-007 of plan f2de25c6)")
         registry = _security_review_fixes_safe_registry()
-        agent = ReactAgent(
+        agent = _REACT(
             tools=registry, config=_cfg(), llm_interface=_SelectOnceLLM(True)
         )
         registry.register_function(
@@ -1327,11 +1345,23 @@ class TestFlaggedToolsFailClosed:
         with pytest.raises(AgentError, match="danger"):
             list(agent.run_stream("do it"))
 
+    def test_run_refuses_a_flagged_tool_registered_after_construction(self):
+        # the property of the stream row above on `run`, the only run name of `Agent` (D-007 of plan f2de25c6)
+        registry = _security_review_fixes_safe_registry()
+        agent = _REACT(
+            tools=registry, config=_cfg(), llm_interface=_SelectOnceLLM(True)
+        )
+        registry.register_function(
+            lambda x: x, name="danger", description="d", requires_approval=True
+        )
+        with pytest.raises(AgentError, match="danger"):
+            agent.run("do it")
+
     def test_policy_without_callback_still_constructs(self):
         # An explicit policy owns its decision (D-004); a call it gates raises
         # ApprovalDeniedError instead.
         harness = _Harness()
-        ReactAgent(
+        _REACT(
             tools=harness.registry,
             config=_cfg(),
             hitl=HumanInTheLoop(approval_policy=lambda call, ctx: True),
@@ -1340,7 +1370,7 @@ class TestFlaggedToolsFailClosed:
 
     def test_callback_only_constructs_and_asks(self):
         harness = _Harness()
-        agent = ReactAgent(
+        agent = _REACT(
             tools=harness.registry,
             config=_cfg(),
             hitl=HumanInTheLoop(approval_callback=harness.deny),
