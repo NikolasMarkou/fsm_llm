@@ -40,7 +40,6 @@ Interface contract:
 from __future__ import annotations
 
 import copy
-import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from functools import partial
 from typing import Any
@@ -78,20 +77,20 @@ from fsm_llm.agents.pattern_primitives import (
 )
 from fsm_llm.agents.pattern_tools import records_results
 from fsm_llm.agents.run_hooks import (
-    RUN_ATTEMPT,
-    RUN_DEADLINE,
     RUN_RESULT,
-    RUN_SEED,
-    RUN_TASK,
     HookContext,
     Retry,
 )
+from fsm_llm.agents.run_hooks.drive import (
+    hook_calls,
+    hook_write,
+    open_scope,
+    run_after,
+)
 from fsm_llm.agents.run_hooks.hooks import RETRY_HOOKS
-from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.core.definitions.executable_pattern import PatternBody
-from fsm_llm.engine.executables.namespaces import HANDLERS
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.handlers import HandlerErrorMode
 from fsm_llm.logging import logger
@@ -480,13 +479,8 @@ class PatternAgent(BaseAgent):
     ) -> None:
         """Put what the hooks and a private primitive read of an attempt into its scope: the task, the
         attempt number, the caller's ``initial_context`` and the instant its wall clock runs out."""
-        hooks.scope.update(
-            {
-                RUN_TASK: task,
-                RUN_ATTEMPT: attempt,
-                RUN_SEED: initial_context,
-                RUN_DEADLINE: time.monotonic() + self.config.timeout_seconds,
-            }
+        open_scope(
+            hooks.scope, task, attempt, initial_context, self.config.timeout_seconds
         )
 
     # DECISION plan-2026-11-24T043150-a555dcfe/D-032
@@ -556,13 +550,9 @@ class PatternAgent(BaseAgent):
     ) -> Iterator[Callable[..., Any]]:
         """The hooks of the file at position *at*, each built when reached from its registered
         factory (a context is made only when some hook is bound there)."""
-        bound = [hook for hook in self.envelope.body.run.hooks if hook.at == at]
-        context = (hooks or self._hook_context()) if bound else None
-        for hook in bound:
-            call = HANDLERS.resolve(hook.hook)(context, hook)
-            if not callable(call):
-                raise AgentError(f"{hook.hook!r} is not a hook")
-            yield call
+        return hook_calls(
+            self.envelope.body.run.hooks, at, lambda: hooks or self._hook_context()
+        )
 
     def _before_run(self, task: str) -> str:
         """The task the attempts run on: the ``before_run`` hooks applied in declared order."""
@@ -582,13 +572,7 @@ class PatternAgent(BaseAgent):
         """Call the file's ``after_run`` hooks, in declared order, each built from this attempt's
         context; the first ``Retry`` ends the chain (the attempt is discarded), an error of a hook
         propagates (the hooks after it do not run), as the ``finally`` it replaced did."""
-        for call in self._hook_calls(_AFTER_RUN, hooks):
-            verdict = call()
-            if isinstance(verdict, Retry):
-                return verdict
-            if verdict is not None:
-                raise AgentError(f"an after_run hook returned {verdict!r}, not a Retry")
-        return None
+        return run_after(self._hook_calls(_AFTER_RUN, hooks))
 
     def _on_loop_iteration(
         self, api: API, conversation_id: str, iteration: int
@@ -603,19 +587,7 @@ class PatternAgent(BaseAgent):
                 partial(self._hook_write, api, conversation_id),
             )
 
-    @staticmethod
-    def _hook_write(api: API, conversation_id: str, update: Mapping[str, Any]) -> None:
-        """The one writer of an ``on_iteration`` hook: no internal-prefixed key (the grant is one) and
-        no secret-looking entry (``is_forbidden_context_entry``, the one rule; the names only are shown)."""
-        if internal := sorted(k for k in update if has_internal_prefix(k)):
-            raise AgentError(f"a hook may not write the internal keys {internal}")
-        if secret := sorted(
-            k for k, v in update.items() if is_forbidden_context_entry(k, v)
-        ):
-            raise AgentError(
-                f"a hook may not write the secret-looking entries {secret}"
-            )
-        api.update_context(conversation_id, dict(update))
+    _hook_write = staticmethod(hook_write)
 
     def _register_handlers(self, api: API) -> None:
         """A pattern binds no handler (only the lifecycle handlers of ``BaseAgent`` run)."""

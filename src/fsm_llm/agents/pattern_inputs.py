@@ -43,6 +43,8 @@ The per-pattern tables of ``agents.agent.Agent`` (plan f2de25c6 steps 3 and 4) l
   ``AgentError``); the others are the pattern's own (``extra_texts``, ``extra_callables``); an unknown
   name is a ``TypeError``, a required one that is missing a ``TypeError``, a name given both as a
   keyword and in ``options=`` an ``AgentError``.
+- ``hook_keywords(envelope)``: the keywords the run hooks of a file ask of an ``Agent`` (the host objects they read,
+  ``memory``, and ``enable_respond`` with the memory hooks); ``extra_callables`` carries the objects.
 - ``pattern_iterations(envelope, options, default) -> int``: the iterations the step ceiling of a run is
   figured on: *default* (the config's ``max_iterations``) except for ``debate``, whose turns are rounds
   (its ``max_rounds``).
@@ -83,6 +85,7 @@ from fsm_llm.agents.prompts import (
     build_rewoo_plan_field_instructions,
     build_think_extraction_instructions,
 )
+from fsm_llm.agents.run_hooks.hooks import MEMORY_CALLABLE, hook_callables
 from fsm_llm.agents.self_consistency_steps import sample_temperatures
 from fsm_llm.agents.tools import has_tools
 from fsm_llm.core.definitions import AgentError
@@ -103,8 +106,10 @@ __all__ = [
     "PATTERN_SEED_EXTRAS",
     "STRUCTURED_VARIANT",
     "TOOLLESS_VARIANT",
-    "extra_callables",
+    "RESPOND_KEYWORD",
     "derived_options",
+    "extra_callables",
+    "hook_keywords",
     "extra_texts",
     "pattern_fsm",
     "pattern_iterations",
@@ -307,6 +312,20 @@ _ITERATION_OPTION: Mapping[str, str] = {
 _OPTION_DEFAULTS: Mapping[str, Mapping[str, Any]] = {"maker_checker": {"cap": True}}
 
 
+#: The keyword of ``Agent`` that registers the ``respond`` tool for a file that binds the memory hooks (the
+#: preset ``auto_memory``): on by default, as the class it replaced did.
+RESPOND_KEYWORD = "enable_respond"
+
+
+def hook_keywords(envelope: PatternEnvelope) -> tuple[str, ...]:
+    """The keywords of ``Agent`` the run hooks of *envelope* ask for: the host objects they read (``memory``) and,
+    with the memory hooks, ``enable_respond`` (``()`` for a file that binds no such hook)."""
+    names = hook_callables(envelope.body.run.hooks)
+    if MEMORY_CALLABLE not in names:
+        return ()
+    return (*sorted(names), RESPOND_KEYWORD)
+
+
 def refuse_reserved_options(
     envelope: PatternEnvelope, given: Mapping[str, Any]
 ) -> None:
@@ -370,6 +389,7 @@ def pattern_keywords(
         *_TEXT_KEYWORDS.get(envelope.id, ()),
         *_CALLABLE_KEYWORDS.get(envelope.id, ()),
         *_DERIVING_KEYWORDS.get(envelope.id, ()),
+        *hook_keywords(envelope),
     )
     # a removed keyword that a plain `**` could swallow is refused by name, never dropped
     if envelope.id == "reflexion" and "evaluation_fn" in extras:
@@ -420,10 +440,13 @@ def extra_texts(
 def extra_callables(
     envelope: PatternEnvelope, extras: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """The host callables the pattern's own keywords carry (``{}`` for a pattern with none)."""
-    return {
-        k: extras[k] for k in _CALLABLE_KEYWORDS.get(envelope.id, ()) if k in extras
-    }
+    """The host callables the pattern's own keywords carry (``{}`` for a pattern with none): the ones the file
+    wraps as a tool and the objects its run hooks read (``memory``)."""
+    names = (
+        *_CALLABLE_KEYWORDS.get(envelope.id, ()),
+        *sorted(hook_callables(envelope.body.run.hooks)),
+    )
+    return {k: extras[k] for k in names if k in extras}
 
 
 def derived_options(

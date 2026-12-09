@@ -4,8 +4,9 @@ remember.
 
 A hook is a FACTORY registered here, at import, in the ``HANDLERS`` namespace of
 ``fsm_llm.engine.executables.namespaces`` under ``agents.<name>`` and bound under ``run.hooks`` of a
-pattern file; ``PatternAgent`` calls it at its position. ``HOOKS`` is the table, ``RETRY_HOOKS`` the
-names that can return a ``Retry`` and ``register_hooks()`` the (idempotent) registration. Interface
+pattern file; ``PatternAgent`` and ``agents.agent.Agent`` call it at its position (``drive``). ``HOOKS`` is the
+table, ``RETRY_HOOKS`` the names that can return a ``Retry``, ``NATIVE_HOOKS`` the two that ``Agent`` serves itself and
+``register_hooks()`` the (idempotent) registration. Interface
 contract (the shape by ``at``):
 
 - ``before_run``: ``factory(ctx, binding) -> Callable[[str], str]``, built once per ``run`` from a
@@ -31,6 +32,7 @@ from fsm_llm.agents.constants import ContextKeys, ErrorMessages, StopReason
 from fsm_llm.agents.run_guards import run_holder
 from fsm_llm.core.codes import status_of_stop_reason
 from fsm_llm.core.definitions import AgentError
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.executables.namespaces import HANDLERS
 from fsm_llm.logging import logger
 
@@ -39,6 +41,12 @@ from .seam import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, HookContext, Retry
 
 if TYPE_CHECKING:
     from fsm_llm.core.definitions.executable_pattern import HookBinding
+
+#: The two hooks ``agents.agent.Agent`` serves natively (``agent_verdict``, ``Agent._held_stop``); every other hook
+#: runs through the seam of ``run_hooks.drive`` (``skip=NATIVE_HOOKS``).
+RAISE_HOOK = "agents.raise_run_ending_error"
+REWOO_CUT_OFF_HOOK = "agents.rewoo_cut_off_answer"
+NATIVE_HOOKS = frozenset({RAISE_HOOK, REWOO_CUT_OFF_HOOK})
 
 #: Option defaults of the hooks: the defaults of the constructors the presets replaced.
 DEFAULT_MAX_VERIFY_RETRIES = 1
@@ -112,6 +120,14 @@ _REFLECTION_NOTE = (
 )
 
 
+def result_view(result: Any) -> tuple[str, Mapping[str, Any]]:
+    """``(answer, public context)`` of the result of a run: an ``AgentResult`` (``final_context``) or the
+    ``RunResult`` of ``agents.agent.Agent`` (``outputs``). Never raises."""
+    if isinstance(result, RunResult):
+        return result.answer or "", result.outputs
+    return result.answer, result.final_context
+
+
 def _verdict(fn: Callable[..., Any], result: Any) -> tuple[bool, str]:
     """``(ok, feedback)`` of the caller's verifier over a result."""
     # DECISION plan-2026-09-29T103145-06a5ec0a/D-011: a raising verifier
@@ -119,7 +135,7 @@ def _verdict(fn: Callable[..., Any], result: Any) -> tuple[bool, str]:
     # that crashes on a malformed answer would ship exactly that answer as
     # verified.
     try:
-        verdict = fn(result.answer, result.final_context)
+        verdict = fn(*result_view(result))
     except Exception as e:
         logger.warning(f"verification_fn raised, treating as rejection: {e}")
         return False, f"the verifier raised an error: {e}"
@@ -160,13 +176,14 @@ def verify_retry(
         # REACT-04: the last answer still ships, but it is not verified.
         # ``model_copy`` does not validate, so the derived pair is set here.
         status, reason = status_of_stop_reason(StopReason.VERIFICATION_FAILED)
-        ctx.scope[RUN_RESULT] = result.model_copy(
-            update={
-                "status": status,
-                "reason": reason,
-                "stop_reason": StopReason.VERIFICATION_FAILED,
-            }
-        )
+        update: dict[str, Any] = {"status": status, "reason": reason}
+        if isinstance(result, RunResult):
+            # the run result of ``Agent``: the stop reason is a key of its ``detail``
+            stop = StopReason.VERIFICATION_FAILED.value
+            update["detail"] = {**result.detail, "stop_reason": stop}
+        else:
+            update["stop_reason"] = StopReason.VERIFICATION_FAILED
+        ctx.scope[RUN_RESULT] = result.model_copy(update=update)
         return None
 
     return check
@@ -257,8 +274,8 @@ def memory_remember(
 #: ``(registered name, factory)`` of every hook, each function once (a ``NameRegistry``
 #: refuses one function under two names).
 HOOKS: tuple[tuple[str, Callable[..., Callable[..., Any]]], ...] = (
-    ("agents.raise_run_ending_error", raise_run_ending_error),
-    ("agents.rewoo_cut_off_answer", rewoo_cut_off_answer),
+    (RAISE_HOOK, raise_run_ending_error),
+    (REWOO_CUT_OFF_HOOK, rewoo_cut_off_answer),
     ("agents.verify_retry", verify_retry),
     ("agents.periodic_reflection", periodic_reflection),
     ("agents.memory_recall", memory_recall),

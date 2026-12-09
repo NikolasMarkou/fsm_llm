@@ -772,6 +772,81 @@ class ReflexionOnAgent(PatternOnAgent):
         )
 
 
+class VerifiedReactOnAgent(PatternOnAgent):
+    """``VerifiedReactAgent(tools, config=None, hitl=None, use_classification=False, max_verify_retries=1,
+    **api_kwargs)`` over ``Agent`` (the verifier and the reflection cadence are ``config`` fields, handed on as
+    the ``verification_fn`` and ``reflect_every_n`` keywords)."""
+
+    keys_only_parameters = (
+        False  # the preset golden holds the placeholder dict of each input
+    )
+
+    def __init__(
+        self,
+        tools: ToolRegistry | None = None,
+        config: AgentConfig | None = None,
+        hitl: HumanInTheLoop | None = None,
+        use_classification: bool = False,
+        options: Mapping[str, Any] | None = None,
+        max_verify_retries: int = 1,
+        **api_kwargs: Any,
+    ) -> None:
+        self._build(
+            "verified_react",
+            tools,
+            config,
+            hitl=hitl,
+            options={
+                **(options or {}),
+                **({"classification": True} if use_classification else {}),
+            },
+            max_verify_retries=max_verify_retries,
+            **api_kwargs,
+        )
+
+
+class AutoMemoryOnAgent(PatternOnAgent):
+    """``AutoMemoryReactAgent(tools, config=None, hitl=None, memory=None, recall_k=3, recall_min_score=0.25,
+    auto_remember=True, remember_only_on_success=False, enable_respond=True, **api_kwargs)`` over ``Agent``
+    (the class default store is a new ``SemanticMemoryStore``; ``Agent`` has the same default)."""
+
+    keys_only_parameters = (
+        False  # the preset golden holds the placeholder dict of each input
+    )
+
+    def __init__(
+        self,
+        tools: ToolRegistry | None = None,
+        config: AgentConfig | None = None,
+        hitl: HumanInTheLoop | None = None,
+        memory: Any = None,
+        recall_k: int = 3,
+        recall_min_score: float = 0.25,
+        auto_remember: bool = True,
+        remember_only_on_success: bool = False,
+        enable_respond: bool = True,
+        options: Mapping[str, Any] | None = None,
+        **api_kwargs: Any,
+    ) -> None:
+        from fsm_llm.agents import SemanticMemoryStore
+
+        self.memory = memory if memory is not None else SemanticMemoryStore()
+        self._build(
+            "auto_memory",
+            tools,
+            config,
+            hitl=hitl,
+            options=options,
+            memory=self.memory,
+            recall_k=recall_k,
+            recall_min_score=recall_min_score,
+            auto_remember=auto_remember,
+            remember_only_on_success=remember_only_on_success,
+            enable_respond=enable_respond,
+            **api_kwargs,
+        )
+
+
 class RewooOnAgent(PatternOnAgent):
     """``REWOOAgent(tools, config=None, **api_kwargs)`` over ``Agent``."""
 
@@ -985,6 +1060,8 @@ _AGENT_SETTINGS = frozenset(
         "transition_config",
         "instructions",
         "auto_summarize_after",
+        "verification_fn",
+        "reflect_every_n",
     }
 )
 
@@ -1269,6 +1346,40 @@ def agent_cases() -> dict[str, Case]:
     }
 
 
+def _verified_on_agent(m: ScriptedModel, *, accept_from: int) -> VerifiedReactOnAgent:
+    config = AgentConfig(
+        max_iterations=5, model="mock-model", verification_fn=_rejecting(accept_from)
+    )
+    return VerifiedReactOnAgent(
+        _tools(), config=config, llm_interface=m, max_verify_retries=1
+    )
+
+
+def _memory_on_agent(m: ScriptedModel, floor: float = 0.0) -> AutoMemoryOnAgent:
+    return AutoMemoryOnAgent(
+        _tools(), memory=_memory_store(), recall_min_score=floor, **_kw(m)
+    )
+
+
+def preset_agent_cases() -> dict[str, Case]:
+    """The preset rows of ``PRESET_ROWS`` that have no stream, built on ``Agent`` (plan f2de25c6 step 4.1).
+
+    Same task, scripted model and arguments as ``_preset_cases``, so each row compares with the same golden
+    entry (``pattern_graph_request_bytes.json``) as the class run: the very requests and outcome through the
+    hook seam of ``run_hooks.drive`` (verify and retry, recall and remember)."""
+    return {
+        "verified_react_retry": Case(lambda m: _verified_on_agent(m, accept_from=2)),
+        "verified_react_rejected": Case(
+            lambda m: _verified_on_agent(m, accept_from=99)
+        ),
+        "auto_memory": Case(_memory_on_agent, extra=_stored),
+        "verified_react_approval": Case(
+            lambda m: VerifiedReactOnAgent(_tools(flagged=True), hitl=_hitl(), **_kw(m))
+        ),
+        "auto_memory_floor": Case(lambda m: _memory_on_agent(m, 0.82), extra=_stored),
+    }
+
+
 def agent_base_cases() -> dict[str, Case]:
     """The rows of the handler golden (``pattern_request_bytes.json``) that ``Agent`` serves (step 3.4)."""
     return {
@@ -1279,9 +1390,9 @@ def agent_base_cases() -> dict[str, Case]:
 
 
 def run_agent_case(name: str) -> dict[str, Any]:
-    """Run the row *name* of ``agent_cases`` or ``agent_base_cases`` once: ``{"requests", "outcome", "texts"}``
+    """Run the row *name* of ``agent_cases``, ``agent_base_cases`` or ``preset_agent_cases`` once: ``{"requests", "outcome", "texts"}``
     (the shape of ``run_case``)."""
-    return _run({**agent_cases(), **agent_base_cases()}[name])
+    return _run({**agent_cases(), **agent_base_cases(), **preset_agent_cases()}[name])
 
 
 def _new_stream_cases() -> dict[str, Case]:

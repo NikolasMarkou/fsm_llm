@@ -2469,6 +2469,11 @@
       "delta": -1,
       "reason": "plan f2de25c6 step 2: AgentGraph deleted (D-013), its four anchor tokens (0068b055/D-012, 06a5ec0a/D-044, D-051, D-052) leave src with agents/agent_graph.py; swarm keeps its own tokens",
       "token": "plan-2026-11-06T093029-0068b055/D-012"
+    },
+    {
+      "delta": 1,
+      "reason": "plan f2de25c6 step 4.1 adds the anchor D-026 above Agent.arun (the run-hook seam)",
+      "token": "plan-2026-12-09T152531-f2de25c6/D-026"
     }
   ]
 }

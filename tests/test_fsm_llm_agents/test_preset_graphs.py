@@ -228,6 +228,19 @@ class TestTheGraphGoldenOfThePresets:
         assert got["requests"] == want["requests"], name
         assert got["outcome"] == want["outcome"], name
 
+    @pytest.mark.parametrize("name", sorted(runs.preset_agent_cases()))
+    def test_the_run_on_agent_equals_the_graph_golden(self, name):
+        # plan f2de25c6 step 4.1: the same rows through ``Agent`` and the hook seam of ``run_hooks.drive``: the
+        # very recorded requests and outcome (the remembered text of the memory rows included), no fixture edit
+        got, want = runs.run_agent_case(name), _GOLDEN[name]
+
+        assert got["requests"] == want["requests"], name
+        assert got["outcome"] == want["outcome"], name
+
+    def test_every_preset_row_that_has_no_stream_has_a_row_on_agent(self):
+        rows = {n for n in runs.PRESET_ROWS if not n.endswith("_stream")}
+        assert rows == set(runs.preset_agent_cases())
+
     @pytest.mark.parametrize("name", runs.PRESET_ROWS)
     def test_a_second_run_sends_the_same_bytes(self, name):
         assert runs.run_case(name)["requests"] == runs.run_case(name)["requests"]

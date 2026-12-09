@@ -768,9 +768,8 @@ class TestAdaptSelfConsistencyRuns:
         from fsm_llm.agents.adapt_subtasks import sub_run
 
         agent = Agent("adapt", llm_interface=ScriptedModel())
-        attempt = agent._for_attempt("task", None)
+        attempt = agent._for_attempt({"run_task": "task", "run_deadline": 0.0})
         assert attempt._scope is not None
-        attempt._scope["run_deadline"] = 0.0
         sub = sub_run(attempt, "subtask", 1)
         assert isinstance(sub, RunResult)
         assert sub.status is Status.ABORTED
@@ -861,3 +860,50 @@ class TestStopsOfAdaptAndSelfConsistencyAreValues:
         result = agent.run("root task")
         assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
         assert llm.sub_tasks_seen == ["sub one"], "no further subtask starts"
+
+
+class TestThePlainPresetsOnAgent:
+    """``code-review``, ``summarize`` and ``data-extraction`` bind no hook and declare one option each (a
+    sampling temperature): ``Agent`` sends the requests and ends with the outcome ``PatternAgent`` does, for the
+    same scripted model (plan f2de25c6 step 4.1; there is no golden row of their own)."""
+
+    @staticmethod
+    def _run(maker: Any) -> tuple[list[dict[str, Any]], Any]:
+        from tests.pattern_runs import _frozen_today, _request_row, _tools
+
+        model = ScriptedModel()
+        with _frozen_today():
+            result = maker(_tools(), model).run("Find the alpha thing, then report it")
+        return [_request_row(call, req) for call, req in model.log], result
+
+    @pytest.mark.parametrize("name", ["code-review", "summarize", "data-extraction"])
+    def test_the_requests_and_the_outcome_equal_those_of_the_class_path(
+        self, name: str
+    ) -> None:
+        from fsm_llm.agents.pattern_agent import PatternAgent
+        from fsm_llm.agents.pattern_files import load_envelope
+
+        old_requests, old = self._run(
+            lambda tools, m: PatternAgent(
+                load_envelope(name), tools=tools, llm_interface=m
+            )
+        )
+        new_requests, new = self._run(
+            lambda tools, m: Agent(name, tools, llm_interface=m)
+        )
+
+        assert len(new_requests) > 3 and new_requests == old_requests
+        assert new.answer == old.answer and new.success is old.success is True
+        assert new.detail["stop_reason"] == old.stop_reason.value
+        assert new.detail["iterations_used"] == old.trace.total_iterations
+
+    def test_the_file_options_apply_and_a_given_setting_beats_them(self) -> None:
+        agent = Agent("code-review", _registry([]), llm_interface=ScriptedModel())
+        assert (agent.config.temperature, agent.config.max_iterations) == (0.3, 5)
+        again = Agent(
+            "summarize",
+            _registry([]),
+            llm_interface=ScriptedModel(),
+            max_iterations=2,
+        )
+        assert again.config.max_iterations == 2

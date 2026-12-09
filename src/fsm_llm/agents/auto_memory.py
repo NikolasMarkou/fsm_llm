@@ -37,10 +37,9 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
-from fsm_llm.tools import tool
-
 from .react import ReactAgent
 from .run_hooks.memory import (
+    RESPOND_TOOL,
     MemoryBackend,
     augment_task_with_memories,
     remember_interaction,
@@ -53,33 +52,6 @@ __all__ = [
     "augment_task_with_memories",
     "remember_interaction",
 ]
-
-
-# DECISION plan_2026-05-30_5598b755/D-005 [STALE]
-# A first-class "answer directly" action. ReAct forces think -> act -> conclude
-# and the under-call guard (D-004) requires a tool to have run before concluding,
-# which is correct for tool tasks but leaves conversational / recall turns (which
-# need no external tool) flailing until the stall-detector fires. `respond` gives
-# those turns a valid action: the model answers from the conversation or its
-# recalled memory, the answer is recorded as an observation, and the loop
-# concludes cleanly. Scoped to AutoMemoryReactAgent (the conversational agent) so
-# tool-only ReAct agents keep their stricter tool-first behavior.
-@tool(
-    name="respond",
-    description=(
-        "Answer the user directly when no external tool or lookup is needed — "
-        "for example, replying conversationally or from facts you were given or "
-        "recalled from memory. Put your complete answer in `answer`. Do NOT use "
-        "this to avoid a tool that is actually required (calculations, searches, "
-        "lookups): use the real tool for those."
-    ),
-)
-def _respond(answer: str) -> str:
-    """Return the model's direct answer verbatim (recorded as an observation)."""
-    return answer
-
-
-_RESPOND_TOOL = _respond._tool_definition
 
 
 class AutoMemoryReactAgent(ReactAgent):
@@ -139,7 +111,7 @@ class AutoMemoryReactAgent(ReactAgent):
         # a `respond` tool. Mutates the passed registry by design (this agent
         # owns its conversational tool surface).
         if enable_respond and "respond" not in self.tools:
-            self.tools.register(_RESPOND_TOOL)
+            self.tools.register(RESPOND_TOOL)
 
     def run_stream(
         self,

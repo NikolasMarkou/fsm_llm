@@ -13,8 +13,14 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 from fsm_llm.logging import logger
+from fsm_llm.tools import tool
 
-__all__ = ["MemoryBackend", "augment_task_with_memories", "remember_interaction"]
+__all__ = [
+    "RESPOND_TOOL",
+    "MemoryBackend",
+    "augment_task_with_memories",
+    "remember_interaction",
+]
 
 
 class MemoryBackend(Protocol):
@@ -76,3 +82,32 @@ def remember_interaction(
             logger.warning(f"Auto-remember failed: {e}")
     except Exception as e:
         logger.warning(f"Auto-remember failed: {e}")
+
+
+# DECISION plan_2026-05-30_5598b755/D-005 [STALE]
+# A first-class "answer directly" action. ReAct forces think -> act -> conclude
+# and the under-call guard (D-004) requires a tool to have run before concluding,
+# which is correct for tool tasks but leaves conversational / recall turns (which
+# need no external tool) flailing until the stall-detector fires. `respond` gives
+# those turns a valid action: the model answers from the conversation or its
+# recalled memory, the answer is recorded as an observation, and the loop
+# concludes cleanly. Scoped to AutoMemoryReactAgent (the conversational agent) so
+# tool-only ReAct agents keep their stricter tool-first behavior.
+# The description below holds one em dash, written as the escape \u2014 (the text a model reads is byte
+# equal to the one `auto_memory.py` held; the repository carries no new em dash character).
+@tool(
+    name="respond",
+    description=(
+        "Answer the user directly when no external tool or lookup is needed \u2014 "
+        "for example, replying conversationally or from facts you were given or "
+        "recalled from memory. Put your complete answer in `answer`. Do NOT use "
+        "this to avoid a tool that is actually required (calculations, searches, "
+        "lookups): use the real tool for those."
+    ),
+)
+def _respond(answer: str) -> str:
+    """Return the model's direct answer verbatim (recorded as an observation)."""
+    return answer
+
+
+RESPOND_TOOL = _respond._tool_definition

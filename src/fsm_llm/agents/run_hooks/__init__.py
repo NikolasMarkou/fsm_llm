@@ -1,8 +1,10 @@
 """The run hooks of a pattern: the seam names, the library hooks and the memory helpers they call.
 
-``PatternAgent.run`` is the one seam of ``run.hooks`` (``before_run``, ``after_run``, ``on_iteration``).
+``PatternAgent.run`` and ``agents.agent.Agent.arun`` are the one seam of ``run.hooks`` (``before_run``, ``after_run``,
+``on_iteration``); ``drive`` holds the steps they share.
 
 - ``seam`` -- ``Retry``, ``RUN_TASK``, ``RUN_ATTEMPT``, ``RUN_RESULT`` and ``HookContext`` (re-exported here)
+- ``drive`` -- the seam as free functions (``hook_calls``, ``run_after``, ``open_scope``, ``hook_write``, ``iteration_hook``)
 - ``hooks`` -- the hooks a shipped file binds (``agents.raise_run_ending_error``, ``agents.rewoo_cut_off_answer``,
   ``agents.verify_retry``, ``agents.periodic_reflection``, ``agents.memory_recall``, ``agents.memory_remember``),
   registered in the ``HANDLERS`` namespace when this package is imported; not in ``__all__``
