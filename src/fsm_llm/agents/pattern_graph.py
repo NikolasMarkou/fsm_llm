@@ -93,6 +93,7 @@ from typing import TYPE_CHECKING, Any, TypeAlias, cast
 from fsm_llm.agents.base import caller_prompt_keys, pattern_run_output_keys
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.pattern_callables import (
+    GATE_CALLABLES,
     applies_position_tool,
     callable_registry,
     check_wrapped,
@@ -100,6 +101,7 @@ from fsm_llm.agents.pattern_callables import (
     with_position_tool,
     wrapped_callables,
 )
+from fsm_llm.agents.pattern_chain import keep_gate_turn
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.pattern_primitives import (
     applied_primitives,
@@ -433,10 +435,13 @@ def graph_upkeep(
     ``cut_observations``, and ``refusal_keeper`` when *hitl* is given; a file that applies private
     primitives gets ``drop_record_value`` and the run-ending error of a critical primitive
     (``failed_critical_call``, read from *scope*, raised after the rest); every run gets
-    ``carry_cut_off``. The hook holds the per-conversation keepers it makes and nothing else.
+    ``carry_cut_off``, except a chain that applies gates (``GATE_CALLABLES``), which gets ``keep_gate_turn``
+    in its place (an ``Agent`` has no ``handler_error_mode``, so a gate that did not complete never raises
+    here). The hook holds the per-conversation keepers it makes and nothing else.
     """
     records = records_results(envelope)
     primitives = applied_primitives(envelope)
+    gates = GATE_CALLABLES in wrapped_callables(envelope)
     keepers: dict[str, Callable[[], None]] = {}
 
     def upkeep(conversation_id: str, step: int) -> None:
@@ -450,7 +455,10 @@ def graph_upkeep(
         if primitives:
             drop_record_value(api, conversation_id, primitives)
             failed = failed_critical_call(api, conversation_id, primitives, scope)
-        carry_cut_off(api, conversation_id, step)
+        if gates:
+            keep_gate_turn(api, conversation_id, raise_errors=False)
+        else:
+            carry_cut_off(api, conversation_id, step)
         if failed:
             raise failed
 

@@ -861,6 +861,55 @@ class EvaluatorOptimizerOnAgent(PatternOnAgent):
         )
 
 
+class PlanExecuteOnAgent(PatternOnAgent):
+    """``PlanExecuteAgent(tools=None, config=None, max_replans=2, **api_kwargs)`` over ``Agent``."""
+
+    def __init__(
+        self,
+        tools: ToolRegistry | None = None,
+        config: AgentConfig | None = None,
+        max_replans: int | None = None,
+        **api_kwargs: Any,
+    ) -> None:
+        if max_replans is not None:
+            api_kwargs["max_replans"] = max_replans
+        self._build("plan_execute", tools, config, **api_kwargs)
+
+
+class PromptChainOnAgent(PatternOnAgent):
+    """``PromptChainAgent(chain, config=None, validation_context_keys=(), **api_kwargs)`` over ``Agent``."""
+
+    def __init__(
+        self,
+        chain: list[ChainStep],
+        config: AgentConfig | None = None,
+        validation_context_keys: Sequence[str] | None = None,
+        **api_kwargs: Any,
+    ) -> None:
+        if validation_context_keys is not None:
+            api_kwargs["validation_context_keys"] = list(validation_context_keys)
+        self._build("prompt_chain", None, config, chain=chain, **api_kwargs)
+
+
+class OrchestratorOnAgent(PatternOnAgent):
+    """``OrchestratorAgent(worker_factory=None, tools=None, config=None, max_workers=5, **api_kwargs)`` over
+    ``Agent``."""
+
+    def __init__(
+        self,
+        worker_factory: Callable[[str], Any] | None = None,
+        tools: ToolRegistry | None = None,
+        config: AgentConfig | None = None,
+        max_workers: int | None = None,
+        **api_kwargs: Any,
+    ) -> None:
+        if max_workers is not None:
+            api_kwargs["max_workers"] = max_workers
+        if worker_factory is not None:
+            api_kwargs["worker_factory"] = worker_factory
+        self._build("orchestrator", tools, config, **api_kwargs)
+
+
 #: The pattern stems ``graph_agent`` runs on ``Agent`` (react: step 1.2, reflexion: step 3.1).
 _ON_AGENT: dict[str, Callable[..., PatternOnAgent]] = {
     "react": ReactOnAgent,
@@ -1116,7 +1165,7 @@ CONVERTED_ROWS: tuple[str, ...] = (
 
 
 def agent_cases() -> dict[str, Case]:
-    """The converted rows of the patterns ``Agent`` serves, built on ``Agent`` (plan f2de25c6 steps 3.1, 3.2).
+    """The converted rows of the patterns ``Agent`` serves, built on ``Agent`` (plan f2de25c6 steps 3.1 to 3.3).
 
     The names are the rows of ``CONVERTED_ROWS`` (same task, scripted model and arguments), so each
     row compares with the same golden entry as the class run. The stream rows have no entry:
@@ -1128,6 +1177,20 @@ def agent_cases() -> dict[str, Case]:
         ),
         "evaluator_optimizer": Case(
             lambda m: EvaluatorOptimizerOnAgent(_passing, **_kw(m))
+        ),
+        "prompt_chain": Case(lambda m: PromptChainOnAgent(_chain(), **_kw(m))),
+        "prompt_chain_ungated": Case(
+            lambda m: PromptChainOnAgent(_chain(gated=False), **_kw(m))
+        ),
+        "plan_execute": Case(lambda m: PlanExecuteOnAgent(_tools(many=True), **_kw(m))),
+        "plan_execute_empty": Case(lambda m: PlanExecuteOnAgent(None, **_kw(m))),
+        "plan_execute_semantic": Case(
+            lambda m: PlanExecuteOnAgent(_semantic(), **_kw(m)), tool="t0"
+        ),
+        "orchestrator": Case(
+            lambda m: OrchestratorOnAgent(
+                worker_factory=lambda sub: A.AgentResult(answer="done"), **_kw(m)
+            )
         ),
         "rewoo": Case(lambda m: RewooOnAgent(_tools(many=True), **_kw(m))),
         "rewoo_semantic": Case(

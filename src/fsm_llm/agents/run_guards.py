@@ -11,6 +11,8 @@ from typing import Any
 
 from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
+from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunCancelledError
 from fsm_llm.logging import logger
 
@@ -115,3 +117,32 @@ def run_holder(scope: dict[str, Any]) -> RunEndingErrorHolder:
         "run_ending_error_holder", RunEndingErrorHolder()
     )
     return holder
+
+
+def stopped_result(error: Exception, run: RunResult | None = None) -> RunResult:
+    """The engine's value for a run that *error* (one of ``RUN_ENDING_ERRORS``) stopped.
+
+    Interface contract (callers: ``agents.agent.Agent``, for the error a worker or sub-run left in a run's
+    holder, and ``adapt_subtasks.sub_run`` for a sub-run with no time left): a timeout or a budget is
+    ``aborted/budget_spent`` with ``detail["budget"]`` (``"seconds"`` or the budget the error names) and
+    ``detail["limit"]``, a cancel is ``aborted/cancelled``, exactly the values ``FsmInstance.arun`` returns
+    for the same stops. With *run* (a result the run still produced) its answer, outputs and detail stay and
+    only the status, the reason and the budget facts change. Never raises.
+    """
+    detail: dict[str, Any]
+    if isinstance(error, RunCancelledError):
+        status, reason, detail = Status.ABORTED, Reason.CANCELLED, {}
+    elif isinstance(error, AgentTimeoutError):
+        detail = {"budget": "seconds", "limit": error.timeout_seconds}
+        status, reason = Status.ABORTED, Reason.BUDGET_SPENT
+    else:
+        limit = getattr(error, "limit", None)
+        detail = {"budget": getattr(error, "budget_type", "steps"), "limit": limit}
+        status, reason = Status.ABORTED, Reason.BUDGET_SPENT
+    if run is None:
+        return RunResult(
+            status=status, reason=reason, detail={"kind": "pattern", **detail}
+        )
+    return run.model_copy(
+        update={"status": status, "reason": reason, "detail": {**run.detail, **detail}}
+    )

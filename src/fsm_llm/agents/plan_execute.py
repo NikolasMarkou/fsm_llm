@@ -15,11 +15,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fsm_llm.agents.constants import ContextKeys, Defaults
+from fsm_llm.agents.constants import Defaults
 from fsm_llm.tools import ToolRegistry, require_int_limit
 
 from .definitions import AgentConfig
 from .pattern_agent import PatternAgent
+from .pattern_inputs import PATTERN_RUN_OUTPUTS
 
 
 class PlanExecuteAgent(PatternAgent):
@@ -41,18 +42,7 @@ class PlanExecuteAgent(PatternAgent):
     optional_callables = ("tools",)
 
     # Run outputs caller context may not seed (D-052 of plan 06a5ec0a).
-    _run_output_keys = frozenset(
-        {
-            ContextKeys.PLAN_STEPS,
-            ContextKeys.CURRENT_STEP_INDEX,
-            ContextKeys.STEP_RESULTS,
-            ContextKeys.STEP_RESULT,
-            ContextKeys.ALL_STEPS_COMPLETE,
-            ContextKeys.STEP_FAILED,
-            ContextKeys.CURRENT_STEP_DESCRIPTION,
-            ContextKeys.PREVIOUS_PLAN_STEPS,
-        }
-    )
+    _run_output_keys = PATTERN_RUN_OUTPUTS["plan_execute"]
 
     def __init__(
         self,

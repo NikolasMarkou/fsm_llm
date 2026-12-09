@@ -71,8 +71,8 @@ class TestConstruction:
         assert isinstance(agent.agent, Agent)
 
     def test_a_file_that_is_no_plain_graph_pattern_is_refused_by_name(self) -> None:
-        with pytest.raises(AgentError, match=r"plan_execute.*not served by Agent"):
-            Agent("plan_execute", _registry([]), llm_interface=ScriptedModel())
+        with pytest.raises(AgentError, match=r"adapt.*not served by Agent"):
+            Agent("adapt", _registry([]), llm_interface=ScriptedModel())
 
     @pytest.mark.parametrize("tools", [None, ToolRegistry()], ids=["none", "empty"])
     def test_no_tools_is_refused(self, tools: Any) -> None:
@@ -525,3 +525,161 @@ class TestRewooRowsOnAgent:
         got = rows.run("large", self._build)
         assert got["status"] == "failed"
         assert len(got["calls"]) == 5
+
+
+# -- plan f2de25c6 step 3.3: plan_execute, prompt_chain, orchestrator ----------------------------
+
+
+class TestPlanChainOrchestratorConstruction:
+    def test_plan_execute_takes_tools_or_none_and_never_hitl(self) -> None:
+        assert Agent("plan_execute", llm_interface=ScriptedModel()).tools is None
+        registry = _registry([])
+        agent = Agent("plan_execute", registry, llm_interface=ScriptedModel())
+        assert agent.tools is registry
+        with pytest.raises(TypeError, match="hitl"):
+            Agent(
+                "plan_execute",
+                registry,
+                hitl=HumanInTheLoop(),
+                llm_interface=ScriptedModel(),
+            )
+
+    def test_max_replans_is_a_bounded_option(self) -> None:
+        agent = Agent("plan_execute", max_replans=0, llm_interface=ScriptedModel())
+        assert agent._options["max_replans"] == 0
+        with pytest.raises(AgentError):
+            Agent("plan_execute", max_replans=-1, llm_interface=ScriptedModel())
+
+    def test_the_plan_step_ceiling_counts_the_replans(self) -> None:
+        from fsm_llm.agents.pattern_primitives import plan_step_ceiling
+
+        few = Agent("plan_execute", max_replans=0, llm_interface=ScriptedModel())
+        many = Agent("plan_execute", max_replans=4, llm_interface=ScriptedModel())
+        assert few._step_ceiling(5) == plan_step_ceiling(5, 0)[0]
+        assert many._step_ceiling(5) == plan_step_ceiling(5, 4)[0]
+        assert many._step_ceiling(5) > few._step_ceiling(5)
+
+    def test_a_chain_is_required_and_never_empty(self) -> None:
+        with pytest.raises(TypeError, match="chain"):
+            Agent("prompt_chain", llm_interface=ScriptedModel())
+        with pytest.raises(AgentError, match="empty chain"):
+            Agent("prompt_chain", chain=[], llm_interface=ScriptedModel())
+
+    def test_the_chain_fixes_its_steps_and_iterations(self) -> None:
+        from tests.pattern_runs import _chain
+
+        agent = Agent("prompt_chain", chain=_chain(), llm_interface=ScriptedModel())
+        assert len(agent._options["steps"]) == len(_chain())
+        assert agent._options["max_iterations"] > len(_chain())
+
+    def test_a_derived_option_cannot_be_given_too(self) -> None:
+        from tests.pattern_runs import _chain
+
+        with pytest.raises(AgentError, match="cannot be given too"):
+            Agent(
+                "prompt_chain",
+                chain=_chain(),
+                options={"steps": []},
+                llm_interface=ScriptedModel(),
+            )
+
+    def test_an_orchestrator_takes_a_worker_factory_and_tools_and_no_hitl(self) -> None:
+        agent = Agent(
+            "orchestrator",
+            _registry([]),
+            worker_factory=lambda sub: None,
+            max_workers=2,
+            llm_interface=ScriptedModel(),
+        )
+        assert agent._options["max_workers"] == 2
+        assert "worker_factory" in agent._callables
+        with pytest.raises(TypeError, match="hitl"):
+            Agent(
+                "orchestrator",
+                hitl=HumanInTheLoop(),
+                llm_interface=ScriptedModel(),
+            )
+
+
+class TestPlanChainOrchestratorRuns:
+    def test_a_worker_timeout_is_the_value_budget_spent_not_a_raise(self) -> None:
+        # D-024: the error a worker leaves in the run's holder came back as a raise on the class
+        # (`agents.raise_run_ending_error`); on `Agent` it is the engine's value for the same stop
+        from fsm_llm.agents.exceptions import AgentTimeoutError
+        from tests.pattern_runs import _TASK
+
+        def worker(subtask: str) -> Any:
+            raise AgentTimeoutError(7.0)
+
+        model = ScriptedModel()
+        result = Agent("orchestrator", worker_factory=worker, llm_interface=model).run(
+            _TASK
+        )
+        assert isinstance(result, RunResult)
+        assert result.status is Status.ABORTED
+        assert result.reason is Reason.BUDGET_SPENT
+        assert result.detail["budget"] == "seconds"
+
+    def test_a_worker_cancel_is_the_value_cancelled(self) -> None:
+        from tests.pattern_runs import _TASK
+
+        def worker(subtask: str) -> Any:
+            from fsm_llm.engine.context import RunCancelledError
+
+            raise RunCancelledError()
+
+        result = Agent(
+            "orchestrator", worker_factory=worker, llm_interface=ScriptedModel()
+        ).run(_TASK)
+        assert result.status is Status.ABORTED
+        assert result.reason is Reason.CANCELLED
+
+    def test_the_chain_answer_is_the_last_step_result(self) -> None:
+        from tests.pattern_runs import _TASK, _chain
+
+        result = Agent(
+            "prompt_chain", chain=_chain(gated=False), llm_interface=ScriptedModel()
+        ).run(_TASK)
+        assert result.answer
+        assert ContextKeys.CHAIN_RESULTS in result.outputs
+        last = result.outputs[ContextKeys.CHAIN_RESULTS][-1]
+        assert str(last).strip() in result.answer or result.answer in str(last)
+
+    def test_a_forged_chain_output_is_dropped(self) -> None:
+        from tests.pattern_runs import _TASK, _chain
+
+        result = Agent(
+            "prompt_chain", chain=_chain(gated=False), llm_interface=ScriptedModel()
+        ).run(
+            _TASK,
+            initial_context={
+                ContextKeys.CHAIN_RESULTS: ["PWNED"],
+                ContextKeys.CHAIN_STEP_RESULT: "PWNED",
+            },
+        )
+        assert "PWNED" not in json.dumps(result.outputs, default=str)
+
+    @pytest.mark.parametrize(
+        ("pattern", "key"),
+        [
+            ("plan_execute", ContextKeys.PLAN_STEPS),
+            ("plan_execute", ContextKeys.STEP_RESULTS),
+            ("orchestrator", ContextKeys.WORKER_RESULTS),
+            ("orchestrator", ContextKeys.SUBTASKS),
+        ],
+    )
+    def test_a_forged_pattern_output_is_dropped_from_the_seed(
+        self, pattern: str, key: str
+    ) -> None:
+        from tests.pattern_runs import _TASK
+
+        kwargs: dict[str, Any] = (
+            {"worker_factory": lambda sub: None} if pattern == "orchestrator" else {}
+        )
+        agent = Agent(
+            pattern, llm_interface=ScriptedModel(), max_iterations=3, **kwargs
+        )
+        assert key in agent._run_output_keys
+        result = agent.run(_TASK, initial_context={key: ["PWNED"]})
+        assert "PWNED" not in json.dumps(result.outputs, default=str)
+        assert "PWNED" not in (result.answer or "")

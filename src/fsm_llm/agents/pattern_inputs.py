@@ -58,7 +58,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import partial
 from typing import Any, cast
 
-from fsm_llm.agents.constants import ContextKeys
+from fsm_llm.agents.constants import ContextKeys, ErrorMessages
 from fsm_llm.agents.fsm_definitions._loop import (
     _schema_field_names,
     loop_field_context_keys,
@@ -70,7 +70,11 @@ from fsm_llm.agents.fsm_definitions.debate import (
     debate_texts,
 )
 from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
-from fsm_llm.agents.pattern_chain import CHAIN_DERIVED_OPTIONS, chain_instance
+from fsm_llm.agents.pattern_chain import (
+    CHAIN_DERIVED_OPTIONS,
+    chain_instance,
+    chain_options,
+)
 from fsm_llm.agents.pattern_tools import tool_options, tool_targets
 from fsm_llm.agents.prompts import (
     build_execute_step_instructions,
@@ -79,6 +83,7 @@ from fsm_llm.agents.prompts import (
     build_rewoo_plan_field_instructions,
     build_think_extraction_instructions,
 )
+from fsm_llm.agents.self_consistency_steps import sample_temperatures
 from fsm_llm.agents.tools import has_tools
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope
@@ -93,11 +98,13 @@ from fsm_llm.tools import ToolRegistry, require_int_limit
 __all__ = [
     "APPROVAL_VARIANT",
     "DERIVED_OPTIONS",
+    "OPTIONAL_TOOLS",
     "PATTERN_RUN_OUTPUTS",
     "PATTERN_SEED_EXTRAS",
     "STRUCTURED_VARIANT",
     "TOOLLESS_VARIANT",
     "extra_callables",
+    "derived_options",
     "extra_texts",
     "pattern_fsm",
     "pattern_iterations",
@@ -213,7 +220,55 @@ PATTERN_RUN_OUTPUTS: Mapping[str, frozenset[str]] = {
             _K.PREVIOUS_OUTPUT,
         }
     ),
+    "plan_execute": frozenset(
+        {
+            _K.PLAN_STEPS,
+            _K.CURRENT_STEP_INDEX,
+            _K.STEP_RESULTS,
+            _K.STEP_RESULT,
+            _K.ALL_STEPS_COMPLETE,
+            _K.STEP_FAILED,
+            _K.CURRENT_STEP_DESCRIPTION,
+            _K.PREVIOUS_PLAN_STEPS,
+        }
+    ),
+    "prompt_chain": frozenset(
+        {
+            _K.CHAIN_STEP_INDEX,
+            _K.CHAIN_STEP_RESULT,
+            _K.CHAIN_RESULTS,
+            _K.GATE_PASSED,
+        }
+    ),
+    "orchestrator": frozenset(
+        {
+            _K.SUBTASKS,
+            _K.WORKER_RESULTS,
+            _K.SKIPPED_SUBTASKS,
+            _K.ALL_COLLECTED,
+        }
+    ),
+    "adapt": frozenset(
+        {
+            _K.ATTEMPT_RESULT,
+            _K.ATTEMPT_SUCCEEDED,
+            _K.SUBTASKS,
+            _K.SUBTASK_RESULTS,
+            _K.CURRENT_DEPTH,
+            # decides how subtasks run and whether the run succeeds (AND/OR)
+            _K.OPERATOR,
+        }
+    ),
+    "self_consistency": frozenset({_K.SAMPLES, _K.AGGREGATED_ANSWER}),
+    # `tool_calls` is the list `select` reads: a seeded value is a set key (skip-if-set), so the
+    # think extraction would be skipped and the caller's calls would run with no model choice
+    "parallel_react": frozenset({_K.TOOL_CALLS}),
 }
+
+#: The patterns that take a tool registry beside a file that claims none (``requires.tools`` ``none``):
+#: ``plan_execute`` runs the step's tool and has a toolless variant; ``orchestrator`` and ``adapt`` store it
+#: for the host's workers and never advertise or run it.
+OPTIONAL_TOOLS = frozenset({"plan_execute", "orchestrator", "adapt"})
 
 #: Keys a run starts with beyond the file's ``context_seed`` (a seed value of a file is a scalar or a
 #: list: ``rewoo``'s evidence store is a dict).
@@ -226,14 +281,27 @@ _TEXT_KEYWORDS: Mapping[str, tuple[str, ...]] = {
     "maker_checker": ("maker_instructions", "checker_instructions"),
 }
 _CALLABLE_KEYWORDS: Mapping[str, tuple[str, ...]] = {
-    "evaluator_optimizer": ("evaluation_fn",)
+    "evaluator_optimizer": ("evaluation_fn",),
+    "orchestrator": ("worker_factory",),
+    "self_consistency": ("aggregation_fn",),
+}
+#: The other keywords a pattern takes: the chain of ``prompt_chain`` (its options are derived from it) and
+#: the sample count of ``self_consistency`` (its ``temperatures`` are derived from it).
+_DERIVING_KEYWORDS: Mapping[str, tuple[str, ...]] = {
+    "prompt_chain": ("chain",),
+    "self_consistency": ("num_samples",),
 }
 _REQUIRED_KEYWORDS: Mapping[str, tuple[str, ...]] = {
     "maker_checker": ("maker_instructions", "checker_instructions"),
     "evaluator_optimizer": ("evaluation_fn",),
+    "prompt_chain": ("chain",),
 }
-#: A pattern whose turns are not config iterations: its step ceiling is figured on this option.
-_ITERATION_OPTION: Mapping[str, str] = {"debate": "max_rounds"}
+#: A pattern whose turns are not config iterations: its step ceiling is figured on this option (``debate``:
+#: its rounds; ``prompt_chain``: the three iterations per step ``derived_options`` sets).
+_ITERATION_OPTION: Mapping[str, str] = {
+    "debate": "max_rounds",
+    "prompt_chain": "max_iterations",
+}
 #: An option an ``Agent`` of the pattern selects when neither keyword nor ``options=`` gave it: the
 #: revision-cap variant is how ``maker_checker`` always ran.
 _OPTION_DEFAULTS: Mapping[str, Mapping[str, Any]] = {"maker_checker": {"cap": True}}
@@ -301,6 +369,7 @@ def pattern_keywords(
     allowed = (
         *_TEXT_KEYWORDS.get(envelope.id, ()),
         *_CALLABLE_KEYWORDS.get(envelope.id, ()),
+        *_DERIVING_KEYWORDS.get(envelope.id, ()),
     )
     # a removed keyword that a plain `**` could swallow is refused by name, never dropped
     if envelope.id == "reflexion" and "evaluation_fn" in extras:
@@ -355,6 +424,33 @@ def extra_callables(
     return {
         k: extras[k] for k in _CALLABLE_KEYWORDS.get(envelope.id, ()) if k in extras
     }
+
+
+def derived_options(
+    envelope: PatternEnvelope, extras: Mapping[str, Any], given: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The options a keyword of the pattern fixes: ``chain`` gives ``steps`` and ``max_iterations`` of
+    ``prompt_chain``, ``num_samples`` the ``temperatures`` of ``self_consistency`` (``{}`` for another
+    pattern). ``AgentError`` for an empty chain, a sample count outside its bounds, or an option the
+    keyword also fixes given by name."""
+    out: dict[str, Any] = {}
+    if "chain" in extras:
+        if not extras["chain"]:
+            raise AgentError(ErrorMessages.EMPTY_CHAIN)
+        out.update(chain_options(list(extras["chain"])))
+    if (count := extras.get("num_samples")) is not None:
+        spec = envelope.body.options_schema.properties["temperatures"]
+        count = require_int_limit("num_samples", count, minimum=1)
+        if spec.maxItems is not None and count > spec.maxItems:
+            raise AgentError(
+                f"num_samples must be an int from 1 to {int(spec.maxItems)}, got {count}"
+            )
+        out["temperatures"] = sample_temperatures(count)
+    if clash := sorted(set(out) & set(given)):
+        raise AgentError(
+            f"the options {clash} are fixed by the keyword that derives them and cannot be given too"
+        )
+    return out
 
 
 def pattern_iterations(

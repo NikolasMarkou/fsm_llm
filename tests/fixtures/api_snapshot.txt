@@ -1123,7 +1123,7 @@ fsm_llm.core.definitions.schema.parse_version def(text: object) -> tuple[int, in
 # fsm_llm.agents
 fsm_llm.agents.ADaPTAgent class(PatternAgent)
   def __init__(self, tools: ToolRegistry | None = None, config: AgentConfig | None = None, max_depth: int = 3, **api_kwargs: Any) -> None
-fsm_llm.agents.Agent class
+fsm_llm.agents.Agent class(JudgedOutcome)
   def __init__(self, pattern: str | PatternEnvelope, tools: ToolRegistry | None = None, *, hitl: HumanInTheLoop | None = None, llm_interface: Any = None, context: RunContext | None = None, event_log: Any = None, model: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_iterations: int | None = None, timeout_seconds: float | None = None, max_history_size: int | None = None, enable_prompt_cache: bool = False, transition_config: Any = None, instructions: str | None = None, output_schema: type | None = None, auto_summarize_after: int | None = None, handler_timeout: float | None = None, options: Mapping[str, Any] | None = None, **pattern_kwargs: Any) -> None
   def arun(self, task: str, initial_context: dict[str, Any] | None = None) -> RunResult
   def parsed(self, result: RunResult) -> BaseModel | None

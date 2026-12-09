@@ -9,11 +9,12 @@ and ``finish`` (the agent verdict: the one outcome rule of ``agents.base``). It 
 starts no thread: the engine body is the only runner.
 
 Scope of this class today (strangler, plan f2de25c6 steps 1 and 3): the GRAPH patterns of the files
-``react``, ``reflexion``, ``rewoo``, ``debate``, ``maker_checker`` and ``evaluator_optimizer`` (and a
-preset or user file that needs no more than they do): no run hook but ``agents.rewoo_cut_off_answer``,
-no private primitive but ``rewoo_execute`` and no wrapped host callable but ``evaluation_fn``; any other
-file is an ``AgentError`` naming it. The classes of ``agents`` stay the product path until the last
-consumer moves.
+``react``, ``reflexion``, ``rewoo``, ``debate``, ``maker_checker``, ``evaluator_optimizer``,
+``plan_execute``, ``prompt_chain`` and ``orchestrator`` (and a preset or user file that needs no more
+than they do): the run hooks ``agents.rewoo_cut_off_answer`` and ``agents.raise_run_ending_error``, the
+private primitives of those files and the wrapped host callables ``evaluation_fn`` and the chain's gates;
+any other file is an ``AgentError`` naming it. The classes of ``agents`` stay the product path until the
+last consumer moves.
 
 Interface contract:
 
@@ -27,8 +28,10 @@ Interface contract:
   (``max_iterations``). ``pattern_kwargs`` are the options of the file (``max_reflections=3``,
   ``max_rounds=2``, ``max_revisions=3``) and the pattern's own keywords (``pattern_inputs``:
   ``proposer_persona``, ``critic_persona`` and ``judge_persona`` of ``debate``, ``maker_instructions``
-  and ``checker_instructions`` of ``maker_checker``, ``evaluation_fn`` of ``evaluator_optimizer``); a
-  file with ``requires.tools`` ``none`` takes no ``tools`` and no ``hitl`` (``TypeError``). ``context=``
+  and ``checker_instructions`` of ``maker_checker``, ``evaluation_fn`` of ``evaluator_optimizer``,
+  ``chain`` of ``prompt_chain``, ``worker_factory`` of ``orchestrator``); a file with ``requires.tools``
+  ``none`` takes no ``tools`` and no ``hitl`` (``TypeError``), except ``plan_execute``, ``orchestrator``
+  and ``adapt``, which take ``tools`` (``pattern_inputs.OPTIONAL_TOOLS``) and no ``hitl``. ``context=``
   gives the agent the interface, log, cancel token, shared budget and ``max_seconds`` of a
   ``RunContext`` and nothing else (never its ``tools``, ``callables`` or ``max_steps``: ``AgentError``
   or ``ValueError``); an explicit ``llm_interface=`` or ``event_log=`` wins. Refusals at construction
@@ -37,8 +40,10 @@ Interface contract:
   body; ``__call__`` is ``run``. ``status`` follows the outcome rule (``status_of_stop_reason``);
   ``detail`` holds ``stop_reason``, ``iterations_used``, ``tools_used`` and ``trace`` (the dumped
   ``AgentTrace``); ``outputs`` is the public context. A spent step budget or ``timeout_seconds`` is the
-  value ``aborted/budget_spent`` and a set cancel token ``aborted/cancelled`` (the engine's values);
-  any other error of a run is an ``AgentError`` chained from it.
+  value ``aborted/budget_spent`` and a set cancel token ``aborted/cancelled`` (the engine's values), and
+  so is a run-ending error a worker or sub-run left in the run's holder for a file that binds
+  ``agents.raise_run_ending_error`` (``run_guards.stopped_result``, D-024); any other error of a run is an
+  ``AgentError`` chained from it.
 - ``parsed(result)``: the instance of ``output_schema`` read from the answer and the public context of
   *result*, or ``None``.
 """
@@ -47,26 +52,27 @@ from __future__ import annotations
 
 import copy
 import math
+import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from pydantic import BaseModel
 
 from fsm_llm import API
-from fsm_llm.agents.base import BaseAgent
 from fsm_llm.agents.base.helpers import (
     _output_response_format,
+    _prompt_overflow_error,
     _with_instructions,
     adopt_context,
     reject_misplaced_kwargs,
     run_owned_keys,
 )
 from fsm_llm.agents.base.hitl_gate import HitlGateMixin
-from fsm_llm.agents.base.outcome import OutcomeMixin
 from fsm_llm.agents.base.registration import RegistrationMixin
 from fsm_llm.agents.constants import (
     RESULT_DROPPED_CONTEXT_KEYS,
     ContextKeys,
+    Defaults,
     ErrorMessages,
     StopReason,
 )
@@ -75,7 +81,12 @@ from fsm_llm.agents.definitions import (
     config_with,
     default_agent_config,
 )
-from fsm_llm.agents.pattern_callables import EVALUATION_TOOL, wrapped_callables
+from fsm_llm.agents.pattern_callables import (
+    EVALUATION_TOOL,
+    GATE_CALLABLES,
+    wrapped_callables,
+)
+from fsm_llm.agents.pattern_chain import chain_cut_off
 from fsm_llm.agents.pattern_graph import (
     answer_marked_cut,
     carried_cut_off,
@@ -89,8 +100,10 @@ from fsm_llm.agents.pattern_graph import (
     refuse_unsupported,
 )
 from fsm_llm.agents.pattern_inputs import (
+    OPTIONAL_TOOLS,
     PATTERN_RUN_OUTPUTS,
     PATTERN_SEED_EXTRAS,
+    derived_options,
     extra_callables,
     extra_texts,
     pattern_iterations,
@@ -98,8 +111,24 @@ from fsm_llm.agents.pattern_inputs import (
     refuse_reserved_options,
     resolved_options,
 )
-from fsm_llm.agents.pattern_primitives import PLAN_TOOL, applied_primitives, runs_tools
+from fsm_llm.agents.pattern_judges import JudgedOutcome
+from fsm_llm.agents.pattern_primitives import (
+    CHECK_TOOL,
+    DELEGATE_TOOL,
+    DESCRIBE_TOOL,
+    PLAN_TOOL,
+    applied_primitives,
+    plan_step_ceiling,
+    runs_tools,
+)
+from fsm_llm.agents.run_guards import run_holder, stopped_result
 from fsm_llm.agents.run_hooks.hooks import plan_cut_off_answer
+from fsm_llm.agents.run_hooks.seam import (
+    RUN_ATTEMPT,
+    RUN_DEADLINE,
+    RUN_SEED,
+    RUN_TASK,
+)
 from fsm_llm.agents.tools import refuse_execute_without_gated
 from fsm_llm.aio import run_sync
 from fsm_llm.constants import CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
@@ -108,6 +137,7 @@ from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF, AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import RunResult
+from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.engine.context import CancelToken, RunContext
 from fsm_llm.engine.executables.adapters import FsmBodyExecutable, FsmInstance
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
@@ -121,10 +151,11 @@ __all__ = ["Agent"]
 #: What this class serves beyond a plain tool loop (see the module text): the private primitives, the
 #: wrapped host callables and the run hooks a file may bind. Each later step of plan f2de25c6 widens
 #: one of them with the pattern that needs it.
-_SERVED_PRIMITIVES = frozenset({PLAN_TOOL})
-_SERVED_CALLABLES = frozenset({EVALUATION_TOOL})
+_SERVED_PRIMITIVES = frozenset({PLAN_TOOL, DESCRIBE_TOOL, CHECK_TOOL, DELEGATE_TOOL})
+_SERVED_CALLABLES = frozenset({EVALUATION_TOOL, GATE_CALLABLES})
 _REWOO_CUT_OFF_HOOK = "agents.rewoo_cut_off_answer"
-_SERVED_HOOKS = frozenset({_REWOO_CUT_OFF_HOOK})
+_RAISE_HOOK = "agents.raise_run_ending_error"
+_SERVED_HOOKS = frozenset({_REWOO_CUT_OFF_HOOK, _RAISE_HOOK})
 
 #: The ``AgentConfig`` fields a file's option is applied to, in the order they are read (the same
 #: set as ``pattern_agent._FILE_CONFIG_FIELDS``; this class takes the ones it has a keyword for).
@@ -152,12 +183,13 @@ def _handler_seconds(value: Any) -> Any:
     return value if math.isfinite(seconds) else None
 
 
-class Agent(HitlGateMixin, OutcomeMixin, RegistrationMixin):
+class Agent(HitlGateMixin, JudgedOutcome, RegistrationMixin):
     """Run a graph pattern file on ``FsmInstance.arun``; see the module docstring."""
 
     takes_context = True
-    #: The scope of the attempt a primitive keeps its error in (no primitive of the files served here
-    #: is critical, so there is none yet).
+    #: A stop of a sub-run or worker comes back as a value (``run_guards.stopped_result``), never a raise.
+    stops_are_values = True
+    #: The scope of the attempt a private primitive keeps its error and its seed in (``_for_attempt``).
     _scope: dict[str, Any] | None = None
 
     def __init__(
@@ -196,10 +228,12 @@ class Agent(HitlGateMixin, OutcomeMixin, RegistrationMixin):
         body = envelope.body
         wanted = envelope.requires.tools
         if wanted == "none":
-            # a file that runs no tool of its own: tools= and hitl= are named here, so say it
+            # a file that runs no tool of its own: tools= and hitl= are named here, so say it (a file of
+            # OPTIONAL_TOOLS takes a registry: its private step runs it, or the host's workers read it)
+            named = (("tools", tools),) if envelope.id not in OPTIONAL_TOOLS else ()
             reject_misplaced_kwargs(
                 "Agent",
-                {k: v for k, v in (("tools", tools), ("hitl", hitl)) if v is not None},
+                {k: v for k, v in (*named, ("hitl", hitl)) if v is not None},
             )
         elif tools is None or len(tools) == 0:
             raise AgentError(
@@ -222,9 +256,19 @@ class Agent(HitlGateMixin, OutcomeMixin, RegistrationMixin):
         refuse_reserved_options(envelope, given)
         declared = body.options_schema.properties
         config_named = [n for n in _SETTINGS if n in declared]
-        self._options = resolved_options(envelope, given, config_named=config_named)
+        derived = derived_options(envelope, extras, given)
+        self._options = {
+            **resolved_options(envelope, given, config_named=config_named),
+            **derived,
+        }
+        self._run_output_keys = PATTERN_RUN_OUTPUTS.get(envelope.id, frozenset())
         self._texts = extra_texts(envelope, extras, self._options)
         self._callables = extra_callables(envelope, extras)
+        if "chain" in extras:
+            # a gate is the host's function of a step; a step with none is not gated (``chain_options``)
+            self._callables[GATE_CALLABLES] = [
+                step.validation_fn for step in extras["chain"]
+            ]
         # an interface and a log: the keyword, else the context's (one factory call per agent)
         adopted: dict[str, Any] = {
             "llm_interface": llm_interface,
@@ -380,11 +424,91 @@ class Agent(HitlGateMixin, OutcomeMixin, RegistrationMixin):
         """Callable shorthand: ``agent("task")`` is ``agent.run("task")``."""
         return self.run(task, initial_context)
 
+    def _for_attempt(self, task: str, initial_context: dict[str, Any] | None) -> Agent:
+        """``self``, or for a file with a private primitive a shallow copy that holds this run's scope: the
+        task, the caller's ``initial_context``, the instant the clock runs out, and where a primitive keeps
+        the error that ends the run (a copy per run, so a shared agent races nothing)."""
+        if not applied_primitives(self.envelope):
+            return self
+        attempt = copy.copy(self)
+        attempt._scope = {
+            RUN_TASK: task,
+            RUN_ATTEMPT: 0,
+            RUN_SEED: initial_context,
+            RUN_DEADLINE: time.monotonic() + self.config.timeout_seconds,
+        }
+        return attempt
+
+    def _held_stop(self, run: RunResult | None) -> RunResult | None:
+        """The value of the run-ending error a worker left in the holder, for a file that binds
+        ``agents.raise_run_ending_error``; else ``None``."""
+        if self._scope is None or not any(
+            hook.hook == _RAISE_HOOK for hook in self.envelope.body.run.hooks
+        ):
+            return None
+        error = run_holder(self._scope).error
+        return None if error is None else stopped_result(error, run)
+
+    def _step_ceiling(self, iterations: int) -> int:
+        """The core step ceiling: the plan rule for a file that applies ``CHECK_TOOL``, else the graph's."""
+        if CHECK_TOOL in applied_primitives(self.envelope):
+            replans = self._options.get("max_replans", Defaults.MAX_REPLANS)
+            return plan_step_ceiling(iterations, replans)[0]
+        return graph_step_ceiling(iterations, self.envelope.body.run.step_budget)[0]
+
+    def _create_api(self, fsm_def: dict[str, Any]) -> API:
+        """An ``API`` for a FSM a private primitive runs of its own (a sample): the agent's interface or
+        model settings, never the graph's tools and approver."""
+        self._refuse_prompt_cache_with_injected_interface()
+        if self._context:  # a cancelled context starts nothing, not even a greeting
+            self._context.cancel.raise_if_cancelled()
+        kwargs = dict(self._api_kwargs)
+        if self.config.transition_config is not None:
+            kwargs["transition_config"] = self.config.transition_config
+        if (
+            self.config.max_history_size is not None
+            and "max_history_size" not in kwargs
+        ):
+            kwargs["max_history_size"] = self.config.max_history_size
+        if self.config.enable_prompt_cache and "caching" not in kwargs:
+            kwargs["caching"] = True
+        try:
+            return API.from_definition(
+                _with_instructions(fsm_def, self.config.instructions),
+                **llm_settings_for(
+                    kwargs,
+                    model=self.config.model,
+                    temperature=self.config.temperature,
+                    max_tokens=self.config.max_tokens,
+                ),
+                **kwargs,
+            )
+        except ValueError as exc:
+            error = _prompt_overflow_error(exc, self.config.instructions, self.tools)
+            if error is None:
+                raise
+            raise error from exc
+
     async def arun(
         self, task: str, initial_context: dict[str, Any] | None = None
     ) -> RunResult:
         """Run the pattern on *task* (the one body; see the module docstring)."""
         self._refuse_run_start()
+        attempt = self._for_attempt(task, initial_context)
+        try:
+            result = await attempt._arun_attempt(task, initial_context)
+        except Exception:
+            # the error a worker left in the holder outranks the failure it caused (the `finally` of the
+            # hook it replaces); it comes back as a value (D-024)
+            if (stop := attempt._held_stop(None)) is not None:
+                return stop
+            raise
+        return attempt._held_stop(result) or result
+
+    async def _arun_attempt(
+        self, task: str, initial_context: dict[str, Any] | None
+    ) -> RunResult:
+        """One run of the pattern on *task*, on the copy that holds its scope (``_for_attempt``)."""
         envelope = self.envelope
         primitives = applied_primitives(envelope)
         caller = filter_caller_inputs(
@@ -423,10 +547,9 @@ class Agent(HitlGateMixin, OutcomeMixin, RegistrationMixin):
             record,
             definition_digest(definition),
         )
-        iterations = pattern_iterations(
-            envelope, self._options, self.config.max_iterations
+        ceiling = self._step_ceiling(
+            pattern_iterations(envelope, self._options, self.config.max_iterations)
         )
-        ceiling, _ = graph_step_ceiling(iterations, envelope.body.run.step_budget)
         agent_type = envelope.body.run.agent_type or envelope.id
         holder: dict[str, API] = {}
 
@@ -514,7 +637,7 @@ class Agent(HitlGateMixin, OutcomeMixin, RegistrationMixin):
         answer = self._extract_answer(final_context, replies, answer_keys)
         trace = self._build_trace(final_context, steps)
         success_keys = list(run.success_keys) or None
-        success, stop_reason = BaseAgent._run_outcome(
+        success, stop_reason = self._run_outcome_of(
             final_context,
             trace,
             answer_keys if success_keys is None else success_keys,
@@ -555,7 +678,8 @@ class Agent(HitlGateMixin, OutcomeMixin, RegistrationMixin):
 
     def _run_cut_off(self, api: API, conversation_id: str) -> dict[str, Any]:
         """The cut-off record the run is judged on: the last turn's, else the carried one of a
-        graph (``pattern_graph.carry_cut_off``), else the marked cut of a vote (``answer_truncated``)."""
+        graph (``pattern_graph.carry_cut_off``), else the marked cut of a vote (``answer_truncated``);
+        a chain with gates adds the turn that entered a gate (``pattern_chain.chain_cut_off``)."""
         if conversation_id not in api.list_active_conversations():
             return {}
         raw = api.fsm_manager.copy_raw_context_data(
@@ -563,6 +687,8 @@ class Agent(HitlGateMixin, OutcomeMixin, RegistrationMixin):
         )
         record = raw.get(CONTEXT_KEY_CUT_OFF) if raw else None
         last = dict(record) if isinstance(record, dict) else {}
+        if GATE_CALLABLES in wrapped_callables(self.envelope):
+            return chain_cut_off(api, conversation_id, last)
         if last:
             return last
         carried = carried_cut_off(api, conversation_id)

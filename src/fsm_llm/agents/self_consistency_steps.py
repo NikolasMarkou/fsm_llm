@@ -19,6 +19,8 @@ Interface contract:
   merged return (its entry says ``truncated``): the run is then judged ``truncated``, never ``ok``.
   ``AgentError`` when no sample came ("All samples failed") or *aggregate* raises or returns what is not
   text.
+- ``sample_temperatures(num_samples) -> list[float]``: the temperature of each of *num_samples* samples, spread
+  over ``Defaults.SAMPLE_TEMPERATURE_RANGE`` (the middle of the range for one sample).
 - ``vote_key(sample) -> str``, ``majority_vote(samples) -> str``: the comparable form of a sample and the
   default aggregation (see each).
 """
@@ -33,6 +35,7 @@ from typing import Any
 from fsm_llm.agents.constants import (
     FRAMEWORK_ONLY_KEYS,
     ContextKeys,
+    Defaults,
     SelfConsistencyStates,
 )
 from fsm_llm.agents.exceptions import AgentTimeoutError
@@ -41,7 +44,14 @@ from fsm_llm.agents.run_guards import RunEndingErrorHolder
 from fsm_llm.constants import CONTEXT_KEY_RESPONSE_TEMPERATURE
 from fsm_llm.core.definitions import AgentError
 
-__all__ = ["SAMPLE_FSM", "majority_vote", "take_sample", "tally", "vote_key"]
+__all__ = [
+    "SAMPLE_FSM",
+    "majority_vote",
+    "sample_temperatures",
+    "take_sample",
+    "tally",
+    "vote_key",
+]
 
 SAMPLE_FSM: dict[str, Any] = {
     "name": "self_consistency_sample",
@@ -60,6 +70,16 @@ SAMPLE_FSM: dict[str, Any] = {
     },
     "handler_only_keys": list(FRAMEWORK_ONLY_KEYS),
 }
+
+
+def sample_temperatures(num_samples: int) -> list[float]:
+    """The temperature of each of *num_samples* samples, spread over ``Defaults.SAMPLE_TEMPERATURE_RANGE``
+    (the middle of the range for one sample)."""
+    low, high = Defaults.SAMPLE_TEMPERATURE_RANGE
+    if num_samples == 1:
+        return [(low + high) / 2]
+    return [low + (high - low) * i / (num_samples - 1) for i in range(num_samples)]
+
 
 _ANSWER_LINE = re.compile(
     r"^[ \t*_#>-]*(?:final[ \t]+)?answer[ \t*_]*:(.*)$", re.IGNORECASE | re.MULTILINE

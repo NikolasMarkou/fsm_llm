@@ -12,10 +12,11 @@ Interface contract:
   for a subtask. No list of subtasks, or a run already at ``max_depth``, gives ``[]``.
 - ``normalize_operator(value) -> "AND" | "OR"``: any casing or padding of ``or`` is ``OR``, everything
   else is ``AND`` (a WARNING for a value that is neither).
-- ``sub_run(agent, subtask, depth) -> AgentResult``: *agent* (the attempt's copy of a ``PatternAgent``,
-  in the middle of a run) runs *subtask* once more, a copy of itself starting at *depth* with what
-  is left of the parent's wall clock and the parent's own ``initial_context``. ``AgentTimeoutError``
-  when nothing is left.
+- ``sub_run(agent, subtask, depth) -> AgentResult | RunResult``: *agent* (the attempt's copy of a
+  ``PatternAgent`` or an ``Agent``, in the middle of a run) runs *subtask* once more, a copy of itself
+  starting at *depth* with what is left of the parent's wall clock and the parent's own ``initial_context``.
+  When nothing is left a ``PatternAgent`` raises ``AgentTimeoutError`` and an ``Agent`` (``stops_are_values``)
+  returns the value ``stopped_result`` gives it.
 """
 
 from __future__ import annotations
@@ -28,11 +29,15 @@ from typing import TYPE_CHECKING, Any
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import config_with
 from fsm_llm.agents.exceptions import AgentTimeoutError
+from fsm_llm.agents.run_guards import stopped_result
 from fsm_llm.agents.run_hooks.seam import RUN_DEADLINE, RUN_SEED
 from fsm_llm.logging import logger
 from fsm_llm.tools.timeouts import call_abandoned
 
 if TYPE_CHECKING:
+    from fsm_llm.core.results import RunResult
+
+    from .agent import Agent
     from .definitions import AgentResult
     from .pattern_agent import PatternAgent
     from .run_guards import RunEndingErrorHolder
@@ -51,7 +56,7 @@ def normalize_operator(value: Any) -> str:
 
 def adapt_subtasks(
     context: dict[str, Any],
-    run_subtask: Callable[[str, int], AgentResult],
+    run_subtask: Callable[[str, int], AgentResult | RunResult],
     max_depth: int,
     holder: RunEndingErrorHolder,
 ) -> dict[str, Any]:
@@ -97,12 +102,18 @@ def adapt_subtasks(
     return {ContextKeys.SUBTASK_RESULTS: results}
 
 
-def sub_run(agent: PatternAgent, subtask: str, depth: int) -> AgentResult:
+def sub_run(
+    agent: PatternAgent | Agent, subtask: str, depth: int
+) -> AgentResult | RunResult:
     """One run of *subtask* by a copy of *agent* at *depth*; see the module text."""
     scope = agent._scope or {}
     remaining = scope.get(RUN_DEADLINE, 0.0) - time.monotonic()
     if remaining <= 0:
-        raise AgentTimeoutError(agent.config.timeout_seconds)
+        error = AgentTimeoutError(agent.config.timeout_seconds)
+        if getattr(agent, "stops_are_values", False):
+            # an ``Agent`` ends a sub-run it cannot start as the value of a spent clock (D-024)
+            return stopped_result(error)
+        raise error
     child = copy.copy(agent)
     child._options = {**agent._options, "depth": depth}
     child.config = config_with(agent.config, timeout_seconds=remaining)

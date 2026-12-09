@@ -12,23 +12,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, ClassVar
 
-from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.self_consistency_steps import majority_vote
+from fsm_llm.agents.constants import Defaults
+from fsm_llm.agents.self_consistency_steps import majority_vote, sample_temperatures
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.logging import logger
 from fsm_llm.tools import require_int_limit
 
 from .definitions import AgentConfig
 from .pattern_agent import PatternAgent
-
-
-def sample_temperatures(num_samples: int) -> list[float]:
-    """The temperature of each of *num_samples* samples, spread over ``Defaults.SAMPLE_TEMPERATURE_RANGE``
-    (the middle of the range for one sample)."""
-    low, high = Defaults.SAMPLE_TEMPERATURE_RANGE
-    if num_samples == 1:
-        return [(low + high) / 2]
-    return [low + (high - low) * i / (num_samples - 1) for i in range(num_samples)]
+from .pattern_inputs import PATTERN_RUN_OUTPUTS
 
 
 def _bounded(name: str, value: int, ceiling: int | float | None) -> int:
@@ -62,12 +54,7 @@ class SelfConsistencyAgent(PatternAgent):
     takes_tools: ClassVar[bool] = False
 
     # Run outputs caller context may not seed (D-052 of plan 06a5ec0a).
-    _run_output_keys = frozenset(
-        {
-            ContextKeys.SAMPLES,
-            ContextKeys.AGGREGATED_ANSWER,
-        }
-    )
+    _run_output_keys = PATTERN_RUN_OUTPUTS["self_consistency"]
 
     def __init__(
         self,

@@ -18,12 +18,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from fsm_llm.agents.constants import ContextKeys, Defaults
+from fsm_llm.agents.constants import Defaults
 from fsm_llm.logging import logger
 from fsm_llm.tools import ToolRegistry, require_int_limit
 
 from .definitions import AgentConfig, AgentResult
 from .pattern_agent import PatternAgent
+from .pattern_inputs import PATTERN_RUN_OUTPUTS
 
 
 class OrchestratorAgent(PatternAgent):
@@ -54,14 +55,7 @@ class OrchestratorAgent(PatternAgent):
     optional_callables = ("tools", "worker_factory")
 
     # Run outputs caller context may not seed (D-052 of plan 06a5ec0a).
-    _run_output_keys = frozenset(
-        {
-            ContextKeys.SUBTASKS,
-            ContextKeys.WORKER_RESULTS,
-            ContextKeys.SKIPPED_SUBTASKS,
-            ContextKeys.ALL_COLLECTED,
-        }
-    )
+    _run_output_keys = PATTERN_RUN_OUTPUTS["orchestrator"]
 
     def __init__(
         self,

@@ -18,11 +18,12 @@ from typing import Any, ClassVar
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages
 from fsm_llm.core.definitions import AgentError
 
-from .base import artifact_text
 from .definitions import AgentConfig, ChainStep
 from .pattern_agent import PatternAgent
 from .pattern_callables import GATE_KEYS_OPTION, checked_extra_keys
 from .pattern_chain import chain_options
+from .pattern_inputs import PATTERN_RUN_OUTPUTS
+from .pattern_judges import chain_answer, chain_source_keys
 
 
 # The rules of `patterns/prompt_chain.json` (a JSON file holds no comment, so they live here):
@@ -83,14 +84,7 @@ class PromptChainAgent(PatternAgent):
     takes_tools: ClassVar[bool] = False
 
     # Run outputs caller context may not seed (D-052 of plan 06a5ec0a).
-    _run_output_keys = frozenset(
-        {
-            ContextKeys.CHAIN_STEP_INDEX,
-            ContextKeys.CHAIN_STEP_RESULT,
-            ContextKeys.CHAIN_RESULTS,
-            ContextKeys.GATE_PASSED,
-        }
-    )
+    _run_output_keys = PATTERN_RUN_OUTPUTS["prompt_chain"]
 
     def __init__(
         self,
@@ -138,19 +132,11 @@ class PromptChainAgent(PatternAgent):
         responses: list[str],
         extra_keys: list[str] | None = None,
     ) -> str:
-        """The last chain step result, else the last non-empty reply."""
-        # DECISION plan-2026-11-05T134105-5ed71cf2/D-010: any non-empty last
-        # result or reply is the answer. Do NOT re-add a minimum length: it
-        # dropped "Paris"/"42" and shipped the failure sentence as success.
-        chain_results = final_context.get(ContextKeys.CHAIN_RESULTS, [])
-        last = artifact_text(chain_results[-1]).strip() if chain_results else ""
-        return last or super()._extract_answer(final_context, responses)
+        """The last chain step result, else the last non-empty reply (``pattern_judges.chain_answer``)."""
+        return chain_answer(super()._extract_answer, final_context, responses)
 
     def _answer_source_keys(
         self, final_context: dict[str, Any], extra_answer_keys: list[str] | None
     ) -> list[str] | None:
         """Where ``_extract_answer`` reads the answer (see the base)."""
-        chain_results = final_context.get(ContextKeys.CHAIN_RESULTS, [])
-        if chain_results and artifact_text(chain_results[-1]).strip():
-            return [ContextKeys.CHAIN_STEP_RESULT]
-        return None
+        return chain_source_keys(final_context)

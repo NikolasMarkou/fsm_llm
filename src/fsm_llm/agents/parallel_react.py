@@ -26,12 +26,12 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 from fsm_llm.agents.base import reject_misplaced_kwargs
-from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.tools import ToolRegistry, require_int_limit
 
 from .definitions import AgentConfig
 from .pattern_agent import PatternAgent
+from .pattern_inputs import PATTERN_RUN_OUTPUTS
 
 
 class ParallelReactAgent(PatternAgent):
@@ -43,7 +43,7 @@ class ParallelReactAgent(PatternAgent):
     # `tool_calls` is the list `select` reads, and a seeded value is a set key
     # (skip-if-set), so the think extraction would be skipped and the caller's
     # calls would run with no model choice, also through AgentServer.
-    _run_output_keys: ClassVar[frozenset[str]] = frozenset({ContextKeys.TOOL_CALLS})
+    _run_output_keys: ClassVar[frozenset[str]] = PATTERN_RUN_OUTPUTS["parallel_react"]
 
     def __init__(
         self,

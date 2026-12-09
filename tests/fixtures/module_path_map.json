@@ -1025,6 +1025,7 @@
     "fsm_llm.agents.pattern_files",
     "fsm_llm.agents.pattern_graph",
     "fsm_llm.agents.pattern_inputs",
+    "fsm_llm.agents.pattern_judges",
     "fsm_llm.agents.pattern_primitives",
     "fsm_llm.agents.pattern_tools",
     "fsm_llm.agents.plan_execute",

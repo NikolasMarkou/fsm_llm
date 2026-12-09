@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import functools
 import json
+import re
 from typing import Any
 
 import pytest
@@ -322,7 +323,7 @@ class TestTheGraphGolden:
 
     @pytest.mark.parametrize("name", sorted(runs.agent_cases()))
     def test_a_converted_pattern_run_on_agent_equals_its_golden(self, name):
-        # the same rows through ``Agent`` (plan f2de25c6 steps 3.1 and 3.2): the very recorded requests and
+        # the same rows through ``Agent`` (plan f2de25c6 steps 3.1 to 3.3): the very recorded requests and
         # outcome, no fixture rewritten (a stream has no row: ``Agent`` has no ``run_stream``, D-007)
         run, want = runs.run_agent_case(name), _GOLDEN[name]
         assert run["requests"] == want["requests"], (
@@ -331,11 +332,18 @@ class TestTheGraphGolden:
         assert run["outcome"] == want["outcome"], f"{name}: the outcome moved"
 
     def test_every_converted_pattern_that_is_no_stream_has_a_row_on_agent(self):
-        served = {"maker_checker", "evaluator_optimizer", "rewoo", "debate"}
+        served = {
+            "maker_checker",
+            "evaluator_optimizer",
+            "rewoo",
+            "debate",
+            "prompt_chain",
+            "plan_execute",
+            "orchestrator",
+        }
         rows = {n for n in runs.CONVERTED_ROWS if not n.endswith("_stream")}
-        assert {
-            n for n in rows if n.split("_semantic")[0].split("_personas")[0] in served
-        } == set(runs.agent_cases())
+        stem = re.compile(r"_(semantic|personas|empty|ungated)$")
+        assert {n for n in rows if stem.sub("", n) in served} == set(runs.agent_cases())
 
     def test_every_recorded_request_is_a_hash_of_a_known_call(self):
         for name, row in _GOLDEN.items():
