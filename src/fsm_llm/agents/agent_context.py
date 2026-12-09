@@ -1,0 +1,143 @@
+"""``AgentRunContext``: the interface, the run context and the sample API of an ``Agent`` (plan f2de25c6 step 4.2: a
+pure move out of ``agent.py``, which has to stay under its size ceiling).
+
+Interface contract (a mixin of ``Agent``: it reads ``config``, ``tools``, ``envelope`` and the private ``_interface``,
+``_event_log``, ``_context`` and ``_api_kwargs`` the class sets):
+
+- ``_make_interface() -> LiteLLMInterface``: the interface of one run when none was given.
+- ``_run_context(ceiling) -> RunContext``: the ``RunContext`` of one run: the agent's settings over the cancel token
+  and the shared ledger of the context it was given.
+- ``_create_api(fsm_def, *, with_extras=False) -> API``: an ``API`` for a FSM a private primitive runs of its own.
+- ``_refuse_prompt_cache_with_injected_interface()``: ``AgentError`` when ``enable_prompt_cache`` meets an injected
+  ``llm_interface``.
+- ``_handler_seconds(value)``: the ``handler_timeout`` a run's ``API`` is given.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from fsm_llm import API
+from fsm_llm.agents.base.helpers import _prompt_overflow_error, _with_instructions
+from fsm_llm.agents.constants import ErrorMessages
+from fsm_llm.agents.definitions import AgentConfig
+from fsm_llm.agents.pattern_graph import graph_api_kwargs
+from fsm_llm.core.definitions import AgentError
+from fsm_llm.engine.api.helpers import llm_settings_for
+from fsm_llm.engine.context import CancelToken, RunContext
+from fsm_llm.llm import LiteLLMInterface
+from fsm_llm.tools import ToolRegistry
+
+__all__ = ["AgentRunContext"]
+
+
+def _handler_seconds(value: Any) -> Any:
+    """The ``handler_timeout`` a run's ``API`` is given: *value* itself, except that a number no wait can
+    reach (``inf``, or too large for a float) is no limit, so ``None``. A bool or a non-number stays as it is
+    (the context refuses it)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return value
+    try:
+        seconds = float(value)
+    except OverflowError:
+        return None
+    return value if math.isfinite(seconds) else None
+
+
+class AgentRunContext:
+    """The run-context methods of ``Agent`` (see the module docstring)."""
+
+    config: AgentConfig
+    tools: ToolRegistry | None
+    _interface: Any
+    _event_log: Any
+    _context: RunContext | None
+    _api_kwargs: dict[str, Any]
+
+    def _refuse_prompt_cache_with_injected_interface(self) -> None:
+        """``AgentError`` when ``enable_prompt_cache`` meets an injected ``llm_interface``."""
+        if self.config.enable_prompt_cache and self._interface is not None:
+            raise AgentError(ErrorMessages.PROMPT_CACHE_WITH_INTERFACE)
+        if "seed" in self._api_kwargs and self._interface is not None:
+            raise AgentError(
+                "seed is a setting of the LLM interface an agent builds: it cannot be given beside llm_interface"
+            )
+
+    def _make_interface(self) -> LiteLLMInterface:
+        """The interface of one run when none was given: the config's model and sampling."""
+        extra: dict[str, Any] = (
+            {"caching": True} if self.config.enable_prompt_cache else {}
+        )
+        if "seed" in self._api_kwargs:
+            extra["seed"] = self._api_kwargs["seed"]
+        return LiteLLMInterface(
+            model=self.config.model,
+            temperature=self.config.temperature,
+            max_tokens=self.config.max_tokens,
+            **extra,
+        )
+
+    def _run_context(self, ceiling: int) -> RunContext:
+        """The ``RunContext`` of one run: the agent's settings over the cancel token and the shared
+        ledger of the context it was given."""
+        host = self._context
+        settings: dict[str, Any] = {}
+        if self.config.max_history_size is not None:
+            settings["max_history_size"] = self.config.max_history_size
+        if self.config.transition_config is not None:
+            settings["transition_config"] = self.config.transition_config
+        if (
+            timeout := _handler_seconds(self._api_kwargs.get("handler_timeout"))
+        ) is not None:
+            settings["handler_timeout"] = timeout
+        # the registry the run's `API` serves: the agent's, a view of it, or a private one
+        tools = graph_api_kwargs(self).get("tools")  # type: ignore[arg-type]
+        return RunContext(
+            llm_interface=self._interface,
+            llm_factory=None if self._interface is not None else self._make_interface,
+            event_log=self._event_log,
+            max_steps=ceiling,
+            max_seconds=self.config.timeout_seconds,
+            cancel=host.cancel if host is not None else CancelToken(),
+            budget=host.budget if host is not None else None,
+            tools=tools,
+            api_settings=settings or None,
+        )
+
+    def _create_api(self, fsm_def: dict[str, Any], *, with_extras: bool = False) -> API:
+        """An ``API`` for a FSM a private primitive runs of its own (a sample): the agent's interface or
+        model settings, never the graph's tools and approver. ``with_extras`` is the keyword of
+        ``BaseAgent._create_api`` that ``pattern_primitives`` passes to both classes; here the extras
+        are always left out, so ``True`` is an ``AgentError`` rather than a silent no-op."""
+        if with_extras:
+            raise AgentError("Agent builds no API with the graph's tools and approver")
+        self._refuse_prompt_cache_with_injected_interface()
+        if self._context:  # a cancelled context starts nothing, not even a greeting
+            self._context.cancel.raise_if_cancelled()
+        kwargs = dict(self._api_kwargs)
+        if self.config.transition_config is not None:
+            kwargs["transition_config"] = self.config.transition_config
+        if (
+            self.config.max_history_size is not None
+            and "max_history_size" not in kwargs
+        ):
+            kwargs["max_history_size"] = self.config.max_history_size
+        if self.config.enable_prompt_cache and "caching" not in kwargs:
+            kwargs["caching"] = True
+        try:
+            return API.from_definition(
+                _with_instructions(fsm_def, self.config.instructions),
+                **llm_settings_for(
+                    kwargs,
+                    model=self.config.model,
+                    temperature=self.config.temperature,
+                    max_tokens=self.config.max_tokens,
+                ),
+                **kwargs,
+            )
+        except ValueError as exc:
+            error = _prompt_overflow_error(exc, self.config.instructions, self.tools)
+            if error is None:
+                raise
+            raise error from exc

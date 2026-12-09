@@ -1,9 +1,99 @@
-"""Native function-calling FSM (``build_native_fc_fsm``): the shipped file ``patterns/native_fc.json``, instantiated."""
+"""Native function-calling FSM (``build_native_fc_fsm``): the shipped file ``patterns/native_fc.json``, instantiated.
+
+The rules of the pattern that are no file data and that the class ``NativeFunctionCallingReactAgent`` and
+``agents.agent.Agent`` share (plan f2de25c6 step 4.2), so there is one copy of each:
+
+- ``NATIVE_SYSTEM_PROMPT``, ``check_system_policy(value)`` (``TypeError`` for a non-str, non-None value) and
+  ``native_system_message(policy)``: the system message of every model turn.
+- ``native_step_ceiling(max_iterations) -> (ceiling, formula)``: two core steps per model loop turn plus the
+  post-loop turns.
+- ``native_seed(context, task)``: the transcript the run starts with, as the one user turn; the same dict, edited.
+- ``native_run_inputs(tools, force_final_tool, repair, policy) -> (options, variables)``: the options and the
+  text variable of the file for one run (the tools are read now: a tool registered since construction is declared).
+"""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from typing import Any
+
+from fsm_llm.agents.constants import ContextKeys, Defaults, NativeFCContextKeys
+from fsm_llm.constants import CONTEXT_KEY_VISITS_INTERNAL
+
+_K = NativeFCContextKeys
+NATIVE_SYSTEM_PROMPT = (
+    "You are a capable AI agent. Use the provided tools to gather information "
+    "and complete the task. Call tools when you need external data; when you "
+    "have enough information, reply with the final answer and no further tool "
+    "calls."
+)
+
+
+def check_system_policy(value: str | None) -> str | None:
+    """*value* when it is a ``str`` or ``None``, else ``TypeError`` (a function bound here by an old caller)."""
+    # DECISION plan-2026-10-01T093600-944e2692/D-033: the third
+    # positional parameter was `complete_fn` before D-028; a caller of
+    # the old API bound a function here and its repr was sent as the
+    # system policy. Do NOT accept a non-str value silently.
+    if value is not None and not isinstance(value, str):
+        raise TypeError(
+            "system_policy must be a str or None, got "
+            f"{type(value).__name__} (complete_fn was removed: inject "
+            "llm_interface= instead)"
+        )
+    return value
+
+
+def native_system_message(policy: str | None) -> str:
+    """The system message of a run: the base prompt plus any *policy* (``NATIVE_SYSTEM_PROMPT`` unchanged when the
+    policy is unset or blank: the no-policy path is byte-identical to before). Never raises for a str or None."""
+    # DECISION plan-2026-07-21T191807-bf7ffe24/D-021
+    # Standing instructions belong in the SYSTEM message, and this seam
+    # exists because that placement was MEASURED to be the difference
+    # between a 4B model doing the work and only talking about it. Live
+    # `ollama_chat/qwen3.5:4b`, an EXECUTE role, n=5 per arm, bytes
+    # stat'd on disk: the whole role prompt in the USER turn wrote 0/5;
+    # the SAME text, unchanged and complete, with everything standing moved
+    # into the system message wrote 4/5. Content ablations in between
+    # (fixing the writes line: 0/5; deleting the rules block: 2/5) did not
+    # reproduce it, so this is placement, not wording.
+    # Do NOT "simplify" this into a `system_prompt` REPLACEMENT parameter:
+    # the measured arm kept `_SYSTEM_PROMPT` and appended to it, and the
+    # base prompt is what tells the model it may call tools at all.
+    # Do NOT make it constructor-only either -- `roles.py` obtains this
+    # agent through an injectable builder that cannot see the dispatch, so
+    # a construction-time-only parameter would be unreachable exactly where
+    # it was measured to matter. See decisions.md D-021.
+    if not policy:
+        return NATIVE_SYSTEM_PROMPT
+    return f"{NATIVE_SYSTEM_PROMPT}\n\n{policy}"
+
+
+def native_step_ceiling(max_iterations: int) -> tuple[int, str]:
+    """Two core steps per model loop turn plus the post-loop turns, and the formula that says so."""
+    per_turn = Defaults.NATIVE_FC_STEPS_PER_TURN
+    post_loop = Defaults.NATIVE_FC_POST_LOOP_STEPS
+    return (
+        per_turn * max_iterations + post_loop,
+        f"{per_turn} x max_iterations {max_iterations} + {post_loop} post-loop steps",
+    )
+
+
+# DECISION plan-2026-12-08T081741-86494fb1/D-009
+# The run's context carries NO `agent_trace` until `conclude` sets it: with the key present the
+# engine runs no arrival of a `call` state, so every tool turn and the end would cost one more
+# core step than the handler loop did. Do NOT seed it. The trace lives under `native_trace`.
+def native_seed(context: dict[str, Any], task: str) -> dict[str, Any]:
+    """*context* (the standard initial context) with the transcript, which is the task as the one user turn."""
+    del context[ContextKeys.AGENT_TRACE]
+    # DECISION plan-2026-10-01T093600-944e2692/D-026: the transcript is written from the task
+    # alone. Do NOT keep a caller's: a planted transcript speaks for the model. Do NOT seed the
+    # task through the llm state's instructions either: the golden requests send it as the one
+    # user turn. See decisions.md D-026.
+    context[_K.TRANSCRIPT] = [{"role": "user", "content": str(task)}]
+    context[_K.TRACE] = []
+    context.pop(CONTEXT_KEY_VISITS_INTERNAL, None)  # the turn count is the engine's
+    return context
 
 
 def native_fc_options(
@@ -30,6 +120,19 @@ def native_fc_options(
         "force_final_tool": force_final_tool if forced and force_final_tool else "",
         "without_force_final": not forced,
         "without_repair": not repair,
+    }
+
+
+def native_run_inputs(
+    tool_schemas: Sequence[dict[str, Any]],
+    force_final_tool: str | None,
+    repair: bool,
+    policy: str | None,
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """``(options, variables)`` of the file for one run (see the module text)."""
+    options = native_fc_options(tool_schemas, force_final_tool, repair)
+    return options, {
+        "system_message": native_system_message(check_system_policy(policy))
     }
 
 

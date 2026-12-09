@@ -60,7 +60,11 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import partial
 from typing import Any, cast
 
-from fsm_llm.agents.constants import ContextKeys, ErrorMessages
+from fsm_llm.agents.constants import (
+    NATIVE_FC_HANDLER_ONLY_KEYS,
+    ContextKeys,
+    ErrorMessages,
+)
 from fsm_llm.agents.fsm_definitions._loop import (
     _schema_field_names,
     loop_field_context_keys,
@@ -268,6 +272,8 @@ PATTERN_RUN_OUTPUTS: Mapping[str, frozenset[str]] = {
     # `tool_calls` is the list `select` reads: a seeded value is a set key (skip-if-set), so the
     # think extraction would be skipped and the caller's calls would run with no model choice
     "parallel_react": frozenset({_K.TOOL_CALLS}),
+    # the result keys of the three llm states and the keys the native primitives write (a caller seeds none)
+    "native_fc": frozenset(NATIVE_FC_HANDLER_ONLY_KEYS),
 }
 
 #: The patterns that take a tool registry beside a file that claims none (``requires.tools`` ``none``):
@@ -284,6 +290,8 @@ PATTERN_SEED_EXTRAS: Mapping[str, Mapping[str, Any]] = {"rewoo": {_K.EVIDENCE: {
 _TEXT_KEYWORDS: Mapping[str, tuple[str, ...]] = {
     "debate": ("proposer_persona", "critic_persona", "judge_persona"),
     "maker_checker": ("maker_instructions", "checker_instructions"),
+    # the standing instructions of the system message: read at run time, so no text variable is built from it here
+    "native_fc": ("system_policy",),
 }
 _CALLABLE_KEYWORDS: Mapping[str, tuple[str, ...]] = {
     "evaluator_optimizer": ("evaluation_fn",),

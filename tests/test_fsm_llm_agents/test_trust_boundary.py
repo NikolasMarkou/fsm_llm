@@ -49,6 +49,7 @@ from tests.pattern_runs import (
     DebateOnAgent,
     EvaluatorOptimizerOnAgent,
     MakerCheckerOnAgent,
+    NativeFcOnAgent,
     ReactOnAgent,
     ReflexionOnAgent,
 )
@@ -481,14 +482,19 @@ class TestSiblingPatterns:
         swarm.run("do it", initial_context=dict(_FORGED_GRANT))
         assert harness.runs == []
 
-    def test_native_fc_strips_caller_run_outputs(self):
+    @pytest.mark.parametrize(
+        "native",
+        [NativeFunctionCallingReactAgent, NativeFcOnAgent],
+        ids=["class", "agent"],
+    )
+    def test_native_fc_strips_caller_run_outputs(self, native):
         """native_fc's ``initial_context`` goes through ``_init_context`` like
         every pattern's (D-009 of plan 944e2692; it used to be ignored): the
         driver grant and every run-output key are stripped, and the model sees
         only the system message and the task, never context."""
         llm = _ScriptedLLM(CompletionResponse(kind="final", text="real answer"))
         # Unflagged registry: native_fc refuses requires_approval tools (D-005).
-        agent = NativeFunctionCallingReactAgent(
+        agent = native(
             tools=_safe_registry(),
             config=AgentConfig(model="mock/model"),
             llm_interface=llm,
@@ -923,8 +929,15 @@ _NO_HITL_AGENTS = [
     _plan_execute,
     _parallel_react,
     NativeFunctionCallingReactAgent,
+    NativeFcOnAgent,
 ]
-_NO_HITL_IDS = ["rewoo", "plan_execute", "parallel_react", "native_fc"]
+_NO_HITL_IDS = [
+    "rewoo",
+    "plan_execute",
+    "parallel_react",
+    "native_fc",
+    "native_fc_on_agent",
+]
 
 
 def _safe_registry(cls: type[ToolRegistry] = ToolRegistry) -> ToolRegistry:

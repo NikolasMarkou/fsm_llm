@@ -8,10 +8,11 @@ the run's own keys), ``setup`` (the lifecycle handlers of every agent run and th
 and ``finish`` (the agent verdict: the one outcome rule of ``agents.base``). It loops over nothing and
 starts no thread: the engine body is the only runner.
 
-Scope of this class today (strangler, plan f2de25c6 steps 1, 3 and 4.1): the GRAPH patterns of the files
+Scope of this class today (strangler, plan f2de25c6 steps 1, 3, 4.1 and 4.2): the GRAPH patterns of the files
 ``react``, ``reflexion``, ``rewoo``, ``debate``, ``maker_checker``, ``evaluator_optimizer``,
 ``plan_execute``, ``prompt_chain``, ``orchestrator``, ``adapt``, ``self_consistency`` and
-``parallel_react`` and the react presets ``verified_react``, ``auto_memory``, ``code-review``, ``summarize``
+``parallel_react``, ``native_fc`` (provider-native function calling: its three private primitives, the system
+message, the transcript seed) and the react presets ``verified_react``, ``auto_memory``, ``code-review``, ``summarize``
 and ``data-extraction`` (and a user file that needs no more than they do): the run hooks of a file through the
 seam of ``run_hooks.drive`` (D-026) and, natively, ``agents.rewoo_cut_off_answer`` and
 ``agents.raise_run_ending_error``, the private primitives of those files and the wrapped host callables
@@ -23,8 +24,8 @@ Interface contract:
 - ``Agent(pattern, tools=None, *, hitl=None, llm_interface=None, context=None, event_log=None,
   model=None, temperature=None, max_tokens=None, max_iterations=None, timeout_seconds=None,
   max_history_size=None, enable_prompt_cache=False, transition_config=None, instructions=None,
-  output_schema=None, verification_fn=None, reflect_every_n=None, auto_summarize_after=None,
-  handler_timeout=None, options=None, **pattern_kwargs)``: *pattern* is the id of a shipped file or a loaded ``PatternEnvelope``. The
+  output_schema=None, verification_fn=None, force_final_tool=None, reflect_every_n=None, seed=None,
+  auto_summarize_after=None, handler_timeout=None, options=None, **pattern_kwargs)``: *pattern* is the id of a shipped file or a loaded ``PatternEnvelope``. The
   settings are validated by ``AgentConfig`` and follow the precedence of a standalone
   ``PatternAgent``: a given option of the file, then a setting the host gave, then the file's default
   (``max_iterations``). ``pattern_kwargs`` are the options of the file (``max_reflections=3``,
@@ -33,9 +34,11 @@ Interface contract:
   and ``checker_instructions`` of ``maker_checker``, ``evaluation_fn`` of ``evaluator_optimizer``,
   ``chain`` of ``prompt_chain``, ``worker_factory`` of ``orchestrator``, ``num_samples`` and
   ``aggregation_fn`` of ``self_consistency``, ``memory`` (a new ``SemanticMemoryStore`` when none is given)
-  and ``enable_respond`` of a file that binds the memory hooks); ``verification_fn`` and ``reflect_every_n``
-  are read by the hooks ``agents.verify_retry`` and ``agents.periodic_reflection`` and ``auto_summarize_after``
-  registers the observation summarizer; a file with ``requires.tools``
+  and ``enable_respond`` of a file that binds the memory hooks, ``system_policy`` of ``native_fc``);
+  ``verification_fn`` and ``reflect_every_n`` are read by the hooks ``agents.verify_retry`` and
+  ``agents.periodic_reflection``, ``force_final_tool`` by ``native_fc`` alone, ``seed`` is a setting of the
+  interface ``Agent`` builds (refused beside ``llm_interface=``) and ``auto_summarize_after`` registers the
+  observation summarizer; a file with ``requires.tools``
   ``none`` takes no ``tools`` and no ``hitl`` (``TypeError``), except ``plan_execute``, ``orchestrator``
   and ``adapt``, which take ``tools`` (``pattern_inputs.OPTIONAL_TOOLS``) and no ``hitl``. ``context=``
   gives the agent the interface, log, cancel token, shared budget and ``max_seconds`` of a
@@ -57,17 +60,16 @@ Interface contract:
 from __future__ import annotations
 
 import copy
-import math
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from pydantic import BaseModel
 
 from fsm_llm import API
+from fsm_llm.agents.agent_context import AgentRunContext
 from fsm_llm.agents.agent_verdict import AgentVerdict
 from fsm_llm.agents.base.helpers import (
     _output_response_format,
-    _prompt_overflow_error,
     _with_instructions,
     adopt_context,
     reject_misplaced_kwargs,
@@ -78,12 +80,17 @@ from fsm_llm.agents.base.registration import RegistrationMixin
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
-    ErrorMessages,
 )
 from fsm_llm.agents.definitions import (
     AgentConfig,
     config_with,
     default_agent_config,
+)
+from fsm_llm.agents.fsm_definitions.native_fc import (
+    check_system_policy,
+    native_run_inputs,
+    native_seed,
+    native_step_ceiling,
 )
 from fsm_llm.agents.pattern_callables import (
     EVALUATION_TOOL,
@@ -91,7 +98,6 @@ from fsm_llm.agents.pattern_callables import (
     wrapped_callables,
 )
 from fsm_llm.agents.pattern_graph import (
-    graph_api_kwargs,
     graph_definition,
     graph_options,
     graph_run_output_keys,
@@ -118,6 +124,9 @@ from fsm_llm.agents.pattern_primitives import (
     CHECK_TOOL,
     DELEGATE_TOOL,
     DESCRIBE_TOOL,
+    NATIVE_FORCED_TOOL,
+    NATIVE_REPAIR_TOOL,
+    NATIVE_TURN_TOOL,
     PLAN_TOOL,
     RECORD_TOOL,
     SAMPLE_TOOL,
@@ -150,11 +159,9 @@ from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import RunResult
-from fsm_llm.engine.api.helpers import llm_settings_for
-from fsm_llm.engine.context import CancelToken, RunContext
+from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables.adapters import FsmBodyExecutable, FsmInstance
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
-from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.logging import logger
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
@@ -174,8 +181,12 @@ _SERVED_PRIMITIVES = frozenset(
         SAMPLE_TOOL,
         VOTE_TOOL,
         RECORD_TOOL,
+        NATIVE_TURN_TOOL,
+        NATIVE_FORCED_TOOL,
+        NATIVE_REPAIR_TOOL,
     }
 )
+_NATIVE_FC = "native_fc"
 _SERVED_CALLABLES = frozenset({EVALUATION_TOOL, GATE_CALLABLES})
 
 #: The ``AgentConfig`` fields a file's option is applied to, in the order they are read (the same
@@ -192,20 +203,7 @@ _SETTINGS = (
 )
 
 
-def _handler_seconds(value: Any) -> Any:
-    """The ``handler_timeout`` a run's ``API`` is given: *value* itself, except that a number no wait can
-    reach (``inf``, or too large for a float) is no limit, so ``None``. A bool or a non-number stays as it is
-    (the context refuses it)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return value
-    try:
-        seconds = float(value)
-    except OverflowError:
-        return None
-    return value if math.isfinite(seconds) else None
-
-
-class Agent(HitlGateMixin, AgentVerdict, RegistrationMixin):
+class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, RegistrationMixin):
     """Run a graph pattern file on ``FsmInstance.arun``; see the module docstring."""
 
     takes_context = True
@@ -234,7 +232,9 @@ class Agent(HitlGateMixin, AgentVerdict, RegistrationMixin):
         instructions: str | None = None,
         output_schema: type | None = None,
         verification_fn: Callable[..., Any] | None = None,
+        force_final_tool: str | None = None,
         reflect_every_n: int | None = None,
+        seed: int | None = None,
         auto_summarize_after: int | None = None,
         handler_timeout: float | None = None,
         options: Mapping[str, Any] | None = None,
@@ -331,6 +331,7 @@ class Agent(HitlGateMixin, AgentVerdict, RegistrationMixin):
             "output_schema": output_schema,
             "transition_config": transition_config,
             "verification_fn": verification_fn,
+            "force_final_tool": force_final_tool,
             "reflect_every_n": reflect_every_n,
             "auto_summarize_after": auto_summarize_after,
             "enable_prompt_cache": enable_prompt_cache or None,
@@ -354,6 +355,15 @@ class Agent(HitlGateMixin, AgentVerdict, RegistrationMixin):
         self._api_kwargs: dict[str, Any] = {"llm_interface": self._interface}
         if handler_timeout is not None:
             self._api_kwargs["handler_timeout"] = handler_timeout
+        if seed is not None:
+            self._api_kwargs["seed"] = seed
+        if envelope.id == _NATIVE_FC:
+            # standing instructions of the system message, read at run time; the answer parser of the primitives
+            policy = extras.get("system_policy")
+            self.system_policy = check_system_policy(
+                policy if policy is not None else config.instructions
+            )
+            self._callables["parse_structured"] = self._try_parse_structured_output
         self._refuse_prompt_cache_with_injected_interface()
         self._refuse_run_start()
         if (
@@ -406,50 +416,6 @@ class Agent(HitlGateMixin, AgentVerdict, RegistrationMixin):
             self._refuse_unapprovable_flagged_tools()
         refuse_unsupported(self)
 
-    def _refuse_prompt_cache_with_injected_interface(self) -> None:
-        """``AgentError`` when ``enable_prompt_cache`` meets an injected ``llm_interface``."""
-        if self.config.enable_prompt_cache and self._interface is not None:
-            raise AgentError(ErrorMessages.PROMPT_CACHE_WITH_INTERFACE)
-
-    def _make_interface(self) -> LiteLLMInterface:
-        """The interface of one run when none was given: the config's model and sampling."""
-        extra: dict[str, Any] = (
-            {"caching": True} if self.config.enable_prompt_cache else {}
-        )
-        return LiteLLMInterface(
-            model=self.config.model,
-            temperature=self.config.temperature,
-            max_tokens=self.config.max_tokens,
-            **extra,
-        )
-
-    def _run_context(self, ceiling: int) -> RunContext:
-        """The ``RunContext`` of one run: the agent's settings over the cancel token and the shared
-        ledger of the context it was given."""
-        host = self._context
-        settings: dict[str, Any] = {}
-        if self.config.max_history_size is not None:
-            settings["max_history_size"] = self.config.max_history_size
-        if self.config.transition_config is not None:
-            settings["transition_config"] = self.config.transition_config
-        if (
-            timeout := _handler_seconds(self._api_kwargs.get("handler_timeout"))
-        ) is not None:
-            settings["handler_timeout"] = timeout
-        # the registry the run's `API` serves: the agent's, a view of it, or a private one
-        tools = graph_api_kwargs(self).get("tools")
-        return RunContext(
-            llm_interface=self._interface,
-            llm_factory=None if self._interface is not None else self._make_interface,
-            event_log=self._event_log,
-            max_steps=ceiling,
-            max_seconds=self.config.timeout_seconds,
-            cancel=host.cancel if host is not None else CancelToken(),
-            budget=host.budget if host is not None else None,
-            tools=tools,
-            api_settings=settings or None,
-        )
-
     def run(
         self, task: str, initial_context: dict[str, Any] | None = None
     ) -> RunResult:
@@ -500,48 +466,14 @@ class Agent(HitlGateMixin, AgentVerdict, RegistrationMixin):
         return None if error is None else stopped_result(error, run)
 
     def _step_ceiling(self, iterations: int) -> int:
-        """The core step ceiling: the plan rule for a file that applies ``CHECK_TOOL``, else the graph's."""
+        """The core step ceiling: the plan rule for a file that applies ``CHECK_TOOL``, the native rule for
+        ``native_fc``, else the graph's."""
+        if self.envelope.id == _NATIVE_FC:
+            return native_step_ceiling(iterations)[0]
         if CHECK_TOOL in applied_primitives(self.envelope):
             replans = self._options.get("max_replans", Defaults.MAX_REPLANS)
             return plan_step_ceiling(iterations, replans)[0]
         return graph_step_ceiling(iterations, self.envelope.body.run.step_budget)[0]
-
-    def _create_api(self, fsm_def: dict[str, Any], *, with_extras: bool = False) -> API:
-        """An ``API`` for a FSM a private primitive runs of its own (a sample): the agent's interface or
-        model settings, never the graph's tools and approver. ``with_extras`` is the keyword of
-        ``BaseAgent._create_api`` that ``pattern_primitives`` passes to both classes; here the extras
-        are always left out, so ``True`` is an ``AgentError`` rather than a silent no-op."""
-        if with_extras:
-            raise AgentError("Agent builds no API with the graph's tools and approver")
-        self._refuse_prompt_cache_with_injected_interface()
-        if self._context:  # a cancelled context starts nothing, not even a greeting
-            self._context.cancel.raise_if_cancelled()
-        kwargs = dict(self._api_kwargs)
-        if self.config.transition_config is not None:
-            kwargs["transition_config"] = self.config.transition_config
-        if (
-            self.config.max_history_size is not None
-            and "max_history_size" not in kwargs
-        ):
-            kwargs["max_history_size"] = self.config.max_history_size
-        if self.config.enable_prompt_cache and "caching" not in kwargs:
-            kwargs["caching"] = True
-        try:
-            return API.from_definition(
-                _with_instructions(fsm_def, self.config.instructions),
-                **llm_settings_for(
-                    kwargs,
-                    model=self.config.model,
-                    temperature=self.config.temperature,
-                    max_tokens=self.config.max_tokens,
-                ),
-                **kwargs,
-            )
-        except ValueError as exc:
-            error = _prompt_overflow_error(exc, self.config.instructions, self.tools)
-            if error is None:
-                raise
-            raise error from exc
 
     # DECISION plan-2026-12-09T152531-f2de25c6/D-026
     # `arun` is the ONE seam of the run hooks on an `Agent` (the seam of `PatternAgent.run`, D-032 of plan
@@ -624,16 +556,28 @@ class Agent(HitlGateMixin, AgentVerdict, RegistrationMixin):
         if primitives:
             # the pattern's own outputs stay out of the field prompt keys
             hidden |= own_outputs
+        options = graph_options(envelope, self._options, self.config.max_iterations)
+        texts = dict(self._texts)
+        if envelope.id == _NATIVE_FC:
+            # the tools, the forced tool and the system message are read now (a tool may be added since)
+            more, variables = native_run_inputs(
+                self.tools.get_json_schemas() if self.tools is not None else [],
+                self.config.force_final_tool,
+                self.config.output_schema is not None,
+                self.system_policy,
+            )
+            options.update(more)
+            texts.update(variables)
         fsm = graph_definition(
             envelope,
             tools=self.tools,
             approval=self._hitl_active,
-            options=graph_options(envelope, self._options, self.config.max_iterations),
+            options=options,
             output_schema=self.config.output_schema,
             task=task,
             initial_context=caller,
             hidden=hidden,
-            text_variables=self._texts or None,
+            text_variables=texts or None,
         )
         definition, _ = API.process_fsm_definition(
             _with_instructions(fsm, self.config.instructions)
@@ -724,7 +668,7 @@ class Agent(HitlGateMixin, AgentVerdict, RegistrationMixin):
         # the file's seed, a deep copy, over the pattern's own extras (a seed value of a file holds no dict)
         seed.update(copy.deepcopy(dict(PATTERN_SEED_EXTRAS.get(self.envelope.id, {}))))
         seed.update(copy.deepcopy(dict(self.envelope.body.run.context_seed)))
-        return seed
+        return native_seed(seed, task) if self.envelope.id == _NATIVE_FC else seed
 
     def parsed(self, result: RunResult) -> BaseModel | None:
         """The ``output_schema`` instance read from the answer and the public context of *result*.

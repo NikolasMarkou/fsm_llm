@@ -39,29 +39,26 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 from fsm_llm.agents.constants import (
-    NATIVE_FC_HANDLER_ONLY_KEYS,
-    ContextKeys,
-    Defaults,
-    NativeFCContextKeys,
     NativeFCStates,
 )
-from fsm_llm.constants import CONTEXT_KEY_VISITS_INTERNAL
-from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF, DEFAULT_CALL_RESULT_KEY
 from fsm_llm.tools import ToolRegistry
 
 from .definitions import AgentConfig, AgentTrace
-from .fsm_definitions.native_fc import build_native_fc_fsm
+from .fsm_definitions.native_fc import (
+    NATIVE_SYSTEM_PROMPT,
+    build_native_fc_fsm,
+    check_system_policy,
+    native_seed,
+    native_step_ceiling,
+    native_system_message,
+)
 from .native_fc_turns import _FORCE_WRITE_PROMPT as _FORCE_WRITE_PROMPT
 from .native_fc_turns import _REPAIR_PROMPT as _REPAIR_PROMPT
 from .pattern_agent import PatternAgent
+from .pattern_inputs import PATTERN_RUN_OUTPUTS
+from .pattern_judges import native_answer, native_clean
 
-_K = NativeFCContextKeys
-_SYSTEM_PROMPT = (
-    "You are a capable AI agent. Use the provided tools to gather information "
-    "and complete the task. Call tools when you need external data; when you "
-    "have enough information, reply with the final answer and no further tool "
-    "calls."
-)
+_SYSTEM_PROMPT = NATIVE_SYSTEM_PROMPT  # the name the tests of this class read
 
 
 class NativeFunctionCallingReactAgent(PatternAgent):
@@ -86,7 +83,7 @@ class NativeFunctionCallingReactAgent(PatternAgent):
 
     # Keys the run writes for itself; a caller's ``initial_context`` never
     # seeds them (``filter_caller_inputs``; ``_init_context`` resets the transcript).
-    _run_output_keys: ClassVar[frozenset[str]] = frozenset(NATIVE_FC_HANDLER_ONLY_KEYS)
+    _run_output_keys: ClassVar[frozenset[str]] = PATTERN_RUN_OUTPUTS["native_fc"]
     # DECISION plan-2026-10-01T093600-944e2692/D-032: past the model loop the
     # run finishes even when the clock is spent, so a final answer in hand is
     # never lost to the forced or repair turn (e1f63a9 checked the clock only
@@ -132,17 +129,7 @@ class NativeFunctionCallingReactAgent(PatternAgent):
 
     @system_policy.setter
     def system_policy(self, value: str | None) -> None:
-        # DECISION plan-2026-10-01T093600-944e2692/D-033: the third
-        # positional parameter was `complete_fn` before D-028; a caller of
-        # the old API bound a function here and its repr was sent as the
-        # system policy. Do NOT accept a non-str value silently.
-        if value is not None and not isinstance(value, str):
-            raise TypeError(
-                "system_policy must be a str or None, got "
-                f"{type(value).__name__} (complete_fn was removed: inject "
-                "llm_interface= instead)"
-            )
-        self._system_policy = value
+        self._system_policy = check_system_policy(value)
 
     @property
     def seed(self) -> int | None:
@@ -166,34 +153,10 @@ class NativeFunctionCallingReactAgent(PatternAgent):
         """Return this run's system message: the base prompt plus any policy.
 
         Interface contract (1 call site, :meth:`_fsm_for_run`; the attribute it reads is
-        public because callers set it post-construction):
-            - Reads ``self.system_policy`` at CALL time, not at construction, so
-              a caller that receives the agent from a factory can still supply
-              standing instructions.
-            - Returns ``_SYSTEM_PROMPT`` unchanged when the policy is unset or
-              blank -- the no-policy path is byte-identical to before.
-            - Never raises.
+        public because callers set it post-construction): reads ``self.system_policy`` at
+        CALL time, not at construction (``native_system_message``, which holds the rule).
         """
-        # DECISION plan-2026-07-21T191807-bf7ffe24/D-021
-        # Standing instructions belong in the SYSTEM message, and this seam
-        # exists because that placement was MEASURED to be the difference
-        # between a 4B model doing the work and only talking about it. Live
-        # `ollama_chat/qwen3.5:4b`, an EXECUTE role, n=5 per arm, bytes
-        # stat'd on disk: the whole role prompt in the USER turn wrote 0/5;
-        # the SAME text, unchanged and complete, with everything standing moved
-        # into the system message wrote 4/5. Content ablations in between
-        # (fixing the writes line: 0/5; deleting the rules block: 2/5) did not
-        # reproduce it, so this is placement, not wording.
-        # Do NOT "simplify" this into a `system_prompt` REPLACEMENT parameter:
-        # the measured arm kept `_SYSTEM_PROMPT` and appended to it, and the
-        # base prompt is what tells the model it may call tools at all.
-        # Do NOT make it constructor-only either -- `roles.py` obtains this
-        # agent through an injectable builder that cannot see the dispatch, so
-        # a construction-time-only parameter would be unreachable exactly where
-        # it was measured to matter. See decisions.md D-021.
-        if not self.system_policy:
-            return _SYSTEM_PROMPT
-        return f"{_SYSTEM_PROMPT}\n\n{self.system_policy}"
+        return native_system_message(self.system_policy)
 
     def _fsm_for_run(
         self, task: str, initial_context: dict[str, Any] | None
@@ -212,10 +175,6 @@ class NativeFunctionCallingReactAgent(PatternAgent):
             repair=self.config.output_schema is not None,
         )
 
-    # DECISION plan-2026-12-08T081741-86494fb1/D-009
-    # The run's context carries NO `agent_trace` until `conclude` sets it: with the key present the
-    # engine runs no arrival of a `call` state, so every tool turn and the end would cost one more
-    # core step than the handler loop did. Do NOT seed it. The trace lives under `native_trace`.
     def _init_context(
         self,
         task: str,
@@ -223,52 +182,17 @@ class NativeFunctionCallingReactAgent(PatternAgent):
         extra: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The standard context plus the transcript, which is the task as the one user turn."""
-        context = super()._init_context(task, initial_context, extra)
-        del context[ContextKeys.AGENT_TRACE]
-        # DECISION plan-2026-10-01T093600-944e2692/D-026: the transcript is written from the task
-        # alone. Do NOT keep a caller's: a planted transcript speaks for the model. Do NOT seed the
-        # task through the llm state's instructions either: the golden requests send it as the one
-        # user turn. See decisions.md D-026.
-        context[_K.TRANSCRIPT] = [{"role": "user", "content": str(task)}]
-        context[_K.TRACE] = []
-        context.pop(CONTEXT_KEY_VISITS_INTERNAL, None)  # the turn count is the engine's
-        return context
+        return native_seed(super()._init_context(task, initial_context, extra), task)
 
     # The one pass over the final context before it is returned and judged.
     def _build_trace(self, final_context: dict[str, Any], iteration: int) -> AgentTrace:
-        """The base trace, taken after the final context is cleaned: the forced reply and a model reply
-        that holds calls are removed (raw arguments never reach the result), the carried trace becomes
-        ``agent_trace`` (a run ended from outside never reached ``conclude``), the carried cut-off
-        record of the answering turn becomes the run's (the last step makes no model call) and the
-        graph's own keys leave the result.
-        """
-        reply = final_context.get(_K.MODEL_REPLY)
-        if isinstance(reply, dict) and reply.get("calls"):
-            del final_context[_K.MODEL_REPLY]
-        final_context.setdefault(
-            ContextKeys.AGENT_TRACE, final_context.get(_K.TRACE, [])
-        )
-        if cut := final_context.get(_K.CUT):
-            final_context[CONTEXT_KEY_CUT_OFF] = cut
-        for key in (
-            _K.FORCED_REPLY,
-            _K.TRACE,
-            _K.STOP,
-            _K.CUT,
-            DEFAULT_CALL_RESULT_KEY,
-        ):
-            final_context.pop(key, None)
+        """The base trace, taken after the final context is cleaned (``pattern_judges.native_clean``)."""
+        native_clean(final_context)
         return super()._build_trace(final_context, iteration)
 
     def _step_ceiling(self, max_iterations: int) -> tuple[int, str]:
         """Two core steps per model loop turn plus the post-loop turns."""
-        per_turn = Defaults.NATIVE_FC_STEPS_PER_TURN
-        post_loop = Defaults.NATIVE_FC_POST_LOOP_STEPS
-        return (
-            per_turn * max_iterations + post_loop,
-            f"{per_turn} x max_iterations {max_iterations} + {post_loop} "
-            "post-loop steps",
-        )
+        return native_step_ceiling(max_iterations)
 
     def _extract_answer(
         self,
@@ -280,8 +204,7 @@ class NativeFunctionCallingReactAgent(PatternAgent):
 
         Every state is silent, so there is no reply to fall back to.
         """
-        answer = final_context.get(_K.ANSWER)
-        return answer if isinstance(answer, str) else ""
+        return native_answer(final_context)
 
     def _try_parse_structured_output(
         self, answer: str, context: dict[str, Any] | None = None

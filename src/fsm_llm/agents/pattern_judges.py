@@ -15,8 +15,12 @@ Interface contract:
   the answer, the answer source, whether a cut reply counts and the success rule of a decomposed run
   (``ADaPTAgent`` and its sub-runs). ``COMBINE_SHIPPED`` is the internal key ``adapt_answer`` sets in the
   final context when the COMBINE reply is the answer.
+- ``native_clean(final_context)`` and ``native_answer(final_context)``: the one pass over the final context of a
+  ``native_fc`` run before it is judged (the forced reply and a model reply that holds calls are removed, the carried
+  trace becomes ``agent_trace``, the carried cut-off record of the answering turn becomes the run's, and the graph's
+  own keys leave the result) and the answer it carries (``""`` if none: every state is silent).
 - ``JudgedOutcome``: the ``OutcomeMixin`` of ``Agent``, whose answer methods read the pattern id of
-  ``self.envelope`` and apply the rule above; every other pattern keeps the standard rule. Never raises.
+  ``self.envelope`` and apply the rules above; every other pattern keeps the standard rule. Never raises.
 """
 
 from __future__ import annotations
@@ -28,8 +32,14 @@ from typing import Any
 from fsm_llm.agents.adapt_subtasks import normalize_operator
 from fsm_llm.agents.base import BaseAgent, artifact_text
 from fsm_llm.agents.base.outcome import OutcomeMixin
-from fsm_llm.agents.constants import ContextKeys, ErrorMessages, StopReason
+from fsm_llm.agents.constants import (
+    ContextKeys,
+    ErrorMessages,
+    NativeFCContextKeys,
+    StopReason,
+)
 from fsm_llm.agents.definitions import AgentTrace
+from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF, DEFAULT_CALL_RESULT_KEY
 from fsm_llm.logging import logger
 
 __all__ = [
@@ -43,6 +53,8 @@ __all__ = [
     "chain_source_keys",
     "is_extraction_envelope",
     "last_reply",
+    "native_answer",
+    "native_clean",
     "subtask_entries",
 ]
 
@@ -215,6 +227,33 @@ def adapt_outcome(
     )
 
 
+_N = NativeFCContextKeys
+
+
+def native_clean(final_context: dict[str, Any]) -> None:
+    """Clean the final context of a ``native_fc`` run in place before it is judged (see the module text)."""
+    reply = final_context.get(_N.MODEL_REPLY)
+    if isinstance(reply, dict) and reply.get("calls"):
+        del final_context[_N.MODEL_REPLY]
+    final_context.setdefault(ContextKeys.AGENT_TRACE, final_context.get(_N.TRACE, []))
+    if cut := final_context.get(_N.CUT):
+        final_context[CONTEXT_KEY_CUT_OFF] = cut
+    for key in (
+        _N.FORCED_REPLY,
+        _N.TRACE,
+        _N.STOP,
+        _N.CUT,
+        DEFAULT_CALL_RESULT_KEY,
+    ):
+        final_context.pop(key, None)
+
+
+def native_answer(final_context: dict[str, Any]) -> str:
+    """The answer of a ``native_fc`` run exactly as its turns recorded it (``""`` if none)."""
+    answer = final_context.get(_N.ANSWER)
+    return answer if isinstance(answer, str) else ""
+
+
 class JudgedOutcome(OutcomeMixin):
     """The ``OutcomeMixin`` of ``Agent``: the answer rules of ``prompt_chain`` and ``adapt`` by pattern id."""
 
@@ -231,7 +270,15 @@ class JudgedOutcome(OutcomeMixin):
             return chain_answer(super()._extract_answer, final_context, responses)
         if pattern == "adapt":
             return adapt_answer(final_context, responses)
+        if pattern == "native_fc":
+            return native_answer(final_context)
         return super()._extract_answer(final_context, responses, extra_keys)
+
+    def _build_trace(self, final_context: dict[str, Any], iteration: int) -> AgentTrace:
+        """The base trace, taken after a ``native_fc`` run's final context is cleaned (``native_clean``)."""
+        if self.envelope.id == "native_fc":
+            native_clean(final_context)
+        return super()._build_trace(final_context, iteration)
 
     def _answer_source_keys(
         self, final_context: dict[str, Any], extra_answer_keys: list[str] | None
@@ -253,9 +300,13 @@ class JudgedOutcome(OutcomeMixin):
     def _try_parse_structured_output(
         self, answer: str, context: dict[str, Any] | None = None
     ) -> Any:
-        """The schema is for the run's answer; a subtask of ADaPT (``depth`` above 0) gives its to its parent."""
+        """The schema is for the run's answer; a subtask of ADaPT (``depth`` above 0) gives its to its parent.
+        A ``native_fc`` run takes the answer alone: a context key named like a schema field (a caller's
+        ``initial_context`` entry) must never stand in for what the model answered."""
         if self.envelope.id == "adapt" and getattr(self, "_options", {}).get("depth"):
             return None
+        if self.envelope.id == "native_fc":
+            return super()._try_parse_structured_output(answer)
         return super()._try_parse_structured_output(answer, context)
 
     def _run_outcome_of(

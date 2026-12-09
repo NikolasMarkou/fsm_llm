@@ -35,7 +35,7 @@ from fsm_llm.memory import BUFFER_CORE, BUFFER_METADATA, WorkingMemory
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolRegistry, redact_secret_entries
-from tests.pattern_runs import ScriptedModel
+from tests.pattern_runs import NativeFcOnAgent, ScriptedModel
 from tests.pattern_seams import execute_all_plans
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
@@ -266,7 +266,12 @@ class TestSiblingExecutors:
         assert _SECRET not in _dump(delta[ContextKeys.REWOO_TRACE])
         assert _SECRET not in "\n".join(lines)
 
-    def test_native_fc_trace(self):
+    @pytest.mark.parametrize(
+        "native",
+        [NativeFunctionCallingReactAgent, NativeFcOnAgent],
+        ids=["class", "agent"],
+    )
+    def test_native_fc_trace(self, native):
         tool = _Tool()
         llm = _ScriptedLLM(
             CompletionResponse(
@@ -275,7 +280,7 @@ class TestSiblingExecutors:
             ),
             CompletionResponse(kind="final", text="done"),
         )
-        agent = NativeFunctionCallingReactAgent(
+        agent = native(
             tools=tool.registry,
             config=AgentConfig(model="mock/model"),
             llm_interface=llm,

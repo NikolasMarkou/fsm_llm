@@ -847,6 +847,27 @@ class AutoMemoryOnAgent(PatternOnAgent):
         )
 
 
+class NativeFcOnAgent(PatternOnAgent):
+    """``NativeFunctionCallingReactAgent(tools, config=None, system_policy=None, *, seed=None, **api_kwargs)``
+    over ``Agent`` (``force_final_tool`` and ``output_schema`` are ``config`` fields, handed on as keywords;
+    ``system_policy`` and ``seed`` are keywords of ``Agent``)."""
+
+    def __init__(
+        self,
+        tools: ToolRegistry,
+        config: AgentConfig | None = None,
+        system_policy: str | None = None,
+        *,
+        seed: int | None = None,
+        **api_kwargs: Any,
+    ) -> None:
+        if system_policy is not None:
+            api_kwargs["system_policy"] = system_policy
+        if seed is not None:
+            api_kwargs["seed"] = seed
+        self._build("native_fc", tools, config, **api_kwargs)
+
+
 class RewooOnAgent(PatternOnAgent):
     """``REWOOAgent(tools, config=None, **api_kwargs)`` over ``Agent``."""
 
@@ -1062,6 +1083,7 @@ _AGENT_SETTINGS = frozenset(
         "auto_summarize_after",
         "verification_fn",
         "reflect_every_n",
+        "force_final_tool",
     }
 )
 
