@@ -1,18 +1,18 @@
 """The turn scope: how the engine reaches the event log without carrying it in signatures.
 
 A ``TurnScope`` names the log, the ROOT conversation id and the stack frame of what is running.
-It lives in a ``ContextVar`` (never process-global, D-002 of plan 21e6f00d) and is bound around
-a turn by ``bind`` (a new scope) or ``activate`` (an existing one). Binding it also installs the
-scope's request observer (``llm.observer``), which is what logs the exact provider request of a
-``LiteLLMInterface``. Everything here is a no-op when no scope is bound, so a conversation
-without a log pays one ``ContextVar`` read per call.
+It lives in a ``ContextVar`` (never process-global) and is bound around a turn by ``bind`` (a
+new scope) or ``activate`` (an existing one). Binding it also installs the scope's request
+observer (``llm.observer``), which logs the exact provider request of a ``LiteLLMInterface``,
+and its tool observer (``core.tool_observer``). Without a bound scope nothing is logged: a
+conversation without a log pays one ``ContextVar`` read per call.
 
-Interface contract (callers: ``engine`` in steps 7 and 8, tests):
+Interface contract (callers: ``engine``, tests; one engine model call is ``runtime.calls``):
     - ``TurnScope(log, root_id, frame=0)``: frozen; ``.log``, ``.root_id``, ``.frame``,
-      ``.observer`` (the ``RequestObserver`` that ``activate`` installs).
+      ``.observer`` and ``.tool_observer``.
     - ``current_scope() -> TurnScope | None``.
     - ``bind(log, root_id, frame=0)`` and ``activate(scope)``: context managers that bind the
-      scope and its observer, yield the scope and reset both on exit (error included). Reset
+      scope and its observers, yield the scope and reset all on exit (error included). Reset
       in the context that bound; a thread sees the scope only when started through
       ``contextvars.copy_context().run`` (handler and tool-timeout threads are).
     - ``emit(type, **fields) -> int | None``: append one event under the scope's root id and
@@ -22,30 +22,28 @@ Interface contract (callers: ``engine`` in steps 7 and 8, tests):
     - ``scoped_iter(scope, iterator)``: a generator that binds *scope* around each ``next()``
       of *iterator* and around its ``close()``, and yields OUTSIDE the binding, so a stream
       consumed on another thread or context never resets a token it did not set.
-    - ``llm_call`` and ``LlmCall`` (one engine model call) live in ``runtime.calls``; the
-      request observer here logs the exact provider request of a ``LiteLLMInterface``.
-    - Event fields: ``llm/request`` ``source`` (``"provider"`` or ``"engine"``), ``call_type``,
-      ``purpose`` (a ``Purpose`` value, also on ``llm/response`` and ``provider/error``: the
-      ``llm.purpose`` scope, else the one the call type implies), ``role`` (on ``llm/request``
-      ONLY, and only when a role scope is set: the role NAME, ``llm.purpose.role_scope``; absent
-      otherwise), ``model``, ``stream``, ``prompt_ref`` (a blob: the allow-listed provider input, or
-      ``{source, request_type, request}``); ``llm/response`` ``request_seq``, ``source``,
-      ``call_type``, ``response_ref``, ``finish_reason``, or ``unrecorded: true`` when the reply
-      cannot be written (the call still succeeds), plus ``stream`` and ``abandoned`` for a
-      stream; a provider reply that carried token usage also holds the integers
-      ``prompt_tokens``, ``completion_tokens`` and ``total_tokens`` (a provider reply also holds its ``model``; row 1.13:
-      ``runtime.usage`` folds them, no blob is read; an engine-logged reply and a stream carry
-      none, which the fold counts as ``usage_missing`` as the meter does);
-      ``provider/error`` ``request_seq``, ``source``, ``call_type``, ``error_type`` (a
-      class name), a ``failure_code`` (an ``LlmFailureCode`` value) and an integer
-      ``status_code`` when the error has one, never message text,
-      plus ``stream: true`` when the call was a stream.
 
-At level ``shape`` (``EventLog(privacy="shape")``, ``runtime.privacy``) a request and a reply
-build and store no blob: ``llm/request`` and ``llm/response`` carry no ``prompt_ref`` and no
-``response_ref`` (the log would drop them anyway), only the codes, flags and integers above;
-at ``values`` with a redaction hook the blobs are the hook's output (``prompt`` and
-``response`` kinds).
+Fields of the model-call events:
+    - all three: ``source`` (``"provider"`` or ``"engine"``), ``call_type``, ``purpose`` (a
+      ``Purpose`` value: the ``llm.purpose`` scope, else the one the call type implies).
+    - ``llm/request``: ``model``, ``stream``, ``prompt_ref`` (a blob: the allow-listed provider
+      input, or ``{source, request_type, request}``) and, only when a role scope is set,
+      ``role`` (the role NAME).
+    - ``llm/response``: ``request_seq``, ``response_ref``, ``finish_reason``, or
+      ``unrecorded: true`` when the reply cannot be written (the call still succeeds); a
+      stream adds ``stream`` and ``abandoned``. A provider reply also holds the requested
+      ``model`` and, when it carried token usage, the integers ``prompt_tokens``,
+      ``completion_tokens`` and ``total_tokens``, which ``runtime.usage`` folds without
+      reading a blob. An engine-logged reply and a stream carry no tokens, which the fold
+      counts as ``usage_missing`` as the meter does.
+    - ``provider/error``: ``request_seq``, ``error_type`` (a class name), ``failure_code`` (an
+      ``LlmFailureCode`` value), an integer ``status_code`` when the error has one,
+      ``stream: true`` for a stream. Never message text.
+
+At level ``shape`` (``runtime.privacy``) a request and a reply build and store no blob, so
+there is no ``prompt_ref`` or ``response_ref``, only the codes, flags and integers above. At
+``values`` with a redaction hook the blobs are the hook's output (``prompt`` and ``response``
+kinds).
 
 Imports ``llm`` (the observer seam), ``core`` and ``runtime`` modules only, never ``engine``.
 """
@@ -260,13 +258,13 @@ def error_fields(error: BaseException, *, tools_sent: bool) -> dict[str, Any]:
 
 
 def role_field() -> dict[str, str]:
-    """``{"role": name}`` when a role scope is set in THIS context and holds a role name, else
-    ``{}``: the ``role`` label of an ``llm/request`` (plan 32019baf, step 19), spread into the
-    fields of ``log_request`` so a request with no role keeps its line byte for byte (the key is
-    absent, never ``None``). Read where ``resolve_purpose`` is read, on the caller's side before
-    the lane job is built (the job runs in a copy of this context, so a read inside it would see
-    the same value; the rule keeps the read from depending on that); never on ``llm/response`` or
-    ``provider/error`` (the fold joins them to their request by ``request_seq``)."""
+    """``{"role": name}`` when this context has a role scope holding a role name, else ``{}``.
+
+    The ``role`` label goes on ``llm/request`` only (a response or error is joined to it by
+    ``request_seq``). The key is absent, never ``None``, so a request with no role keeps its line
+    byte for byte. Call it on the caller's side, where ``resolve_purpose`` is called, so the label
+    does not depend on the context a lane job runs in.
+    """
     role = current_role()
     return {"role": role} if role is not None and is_role_name(role) else {}
 

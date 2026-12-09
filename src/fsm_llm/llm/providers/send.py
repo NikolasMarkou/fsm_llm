@@ -1,11 +1,11 @@
-"""``SendMixin``: the three helpers of the send family of ``LiteLLMInterface``.
+"""``SendMixin``: what surrounds the one provider call of ``LiteLLMInterface`` (observer, usage
+meter, cut-off warning).
 
-Layer ``llm`` (plan 3f4530d3, step 1a): split out of ``providers/litellm.py`` to keep that module
-off the size guard; the bodies moved unchanged. ``_send`` and ``_asend`` stay in
-``providers/litellm.py``: they hold the module-level ``completion`` and ``acompletion`` lookups
-that a test patches, and ``observer.is_observed`` reads ``vars(c)`` of the class that defines
-``_send``, ``_asend`` and the ``observes_requests`` marker. Nothing here looks up a provider
-binding, so this module imports neither litellm nor ``providers/litellm.py``.
+``_send`` and ``_asend`` stay in ``providers/litellm.py``: they hold the module-level
+``completion`` and ``acompletion`` lookups that a test patches, and ``observer.is_observed``
+reads ``vars(c)`` of the class that defines ``_send``, ``_asend`` and the ``observes_requests``
+marker. Nothing here looks up a provider binding, so this module imports neither litellm nor
+``providers/litellm.py``.
 """
 
 from __future__ import annotations

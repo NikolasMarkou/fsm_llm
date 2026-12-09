@@ -61,10 +61,9 @@ def check_timeout(tool_name: str, timeout_seconds: Any) -> None:
     Interface contract: the one timeout predicate, shared by
     ``call_with_timeout`` (every timed call) and ``HumanInTheLoop.__init__``
     (so a bad ``approval_timeout`` fails at construction). Returns ``None``.
-    A number is a ``float`` or a ``numbers.Integral`` (an ``int``, ``np.int64``):
-    what ``thread.join(timeout=...)`` took before this check existed.
-    ``Decimal``, ``Fraction`` and ``np.float32`` were a ``TypeError`` there and
-    stay refused. An integer is compared as an integer, so ``10**400`` is
+    A number is a ``float`` or a ``numbers.Integral`` (an ``int``, ``np.int64``),
+    what ``thread.join(timeout=...)`` accepts; ``Decimal``, ``Fraction`` and
+    ``np.float32`` are refused. An integer is compared as an integer, so ``10**400`` is
     refused, not an ``OverflowError``.
     """
     number = (

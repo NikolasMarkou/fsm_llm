@@ -1,7 +1,7 @@
-"""The request observer seam of the ``llm`` layer (plan 21e6f00d, step 4).
+"""The request observer seam of the ``llm`` layer.
 
 ``LiteLLMInterface._send`` and ``_asend`` are the one provider call, on its two transports.
-They call the three helpers below around ``completion(**call_params)`` or ``await
+They call the helpers below around ``completion(**call_params)`` or ``await
 acompletion(**call_params)`` so a consumer above this layer (the event log of
 ``fsm_llm.runtime``) can see the exact provider request. This module knows no consumer:
 the layer rule is that ``llm`` never imports ``runtime``; the consumer installs an object

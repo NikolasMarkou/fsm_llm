@@ -1,7 +1,5 @@
 """``LiteLLMEmbedder``: the one ``embedding`` call of fsm_llm.
 
-Layer ``llm`` (plan d454fd62, step 73): split out of the old ``fsm_llm/llm/__init__.py`` (the old ``llm.py``); definitions unchanged.
-
 The ``embedding`` and ``aembedding`` bindings come from ``fsm_llm.llm.providers.litellm``, the one
 module that imports litellm; a test that replaces one patches
 ``fsm_llm.llm.providers.embedder.embedding`` or ``.aembedding``, the module whose code looks it up.

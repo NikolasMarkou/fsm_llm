@@ -1,10 +1,5 @@
 """
 Binomial statistics for evaluation results (stdlib only, no scipy).
-
-``wilson_ci`` was moved verbatim from the bench helper module
-``scripts/bench_common.py`` (deleted with the synthesis bench, plan baa37f40
-D-012; see git history). ``fisher_exact_two_sided`` lived here until plan
-c720601d step 17 deleted it: it had no caller in ``src``.
 """
 
 from __future__ import annotations

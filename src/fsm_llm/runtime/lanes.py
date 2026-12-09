@@ -2,8 +2,8 @@
 
 A logged async turn fsyncs many times (the log, the blobs and their directories), and each
 fsync stalls the event loop for milliseconds. ``Lanes`` runs one boundary write as ONE job on a
-lane thread and the caller awaits it, so the write is today's sync function, unchanged, only on
-another thread. Nothing is queued as data: a line is still written and fsynced by the job
+lane thread and the caller awaits it: the job is the sync write function itself, run on another
+thread. Nothing is queued as data: a line is still written and fsynced by the job
 itself, never buffered (see the anchor).
 
 Interface contract (callers: ``EventLog.lane_call``, ``EventLog.close`` and ``release``):

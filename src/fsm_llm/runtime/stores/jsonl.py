@@ -79,7 +79,8 @@ def _nofollow() -> int:
 def check_conversation_id(conversation_id: str) -> str:
     """Return *conversation_id* when it is a safe file name on every platform.
 
-    Interface contract (callers: ``JsonlWriter`` now, ``EventLog`` in a later step):
+    Interface contract (callers: ``JsonlWriter``, ``EventLog``, ``runtime.retention``, ``engine``,
+    ``monitor.eventlog``):
         - ``conversation_id`` must fully match ``CONVERSATION_ID_RE`` (lowercase letters,
           digits, ``_`` and ``-``, 1 to 64 characters: two ids never differ only by case, and
           nothing can reach another directory) and must not be a Windows device name
@@ -289,7 +290,7 @@ def _tail(fd: int, size: int) -> tuple[int, int] | None:
 def read_events(path: str | os.PathLike[str]) -> Iterator[dict[str, Any]]:
     """Yield the committed events of the log at *path*, in file order. Never writes.
 
-    Interface contract (callers: tests now, ``EventLog.read`` later):
+    Interface contract (callers: ``EventLog.read``, tests):
         - A generator: the file is opened at the first ``next()`` and closed when the
           generator ends or is closed. A missing file raises ``FileNotFoundError`` then.
         - Ignores a last line without a newline (it was never committed) and never repairs
@@ -309,7 +310,7 @@ def read_events(path: str | os.PathLike[str]) -> Iterator[dict[str, Any]]:
 class JsonlWriter:
     """The single writer of one log file; holds the file's advisory lock until ``close``.
 
-    Interface contract (callers: tests now, ``EventLog`` in a later step):
+    Interface contract (callers: ``EventLog``, tests):
         - ``JsonlWriter(path)``: *path* must be ``<id>.jsonl`` with ``id`` accepted by
           ``check_conversation_id`` (else ``EventPayloadError``, nothing touched). Creates the
           parent directory (``0o700``), takes the lock ``<id>.lock`` beside the log
@@ -317,6 +318,22 @@ class JsonlWriter:
           opens the log (``0o600``, append-only), repairs a torn tail and learns the last
           ``seq``. ``LogCorruptError`` for a log with a bad or gapped middle line (the lock is
           released again); ``LogWriteError`` for any other ``OSError``.
+        - A log path that is not a regular file (a symbolic link, a directory) is
+          ``LogCorruptError`` before the lock is opened: the appends would land outside the log
+          root. The log and the lock are opened with ``O_NOFOLLOW`` where the platform has it, so
+          a link at ``<id>.lock`` is ``LogWriteError`` and never followed. Windows has no
+          ``O_NOFOLLOW``: there the ``lstat`` check is the whole defense (unverified until the
+          Windows run).
+        - ``JsonlWriter(path, create=False)``: the log must already exist. A missing log raises
+          ``FileNotFoundError`` BEFORE anything is created (no directory, no ``.lock``, no log).
+          The lock is taken before the log is scanned; the torn-tail repair and the ``seq``
+          continuation are those of a creating writer.
+        - ``JsonlWriter(path, create=False, expect=writer.resume_point)`` (a RE-OPEN of an
+          evicted idle writer): every check above is kept, but the scan becomes a read of the last
+          ``2 * MAX_EVENT_BYTES + 1`` bytes, so the cost does not grow with the log. A file that
+          is not the one that was closed (another inode) or whose last committed ``seq`` is not
+          the recorded one (appended or cut while the lock was free) is ``LogCorruptError``; a
+          torn tail is cut. The middle is trusted; a first open and ``resume`` scan the whole log.
         - ``append(event, *, checkpoint=False) -> int``: *event* holds every envelope key
           except ``v`` and ``seq``; the writer assigns both (``seq`` is the previous plus 1,
           never a clock) and returns the ``seq``. Thread safe. ``EventPayloadError`` (bad or
@@ -330,24 +347,6 @@ class JsonlWriter:
           every event is encoded first, so a refused payload writes nothing. Not crash
           atomic: a kill inside the write leaves a whole-line prefix of the batch (never a
           half line once the next writer cut the tail). An empty list writes nothing.
-        - ``JsonlWriter(path, create=False)`` (``EventLog.open_existing``, plan 5a6a1f80): the log must
-          already exist. A missing log raises ``FileNotFoundError`` BEFORE anything is created (no
-          directory, no ``.lock``, no log) and so does a log that is not a regular file (a symbolic
-          link, ``LogCorruptError``: the appends would land outside the log root); the lock is
-          taken before the log is scanned, and the
-          torn-tail repair and the ``seq`` continuation are the same code as for a new writer.
-          A log path that is not a regular file is refused in BOTH modes (before the lock is
-          opened), and the log and the lock are opened with ``O_NOFOLLOW`` where the platform has
-          it, so a link at ``<id>.lock`` is ``LogWriteError`` and never followed. Windows has no
-          ``O_NOFOLLOW``: there the ``lstat`` check is the whole defense (unverified until the
-          Windows run).
-        - ``JsonlWriter(path, create=False, expect=writer.resume_point)`` (a RE-OPEN of an
-          evicted idle writer): every check above is kept, the scan becomes a read of the last
-          ``2 * MAX_EVENT_BYTES + 1`` bytes, so the cost does not grow with the log. A file that
-          is not the one that was closed (another inode) or whose last committed ``seq`` is not
-          the recorded one (appended or cut while the lock was free) is ``LogCorruptError``; a
-          torn tail is cut as for a new writer. The middle is trusted; a first open and ``resume``
-          scan the whole log.
         - ``close()``: idempotent; releases the fd and the lock. The ``.lock`` file stays. A
           writer that is dropped without ``close`` is closed by its finalizer, so a forgotten
           one frees its two descriptors and the lock when the object is collected (do not rely

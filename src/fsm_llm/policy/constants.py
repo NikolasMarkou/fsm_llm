@@ -3,8 +3,7 @@ that the HITL manager reads.
 
 The agents classes of the same names (``fsm_llm.agents.constants``) assign every
 attribute below from these classes, in their own position, so ``vars()`` of the agents
-classes lists the same names as before, and link them (``mirror`` of
-``fsm_llm.tools.constants``): setting or deleting a name on either class sets or deletes
+classes lists the names, and link them (``mirror`` of ``fsm_llm.tools.constants``): setting or deleting a name on either class sets or deletes
 it on the other, so a reader of either class sees an override made on the other.
 """
 

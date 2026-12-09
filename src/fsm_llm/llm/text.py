@@ -1,7 +1,4 @@
-"""Text helpers for model replies: the reasoning-trace field, think blocks and code fences.
-
-Layer ``llm`` (plan d454fd62, step 72): split out of the old ``fsm_llm.utilities``.
-"""
+"""Text helpers for model replies: the reasoning-trace field, think blocks and code fences."""
 
 from __future__ import annotations
 
@@ -102,20 +99,18 @@ def strip_think_and_fences(content: str) -> str:
 
     Some models (e.g. Qwen via Ollama) wrap a JSON reply in a ``<think>``
     trace and/or a markdown code fence; callers that then ``json.loads`` the
-    result need both stripped first.
+    result need both stripped first. This is the one place that does it, for
+    every content reader.
 
     Contract:
         - Parameter: ``content`` — the raw message content string (already
           confirmed to be a ``str`` by the caller; this function does not
           itself branch on type).
         - Returns the content with any ``<think>...</think>`` span removed
-          (``re.DOTALL``, so it matches across newlines) and then any leading
-          ` ```json `/``` ``` `` fence markers stripped, in that exact order.
+          (across newlines) and then a leading ` ```json `/``` ``` `` fence
+          marker stripped, in that order; the closing fence only when a leading
+          one was.
         - Never raises for any ``str`` input.
-        - Shared by ``llm.py::_parse_field_extraction_response`` and
-          ``LiteLLMInterface.extract_bulk_data`` so the two content readers
-          can never re-diverge — the three regex operations were previously
-          byte-identical, hand-duplicated in both places.
     """
     content = remove_think_blocks(content).strip()
     # DECISION plan-2026-09-19T175721-21cd7f8e/D-030

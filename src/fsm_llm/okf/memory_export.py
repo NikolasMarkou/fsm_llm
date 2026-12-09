@@ -2,11 +2,9 @@
 Export of memory entries to Open Knowledge Format: ``bundle_from_memory_entries``.
 
 Turns memory entries (plain mappings, shaped like ``SemanticMemoryStore`` entries) into an
-in-memory ``OKFBundle``. It reads the OKF models and the writer's caps of this package and the
-kernel text helpers, and nothing from the engine or ``handlers``: it moved here from
-``fsm_llm.engine.okf_bridge`` (plan d454fd62, step 95, D-042) so the ``fsm-llm-okf export``
-subcommand (``okf.cli``) reaches it without importing an engine module. The old module keeps
-the name importable: ``from fsm_llm.engine.okf_bridge import bundle_from_memory_entries``.
+in-memory ``OKFBundle``. It imports this package and the kernel, never the engine or
+``handlers``, so ``fsm-llm-okf export`` (``okf.cli``) needs no engine module.
+``fsm_llm.engine.okf_bridge`` re-exports the function.
 
 Not re-exported by the ``fsm_llm.okf`` facade (import it by this module's name). OKF text is
 untrusted third-party prose: summaries are control-stripped and capped.

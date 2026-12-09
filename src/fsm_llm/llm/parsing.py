@@ -1,7 +1,5 @@
 """Reply parsing: the shared reading helpers (finish reason, cut-off flag, envelope salvage)
 and ``ParseMixin``, the reply parsers of ``LiteLLMInterface``.
-
-Layer ``llm`` (plan d454fd62, step 73): split out of the old ``fsm_llm/llm/__init__.py`` (the old ``llm.py``); definitions unchanged.
 """
 
 from __future__ import annotations
@@ -60,10 +58,9 @@ _FIELD_ENVELOPE_KEYS = frozenset({"field_name", "confidence", "reasoning"})
 def _field_value(data: dict[str, Any], field_name: str) -> Any:
     """Read a single-field extraction value from a parsed reply.
 
-    Returns ``data["value"]`` unless it is absent or ``None``, else
-    ``data[field_name]`` (``None`` when neither is set). ``dict.get``'s default
-    only covers an ABSENT key, so ``{"value": null, "<field>": "a@b"}`` used to
-    return ``None`` (audit D11). Never raises for a ``dict``.
+    Returns ``data["value"]`` unless it is absent or ``None``, else ``data[field_name]``
+    (``None`` when neither is set), so ``{"value": null, "<field>": "a@b"}`` reads ``"a@b"``.
+    Never raises for a ``dict``.
 
     A field named after a single-field envelope key (``_FIELD_ENVELOPE_KEYS``)
     reads ``data["value"]`` only when the reply is envelope-shaped (it carries
@@ -236,8 +233,7 @@ def _flag_cut_off(parsed: _CutOffResponse, response: Any) -> _CutOffResponse:
     ``FieldExtractionResponse`` read from the raw provider ``response``. Returns
     ``parsed`` itself when ``_finish_reason(response)`` is not ``length`` (or it
     is flagged already), else a copy with ``truncated=True``. Never raises. The
-    one place the flag is set, for both response kinds; the pipeline reads it
-    (plan 0068b055 D-025).
+    one place the flag is set on either response; the pipeline reads it.
     """
     if _finish_reason(response) == FINISH_REASON_LENGTH and not parsed.truncated:
         return parsed.model_copy(update={"truncated": True})
@@ -266,7 +262,7 @@ def _safe_str(value: Any) -> str | None:
 
 
 class ParseMixin:
-    """The reply parsers of ``LiteLLMInterface`` (plan d454fd62, step 73; bodies unchanged).
+    """The reply parsers of ``LiteLLMInterface``.
 
     Mixed into ``LiteLLMInterface``; ``self`` is that interface.
     """

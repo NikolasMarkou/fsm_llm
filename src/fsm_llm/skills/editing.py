@@ -287,7 +287,7 @@ def _readable_dir(
 ) -> tuple[Path, str | None]:
     """``(skill directory, view-only reason or None)`` as the loader finds it: a
     root holding ``SKILL.md`` is one skill (named by the root), a symlinked folder
-    directly under the root is followed once (D-016: shown, never written)."""
+    directly under the root is followed once (shown, never written)."""
     base = _root_dir(root)
     if os.path.lexists(base / _SKILL_MD):
         if folder != base.name:
@@ -324,7 +324,7 @@ def _holds_skill_md(directory: Path) -> bool:
 
 
 def _refuse_no_skill(directory: Path, parts: tuple[str, ...]) -> None:
-    """``not_found`` for a resource of a folder that is no skill (D-016)."""
+    """``not_found`` for a resource of a folder that is no skill."""
     if parts != (_SKILL_MD,) and not _holds_skill_md(directory):
         raise _refuse("not_found", _NO_SKILL)
 
@@ -678,8 +678,8 @@ def _atomic_write(path: Path, data: bytes, *, exclusive: bool, mode: int) -> Non
     """Write *data* to *path* through a dot-named temp file beside it (the loader
     skips dot entries); the temp file is removed on ANY failure.
 
-    A local copy of the OKF writer's ``_atomic_write`` (skills may not import okf;
-    D-010 of plan d7719b03: one copy per store, no shared helper). The temp file is
+    A local copy of the OKF writer's ``_atomic_write``: skills may not import okf, so
+    each store keeps its own and there is no shared helper. The temp file is
     created with *mode*, so on a create the umask applies; a replace sets the bits
     exactly, so the replaced file keeps them. Publishes with ``os.link`` when
     *exclusive* (``FileExistsError`` when *path* exists), else ``os.replace``.

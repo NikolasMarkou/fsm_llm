@@ -22,9 +22,9 @@ _WIN_LOOP_ERRORS = (1921,)
 def resolve_within(root: Path, relative: str | os.PathLike[str]) -> Path | None:
     """Resolve *relative* under *root* and return it only if it stays inside.
 
-    This is the shared comparison used by the OKF bundle loader and writer,
-    the Agent Skills reads and the monitor's preset ids; other sites keep
-    their own checks. Never re-inline it in any of them.
+    The shared path confinement of the FSM and executable libraries, the OKF and
+    Agent Skills readers and writers, the monitor's example files and the synthesis
+    library; other sites keep their own checks. Never re-inline it in any of them.
 
     Interface contract:
         - ``root``: a directory path that is ALREADY resolved (absolute, no
@@ -49,8 +49,7 @@ def resolve_within(root: Path, relative: str | os.PathLike[str]) -> Path | None:
     scan, ``os.path.normpath``) passes a symlink created inside the root that
     points outside it, and ``/tmp/ws-evil`` is a string-prefix of ``/tmp/ws``.
     Only ``Path.resolve()`` collapses links, and only ``resolved == root or
-    root in resolved.parents`` is correct for siblings. This is the reasoning
-    recorded as D-032 of plan 191b2eb2.
+    root in resolved.parents`` is correct for siblings.
 
     Residual hole (TOCTOU): a symlink swapped in between this call and the
     caller's open still wins. Closing that needs ``openat2`` / ``O_NOFOLLOW``;

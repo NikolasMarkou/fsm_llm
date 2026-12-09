@@ -1,30 +1,29 @@
-"""Privacy of the event log: two levels, one redaction hook, one allow-list (plan 5a6a1f80,
-roadmap row 1.11a).
+"""Privacy of the event log: two levels, one redaction hook, one field allow-list.
 
-Interface contract (callers: ``EventLog``, the two folds, ``runtime.scope`` and the engine
-producers through ``EventLog.stores_values``):
-    - ``PrivacyLevel`` (``str, Enum``): ``VALUES`` (the default of ``EventLog(root)``: prompts,
-      replies, user messages and states are blobs, as slice 1 wrote them) and ``SHAPE`` (a log
-      with no value at all). ``from_string`` refuses an unknown name (``ValueError``).
+Interface contract (callers: ``EventLog``, the two folds; ``runtime.scope`` and the engine
+producers read the level through ``EventLog.stores_values``):
+    - ``PrivacyLevel``: ``VALUES`` (the default of ``EventLog(root)``: prompts, replies, user
+      messages and states are blobs) and ``SHAPE`` (a log with no value at all).
+      ``from_string`` refuses an unknown name (``ValueError``).
     - ``SHAPE_FIELDS``: per event type, the field names a ``shape`` event may carry. Everything
-      else is dropped by ``EventLog._envelope``, so a field added to a producer later fails
-      closed. No name in it ends in ``_ref``, and a type with no entry carries no field.
-    - ``RedactionKind`` (``str, Enum``): what a hook is handed, a closed vocabulary: ``PROMPT``,
-      ``RESPONSE``, ``USER_MESSAGE``, ``STATE``, ``DELTA`` (also a pushed frame's return
-      context), ``ARGUMENTS``, ``DEFINITION``.
+      else is dropped by ``EventLog._envelope``, so a field a producer gains fails closed. No
+      name in it ends in ``_ref``, and a type with no entry carries no field.
+    - ``RedactionKind``: what a hook is handed, a closed vocabulary: ``PROMPT``, ``RESPONSE``,
+      ``USER_MESSAGE``, ``STATE``, ``DELTA`` (also a pushed frame's return context),
+      ``ARGUMENTS``, ``DEFINITION``.
     - ``run_redaction(hook, kind, value) -> value``: calls ``hook(kind, copy_of_value)`` and
       returns what it gave back. The hook must be PURE and DETERMINISTIC (the state digest of
       a turn compares two blobs, and a blob is deduplicated by its bytes); it gets a deep copy
       (writing into it changes nothing the engine uses) and must return a JSON value no deeper
       than ``MAX_PAYLOAD_DEPTH``. Any failure is ``EventPayloadError`` and nothing is written:
       an exception (the type name only is kept), an input nested too deep to hand over, and,
-      at the one canonical encoding both consumers (``put_json`` and the inline arguments of a
+      at the canonical encoding both consumers (``put_json`` and the inline arguments of a
       tool call) apply right after, a result that is not JSON or nested too deep. The caller
       turns that into its own refusal, so a checkpoint that cannot be redacted stops the model
       call it guards.
     - ``refuse_shape(event)``: ``LogPrivacyError`` when *event* carries the ``lvl`` marker. The
       folds call it on EVERY event they read, so a log written at ``shape``, and a ``values``
-      log a ``shape`` writer later continued, are refused loudly; never ``None``.
+      log a ``shape`` writer continued, are refused loudly, never answered with ``None``.
 
 The hook runs INSIDE the log, on the JSON-ready value, AFTER the built-in filters
 (``filter_context`` and ``redact_context``: a secret-looking context entry reaches the hook
@@ -37,10 +36,10 @@ filters judge context ENTRIES (names and shapes), not free text: a card number t
 message reaches disk, and so does a secret inside a reply or a prompt, unless the hook handles
 it. A free-text secret is the one thing only the user's hook can recognise: this module ships
 no scanner, because a half filter gives false safety. (2) A hook that rewrites a ``state`` or
-a ``definition`` blob (an id, the history) can make a later fork, resume or restore fail or
-differ. (3) A ``shape`` log carries ids, names, counts, outcomes and codes. Those are not
-secrets, but they say which states a conversation visited and when. Keep the directory as
-private as a session directory at either level.
+a ``definition`` blob (an id, the history) can make a fork, resume or restore fail or differ.
+(3) A ``shape`` log carries ids, names, counts, outcomes and codes. Those are not secrets, but
+they say which states a conversation visited and when. Keep the directory as private as a
+session directory at either level.
 
 Imports ``runtime.constants`` and ``runtime.events`` only.
 """

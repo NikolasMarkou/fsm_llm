@@ -1,8 +1,7 @@
 """Handler system exceptions.
 
-Package ``fsm_llm.handlers`` (plan d454fd62, step 77: split out of the old module
-``fsm_llm/handlers.py``). ``HandlerSystemError`` is the root of the handler errors and
-``HandlerExecutionError`` wraps a failed handler.
+``HandlerSystemError`` is the root of the handler errors and ``HandlerExecutionError`` wraps a
+failed handler.
 """
 
 from __future__ import annotations

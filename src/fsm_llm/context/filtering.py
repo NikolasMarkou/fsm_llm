@@ -1,9 +1,7 @@
-"""Context filtering and redaction: the shared depth-bounded context-tree filter and the
-JSON ``default=`` hook (the leaf redaction).
+"""Context filtering: the shared depth-bounded context-tree filter (``filter_context_tree``) and
+the redaction of leaves that are not JSON-native, also as a ``json.dumps`` ``default=`` hook.
 
-Layer ``context`` (plan d454fd62, step 72): split out of the old ``fsm_llm.utilities``. The
-redaction walk (``redact_context``, ``REDACTED``, ``CYCLE_PLACEHOLDER``) moved down to
-``fsm_llm.core.redaction`` at step 95.
+The redaction walk by key name is ``fsm_llm.core.redaction``.
 """
 
 from __future__ import annotations

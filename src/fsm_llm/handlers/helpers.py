@@ -1,8 +1,4 @@
-"""``clear_keys_on_entry``: a ready-made handler built on ``create_handler``.
-
-Package ``fsm_llm.handlers`` (plan d454fd62, step 77: split out of the old module
-``fsm_llm/handlers.py``). It uses ``clear_keys_delta`` from ``fsm_llm.context.commit``.
-"""
+"""``clear_keys_on_entry``: a ready-made handler built on ``create_handler``."""
 
 from __future__ import annotations
 

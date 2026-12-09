@@ -1,10 +1,9 @@
 """The write-time payload filter of the event log: ``filter_context``.
 
-Layer ``runtime`` (plan 3f4530d3, step 1b): split out of ``runtime/log.py`` to keep that module
-under the size guard; the bodies moved unchanged. ``filter_context`` is the one way a structured
-payload (a context, a state, a delta) becomes log-safe: ``core.redaction.redact_context``, then
-internal-prefixed keys dropped, then ``to_jsonable``. Imports ``core``, the kernel and
-``runtime.events`` only.
+``filter_context`` is the one way a structured payload (a context, a state, a delta) becomes
+log-safe: ``core.redaction.redact_context``, then internal-prefixed keys dropped, then
+``to_jsonable``. ``visible_entries`` is the rule for the key names an event may carry. Imports
+``core``, the kernel and ``runtime.events`` only.
 """
 
 from __future__ import annotations
@@ -106,11 +105,11 @@ def filter_context(
 
 
 def visible_entries(mapping: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the entries of *mapping* an event may name or carry (plan 3f4530d3 D-008).
+    """Return the entries of *mapping* an event may name or carry, as a new dict.
 
     Drops an entry whose key is not a string, is internal-prefixed or is secret-looking
     (``is_forbidden_context_entry``), so one rule decides the ``keys`` and the delta blob of the
-    extraction, miss and handler events. Names only: pass ``dict.fromkeys(names)``. A new dict.
+    extraction, miss and handler events. For names alone pass ``dict.fromkeys(names)``.
     """
     return {
         key: value

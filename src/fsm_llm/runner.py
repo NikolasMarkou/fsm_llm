@@ -31,9 +31,9 @@ def _report_failure(e: Exception) -> int:
 
     Interface contract: the one failure report of the REPL, shared by the first
     model call (``start_conversation``) and every later turn. Returns
-    ``CLI_EXIT_FAILURE`` (1; C8: it was -1, which the shell sees as 255, and
-    every other failure path of the three CLIs exits 1). Never raises for a
-    message the terminal cannot encode (``escape_unencodable_output`` ran).
+    ``CLI_EXIT_FAILURE`` (1, as every failure path of the CLIs; never a negative
+    code, which a shell reads as 255). Never raises for a message the terminal
+    cannot encode (``escape_unencodable_output`` ran).
     """
     logger.exception(e)
     print(f"Error: {e}", file=sys.stderr)
@@ -52,8 +52,8 @@ def _refusal(e: MissingExecutorError) -> str:
     """The one line for a state ``fsm-llm`` cannot run: kind, id, why, what to run.
 
     A refusal that names a role (``details["role"]``, raised by ``API`` for a role that needs a
-    ``RoleCatalog``, plan 32019baf step 20) says so instead: the role, the state, what it
-    names, and that this CLI has no role catalog. A persona-only role is never refused."""
+    ``RoleCatalog``) says so instead: the role, the state, what it names, and that this CLI
+    has no role catalog. A persona-only role is never refused."""
     role = (e.details or {}).get("role")
     if role is not None:
         needs, name = e.details.get("needs", "a name"), e.details.get("name", "?")

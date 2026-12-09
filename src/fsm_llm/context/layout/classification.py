@@ -1,7 +1,4 @@
-"""Classification prompts and schema, and the public text sanitizer.
-
-Layer ``context`` (plan d454fd62, step 74): split out of the old ``fsm_llm.prompts``.
-"""
+"""Classification prompts and schema, and the public text sanitizer."""
 
 import json
 from typing import Any

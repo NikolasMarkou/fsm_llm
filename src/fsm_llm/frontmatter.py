@@ -196,7 +196,7 @@ def read_bytes(path: Path, limit: int, *, regular_only: bool = False) -> bytes:
     (Windows), the file is checked after the open instead: the name must not be
     a symlink and must still be the file the handle holds (``OSError``
     ``ELOOP`` otherwise), so a link swapped in after the caller's checks is
-    refused there too. POSIX behaviour is unchanged."""
+    refused there too."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     with os.fdopen(os.open(path, flags), "rb") as handle:
         if not hasattr(os, "O_NOFOLLOW"):

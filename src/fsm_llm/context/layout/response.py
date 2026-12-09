@@ -1,7 +1,4 @@
-"""The Pass-2 response-generation prompt builder.
-
-Layer ``context`` (plan d454fd62, step 74): split out of the old ``fsm_llm.prompts``.
-"""
+"""The Pass-2 response-generation prompt builder."""
 
 import textwrap
 from dataclasses import dataclass
@@ -55,8 +52,9 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         nested_frame: bool = False,
         role: Role | None = None,
     ) -> str:
-        """
-        Build comprehensive system prompt for response generation.
+        """Build the system prompt for response generation.
+
+        An argument that adds nothing leaves the prompt byte for byte as it is without it.
 
         Args:
             instance: FSM instance with context and history
@@ -70,29 +68,25 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
                 state's output as its response instructions describe it, and
                 for no acknowledgement of a message, of new information or of
                 a state change. A string, ``""`` included (the greeting,
-                ``converse("")``), builds the conversational prompt unchanged.
+                ``converse("")``), builds the conversational prompt.
             plain_text_response: Ask for plain user-facing text instead of the
                 ``{"message", "reasoning"}`` JSON envelope. The streaming path
                 sets this so the yielded tokens and the stored history are the
-                same plain text. Default ``False`` keeps the JSON envelope, so
-                the synchronous prompt is unchanged.
+                same plain text. Default ``False``: the JSON envelope.
             context: Optional context view to render in ``<current_context>``
                 (already scoped by ``context_scope.read_keys``). ``None`` uses
                 the full ``instance.context.data``.
             rejected_corrections: Values the user asked for that the extraction
-                step refused to apply (D-032). ``None`` or empty adds nothing, so
-                a turn without a rejection builds the same prompt as before.
-            extraction_failed: The bulk extraction call of this turn raised
-                (D-050); adds one plain line saying a restated or corrected
-                value may not have been stored. ``False`` adds nothing.
+                step refused to apply. ``None`` or empty adds nothing.
+            extraction_failed: The bulk extraction call of this turn raised;
+                adds one plain line saying a restated or corrected value may not
+                have been stored. ``False`` adds nothing.
             nested_frame: The instance is a pushed frame (its parent goes on after
                 the pop): a state with no transitions is then not the last reply
-                and keeps the follow-up line (D-050 and D-075 of plan 276ef57a).
+                and keeps the follow-up line.
             role: The ``Role`` the state wears (``MessagePipeline.role_for``), or
                 ``None``. Only a role that sets ``persona`` or ``instructions`` adds
-                a ``<role>`` section, right after ``<final_state_context>``; any
-                other role, and ``None``, add no byte, so a state with no role
-                builds the same prompt as before (plan 32019baf, step 11).
+                a ``<role>`` section, right after ``<final_state_context>``.
 
         Returns:
             System prompt focused on response generation
@@ -225,8 +219,8 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         newlines flattened). Never raises.
 
         The section is Pass-2 only: the extraction and classification prompts stay role-free, as
-        they are persona-free (D-047 of plan 8a03483a), so a role changes what an extraction
-        MEANS only through the model that serves it.
+        they are persona-free, so a role changes what an extraction MEANS only through the model
+        that serves it.
         """
         # DECISION plan-2026-12-04T145454-32019baf/D-014
         # role text is a `<role>` section of PASS 2 only, after the state context;

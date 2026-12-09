@@ -1,16 +1,17 @@
-"""Why a model call failed: the closed ``LlmFailureCode`` of an exception (roadmap row 1.15).
+"""Why a model call failed: the closed ``LlmFailureCode`` and run ``Reason`` of an exception.
 
-Interface contract (callers: ``runtime.scope`` when it writes ``provider/error``, tests):
+Interface contract (callers: ``runtime.scope`` when it writes ``provider/error``, and the
+places that end a run on a model error):
     - ``reason_of_llm_error(error) -> Reason``: the run ``Reason`` of an ``LLMResponseError`` that
       ended a run: ``PROMPT_TOO_LARGE`` for a ``PromptTooLargeError`` (the request was refused
-      before it was sent), ``PROVIDER_ERROR`` for any other. The one mapping of the three places
-      that end a run on such an error. Total: it reads the class only, never the message.
+      before it was sent), ``PROVIDER_ERROR`` for any other. The one mapping of every place that
+      ends a run on such an error. Total: it reads the class only, never the message.
     - ``classify_failure(exc, *, tools_sent) -> LlmFailureCode``: the code of one exception.
       *tools_sent* says whether the failed request carried tools (a request without tools cannot
       garble a tool call). Total and never raises: whatever it cannot place is ``UNKNOWN``.
       It reads class NAMES of ``type(exc).__mro__``, an integer ``status_code`` and the
-      ``__cause__`` chain, and the one existing marker detector for a garbled tool call; it
-      never reads message text otherwise and imports no provider library.
+      ``__cause__`` chain, and the one marker detector for a garbled tool call; it never reads
+      message text otherwise and imports no provider library.
 """
 
 from __future__ import annotations

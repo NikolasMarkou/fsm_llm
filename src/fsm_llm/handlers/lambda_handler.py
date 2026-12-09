@@ -1,8 +1,4 @@
-"""``LambdaHandler``: the concrete handler a ``HandlerBuilder`` builds.
-
-Package ``fsm_llm.handlers`` (plan d454fd62, step 77: split out of the old module
-``fsm_llm/handlers.py``).
-"""
+"""``LambdaHandler``: the concrete handler a ``HandlerBuilder`` builds."""
 
 from __future__ import annotations
 

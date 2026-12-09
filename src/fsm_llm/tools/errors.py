@@ -18,8 +18,8 @@ class ToolExecutionError(AgentError):
 class ToolArgumentError(ToolExecutionError):
     """The arguments of a call did not bind to the tool function (the body never ran).
 
-    Raised by the argument binder of ``ToolRegistry``; its text is the bind error's text, so a
-    model sees the same message as before. The registry maps it to ``ToolErrorCode.INVALID_ARGS``.
+    Raised by the argument binder of ``ToolRegistry``. Its text is the bind error's text, which
+    is what the model sees. The registry maps it to ``ToolErrorCode.INVALID_ARGS``.
     """
 
 

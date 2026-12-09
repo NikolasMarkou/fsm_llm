@@ -1,12 +1,10 @@
-"""``CallMixin``: the non-streaming request of ``LiteLLMInterface`` (``_make_llm_call`` over its
-one body ``_amake_llm_call``) and the reasoning-trace readers it uses.
+"""``CallMixin``: the non-streaming request of ``LiteLLMInterface`` (``_make_llm_call``, the
+``run_sync`` wrapper of its one body ``_amake_llm_call``) and the reasoning-trace readers it
+uses, plus ``warn_bypassed_twins``, the subclass guard for sync overrides.
 
-Layer ``llm`` (plan 51fde95b, step 3): split out of ``providers/litellm.py`` to keep that
-module under the size guard; the bodies moved unchanged and step 4.4 made ``_make_llm_call`` the
-``run_sync`` wrapper of the async body, and step 4.7 added ``warn_bypassed_twins``, the subclass
-guard of D-009. Nothing here looks up a provider binding
-(``completion`` and the like stay in ``litellm.py``, where a test patches them), so this module
-imports neither litellm nor ``providers/litellm.py``.
+Nothing here looks up a provider binding (``completion`` and the like stay in ``litellm.py``,
+where a test patches them), so this module imports neither litellm nor
+``providers/litellm.py``.
 """
 
 from __future__ import annotations
@@ -51,9 +49,9 @@ def warn_bypassed_twins(cls: type, twins: Iterable[str] = _SYNC_TWINS) -> None:
     """Warn once per sync twin that ``cls`` defines without its async twin.
 
     Interface contract: ``cls`` is a class being created (call it from ``__init_subclass__``:
-    ``LiteLLMInterface`` with the default ``twins``, ``FSMSynthesizer`` with its own three names,
-    plan ace7a8c8 D-068); ``twins`` are the sync names to check. A name of ``twins`` defined in the body of ``cls``
-    and not its ``async_name`` gets one ``RuntimeWarning`` attributed to the first frame
+    ``LiteLLMInterface`` with the default ``twins``, ``FSMSynthesizer`` with its own three
+    names); ``twins`` are the sync names to check. A name of ``twins`` defined in the body of
+    ``cls`` and not its ``async_name`` gets one ``RuntimeWarning`` attributed to the first frame
     outside this package, ``abc`` and any ``__init_subclass__`` (the class statement, also
     through an intermediate class with its own hook); nothing else is read or changed.
     """

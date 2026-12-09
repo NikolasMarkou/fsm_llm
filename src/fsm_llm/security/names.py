@@ -53,7 +53,7 @@ def has_internal_prefix(key: str, prefixes: Iterable[str] | None = None) -> bool
     Returns:
         True if the key should be treated as internal (and therefore hidden
         from user-visible data and from LLM prompts). Never raises for any
-        ``str`` *key*, including a hostile subclass (D-006).
+        ``str`` *key*, including a hostile subclass.
     """
     if prefixes is None:
         prefixes = INTERNAL_KEY_PREFIXES
@@ -200,18 +200,16 @@ def _token_value_is_credential(value: object, name: str = "") -> bool:
     Differs from :func:`_looks_like_credential_value` in its DEFAULT, and only
     in that. The token arm's safe space is dominated by metering counts, so a
     numeric value is decisive evidence AGAINST a credential; everything that is
-    not a number and not a string is decided fail-CLOSED, which is exactly the
-    posture the name-only arm had before this layer existed.
+    not a number and not a string is decided fail-CLOSED, so a name-only caller
+    (``value=None``) strips.
 
-    The pre-design probe that authorised this split measured the signal at 18/18
-    metering names numeric and 0/18 credential-shaped, and 8/8 tokenizer symbols
-    short and low-entropy. It ALSO measured the case that breaks it -- 4 of 6
-    pagination cursors are indistinguishable from bearer tokens by value -- and
-    those are handled by name in ``_SAFE_TOKEN_QUALIFIERS`` instead.
+    The value cannot separate every case: a pagination cursor can look exactly like
+    a bearer token, so such names are exempted by NAME in
+    ``_SAFE_TOKEN_QUALIFIERS``.
 
     NEVER logs *value*. Never raises, for ANY *value* and ANY *name* of ANY
-    type -- it delegates to :func:`_looks_like_credential_value`, so it
-    inherits that function's guards and nothing else (D-006, D-009).
+    type: it delegates to :func:`_looks_like_credential_value`, so it
+    inherits that function's guards and nothing else.
     """
     # A number cannot carry key material. `bool` is an `int` subclass and is
     # covered here on purpose: `True` carries no material either.
@@ -299,12 +297,12 @@ def _key_value_is_credential(value: object, name: str) -> bool:
 
     Interface contract:
         - ``value``: any object. An exact or subclassed ``str`` is judged by
-          :func:`_looks_like_credential_value` (unchanged). A ``bytes``/
+          :func:`_looks_like_credential_value`. A ``bytes``/
           ``bytearray`` is judged on its first ``_VALUE_SCAN_LIMIT`` bytes decoded
           as latin-1, read through ``memoryview`` so a subclass cannot hook it.
           A ``list``/``tuple``/``set``/``frozenset``/``dict`` (dict VALUES; its
           keys are filtered by the walkers) is walked for string and bytes
-          leaves. Every other type is KEPT (False), as before.
+          leaves. Every other type is KEPT (False).
         - ``name``: the context key, forwarded to the leaf judge.
         - Returns True when any leaf is credential-shaped, or when the walk
           cannot finish: more than ``_CONTAINER_NODE_BUDGET`` nodes, deeper than
@@ -347,9 +345,8 @@ def _walk_for_credential(
 def is_forbidden_context_entry(key: object, value: object = None) -> bool:
     """Return True if this context ENTRY must never reach an LLM prompt.
 
-    The single decision point for the context-key security filter, shared by
-    ``context.clean_context_keys``, ``prompts.BasePromptBuilder``'s
-    ``_is_forbidden_context_key`` and ``context.filtering.redact_context``'s log redaction. It combines:
+    The single decision point of the context security filter (prompts, context
+    cleaning, redacted logs and events): never re-inline a check. It combines:
 
     * **Layer 1 (name)** -- ``COMPILED_FORBIDDEN_CONTEXT_PATTERNS``. Decides on
       the name alone and is authoritative in the STRIP direction.
@@ -372,17 +369,15 @@ def is_forbidden_context_entry(key: object, value: object = None) -> bool:
             caller is responsible for logging that, since only the caller knows
             whether it is about to build a prompt or write a log line.
         value: The value stored under *key*. Optional so that name-only callers
-            keep working -- but note the asymmetry that costs: omitting it makes
-            the ``key`` arm KEEP and the ``token`` arm STRIP, so
-            ``is_forbidden_context_entry("billed_tokens")`` is True while
-            ``is_forbidden_context_entry("billed_tokens", 137)`` is False. Every
-            caller in this package passes the value; a name-only caller gets the
-            pre-D-021 behaviour on the token arm, which is the safe direction.
+            keep working, but omitting it makes the ``key`` arm KEEP and the
+            ``token`` arm STRIP: ``is_forbidden_context_entry("billed_tokens")``
+            is True while ``is_forbidden_context_entry("billed_tokens", 137)``
+            is False.
 
     Returns:
         True if the entry must be stripped or redacted. Never raises, for ANY
-        *key* and *value* including hostile ``str`` subclasses of either
-        (D-006), and never re-raises with the value attached.
+        *key* and *value* including hostile ``str`` subclasses of either, and
+        never re-raises with the value attached.
     """
     if not isinstance(key, str):
         return False

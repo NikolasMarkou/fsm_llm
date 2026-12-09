@@ -1,8 +1,4 @@
-"""``ToolEventsMixin``: the tool and approval emitters of ``EventLog`` (layer ``runtime``).
-
-A pure move out of ``runtime/log.py`` (plan 77e5fef9, step 2): bodies unchanged, no anchor in
-the block. ``warn_on_failure`` stays there (a test patches ``fsm_llm.runtime.log.logger``).
-"""
+"""``ToolEventsMixin``: the tool and approval emitters of ``EventLog`` (layer ``runtime``)."""
 
 from __future__ import annotations
 

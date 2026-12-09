@@ -1,8 +1,8 @@
-"""The purpose of a model call: a ContextVar scope the event log reads (roadmap row 1.15).
+"""The purpose and role of a model call: ContextVar labels the event log reads.
 
-``Purpose`` (``fsm_llm.core.codes``) says why a call was made. It is written on ``llm/request``,
-``llm/response`` and ``provider/error`` by ``runtime.scope`` and read nowhere else: it never
-reaches a provider request.
+``Purpose`` (``fsm_llm.core.codes``) says why a call was made. ``runtime.scope`` writes it on
+``llm/request``, ``llm/response`` and ``provider/error``. Neither label ever reaches a
+provider request.
 
 Interface contract:
     - ``purpose_scope(purpose)``: a context manager that makes *purpose* the current one for
@@ -11,20 +11,19 @@ Interface contract:
       token in the wrong context.
     - ``current_purpose() -> Purpose | None``: the scope in this context, or ``None``.
     - ``purpose_of(call_type) -> Purpose``: the label a call type implies
-      (``PURPOSE_BY_CALL_TYPE``, fallback ``COMPLETE``). It is also how an old log, written
-      before the field existed, folds into usage by purpose.
+      (``PURPOSE_BY_CALL_TYPE``, fallback ``COMPLETE``); also how a log event with no
+      ``purpose`` folds into usage by purpose.
     - ``resolve_purpose(call_type) -> Purpose``: the scope when one is set, else
       ``purpose_of(call_type)``, so no event is ever unlabeled. Never raises.
     - ``role_scope(name)``: a context manager that makes the ROLE NAME *name* the current one
-      for the ``with`` body and resets it on exit (plan 32019baf, step 10). ``None`` is a state
-      with no role: nothing is set, the context is left as it is, and nothing is allocated (a
-      shared no-op manager). Same rule
-      as ``purpose_scope``: wrap a non-stream call, or the single ``await`` that opens or reads
-      a stream, never a ``yield``. A label only: it never reaches a request, a builder or a
-      provider.
-    - ``current_role() -> str | None``: the role name in this context, or ``None``. The event log
-      reads it where it reads the purpose (``runtime.scope.role_field``, plan 32019baf step 19)
-      and writes it as the ``role`` of an ``llm/request`` only.
+      for the ``with`` body and resets it on exit. ``None`` is a state with no role: nothing is
+      set, the context is left as it is, and nothing is allocated (a shared no-op manager).
+      Same rule as ``purpose_scope``: wrap a non-stream call, or the single ``await`` that
+      opens or reads a stream, never a ``yield``. A label only: it never reaches a request, a
+      builder or a provider.
+    - ``current_role() -> str | None``: the role name in this context, or ``None``. The event
+      log reads it where it reads the purpose (``runtime.scope.role_field``) and writes it as
+      the ``role`` of an ``llm/request`` only.
 """
 
 from __future__ import annotations

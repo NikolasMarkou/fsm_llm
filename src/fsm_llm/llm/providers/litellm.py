@@ -1,8 +1,6 @@
 """``LiteLLMInterface``: the provider implementation, and the ONE module of the package that
 imports litellm.
 
-Layer ``llm`` (plan d454fd62, step 73): split out of the old ``fsm_llm/llm/__init__.py`` (the old ``llm.py``); definitions unchanged.
-
 This module owns the ``import litellm`` line with its ``LITELLM_MODE`` guard, the
 ``suppress_debug_info`` setting, and the ``completion``, ``acompletion`` and
 ``get_supported_openai_params`` bindings the interface looks up; ``embedding`` and
@@ -173,7 +171,7 @@ class LiteLLMInterface(
                 than adding to it. Retry is NOT off by default: with `retries=0`
                 the parameter is omitted entirely and the SDK's built-in default
                 (2 additional attempts on transient errors, with exponential
-                backoff) still applies — byte-for-byte the historical behavior.
+                backoff) still applies — the request carries no retry setting of ours.
                 The practical consequence is that `retries=1` LOWERS resilience
                 below the default; only values >= 3 increase it. Measured against
                 a local server returning a persistent 429: omitted -> 3 requests,

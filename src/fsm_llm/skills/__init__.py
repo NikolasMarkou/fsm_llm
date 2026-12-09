@@ -4,7 +4,7 @@ Agent Skills: folders with a ``SKILL.md`` (YAML frontmatter plus markdown body).
 The format layer, a layer package: ``catalog`` (the tolerant parser, bounded
 loading, the progressive-disclosure catalog and confined reads), ``editing`` (the one
 writer: byte-faithful reads, checks, saves and deletes of one file of a skill folder,
-with a digest, plan f6945fe6 D-001) and ``cli`` (the ``fsm-llm-skills`` command). The
+with a digest) and ``cli`` (the ``fsm-llm-skills`` command). The
 agents-side tools are ``fsm_llm.agents.agent_skills``. Skill text is untrusted prose:
 content never raises (a defect becomes a ``SkillIssue``), nothing in a skill folder
 is executed or imported, ``allowed-tools`` is reported, never enforced, the body is

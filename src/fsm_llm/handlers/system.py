@@ -1,7 +1,6 @@
 """``HandlerSystem``: registration and execution of handlers.
 
-Package ``fsm_llm.handlers`` (plan d454fd62, step 77: split out of the old module
-``fsm_llm/handlers.py``). One ``HandlerSystem`` serves every conversation of an ``API``.
+One ``HandlerSystem`` serves every conversation of an ``API``.
 """
 
 from __future__ import annotations

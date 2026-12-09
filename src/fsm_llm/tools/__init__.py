@@ -12,9 +12,8 @@ read, plus ``ToolRunStatus``, ``ToolObservationPrefix`` and ``OBSERVATION_ENTRY`
 on it (``fsm_llm.agents`` re-exports the public names); the tools never import
 ``agents``.
 
-Imports the kernel (``logging``), ``core`` (``AgentError`` and the redaction walk
-``core.redaction.redact_context``) and nothing above (the debt of a ``context`` import was
-retired at step 95 of plan d454fd62 by moving the walk down to ``core``).
+Imports the kernel and ``core`` only (errors, codes, names, the tool observer seam and the
+redaction walk ``core.redaction.redact_context``), nothing above: not ``context``.
 
 This ``__init__`` is the one import surface of the package (a static ``__all__``);
 a private name is imported from the module that defines it.

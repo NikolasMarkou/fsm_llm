@@ -1,28 +1,14 @@
-"""
-Prompt Builders FSM-LLM Architecture.
+"""Prompt builders for the extraction, classification and response calls.
 
-This module provides specialized prompt builders that support:
-1. Data extraction prompts (focused on understanding and extracting information)
-2. Transition decision prompts (focused on choosing between transition options)
-3. Response generation prompts (focused on generating user-facing messages)
-
-The architecture prevents FSM structure leakage while maintaining rich prompting
-capabilities and ensuring responses are generated with full context of the final state.
-
-Key Features:
-- Information isolation prevents FSM structure leakage
-- Rich XML-like prompt structure with comprehensive sections
-- Configurable token budget and history management
-- Comprehensive text sanitization and security measures
-- Few-shot examples and detailed guidelines
-- CDATA protection for JSON data
+The builders keep the FSM structure out of the prompts, sanitize the text they embed, filter
+secret-looking context entries, bound the history and wrap JSON data in CDATA. Pass 2 is
+written from the final state of the turn.
 
 The package is the one import surface of the prompt layout (``from fsm_llm.context.layout
-import BasePromptBuilder``); each name is defined in the module named in
-``module_path_map.json`` (``base``, ``extraction``, ``response``, ``classification``) and
-re-exported here, so a patch or a private-name import aims at the defining module. It is the old
-``fsm_llm.prompts`` (plan d454fd62, step 74): the prompt-sanitizer allow-list and tag pattern
-(``_SAFE_TAGS``, ``_TAG_PATTERN``) stay together on ``BasePromptBuilder`` in ``base``.
+import BasePromptBuilder``); each name is re-exported here from its defining module (``base``,
+``extraction``, ``response``, ``classification``), and a patch or a private-name import aims at
+that module. The sanitizer's tag allow-list and tag pattern (``_SAFE_TAGS``, ``_TAG_PATTERN``)
+stay together on ``BasePromptBuilder`` in ``base``.
 """
 
 from .base import (

@@ -64,7 +64,7 @@ def blob_ref(data: bytes) -> str:
 class BlobStore:
     """Content-addressed blobs under ``<root>/blobs``.
 
-    Interface contract (callers: ``EventLog`` in step 5, the engine through it later):
+    Interface contract (callers: ``EventLog``, ``ToolEventsMixin``):
         - ``BlobStore(root)``: *root* is the log root (the directory holding ``logs/`` and
           ``blobs/``). Does no I/O; nothing is created until the first ``put``.
         - ``put(data: bytes) -> ref``: stores *data* and returns its reference; the same

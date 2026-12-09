@@ -74,7 +74,7 @@ def enable_library_logging() -> None:
     """Re-enable log output of every package in ``LIBRARY_LOGGER_NAMES``.
 
     ``setup_logging()`` and the CLI entry points call it; subpackages never
-    disable logging themselves (D-004).
+    disable logging themselves.
     """
     for name in LIBRARY_LOGGER_NAMES:
         logger.enable(name)
@@ -508,13 +508,12 @@ def enable_debug_logging() -> None:
     stderr handler at DEBUG through ``setup_logging`` (the format of
     ``LOG_HUMAN_FORMAT``, whatever ``FSM_LLM_LOG_FORMAT`` says).
 
-    Note: the dedup against a later ``setup_logging()`` call (D-013) only
-    covers the EXACT ``(stderr, human, context=False)`` triple this handler
-    registers itself under. A ``setup_logging()`` call requesting a
-    different format (e.g. ``FSM_LLM_LOG_FORMAT=json``) or ``context=True``
-    on the same stderr sink still registers as a distinct handler and still
-    duplicates log lines -- by design, since those are legitimately
-    different handler shapes, not a dedup gap.
+    Note: the dedup against a later ``setup_logging()`` call only covers the
+    EXACT ``(stderr, human, context=False)`` triple this handler registers itself
+    under. A ``setup_logging()`` call requesting a different format (e.g.
+    ``FSM_LLM_LOG_FORMAT=json``) or ``context=True`` on the same stderr sink
+    still registers as a distinct handler and still duplicates log lines, by
+    design: those are legitimately different handler shapes.
     """
     # DECISION plan-2026-09-20T114608-a8e47b88/D-013
     # Register through setup_logging() itself, so the handler lands under

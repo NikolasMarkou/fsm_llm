@@ -4,11 +4,10 @@ text of one stored tool observation (``OBSERVATION_ENTRY``).
 
 The agents classes of the same names (``fsm_llm.agents.constants``) assign every
 attribute below from these classes, in their own position, so ``vars()`` of the agents
-classes lists the same names as before and each value has one source at import time.
-At run time the classes that share a name are linked (``MirroredConstants``, ``mirror``
-below): setting or deleting a shared name on ANY of them sets or deletes it on all of
-them, so a reader of any class sees an override made on any other, as when one class
-held the value.
+classes lists the names and each value has one source at import time. At run time the
+classes that share a name are linked (``MirroredConstants``, ``mirror`` below): setting
+or deleting a shared name on ANY of them sets or deletes it on all of them, so a reader
+of any class sees an override made on any other.
 """
 
 from __future__ import annotations

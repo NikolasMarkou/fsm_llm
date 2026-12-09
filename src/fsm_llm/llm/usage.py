@@ -1,17 +1,13 @@
 """Usage counters: the per-instance provider-call ledger and ``_Metered`` (``usage``,
-``reset_usage``) shared by ``LiteLLMInterface`` and ``LiteLLMEmbedder``.
-
-Layer ``llm`` (plan d454fd62, step 73): split out of the old ``fsm_llm/llm/__init__.py`` (the old ``llm.py``).
-Plan 5a6a1f80, step 9 (roadmap row 1.13): the meter is a ledger with a marker and the module is
-the home of the ONE record shape and the ONE fold that the event log projection
-(``fsm_llm.runtime.usage``) shares.
+``reset_usage``) shared by ``LiteLLMInterface`` and ``LiteLLMEmbedder``, plus the ONE record
+shape and the ONE fold that the event log projection (``fsm_llm.runtime.usage``) shares.
 
 Interface contract (public names; ``_UsageMeter`` and ``_Metered`` stay private):
     - ``UsageRecord(kind, ok, counts)``: one provider call. ``ok`` false is a call that raised;
       ``counts`` is ``(prompt, completion, total)`` tokens of an answered call, ``None`` when the
       reply carried no usage (it then counts as ``usage_missing``).
-    - ``fold(records) -> LLMUsage``: totals plus ``by_kind`` of any iterable of records; the
-      only place an ``LLMUsage`` is built. Never raises on a record it can read.
+    - ``fold(records) -> LLMUsage``: totals plus ``by_kind`` of any iterable of records.
+      Never raises on a record it can read.
     - ``add_usage(total, more) -> LLMUsage``: the sum of two meter snapshots, totals and
       ``by_kind`` (``None`` is zero; ``more`` itself when ``total`` is ``None``). A meter knows
       no roles, so the sum drops ``by_role``.
@@ -141,9 +137,7 @@ def fold(records: Iterable[UsageRecord]) -> LLMUsage:
 def add_usage(total: LLMUsage | None, more: LLMUsage) -> LLMUsage:
     """``total + more``, field by field and kind by kind (``None`` is zero).
 
-    The one sum of two snapshots (the monitor's totals and ``RoleCatalog.usage`` read it).
-    Moved here unchanged from ``monitor/instance_manager/managed.py`` (plan 32019baf, step 7):
-    a layer below the monitor needs it, and a second copy would be a hand-kept duplicate.
+    The one sum of two snapshots (the monitor's totals and ``RoleCatalog.usage``).
     """
     if total is None:
         return more

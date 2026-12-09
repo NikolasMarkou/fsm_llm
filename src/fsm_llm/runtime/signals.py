@@ -1,4 +1,4 @@
-"""The signals of one frame of an event log (roadmap row P7.3).
+"""The signals of one frame of an event log.
 
 Interface contract (callers: ``runtime.usage.watch_frame_signals``, tests):
     - ``FrameSignals``: frozen, plain tuples sorted by name, the count last. ``failures``:

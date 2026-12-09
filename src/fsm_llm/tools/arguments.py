@@ -61,8 +61,8 @@ def _unwrap_nested_tool_input(
     Models sometimes echo the envelope ``{"tool_name": "x", "tool_input":
     {"a": 1}, "b": 2}``. Returns the nested dict merged with the siblings
     (``tool_name`` dropped). Precedence: the NESTED value wins on a key clash;
-    a sibling fills only keys the nested dict lacks (TOOL-02: siblings used to
-    be dropped). Returns ``parameters`` unchanged when there is no dict
+    a sibling fills only keys the nested dict lacks (siblings are never
+    dropped). Returns ``parameters`` unchanged when there is no dict
     ``tool_input`` or the schema declares a real ``tool_input`` parameter.
     Never raises.
     """
@@ -108,8 +108,8 @@ def _fallback_arguments(
     Only runs on a bind failure, so the tool has not been called yet; the
     caller calls it once with the result. A value is remapped only from a key
     that names no parameter of the function (a misnamed key): a named optional
-    such as ``limit`` is never fed to a missing required such as ``query``
-    (TOOL-02). Raises ``TypeError`` with a model-readable message when nothing
+    such as ``limit`` is never fed to a missing required such as ``query``.
+    Raises ``TypeError`` with a model-readable message when nothing
     can be recovered.
     """
     names = list(sig.parameters)

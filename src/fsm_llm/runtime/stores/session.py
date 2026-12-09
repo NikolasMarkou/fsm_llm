@@ -1,6 +1,5 @@
-"""Session projections of the event log: the versioned ``SessionProjection``, its one adjacent
-migration, the reader of old ``FileSessionStore`` files and the fold of a log (plan 21e6f00d,
-roadmap row 1.2).
+"""Session projections of the event log: the versioned ``SessionProjection``, the migration of
+old ``FileSessionStore`` files and the fold of a log.
 
 Layer ``runtime``: plain dicts and the module's own pydantic model, never ``engine.SessionState``
 (``engine`` sits above this layer; ``engine.session.EventLogSessionStore`` adapts the two).
@@ -12,16 +11,17 @@ Interface contract:
       shape of ``SessionState.working_memory``), ``provenance``, ``completion_context`` (the
       transcript and response format values the log carried, NOT yet checked against a
       definition: the restore does that), ``unknown_tool_calls`` and ``last_seq``.
-    - ``migrate_session(payload) -> SessionProjection``: ``v`` absent is the old ``SessionState``
-      JSON (v1) and migrates to v2 (``metadata["pipeline_extracted"]`` becomes ``provenance``;
-      ``stack_depth``, ``saved_at`` and every other ``metadata`` key are dropped: advisory; the
-      internal-prefixed keys of ``context_data`` are dropped, a legacy file is not trusted); ``v``
-      2 is validated as it is; a larger ``v`` raises ``SessionVersionError``, any other malformed
-      payload ``LogCorruptError``. A payload nested past ``MAX_PAYLOAD_DEPTH`` is refused.
+    - ``migrate_session(payload) -> SessionProjection``: a payload without ``v`` is the
+      ``SessionState`` JSON (v1) and migrates to v2 (``metadata["pipeline_extracted"]`` becomes
+      ``provenance``; ``stack_depth``, ``saved_at`` and every other ``metadata`` key are
+      advisory and dropped); ``v`` 2 is validated as it is; a larger ``v`` raises
+      ``SessionVersionError``, any other malformed payload ``LogCorruptError``. A payload nested
+      past ``MAX_PAYLOAD_DEPTH`` is refused. Neither version is trusted to hold only public
+      keys: internal-prefixed keys of ``context_data`` are dropped.
     - ``projection_from_legacy_file(path) -> SessionProjection``: a bounded binary read
-      (``MAX_SESSION_FILE_BYTES``, refused unread above it) of an old ``<id>.json``, parsed with
-      ``RecursionError`` and ``MemoryError`` counted as corruption, then ``migrate_session``.
-      ``FileNotFoundError`` for a missing file.
+      (``MAX_SESSION_FILE_BYTES``, refused unread above it) of an ``<id>.json`` session file,
+      parsed with ``RecursionError`` and ``MemoryError`` counted as corruption, then
+      ``migrate_session``. ``FileNotFoundError`` for a missing file.
     - ``fold_session(events, load_blob) -> SessionProjection | None``: *events* are decoded
       envelopes in ``seq`` order (``EventLog.read``), *load_blob* maps a ``sha256:`` reference to
       its JSON value (``EventLog.get_json``). Reads FRAME 0 only. The state is that of the last
@@ -30,8 +30,9 @@ Interface contract:
       ``turn/start`` whatever it carries; a ``context/record`` with a ``delta_ref`` (the
       ``update_context`` write) is applied onto the state in force (a ``None`` value is set,
       not deleted: ``API.update_context`` keeps the key). A crash leaves no ``turn/end``, so
-      the open turn's ``turn/start`` state stands. An unknown event type is skipped. ``tool/call`` events of ANY frame without a ``tool/result``
-      become ``unknown_tool_calls``; nothing is executed or retried. Returns None when no event
+      the open turn's ``turn/start`` state stands. An unknown event type is skipped.
+      ``tool/call`` events of ANY frame without a ``tool/result`` become
+      ``unknown_tool_calls``; nothing is executed or retried. Returns None when no event
       carries a state. A bad event stream (a corrupt middle line) raises from *events*; a state
       or delta blob that is missing, tampered or of the wrong shape raises ``LogCorruptError``.
       ``LogPrivacyError`` as soon as ANY event of any frame carries the ``lvl`` marker (a log
@@ -210,7 +211,7 @@ def fold_session(
 ) -> SessionProjection | None:
     """Return the projection of a log (see the module docstring).
 
-    Tracks block references only; the blobs of the winning state and of the deltas after it are
+    Tracks blob references only; the blobs of the winning state and of the deltas after it are
     read once, at the end.
     """
     ref: str | None = None  # the state blob in force

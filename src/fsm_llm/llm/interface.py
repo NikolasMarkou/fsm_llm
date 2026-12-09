@@ -1,7 +1,6 @@
 """The provider-neutral LLM interface: ``LLMInterface``, ``tool_exchange``,
-``check_tool_transcript`` and ``resolve_model`` (the one model resolver), the ``complete`` response reader and the connection defaults.
-
-Layer ``llm`` (plan d454fd62, step 73): split out of the old ``fsm_llm/llm/__init__.py`` (the old ``llm.py``); definitions unchanged.
+``check_tool_transcript`` and ``resolve_model`` (the one model resolver), the ``complete``
+response reader and the connection defaults.
 """
 
 from __future__ import annotations

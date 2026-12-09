@@ -66,9 +66,9 @@ def _colon_composite_tail(stripped: str) -> str | None:
 
     Returns ``None`` when *stripped* carries no colon, and when the value is
     the ``<label>:<hex digest>`` integrity shape. NEVER logs *stripped*.
-    Never raises for any EXACT ``str`` *stripped* -- which is all it is ever
-    given, by the containment argument in the D-006 block below. See that block
-    for why the qualifier is there and why the guard is not repeated here.
+    Never raises for any EXACT ``str`` *stripped*, which is all it is ever
+    given: the one type check is in :func:`_looks_like_credential_value`. Do
+    not widen the claim or repeat the guard here.
     """
     if ":" not in stripped:
         return None
@@ -81,7 +81,7 @@ def _colon_composite_tail(stripped: str) -> str | None:
 def _shannon_entropy(text: str) -> float:
     """Bits of Shannon entropy per character of *text*.
 
-    Never raises for any EXACT ``str`` *text* (D-006 containment argument).
+    Never raises for any EXACT ``str`` *text* (see :func:`_looks_like_credential_value`).
     """
     if not text:
         return 0.0
@@ -248,8 +248,8 @@ def _normalise_credential_value(stripped: str) -> str:
     percent-decoding, then `<auth-scheme> <credential>` unwrapping. A value
     carrying neither is returned unchanged. The result is never longer than the
     input, so the ``_VALUE_SCAN_LIMIT`` bound still holds. NEVER logs
-    *stripped*. Never raises for any EXACT ``str`` *stripped* (D-006
-    containment argument).
+    *stripped*. Never raises for any EXACT ``str`` *stripped* (see
+    :func:`_looks_like_credential_value`).
     """
     if "%" in stripped:
         # `errors="ignore"` DROPS undecodable bytes rather than substituting
@@ -265,12 +265,11 @@ def _normalise_credential_value(stripped: str) -> str:
 def _generic_shape_is_credential(text: str) -> bool:
     """The generic shape arm: length, charset, character-class mix, entropy.
 
-    Vocabulary-free by construction -- it reads only the shape of *text*. Split
-    out of :func:`_looks_like_credential_value` because `_is_path_shaped` needs
-    to ask the same question of a path's individual segments, and two
-    hand-maintained copies of a security threshold is a defect, not a pattern.
-    NEVER logs *text*. Never raises for any EXACT ``str`` *text* (D-006
-    containment argument).
+    Vocabulary-free by construction: it reads only the shape of *text*. It is
+    separate from :func:`_looks_like_credential_value` because ``_is_path_shaped``
+    asks the same question of a path's individual segments, and two copies of a
+    security threshold would be a defect. NEVER logs *text*. Never raises for any
+    EXACT ``str`` *text* (see :func:`_looks_like_credential_value`).
     """
     if len(text) < _MIN_CREDENTIAL_VALUE_LENGTH:
         return False
@@ -297,7 +296,7 @@ def _is_path_shaped(stripped: str) -> bool:
     A trigger (file extension, or four-plus `/`-separated fields) is necessary
     but NOT sufficient: the carve-out applies only when no individual segment is
     itself credential material. NEVER logs *stripped*. Never raises for any
-    EXACT ``str`` *stripped* (D-006 containment argument).
+    EXACT ``str`` *stripped* (see :func:`_looks_like_credential_value`).
     """
     if "/" not in stripped:
         return False
@@ -322,28 +321,27 @@ def _looks_like_credential_value(value: object, name: str = "") -> bool:
 
     This is layer 2 of the context-key security filter and it is only ever
     consulted for a key whose NAME layer 1 left ambiguous (see
-    :func:`is_forbidden_context_entry`). It reads the value's shape -- charset,
+    :func:`is_forbidden_context_entry`). It reads the value's shape (charset,
     character-class mix, length and Shannon entropy, plus published vendor
-    prefixes and PEM armour -- and never its meaning.
+    prefixes and PEM armour), never its meaning.
 
     Non-``str`` values are never credentials by this test: an ``int``, ``bool``
     or ``float`` cannot carry key material, and containers are recursed into by
     the callers rather than inspected here. A ``str`` SUBCLASS is credential
-    material fail-CLOSED and is never inspected -- see the D-006 block below.
+    material fail-CLOSED and is never inspected (see the ``DECISION`` block at the
+    type check).
 
     *name* is the context key the value was stored under, and is read by ONE
-    rule only: the fail-closed UUID/ULID identifier-noun carve-out (D-003). It
-    defaults to ``""``, which is the fail-closed direction -- a caller that
-    supplies no name gets no carve-out. Read through the unbound
-    ``str.lower``, so a hostile ``str`` subclass cannot hook it; a non-``str``
-    *name* is blanked to ``""`` first, which is the same fail-closed direction
-    (D-009).
+    rule only: the fail-closed UUID/ULID identifier-noun carve-out. It defaults
+    to ``""``, which is the fail-closed direction: a caller that supplies no name
+    gets no carve-out. It is read through the unbound ``str.lower``, so a hostile
+    ``str`` subclass cannot hook it; a non-``str`` *name* is blanked to ``""``
+    first, the same fail-closed direction.
 
     NEVER logs *value* and never re-raises with it attached. Never raises, for
     ANY *value* and ANY *name* of ANY type, including hostile ``str``
-    subclasses of either (D-006, D-009). Inspects at most
-    ``_VALUE_SCAN_LIMIT`` leading characters, so cost is bounded regardless of
-    how large the context value is.
+    subclasses of either. Inspects at most ``_VALUE_SCAN_LIMIT`` leading
+    characters, so cost is bounded regardless of how large the context value is.
     """
     if not isinstance(value, str):
         return False

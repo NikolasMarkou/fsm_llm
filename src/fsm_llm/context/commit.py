@@ -1,9 +1,4 @@
-"""Context writes: the clear delta, the commit with key rollback and the cut-off record.
-
-Layer ``context`` (plan d454fd62, step 74): ``clear_keys_delta`` moved down from
-``fsm_llm.handlers`` so that ``context`` imports no engine module, and the commit and cut-off
-helpers of the old ``fsm_llm.context`` live beside it.
-"""
+"""Context writes: the clear delta, the commit with key rollback and the cut-off record."""
 
 from __future__ import annotations
 
@@ -48,27 +43,23 @@ def commit_with_key_rollback(
     """Write ``committed`` into ``context.data``, run ``notify``, undo only those
     keys if ``notify`` raises.
 
-    Interface contract (callers: the Pass-1 extraction commit in
-    ``engine/turn/pass1.py`` and ``FSMManager.update_conversation_context``):
-    ``committed`` is the delta to write (``FSMContext.update`` writes exactly
-    its keys). ``notify`` fires the CONTEXT_UPDATE handlers and takes no
-    argument. On an ``Exception`` from ``notify``, ``on_failure(error)`` is
-    called first (the caller logs there), then each committed key is restored
-    to its prior value, or removed when it had none, and the error is
-    re-raised unchanged. Returns ``None``. ``BaseException`` is not caught.
+    Interface contract (callers: the Pass-1 commit, the arrival writes of a state, the call
+    records and ``FSMManager.update_conversation_context``): ``committed`` is the delta to write
+    (``FSMContext.update`` writes exactly its keys). ``notify`` fires the CONTEXT_UPDATE handlers
+    and takes no argument. On an ``Exception`` from ``notify``, ``on_failure(error)`` is called
+    first (the caller logs there), then each committed key is restored to its prior value, or
+    removed when it had none, and the error is re-raised unchanged. Returns ``None``.
+    ``BaseException`` is not caught.
 
-    BOUNDARY (known, deliberate, shapes 4b664252/D-005 and 876e7164/D-009):
-    the snapshot is SHALLOW. Key coverage is exact (``FSMContext.update`` writes
-    precisely ``committed``'s keys and derives nothing, so no committed key
-    escapes the restore) but ``pre_commit`` holds the SAME objects as
-    ``context.data[key]``. A CONTEXT_UPDATE handler that mutates a pre-existing
-    dict/list value IN PLACE before failing is therefore NOT restored. Do not
-    "fix" this with a deep copy or a full ``context.data`` restore: that
-    reintroduces a per-call copy to undo a mutation handlers are contractually
-    supposed to make by returning a delta, and would also discard the deltas of
-    CONTEXT_UPDATE handlers that already SUCCEEDED, which survive at this
-    timing point. Precedence: if a handler delta touched one of ``committed``'s
-    keys, the rollback wins.
+    BOUNDARY (known, deliberate): the snapshot is SHALLOW. Key coverage is exact
+    (``FSMContext.update`` writes precisely ``committed``'s keys and derives nothing, so no
+    committed key escapes the restore) but ``pre_commit`` holds the SAME objects as
+    ``context.data[key]``. A CONTEXT_UPDATE handler that mutates a pre-existing dict/list value IN
+    PLACE before failing is therefore NOT restored. Do not "fix" this with a deep copy or a full
+    ``context.data`` restore: that reintroduces a per-call copy to undo a mutation handlers are
+    contractually supposed to make by returning a delta, and would also discard the deltas of
+    CONTEXT_UPDATE handlers that already SUCCEEDED, which survive at this timing point.
+    Precedence: if a handler delta touched one of ``committed``'s keys, the rollback wins.
     """
     pre_commit = {key: context.data[key] for key in committed if key in context.data}
     context.update(committed)

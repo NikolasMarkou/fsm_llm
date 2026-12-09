@@ -1,9 +1,8 @@
 """Hook points, error modes and the handler protocol.
 
-Package ``fsm_llm.handlers`` (plan d454fd62, step 77: split out of the old module
-``fsm_llm/handlers.py``). ``HandlerTiming`` and ``HandlerErrorMode`` are the two closed
-vocabularies, ``FSMHandler`` is the structural interface every handler satisfies, and
-``ExecutionLambda`` and ``ConditionLambda`` are the callable shapes of a lambda handler.
+``HandlerTiming`` and ``HandlerErrorMode`` are the two closed vocabularies, ``FSMHandler`` is
+the structural interface every handler satisfies, and ``ExecutionLambda`` and
+``ConditionLambda`` are the callable shapes of a lambda handler.
 """
 
 from __future__ import annotations

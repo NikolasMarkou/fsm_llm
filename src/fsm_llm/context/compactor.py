@@ -1,11 +1,6 @@
-"""
-Context management utilities for FSM-LLM.
+"""Context cleaning and compaction: ``ContextCompactor`` and ``clean_context_keys``.
 
-Provides stateless utility functions for context cleaning and compaction,
-kept separate from the orchestration classes.
-
-Layer ``context`` (plan d454fd62, step 74): the old ``fsm_llm.context`` module; the commit and
-cut-off helpers live in ``fsm_llm.context.commit``.
+Stateless utilities, kept apart from the orchestration classes.
 """
 
 from __future__ import annotations
@@ -79,16 +74,12 @@ class ContextCompactor:
     def compact(self, context: dict[str, Any]) -> dict[str, Any]:
         """Clear transient keys from the previous turn.
 
-        Intended as a ``PRE_PROCESSING`` handler callback.  Returns a dict
-        with ``None`` values for every transient key holding a value in
-        *context* (``context.commit.clear_keys_delta``, the one clear rule), which
-        the handler system interprets as deletion.
+        Intended as a ``PRE_PROCESSING`` handler callback. Returns ``None`` for every transient key
+        holding a value in *context* (``context.commit.clear_keys_delta``, the one clear rule).
 
-        The actual deletion (and, since D-018, the matching provenance
-        digest cleanup) happens in ``MessagePipeline.execute_handlers``'s
-        ``merge_delta`` (``engine/turn/message_pipeline.py``) -- this method only returns the
-        delta dict, it never touches ``context.data``/``context.metadata``
-        directly. See decisions.md D-018.
+        Only the delta is returned: this method never touches ``context.data`` or
+        ``context.metadata``. The deletion, and the cleanup of the key's provenance digest, happen in
+        ``merge_delta`` of ``MessagePipeline.execute_handlers``, as for every handler delta.
         """
         removals = clear_keys_delta(self.transient_keys, context)
         if removals:
@@ -98,13 +89,8 @@ class ContextCompactor:
     def prune(self, context: dict[str, Any]) -> dict[str, Any]:
         """Clear state-specific keys when entering a new state.
 
-        Intended as a ``POST_TRANSITION`` handler callback.  Reads
-        ``_current_state`` (set by the pipeline on every transition) to
-        determine which keys to prune.
-
-        See ``compact()``'s docstring above: the actual deletion (and, since
-        D-018, the matching provenance digest cleanup) happens in
-        ``engine/turn/message_pipeline.py``'s ``merge_delta``, not here.
+        Intended as a ``POST_TRANSITION`` handler callback. Reads ``_current_state`` (set by the
+        pipeline on every transition) to choose the keys. Returns a delta only, like ``compact``.
         """
         target = context.get("_current_state", "")
         removals = clear_keys_delta(self.prune_on_entry.get(target, set()), context)
@@ -209,19 +195,18 @@ def clean_context_keys(
     remove_none_values: bool = True,
     strip_forbidden_keys: bool = False,
 ) -> dict[str, Any]:
-    """
-    Clean invalid keys from context data, at every nesting level.
+    """Clean invalid keys from context data, at every nesting level.
 
-    Only strips None values and keys with internal prefix patterns.
-    Empty lists and empty strings are preserved as they can be
-    semantically meaningful (e.g., ``{"allergies": []}`` means "no allergies").
-    That falsy-survives contract holds at every depth, not just the top level.
+    Drops empty-string keys, internal-prefixed keys and, by default, ``None`` values. Empty lists
+    and empty strings are preserved as they can be semantically meaningful (e.g.
+    ``{"allergies": []}`` means "no allergies"), at every depth. A secret-looking entry is only
+    warned about unless *strip_forbidden_keys* is set. A value that is not JSON-native is
+    redacted, and a non-``str`` key skips the name checks with a WARNING.
 
-    The same key filter is applied recursively to nested dicts and to dicts
-    inside lists/tuples, so ``{"user": {"password": "x"}}`` and
-    ``{"users": [{"password": "x"}]}`` are filtered like their flat
-    equivalents.  Recursion is bounded at ``MAX_CONTEXT_FILTER_DEPTH``; anything
-    deeper is dropped rather than passed through unfiltered (see D-010).
+    The same filter applies recursively to nested dicts and to dicts inside lists and tuples, so
+    ``{"user": {"password": "x"}}`` and ``{"users": [{"password": "x"}]}`` are treated like their
+    flat equivalents. Recursion is bounded at ``MAX_CONTEXT_FILTER_DEPTH``; anything deeper, and
+    a reference cycle, is dropped rather than passed through unfiltered.
 
     Args:
         data: Dictionary to clean

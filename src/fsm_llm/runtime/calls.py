@@ -1,27 +1,30 @@
-"""The engine-call recorder: ``llm_call`` and the ``LlmCall`` it yields (moved out of ``runtime.scope``).
+"""The engine-call recorder: ``llm_call``, its async form ``allm_call`` and ``LlmCall``.
 
 Interface contract (callers: ``engine``, tests):
-    - ``llm_call(interface, call_type, request, *, stream=False)``: wraps one model call of the
-      engine, ``with llm_call(llm, "completion", request) as call: reply = ...;
-      call.response(reply)``. A stream (``stream=True``) reads its chunks through
-      ``call.stream(chunks)`` (``call.astream(chunks)`` for an async generator, which also
-      guards the call that opens the stream: it runs on the first step) and calls ``call.stream_done(joined_text)`` in its ``finally``
-      (``abandoned`` is read from how the chunks ended, or given). An observed interface
-      (``is_observed``) is logged by the observer, so the call only adds the joined reply of a
-      stream (and a mid-stream error). Any other interface (a double, a mock, a custom class, a
-      wrapper) is logged here: the ``llm/request`` checkpoint BEFORE the call, ``llm/response``
-      after, ``provider/error`` when an ``Exception`` escapes or the call is cancelled
-      (``asyncio.CancelledError``, raised again; D-008) (a stream that raised writes no
-      ``llm/response``; a non-``Exception`` abort such as ``KeyboardInterrupt`` or ``SystemExit``
-      mid-stream is no outage: it writes ``llm/response`` with ``abandoned`` and no
-      ``provider/error``, and the turn ends ``interrupted``). The inner observer is switched
-      off for the call (for a stream, per chunk), so a wrapper around a ``LiteLLMInterface`` is
-      not logged twice. The request blob
-      of an engine call is redacted (``redact_context``: secret-looking context entries of the
-      request object become ``<redacted>``). A request that cannot be logged raises
-      ``LogWriteError`` and the call is
-      not made (fail closed, invariant 4); a failing ``llm/response`` or ``provider/error``
-      write is a WARNING, never an error that hides the model's own outcome.
+    - ``llm_call(interface, call_type, request, *, stream=False)`` wraps one model call:
+      ``with llm_call(llm, "completion", request) as call: reply = ...; call.response(reply)``.
+      ``async with allm_call(...)`` and ``await call.aresponse(reply)`` is the async form.
+      Without a turn scope nothing is logged.
+    - A stream (``stream=True``) reads its chunks through ``call.stream(chunks)``
+      (``call.astream(chunks)`` for an async generator, which also guards the call that opens
+      the stream, run on the first step) and calls ``call.stream_done(joined_text)`` in its
+      ``finally``.
+    - An observed interface (``is_observed``) is logged by the request observer of the scope;
+      the call only adds the joined reply of a stream and a mid-stream error.
+    - Any other interface (a double, a mock, a custom class, a wrapper) is logged here: the
+      ``llm/request`` checkpoint BEFORE the call, ``llm/response`` after,
+      ``provider/error`` when an ``Exception`` escapes or the call is cancelled
+      (``asyncio.CancelledError``, raised again). The inner observer is switched off for the
+      call (for a stream, per chunk), so a wrapper around a ``LiteLLMInterface`` is not
+      logged twice.
+    - A stream that raised writes no ``llm/response``. One cut by ``KeyboardInterrupt``,
+      ``SystemExit`` or a cancel is no provider outage: its ``stream_done`` writes
+      ``llm/response`` with ``abandoned``, and no ``provider/error`` follows.
+    - The request blob of an engine-logged call is redacted (secret-looking context entries
+      of the request object become ``<redacted>``).
+    - Fail closed: a request that cannot be logged raises ``LogWriteError`` and the call is
+      not made. A failing ``llm/response`` or ``provider/error`` write is a WARNING, never an
+      error that hides the model's own outcome.
 
 Imports ``llm`` (the observer seam), ``core`` and ``runtime`` modules only, never ``engine``.
 """

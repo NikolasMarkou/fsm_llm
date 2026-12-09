@@ -1,5 +1,4 @@
-"""
-The runtime layer: the durable event log (plan 21e6f00d, roadmap rows 1.1 to 1.3).
+"""The runtime layer: the durable event log.
 
 A layer package that ships with the core. It sits between ``core`` and ``llm`` below it and
 the L3 siblings above it, so it imports ``core``, ``llm`` and the kernel only, and is never

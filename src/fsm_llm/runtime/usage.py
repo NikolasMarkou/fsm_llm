@@ -1,26 +1,26 @@
-"""Usage as a projection of the event log (roadmap row 1.13, plan 5a6a1f80, step 9).
+"""Usage as a projection of the event log, and the readers of what a frame's calls did.
 
 The meter of an interface (``fsm_llm.llm.usage``) and the events of a log are two records of the
 same calls. They fold through ONE function and ONE record shape (``UsageRecord``, ``fold``), so
 a count means the same thing in both. A reader picks ONE source: the ledger and the events are
-never added (one outcome event exists per call, so a sum would count twice). Cost is not here
-(row 2.1 owns a price source); tokens, calls and errors are.
+never added (one outcome event exists per call, so a sum would count twice). Tokens, calls and
+errors are counted; cost is not.
 
-Interface contract (callers: ``engine.api.calls`` (settle) for the outage reader, tests for the rest):
+Interface contract (callers: ``monitor.eventlog`` for the folds, ``engine.api.calls`` and
+``synthesis.tools`` for the watchers):
     - ``usage_from_events(events) -> LLMUsage``: folds the ``llm/response`` and ``provider/error``
       events of any iterable (``log.read(id)``, ``log.query(...)``); other events are skipped
       and a ``llm/request`` is never counted. An event is one call: a response is an answered
       call whose three inline token integers (all present) are its usage, any other response
       (an engine-logged reply, a stream, ``unrecorded: true``) counts as ``usage_missing``, an
       error is a call that raised. The kind is ``usage_kind(call_type, stream)``. Never reads a
-      blob and never raises on an event it can read. One documented difference from the meter:
-      a stream that raises while it is read is one error here, where the meter (which counts at
-      the send) saw an answered call.
-    - ``usage_by_purpose(events) -> dict[str, LLMCallCounts]``: the same fold of the same events
-      keyed by ``purpose`` (a ``Purpose`` value) instead of by kind, tokens only (cost is row
-      2.1). An event written before the field existed, or with a value outside ``Purpose``,
-      takes the purpose its ``call_type`` implies. One source per reader, as above: the sums
-      equal ``usage_from_events`` of the same events.
+      blob and never raises on an event it can read. One difference from the meter: a stream
+      that raises while it is read is one error here, where the meter (which counts at the
+      send) saw an answered call.
+    - ``usage_by_purpose(events) -> dict[str, LLMCallCounts]``: the same fold keyed by
+      ``purpose`` (a ``Purpose`` value) instead of by kind. An event with no ``purpose``, or one
+      outside ``Purpose``, takes the purpose its ``call_type`` implies. The sums equal
+      ``usage_from_events`` of the same events.
     - ``usage_by_role(events) -> dict[str, LLMCallCounts]``: the same fold keyed by the ``role``
       label of the ``llm/request`` a response or error answers (``request_seq`` names it), so
       the events given must include the requests (``log.read(id)`` does; a ``log.query`` that
@@ -33,26 +33,23 @@ Interface contract (callers: ``engine.api.calls`` (settle) for the outage reader
     - ``provider_errors_since(log, root_id, frame, after_seq) -> int``: the ``provider/error``
       events of that frame with ``seq > after_seq``. ``seq`` is the order, never a time.
     - ``watch_provider_errors(interface, log, root_id, frame, *, more=None) -> Callable[[], int]``:
-      takes a position NOW and returns a reader of the provider errors made since. The sources,
-      in order, each tried at read time and the next used when one raises: the event log (when
-      *log* is given: the errors of *frame* after the position, whatever interface made the
-      call), the ledger of *interface* (a position that survives ``reset_usage()``), the
-      ``usage().errors`` count of an interface that has its own ``usage()`` (read before and
-      after, as the synthesis runner, since deleted, always did), and 0. An interface with no
-      meter and no log reads 0 (documented limit). *more* is a zero-argument callable that
-      returns the OTHER interfaces a frame may call (the role connections of the host's
-      catalog, plan 32019baf step 13): it is called at the position and again at each read, and
-      the meter source sums *interface* and every distinct (by ``id``) interface it returns,
-      each by its own ledger or own ``usage()``. An interface that first appears after the
-      position counts from zero, so a connection built lazily in the middle of the run is not
-      lost. A *more* that raises contributes nothing, and so does one interface whose meter raises at
-      read time: each meter is read on its own, so the errors of the conversation's own interface
-      are still counted (plan 32019baf, fix round 1, B-06).
+      takes a position NOW and returns a reader of the provider errors made since. It answers
+      from the event log when *log* is given (the errors of *frame*, whatever interface made
+      the call). With no log, or a log that cannot be read, it answers from the meters: each
+      interface's ledger (a position that survives ``reset_usage()``), else the
+      ``usage().errors`` of its own ``usage()``. With neither it reads 0 (a limit: no meter and
+      no log). *more* is a zero-argument callable that returns the OTHER interfaces a frame may
+      call (the role connections of the host's catalog): it is called at the position and again
+      at each read, and the meters of *interface* and of every distinct (by ``id``) interface it
+      returns are summed. An interface that first appears after the position counts from zero,
+      so a connection built lazily in the middle of the run is not lost. A *more* that raises
+      adds nothing, and so does one meter that raises at read time: each is read on its own, so
+      the errors of the others are still counted.
     - ``watch_frame_signals(log, root_id, frame) -> Callable[[], FrameSignals]``: the same
       position, and a reader of the ``FrameSignals`` of *frame* since it (one scan per call, see
       ``runtime.signals``). No log, or a failing read: empty signals (absence proves nothing).
 
-Imports ``llm`` and ``runtime`` modules only.
+Imports ``core``, ``llm`` and ``runtime`` modules only.
 """
 
 from __future__ import annotations
@@ -90,7 +87,7 @@ def _tokens_of(event: Mapping[str, Any]) -> tuple[int, int, int] | None:
 
 
 def _purpose_key(event: Mapping[str, Any], call_type: str) -> str:
-    """The ``purpose`` of an event, or the one its call type implies (old log, foreign value)."""
+    """The ``purpose`` of an event, or the one its call type implies (absent or foreign value)."""
     try:
         return Purpose.from_string(event.get("purpose")).value  # type: ignore[arg-type]
     except ValueError:

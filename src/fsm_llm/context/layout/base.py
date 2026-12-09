@@ -1,7 +1,5 @@
 """Shared prompt machinery: the history and token helpers, the base config and the
 base builder (text sanitizer, security filter, context and history sections).
-
-Layer ``context`` (plan d454fd62, step 74): split out of the old ``fsm_llm.prompts``.
 """
 
 import html
@@ -231,12 +229,11 @@ class BasePromptBuilder:
     # ========================================================================
 
     def _sanitize_text_for_prompt(self, text: str | None) -> str:
-        """
-        Sanitize text to prevent XML tag confusion in prompts.
+        """Sanitize text to prevent XML tag confusion in prompts.
 
-        Escapes every XML-like tag except the inert formatting tags in
-        ``_SAFE_TAGS``, and strips newlines to prevent prompt injection.
-        See the D-017 anchor on ``_SAFE_TAGS``: this is an allow-list by design.
+        Flattens newlines to spaces, then escapes every XML-like tag except the inert formatting
+        tags in ``_SAFE_TAGS``, an allow-list by design (see the ``DECISION`` comment on it).
+        ``None`` gives ``""``.
         """
         if text is None:
             return ""
@@ -494,15 +491,13 @@ class BasePromptBuilder:
     def _is_forbidden_context_key(self, key: Any, value: Any = None) -> bool:
         """Return True if this context entry must never reach the LLM prompt.
 
-        Non-``str`` keys carry no prefix/pattern to match (and would raise on
-        ``.startswith``), so they are never forbidden -- but the skip is logged
-        at WARNING rather than silent. See constants.py D-017: a `bytes` key
-        bypasses every name check here, and pre-fix it raised loudly instead.
+        An entry is forbidden for an internal prefix (``config.internal_key_prefixes``) or when
+        ``is_forbidden_context_entry`` says so. *value* matters: for an ambiguous
+        ``<qualifier>_key`` name only the value's shape separates ``stripe_key`` from
+        ``order_key``. It is optional so that name-only callers keep working.
 
-        *value* feeds constants.py's layer 2 (D-019), which decides the
-        ambiguous ``<qualifier>_key`` shape on the VALUE's shape because the
-        NAME cannot separate `stripe_key` from `order_key`. It is optional so
-        that name-only callers keep working.
+        A non-``str`` key carries no prefix or pattern to match, so it is never forbidden, but the
+        skip is logged at WARNING and never silent: a ``bytes`` key bypasses every name check.
         """
         if not isinstance(key, str):
             logger.warning(
@@ -694,7 +689,7 @@ class BasePromptBuilder:
         """Build enhanced conversation history section.
 
         A non-empty ``Conversation.summary`` of trimmed exchanges is emitted
-        first as a ``<conversation_summary>`` block (A6).
+        first as a ``<conversation_summary>`` block.
         """
         summary, recent_exchanges = (
             instance.context.conversation.get_summary_and_recent(

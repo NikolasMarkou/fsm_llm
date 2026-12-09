@@ -87,7 +87,7 @@ def _body_links(body: str) -> Iterator[str]:
 # Do NOT memoize this (a module-level lru_cache): it held 121 MiB after the
 # bundle was dropped and was no faster, the per-body dedupe does the work.
 def _link_candidates(target: object, from_id: str) -> _Ids:
-    """Concept ids a link or path-valued key may name, best first (D-003):
+    """Concept ids a link or path-valued key may name, best first:
     ``/``-prefixed is root relative; else file-relative (spec 6.2), then root
     relative (6.3). Fragment and query dropped, percent-decoded once; external,
     non-``.md`` and above-root targets give nothing. Lexical only."""

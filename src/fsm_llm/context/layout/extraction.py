@@ -1,7 +1,4 @@
-"""Pass-1 prompt builders: the data-extraction builder and the per-field extraction builder.
-
-Layer ``context`` (plan d454fd62, step 74): split out of the old ``fsm_llm.prompts``.
-"""
+"""Pass-1 prompt builders: the data-extraction builder and the per-field extraction builder."""
 
 import json
 import textwrap

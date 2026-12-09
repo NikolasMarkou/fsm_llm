@@ -1,7 +1,5 @@
 """The provider request builder: ``RequestMixin`` (``_build_call_params``), the connection
 parameters shared with the embedder and the model checks.
-
-Layer ``llm`` (plan d454fd62, step 73): split out of the old ``fsm_llm/llm/__init__.py`` (the old ``llm.py``); definitions unchanged.
 """
 
 from __future__ import annotations
@@ -130,7 +128,7 @@ def _connection_params(
 
 class RequestMixin:
     """The provider request builder of ``LiteLLMInterface``: ``_build_call_params`` and
-    the model-specific parameters (plan d454fd62, step 73; bodies unchanged).
+    the model-specific parameters.
 
     Mixed into ``LiteLLMInterface``; ``self`` is that interface.
     """

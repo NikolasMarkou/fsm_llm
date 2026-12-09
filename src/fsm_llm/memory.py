@@ -113,8 +113,8 @@ class WorkingMemory:
                 not appear in LLM prompts.  Defaults to ``{"metadata"}``.
 
         Raises:
-            ValueError: If ``"_hidden_buffers"`` (the reserved key, D-026)
-                appears in *buffers*.
+            ValueError: If the reserved name ``"_hidden_buffers"`` appears in
+                *buffers*.
         """
         # DECISION plan-2026-09-20T165703-0d9c218e/D-001: an explicit empty
         # sequence (`[]` / `()`) means NO buffers. Do NOT "simplify" this to
@@ -198,7 +198,7 @@ class WorkingMemory:
 
         Raises:
             ValueError: If *buffer* is the reserved name ``"_hidden_buffers"``
-                (see ``to_dict()``/``from_dict()``, D-026).
+                (see ``to_dict``).
         """
         with self._lock:
             is_new = buffer not in self._buffers
@@ -273,7 +273,7 @@ class WorkingMemory:
 
         Raises:
             ValueError: If *name* is the reserved name ``"_hidden_buffers"``
-                (see ``to_dict()``/``from_dict()``, D-026).
+                (see ``to_dict``).
         """
         with self._lock:
             self._create_buffer_locked(name)
@@ -541,7 +541,7 @@ class WorkingMemory:
 
         Raises:
             ValueError: If *buffer* is the reserved name ``"_hidden_buffers"``
-                (see ``_create_buffer_locked``, D-026).
+                (see ``_create_buffer_locked``).
         """
         self._create_buffer_locked(buffer)
         self._buffers[buffer].update(data)
@@ -579,24 +579,13 @@ class WorkingMemory:
         the result if you need isolation.
 
         Returns:
-            Dictionary mapping buffer names to their contents, PLUS one
-            extra ``"_hidden_buffers"`` key (sorted list of hidden buffer
-            names) so ``from_dict()`` can round-trip a custom
-            ``hidden_buffers`` set without the caller hand-carrying it as a
-            separate value. ``"_hidden_buffers"`` is not itself a buffer
-            name and CANNOT become one: ``set()``/``create_buffer()``/
-            ``update_buffer()``/``import_flat_data()``/``__init__`` all
-            funnel buffer creation through ``_create_buffer_locked()``,
-            which raises ``ValueError`` if a caller tries to use that
-            reserved name (D-026). Before D-026, a buffer literally named
-            ``"_hidden_buffers"`` was silently overwritten here -- not
-            merely "losing hidden-set membership" as this docstring
-            previously (and incorrectly) understated, but having its
-            ENTIRE CONTENTS destroyed, since this line assigns over
-            whatever ``result["_hidden_buffers"]`` already held. D-026
-            closes that at the write boundary, so this method can no longer
-            observe the collision at all -- see decisions.md D-021's
-            append-only correction and D-026 for the fix.
+            Dictionary mapping buffer names to their contents, PLUS one extra
+            ``"_hidden_buffers"`` key (sorted list of hidden buffer names), so
+            ``from_dict()`` round-trips a custom ``hidden_buffers`` set.
+            ``"_hidden_buffers"`` is not a buffer name and CANNOT become one: every
+            path that creates a buffer goes through ``_create_buffer_locked()``,
+            which raises ``ValueError`` for it (a buffer of that name would be
+            overwritten here, contents and all).
         """
         # DECISION plan-2026-09-20T114608-a8e47b88/D-021
         # `to_dict()` used to return ONLY the buffer dict; `from_dict()`
@@ -640,10 +629,9 @@ class WorkingMemory:
         """Deserialize from a plain dict of dicts.
 
         Args:
-            data: Dictionary mapping buffer names to their contents. May
-                also carry a ``"_hidden_buffers"`` key, as emitted by
-                ``to_dict()`` (D-021) -- if present, it is popped out
-                before the remaining keys are treated as buffer names, and
+            data: Dictionary mapping buffer names to their contents. May also
+                carry the ``"_hidden_buffers"`` key ``to_dict()`` emits: it is
+                popped before the remaining keys are treated as buffer names, and
                 used as the DEFAULT hidden-buffer set.
             hidden_buffers: Buffer names to exclude from aggregate views.
                 Takes precedence over an embedded ``"_hidden_buffers"`` key

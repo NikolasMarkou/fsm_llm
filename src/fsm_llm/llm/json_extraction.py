@@ -1,7 +1,4 @@
-"""JSON extraction from model replies: balanced-brace spans and the fallback strategies.
-
-Layer ``llm`` (plan d454fd62, step 72): split out of the old ``fsm_llm.utilities``.
-"""
+"""JSON extraction from model replies: balanced-brace spans and the fallback strategies."""
 
 from __future__ import annotations
 
@@ -17,11 +14,11 @@ from fsm_llm.logging import logger
 
 
 def _match_brace_partners(text: str, brace_positions: list[int]) -> dict[int, int]:
-    """Map each ``{`` position in *text* to the index of the ``}`` balancing it.
+    r"""Map each ``{`` position in *text* to the index of the ``}`` balancing it.
 
     Contract:
         - ``brace_positions`` must be the ascending list of every ``{`` index in
-          ``text`` (i.e. ``[m.start() for m in re.finditer(r"\\{", text)]``).
+          ``text`` (i.e. ``[m.start() for m in re.finditer(r"\{", text)]``).
         - Returns ``{start: end}`` for every start whose balanced-brace scan
           terminates. Starts that never balance before end-of-text are ABSENT
           from the mapping (callers must use ``.get()``).
@@ -29,8 +26,8 @@ def _match_brace_partners(text: str, brace_positions: list[int]) -> dict[int, in
           start position with a fresh in-string state* would find — not the one
           a single global scan from index 0 would find. The two differ whenever
           an earlier lone ``"`` shifts the global in-string parity, e.g.
-          ``'he said " {"a": 1}'``; the per-start reading is the historical
-          behavior and is load-bearing (see the D-023/D-002 notes below).
+          ``'he said " {"a": 1}'``; the per-start reading is load-bearing (see
+          the ``DECISION`` comments in this module).
         - Linear rather than quadratic: spans resolve innermost-first
           (descending start order) so an outer scan jumps over an already
           resolved nested span instead of re-walking it.

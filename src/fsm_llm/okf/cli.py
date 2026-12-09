@@ -22,9 +22,8 @@ with ``--strict`` also a warning; an unreadable bundle or memory file; an
 unknown concept id; a refused export); ``2`` usage error (argparse);
 ``130`` interrupted by Ctrl-C.
 
-Imports core only (never a subpackage, never litellm, never an engine module): ``export`` calls
-``memory_export.bundle_from_memory_entries``, which moved here from ``engine.okf_bridge`` at
-step 95 of plan d454fd62 (D-042) and retired the one named debt of the ``okf`` contract.
+Imports ``core``, the kernel and this package only: never a subpackage, litellm or an engine
+module.
 """
 
 from __future__ import annotations

@@ -1,8 +1,4 @@
-"""``BaseHandler``: the base class for hand-written handlers.
-
-Package ``fsm_llm.handlers`` (plan d454fd62, step 77: split out of the old module
-``fsm_llm/handlers.py``).
-"""
+"""``BaseHandler``: the base class for hand-written handlers."""
 
 from __future__ import annotations
 

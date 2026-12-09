@@ -1,8 +1,6 @@
 """Embedding vector helpers of the LLM layer: ``EmbedTextsFn`` and ``cosine_similarity``.
 
-Layer ``llm`` (plan c720601d, step 1b, P7.4a): moved from ``fsm_llm.agents.semantic_tools`` so a
-consumer of embeddings below the pattern runtimes (``synthesis.library``, ``synthesis.synthesizer``)
-no longer imports the ``agents`` package. Roadmap row 3.2 moves them again to a retrieval layer.
+They live here so that a consumer of embeddings (``synthesis``) needs no ``agents`` import.
 Pure Python, no dependency, no model call.
 
 Interface contract:

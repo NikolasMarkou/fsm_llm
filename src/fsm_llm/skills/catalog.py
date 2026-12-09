@@ -634,7 +634,7 @@ class SkillCatalog:
     ) -> str:
         """The label, then ``<available_skills>`` with one ``<skill>`` per skill
         (name, capped description; no path), a fixed end line, the incomplete and
-        skipped notes. Skill text has ``[ ] < >`` swapped (D-041) and ``&`` escaped,
+        skipped notes. Skill text has ``[ ] < >`` swapped and ``&`` escaped,
         so it cannot spell a fixed line; each occurs once. ``""`` only when there
         is neither a skill nor a note: no skill still shows the empty block."""
         notes = [n for n in (incomplete_note(self), skipped_note(self)) if n]

@@ -1,5 +1,4 @@
-"""The fold of a log into a whole conversation STACK, and the turn cut a fork reads (plan
-5a6a1f80, roadmap row 1.4).
+"""The fold of a log into a whole conversation STACK, and the turn cut a fork reads.
 
 Layer ``runtime``: plain dicts and this module's own pydantic models, never an engine type.
 ``session.fold_session`` stays root-only (a snapshot restore and ``EventLogSessionStore`` rely
@@ -35,8 +34,9 @@ Interface contract:
 
 Failure: ``LogPrivacyError`` for an event that carries the ``lvl`` marker (a ``shape`` log, or a
 ``values`` log a ``shape`` writer continued; ``turn_cut`` reads no state and does not refuse);
-``LogCorruptError`` for a frame the log cannot give back, see the recovery rule. Reads
-only what survives to the final stack: the blobs of a frame that was popped are never read.
+``LogCorruptError`` for a frame the log cannot give back (the recovery rule is at
+``fold_stack``). Reads only what survives to the final stack: the blobs of a frame that was
+popped are never read.
 """
 
 from __future__ import annotations
@@ -149,7 +149,10 @@ def _int_field(event: Mapping[str, Any], key: str) -> int:
 
 
 def _apply_state(frame: _Frame, event: Mapping[str, Any]) -> None:
-    """Rule (a) for one state-carrying event of the frame (the stack fold's own rule; ``fold_session`` keeps a separate copy, a carried known duplicate)."""
+    """Apply one state-carrying event to its frame.
+
+    ``fold_session`` holds a second copy of this rule for the root: change both together.
+    """
     kind = event.get("type")
     state_ref = _ref(event, "state_ref")
     if kind == EventType.TURN_START.value and state_ref:
