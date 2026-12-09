@@ -20,6 +20,7 @@ from fsm_llm.tools import ToolRegistry
 from .base import reject_misplaced_kwargs
 from .definitions import AgentConfig
 from .pattern_agent import PatternAgent
+from .pattern_inputs import PATTERN_RUN_OUTPUTS
 
 
 class REWOOAgent(PatternAgent):
@@ -37,16 +38,8 @@ class REWOOAgent(PatternAgent):
 
     tools: ToolRegistry  # always set (``PatternAgent.tools`` may be None)
 
-    # Run outputs caller context may not seed (D-052 of plan 06a5ec0a).
-    _run_output_keys = frozenset(
-        {
-            ContextKeys.PLAN_BLUEPRINT,
-            ContextKeys.EVIDENCE,
-            ContextKeys.EVIDENCE_STATUS,
-            ContextKeys.PLAN_CUT_OFF,
-            ContextKeys.REWOO_TRACE,
-        }
-    )
+    # Run outputs caller context may not seed (D-052 of plan 06a5ec0a): the table of ``pattern_inputs``.
+    _run_output_keys = PATTERN_RUN_OUTPUTS["rewoo"]
 
     def __init__(
         self,

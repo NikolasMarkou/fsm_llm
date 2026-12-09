@@ -26,6 +26,7 @@ from fsm_llm.agents.definitions import AgentConfig, AgentResult, EvaluationResul
 from fsm_llm.agents.evaluator_optimizer import EvaluatorOptimizerAgent
 from fsm_llm.agents.maker_checker import MakerCheckerAgent
 from fsm_llm.agents.native_fc import NativeFunctionCallingReactAgent
+from fsm_llm.agents.pattern_inputs import PATTERN_RUN_OUTPUTS
 from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.self_consistency import SelfConsistencyAgent
 from fsm_llm.agents.swarm import SwarmAgent
@@ -44,7 +45,7 @@ from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolCall, ToolRegistry
-from tests.pattern_runs import ReactOnAgent
+from tests.pattern_runs import ReactOnAgent, ReflexionOnAgent
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 #: The class the react rows of this module build: the old ``ReactAgent`` and the same agent on the engine
@@ -695,8 +696,20 @@ def _reflexion(**kwargs: Any) -> Any:
     return ReflexionAgent(**kwargs)
 
 
-_HITL_AGENTS = [ReactAgent, _reflexion, _reasoning_react, ReactOnAgent]
-_HITL_IDS = ["react", "reflexion", "reasoning_react", "react_on_agent"]
+_HITL_AGENTS = [
+    ReactAgent,
+    _reflexion,
+    _reasoning_react,
+    ReactOnAgent,
+    ReflexionOnAgent,
+]
+_HITL_IDS = [
+    "react",
+    "reflexion",
+    "reasoning_react",
+    "react_on_agent",
+    "reflexion_on_agent",
+]
 
 
 class TestFlagDerivedApproval:
@@ -1169,6 +1182,18 @@ class TestPatternRunOutputsUnforgeable:
         assert result.success is False, (result.stop_reason, result.answer)
         assert result.success == baseline.success
         assert _FORGED not in result.answer
+
+    @pytest.mark.parametrize(
+        ("pattern", "keys"),
+        [(p[0], p[2]) for p in _PATTERN_KEYS if p[0] in PATTERN_RUN_OUTPUTS],
+        ids=[p[0] for p in _PATTERN_KEYS if p[0] in PATTERN_RUN_OUTPUTS],
+    )
+    def test_agent_declares_the_run_outputs_of_its_pattern(self, pattern, keys):
+        assert keys <= PATTERN_RUN_OUTPUTS[pattern]
+        assert (
+            not {"task", "domain", "suggested_tool", "_sensitive"}
+            & (PATTERN_RUN_OUTPUTS[pattern])
+        )
 
     def test_maker_checker_init_context_keeps_caller_hints(self):
         context = _maker_checker()._init_context(

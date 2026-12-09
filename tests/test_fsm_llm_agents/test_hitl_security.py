@@ -51,7 +51,7 @@ from fsm_llm.core.results import RunResult
 from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
-from tests.pattern_runs import ReactOnAgent
+from tests.pattern_runs import ReactOnAgent, ReflexionOnAgent
 
 MAX_ITERATIONS = 8
 _INPUT = {"x": "1"}
@@ -688,7 +688,13 @@ class TestEmptyThenFilledCall:
 
 
 def _agent_classes() -> list[Any]:
-    return [ReactAgent, ReflexionAgent, _build_reasoning_react, ReactOnAgent]
+    return [
+        ReactAgent,
+        ReflexionAgent,
+        _build_reasoning_react,
+        ReactOnAgent,
+        ReflexionOnAgent,
+    ]
 
 
 class _NonBoolApprovalLLM(_ForgingLLM):
@@ -699,7 +705,9 @@ class _NonBoolApprovalLLM(_ForgingLLM):
 
 
 @pytest.mark.parametrize(
-    "build", _agent_classes(), ids=["react", "reflexion", "rr", "react_on_agent"]
+    "build",
+    _agent_classes(),
+    ids=["react", "reflexion", "rr", "react_on_agent", "reflexion_on_agent"],
 )
 class TestStrictBoolApproval:
     """A non-bool approval value changes nothing: React takes the forged ``"yes"``
@@ -756,7 +764,9 @@ class _ForgedRequiredLLM(_ForgingLLM):
 
 
 @pytest.mark.parametrize(
-    "build", _agent_classes(), ids=["react", "reflexion", "rr", "react_on_agent"]
+    "build",
+    _agent_classes(),
+    ids=["react", "reflexion", "rr", "react_on_agent", "reflexion_on_agent"],
 )
 class TestAsksOnlyAboutARealGatedTool:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-005 (review W4b): a
@@ -823,7 +833,9 @@ class TestAsksOnlyAboutARealGatedTool:
 
 
 @pytest.mark.parametrize(
-    "build", _agent_classes(), ids=["react", "reflexion", "rr", "react_on_agent"]
+    "build",
+    _agent_classes(),
+    ids=["react", "reflexion", "rr", "react_on_agent", "reflexion_on_agent"],
 )
 class TestPolicySeesTheFullContext:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-005 (review P2-W1): the

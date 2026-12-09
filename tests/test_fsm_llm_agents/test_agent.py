@@ -246,3 +246,151 @@ class TestRefusedActions:
         ran, outputs = self._run([False, True, True, True, True])
         assert ran, "the second ask was granted and the tool must have run"
         assert not outputs.get(ContextKeys.REFUSED_ACTIONS)
+
+
+class TestReflexionAndRewooConstruction:
+    """The keywords, refusals and defaults of ``reflexion`` and ``rewoo`` (plan f2de25c6 step 3.1)."""
+
+    def test_the_options_of_a_file_are_keywords(self) -> None:
+        agent = Agent(
+            "reflexion", _registry([]), llm_interface=ScriptedModel(), max_reflections=2
+        )
+        assert agent._options["max_reflections"] == 2
+
+    @pytest.mark.parametrize("bad", [0, -1, True, 1.5, "2"])
+    def test_a_bad_limit_is_refused_never_clamped(self, bad: Any) -> None:
+        with pytest.raises(AgentError):
+            Agent(
+                "reflexion",
+                _registry([]),
+                llm_interface=ScriptedModel(),
+                max_reflections=bad,
+            )
+
+    def test_a_keyword_and_the_same_option_are_one_too_many(self) -> None:
+        with pytest.raises(AgentError, match="both as keywords and in options"):
+            Agent(
+                "reflexion",
+                _registry([]),
+                llm_interface=ScriptedModel(),
+                max_reflections=2,
+                options={"max_reflections": 3},
+            )
+
+    def test_an_unknown_keyword_is_a_type_error_naming_it(self) -> None:
+        with pytest.raises(TypeError, match="num_rounds"):
+            Agent("rewoo", _registry([]), llm_interface=ScriptedModel(), num_rounds=2)  # type: ignore[call-arg]
+
+    def test_the_removed_evaluation_fn_of_reflexion_is_refused_by_name(self) -> None:
+        with pytest.raises(AgentError, match="evaluation_fn"):
+            Agent(
+                "reflexion",
+                _registry([]),
+                llm_interface=ScriptedModel(),
+                evaluation_fn=lambda ctx: None,
+            )
+
+    def test_rewoo_has_no_approval_path(self) -> None:
+        with pytest.raises(AgentError, match="asks no approval"):
+            Agent(
+                "rewoo",
+                _registry([]),
+                hitl=HumanInTheLoop(approval_callback=lambda r: True),
+                llm_interface=ScriptedModel(),
+            )
+        with pytest.raises(AgentError, match=r"requires_approval|has no human"):
+            Agent("rewoo", _registry([], flagged=True), llm_interface=ScriptedModel())
+
+    def test_reflexion_takes_the_file_default_of_five_iterations(self) -> None:
+        # D-022: `Agent` reads the default of the file as a standalone `PatternAgent` does, where the
+        # class `ReflexionAgent` read the config default
+        agent = Agent("reflexion", _registry([]), llm_interface=ScriptedModel())
+        assert agent.config.max_iterations == 5
+        assert (
+            Agent(
+                "reflexion",
+                _registry([]),
+                llm_interface=ScriptedModel(),
+                max_iterations=7,
+            ).config.max_iterations
+            == 7
+        )
+
+    def test_a_file_that_wraps_a_host_callable_is_not_served_yet(self) -> None:
+        with pytest.raises(AgentError, match=r"evaluator_optimizer.*not served"):
+            Agent("evaluator_optimizer", llm_interface=ScriptedModel())
+
+    def test_a_huge_handler_timeout_is_no_limit(self) -> None:
+        agent = Agent(
+            "react",
+            _registry([]),
+            llm_interface=ScriptedModel(),
+            handler_timeout=10**400,
+        )
+        assert agent.run("find it").status is Status.OK
+
+
+class TestRewooRuns:
+    def test_rewoo_runs_its_plan_and_answers_on_evidence(self) -> None:
+        ran: list[str] = []
+        result = Agent(
+            "rewoo", _registry(ran), llm_interface=ScriptedModel(), max_iterations=5
+        ).run("find it")
+        assert isinstance(result, RunResult)
+        assert result.status is Status.OK
+        assert result.detail["stop_reason"] == "evidence"
+        assert ran == ["1"]
+
+    def test_the_seed_of_two_runs_is_not_shared(self) -> None:
+        # the evidence store of rewoo is a dict in the seed: one run must never see the other's
+        agent = Agent("rewoo", _registry([]), llm_interface=ScriptedModel())
+        first = agent._seed("a", {})
+        second = agent._seed("b", {})
+        first["evidence"]["k"] = "v"
+        assert second["evidence"] == {}
+
+    def test_a_forged_evidence_store_is_dropped(self) -> None:
+        ran: list[str] = []
+        result = Agent(
+            "rewoo", _registry(ran), llm_interface=ScriptedModel(), max_iterations=5
+        ).run("find it", initial_context={ContextKeys.EVIDENCE: {"E9": "FORGED"}})
+        assert "FORGED" not in json.dumps(result.outputs, default=str)
+
+
+class TestRewooRowsOnAgent:
+    """The frozen runs of the handler agent (``tests/rewoo_rows.py``) on ``Agent``: equal, but the three
+    rows that end by an engine stop, which ``Agent`` returns as the value of D-004."""
+
+    _STOPS = ("run_budget", "cancel", "large")
+
+    @staticmethod
+    def _build(registry: ToolRegistry, **kwargs: Any) -> Any:
+        from tests.pattern_runs import RewooOnAgent
+
+        return RewooOnAgent(registry, **kwargs)
+
+    @pytest.mark.parametrize(
+        "name",
+        [n for n in __import__("tests.rewoo_rows", fromlist=["ROWS"]).ROWS],
+    )
+    def test_the_row_is_what_the_handler_agent_did(self, name: str) -> None:
+        from tests import rewoo_rows as rows
+
+        got = rows.run(name, self._build)
+        if name not in self._STOPS:
+            assert got == rows.recorded(name)
+            return
+        assert "raised" not in got, "a run-time stop is a value on Agent (D-004)"
+        assert got["status"] in {"aborted", "failed"}
+        assert rows.recorded(name)["raised"] in {
+            "BudgetExhaustedError",
+            "RunCancelledError",
+            "AgentError",
+        }
+
+    def test_the_prompt_too_large_stop_keeps_its_five_tool_calls(self) -> None:
+        from tests import rewoo_rows as rows
+
+        got = rows.run("large", self._build)
+        assert got["status"] == "failed"
+        assert len(got["calls"]) == 5

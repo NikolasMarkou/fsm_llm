@@ -72,6 +72,18 @@ def raise_run_ending_error(
     return run_holder(ctx.scope).raise_if_set
 
 
+def plan_cut_off_answer(outputs: Mapping[str, Any]) -> str | None:
+    """The answer of a ``rewoo`` run whose plan was cut off at ``max_tokens``, else ``None``.
+
+    Contract (callers: the ``agents.rewoo_cut_off_answer`` hook and ``agents.agent.Agent``):
+    *outputs* is the public context of the finished run (an ``AgentResult.final_context`` or a
+    ``RunResult.outputs``). Never raises.
+    """
+    if outputs.get(ContextKeys.PLAN_CUT_OFF) is True:
+        return ErrorMessages.REWOO_PLAN_CUT_OFF
+    return None
+
+
 def rewoo_cut_off_answer(
     ctx: HookContext, binding: HookBinding | None = None
 ) -> Callable[[], None]:
@@ -85,15 +97,9 @@ def rewoo_cut_off_answer(
     # prefix and do NOT retry at a higher cap here.
     def rewrite() -> None:
         result = ctx.scope.get(RUN_RESULT)
-        if (
-            result is not None
-            and result.final_context.get(ContextKeys.PLAN_CUT_OFF) is True
-        ):
+        if result is not None and (answer := plan_cut_off_answer(result.final_context)):
             ctx.scope[RUN_RESULT] = result.model_copy(
-                update={
-                    "answer": ErrorMessages.REWOO_PLAN_CUT_OFF,
-                    "structured_output": None,
-                }
+                update={"answer": answer, "structured_output": None}
             )
 
     return rewrite

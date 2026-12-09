@@ -563,13 +563,13 @@ def graph_agent(
     carries a ``template`` header, plan b6b24aef) runs on ``GraphAgent`` with the *variants* given. The
     signature is the same, so a row built on it compares the two paths unchanged.
     """
-    if not isinstance(pattern, str) and pattern.stem == "react":
-        # the react rows run on the one engine body (plan f2de25c6 step 1.2) and read the
-        # ``AgentResult`` surface; the other graph templates stay on the prototype until their ports
-        return ReactOnAgent(
+    if not isinstance(pattern, str) and pattern.stem in _ON_AGENT:
+        # the react and reflexion rows run on the one engine body (plan f2de25c6 steps 1.2 and 3.1) and
+        # read the ``AgentResult`` surface; the other graph templates stay on the prototype
+        return _ON_AGENT[pattern.stem](
             tools,
             config or _config(),
-            approver,
+            hitl=approver,
             llm_interface=model,
             options=dict(options or {}),
         )
@@ -596,30 +596,40 @@ def graph_agent(
 
 
 class _ViaAgent(A.AgentResult):
-    """An ``AgentResult`` built from the ``RunResult`` of an ``Agent`` run (its trace holds a mark per key)."""
+    """An ``AgentResult`` built from the ``RunResult`` of an ``Agent`` run."""
 
 
-class ReactOnAgent:
-    """The constructor and the result surface of ``ReactAgent`` over ``Agent`` (plan f2de25c6 step 1.2).
+class _ViaGraphAgent(_ViaAgent):
+    """A ``_ViaAgent`` of the react family: its trace holds the key names of a tool input, never the values
+    (``input_values_dropped``, plan b6b24aef D-001), so a row reads them as a list of names."""
 
-    A proof tool of the strangler: the HITL and trust rows that build a ``ReactAgent`` and read an
-    ``AgentResult`` run unchanged on the engine body through this class. ``ReactOnAgent(tools, config=None,
-    hitl=None, use_classification=False, **api_kwargs)`` builds ``Agent("react", ...)`` (the config
-    fields the caller set become keywords; an API keyword ``Agent`` has no home for, such as
-    ``handler_timeout``, is the ``TypeError`` of ``Agent`` itself, so a row that needs one fails visibly).
-    ``run(task, initial_context=None)`` returns an ``AgentResult`` built from the ``RunResult``
-    (``final_context`` is ``outputs``); an engine stop that has no stop reason (a spent budget or a
-    cancel, the VALUES of D-004) keeps its ``status`` and ``reason``. Other attributes are the agent's.
+
+class PatternOnAgent:
+    """The constructor and the result surface of a pattern class over ``Agent`` (plan f2de25c6 steps 1.2, 3.1).
+
+    A proof tool of the strangler: the HITL, trust and byte rows that build a pattern class and read an
+    ``AgentResult`` run unchanged on the engine body through a subclass (``ReactOnAgent``,
+    ``ReflexionOnAgent``, ``RewooOnAgent``): each takes the constructor of the class it stands for and builds
+    ``Agent(<pattern>, ...)`` (the config fields the caller set become keywords; an API keyword ``Agent``
+    has no home for, such as ``handler_timeout``, is the ``TypeError`` of ``Agent`` itself, so a row that
+    needs one fails visibly). ``run(task, initial_context=None)`` returns an ``AgentResult`` built from the
+    ``RunResult`` (``final_context`` is ``outputs``); an engine stop that has no stop reason (a spent budget
+    or a cancel, the VALUES of D-004) keeps its ``status`` and ``reason``. Other attributes are the agent's.
+    ``run_stream`` is not built (D-007): a stream row stays on the class.
     """
 
-    def __init__(
+    #: True for the react family, whose graph trace holds the key names of a tool input only
+    keys_only_parameters = False
+
+    def _build(
         self,
-        tools: ToolRegistry | None = None,
-        config: AgentConfig | None = None,
+        pattern: str,
+        tools: ToolRegistry | None,
+        config: AgentConfig | None,
+        *,
         hitl: HumanInTheLoop | None = None,
-        use_classification: bool = False,
         options: Mapping[str, Any] | None = None,
-        **api_kwargs: Any,
+        **keywords: Any,
     ) -> None:
         from fsm_llm.agents.agent import Agent
 
@@ -629,16 +639,12 @@ class ReactOnAgent:
                 if name in _AGENT_SETTINGS:
                     settings[name] = getattr(config, name)
         self.agent = Agent(
-            "react",
+            pattern,
             tools,
             hitl=hitl,
-            options={
-                **(options or {}),
-                **({"classification": True} if use_classification else {}),
-            }
-            or None,
+            options=dict(options or {}) or None,
             **settings,
-            **api_kwargs,
+            **keywords,
         )
 
     def __getattr__(self, name: str) -> Any:
@@ -697,12 +703,79 @@ class ReactOnAgent:
             if "trace" in detail
             else AgentTrace(),
         }
+        via = _ViaGraphAgent if self.keys_only_parameters else _ViaAgent
         if stop is not None:
-            return _ViaAgent(stop_reason=StopReason.from_string(stop), **fields)
-        return _ViaAgent(status=result.status, reason=result.reason, **fields)
+            return via(stop_reason=StopReason.from_string(stop), **fields)
+        return via(status=result.status, reason=result.reason, **fields)
 
 
-#: The ``AgentConfig`` fields ``ReactOnAgent`` hands to ``Agent`` when the caller set them.
+class ReactOnAgent(PatternOnAgent):
+    """``ReactAgent(tools, config=None, hitl=None, use_classification=False, **api_kwargs)`` over ``Agent``."""
+
+    keys_only_parameters = True
+
+    def __init__(
+        self,
+        tools: ToolRegistry | None = None,
+        config: AgentConfig | None = None,
+        hitl: HumanInTheLoop | None = None,
+        use_classification: bool = False,
+        options: Mapping[str, Any] | None = None,
+        **api_kwargs: Any,
+    ) -> None:
+        self._build(
+            "react",
+            tools,
+            config,
+            hitl=hitl,
+            options={
+                **(options or {}),
+                **({"classification": True} if use_classification else {}),
+            },
+            **api_kwargs,
+        )
+
+
+class ReflexionOnAgent(PatternOnAgent):
+    """``ReflexionAgent(tools, config=None, max_reflections=3, hitl=None, **api_kwargs)`` over ``Agent``."""
+
+    keys_only_parameters = True
+
+    def __init__(
+        self,
+        tools: ToolRegistry | None = None,
+        config: AgentConfig | None = None,
+        max_reflections: int | None = None,
+        hitl: HumanInTheLoop | None = None,
+        options: Mapping[str, Any] | None = None,
+        **api_kwargs: Any,
+    ) -> None:
+        if max_reflections is not None:
+            api_kwargs["max_reflections"] = max_reflections
+        self._build(
+            "reflexion", tools, config, hitl=hitl, options=options, **api_kwargs
+        )
+
+
+class RewooOnAgent(PatternOnAgent):
+    """``REWOOAgent(tools, config=None, **api_kwargs)`` over ``Agent``."""
+
+    def __init__(
+        self,
+        tools: ToolRegistry | None = None,
+        config: AgentConfig | None = None,
+        **api_kwargs: Any,
+    ) -> None:
+        self._build("rewoo", tools, config, **api_kwargs)
+
+
+#: The pattern stems ``graph_agent`` runs on ``Agent`` (react: step 1.2, reflexion: step 3.1).
+_ON_AGENT: dict[str, Callable[..., PatternOnAgent]] = {
+    "react": ReactOnAgent,
+    "reflexion": ReflexionOnAgent,
+}
+
+#: The ``AgentConfig`` fields ``PatternOnAgent`` hands to ``Agent`` when the caller set them.
 _AGENT_SETTINGS = frozenset(
     {
         "model",
@@ -950,6 +1023,26 @@ CONVERTED_ROWS: tuple[str, ...] = (
 )
 
 
+def agent_cases() -> dict[str, Case]:
+    """The converted rows of the patterns ``Agent`` serves, built on ``Agent`` (plan f2de25c6 step 3.1).
+
+    The names are the rows of ``CONVERTED_ROWS`` (same task, scripted model and arguments), so each
+    row compares with the same golden entry as the class run. The stream rows have no entry:
+    ``Agent`` has no ``run_stream`` (D-007).
+    """
+    return {
+        "rewoo": Case(lambda m: RewooOnAgent(_tools(many=True), **_kw(m))),
+        "rewoo_semantic": Case(
+            lambda m: RewooOnAgent(_semantic(), **_kw(m)), tool="t0"
+        ),
+    }
+
+
+def run_agent_case(name: str) -> dict[str, Any]:
+    """Run the row *name* of ``agent_cases`` once: ``{"requests", "outcome", "texts"}`` (the shape of ``run_case``)."""
+    return _run(agent_cases()[name])
+
+
 def _new_stream_cases() -> dict[str, Case]:
     """Streams of the patterns whose OLD classes had no ``run_stream`` (``AttributeError`` before the
     conversion, a stream now): there is no parent golden, so the rule is that a stream sends the very
@@ -1033,7 +1126,9 @@ def _outcome(result: Any) -> dict[str, Any]:
         "tools": [
             [
                 c.tool_name,
-                list(c.parameters) if isinstance(result, _ViaAgent) else c.parameters,
+                list(c.parameters)
+                if isinstance(result, _ViaGraphAgent)
+                else c.parameters,
             ]
             for c in trace.tool_calls
         ],

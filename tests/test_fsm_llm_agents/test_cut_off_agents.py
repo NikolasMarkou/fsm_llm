@@ -29,7 +29,7 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
 from fsm_llm.testing import PromptGroundedLLM
-from tests.pattern_runs import ReactOnAgent
+from tests.pattern_runs import ReactOnAgent, RewooOnAgent
 from tests.test_fsm_llm_agents.test_advance_driver import (
     _ANSWER,
     _FACTS,
@@ -227,6 +227,14 @@ _REWOO_TASK = "What is the capital of France?"
 
 
 class TestRewooCutPlan:
+    @pytest.fixture(
+        autouse=True,
+        params=[REWOOAgent, RewooOnAgent],
+        ids=["rewoo", "rewoo_on_agent"],
+    )
+    def _rewoo(self, request):
+        self.rewoo = request.param
+
     def test_a_whole_plan_runs_as_before(self):
         calls: list[str] = []
         llm = PromptGroundedLLM(
@@ -234,7 +242,7 @@ class TestRewooCutPlan:
                 "plan_blueprint": ([_lookup_step(1, "capital")], "capital of France")
             }
         )
-        agent = REWOOAgent(tools=_rewoo_registry(calls), llm_interface=llm)
+        agent = self.rewoo(tools=_rewoo_registry(calls), llm_interface=llm)
 
         result = agent.run(_REWOO_TASK)
 
@@ -245,7 +253,7 @@ class TestRewooCutPlan:
     def test_a_cut_plan_runs_no_tool_and_says_why(self):
         calls: list[str] = []
         llm = _CutPlanLLM(default_response="I have planned the tool executions.")
-        agent = REWOOAgent(tools=_rewoo_registry(calls), llm_interface=llm)
+        agent = self.rewoo(tools=_rewoo_registry(calls), llm_interface=llm)
 
         result = agent.run(_REWOO_TASK)
 
@@ -260,7 +268,7 @@ class TestRewooCutPlan:
         """RED guard: no cut, no plan: the old empty-plan outcome is unchanged."""
         calls: list[str] = []
         llm = PromptGroundedLLM(default_response="I have planned the tool executions.")
-        agent = REWOOAgent(tools=_rewoo_registry(calls), llm_interface=llm)
+        agent = self.rewoo(tools=_rewoo_registry(calls), llm_interface=llm)
 
         result = agent.run(_REWOO_TASK)
 
@@ -275,7 +283,7 @@ class TestRewooCutPlan:
                 "plan_blueprint": ([_lookup_step(1, "capital")], "capital of France")
             }
         )
-        agent = REWOOAgent(tools=_rewoo_registry(calls), llm_interface=llm)
+        agent = self.rewoo(tools=_rewoo_registry(calls), llm_interface=llm)
 
         result = agent.run(
             _REWOO_TASK, initial_context={ContextKeys.PLAN_CUT_OFF: True}

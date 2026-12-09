@@ -127,7 +127,7 @@ def _run(
     **script: Any,
 ) -> tuple[Any, runs.ScriptedModel]:
     model = runs.ScriptedModel(tool, tool_input=tool_input, **script)
-    if approver is None and document == "react" and not no_approver:
+    if approver is None and document in ("react", "reflexion") and not no_approver:
         # `Agent` refuses a flagged tool with nobody to ask at construction (D-020 of plan f2de25c6), so a
         # row that is not about that refusal gives it an approver that is never reached for its tool
         approver = HumanInTheLoop(approval_callback=lambda request: False)
@@ -374,11 +374,8 @@ class TestApproval:
                 pass_at=None,
             )
 
-        if document == "react":
-            # `Agent` fails closed earlier than the template: nobody could be asked, so it never starts
-            with pytest.raises(AgentError, match="nobody can approve"):
-                run()
-        else:
+        # `Agent` fails closed earlier than the template: nobody could be asked, so it never starts
+        with pytest.raises(AgentError, match="nobody can approve"):
             run()
         assert shop.calls == []
         assert shop.asks == []

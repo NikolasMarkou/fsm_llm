@@ -88,7 +88,7 @@ import copy
 import hashlib
 import json
 from collections.abc import Callable, Collection, Mapping
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypeAlias, cast
 
 from fsm_llm.agents.base import caller_prompt_keys, pattern_run_output_keys
 from fsm_llm.agents.constants import ContextKeys, Defaults
@@ -103,6 +103,8 @@ from fsm_llm.agents.pattern_callables import (
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.pattern_primitives import (
     applied_primitives,
+    drop_record_value,
+    failed_critical_call,
     primitive_callables,
     primitive_registry,
     primitive_writes,
@@ -121,7 +123,12 @@ from fsm_llm.core.definitions.limits import DEFAULT_PARALLEL_RESULT_KEY
 from fsm_llm.tools import ToolRegistry, smart_truncate
 
 if TYPE_CHECKING:
+    from .agent import Agent
     from .pattern_agent import PatternAgent
+
+    #: What the graph helpers read of a runner: the attributes the two share (``tools``, ``hitl``, ``envelope``,
+    #: ``config``, ``_options``, ``_callables``, ``_scope``, ``_api_kwargs``).
+    PatternRunner: TypeAlias = PatternAgent | Agent
 
 __all__ = [
     "CARRIED_CUT_OFF",
@@ -137,6 +144,7 @@ __all__ = [
     "graph_options",
     "graph_run_output_keys",
     "graph_step_ceiling",
+    "graph_upkeep",
     "is_graph_pattern",
     "refusal_keeper",
     "refuse_unsupported",
@@ -187,7 +195,7 @@ def graph_step_ceiling(
     )
 
 
-def graph_api_kwargs(agent: PatternAgent) -> dict[str, Any]:
+def graph_api_kwargs(agent: PatternRunner) -> dict[str, Any]:
     """The ``tools`` and ``approver`` a graph run hands to its ``API`` (see the module text)."""
     if clash := sorted({"tools", "approver"} & set(agent._api_kwargs)):
         raise AgentError(
@@ -230,7 +238,7 @@ def graph_api_kwargs(agent: PatternAgent) -> dict[str, Any]:
     return out
 
 
-def _refuse_beside_position_tool(agent: PatternAgent) -> None:
+def _refuse_beside_position_tool(agent: PatternRunner) -> None:
     """``AgentError`` for a host approver or catalog tools on a graph that brings its own tool."""
     # Said here, before the generic keyword refusal of `graph_api_kwargs` and the engine's
     # two-registries `ValueError`: both name `tools=` and `hitl=`, which such an agent refuses.
@@ -248,7 +256,7 @@ def _refuse_beside_position_tool(agent: PatternAgent) -> None:
         )
 
 
-def refuse_unsupported(agent: PatternAgent) -> None:
+def refuse_unsupported(agent: PatternRunner) -> None:
     """Raise ``AgentError`` for what a graph run has no form for (see the module text)."""
     # The run hooks are not refused (plan 791517ca step 2, D1): they run in `PatternAgent.run` around the
     # standard run. What a graph still holds no form for is a host
@@ -409,6 +417,44 @@ def cut_observations(api: Any, conversation_id: str) -> None:
             update[_CALL_RECORD] = {k: v for k, v in record.items() if k != "value"}
     if update:
         api.update_context(conversation_id, update)
+
+
+def graph_upkeep(
+    api: Any,
+    envelope: PatternEnvelope,
+    *,
+    hitl: Any = None,
+    scope: Mapping[str, Any] | None = None,
+) -> Callable[[str, int], None]:
+    """The before-step upkeep of one graph run of ``agents.agent.Agent``: one ``hook(conversation_id, step)``.
+
+    Contract: the work ``PatternAgent._before_step_hook`` does in graph mode, in its order, for the
+    parts a file asks for. A file that records tool results (``records_results``) gets
+    ``cut_observations``, and ``refusal_keeper`` when *hitl* is given; a file that applies private
+    primitives gets ``drop_record_value`` and the run-ending error of a critical primitive
+    (``failed_critical_call``, read from *scope*, raised after the rest); every run gets
+    ``carry_cut_off``. The hook holds the per-conversation keepers it makes and nothing else.
+    """
+    records = records_results(envelope)
+    primitives = applied_primitives(envelope)
+    keepers: dict[str, Callable[[], None]] = {}
+
+    def upkeep(conversation_id: str, step: int) -> None:
+        if records:
+            cut_observations(api, conversation_id)
+            if hitl is not None:
+                if conversation_id not in keepers:
+                    keepers[conversation_id] = refusal_keeper(api, conversation_id)
+                keepers[conversation_id]()
+        failed = None
+        if primitives:
+            drop_record_value(api, conversation_id, primitives)
+            failed = failed_critical_call(api, conversation_id, primitives, scope)
+        carry_cut_off(api, conversation_id, step)
+        if failed:
+            raise failed
+
+    return upkeep
 
 
 def graph_options(

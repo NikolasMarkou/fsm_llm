@@ -79,6 +79,7 @@ from fsm_llm.tools import ToolRegistry, require_int_limit
 from fsm_llm.tools.models import handler_tool
 
 if TYPE_CHECKING:
+    from .agent import Agent
     from .pattern_agent import PatternAgent
 
 __all__ = [
@@ -131,7 +132,7 @@ _Body = Callable[[dict[str, Any]], dict[str, Any]]
 class _Primitive(NamedTuple):
     reads: tuple[str, ...]
     writes: tuple[str, ...]
-    bind: Callable[[PatternAgent], _Body]
+    bind: Callable[[Any], _Body]
     description: str
     #: it runs the agent's tools
     runs_tools: bool = True
@@ -496,7 +497,7 @@ def primitive_writes(envelope: PatternEnvelope) -> frozenset[str]:
 # target, not on the pattern id: a preset or a host's copy of the graph needs the tool too.
 # See decisions.md D-005.
 def primitive_registry(
-    agent: PatternAgent, *, timeout_seconds: float | None = None
+    agent: PatternAgent | Agent, *, timeout_seconds: float | None = None
 ) -> ToolRegistry:
     """A new registry of the private primitives of *agent*'s file (see the module text)."""
     names = applied_primitives(agent.envelope)

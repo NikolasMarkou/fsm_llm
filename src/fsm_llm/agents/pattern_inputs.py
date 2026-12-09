@@ -30,6 +30,19 @@ as a fresh dict (key order is the template's).
 - Raises ``AgentError`` for an option named ``approval`` or like a derived input, ``ValueError`` for
   a context key that is ``agent_trace`` or internal-prefixed and ``InstantiationError`` for what the
   envelope refuses.
+
+The per-pattern tables of ``agents.agent.Agent`` (plan f2de25c6 steps 3 and 4) live here too:
+
+- ``PATTERN_RUN_OUTPUTS``: pattern id -> the context keys the run writes for itself, which a caller's
+  ``initial_context`` may not seed (the ``_run_output_keys`` of the class the file replaced).
+- ``PATTERN_SEED_EXTRAS``: pattern id -> the keys a run starts with beyond the file's ``context_seed``
+  (a value the file cannot hold, such as an empty dict).
+- ``pattern_keywords(envelope, keywords, given) -> (options, extras)``: the keywords an ``Agent``
+  was given besides its settings. A name the file declares as an option is an option (an integer
+  option with a ``minimum`` is checked with ``require_int_limit``, so a bool, a float and a huge int are
+  ``AgentError``); an unknown name is a ``TypeError`` and ``evaluation_fn`` of ``reflexion`` an
+  ``AgentError`` naming the removal; a name given both as a keyword and in ``options=`` is an
+  ``AgentError``.
 """
 
 from __future__ import annotations
@@ -61,14 +74,17 @@ from fsm_llm.core.definitions.executable_pattern import (
     PatternBodyError,
     check_option,
 )
-from fsm_llm.tools import ToolRegistry
+from fsm_llm.tools import ToolRegistry, require_int_limit
 
 __all__ = [
     "APPROVAL_VARIANT",
     "DERIVED_OPTIONS",
+    "PATTERN_RUN_OUTPUTS",
+    "PATTERN_SEED_EXTRAS",
     "STRUCTURED_VARIANT",
     "TOOLLESS_VARIANT",
     "pattern_fsm",
+    "pattern_keywords",
     "refuse_reserved_options",
     "resolved_options",
 ]
@@ -115,6 +131,43 @@ _KEYS_TEXT = "context_names"
 #: runs only through its own class, which owns those texts: a PRESET over it raises
 #: ``InstantiationError`` at run time (read by ``meta_builders.executables.agent_bases``).
 DERIVED_VARIABLES = frozenset({*_TOOL_TEXTS, _KEYS_TEXT})
+
+
+_K = ContextKeys
+
+# Plan 06a5ec0a D-052 (the anchor stays in ``agents/base/agent.py``): each pattern lists the context keys its
+# run writes for itself (answer, draft, verdict, success and progress keys). Caller context and hand-offs
+# never seed them: core skips an extraction while the key is set, so a forged `draft_output` or
+# `generated_output` shipped as a successful answer with no work done. Do NOT fold these into the global
+# RUN_OUTPUT_KEYS (a pattern's run output can be a legitimate input of another pattern) and do NOT list a
+# key a caller legitimately supplies (task, domain hints). This table replaces the `_run_output_keys`
+# class attributes of the pattern classes (they read it).
+PATTERN_RUN_OUTPUTS: Mapping[str, frozenset[str]] = {
+    "reflexion": frozenset(
+        {
+            _K.EVALUATION_PASSED,
+            _K.EVALUATION_SCORE,
+            _K.EVALUATION_FEEDBACK,
+            _K.REFLECTION,
+            _K.LESSONS,
+            _K.EPISODIC_MEMORY,
+            _K.REFLECTION_COUNT,
+        }
+    ),
+    "rewoo": frozenset(
+        {
+            _K.PLAN_BLUEPRINT,
+            _K.EVIDENCE,
+            _K.EVIDENCE_STATUS,
+            _K.PLAN_CUT_OFF,
+            _K.REWOO_TRACE,
+        }
+    ),
+}
+
+#: Keys a run starts with beyond the file's ``context_seed`` (a seed value of a file is a scalar or a
+#: list: ``rewoo``'s evidence store is a dict).
+PATTERN_SEED_EXTRAS: Mapping[str, Mapping[str, Any]] = {"rewoo": {_K.EVIDENCE: {}}}
 
 
 def refuse_reserved_options(
@@ -168,6 +221,36 @@ def resolved_options(
     except PatternBodyError as error:
         raise AgentError(f"pattern {envelope.id!r}: {error}") from None
     return out
+
+
+def pattern_keywords(
+    envelope: PatternEnvelope, keywords: Mapping[str, Any], given: Mapping[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The ``(options, extras)`` of an ``Agent`` from its keywords and its ``options=`` (see the module text)."""
+    properties = envelope.body.options_schema.properties
+    extras = {k: v for k, v in keywords.items() if k not in properties}
+    # a removed keyword that a plain `**` could swallow is refused by name, never dropped
+    if envelope.id == "reflexion" and "evaluation_fn" in extras:
+        raise AgentError(
+            "reflexion takes no evaluation_fn: the evaluation is the model's own evaluate state of the "
+            "graph (a graph holds no callable). Put the judgement into the task text or a tool the "
+            "agent can call"
+        )
+    if extras:
+        raise TypeError(
+            f"Agent({envelope.id!r}) got unexpected keyword arguments {sorted(extras)}: the pattern's "
+            f"options are {sorted(properties)}"
+        )
+    options = {k: v for k, v in keywords.items() if k in properties}
+    for name, value in options.items():
+        spec = properties[name]
+        if spec.type == "integer" and spec.minimum is not None:
+            options[name] = require_int_limit(name, value, minimum=int(spec.minimum))
+    if both := sorted(set(options) & set(given)):
+        raise AgentError(
+            f"the options {both} are given both as keywords and in options="
+        )
+    return {**given, **options}, extras
 
 
 def pattern_fsm(

@@ -12,13 +12,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from fsm_llm.agents.constants import ContextKeys, Defaults
+from fsm_llm.agents.constants import Defaults
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry, require_int_limit
 
 from .definitions import AgentConfig
 from .pattern_agent import PatternAgent
+from .pattern_inputs import PATTERN_RUN_OUTPUTS
 
 
 class ReflexionAgent(PatternAgent):
@@ -39,18 +40,8 @@ class ReflexionAgent(PatternAgent):
         print(result.answer)
     """
 
-    # Run outputs caller context may not seed (D-052 of plan 06a5ec0a).
-    _run_output_keys = frozenset(
-        {
-            ContextKeys.EVALUATION_PASSED,
-            ContextKeys.EVALUATION_SCORE,
-            ContextKeys.EVALUATION_FEEDBACK,
-            ContextKeys.REFLECTION,
-            ContextKeys.LESSONS,
-            ContextKeys.EPISODIC_MEMORY,
-            ContextKeys.REFLECTION_COUNT,
-        }
-    )
+    # Run outputs caller context may not seed (D-052 of plan 06a5ec0a): the table of ``pattern_inputs``.
+    _run_output_keys = PATTERN_RUN_OUTPUTS["reflexion"]
 
     def __init__(
         self,
