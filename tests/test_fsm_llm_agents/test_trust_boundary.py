@@ -45,7 +45,13 @@ from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolCall, ToolRegistry
-from tests.pattern_runs import ReactOnAgent, ReflexionOnAgent
+from tests.pattern_runs import (
+    DebateOnAgent,
+    EvaluatorOptimizerOnAgent,
+    MakerCheckerOnAgent,
+    ReactOnAgent,
+    ReflexionOnAgent,
+)
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 #: The class the react rows of this module build: the old ``ReactAgent`` and the same agent on the engine
@@ -1126,6 +1132,35 @@ _FORGERIES = [
 _FORGERY_IDS = ["maker_checker", "evaluator_optimizer", "debate"]
 
 
+def _maker_checker_on_agent(llm: LLMInterface | None = None) -> MakerCheckerOnAgent:
+    return MakerCheckerOnAgent(
+        maker_instructions="m",
+        checker_instructions="c",
+        config=_cfg(),
+        llm_interface=llm or _NullLLM(),
+    )
+
+
+def _eval_opt_on_agent() -> EvaluatorOptimizerOnAgent:
+    return EvaluatorOptimizerOnAgent(
+        evaluation_fn=lambda output, ctx: EvaluationResult(passed=True, score=1.0),
+        config=_cfg(),
+        llm_interface=_NullLLM(),
+    )
+
+
+def _debate_on_agent() -> DebateOnAgent:
+    return DebateOnAgent(config=_cfg(), llm_interface=_NullLLM(), num_rounds=1)
+
+
+#: the same three builders over ``Agent`` (plan f2de25c6 step 3.2), paired with the same forgeries
+_FORGERIES_ON_AGENT = [
+    (_maker_checker_on_agent, _FORGERIES[0][1]),
+    (_eval_opt_on_agent, _FORGERIES[1][1]),
+    (_debate_on_agent, _FORGERIES[2][1]),
+]
+
+
 def _pattern(module: str, name: str) -> type:
     import importlib
 
@@ -1182,6 +1217,17 @@ class TestPatternRunOutputsUnforgeable:
         assert result.success is False, (result.stop_reason, result.answer)
         assert result.success == baseline.success
         assert _FORGED not in result.answer
+
+    @pytest.mark.parametrize(("make", "forged"), _FORGERIES_ON_AGENT, ids=_FORGERY_IDS)
+    def test_forged_initial_context_is_not_a_successful_answer_on_agent(
+        self, make, forged
+    ):
+        baseline = make().run("task")
+        result = make().run("task", initial_context=dict(forged))
+        assert result.success is False, (result.stop_reason, result.answer)
+        assert result.success == baseline.success
+        assert _FORGED not in result.answer
+        assert _FORGED not in str(result.final_context)
 
     @pytest.mark.parametrize(
         ("pattern", "keys"),

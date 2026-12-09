@@ -41,7 +41,18 @@ from fsm_llm.runtime import EventLog
 from fsm_llm.tools import ToolDefinition, ToolRegistry
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_debate_fsm
+from tests.pattern_runs import DebateOnAgent
 from tests.wave2_frozen import WaveModel
+
+#: The class the run rows build: the fixture ``debate_class`` sets it to the class and then to ``Agent``
+#: through its adapter (plan f2de25c6 step 3.2), so every row that uses it runs on both.
+_DEBATE: Any = DebateAgent
+
+
+@pytest.fixture(params=[DebateAgent, DebateOnAgent], ids=["class", "on_agent"])
+def debate_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.setattr(f"{__name__}._DEBATE", request.param)
+    return request.param
 
 
 def _agent(**kw: Any) -> DebateAgent:
@@ -326,7 +337,7 @@ def _rejecting(**override: Any) -> dict[str, Any]:
 def _run(answers: dict[str, Any], num_rounds: int = 3, max_iterations: int = 10):
     """One real run over a scripted model: ``(result, the field names asked, in order)``."""
     model = _model(answers)
-    agent = DebateAgent(
+    agent = _DEBATE(
         num_rounds=num_rounds,
         config=AgentConfig(model="mock-model", max_iterations=max_iterations),
         llm_interface=model,
@@ -346,6 +357,7 @@ def _round(n: int, **override: str) -> dict[str, Any]:
     }
 
 
+@pytest.mark.usefixtures("debate_class")
 class TestTheRulesOfTheGraph:
     """The rules the removed handlers held (plan 791517ca step 5), on real runs."""
 
@@ -482,7 +494,9 @@ def _debate(propositions: tuple[Any, ...], consensus: tuple[bool, ...], rounds: 
             proposition=_said(*propositions), consensus_reached=_said(*consensus)
         )
     )
-    result = _agent(num_rounds=rounds, llm=model).run("Find the thing")
+    result = _DEBATE(num_rounds=rounds, config=runs._config(), llm_interface=model).run(
+        "Find the thing"
+    )
     replies = [q for kind, q in model.log if kind == "generate_response"]
     return result, replies[-1]["system_prompt"] if replies else ""
 
@@ -495,6 +509,7 @@ def _recorded(result: Any) -> list[str]:
     return [r["proposition"] for r in result.final_context[ContextKeys.DEBATE_ROUNDS]]
 
 
+@pytest.mark.usefixtures("debate_class")
 class TestABlankRoundKeepsThePosition:
     """A round whose proposer said nothing (empty after ``strip()``) never erases the position."""
 
@@ -598,6 +613,7 @@ def _hang(proposition: Any, rounds: Any) -> int:
     return 0
 
 
+@pytest.mark.usefixtures("debate_class")
 class TestAFailedPrimitiveNeverEndsOk:
     @pytest.mark.parametrize(
         "body,definition",

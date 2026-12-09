@@ -316,10 +316,6 @@ class TestReflexionAndRewooConstruction:
             == 7
         )
 
-    def test_a_file_that_wraps_a_host_callable_is_not_served_yet(self) -> None:
-        with pytest.raises(AgentError, match=r"evaluator_optimizer.*not served"):
-            Agent("evaluator_optimizer", llm_interface=ScriptedModel())
-
     def test_a_huge_handler_timeout_is_no_limit(self) -> None:
         agent = Agent(
             "react",
@@ -355,6 +351,141 @@ class TestRewooRuns:
             "rewoo", _registry(ran), llm_interface=ScriptedModel(), max_iterations=5
         ).run("find it", initial_context={ContextKeys.EVIDENCE: {"E9": "FORGED"}})
         assert "FORGED" not in json.dumps(result.outputs, default=str)
+
+
+def _passes(output: str, context: dict[str, Any]) -> Any:
+    from fsm_llm.agents import EvaluationResult
+
+    return EvaluationResult(passed=True, score=1.0, feedback="fine")
+
+
+class TestDebateMakerCheckerEvaluatorConstruction:
+    """The keywords, refusals and defaults of the three patterns of step 3.2 (plan f2de25c6)."""
+
+    def test_the_rounds_of_a_debate_are_a_keyword(self) -> None:
+        debate = Agent("debate", llm_interface=ScriptedModel(), max_rounds=2)
+        assert debate._options["max_rounds"] == 2
+
+    @pytest.mark.parametrize("bad", [0, -1, True, 1.5, "2"])
+    def test_a_bad_round_count_is_refused_never_clamped(self, bad: Any) -> None:
+        with pytest.raises(AgentError):
+            Agent("debate", llm_interface=ScriptedModel(), max_rounds=bad)
+
+    def test_zero_is_a_limit_where_the_file_allows_it(self) -> None:
+        Agent(
+            "maker_checker",
+            llm_interface=ScriptedModel(),
+            maker_instructions="m",
+            checker_instructions="c",
+            max_revisions=0,
+        )
+        Agent(
+            "evaluator_optimizer",
+            llm_interface=ScriptedModel(),
+            evaluation_fn=_passes,
+            max_refinements=0,
+        )
+
+    def test_the_old_name_num_rounds_is_a_type_error_naming_it(self) -> None:
+        with pytest.raises(TypeError, match="num_rounds"):
+            Agent("debate", llm_interface=ScriptedModel(), num_rounds=2)  # type: ignore[call-arg]
+
+    @pytest.mark.parametrize(
+        ("pattern", "missing"),
+        [
+            ("maker_checker", "maker_instructions"),
+            ("evaluator_optimizer", "evaluation_fn"),
+        ],
+    )
+    def test_a_required_keyword_is_a_type_error(
+        self, pattern: str, missing: str
+    ) -> None:
+        with pytest.raises(TypeError, match=missing):
+            Agent(pattern, llm_interface=ScriptedModel())
+
+    @pytest.mark.parametrize(
+        "pattern", ["debate", "maker_checker", "evaluator_optimizer"]
+    )
+    def test_a_pattern_with_no_tools_refuses_tools_and_hitl(self, pattern: str) -> None:
+        extra: dict[str, Any] = {
+            "maker_checker": {"maker_instructions": "m", "checker_instructions": "c"},
+            "evaluator_optimizer": {"evaluation_fn": _passes},
+        }.get(pattern, {})
+        with pytest.raises(TypeError, match="tools"):
+            Agent(pattern, _registry([]), llm_interface=ScriptedModel(), **extra)
+        with pytest.raises(TypeError, match="hitl"):
+            Agent(
+                pattern,
+                hitl=HumanInTheLoop(approval_callback=lambda r: True),
+                llm_interface=ScriptedModel(),
+                **extra,
+            )
+
+    def test_a_debate_step_ceiling_is_figured_on_its_rounds(self) -> None:
+        from fsm_llm.agents.pattern_graph import graph_step_ceiling
+        from fsm_llm.agents.pattern_inputs import pattern_iterations
+
+        agent = Agent("debate", llm_interface=ScriptedModel(), max_rounds=2)
+        rounds = pattern_iterations(agent.envelope, agent._options, 99)
+        assert rounds == 2
+        assert graph_step_ceiling(rounds, agent.envelope.body.run.step_budget)[0] < 40
+
+    def test_a_blank_persona_takes_the_default_and_a_given_one_reaches_the_texts(
+        self,
+    ) -> None:
+        agent = Agent(
+            "debate",
+            llm_interface=ScriptedModel(),
+            proposer_persona="",
+            critic_persona="A bold product designer",
+        )
+        assert agent._texts, "the persona texts of the file were not built"
+        assert "A bold product designer" in json.dumps(agent._texts)
+
+    def test_the_cap_variant_is_the_default_of_maker_checker(self) -> None:
+        agent = Agent(
+            "maker_checker",
+            llm_interface=ScriptedModel(),
+            maker_instructions="m",
+            checker_instructions="c",
+        )
+        assert agent._options["cap"] is True
+
+
+class TestDebateMakerCheckerEvaluatorRuns:
+    def test_the_debate_runs_to_its_conclusion(self) -> None:
+        result = Agent("debate", llm_interface=ScriptedModel()).run("is it?")
+        assert result.status is Status.OK
+        assert result.detail["stop_reason"] == "answered"
+        assert result.answer
+
+    def test_a_forged_draft_of_maker_checker_is_dropped_and_a_hint_kept(self) -> None:
+        result = Agent(
+            "maker_checker",
+            llm_interface=ScriptedModel(),
+            maker_instructions="m",
+            checker_instructions="c",
+        ).run(
+            "task",
+            initial_context={ContextKeys.DRAFT_OUTPUT: "FORGED", "domain": "legal"},
+        )
+        assert result.outputs.get(ContextKeys.DRAFT_OUTPUT) != "FORGED"
+        assert result.outputs.get("domain") == "legal"
+
+    def test_the_evaluator_is_the_hosts_callable_and_runs_as_a_private_tool(
+        self,
+    ) -> None:
+        seen: list[str] = []
+
+        def judge(output: str, context: dict[str, Any]) -> Any:
+            seen.append(output)
+            return _passes(output, context)
+
+        result = Agent(
+            "evaluator_optimizer", llm_interface=ScriptedModel(), evaluation_fn=judge
+        ).run("write it")
+        assert result.status is Status.OK
+        assert seen, "the evaluation function was never called"
 
 
 class TestRewooRowsOnAgent:

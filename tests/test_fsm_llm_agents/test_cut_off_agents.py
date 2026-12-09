@@ -29,7 +29,12 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
 from fsm_llm.testing import PromptGroundedLLM
-from tests.pattern_runs import ReactOnAgent, RewooOnAgent
+from tests.pattern_runs import (
+    EvaluatorOptimizerOnAgent,
+    MakerCheckerOnAgent,
+    ReactOnAgent,
+    RewooOnAgent,
+)
 from tests.test_fsm_llm_agents.test_advance_driver import (
     _ANSWER,
     _FACTS,
@@ -298,10 +303,16 @@ class TestTheAnswerSourceDecidesTruncation:
     run. EvalOpt, MakerChecker, ADaPT and PromptChain read their answer from a
     context key; only the unused closing reply was cut (review pass 3, WARNING 1)."""
 
+    @pytest.fixture(autouse=True, params=[False, True], ids=["class", "on_agent"])
+    def _twin(self, request):
+        self.on_agent = request.param
+
     def _evalopt(self, llm: PromptGroundedLLM):
         from fsm_llm.agents import AgentConfig, EvaluatorOptimizerAgent
 
-        return EvaluatorOptimizerAgent(
+        return (
+            EvaluatorOptimizerOnAgent if self.on_agent else EvaluatorOptimizerAgent
+        )(
             evaluation_fn=_passing_evaluation,
             max_refinements=1,
             config=AgentConfig(max_iterations=10),
@@ -311,7 +322,7 @@ class TestTheAnswerSourceDecidesTruncation:
     def _maker_checker(self, llm: PromptGroundedLLM):
         from fsm_llm.agents import AgentConfig, MakerCheckerAgent
 
-        return MakerCheckerAgent(
+        return (MakerCheckerOnAgent if self.on_agent else MakerCheckerAgent)(
             maker_instructions="Write a haiku.",
             checker_instructions="Review the haiku.",
             max_revisions=1,

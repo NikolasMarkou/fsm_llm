@@ -75,7 +75,7 @@ from fsm_llm.agents.definitions import (
     config_with,
     default_agent_config,
 )
-from fsm_llm.agents.pattern_callables import wrapped_callables
+from fsm_llm.agents.pattern_callables import EVALUATION_TOOL, wrapped_callables
 from fsm_llm.agents.pattern_graph import (
     answer_marked_cut,
     carried_cut_off,
@@ -91,6 +91,9 @@ from fsm_llm.agents.pattern_graph import (
 from fsm_llm.agents.pattern_inputs import (
     PATTERN_RUN_OUTPUTS,
     PATTERN_SEED_EXTRAS,
+    extra_callables,
+    extra_texts,
+    pattern_iterations,
     pattern_keywords,
     refuse_reserved_options,
     resolved_options,
@@ -119,7 +122,7 @@ __all__ = ["Agent"]
 #: wrapped host callables and the run hooks a file may bind. Each later step of plan f2de25c6 widens
 #: one of them with the pattern that needs it.
 _SERVED_PRIMITIVES = frozenset({PLAN_TOOL})
-_SERVED_CALLABLES: frozenset[str] = frozenset()
+_SERVED_CALLABLES = frozenset({EVALUATION_TOOL})
 _REWOO_CUT_OFF_HOOK = "agents.rewoo_cut_off_answer"
 _SERVED_HOOKS = frozenset({_REWOO_CUT_OFF_HOOK})
 
@@ -215,12 +218,13 @@ class Agent(HitlGateMixin, OutcomeMixin, RegistrationMixin):
                 f"pattern {envelope.id!r} asks no approval: a HumanInTheLoop given to "
                 "it could never be consulted"
             )
-        given, _extras = pattern_keywords(envelope, pattern_kwargs, options or {})
+        given, extras = pattern_keywords(envelope, pattern_kwargs, options or {})
         refuse_reserved_options(envelope, given)
         declared = body.options_schema.properties
         config_named = [n for n in _SETTINGS if n in declared]
         self._options = resolved_options(envelope, given, config_named=config_named)
-        self._callables: dict[str, Any] = {}
+        self._texts = extra_texts(envelope, extras, self._options)
+        self._callables = extra_callables(envelope, extras)
         # an interface and a log: the keyword, else the context's (one factory call per agent)
         adopted: dict[str, Any] = {
             "llm_interface": llm_interface,
@@ -407,6 +411,7 @@ class Agent(HitlGateMixin, OutcomeMixin, RegistrationMixin):
             task=task,
             initial_context=caller,
             hidden=hidden,
+            text_variables=self._texts or None,
         )
         definition, _ = API.process_fsm_definition(
             _with_instructions(fsm, self.config.instructions)
@@ -418,9 +423,10 @@ class Agent(HitlGateMixin, OutcomeMixin, RegistrationMixin):
             record,
             definition_digest(definition),
         )
-        ceiling, _ = graph_step_ceiling(
-            self.config.max_iterations, envelope.body.run.step_budget
+        iterations = pattern_iterations(
+            envelope, self._options, self.config.max_iterations
         )
+        ceiling, _ = graph_step_ceiling(iterations, envelope.body.run.step_budget)
         agent_type = envelope.body.run.agent_type or envelope.id
         holder: dict[str, API] = {}
 

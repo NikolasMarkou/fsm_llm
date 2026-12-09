@@ -40,9 +40,16 @@ The per-pattern tables of ``agents.agent.Agent`` (plan f2de25c6 steps 3 and 4) l
 - ``pattern_keywords(envelope, keywords, given) -> (options, extras)``: the keywords an ``Agent``
   was given besides its settings. A name the file declares as an option is an option (an integer
   option with a ``minimum`` is checked with ``require_int_limit``, so a bool, a float and a huge int are
-  ``AgentError``); an unknown name is a ``TypeError`` and ``evaluation_fn`` of ``reflexion`` an
-  ``AgentError`` naming the removal; a name given both as a keyword and in ``options=`` is an
-  ``AgentError``.
+  ``AgentError``); the others are the pattern's own (``extra_texts``, ``extra_callables``); an unknown
+  name is a ``TypeError``, a required one that is missing a ``TypeError``, a name given both as a
+  keyword and in ``options=`` an ``AgentError``.
+- ``pattern_iterations(envelope, options, default) -> int``: the iterations the step ceiling of a run is
+  figured on: *default* (the config's ``max_iterations``) except for ``debate``, whose turns are rounds
+  (its ``max_rounds``).
+- ``extra_texts(envelope, extras, options) -> dict[str, str]`` and ``extra_callables(envelope,
+  extras) -> dict[str, Any]``: the text variables the file declares beyond the derived ones (``debate``:
+  the three personas; ``maker_checker``: the two instruction texts) and the host callables it names
+  (``evaluator_optimizer``: ``evaluation_fn``).
 """
 
 from __future__ import annotations
@@ -56,6 +63,13 @@ from fsm_llm.agents.fsm_definitions._loop import (
     _schema_field_names,
     loop_field_context_keys,
 )
+from fsm_llm.agents.fsm_definitions.debate import (
+    DEFAULT_CRITIC_PERSONA,
+    DEFAULT_JUDGE_PERSONA,
+    DEFAULT_PROPOSER_PERSONA,
+    debate_texts,
+)
+from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
 from fsm_llm.agents.pattern_chain import CHAIN_DERIVED_OPTIONS, chain_instance
 from fsm_llm.agents.pattern_tools import tool_options, tool_targets
 from fsm_llm.agents.prompts import (
@@ -83,7 +97,10 @@ __all__ = [
     "PATTERN_SEED_EXTRAS",
     "STRUCTURED_VARIANT",
     "TOOLLESS_VARIANT",
+    "extra_callables",
+    "extra_texts",
     "pattern_fsm",
+    "pattern_iterations",
     "pattern_keywords",
     "refuse_reserved_options",
     "resolved_options",
@@ -163,11 +180,63 @@ PATTERN_RUN_OUTPUTS: Mapping[str, frozenset[str]] = {
             _K.REWOO_TRACE,
         }
     ),
+    "debate": frozenset(
+        {
+            _K.PROPOSITION,
+            _K.CRITIQUE,
+            _K.COUNTER_ARGUMENT,
+            _K.JUDGE_VERDICT,
+            _K.CONSENSUS_REACHED,
+            _K.DEBATE_ROUNDS,
+            _K.CURRENT_ROUND,
+        }
+    ),
+    "maker_checker": frozenset(
+        {
+            _K.DRAFT_OUTPUT,
+            _K.CHECKER_FEEDBACK,
+            _K.CHECKER_PASSED,
+            _K.QUALITY_SCORE,
+            _K.REVISION_COUNT,
+            _K.PREVIOUS_DRAFT,
+        }
+    ),
+    "evaluator_optimizer": frozenset(
+        {
+            _K.GENERATED_OUTPUT,
+            _K.EVALUATION_PASSED,
+            _K.EVALUATION_RESULT,
+            _K.EVALUATION_SCORE,
+            _K.EVALUATION_FEEDBACK,
+            _K.REFINEMENT_FEEDBACK,
+            _K.REFINEMENT_COUNT,
+            _K.PREVIOUS_OUTPUT,
+        }
+    ),
 }
 
 #: Keys a run starts with beyond the file's ``context_seed`` (a seed value of a file is a scalar or a
 #: list: ``rewoo``'s evidence store is a dict).
 PATTERN_SEED_EXTRAS: Mapping[str, Mapping[str, Any]] = {"rewoo": {_K.EVIDENCE: {}}}
+
+#: The keywords of ``Agent`` that are no setting and no option of the file, by pattern id: the text
+#: variables, the host callables, and which of them a run cannot start without.
+_TEXT_KEYWORDS: Mapping[str, tuple[str, ...]] = {
+    "debate": ("proposer_persona", "critic_persona", "judge_persona"),
+    "maker_checker": ("maker_instructions", "checker_instructions"),
+}
+_CALLABLE_KEYWORDS: Mapping[str, tuple[str, ...]] = {
+    "evaluator_optimizer": ("evaluation_fn",)
+}
+_REQUIRED_KEYWORDS: Mapping[str, tuple[str, ...]] = {
+    "maker_checker": ("maker_instructions", "checker_instructions"),
+    "evaluator_optimizer": ("evaluation_fn",),
+}
+#: A pattern whose turns are not config iterations: its step ceiling is figured on this option.
+_ITERATION_OPTION: Mapping[str, str] = {"debate": "max_rounds"}
+#: An option an ``Agent`` of the pattern selects when neither keyword nor ``options=`` gave it: the
+#: revision-cap variant is how ``maker_checker`` always ran.
+_OPTION_DEFAULTS: Mapping[str, Mapping[str, Any]] = {"maker_checker": {"cap": True}}
 
 
 def refuse_reserved_options(
@@ -229,6 +298,10 @@ def pattern_keywords(
     """The ``(options, extras)`` of an ``Agent`` from its keywords and its ``options=`` (see the module text)."""
     properties = envelope.body.options_schema.properties
     extras = {k: v for k, v in keywords.items() if k not in properties}
+    allowed = (
+        *_TEXT_KEYWORDS.get(envelope.id, ()),
+        *_CALLABLE_KEYWORDS.get(envelope.id, ()),
+    )
     # a removed keyword that a plain `**` could swallow is refused by name, never dropped
     if envelope.id == "reflexion" and "evaluation_fn" in extras:
         raise AgentError(
@@ -236,11 +309,15 @@ def pattern_keywords(
             "graph (a graph holds no callable). Put the judgement into the task text or a tool the "
             "agent can call"
         )
-    if extras:
+    if unknown := sorted(set(extras) - set(allowed)):
         raise TypeError(
-            f"Agent({envelope.id!r}) got unexpected keyword arguments {sorted(extras)}: the pattern's "
-            f"options are {sorted(properties)}"
+            f"Agent({envelope.id!r}) got unexpected keyword arguments {unknown}: the pattern's options "
+            f"are {sorted(properties)} and its own keywords are {sorted(allowed)}"
         )
+    if missing := [
+        n for n in _REQUIRED_KEYWORDS.get(envelope.id, ()) if n not in extras
+    ]:
+        raise TypeError(f"Agent({envelope.id!r}) needs the keyword arguments {missing}")
     options = {k: v for k, v in keywords.items() if k in properties}
     for name, value in options.items():
         spec = properties[name]
@@ -250,7 +327,42 @@ def pattern_keywords(
         raise AgentError(
             f"the options {both} are given both as keywords and in options="
         )
-    return {**given, **options}, extras
+    return {**_OPTION_DEFAULTS.get(envelope.id, {}), **given, **options}, extras
+
+
+def extra_texts(
+    envelope: PatternEnvelope, extras: Mapping[str, Any], options: Mapping[str, Any]
+) -> dict[str, str]:
+    """The text variables the pattern's own keywords build (``{}`` for a pattern with none)."""
+    if envelope.id == "debate":
+        return debate_texts(
+            str(extras.get("proposer_persona") or DEFAULT_PROPOSER_PERSONA),
+            str(extras.get("critic_persona") or DEFAULT_CRITIC_PERSONA),
+            str(extras.get("judge_persona") or DEFAULT_JUDGE_PERSONA),
+            options["max_rounds"],
+        )
+    if envelope.id == "maker_checker":
+        return maker_checker_texts(
+            extras["maker_instructions"], extras["checker_instructions"]
+        )
+    return {}
+
+
+def extra_callables(
+    envelope: PatternEnvelope, extras: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The host callables the pattern's own keywords carry (``{}`` for a pattern with none)."""
+    return {
+        k: extras[k] for k in _CALLABLE_KEYWORDS.get(envelope.id, ()) if k in extras
+    }
+
+
+def pattern_iterations(
+    envelope: PatternEnvelope, options: Mapping[str, Any], default: int
+) -> int:
+    """The iterations a run's step ceiling is figured on (see the module text)."""
+    name = _ITERATION_OPTION.get(envelope.id)
+    return int(options[name]) if name is not None else default
 
 
 def pattern_fsm(

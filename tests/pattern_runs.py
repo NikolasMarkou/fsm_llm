@@ -60,7 +60,7 @@ import hashlib
 import json
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -605,11 +605,12 @@ class _ViaGraphAgent(_ViaAgent):
 
 
 class PatternOnAgent:
-    """The constructor and the result surface of a pattern class over ``Agent`` (plan f2de25c6 steps 1.2, 3.1).
+    """The constructor and the result surface of a pattern class over ``Agent`` (plan f2de25c6 steps 1.2, 3).
 
     A proof tool of the strangler: the HITL, trust and byte rows that build a pattern class and read an
     ``AgentResult`` run unchanged on the engine body through a subclass (``ReactOnAgent``,
-    ``ReflexionOnAgent``, ``RewooOnAgent``): each takes the constructor of the class it stands for and builds
+    ``ReflexionOnAgent``, ``RewooOnAgent``, ``DebateOnAgent``, ``MakerCheckerOnAgent``,
+    ``EvaluatorOptimizerOnAgent``): each takes the constructor of the class it stands for and builds
     ``Agent(<pattern>, ...)`` (the config fields the caller set become keywords; an API keyword ``Agent``
     has no home for, such as ``handler_timeout``, is the ``TypeError`` of ``Agent`` itself, so a row that
     needs one fails visibly). ``run(task, initial_context=None)`` returns an ``AgentResult`` built from the
@@ -633,6 +634,19 @@ class PatternOnAgent:
     ) -> None:
         from fsm_llm.agents.agent import Agent
 
+        # `Agent` has no `handler_error_mode` (D-023: a graph registers no handler of its own), so the one
+        # value it always has is accepted here and any other reaches `Agent` as the `TypeError` it is
+        if (
+            str(
+                getattr(
+                    keywords.get("handler_error_mode"),
+                    "value",
+                    keywords.get("handler_error_mode"),
+                )
+            )
+            == "continue"
+        ):
+            keywords.pop("handler_error_mode")
         settings: dict[str, Any] = {}
         if config is not None:
             for name in config.model_fields_set:
@@ -767,6 +781,84 @@ class RewooOnAgent(PatternOnAgent):
         **api_kwargs: Any,
     ) -> None:
         self._build("rewoo", tools, config, **api_kwargs)
+
+
+class DebateOnAgent(PatternOnAgent):
+    """``DebateAgent(config=None, num_rounds=3, proposer_persona="", critic_persona="", judge_persona="",
+    **api_kwargs)`` over ``Agent`` (``num_rounds`` is ``max_rounds``, the one rename of the pattern)."""
+
+    def __init__(
+        self,
+        config: AgentConfig | None = None,
+        num_rounds: int | None = None,
+        proposer_persona: str = "",
+        critic_persona: str = "",
+        judge_persona: str = "",
+        **api_kwargs: Any,
+    ) -> None:
+        if num_rounds is not None:
+            api_kwargs["max_rounds"] = num_rounds
+        self._build(
+            "debate",
+            None,
+            config,
+            proposer_persona=proposer_persona,
+            critic_persona=critic_persona,
+            judge_persona=judge_persona,
+            **api_kwargs,
+        )
+
+
+class MakerCheckerOnAgent(PatternOnAgent):
+    """``MakerCheckerAgent(maker_instructions, checker_instructions, config=None, max_revisions=3,
+    quality_threshold=0.7, **api_kwargs)`` over ``Agent``."""
+
+    def __init__(
+        self,
+        maker_instructions: str,
+        checker_instructions: str,
+        config: AgentConfig | None = None,
+        max_revisions: int | None = None,
+        quality_threshold: float | None = None,
+        **api_kwargs: Any,
+    ) -> None:
+        if max_revisions is not None:
+            api_kwargs["max_revisions"] = max_revisions
+        if quality_threshold is not None:
+            api_kwargs["quality_threshold"] = quality_threshold
+        self._build(
+            "maker_checker",
+            None,
+            config,
+            maker_instructions=maker_instructions,
+            checker_instructions=checker_instructions,
+            **api_kwargs,
+        )
+
+
+class EvaluatorOptimizerOnAgent(PatternOnAgent):
+    """``EvaluatorOptimizerAgent(evaluation_fn, config=None, max_refinements=3, evaluation_context_keys=(),
+    **api_kwargs)`` over ``Agent``."""
+
+    def __init__(
+        self,
+        evaluation_fn: Callable[[str, dict[str, Any]], Any],
+        config: AgentConfig | None = None,
+        max_refinements: int | None = None,
+        evaluation_context_keys: Sequence[str] | None = None,
+        **api_kwargs: Any,
+    ) -> None:
+        if max_refinements is not None:
+            api_kwargs["max_refinements"] = max_refinements
+        if evaluation_context_keys is not None:
+            api_kwargs["evaluation_context_keys"] = list(evaluation_context_keys)
+        self._build(
+            "evaluator_optimizer",
+            None,
+            config,
+            evaluation_fn=evaluation_fn,
+            **api_kwargs,
+        )
 
 
 #: The pattern stems ``graph_agent`` runs on ``Agent`` (react: step 1.2, reflexion: step 3.1).
@@ -1024,16 +1116,32 @@ CONVERTED_ROWS: tuple[str, ...] = (
 
 
 def agent_cases() -> dict[str, Case]:
-    """The converted rows of the patterns ``Agent`` serves, built on ``Agent`` (plan f2de25c6 step 3.1).
+    """The converted rows of the patterns ``Agent`` serves, built on ``Agent`` (plan f2de25c6 steps 3.1, 3.2).
 
     The names are the rows of ``CONVERTED_ROWS`` (same task, scripted model and arguments), so each
     row compares with the same golden entry as the class run. The stream rows have no entry:
     ``Agent`` has no ``run_stream`` (D-007).
     """
     return {
+        "maker_checker": Case(
+            lambda m: MakerCheckerOnAgent("make it", "check it", **_kw(m))
+        ),
+        "evaluator_optimizer": Case(
+            lambda m: EvaluatorOptimizerOnAgent(_passing, **_kw(m))
+        ),
         "rewoo": Case(lambda m: RewooOnAgent(_tools(many=True), **_kw(m))),
         "rewoo_semantic": Case(
             lambda m: RewooOnAgent(_semantic(), **_kw(m)), tool="t0"
+        ),
+        "debate": Case(lambda m: DebateOnAgent(**_kw(m))),
+        "debate_personas": Case(
+            lambda m: DebateOnAgent(
+                num_rounds=2,
+                proposer_persona="A cautious systems engineer",
+                critic_persona="A bold product designer",
+                judge_persona="A neutral technical editor",
+                **_kw(m),
+            )
         ),
     }
 

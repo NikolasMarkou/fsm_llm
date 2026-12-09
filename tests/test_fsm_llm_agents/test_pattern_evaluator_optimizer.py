@@ -39,7 +39,22 @@ from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.kinds.call_records import MAX_RETURN_VALUE_CHARS
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_evalopt_fsm
+from tests.pattern_runs import EvaluatorOptimizerOnAgent
 from tests.wave2_frozen import WaveModel
+
+#: The class the run rows build: the fixture ``evalopt_class`` sets it to the class and then to ``Agent``
+#: through its adapter (plan f2de25c6 step 3.2), so every row that uses it runs on both.
+_EVALOPT: Any = EvaluatorOptimizerAgent
+
+
+@pytest.fixture(
+    params=[EvaluatorOptimizerAgent, EvaluatorOptimizerOnAgent],
+    ids=["class", "on_agent"],
+)
+def evalopt_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.setattr(f"{__name__}._EVALOPT", request.param)
+    return request.param
+
 
 TOOL = wrapper.EVALUATION_TOOL
 
@@ -103,7 +118,7 @@ def _run(
 ):
     """One real run over a scripted model: ``(result, model)``."""
     model = model or _model()
-    agent = EvaluatorOptimizerAgent(
+    agent = _EVALOPT(
         judge,
         config=AgentConfig(model="mock-model", max_iterations=max_iterations),
         llm_interface=model,
@@ -219,6 +234,7 @@ class TestTheSeedIsCallLocal:
             assert key not in context, key
 
 
+@pytest.mark.usefixtures("evalopt_class")
 class TestTheModelCannotReachTheEvaluator:
     """S1 of plan 791517ca: the evaluator is a tool, and no value a model returns can route to it."""
 
@@ -327,6 +343,7 @@ class TestTheModelCannotReachTheEvaluator:
             )
 
 
+@pytest.mark.usefixtures("evalopt_class")
 class TestWhatTheEvaluatorIsHanded:
     def test_only_the_task_by_default(self):
         judge = _Judge("fail", "pass")
@@ -480,6 +497,7 @@ def _size(value: Any) -> int:
     )
 
 
+@pytest.mark.usefixtures("evalopt_class")
 class TestTheVerdictIsBounded:
     """``_bounded_verdict`` ends for every verdict a host can return (review of step 9.1)."""
 
@@ -570,11 +588,16 @@ def stuck() -> Iterator[Callable[..., EvaluationResult]]:
     release.set()
 
 
+@pytest.mark.usefixtures("evalopt_class")
 class TestHandlerTimeoutLimitsTheEvaluator:
     """D-016 of plan 791517ca: a timed out evaluation is a failing verdict, like a raise."""
 
     @pytest.mark.parametrize("mode", ["continue", "raise"])
-    def test_a_slow_evaluator_is_a_failing_verdict(self, stuck, mode):
+    def test_a_slow_evaluator_is_a_failing_verdict(self, stuck, mode, evalopt_class):
+        if mode == "raise" and evalopt_class is not EvaluatorOptimizerAgent:
+            pytest.skip(
+                "Agent has no handler_error_mode: a graph has no handler (D-023)"
+            )
         result, _ = _run(
             stuck, max_refinements=1, handler_timeout=0.1, handler_error_mode=mode
         )
@@ -612,6 +635,7 @@ class TestDuplicateExtraKeysGivenById:
         assert judge.calls[0][1] == {"task": "the task", "audience": "kids"}
 
 
+@pytest.mark.usefixtures("evalopt_class")
 class TestTheRulesOfTheGraph:
     """The rules the removed handlers held (plan 791517ca step 6), on real runs."""
 

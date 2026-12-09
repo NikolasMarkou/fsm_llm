@@ -15,12 +15,13 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from fsm_llm.agents.constants import ContextKeys, Defaults
+from fsm_llm.agents.constants import Defaults
 from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
 from fsm_llm.tools import require_int_limit
 
 from .definitions import AgentConfig
 from .pattern_agent import PatternAgent
+from .pattern_inputs import PATTERN_RUN_OUTPUTS
 
 
 # The rules of `patterns/maker_checker.json` (a JSON file holds no comment, so they live here):
@@ -79,17 +80,8 @@ class MakerCheckerAgent(PatternAgent):
     # No `tools` argument: `create_agent` raises for tools given to this pattern (`accepts_tools`).
     takes_tools: ClassVar[bool] = False
 
-    # Run outputs caller context may not seed (D-052 of plan 06a5ec0a).
-    _run_output_keys = frozenset(
-        {
-            ContextKeys.DRAFT_OUTPUT,
-            ContextKeys.CHECKER_FEEDBACK,
-            ContextKeys.CHECKER_PASSED,
-            ContextKeys.QUALITY_SCORE,
-            ContextKeys.REVISION_COUNT,
-            ContextKeys.PREVIOUS_DRAFT,
-        }
-    )
+    # Run outputs caller context may not seed (D-052 of plan 06a5ec0a): the table of ``pattern_inputs``.
+    _run_output_keys = PATTERN_RUN_OUTPUTS["maker_checker"]
 
     def __init__(
         self,

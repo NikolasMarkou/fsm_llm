@@ -31,7 +31,21 @@ from fsm_llm.core.definitions.executable_instance import InstantiationError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_maker_checker_fsm
+from tests.pattern_runs import MakerCheckerOnAgent
 from tests.wave2_frozen import WaveModel
+
+#: The class the run rows build: the fixture ``maker_class`` sets it to the class and then to ``Agent``
+#: through its adapter (plan f2de25c6 step 3.2), so every row runs on both.
+_MAKER: Any = MakerCheckerAgent
+
+
+@pytest.fixture(
+    params=[MakerCheckerAgent, MakerCheckerOnAgent],
+    ids=["class", "on_agent"],
+)
+def maker_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.setattr(f"{__name__}._MAKER", request.param)
+    return request.param
 
 
 def _agent(**kw: Any) -> MakerCheckerAgent:
@@ -259,7 +273,7 @@ class TestTheSeedIsCallLocal:
 def _run(answers: dict[str, Any], max_iterations: int = 10, **kw: Any):
     """One real run over a scripted model: ``(result, the field names asked, in order)``."""
     model = WaveModel("search", answers=answers, reply=lambda n: f"reply-{n}")
-    agent = MakerCheckerAgent(
+    agent = _MAKER(
         "make it",
         "check it",
         config=AgentConfig(model="mock-model", max_iterations=max_iterations),
@@ -285,6 +299,7 @@ def _rejecting(**override: Any) -> dict[str, Any]:
     }
 
 
+@pytest.mark.usefixtures("maker_class")
 class TestTheRulesOfTheGraph:
     """The rules the removed handlers held (plan 791517ca step 4), on real runs."""
 
@@ -376,14 +391,15 @@ class TestTheRulesOfTheGraph:
 
     def test_the_by_id_run_without_the_cap_edge_still_stops_at_the_cap(self):
         model = WaveModel("search", answers=_rejecting(), reply=lambda n: "r")
-        agent = MakerCheckerAgent(
+        agent = _MAKER(
             "make it",
             "check it",
             config=AgentConfig(model="mock-model"),
             llm_interface=model,
             max_revisions=2,
         )
-        agent._options = {**agent._options, "cap": False}
+        target = getattr(agent, "agent", agent)  # the adapter holds the ``Agent``
+        target._options = {**target._options, "cap": False}
 
         result = agent.run("Find the thing")
 

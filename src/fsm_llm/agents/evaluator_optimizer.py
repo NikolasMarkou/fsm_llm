@@ -15,12 +15,13 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any, ClassVar
 
-from fsm_llm.agents.constants import ContextKeys, Defaults
+from fsm_llm.agents.constants import Defaults
 from fsm_llm.tools import require_int_limit
 
 from .definitions import AgentConfig, EvaluationResult
 from .pattern_agent import PatternAgent
 from .pattern_callables import checked_extra_keys
+from .pattern_inputs import PATTERN_RUN_OUTPUTS
 
 
 # The rules of `patterns/evaluator_optimizer.json` (a JSON file holds no comment, so they live here):
@@ -70,19 +71,8 @@ class EvaluatorOptimizerAgent(PatternAgent):
     # No `tools` argument: `create_agent` raises for tools given to this pattern (`accepts_tools`).
     takes_tools: ClassVar[bool] = False
 
-    # Run outputs caller context may not seed (D-052 of plan 06a5ec0a).
-    _run_output_keys = frozenset(
-        {
-            ContextKeys.GENERATED_OUTPUT,
-            ContextKeys.EVALUATION_PASSED,
-            ContextKeys.EVALUATION_RESULT,
-            ContextKeys.EVALUATION_SCORE,
-            ContextKeys.EVALUATION_FEEDBACK,
-            ContextKeys.REFINEMENT_FEEDBACK,
-            ContextKeys.REFINEMENT_COUNT,
-            ContextKeys.PREVIOUS_OUTPUT,
-        }
-    )
+    # Run outputs caller context may not seed (D-052 of plan 06a5ec0a): the table of ``pattern_inputs``.
+    _run_output_keys = PATTERN_RUN_OUTPUTS["evaluator_optimizer"]
 
     def __init__(
         self,

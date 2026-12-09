@@ -15,27 +15,18 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.fsm_definitions.debate import debate_texts
+from fsm_llm.agents.constants import Defaults
+from fsm_llm.agents.fsm_definitions.debate import (
+    DEFAULT_CRITIC_PERSONA,
+    DEFAULT_JUDGE_PERSONA,
+    DEFAULT_PROPOSER_PERSONA,
+    debate_texts,
+)
 from fsm_llm.tools import require_int_limit
 
 from .definitions import AgentConfig
 from .pattern_agent import PatternAgent
-
-_DEFAULT_PROPOSER_PERSONA = (
-    "You are a constructive advocate who builds strong, well-reasoned arguments. "
-    "Present your position clearly with supporting evidence."
-)
-
-_DEFAULT_CRITIC_PERSONA = (
-    "You are a rigorous critic who identifies weaknesses and gaps in arguments. "
-    "Be fair but thorough in your analysis."
-)
-
-_DEFAULT_JUDGE_PERSONA = (
-    "You are an impartial judge who evaluates the quality of arguments. "
-    "Determine whether a consensus has been reached or another round is needed."
-)
+from .pattern_inputs import PATTERN_RUN_OUTPUTS
 
 
 # The rules of `patterns/debate.json` (a JSON file holds no comment, so they live here):
@@ -93,18 +84,8 @@ class DebateAgent(PatternAgent):
     # No `tools` argument: `create_agent` raises for tools given to this pattern (`accepts_tools`).
     takes_tools: ClassVar[bool] = False
 
-    # Run outputs caller context may not seed (D-052 of plan 06a5ec0a).
-    _run_output_keys = frozenset(
-        {
-            ContextKeys.PROPOSITION,
-            ContextKeys.CRITIQUE,
-            ContextKeys.COUNTER_ARGUMENT,
-            ContextKeys.JUDGE_VERDICT,
-            ContextKeys.CONSENSUS_REACHED,
-            ContextKeys.DEBATE_ROUNDS,
-            ContextKeys.CURRENT_ROUND,
-        }
-    )
+    # Run outputs caller context may not seed (D-052 of plan 06a5ec0a): the table of ``pattern_inputs``.
+    _run_output_keys = PATTERN_RUN_OUTPUTS["debate"]
 
     def __init__(
         self,
@@ -137,9 +118,9 @@ class DebateAgent(PatternAgent):
             **api_kwargs,
         )
         self.num_rounds = num_rounds
-        self.proposer_persona = proposer_persona or _DEFAULT_PROPOSER_PERSONA
-        self.critic_persona = critic_persona or _DEFAULT_CRITIC_PERSONA
-        self.judge_persona = judge_persona or _DEFAULT_JUDGE_PERSONA
+        self.proposer_persona = proposer_persona or DEFAULT_PROPOSER_PERSONA
+        self.critic_persona = critic_persona or DEFAULT_CRITIC_PERSONA
+        self.judge_persona = judge_persona or DEFAULT_JUDGE_PERSONA
 
     def _text_variables(self) -> dict[str, str]:
         """The persona and the field prompts around the three personas (read at run time)."""
