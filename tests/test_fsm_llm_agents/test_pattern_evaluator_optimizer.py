@@ -21,6 +21,7 @@ import pytest
 from pydantic import Field
 
 from fsm_llm.agents import (
+    Agent,
     EvaluatorOptimizerAgent,
     ReactAgent,
     ToolRegistry,
@@ -146,7 +147,7 @@ class TestEvaluatorOptimizerIsAPatternAgent:
         assert agent.tools is None and agent._agent_type == "evaluator_optimizer"
         assert not accepts_tools(EvaluatorOptimizerAgent)
         made = create_agent("evaluator_optimizer", evaluation_fn=_pass)
-        assert type(made) is EvaluatorOptimizerAgent
+        assert type(made) is Agent
 
     @pytest.mark.parametrize("bad", [-1, True, "3", 1.5, None])
     def test_a_cap_below_zero_or_not_an_int_is_refused(self, bad):
@@ -759,8 +760,8 @@ class TestTheEvaluatorOptimizerExecutableIsTheFile:
         assert executable.template_identity
         assert list(executable.requires.callables) == [TOOL]
         assert executable.requires.tools == "none"
-        assert set(executable.optional_callables) == {"config"}
-        assert executable.impl.endswith("EvaluatorOptimizerAgent")
+        assert set(executable.optional_callables) == set()
+        assert executable.impl == "fsm_llm.agents.agent.Agent"
 
     def test_the_file_is_in_the_shipped_order(self):
         assert "evaluator_optimizer" in pf.PATTERN_ORDER

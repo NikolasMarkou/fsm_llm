@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm.agents import AgentConfig, create_agent, tool
+from fsm_llm.agents import create_agent, tool
 from fsm_llm.engine.context import RunContext
 from fsm_llm.testing import ScriptedLLM
 
@@ -26,12 +26,12 @@ def _no_model_env(monkeypatch):
 
 class TestAConfigModelWithoutEnv:
     def test_the_named_model_is_the_model(self):
-        agent = create_agent(
-            "react", [_noop], config=AgentConfig(model="ollama_chat/qwen3.5:4b")
-        )
+        agent = create_agent("react", [_noop], model="ollama_chat/qwen3.5:4b")
         assert agent.config.model == "ollama_chat/qwen3.5:4b"
 
     def test_meta_builder_takes_the_model_too(self):
+        from fsm_llm.agents import AgentConfig
+
         agent = create_agent(
             "meta_builder", config=AgentConfig(model="ollama_chat/qwen3.5:4b")
         )
@@ -39,7 +39,7 @@ class TestAConfigModelWithoutEnv:
 
 
 class TestCreateAgentContextFactoryWithoutEnv:
-    def test_system_prompt_with_only_an_llm_factory(self):
+    def test_instructions_with_only_an_llm_factory(self):
         calls: list[int] = []
 
         def factory():
@@ -47,5 +47,5 @@ class TestCreateAgentContextFactoryWithoutEnv:
             return ScriptedLLM()
 
         context = RunContext(llm_factory=factory)
-        agent = create_agent("react", [_noop], system_prompt="x", context=context)
+        agent = create_agent("react", [_noop], instructions="x", context=context)
         assert agent.config.instructions == "x"

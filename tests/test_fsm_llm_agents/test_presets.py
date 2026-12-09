@@ -16,7 +16,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from fsm_llm.agents import AgentConfig, DebateAgent
+from fsm_llm.agents import Agent, AgentConfig, DebateAgent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.core.codes import Status
@@ -194,15 +194,15 @@ def _context(model: Any, **callables: Any) -> RunContext:
 
 @pytest.fixture
 def tasks(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The task each attempt of a ``PatternAgent`` ran on (the real loop still runs)."""
+    """The task each attempt of an ``Agent`` ran on (the real run still happens)."""
     seen: list[str] = []
-    original = PatternAgent._run_loop
+    original = Agent._arun_attempt
 
-    def spy(self, task, initial_context, handlers):
+    async def spy(self, task, initial_context):
         seen.append(task)
-        return original(self, task, initial_context, handlers)
+        return await original(self, task, initial_context)
 
-    monkeypatch.setattr(PatternAgent, "_run_loop", spy)
+    monkeypatch.setattr(Agent, "_arun_attempt", spy)
     return seen
 
 

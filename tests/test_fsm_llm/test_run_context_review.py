@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from fsm_llm.core.definitions import RunBudgetExceededError
+from fsm_llm.core.names import NameRegistry
 from fsm_llm.engine.context import RunBudget, RunContext
 from tests.test_fsm_llm.test_run_context_adoption import _Rig, _Solve
 
@@ -140,43 +141,39 @@ class TestALedgerStopIsDecidedByIdentity:
         assert refused.detail["shared_budget"] == "steps"
         assert refused.detail["limit"] == 2
 
-    def test_an_agent_executable_reads_the_ledger_only_from_its_refusal(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Kills M41: `PatternExecutable.execute` adds the ledger fact to its own timeout."""
-        from fsm_llm import agents as A
-        from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
+    def test_an_agent_executable_reads_the_ledger_only_from_its_refusal(self) -> None:
+        """Kills M41: a run's own clock is called shared. Plan f2de25c6 step 5.1 (D-029): the pattern
+        executable no longer maps an exception, the engine body returns the stop as a value and names the
+        shared ledger only when the ledger itself refused (``RunContext.ledger_detail``)."""
         from fsm_llm.engine.executables import ExecutableRegistry
         from tests import pattern_runs as pr
 
         registry = ExecutableRegistry()
         registry.load_sources()
-        ledgers: list[RunBudget] = []
+        objects = NameRegistry("callables")
+        objects.register("tools", pr._tools())
 
-        def context() -> RunContext:
-            ledgers.append(RunBudget(max_steps=2))
-            return RunContext(llm_interface=pr.ScriptedModel(), budget=ledgers[-1])
+        own = registry.get("react").run(
+            {"task": "t"},
+            context=RunContext(
+                llm_interface=pr.ScriptedModel(),
+                max_seconds=1e-9,  # the run's own clock, a ledger with room
+                budget=RunBudget(max_steps=99),
+                callables=objects,
+            ),
+        )
+        assert own.detail["budget"] == "seconds"
+        assert "shared_budget" not in own.detail
 
-        def own(self: Any, *a: Any, **k: Any) -> Any:
-            ledgers[-1].charge()
-            ledgers[-1].charge()  # exactly spent, nothing refused
-            raise AgentTimeoutError(30.0)
-
-        monkeypatch.setattr(A.DebateAgent, "run", own)
-        result = registry.get("debate").run({"task": "t"}, context=context())
-        assert result.detail["error"] == "AgentTimeoutError"
-        assert "shared_budget" not in result.detail
-
-        def refused(self: Any, *a: Any, **k: Any) -> Any:
-            ledgers[-1].charge()
-            ledgers[-1].charge()
-            raise BudgetExhaustedError("shared run steps", 2) from refusal_of(
-                ledgers[-1]
-            )
-
-        monkeypatch.setattr(A.DebateAgent, "run", refused)
-        result = registry.get("debate").run({"task": "t"}, context=context())
-        assert result.detail["shared_budget"] == "steps"
+        spent = registry.get("react").run(
+            {"task": "t"},
+            context=RunContext(
+                llm_interface=pr.ScriptedModel(),
+                budget=RunBudget(max_steps=2),  # the ledger refuses the third step
+                callables=objects,
+            ),
+        )
+        assert spent.detail["shared_budget"] == "steps"
 
 
 @pytest.mark.usefixtures("no_model")
@@ -328,11 +325,11 @@ class TestACompletedInstanceStaysOk:
 
 @pytest.mark.usefixtures("no_model")
 class TestCreateAgentReadsTheInterfaceOfTheContext:
-    """17.5b: `create_agent(system_prompt=..., context=ctx)` builds the default config it needs for
-    the instructions from the interface of the context, as `BaseAgent` does; with no `LLM_MODEL` it
-    no longer raises `ModelNotConfiguredError` for a context that holds an interface."""
+    """17.5b: `create_agent(instructions=..., context=ctx)` builds the default config it needs for
+    the instructions from the interface of the context, as `BaseAgent` did; with no `LLM_MODEL` it
+    does not raise `ModelNotConfiguredError` for a context that holds an interface."""
 
-    def test_a_system_prompt_with_a_context_interface_and_no_model_builds(self) -> None:
+    def test_instructions_with_a_context_interface_and_no_model_builds(self) -> None:
         """Kills M50: the default config is built from the `llm_interface` keyword only."""
         from fsm_llm.agents import create_agent
         from tests import pattern_runs as pr
@@ -340,7 +337,7 @@ class TestCreateAgentReadsTheInterfaceOfTheContext:
 
         context = RunContext(llm_interface=pr.ScriptedModel())
         agent = create_agent(
-            "react", _agent_tools(), system_prompt="Cite sources.", context=context
+            "react", _agent_tools(), instructions="Cite sources.", context=context
         )
         assert agent.config.instructions == "Cite sources."
 
@@ -351,7 +348,7 @@ class TestCreateAgentReadsTheInterfaceOfTheContext:
 
         with pytest.raises(ModelNotConfiguredError):
             create_agent(
-                "react", _agent_tools(), system_prompt="x", context=RunContext()
+                "react", _agent_tools(), instructions="x", context=RunContext()
             )
 
 

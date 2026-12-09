@@ -20,7 +20,6 @@ import gc
 import sys
 import threading
 import time
-from types import SimpleNamespace
 from unittest import mock
 
 import httpx
@@ -28,7 +27,9 @@ import pytest
 from fastapi import HTTPException
 
 import fsm_llm.agents.meta_builder as meta_builder
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import ConversationBusyError, ModelNotConfiguredError
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.monitor.constants import MAX_ROOM_ATTEMPTS
 from fsm_llm.monitor.definitions import (
@@ -653,7 +654,7 @@ class TestNoPathLeaksASlot:
 # --- one lock scope for launch capacity, the setter, the registry snapshot, the usage fold ---
 
 _STUB = StubToolConfig(name="lookup", description="A stub.", stub_response="R")
-_DONE = SimpleNamespace(success=True, answer="done", trace=None, final_context={})
+_DONE = RunResult(status=Status.OK, answer="done")
 
 
 class _SpyLock:

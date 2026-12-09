@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import MakerCheckerAgent, create_agent
+from fsm_llm.agents import Agent, MakerCheckerAgent, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, Defaults, MakerCheckerStates
@@ -80,7 +80,7 @@ class TestMakerCheckerIsAPatternAgent:
         made = create_agent(
             "maker_checker", maker_instructions="m", checker_instructions="c"
         )
-        assert type(made) is MakerCheckerAgent
+        assert type(made) is Agent
 
     @pytest.mark.parametrize("bad", [-1, True, "3", 1.5, None])
     def test_a_cap_below_zero_or_not_an_int_is_refused(self, bad):
@@ -423,8 +423,8 @@ class TestTheMakerCheckerExecutableIsTheFile:
             "checker_instructions",
         ]
         assert executable.requires.tools == "none"
-        assert set(executable.optional_callables) == {"config"}
-        assert executable.impl.endswith("MakerCheckerAgent")
+        assert set(executable.optional_callables) == set()
+        assert executable.impl == "fsm_llm.agents.agent.Agent"
 
     def test_the_file_is_in_the_shipped_order(self):
         assert "maker_checker" in pf.PATTERN_ORDER

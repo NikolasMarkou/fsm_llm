@@ -7,7 +7,7 @@ serves the shipped presets that no agent class stands behind, and ``pattern_adap
 ``fsm_llm.agents`` registers all three, so ``ExecutableRegistry().load_sources()`` serves the
 patterns by id without the engine importing this package.
 
-The agent is built PER RUN through ``create_agent`` (never through the class table directly) and
+The agent is built PER RUN through ``create_agent`` (never through the table directly) and
 no per-run state is kept on the executable.
 
 Interface contract:
@@ -17,34 +17,33 @@ Interface contract:
   (also taken by every pattern file; a mapping; the agent strips caller grant and run-output keys itself). ``requires.callables``
   lists the host objects the constructor NEEDS (``chain``, ``tools``, ...: ``_ROWS``), so a
   pattern that needs one is not ``launchable`` and serve and the monitor refuse it. The optional
-  objects of its row (``hitl``, ``config``, ``tools``, ``worker_factory``, ``memory``) are read
+  objects of its row (``hitl``, ``tools``, ``worker_factory``, ``memory``) are read
   from ``RunContext.callables`` when present. A name is the keyword of the pattern's
-  constructor; ``tools`` and ``config`` reach the parameters of ``create_agent``.
+  constructor; ``tools`` reaches the parameters of ``create_agent``. There is no ``config`` object
+  (plan f2de25c6 step 5.1): the limits of a run are the ``RunContext``'s.
 - ``PatternExecutable(pattern, envelope=...)``, a loaded pattern file: header, contract and
   requires come from the envelope. ``template_identity`` is the digest of the document (stable
   across releases, never of a task or an option) and there is no instance identity (the tool
-  text depends on the registry of the run). A run builds the packaged class (``agent_class``
-  given) or a ``PatternAgent`` for any other file. ``pins`` is accepted for the registry's call
+  text depends on the registry of the run). A run builds an ``Agent`` over the file (through
+  ``create_agent`` for a built-in id). ``pins`` is accepted for the registry's call
   and unused: code runs no retained instance.
-- Budgets and cancel: the token is checked before the run and, for an agent class with
-  ``takes_context`` (all but ``swarm`` and ``meta_builder``), between its
-  steps. A ``RunCancelledError``, raised or in the ``__cause__`` chain of the agent's error, ends
-  ``aborted/cancelled``. ``context.max_seconds`` narrows ``AgentConfig.timeout_seconds`` and
-  never widens the host's own; ``context.max_steps`` is a ``ValueError`` (set
-  ``max_iterations``). ``BudgetExhaustedError`` and ``AgentTimeoutError`` end
-  ``aborted/budget_spent``, with ``detail["shared_budget"]`` for a spent ``RunContext.budget``.
-  Any other error propagates.
-- What reaches the agent: one that takes a context is given the context itself (interface, event
-  log, token, shared ledger); ``meta_builder`` only the interface and
-  the event log; a swarm nothing (its members own theirs). ``tools`` and ``hitl`` come from
-  ``RunContext.callables``.
-- ``RunContext.instructions`` (operator text) is put IN FRONT of the host config's
-  ``instructions``. Over 2000 characters together raises ``ValidationError`` before any model
-  call.
-- The run is the agent's sync ``run`` on a worker thread (``aoffload``): a cancelled await
-  leaves the worker running.
-- Result: ``AgentResult.run_result()`` with ``detail["pattern"]`` and the identity of the call
-  (a template digest and no instance identity). For the meta-builder (a single ``run(task)``) the artifact is in ``outputs``, and an invalid one is ``failed`` with the
+- Budgets and cancel: the run is ``await agent.arun(...)``, the one native body of an ``Agent``
+  (no worker thread; a cancelled await rolls the turn back). The token is checked before the run and
+  between its steps; ``context.max_seconds`` narrows the agent's ``timeout_seconds`` (the agent takes
+  the context itself) and ``context.max_steps`` is a ``ValueError`` (build the agent with
+  ``max_iterations``). A spent budget ends ``aborted/budget_spent`` and a set token
+  ``aborted/cancelled``, as VALUES of the agent's result, with ``detail["shared_budget"]`` for a spent
+  ``RunContext.budget``; a ``RunCancelledError`` in the ``__cause__`` chain of an error the agent
+  raised is still a cancel. Any other error propagates.
+- What reaches the agent: an ``Agent`` is given the context itself (interface, event log, token,
+  shared ledger) and ``RunContext.instructions`` as its ``instructions``; ``meta_builder`` only
+  the interface and the event log; a swarm nothing (its members own theirs). ``tools`` and
+  ``hitl`` come from ``RunContext.callables``.
+- ``RunContext.instructions`` (operator text) becomes the agent's ``instructions``. Over 2000 characters
+  raises ``ValidationError`` before any model call.
+- Result: the agent's ``RunResult`` with ``detail["pattern"]`` and the identity of the call
+  (a template digest and no instance identity, no handle); ``outputs`` is the public context of an
+  ``Agent`` run (D-006 of plan f2de25c6). For the meta-builder (a single ``run(task)``) the artifact is in ``outputs``, and an invalid one is ``failed`` with the
   validation errors in ``detail``.
 - HITL: the executable never builds a ``HumanInTheLoop`` and never writes an approval grant. The
   host's ``hitl`` passes through unchanged and the agent's own gate stays the only place a grant
@@ -56,22 +55,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Literal
 
-from fsm_llm.agents import create_agent, fsm_definitions
+from fsm_llm.agents import Agent, create_agent, fsm_definitions
 from fsm_llm.agents.definitions import (
-    AgentConfig,
     MetaBuilderResult,
     config_with,
     default_agent_config,
-    model_or_placeholder,
 )
-from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_chain import CHAIN_DERIVED_OPTIONS
 from fsm_llm.agents.pattern_files import PATTERN_ORDER, load_envelope
-from fsm_llm.agents.pattern_inputs import pattern_fsm
-from fsm_llm.aio import aoffload
+from fsm_llm.agents.pattern_inputs import OPTIONAL_TOOLS, pattern_fsm
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.executable import (
     Capability,
@@ -110,31 +105,46 @@ class _Row:
 
 # One row per id of the ``pattern_agents`` namespace (a test holds the key sets equal).
 _ROWS: dict[str, _Row] = {
-    "react": _Row(("tools",), ("hitl", "config"), "some", (_TOOLS, _HITL)),
-    "rewoo": _Row(("tools",), ("config",), "some", (_TOOLS,)),
-    "debate": _Row(optional=("config",)),
-    "plan_execute": _Row(optional=("tools", "config")),
-    "prompt_chain": _Row(("chain",), ("config",)),
-    "self_consistency": _Row(optional=("config",)),
-    "orchestrator": _Row(optional=("tools", "worker_factory", "config")),
-    "adapt": _Row(optional=("tools", "config")),
-    "evaluator_optimizer": _Row(("evaluation_fn",), ("config",)),
-    "maker_checker": _Row(("maker_instructions", "checker_instructions"), ("config",)),
-    "reflexion": _Row(("tools",), ("hitl", "config"), "some", (_TOOLS, _HITL)),
+    "react": _Row(("tools",), ("hitl",), "some", (_TOOLS, _HITL)),
+    "rewoo": _Row(("tools",), (), "some", (_TOOLS,)),
+    "debate": _Row(),
+    "plan_execute": _Row(optional=("tools",)),
+    "prompt_chain": _Row(("chain",)),
+    "self_consistency": _Row(),
+    "orchestrator": _Row(optional=("tools", "worker_factory")),
+    "adapt": _Row(optional=("tools",)),
+    "evaluator_optimizer": _Row(("evaluation_fn",)),
+    "maker_checker": _Row(("maker_instructions", "checker_instructions")),
+    "reflexion": _Row(("tools",), ("hitl",), "some", (_TOOLS, _HITL)),
     "meta_builder": _Row(
-        optional=("config",),
         capabilities=(Capability.CONVERSATIONAL,),
         initial_context=False,
     ),
-    "swarm": _Row(("agents", "entry_agent"), ("config", "memory")),
-    "parallel_react": _Row(("tools",), ("config",), "some", (_TOOLS,)),
-    "native_fc": _Row(("tools",), ("config",), "some", (_TOOLS,)),
-    "verified_react": _Row(("tools",), ("hitl", "config"), "some", (_TOOLS, _HITL)),
-    "auto_memory": _Row(
-        ("tools",), ("hitl", "config", "memory"), "some", (_TOOLS, _HITL)
-    ),
-    "reasoning_react": _Row(("tools",), ("hitl", "config"), "some", (_TOOLS, _HITL)),
+    "swarm": _Row(("agents", "entry_agent"), ("memory",)),
+    "parallel_react": _Row(("tools",), (), "some", (_TOOLS,)),
+    "native_fc": _Row(("tools",), (), "some", (_TOOLS,)),
+    "verified_react": _Row(("tools",), ("hitl",), "some", (_TOOLS, _HITL)),
+    "auto_memory": _Row(("tools",), ("hitl", "memory"), "some", (_TOOLS, _HITL)),
+    "reasoning_react": _Row(("tools",), ("hitl",), "some", (_TOOLS, _HITL)),
 }
+
+#: The host objects a built-in pattern FILE reads when present beyond ``tools`` and ``hitl`` (which the
+#: file's own claims decide): the workers of ``orchestrator`` and the store of ``auto_memory``.
+_FILE_OPTIONAL: dict[str, tuple[str, ...]] = {
+    "orchestrator": ("worker_factory",),
+    "auto_memory": ("memory",),
+}
+
+
+#: The ``detail`` keys of an ``Agent`` result that a pattern executable never reported.
+_BODY_ONLY_DETAIL = frozenset({"steps", "final_state", "trace"})
+
+
+def _impl_of(build: Any) -> str:
+    """The dotted name of what ``create_agent`` builds for a built-in id: ``Agent`` for a file pattern
+    (the id is bound by a ``functools.partial``), else the class."""
+    cls = build.func if isinstance(build, partial) else build
+    return f"{cls.__module__}.{cls.__qualname__}"
 
 
 class PatternExecutable(CodeBackedExecutable):
@@ -142,30 +152,30 @@ class PatternExecutable(CodeBackedExecutable):
 
     refused_budgets = (
         "max_steps",
-    )  # `execute` refuses it: set `AgentConfig.max_iterations`
+    )  # `execute` refuses it: build the agent with `max_iterations`
 
     def __init__(
         self,
         pattern: str,
         *,
         envelope: PatternEnvelope | None = None,
-        agent_class: type | None = None,
+        builtin: bool = False,
         pins: Any = None,
     ) -> None:
         self.pattern = pattern
         self.envelope = envelope
-        self._agent_class = agent_class
+        # a built-in id is built by `create_agent` (which never consults a registry); any other file by `Agent`
+        self._builtin = builtin
         if envelope is not None:
-            self._init_from_file(envelope, agent_class)
+            self._init_from_file(envelope, builtin)
             return
         row = _ROWS[pattern]
-        cls = PATTERN_AGENTS.resolve(pattern)
         self._row = row
         outputs = ["artifact", "artifact_type"] if pattern == "meta_builder" else []
         super().__init__(
             id=pattern,
             kind="pattern",
-            impl=f"{cls.__module__}.{cls.__qualname__}",
+            impl=_impl_of(PATTERN_AGENTS.resolve(pattern)),
             contract=Contract(inputs=["task"], outputs=outputs),
             requires=Requires(tools=row.tools, callables=list(row.required)),
             capabilities=row.capabilities,
@@ -173,34 +183,35 @@ class PatternExecutable(CodeBackedExecutable):
             optional_callables=row.optional,
         )
 
-    def _init_from_file(
-        self, envelope: PatternEnvelope, agent_class: type | None
-    ) -> None:
+    def _init_from_file(self, envelope: PatternEnvelope, builtin: bool) -> None:
         """Header, contract and objects from a loaded pattern file.
 
         ``template_identity`` is the digest of the document (never of a release or a caller),
         the lifecycle is the document's, and the objects read are its ``requires.callables``
         plus the optional ``tools`` (when the file may use some), ``hitl`` (a file that claims
-        the capability), ``config`` and the ``optional_callables`` of the class.
+        the capability) and, for a built-in id, the optional objects of ``_FILE_OPTIONAL`` and the
+        tools of a pattern of ``OPTIONAL_TOOLS``.
         """
         required = tuple(envelope.requires.callables)
         some_tools = envelope.requires.tools not in ("none", [])
         optional = tuple(
             name
-            for name in ("tools", "hitl", "config")
+            for name in ("tools", "hitl")
             if name not in required
             and (name != "hitl" or Capability.HITL in envelope.capabilities)
             and (name != "tools" or some_tools)
         )
-        cls = agent_class or PatternAgent
-        # a class may name host objects it reads when present (orchestrator: worker_factory); a
-        # file's requires.callables are REQUIRED ones (D-018)
-        optional += tuple(getattr(cls, "optional_callables", ()))
+        if builtin:
+            # a pattern may name host objects it reads when present (orchestrator: worker_factory); a
+            # file's requires.callables are REQUIRED ones (D-018)
+            if envelope.id in OPTIONAL_TOOLS and "tools" not in optional:
+                optional += ("tools",)
+            optional += _FILE_OPTIONAL.get(envelope.id, ())
         self._row = _Row(required, optional)
         super().__init__(
             id=envelope.id,
             kind="pattern",
-            impl=f"{cls.__module__}.{cls.__qualname__}",
+            impl=_impl_of(Agent),
             contract=envelope.contract,
             requires=envelope.requires,
             capabilities=envelope.capabilities,
@@ -257,8 +268,8 @@ class PatternExecutable(CodeBackedExecutable):
     ) -> RunResult:
         if context.max_steps is not None:
             raise ValueError(
-                "max_steps is not a budget of an agent pattern: set "
-                "AgentConfig.max_iterations (the 'config' callable) instead"
+                "max_steps is not a budget of an agent pattern: build the agent with "
+                "max_iterations instead"
             )
         task = inputs["task"]
         if not isinstance(task, str):
@@ -268,21 +279,17 @@ class PatternExecutable(CodeBackedExecutable):
             raise ValueError("input 'initial_context' must be a mapping")
         agent = self._build(objects, context)
         try:
+            # DECISION plan-2026-12-09T152531-f2de25c6/D-029
+            # The run is the agent's own `arun`, awaited: a cancelled await rolls the turn back and
+            # no worker thread is left running (the sync `agent.run` is no longer offloaded). Do NOT run
+            # `agent.run` on a worker here, and do NOT map a stop back to an exception: an `Agent`
+            # returns `aborted/budget_spent` and `aborted/cancelled` itself (D-004).
             if self._row.initial_context:
-                outcome = await aoffload(
-                    agent.run, task, dict(seed) if seed is not None else None
+                outcome = await agent.arun(
+                    task, dict(seed) if seed is not None else None
                 )
             else:
-                outcome = await aoffload(agent.run, task)
-        except (BudgetExhaustedError, AgentTimeoutError) as error:
-            return self.stopped(
-                Status.ABORTED,
-                Reason.BUDGET_SPENT,
-                identity,
-                pattern=self.pattern,
-                error=type(error).__name__,
-                **context.ledger_detail(error),
-            )
+                outcome = await agent.arun(task)
         except Exception as error:
             # a cancel the agent wrapped in its own error is still a cancel (plan 7efd5cb4 D-005)
             if not any(isinstance(e, RunCancelledError) for e in cause_chain(error)):
@@ -293,67 +300,53 @@ class PatternExecutable(CodeBackedExecutable):
         return self._result(outcome, identity)
 
     def _build(self, objects: Mapping[str, Any], context: RunContext) -> Any:
-        """The agent of ONE run, built by ``create_agent`` from the resolved host objects."""
+        """The agent of ONE run, built by ``create_agent`` (a built-in id) or ``Agent`` (any other
+        file) from the resolved host objects."""
         kwargs = dict(objects)
         tools = kwargs.pop("tools", None)
-        config = kwargs.pop("config", None)
-        llm = context.resolve_llm()
-        swarm = self.pattern == "swarm"
-        if not swarm:
+        pattern = self.pattern
+        if pattern == "swarm":
+            # its members own their models: only the clock of the run is the swarm's own
+            if context.max_seconds is not None:
+                kwargs["timeout_seconds"] = context.max_seconds
+            return create_agent(pattern, tools, **kwargs)
+        if pattern == "meta_builder":
+            llm = context.resolve_llm()
             if llm is not None:
                 kwargs["llm_interface"] = llm
-            cls = PATTERN_AGENTS.get(self.pattern) or PatternAgent
-            if getattr(cls, "takes_context", False):
-                kwargs["context"] = context  # log, cancel and ledger
-            elif context.event_log is not None:
+            if context.event_log is not None:
                 kwargs["event_log"] = context.event_log
-        if context.max_seconds is not None or context.instructions:
-            # DECISION plan-2026-11-20T055240-ace7a8c8/D-068: a run budget NARROWS the host's own
-            # timeout and never widens it (the derive rule of `RunContext`); with no host config
-            # there is no host choice to keep. Do NOT assign `max_seconds` unconditionally.
-            if config is None:
-                config = (
-                    AgentConfig(model=model_or_placeholder())
-                    if swarm
-                    else default_agent_config(llm)
+            # DECISION plan-2026-11-20T055240-ace7a8c8/D-068: a run budget sets the agent's timeout and
+            # there is no host choice to keep. Do NOT assign `max_seconds` of a run that has none.
+            if context.max_seconds is not None:
+                kwargs["config"] = config_with(
+                    default_agent_config(llm), timeout_seconds=context.max_seconds
                 )
-                timeout = context.max_seconds
-            else:
-                timeout = (
-                    None
-                    if context.max_seconds is None
-                    else min(context.max_seconds, config.timeout_seconds)
-                )
-            updates: dict[str, Any] = {}
-            if timeout is not None:
-                updates["timeout_seconds"] = timeout
-            if context.instructions:
-                # the role's text goes IN FRONT of what the host configured (plan 32019baf step
-                # 15): the host's own instructions are kept, never replaced
-                host = config.instructions
-                updates["instructions"] = (
-                    f"{context.instructions}\n\n{host}"
-                    if host
-                    else context.instructions
-                )
-            config = config_with(config, **updates)
-        return self._make_agent(tools, config, kwargs)
-
-    def _make_agent(self, tools: Any, config: Any, kwargs: dict[str, Any]) -> Any:
-        """The agent of one run: the pattern's class built by ``create_agent``, or, for a file
-        that no class stands behind, a ``PatternAgent`` over its envelope."""
-        if self.envelope is not None and self._agent_class is None:
+            return create_agent(pattern, tools, **kwargs)
+        # an `Agent` takes the context itself (interface, log, token, ledger, `max_seconds`) and the
+        # operator's text of the role as its instructions
+        kwargs["context"] = context
+        if context.instructions:
+            kwargs["instructions"] = context.instructions
+        if self.envelope is not None and not self._builtin:
             registry = (
                 tools
                 if tools is None or isinstance(tools, ToolRegistry)
                 else registry_from(tools)
             )
-            return PatternAgent(self.envelope, tools=registry, config=config, **kwargs)
-        return create_agent(self.pattern, tools, config=config, **kwargs)
+            return Agent(self.envelope, registry, **kwargs)
+        return create_agent(pattern, tools, **kwargs)
 
     def _result(self, outcome: Any, identity: Identity) -> RunResult:
-        base = outcome.run_result()
-        detail = {"kind": self.kind, "pattern": self.pattern, **base.detail}
+        base = outcome if isinstance(outcome, RunResult) else outcome.run_result()
+        # the facts that no pattern executable result ever carried stay out (`steps` and `final_state` of
+        # the engine body, the `trace` of the agent): the `detail` of a pattern run keeps its keys (a frozen
+        # parity row holds them)
+        detail = {
+            **{k: v for k, v in base.detail.items() if k not in _BODY_ONLY_DETAIL},
+            "kind": self.kind,
+            "pattern": self.pattern,
+        }
         status, outputs = base.status, base.outputs
         if isinstance(outcome, MetaBuilderResult):
             outputs = {
@@ -387,9 +380,7 @@ def builtin_executables() -> list[PatternExecutable]:
     A pattern with a shipped file (``pattern_files.PATTERN_ORDER``) is served by its file.
     """
     shipped = {
-        name: PatternExecutable(
-            name, envelope=load_envelope(name), agent_class=PATTERN_AGENTS.resolve(name)
-        )
+        name: PatternExecutable(name, envelope=load_envelope(name), builtin=True)
         for name in PATTERN_ORDER
         if name in PATTERN_AGENTS
     }
@@ -400,7 +391,7 @@ def builtin_executables() -> list[PatternExecutable]:
 
 
 def preset_executables() -> list[PatternExecutable]:
-    """One executable per shipped preset with no agent class: a ``PatternAgent`` runs it and
+    """One executable per shipped preset no ``create_agent`` id names: an ``Agent`` runs it and
     ``contract.input_templates`` render the caller's arguments.
     """
     return [

@@ -2474,6 +2474,16 @@
       "delta": 1,
       "reason": "plan f2de25c6 step 4.1 adds the anchor D-026 above Agent.arun (the run-hook seam)",
       "token": "plan-2026-12-09T152531-f2de25c6/D-026"
+    },
+    {
+      "delta": 2,
+      "reason": "plan f2de25c6 step 5.1 (D-029, D-031): two new anchor tokens of D-029 (the pattern executable awaits agent.arun in agents/executables.py; the swarm reads its members through outputs and detail in agents/swarm.py) and one of D-031 (the monitor reads the result of an agent as a RunResult); no anchor lost",
+      "token": "plan-2026-12-09T152531-f2de25c6/D-029"
+    },
+    {
+      "delta": 1,
+      "reason": "plan f2de25c6 step 5.1 (D-029, D-031): two new anchor tokens of D-029 (the pattern executable awaits agent.arun in agents/executables.py; the swarm reads its members through outputs and detail in agents/swarm.py) and one of D-031 (the monitor reads the result of an agent as a RunResult); no anchor lost",
+      "token": "plan-2026-12-09T152531-f2de25c6/D-031"
     }
   ]
 }

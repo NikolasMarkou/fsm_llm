@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import PromptChainAgent, create_agent
+from fsm_llm.agents import Agent, PromptChainAgent, create_agent
 from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, StopReason
 from fsm_llm.agents.definitions import AgentConfig, ChainStep
@@ -112,7 +112,7 @@ class TestPromptChainIsAPatternAgent:
         agent = _agent(chain)
         assert agent.chain == chain and agent.chain is not chain
         assert not accepts_tools(PromptChainAgent)
-        assert type(create_agent("prompt_chain", chain=chain)) is PromptChainAgent
+        assert type(create_agent("prompt_chain", chain=chain)) is Agent
 
     def test_the_shipped_file_is_a_graph_with_no_handler(self):
         envelope = load_envelope("prompt_chain")
@@ -595,7 +595,7 @@ class TestTheFileAndItsDefaults:
         row = next(e for e in builtin_executables() if e.id == "prompt_chain")
 
         assert row.requires.callables == ["chain"]
-        assert row.impl.endswith("PromptChainAgent")
+        assert row.impl == "fsm_llm.agents.agent.Agent"
         assert list(row.preview_definition()["states"]) == [
             "step_0",
             "step_1",

@@ -862,7 +862,7 @@ fsm_llm.engine.executables.ExecutableRegistry class
   def source_of(self, id: str) -> str | None
   def unpin(self, executable: Executable) -> None
 fsm_llm.engine.executables.FsmBodyExecutable class
-  def __init__(self, envelope: ExecutableEnvelope, *, tools: Any = None, pins: PinSink | None = None, approver: Any = None) -> None
+  def __init__(self, envelope: ExecutableEnvelope, *, tools: Any = None, pins: PinSink | None = None, approver: Any = None, roles: Any = None) -> None
   def arun(self, inputs: Mapping[str, Any], *, context: RunContext | None = None) -> RunResult
   property capabilities
   property contract
@@ -1124,7 +1124,7 @@ fsm_llm.core.definitions.schema.parse_version def(text: object) -> tuple[int, in
 fsm_llm.agents.ADaPTAgent class(PatternAgent)
   def __init__(self, tools: ToolRegistry | None = None, config: AgentConfig | None = None, max_depth: int = 3, **api_kwargs: Any) -> None
 fsm_llm.agents.Agent class(AgentVerdict, AgentRunContext)
-  def __init__(self, pattern: str | PatternEnvelope, tools: ToolRegistry | None = None, *, hitl: HumanInTheLoop | None = None, llm_interface: Any = None, context: RunContext | None = None, event_log: Any = None, model: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_iterations: int | None = None, timeout_seconds: float | None = None, max_history_size: int | None = None, enable_prompt_cache: bool = False, transition_config: Any = None, instructions: str | None = None, output_schema: type | None = None, verification_fn: Callable[..., Any] | None = None, force_final_tool: str | None = None, reflect_every_n: int | None = None, seed: int | None = None, auto_summarize_after: int | None = None, handler_timeout: float | None = None, options: Mapping[str, Any] | None = None, **pattern_kwargs: Any) -> None
+  def __init__(self, pattern: str | PatternEnvelope, tools: ToolRegistry | None = None, *, hitl: HumanInTheLoop | None = None, llm_interface: Any = None, context: RunContext | None = None, event_log: Any = None, model: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_iterations: int | None = None, timeout_seconds: float | None = None, max_history_size: int | None = None, enable_prompt_cache: bool = False, transition_config: Any = None, instructions: str | None = None, output_schema: type | None = None, verification_fn: Callable[..., Any] | None = None, force_final_tool: str | None = None, reflect_every_n: int | None = None, seed: int | None = None, auto_summarize_after: int | None = None, handler_timeout: float | None = None, handlers: Sequence[Any] | None = None, roles: Any = None, options: Mapping[str, Any] | None = None, **pattern_kwargs: Any) -> None
   def arun(self, task: str, initial_context: dict[str, Any] | None = None) -> RunResult
   def parsed(self, result: RunResult) -> BaseModel | None
   def run(self, task: str, initial_context: dict[str, Any] | None = None) -> RunResult
@@ -1308,6 +1308,7 @@ fsm_llm.agents.MemorySessionStore class(SessionStore)
 fsm_llm.agents.MetaBuilderAgent class
   def __init__(self, config: AgentConfig | None = None, *, registry: ExecutableRegistry | None = None, allow_executables: Iterable[str] = (), roles: RoleFacts | None = None, **api_kwargs: Any) -> None
   def adopt(self, artifact: dict[str, Any], *, artifact_type: ArtifactType | str, spec: str | None = None, requirements: Iterable[str] = (), warnings: Iterable[str] = (), is_valid: bool = True) -> None
+  def arun(self, task: str, initial_context: dict[str, Any] | None = None, *, artifact_type: ArtifactType | str | None = None) -> MetaBuilderResult
   def get_draft(self) -> MetaDraft | None
   def get_internal_state(self) -> dict[str, Any]
   def get_result(self) -> MetaBuilderResult
@@ -1451,12 +1452,13 @@ fsm_llm.agents.StopReason class(str, Enum)
   StopReason.GATE_FAILED = 'gate_failed'
   StopReason.ENDED = 'ended'
   StopReason.TRUNCATED = 'truncated'
-fsm_llm.agents.SwarmAgent class(BaseAgent)
-  def __init__(self, agents: dict[str, BaseAgent], entry_agent: str, max_handoffs: int = 10, memory: WorkingMemory | None = None, config: AgentConfig | None = None) -> None
-  def add_agent(self, name: str, agent: BaseAgent) -> SwarmAgent
+fsm_llm.agents.SwarmAgent class
+  def __init__(self, agents: dict[str, Any], entry_agent: str, max_handoffs: int = 10, memory: WorkingMemory | None = None, *, timeout_seconds: float = 300.0) -> None
+  def add_agent(self, name: str, agent: Any) -> SwarmAgent
   property agents
+  def arun(self, task: str, initial_context: dict[str, Any] | None = None) -> RunResult
   property entry_agent
-  def run(self, task: str, initial_context: dict[str, Any] | None = None) -> AgentResult
+  def run(self, task: str, initial_context: dict[str, Any] | None = None) -> RunResult
 fsm_llm.agents.ToolAnnotations class(BaseModel)
   field read_only: bool | None = None
   field destructive: bool | None = None
@@ -1520,7 +1522,7 @@ fsm_llm.agents.WorkflowArtifactBuilder class(DocumentBuilder)
   def validate_complete(self) -> list[str]
   def validate_partial(self) -> list[str]
 fsm_llm.agents.augment_task_with_memories def(task: str, memory: MemoryBackend, recall_k: int = 3, header: str = '[Relevant things you remember]', min_score: float = 0.0) -> str
-fsm_llm.agents.create_agent def(pattern: str = 'react', tools: list | ToolRegistry | None = None, *, registry: ExecutableRegistry | None = None, config: AgentConfig | None = None, system_prompt: str | None = None, **kwargs)
+fsm_llm.agents.create_agent def(pattern: str = 'react', tools: list | ToolRegistry | None = None, *, registry: ExecutableRegistry | None = None, **settings)
 fsm_llm.agents.create_memory_tools def(memory: WorkingMemory) -> list[ToolDefinition]
 fsm_llm.agents.create_okf_tools def(bundle: OKFBundle, *, registry: ToolRegistry | None = None, include_deprecated: bool = False) -> ToolRegistry
 fsm_llm.agents.create_semantic_memory_tools def(store: SemanticMemoryStore, top_k: int = 5) -> list[ToolDefinition]

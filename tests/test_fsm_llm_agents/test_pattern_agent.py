@@ -14,11 +14,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from fsm_llm.agents import ReactAgent, create_agent
+from fsm_llm.agents import Agent, ReactAgent, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_inputs as pi
 from fsm_llm.agents.base import BaseAgent, accepts_tools
-from fsm_llm.agents.definitions import AgentResult, AgentTrace
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.run_hooks import HookContext
 from fsm_llm.core.codes import Status
@@ -30,6 +29,7 @@ from fsm_llm.core.definitions.executable import (
 )
 from fsm_llm.core.definitions.executable_instance import identity_of
 from fsm_llm.core.names import NameRegistry
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableError, ExecutableRegistry
 from tests import pattern_runs as runs
@@ -103,7 +103,7 @@ class TestReactIsAPatternAgent:
         assert isinstance(agent, PatternAgent) and isinstance(agent, BaseAgent)
         assert agent.use_classification is False
         assert accepts_tools(ReactAgent) and accepts_tools(PatternAgent)
-        assert type(create_agent("react", runs._tools())) is ReactAgent
+        assert type(create_agent("react", runs._tools())) is Agent
 
     def test_an_empty_registry_is_refused_before_anything_else(self):
         with pytest.raises(AgentError, match="empty tool registry"):
@@ -376,7 +376,7 @@ class TestTheReactExecutableIsTheFile:
         assert executable.requires.tools == "some"
         assert list(executable.requires.callables) == ["tools"]
         assert [c.value for c in executable.capabilities] == ["tools", "hitl"]
-        assert executable.optional_callables == ("hitl", "config")
+        assert executable.optional_callables == ("hitl",)
         assert executable.lifecycle.value == "builtin"
 
     def test_the_template_identity_ignores_the_release_and_any_caller(
@@ -389,21 +389,20 @@ class TestTheReactExecutableIsTheFile:
 
         assert self._exe().template_identity == before
 
-    def test_it_is_built_from_the_packaged_class_so_a_patched_run_intercepts(
+    def test_it_is_built_by_create_agent_so_a_patched_arun_intercepts(
         self, monkeypatch
     ):
         seen: list[str] = []
 
-        def fake_run(self: Any, task: str, initial_context: Any = None) -> Any:
+        async def fake_run(
+            self: Any, task: str, initial_context: Any = None
+        ) -> RunResult:
             seen.append(task)
-            return AgentResult(
-                answer="patched",
-                trace=AgentTrace(),
-                final_context={},
-                stop_reason="answered",
+            return RunResult(
+                status=Status.OK, answer="patched", detail={"stop_reason": "answered"}
             )
 
-        monkeypatch.setattr(ReactAgent, "run", fake_run)
+        monkeypatch.setattr(Agent, "arun", fake_run)
 
         result = self._exe().run(
             {"task": "go"},

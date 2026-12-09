@@ -17,9 +17,9 @@ from pydantic import ValidationError
 
 from fsm_llm import ModelNotConfiguredError
 from fsm_llm.agents import (
+    Agent,
     AgentConfig,
     AgentError,
-    DebateAgent,
     NativeFunctionCallingReactAgent,
     ReactAgent,
     ToolRegistry,
@@ -43,29 +43,31 @@ def _registry() -> ToolRegistry:
 
 class TestCreateAgentPatternFirst:
     def test_positional_pattern_builds_that_pattern(self):
-        assert isinstance(create_agent("debate"), DebateAgent)
+        agent = create_agent("debate")
+
+        assert type(agent) is Agent and agent.envelope.id == "debate"
 
     def test_positional_pattern_and_tools(self):
         agent = create_agent("react", [_search])
 
-        assert isinstance(agent, ReactAgent)
+        assert type(agent) is Agent and agent.envelope.id == "react"
         assert agent.tools.list_tools()[0].name == "_search"
 
     @pytest.mark.parametrize(
-        ("name", "cls"),
-        [("debate ", DebateAgent), (" React", ReactAgent), ("DEBATE", DebateAgent)],
+        ("name", "pattern"),
+        [("debate ", "debate"), (" React", "react"), ("DEBATE", "debate")],
     )
-    def test_pattern_names_are_stripped_and_lowercased(self, name, cls):
+    def test_pattern_names_are_stripped_and_lowercased(self, name, pattern):
         # Fix 24.1 (review api #4): "debate " and " React" name a pattern.
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             agent = (
                 create_agent(name, [_search])
-                if cls is ReactAgent
+                if pattern == "react"
                 else (create_agent(name))
             )
 
-        assert type(agent) is cls
+        assert type(agent) is Agent and agent.envelope.id == pattern
         assert agent.config.instructions is None
 
     @pytest.mark.parametrize("name", ["debat", "Reactt", "x" * 32])
@@ -75,47 +77,41 @@ class TestCreateAgentPatternFirst:
             with pytest.raises(ValueError, match=r"Available:.*'debate'"):
                 create_agent(name)
 
-    def test_system_prompt_keyword_sets_instructions(self):
-        agent = create_agent("debate", system_prompt="Be terse.")
+    def test_instructions_keyword_sets_instructions(self):
+        agent = create_agent("debate", instructions="Be terse.")
 
         assert agent.config.instructions == "Be terse."
 
-    def test_system_prompt_keeps_config_fields_without_mutating_it(self):
-        config = AgentConfig(max_iterations=4, model="mock/m")
-        agent = create_agent("debate", config=config, system_prompt="Be terse.")
-
-        assert (agent.config.max_iterations, agent.config.model) == (4, "mock/m")
-        assert agent.config.instructions == "Be terse."
-        assert config.instructions is None
-
-    def test_conflicting_instructions_raise(self):
-        with pytest.raises(ValueError, match="once"):
-            create_agent(
-                "debate",
-                config=AgentConfig(instructions="A"),
-                system_prompt="B",
-            )
+    @pytest.mark.parametrize("removed", ["config", "system_prompt"])
+    def test_the_removed_keywords_are_refused_by_name(self, removed):
+        """Plan f2de25c6 step 5.1: ``create_agent`` has no ``config=`` and no ``system_prompt=``; the
+        settings are the keywords of ``Agent``. Red on the parent: both were accepted."""
+        with pytest.raises(TypeError, match=removed):
+            create_agent("debate", **{removed: "x"})
 
     def test_a_pattern_without_tools_refuses_them(self):
         with pytest.raises(TypeError, match="does not take tools"):
             create_agent("debate", [_search])
 
-    def test_a_model_keyword_is_refused(self):
-        """The model is an ``AgentConfig`` field, never a stray keyword."""
-        with pytest.raises(TypeError, match="model"):
-            create_agent("debate", model="mock/m")
+    def test_an_empty_tool_list_is_no_tools_for_a_pattern_without_tools(self):
+        assert type(create_agent("debate", [])) is Agent
 
-    @pytest.mark.parametrize("pattern", ["swarm", "meta_builder"])
-    def test_system_prompt_on_pattern_without_prompts_raises(self, pattern):
-        with pytest.raises(ValueError, match="does not use system_prompt"):
-            create_agent(pattern, system_prompt="Be terse.")
+    def test_a_model_keyword_is_the_agents_setting(self):
+        """``model`` is a setting of ``Agent``: it builds the interface when none is given."""
+        assert create_agent("debate", model="mock/m").config.model == "mock/m"
+
+    def test_instructions_on_the_swarm_is_refused(self):
+        """A swarm has no prompts of its own: its members hold their instructions."""
+        with pytest.raises(TypeError, match="instructions"):
+            create_agent(
+                "swarm", agents={"a": object()}, entry_agent="a", instructions="x"
+            )
 
     def test_native_fc_takes_instructions_as_system_policy(self):
-        agent = create_agent("native_fc", [_search], system_prompt="Rule 1.")
+        agent = create_agent("native_fc", [_search], instructions="Rule 1.")
 
-        assert isinstance(agent, NativeFunctionCallingReactAgent)
+        assert type(agent) is Agent and agent.envelope.id == "native_fc"
         assert agent.system_policy == "Rule 1."
-        assert agent._system_message().endswith("\n\nRule 1.")
 
 
 class TestNativeFcPolicyPrecedence:
@@ -301,9 +297,8 @@ class TestStaticAll:
         assert "ReasoningReactAgent" in agents.__all__
         assert agents.StopReason is StopReason
         assert "StopReason" in agents.__all__
-        assert type(create_agent("reasoning_react", [_search])).__name__ == (
-            "ReasoningReactAgent"
-        )
+        agent = create_agent("reasoning_react", [_search])
+        assert type(agent) is Agent and agent._agent_type == "reasoning_react"
 
 
 class TestCoreOwnsTypedFieldsAndKeyClearing:
@@ -370,9 +365,7 @@ class TestInertParametersRemoved:
     def test_swarm_agent_documented_parameters_still_work(self):
         from fsm_llm.agents.swarm import SwarmAgent
 
-        swarm = SwarmAgent(
-            {"a": self._agent()}, "a", 3, None, AgentConfig(max_iterations=2)
-        )
+        swarm = SwarmAgent({"a": self._agent()}, "a", 3, None, timeout_seconds=2.0)
 
         assert swarm.entry_agent == "a"
 

@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import ReflexionAgent, create_agent
+from fsm_llm.agents import Agent, ReflexionAgent, create_agent
 from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.pattern_agent import PatternAgent
@@ -42,7 +42,7 @@ class TestReflexionIsAPatternAgent:
         assert agent.max_reflections == 2 and agent._graph is True
         assert not hasattr(agent, "evaluation_fn")
         assert accepts_tools(ReflexionAgent)
-        assert type(create_agent("reflexion", runs._tools())) is ReflexionAgent
+        assert type(create_agent("reflexion", runs._tools())) is Agent
 
     def test_the_evaluation_function_is_refused_by_name_and_never_dropped(self):
         with pytest.raises(AgentError, match=r"evaluation_fn=\) was removed"):
@@ -128,7 +128,7 @@ class TestTheReflexionExecutableIsTheFile:
         executable = self._exe()
 
         assert executable.template_identity
-        assert executable.optional_callables == ("hitl", "config")
+        assert executable.optional_callables == ("hitl",)
         assert list(executable.requires.callables) == ["tools"]
         assert [c.value for c in executable.capabilities] == ["tools", "hitl"]
 

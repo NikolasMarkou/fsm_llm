@@ -16,13 +16,8 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import (
-    EvaluatorOptimizerAgent,
-    ReactAgent,
-    create_agent,
-)
+from fsm_llm.agents import Agent, create_agent
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import InstantiationError
@@ -66,18 +61,18 @@ def _registry(*docs: dict[str, Any]) -> ExecutableRegistry:
 
 
 def _make(pattern: str, registry: ExecutableRegistry | None, **kw: Any) -> Any:
-    kw.setdefault("config", runs._config())
+    kw.setdefault("max_iterations", 5)
     kw.setdefault("llm_interface", runs.ScriptedModel())
     return create_agent(pattern, kw.pop("tools", None), registry=registry, **kw)
 
 
 class TestAUserFileThroughCreateAgent:
-    def test_the_id_builds_a_pattern_agent_over_the_file(self):
+    def test_the_id_builds_an_agent_over_the_file(self):
         registry = _registry(_loop_doc())
 
         agent = _make("user.loop", registry, tools=runs._tools())
 
-        assert type(agent) is PatternAgent
+        assert type(agent) is Agent
         assert agent.envelope.id == "user.loop"
         assert agent.tools is not None
 
@@ -97,7 +92,7 @@ class TestAUserFileThroughCreateAgent:
 
         assert result.success and result.status is Status.OK
         assert executions and set(executions) == {"search"}
-        assert result.run_result().detail["tools_used"] == ["search"]
+        assert result.detail["tools_used"] == ["search"]
 
     def test_a_file_in_a_directory_is_found_by_a_registry_built_from_paths(
         self, tmp_path: Path
@@ -109,12 +104,12 @@ class TestAUserFileThroughCreateAgent:
         registry = ExecutableRegistry.from_paths([tmp_path])
         agent = _make("user.loop", registry, tools=runs._tools())
 
-        assert type(agent) is PatternAgent
+        assert type(agent) is Agent
 
-    def test_a_list_of_functions_and_system_prompt_reach_the_agent(self):
+    def test_a_list_of_functions_and_instructions_reach_the_agent(self):
         registry = _registry(_loop_doc())
 
-        agent = _make("user.loop", registry, tools=[_lookup], system_prompt="Be brief.")
+        agent = _make("user.loop", registry, tools=[_lookup], instructions="Be brief.")
 
         assert agent.config.instructions == "Be brief."
         assert agent.tools.tool_names == ["_lookup"]
@@ -126,10 +121,10 @@ class TestAUserFileThroughCreateAgent:
             "user.static",
             registry,
             options={"max_refinements": 1},
-            callables={"evaluation_fn": lambda *a: None},
+            evaluation_fn=lambda *a: None,
         )
 
-        assert type(agent) is PatternAgent
+        assert type(agent) is Agent
         assert agent._options == {
             "max_refinements": 1,
             "evaluation_context_keys": [],
@@ -165,7 +160,7 @@ class TestFailClosedThroughTheEntry:
             tools=runs._tools(flagged=True),
             hitl=runs._hitl(),
         )
-        assert type(built) is PatternAgent
+        assert type(built) is Agent
 
     def test_a_hitl_given_to_a_file_with_no_approval_variant_runs_nothing(self):
         registry = _registry(_loop_doc())
@@ -184,24 +179,26 @@ class TestFailClosedThroughTheEntry:
 
     def test_a_tool_free_file_refuses_tools_and_takes_an_empty_list(self):
         registry = _registry(_static_doc())
-        callables = {"evaluation_fn": lambda *a: None}
+        evaluate = {"evaluation_fn": lambda *a: None}
 
         with pytest.raises(TypeError, match="does not take tools"):
-            _make("user.static", registry, tools=[_lookup], callables=callables)
-        agent = _make("user.static", registry, tools=[], callables=callables)
-        assert type(agent) is PatternAgent and agent.tools is None
+            _make("user.static", registry, tools=[_lookup], **evaluate)
+        agent = _make("user.static", registry, tools=[], **evaluate)
+        assert type(agent) is Agent and agent.tools is None
 
 
 class TestBuiltInsAndTheTable:
     def test_a_registry_lacking_react_still_builds_react(self):
         for registry in (None, ExecutableRegistry(), _registry(_loop_doc())):
             agent = _make("react", registry, tools=runs._tools())
-            assert type(agent) is ReactAgent
+            assert type(agent) is Agent and agent.envelope.id == "react"
 
     def test_every_built_in_id_resolves_through_the_namespace(self):
-        for name, cls in PATTERN_AGENTS.items():
-            assert PATTERN_AGENTS.resolve(name) is cls
-        assert PATTERN_AGENTS.get("react") is ReactAgent
+        for name, build in PATTERN_AGENTS.items():
+            assert PATTERN_AGENTS.resolve(name) is build
+        # a file pattern is `Agent` with its id bound (a name registry takes one object per name)
+        react = PATTERN_AGENTS.get("react")
+        assert react.func is Agent and react.args == ("react",)
         assert len(PATTERN_AGENTS.list()) == len(set(PATTERN_AGENTS.list()))
 
     def test_normalisation_of_a_built_in_name_is_kept_and_the_registry_is_not_read(
@@ -211,14 +208,14 @@ class TestBuiltInsAndTheTable:
 
         agent = _make(" Evaluator_Optimizer ", registry, evaluation_fn=lambda *a: None)
 
-        assert type(agent) is EvaluatorOptimizerAgent
+        assert type(agent) is Agent and agent.envelope.id == "evaluator_optimizer"
 
     def test_a_user_file_named_like_a_built_in_never_replaces_it(self):
         registry = _registry(_loop_doc("react"))
 
         agent = _make("react", registry, tools=runs._tools())
 
-        assert type(agent) is ReactAgent
+        assert type(agent) is Agent and agent.envelope.id == "react"
 
     def test_the_unknown_id_error_lists_built_ins_and_the_registry_ids(self):
         registry = _registry(_loop_doc())
@@ -322,10 +319,8 @@ class TestTheSharedDirectoryHelper:
         err = capsys.readouterr().err.splitlines()
         assert len(err) == 1 and "react.json" in err[0] and "react" in err[0]
         assert registry.get("react").envelope.capabilities != shadow["capabilities"]
-        assert (
-            type(create_agent("react", runs._tools(), registry=registry, **_kw()))
-            is ReactAgent
-        )
+        built = create_agent("react", runs._tools(), registry=registry, **_kw())
+        assert type(built) is Agent and built.envelope.id == "react"
 
     def test_a_file_that_differs_from_a_built_in_only_in_case_is_refused_with_one_warning(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -386,4 +381,4 @@ class TestTheSharedDirectoryHelper:
 
 
 def _kw() -> dict[str, Any]:
-    return {"config": runs._config(), "llm_interface": runs.ScriptedModel()}
+    return {"max_iterations": 5, "llm_interface": runs.ScriptedModel()}

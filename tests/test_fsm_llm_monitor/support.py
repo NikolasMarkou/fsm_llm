@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import sys
-from types import SimpleNamespace
 from unittest import mock
 
 import pytest
 
+from fsm_llm.core.codes import Status
+from fsm_llm.core.results import RunResult
 from fsm_llm.monitor import __main__ as monitor_main
 from fsm_llm.monitor.definitions import MonitorConfig
 from fsm_llm.monitor.instance_manager import InstanceManager
@@ -38,9 +39,7 @@ class QuickAgent:
         pass
 
     def run(self, task):
-        return SimpleNamespace(
-            success=True, answer="done", trace=None, final_context={}
-        )
+        return RunResult(status=Status.OK, answer="done")
 
 
 def server_package_modules() -> list:

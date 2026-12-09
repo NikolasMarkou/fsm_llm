@@ -16,21 +16,19 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import create_agent
+from fsm_llm.agents import Agent, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_primitives as pp
-from fsm_llm.agents.base import accepts_tools
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.rewoo_plan import execute_plans
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import (
-    PATTERN_AGENTS,
     namespace_resolver,
 )
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
+from tests.test_fsm_llm_agents.agent_preview_cells import takes_tools
 
 _AGENTS_DIR = Path(pp.__file__).parent
 _WORDING = "no human-in-the-loop approval"
@@ -60,7 +58,7 @@ _TOOL = {"rewoo": "danger", "native_fc": "sample"}
 def _make(doc: dict[str, Any], tools: ToolRegistry | None, **kw: Any) -> Any:
     registry = ExecutableRegistry()
     registry.add_document(doc)
-    kw.setdefault("config", runs._config())
+    kw.setdefault("max_iterations", 5)
     kw.setdefault("llm_interface", runs.ScriptedModel())
     return create_agent(doc["id"], tools, registry=registry, **kw)
 
@@ -106,8 +104,10 @@ class TestAFileThatListsToolsByName:
 
         agent = _make(_file(pattern, [tool]), tools)
 
-        assert type(agent) is PatternAgent
-        assert agent._executes_tools is True
+        assert type(agent) is Agent
+        assert (
+            agent.envelope.requires.tools != "none"
+        )  # the file claims tools: the refusals apply
 
     def test_a_list_claim_alone_refuses_a_flagged_tool_even_with_no_runner_bound(self):
         """``requires.tools`` that is not ``none`` says the file uses tools: the claim is enough to refuse."""
@@ -129,7 +129,7 @@ class TestTheFactoriesFailClosedThemselves:
 
 
 class TestTheRewooGraphHasNoApprovalPath:
-    """A plain ``PatternAgent`` and a preset get the same refusals as ``REWOOAgent``."""
+    """A plain ``Agent`` over the file and a preset get the same refusals as ``create_agent('rewoo')``."""
 
     def _preset(self) -> dict[str, Any]:
         return {
@@ -143,10 +143,10 @@ class TestTheRewooGraphHasNoApprovalPath:
         }
 
     def _build(self, how: str, tools: ToolRegistry, **kw: Any) -> Any:
-        kw.setdefault("config", runs._config())
+        kw.setdefault("max_iterations", 5)
         kw.setdefault("llm_interface", runs.ScriptedModel())
         if how == "plain":
-            return PatternAgent(pf.load_envelope("rewoo"), tools=tools, **kw)
+            return Agent(pf.load_envelope("rewoo"), tools, **kw)
         registry = ExecutableRegistry()
         registry.load_sources()
         registry.add_document(self._preset())
@@ -179,7 +179,7 @@ class TestTheRewooGraphHasNoApprovalPath:
     def test_a_preset_runs_the_plan(self):
         result = self._build("preset", runs._tools()).run("go")
 
-        assert result.final_context["evidence"] == {"E1": "result"}
+        assert result.outputs["evidence"] == {"E1": "result"}
 
 
 class TestTheUngatedRunnersAreKnown:
@@ -248,10 +248,10 @@ class TestAModelOriginPreset:
 
         assert envelope is not None, report.errors
         with pytest.raises(AgentError, match=_WORDING):
-            PatternAgent(
+            Agent(
                 envelope,
-                tools=_danger_registry(),
-                config=runs._config(),
+                _danger_registry(),
+                max_iterations=5,
                 llm_interface=runs.ScriptedModel(),
             )
 
@@ -277,8 +277,7 @@ def _builtin() -> dict[str, Any]:
 class TestEveryShippedFileStillBuilds:
     @pytest.mark.parametrize("pattern", pf.PATTERN_ORDER)
     def test_the_shipped_pattern_builds_with_unflagged_tools(self, pattern: str):
-        cls = PATTERN_AGENTS.get(pattern)
-        tools = runs._tools() if cls is None or accepts_tools(cls) else None
+        tools = runs._tools() if takes_tools(pattern) else None
         kw: dict[str, Any] = {}
         if pattern == "evaluator_optimizer":
             kw["evaluation_fn"] = lambda *a: None
@@ -292,7 +291,7 @@ class TestEveryShippedFileStillBuilds:
             pattern,
             tools,
             registry=registry,
-            config=runs._config(),
+            max_iterations=5,
             llm_interface=runs.ScriptedModel(),
             **kw,
         )

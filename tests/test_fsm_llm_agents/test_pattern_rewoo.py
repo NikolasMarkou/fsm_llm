@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import REWOOAgent, create_agent
+from fsm_llm.agents import Agent, REWOOAgent, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages
@@ -74,7 +74,7 @@ class TestRewooIsAPatternAgent:
         assert accepts_tools(REWOOAgent)
         agent = _agent()
         assert agent.tools is not None and agent._agent_type == "rewoo"
-        assert type(create_agent("rewoo", runs._tools())) is REWOOAgent
+        assert type(create_agent("rewoo", runs._tools())) is Agent
 
     def test_hitl_is_a_type_error_as_for_every_pattern_with_no_approval_path(self):
         with pytest.raises(TypeError, match="REWOOAgent does not accept"):

@@ -259,15 +259,15 @@ class TestCreateAgent:
             return "results"
 
         agent = create_agent(tools=[search])
-        from fsm_llm.agents import ReactAgent
+        from fsm_llm.agents import Agent
 
-        assert isinstance(agent, ReactAgent)
+        assert isinstance(agent, Agent) and agent.envelope.id == "react"
 
     def test_create_debate_agent(self):
-        from fsm_llm.agents import DebateAgent, create_agent
+        from fsm_llm.agents import Agent, create_agent
 
         agent = create_agent(pattern="debate")
-        assert isinstance(agent, DebateAgent)
+        assert isinstance(agent, Agent) and agent.envelope.id == "debate"
 
     def test_create_with_registry(self):
         from fsm_llm.agents import ToolRegistry, create_agent
@@ -284,14 +284,13 @@ class TestCreateAgent:
             create_agent(pattern="nonexistent")
 
     def test_create_with_config(self):
-        from fsm_llm.agents import AgentConfig, create_agent
+        from fsm_llm.agents import create_agent
 
-        config = AgentConfig(max_iterations=5)
-        agent = create_agent(pattern="debate", config=config)
+        agent = create_agent(pattern="debate", max_iterations=5)
         assert agent.config.max_iterations == 5
 
     def test_create_parallel_react_agent(self):
-        from fsm_llm.agents import ParallelReactAgent, create_agent
+        from fsm_llm.agents import Agent, create_agent
         from fsm_llm.tools import tool
 
         @tool
@@ -300,10 +299,10 @@ class TestCreateAgent:
             return "results"
 
         agent = create_agent(pattern="parallel_react", tools=[search])
-        assert isinstance(agent, ParallelReactAgent)
+        assert isinstance(agent, Agent) and agent.envelope.id == "parallel_react"
 
     def test_create_native_fc_agent(self):
-        from fsm_llm.agents import NativeFunctionCallingReactAgent, create_agent
+        from fsm_llm.agents import Agent, create_agent
         from fsm_llm.tools import tool
 
         @tool
@@ -312,10 +311,10 @@ class TestCreateAgent:
             return "results"
 
         agent = create_agent(pattern="native_fc", tools=[search])
-        assert isinstance(agent, NativeFunctionCallingReactAgent)
+        assert isinstance(agent, Agent) and agent.envelope.id == "native_fc"
 
     def test_create_verified_react_agent(self):
-        from fsm_llm.agents import VerifiedReactAgent, create_agent
+        from fsm_llm.agents import Agent, create_agent
         from fsm_llm.tools import tool
 
         @tool
@@ -324,10 +323,10 @@ class TestCreateAgent:
             return "results"
 
         agent = create_agent(pattern="verified_react", tools=[search])
-        assert isinstance(agent, VerifiedReactAgent)
+        assert isinstance(agent, Agent) and agent.envelope.id == "verified_react"
 
     def test_create_auto_memory_agent(self):
-        from fsm_llm.agents import AutoMemoryReactAgent, create_agent
+        from fsm_llm.agents import Agent, create_agent
         from fsm_llm.tools import tool
 
         @tool
@@ -336,7 +335,7 @@ class TestCreateAgent:
             return "results"
 
         agent = create_agent(pattern="auto_memory", tools=[search])
-        assert isinstance(agent, AutoMemoryReactAgent)
+        assert isinstance(agent, Agent) and agent.envelope.id == "auto_memory"
 
 
 class TestOneEmptyRegistryGuard:

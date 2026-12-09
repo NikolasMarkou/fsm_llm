@@ -11,6 +11,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from fsm_llm.core.codes import Status
+from fsm_llm.core.results import RunResult
 from fsm_llm.monitor.collector import EventCollector, redact_context
 from fsm_llm.monitor.constants import (
     EVENT_AGENT_STARTED,
@@ -1415,17 +1417,22 @@ class TestRedaction:
     def test_agent_result_redacts_final_context_and_tool_params(self):
         mgr = _manager()
         agent = ManagedAgent("a1")
-        trace = MagicMock()
-        trace.total_iterations = 1
-        call = MagicMock()
-        call.tool_name = "login"
-        call.parameters = {"user": "ada", "password": "p"}
-        trace.tool_calls = [call]
-        agent.result = MagicMock(
+        agent.result = RunResult(
+            status=Status.OK,
             answer="ok",
-            success=True,
-            final_context={"answer": "ok", "api_key": "sk-1234567890abcdef"},
-            trace=trace,
+            outputs={"answer": "ok", "api_key": "sk-1234567890abcdef"},
+            detail={
+                "iterations_used": 1,
+                "trace": {
+                    "tool_calls": [
+                        {
+                            "tool_name": "login",
+                            "parameters": {"user": "ada", "password": "p"},
+                        }
+                    ],
+                    "total_iterations": 1,
+                },
+            },
         )
         agent.status = "completed"
         mgr._instances["a1"] = agent
@@ -1435,22 +1442,22 @@ class TestRedaction:
 
     def test_get_agent_result_has_no_trace_steps_key(self):
         """A finished run's result carries what the drawer reads (answer, success,
-        tools_used, final_context) and no ``trace_steps``: ``AgentTrace`` has no
+        tools_used, final_context) and no ``trace_steps``: the trace has no
         steps, so the key was an always-empty list nothing read (plan 9283c1fd
         step 5)."""
-        from fsm_llm.agents.definitions import AgentResult, AgentTrace
-        from fsm_llm.tools.models import ToolCall
-
         mgr = _manager()
         agent = ManagedAgent("a1")
-        agent.result = AgentResult(
+        agent.result = RunResult(
+            status=Status.OK,
             answer="ok",
-            stop_reason="answered",
-            final_context={"answer": "ok"},
-            trace=AgentTrace(
-                tool_calls=[ToolCall(tool_name="lookup", parameters={"q": "x"})],
-                total_iterations=1,
-            ),
+            outputs={"answer": "ok"},
+            detail={
+                "iterations_used": 1,
+                "trace": {
+                    "tool_calls": [{"tool_name": "lookup", "parameters": {"q": "x"}}],
+                    "total_iterations": 1,
+                },
+            },
         )
         agent.status = "completed"
         mgr._instances["a1"] = agent
@@ -1462,6 +1469,41 @@ class TestRedaction:
             {"tool_name": "lookup", "parameters": {"q": "x"}}
         ]
         assert result["final_context"] == {"answer": "ok"}
+
+    def test_the_result_of_a_real_agent_reaches_the_dashboard_whole(self):
+        """Plan f2de25c6 step 5.2 (R5, D-031): the result of an ``Agent`` run is a ``RunResult``;
+        the dashboard reads its answer, its tool calls by name, its iteration count and its public
+        context. Red on the parent: ``getattr(result, "final_context", None) or {}`` and a trace read
+        by attribute found nothing on a ``RunResult``, so the context was ``{}``, the tool names were
+        empty and no iteration was counted, with no error."""
+        from fsm_llm.agents import Agent
+        from tests.pattern_runs import ScriptedModel
+        from tests.pattern_runs import _tools as stub_tools
+
+        result = Agent(
+            "react", stub_tools(), llm_interface=ScriptedModel(), max_iterations=4
+        ).run("find it")
+        assert isinstance(result, RunResult) and result.detail["tools_used"]
+        mgr = _manager()
+        agent = ManagedAgent("a1")
+        agent.result, agent.status = result, "completed"
+        mgr._instances["a1"] = agent
+        shown = mgr.get_agent_result("a1")
+        assert shown["answer"] == result.answer and shown["success"] is True
+        assert shown["total_iterations"] == result.detail["iterations_used"] > 0
+        assert [t["tool_name"] for t in shown["tools_used"]] == [
+            c["tool_name"] for c in result.detail["trace"]["tool_calls"]
+        ]
+        assert all(t["tool_name"] for t in shown["tools_used"])
+        assert shown["final_context"], "the public context is shown"
+        # and the events a finished run emits are read from the same trace
+        events: list[tuple[Any, ...]] = []
+        mgr._emit_event = lambda *a, **kw: events.append((a, kw))  # type: ignore[method-assign]
+        mgr._emit_agent_run_events(agent, result)
+        names = [
+            kw["data"].get("tool_name") for _, kw in events if "tool_name" in kw["data"]
+        ]
+        assert names == [c["tool_name"] for c in result.detail["trace"]["tool_calls"]]
 
     def test_no_trace_steps_reader_in_the_monitor_tree(self):
         """Nothing under ``fsm_llm/monitor`` (python, js, html, css, md) names
@@ -2295,11 +2337,11 @@ class TestInstanceManagerEdgesOfTheSplit:
         ]
 
     def test_an_agent_launch_resolves_its_model_the_same_way(self, monkeypatch):
-        configs: list[Any] = []
+        models: list[Any] = []
 
         class _Probe(QuickAgent):
             def __init__(self, **kwargs):
-                configs.append(kwargs["config"])
+                models.append(kwargs["model"])
 
         _patch_agent(monkeypatch, _Probe)
         monkeypatch.setenv("LLM_MODEL", "ollama_chat/from-env")
@@ -2310,10 +2352,7 @@ class TestInstanceManagerEdgesOfTheSplit:
             task="t", tools_config=[_STUB], model="ollama_chat/given"
         )
         second.thread.join(5)
-        assert [c.model for c in configs] == [
-            "ollama_chat/from-env",
-            "ollama_chat/given",
-        ]
+        assert models == ["ollama_chat/from-env", "ollama_chat/given"]
 
     def test_a_cancelled_but_running_agent_is_cancelling_and_holds_its_slot(self):
         mgr = _manager(max_running_agents=1)

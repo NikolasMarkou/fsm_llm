@@ -7,26 +7,29 @@ Human-in-the-Loop approval, memory and MCP/A2A integration, built on the
 FSM-LLM core.
 
 Basic Usage:
-    from fsm_llm.agents import ReactAgent, ToolRegistry
+    from fsm_llm.agents import Agent, ToolRegistry
 
     registry = ToolRegistry()
     registry.register_function(my_tool, name="search", description="Search")
 
-    agent = ReactAgent(tools=registry)
+    agent = Agent("react", registry)
     result = agent.run("What is the population of France?")
     print(result.answer)
 
 With HITL:
-    from fsm_llm.agents import ReactAgent, ToolRegistry, HumanInTheLoop
+    from fsm_llm.agents import Agent, ToolRegistry, HumanInTheLoop
 
     hitl = HumanInTheLoop(
         approval_policy=lambda call, ctx: call.tool_name == "send_email",
         approval_callback=my_approval_handler,
     )
-    agent = ReactAgent(tools=registry, hitl=hitl)
+    agent = Agent("react", registry, hitl=hitl)
 """
 
 from __future__ import annotations
+
+from functools import partial
+from typing import Any
 
 from fsm_llm.agents.constants import StopReason
 
@@ -70,7 +73,7 @@ from .auto_memory import (
     augment_task_with_memories,
     remember_interaction,
 )
-from .base import BaseAgent, accepts_tools
+from .base import BaseAgent
 from .debate import DebateAgent
 from .definitions import (
     AgentConfig,
@@ -84,8 +87,6 @@ from .definitions import (
     MetaBuilderConfig,
     MetaBuilderResult,
     MetaDraft,
-    config_with,
-    default_agent_config,
 )
 from .evaluator_optimizer import EvaluatorOptimizerAgent
 from .exceptions import (
@@ -121,7 +122,6 @@ from .okf import (
 )
 from .orchestrator import OrchestratorAgent
 from .parallel_react import ParallelReactAgent
-from .pattern_agent import PatternAgent
 from .plan_execute import PlanExecuteAgent
 from .prompt_chain import PromptChainAgent
 from .python_tools import (
@@ -146,35 +146,33 @@ from .swarm import SwarmAgent
 from .tool_registries import CachingToolRegistry, RetryingToolRegistry
 from .verified_react import VerifiedReactAgent
 
-# Pattern name -> agent class for create_agent: the one class table is the `pattern_agents`
-# namespace (plan a555dcfe D-030), filled here in this order.
+# Pattern name -> what `create_agent` calls with its keywords: the one table is the `pattern_agents`
+# namespace (plan a555dcfe D-030), filled here in this order. A file pattern is `Agent` with the
+# id bound (one object per id: a name registry refuses one object under two names); `swarm` and
+# `meta_builder` are code, the two ids no file stands behind (plan f2de25c6 step 5.1).
 for _name, _class in (
-    ("react", ReactAgent),
-    ("rewoo", REWOOAgent),
-    ("debate", DebateAgent),
-    ("plan_execute", PlanExecuteAgent),
-    ("prompt_chain", PromptChainAgent),
-    ("self_consistency", SelfConsistencyAgent),
-    ("orchestrator", OrchestratorAgent),
-    ("adapt", ADaPTAgent),
-    ("evaluator_optimizer", EvaluatorOptimizerAgent),
-    ("maker_checker", MakerCheckerAgent),
-    ("reflexion", ReflexionAgent),
+    ("react", partial(Agent, "react")),
+    ("rewoo", partial(Agent, "rewoo")),
+    ("debate", partial(Agent, "debate")),
+    ("plan_execute", partial(Agent, "plan_execute")),
+    ("prompt_chain", partial(Agent, "prompt_chain")),
+    ("self_consistency", partial(Agent, "self_consistency")),
+    ("orchestrator", partial(Agent, "orchestrator")),
+    ("adapt", partial(Agent, "adapt")),
+    ("evaluator_optimizer", partial(Agent, "evaluator_optimizer")),
+    ("maker_checker", partial(Agent, "maker_checker")),
+    ("reflexion", partial(Agent, "reflexion")),
     ("meta_builder", MetaBuilderAgent),
     ("swarm", SwarmAgent),
-    ("parallel_react", ParallelReactAgent),
-    ("native_fc", NativeFunctionCallingReactAgent),
-    ("verified_react", VerifiedReactAgent),
-    ("auto_memory", AutoMemoryReactAgent),
-    ("reasoning_react", ReasoningReactAgent),
+    ("parallel_react", partial(Agent, "parallel_react")),
+    ("native_fc", partial(Agent, "native_fc")),
+    ("verified_react", partial(Agent, "verified_react")),
+    ("auto_memory", partial(Agent, "auto_memory")),
+    ("reasoning_react", partial(Agent, "reasoning_react")),
 ):
     PATTERN_AGENTS.register(
         _name, _class, override=True
     )  # override: a reload re-registers
-
-# Patterns whose own prompts never see AgentConfig.instructions: Swarm hands
-# the task to member agents, and MetaBuilderAgent is not an FSM agent.
-_NO_INSTRUCTIONS_PATTERNS = frozenset({"swarm", "meta_builder"})
 
 
 def create_agent(
@@ -182,9 +180,7 @@ def create_agent(
     tools: list | ToolRegistry | None = None,
     *,
     registry: ExecutableRegistry | None = None,
-    config: AgentConfig | None = None,
-    system_prompt: str | None = None,
-    **kwargs,
+    **settings,
 ):
     """Create an agent in one line.
 
@@ -196,26 +192,23 @@ def create_agent(
         registry: An ``ExecutableRegistry`` holding user pattern files. A built-in id never
             consults it (a registry without ``react`` still builds ``react``, and a user file
             named like a built-in does not replace it); any other id must name a pattern
-            executable of it and builds a ``PatternAgent`` over its file, which refuses an
-            unapprovable flagged tool at creation like ``ReactAgent`` does.
-        config: ``AgentConfig`` for the agent; omitted, the pattern's default.
-        system_prompt: Standing instructions for the agent, stored as
-            ``AgentConfig.instructions`` (FSM patterns put them in their
-            prompts; ``native_fc`` uses them as its ``system_policy``).
-        **kwargs: Passed to the agent constructor (hitl, llm_interface, ...).
-            A kwarg the pattern cannot use (``hitl``, ``tools``, ``model``,
-            ...) raises ``TypeError``; set the model on ``AgentConfig``.
+            executable of it and builds an ``Agent`` over its file, which refuses an
+            unapprovable flagged tool at creation like ``react`` does.
+        **settings: The keywords of ``Agent`` (``hitl``, ``llm_interface``, ``model``,
+            ``max_iterations``, ``instructions``, the options of the file, ...), or those of
+            ``SwarmAgent`` or ``MetaBuilderAgent`` for the two ids that are code. There is no
+            ``config=`` and no ``system_prompt=``: a keyword the pattern does not take is a
+            ``TypeError`` naming it.
 
     Raises:
         ValueError: Unknown pattern (the message lists the valid ones; built-in names
             are matched after ``strip().lower()``, so ``"Debate "`` is the
-            debate pattern);
-            ``system_prompt`` for ``swarm``/``meta_builder``; or a
-            ``system_prompt`` that conflicts with ``config.instructions``.
-        TypeError: ``tools`` given to a pattern whose constructor takes none.
+            debate pattern).
+        TypeError: ``tools`` given to a pattern that takes none, or a keyword it does not take.
 
     Returns:
-        A configured agent instance with ``__call__`` support.
+        An ``Agent`` for every file pattern (``run`` returns a core ``RunResult``), a
+        ``SwarmAgent`` for ``swarm`` and a ``MetaBuilderAgent`` for ``meta_builder``.
 
     Example::
 
@@ -226,14 +219,14 @@ def create_agent(
             \"\"\"Search the web.\"\"\"
             return "results"
 
-        agent = create_agent("react", [search], system_prompt="Cite sources.")
+        agent = create_agent("react", [search], instructions="Cite sources.")
         result = agent("What is the capital of France?")
     """
     # DECISION plan-2026-09-30T062855-07ad3f8c/D-041 [supersedes
     # plan-2026-09-29T103145-06a5ec0a/D-012]: the first argument is a pattern
     # name and nothing else. Do NOT guess that a long or spaced first argument
     # is a system prompt (the removed shim): it raises below, and the caller
-    # passes ``system_prompt=``. Keep the normalisation: "debate " and " React"
+    # passes ``instructions=``. Keep the normalisation: "debate " and " React"
     # name a pattern. See decisions.md D-041.
     if isinstance(pattern, str) and pattern.strip().lower() in PATTERN_AGENTS:
         pattern = pattern.strip().lower()
@@ -243,44 +236,17 @@ def create_agent(
     # consulted; any other id is a pattern FILE of `registry`. Do NOT keep a second dict of ids
     # beside the namespace, do NOT let a registry entry replace a built-in id (override is a
     # collision, never a feature), do NOT add a rule here for a user file: its refusals are those
-    # of `PatternAgent` (flagged tool with no gate, a gate with nobody to approve) at creation.
-    cls = PATTERN_AGENTS.get(pattern) if isinstance(pattern, str) else None
+    # of `Agent` (flagged tool with no gate, a gate with nobody to approve) at creation.
+    build = PATTERN_AGENTS.get(pattern) if isinstance(pattern, str) else None
     envelope = None
-    if cls is None:
+    if build is None:
         envelope = _pattern_file(pattern, registry)
         if envelope is None:
             known = {*PATTERN_AGENTS.list()}
             if registry is not None:
                 known.update(e.id for e in registry.list(kind="pattern"))
             raise ValueError(f"Unknown pattern {pattern!r}. Available: {sorted(known)}")
-        cls = PatternAgent
-
-    if system_prompt is not None:
-        if pattern in _NO_INSTRUCTIONS_PATTERNS:
-            raise ValueError(
-                f"Pattern {pattern!r} does not use system_prompt; set "
-                "AgentConfig.instructions on the agents it runs"
-            )
-        if config is not None and config.instructions not in (None, system_prompt):
-            raise ValueError(
-                "create_agent got both system_prompt= and config.instructions; "
-                "pass the instructions once"
-            )
-        config = config_with(
-            config
-            if config is not None
-            else default_agent_config(
-                kwargs.get("llm_interface")
-                or getattr(kwargs.get("context"), "llm_interface", None),
-                # a context factory owns the model: do not call it an extra time
-                model_owned_elsewhere=(
-                    getattr(kwargs.get("context"), "llm_factory", None) is not None
-                ),
-            ),
-            instructions=system_prompt,
-        )
-    if config is not None:
-        kwargs["config"] = config
+        build = partial(Agent, envelope)
 
     tool_registry = None
     if isinstance(tools, ToolRegistry):
@@ -288,22 +254,42 @@ def create_agent(
     elif tools is not None:
         tool_registry = registry_from(tools)
 
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-003: route tools by constructor
-    # signature. Do NOT inject `tools` into every pattern: a tool-less pattern
-    # (debate, self_consistency, ...) forwarded it to litellm (PAT-12).
-    if tool_registry is not None and "tools" not in kwargs:
-        takes = accepts_tools(cls) and (
-            envelope is None or envelope.requires.tools != "none"
-        )
-        if takes:
-            kwargs["tools"] = tool_registry
+    # DECISION plan-2026-09-29T103145-06a5ec0a/D-003: route tools by what the pattern takes. Do NOT
+    # inject `tools` into every pattern: a tool-less pattern (debate, self_consistency, ...)
+    # forwarded it to litellm (PAT-12).
+    if tool_registry is not None and "tools" not in settings:
+        if _takes_tools(build, pattern, envelope):
+            settings["tools"] = tool_registry
         elif len(tool_registry):  # an empty list is no tools given (F-AP-14)
             raise TypeError(
-                f"Pattern '{pattern}' ({cls.__name__}) does not take tools; "
+                f"Pattern '{pattern}' ({_built_name(build)}) does not take tools; "
                 f"remove the tools argument"
             )
 
-    return cls(envelope, **kwargs) if envelope is not None else cls(**kwargs)
+    return build(**settings)
+
+
+def _built_name(build: Any) -> str:
+    """The name of what ``create_agent`` builds for a pattern: ``Agent`` for a file, else its class."""
+    return (
+        "Agent" if isinstance(build, partial) else getattr(build, "__name__", "agent")
+    )
+
+
+def _takes_tools(build: Any, pattern: object, envelope: PatternEnvelope | None) -> bool:
+    """Whether ``create_agent`` hands *pattern* the tools it was given: an ``Agent`` whose file
+    claims tools (``requires.tools`` other than ``none``) or reads them in a private step
+    (``pattern_inputs.OPTIONAL_TOOLS``); ``reasoning_react`` always; never ``swarm`` or
+    ``meta_builder``."""
+    if not isinstance(build, partial):
+        return False
+    if pattern == "reasoning_react":
+        return True
+    from .pattern_files import load_envelope
+    from .pattern_inputs import OPTIONAL_TOOLS
+
+    found = envelope or load_envelope(str(pattern))
+    return found.requires.tools != "none" or found.id in OPTIONAL_TOOLS
 
 
 def _pattern_file(

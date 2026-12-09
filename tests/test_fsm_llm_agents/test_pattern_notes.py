@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import SemanticMemoryStore, create_agent, run_hooks
+from fsm_llm.agents import Agent, create_agent, run_hooks
 from fsm_llm.agents import __main__ as agents_main
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.definitions import AgentConfig
@@ -62,7 +62,7 @@ class TestAFileThatRequiresToolsBuiltWithNone:
             PatternAgent(
                 pf.load_envelope("react"),
                 tools=None,
-                config=runs._config(),
+                max_iterations=5,
                 llm_interface=runs.ScriptedModel(),
             )
 
@@ -73,12 +73,15 @@ class TestAFileThatRequiresToolsBuiltWithNone:
             PatternAgent(
                 pf.load_envelope("react"),
                 tools=ToolRegistry(),
-                config=runs._config(),
+                max_iterations=5,
                 llm_interface=runs.ScriptedModel(),
             )
 
 
-class TestAStreamThroughARetryHook:
+class TestARunThroughARetryHook:
+    """The stream of an agent is gone (plan f2de25c6 D-007: a host drives ``API.run_until_terminal_stream``);
+    the one row that held a property of the retry hook runs on ``run``."""
+
     def _agent(self, calls: list[str], model: Any) -> Any:
         registry = _registry(_preset("user.strict", "verified_react"))
 
@@ -90,56 +93,24 @@ class TestAStreamThroughARetryHook:
             "user.strict",
             [lookup],
             registry=registry,
-            config=AgentConfig(model="m", max_iterations=5, verification_fn=never),
             llm_interface=model,
+            model="m",
+            max_iterations=5,
+            verification_fn=never,
         )
 
-    def test_the_stream_runs_the_verifier_and_yields_the_answer_once(self):
+    def test_the_run_calls_the_verifier_and_retries_once(self):
         calls: list[str] = []
         agent = self._agent(calls, runs.ScriptedModel("lookup"))
 
-        chunks = list(agent.run_stream("q"))
+        result = agent.run("q")
 
-        assert type(agent) is PatternAgent
-        assert len(chunks) == 1 and chunks[0]
+        assert type(agent) is Agent
+        assert result.answer
         assert len(calls) == 2  # the first attempt and the one retry of the preset
 
-    def test_the_stream_matches_run(self):
-        calls: list[str] = []
-        agent = self._agent(calls, runs.ScriptedModel("lookup"))
-
-        streamed = list(agent.run_stream("q"))
-        ran = self._agent([], runs.ScriptedModel("lookup")).run("q")
-
-        assert streamed == [ran.answer]
-
-    def test_a_file_with_no_retry_hook_still_streams_from_the_loop(self):
-        agent = create_agent(
-            "react",
-            runs._tools(),
-            config=runs._config(),
-            llm_interface=runs.ScriptedModel(),
-        )
-
-        assert list(agent.run_stream("q"))  # the model text of the speaking states
-
-    def test_a_file_whose_hooks_cannot_retry_streams_from_the_loop(self, monkeypatch):
-        """The memory hooks of ``auto_memory`` never ask for a retry: its stream is not run whole."""
-        ran: list[str] = []
-        monkeypatch.setattr(
-            PatternAgent, "run", lambda self, *a, **k: ran.append("run") or None
-        )
-        agent = create_agent(
-            "user.mem",
-            [lookup],
-            registry=_registry(_preset("user.mem", "auto_memory")),
-            config=runs._config(),
-            callables={"memory": SemanticMemoryStore(embed_fn=lambda t: [1.0, 0.0])},
-            llm_interface=runs.ScriptedModel("lookup"),
-        )
-
-        assert list(agent.run_stream("q"))
-        assert ran == []
+    def test_an_agent_has_no_run_stream(self):
+        assert not hasattr(self._agent([], runs.ScriptedModel("lookup")), "run_stream")
 
     def test_the_hook_table_names_the_hooks_that_can_retry(self):
         assert lib.RETRY_HOOKS == {"agents.verify_retry"}
@@ -273,8 +244,8 @@ class TestAnOptionNamedLikeATextOrToolConfigField:
             "m.over",
             [lookup],
             registry=registry,
-            config=AgentConfig(model="m"),
             llm_interface=runs.ScriptedModel("lookup"),
+            model="m",
         )
 
         assert agent.config.force_final_tool is None
@@ -284,8 +255,8 @@ class TestAnOptionNamedLikeATextOrToolConfigField:
             "code-review",
             [lookup],
             registry=_registry(),
-            config=AgentConfig(model="m"),
             llm_interface=runs.ScriptedModel("lookup"),
+            model="m",
         )
         assert (agent.config.temperature, agent.config.max_iterations) == (0.3, 5)
 

@@ -153,7 +153,7 @@ class TestNothingIsExecuted:
         with (
             mock.patch("fsm_llm.llm.providers.litellm.completion", refuse),
             mock.patch.object(module, "create_agent", refuse),
-            mock.patch.object(module, "PatternAgent", refuse),
+            mock.patch.object(module, "Agent", refuse),
             mock.patch.object(HumanInTheLoop, "__init__", refuse),
             mock.patch.object(EventLog, "__init__", refuse),
             mock.patch.object(ToolRegistry, "execute", refuse),

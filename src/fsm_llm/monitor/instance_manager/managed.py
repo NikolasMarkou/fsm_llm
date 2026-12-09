@@ -137,7 +137,7 @@ class ManagedAgent(_ManagedBase):
         self.thread: threading.Thread | None = None
         self.cancel_event = threading.Event()
         self.max_iterations = max_iterations
-        self.result: Any = None  # AgentResult
+        self.result: Any = None  # RunResult
         self.error: str | None = None
         # Live conversation log — populated by context capture handlers
         self.conversation_log: list[dict[str, Any]] = []

@@ -23,7 +23,6 @@ from fsm_llm.agents import (
     AgentResult,
     AutoMemoryReactAgent,
     OKFMemoryBackend,
-    ReactAgent,
     SemanticMemoryStore,
     ToolRegistry,
     create_agent,
@@ -36,6 +35,7 @@ from fsm_llm.agents import okf as okf_module
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import AgentTrace
 from fsm_llm.agents.fsm_definitions import build_native_fc_fsm
+from fsm_llm.agents.fsm_definitions.native_fc import native_system_message
 from fsm_llm.agents.okf import (
     OKF_TOOL_DESCRIPTIONS,
     OKF_TOOL_PARAMETERS,
@@ -66,6 +66,7 @@ from fsm_llm.okf import cli as okf_cli
 from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolCall
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
+from tests.test_fsm_llm_agents.agent_preview_cells import captured_fsm
 
 _TOOLS = ("okf_list", "okf_read", "okf_search", "okf_links")
 _PAST = "2020-01-01T00:00:00+00:00"
@@ -447,18 +448,18 @@ class TestInjectionContainment:
     """Hostile bundle text appears only as tool output / one-line backend text."""
 
     def _surfaces(self, registry: ToolRegistry) -> dict[str, str]:
-        config = AgentConfig(model="mock/model")
-        react_agent = ReactAgent(tools=registry, config=config)
-        native_agent = create_agent("native_fc", tools=registry, config=config)
-        react = react_agent._fsm_for_run("", None)
+        react_agent = create_agent("react", tools=registry, model="mock/model")
+        native_agent = create_agent("native_fc", tools=registry, model="mock/model")
+        react = captured_fsm(react_agent) or {}
+        native_message = native_system_message(native_agent.system_policy)
         native = build_native_fc_fsm(
-            registry.get_json_schemas(), instructions=native_agent._system_message()
+            registry.get_json_schemas(), instructions=native_message
         )
         return {
             "prompt_description": registry.to_prompt_description(),
             "schemas": json.dumps(registry.get_json_schemas()),
             "react_instructions": react_agent.config.instructions or "",
-            "native_instructions": native_agent._system_message(),
+            "native_instructions": native_message,
             "react_fsm": json.dumps(react),
             "native_fsm": json.dumps(native),
             "react_persona": str(react.get("persona", "")),
@@ -714,15 +715,12 @@ class TestNativeFcIntegration:
             final_reply("The limit is 7341 KB."),
         )
         agent = create_agent(
-            "native_fc",
-            tools=registry,
-            config=AgentConfig(model="mock/model"),
-            llm_interface=llm,
+            "native_fc", tools=registry, llm_interface=llm, model="mock/model"
         )
         result = agent.run("What is the Zephyr limit?")
 
         assert result.success is True and result.answer == "The limit is 7341 KB."
-        assert result.trace.tool_calls[0].tool_name == "okf_read"
+        assert result.detail["trace"]["tool_calls"][0]["tool_name"] == "okf_read"
         first = llm.requests[0]
         assert first.tools is not None
         sent = {t["function"]["name"]: t["function"] for t in first.tools}
@@ -746,10 +744,7 @@ class TestNativeFcIntegration:
             final_reply("done"),
         )
         agent = create_agent(
-            "native_fc",
-            tools=registry,
-            config=AgentConfig(model="mock/model"),
-            llm_interface=llm,
+            "native_fc", tools=registry, llm_interface=llm, model="mock/model"
         )
         agent.run("read it")
         first_wire = json.dumps([llm.requests[0].tools, llm.requests[0].messages])

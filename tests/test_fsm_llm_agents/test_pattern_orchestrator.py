@@ -18,7 +18,13 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import OrchestratorAgent, ReflexionAgent, create_agent, run_guards
+from fsm_llm.agents import (
+    Agent,
+    OrchestratorAgent,
+    ReflexionAgent,
+    create_agent,
+    run_guards,
+)
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, Defaults
@@ -40,6 +46,7 @@ from fsm_llm.core.definitions.executable import (
     PatternEnvelope,
     parse_executable,
 )
+from fsm_llm.core.results import RunResult
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunBudget, RunCancelledError, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -134,7 +141,7 @@ class TestOrchestratorIsAPatternAgent:
         assert agent.worker_factory is _worker and agent.max_workers == 2
         assert agent.tools is not None and agent._agent_type == "orchestrator"
         assert accepts_tools(OrchestratorAgent)
-        assert type(create_agent("orchestrator", runs._tools())) is OrchestratorAgent
+        assert type(create_agent("orchestrator", runs._tools())) is Agent
 
     @pytest.mark.parametrize("bad", [0, -1, True, "3", 1.5])
     def test_a_cap_below_one_or_not_an_int_is_refused(self, bad):
@@ -716,25 +723,23 @@ class TestTheOrchestratorExecutableIsTheFile:
         executable = self._exe()
 
         assert executable.template_identity
-        assert set(executable.optional_callables) == {
-            "tools",
-            "worker_factory",
-            "config",
-        }
+        assert set(executable.optional_callables) == {"tools", "worker_factory"}
         assert list(executable.requires.callables) == []
         assert executable.requires.tools == "none"
 
-    def test_the_hosts_worker_factory_reaches_the_packaged_class(self, monkeypatch):
+    def test_the_hosts_worker_factory_reaches_the_agent(self, monkeypatch):
         seen: list[Any] = []
 
-        def fake_run(self: Any, task: str, initial_context: Any = None) -> AgentResult:
-            seen.append((type(self), self.worker_factory))
-            return AgentResult(answer="patched", status=Status.OK)
+        async def fake_run(
+            self: Any, task: str, initial_context: Any = None
+        ) -> RunResult:
+            seen.append((type(self), self._callables["worker_factory"]))
+            return RunResult(status=Status.OK, answer="patched")
 
         from fsm_llm.core.names import NameRegistry
         from fsm_llm.engine.context import RunContext
 
-        monkeypatch.setattr(OrchestratorAgent, "run", fake_run)
+        monkeypatch.setattr(Agent, "arun", fake_run)
         registry: NameRegistry[Any] = NameRegistry("callables")
         registry.register("worker_factory", _worker)
 
@@ -743,4 +748,4 @@ class TestTheOrchestratorExecutableIsTheFile:
             context=RunContext(llm_interface=runs.ScriptedModel(), callables=registry),
         )
 
-        assert seen == [(OrchestratorAgent, _worker)]
+        assert seen == [(Agent, _worker)]

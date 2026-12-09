@@ -5100,38 +5100,38 @@
   },
   "g2": {
     "ADaPTAgent": {
-      "class": "fsm_llm.agents.adapt.ADaPTAgent",
+      "class": "fsm_llm.agents.agent.Agent",
       "fsm_digest": "e67c0807ffdfea999c3cdabcde487ec58eb5e6f7565cabdfb039604403e25bad",
       "id": "adapt"
     },
     "DebateAgent": {
-      "class": "fsm_llm.agents.debate.DebateAgent",
+      "class": "fsm_llm.agents.agent.Agent",
       "fsm_digest": "c17061677c990a4c0e30cbbce4d4e0c6cd43bee1b04fd4142dd0927e31a9a031",
       "id": "debate"
     },
     "PlanExecuteAgent": {
-      "class": "fsm_llm.agents.plan_execute.PlanExecuteAgent",
+      "class": "fsm_llm.agents.agent.Agent",
       "fsm_digest": "8cc36c9a31c05d79880c53d1b2b580e1954962b5ddffec21f55a9c5ec4f9b006",
       "id": "plan_execute"
     },
     "REWOOAgent": {
-      "class": "fsm_llm.agents.rewoo.REWOOAgent",
+      "class": "fsm_llm.agents.agent.Agent",
       "fsm_digest": "759d0bfede541369b82e24bb104d5cbddae7ba89987d25cd6e2b92e8d3d00e11",
       "id": "rewoo"
     },
     "ReactAgent": {
-      "class": "fsm_llm.agents.react.ReactAgent",
+      "class": "fsm_llm.agents.agent.Agent",
       "fsm_digest": "9d2231ad19cebc7524c3d93dfe64ccc9b40581675e63ba19c2e2f3f6b46689f1",
       "id": "react"
     },
     "ReflexionAgent": {
-      "class": "fsm_llm.agents.reflexion.ReflexionAgent",
+      "class": "fsm_llm.agents.agent.Agent",
       "fsm_digest": "1222de615aaa8228ed24b733cadf3a6152354e3710232cf9ec0a2ea2574723b9",
       "id": "reflexion"
     },
     "SelfConsistencyAgent": {
       "id": "self_consistency",
-      "class": "fsm_llm.agents.self_consistency.SelfConsistencyAgent",
+      "class": "fsm_llm.agents.agent.Agent",
       "fsm_digest": "e75cd4594cda65075940e6885c27c992b98819be77e9bffa0bd176c99e3d33c1"
     }
   },
@@ -5147,7 +5147,7 @@
       "swarm": "no FSM: its members own theirs"
     },
     "placeholder": "<{}>",
-    "regenerated_cells": "plan b6b24aef step 5: g1 react and reflexion (graph, placeholders, real) and g2 ReactAgent and ReflexionAgent (fsm_digest) rewritten from the tree where both ids ship as graph templates; every other cell is the parent's, unchanged; plan 791517ca step 3: g1 auto_memory, verified_react, code-review, data-extraction and summarize (graph, placeholders, and real for the two with an agent class) rewritten from the tree where the five presets extend the graph react; every other cell is unchanged; plan 86494fb1 step 3: g1 plan_execute and g2 PlanExecuteAgent rewritten from the tree where plan_execute ships as a graph template; every other cell is unchanged; plan 86494fb1 step 6: g1 reasoning_react (graph and real) rewritten from the tree where ReasoningReactAgent is the graph react with one more tool; every other cell is unchanged; plan e2f26d0e step 10.1: g1 self_consistency (graph, placeholders, real, route) and g2 SelfConsistencyAgent (fsm_digest) rewritten from the tree where self_consistency ships as a graph template; every other cell is unchanged",
+    "regenerated_cells": "plan b6b24aef step 5: g1 react and reflexion (graph, placeholders, real) and g2 ReactAgent and ReflexionAgent (fsm_digest) rewritten from the tree where both ids ship as graph templates; every other cell is the parent's, unchanged; plan 791517ca step 3: g1 auto_memory, verified_react, code-review, data-extraction and summarize (graph, placeholders, and real for the two with an agent class) rewritten from the tree where the five presets extend the graph react; every other cell is unchanged; plan 86494fb1 step 3: g1 plan_execute and g2 PlanExecuteAgent rewritten from the tree where plan_execute ships as a graph template; every other cell is unchanged; plan 86494fb1 step 6: g1 reasoning_react (graph and real) rewritten from the tree where ReasoningReactAgent is the graph react with one more tool; every other cell is unchanged; plan e2f26d0e step 10.1: g1 self_consistency (graph, placeholders, real, route) and g2 SelfConsistencyAgent (fsm_digest) rewritten from the tree where self_consistency ships as a graph template; every other cell is unchanged; plan f2de25c6 step 5.1 (D-032): the seven g2 `class` values rewritten by hand from the old class paths to `fsm_llm.agents.agent.Agent` (create_agent builds an Agent for a file id); every fsm_digest, every g1 and g3 cell are the parent's and untouched",
     "stub_tool": "lookup",
     "task": "Summarize the quarterly report.",
     "written_from": "git archive of the parent commit ab2b4499"

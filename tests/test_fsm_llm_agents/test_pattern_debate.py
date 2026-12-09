@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import DebateAgent, create_agent
+from fsm_llm.agents import Agent, DebateAgent, create_agent
 from fsm_llm.agents import pattern_callables as pc
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_graph as pg
@@ -87,7 +87,7 @@ class TestDebateIsAPatternAgent:
         assert agent.critic_persona == "c" and agent.judge_persona
         assert agent.tools is None and agent._agent_type == "debate"
         assert not accepts_tools(DebateAgent)
-        assert type(create_agent("debate")) is DebateAgent
+        assert type(create_agent("debate")) is Agent
 
     @pytest.mark.parametrize("bad", [0, -3, True, "3", 1.5, None])
     def test_a_round_cap_below_one_or_not_an_int_is_refused(self, bad):
@@ -805,7 +805,7 @@ class TestTheDebateExecutableIsTheFile:
         assert executable.template_identity
         assert list(executable.requires.callables) == []
         assert executable.requires.tools == "none"
-        assert executable.impl.endswith("DebateAgent")
+        assert executable.impl == "fsm_llm.agents.agent.Agent"
 
     def test_the_file_is_in_the_shipped_order(self):
         assert "debate" in pf.PATTERN_ORDER

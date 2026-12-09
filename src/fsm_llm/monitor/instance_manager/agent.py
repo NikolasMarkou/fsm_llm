@@ -4,7 +4,7 @@
 of the thread, the events read from the finished run, ``cancel_agent``,
 ``get_agent_status`` and ``get_agent_result``; with the rows of the executable registry
 (``agent_types``, the launchable rule), the stub tool registry and the readers of an
-``AgentResult``. An agent is launched by executable id through ``create_agent``.
+``RunResult`` (the agent's result: ``detail`` holds its trace, ``outputs`` its public context). An agent is launched by executable id through ``create_agent``.
 """
 
 from __future__ import annotations
@@ -12,16 +12,19 @@ from __future__ import annotations
 import copy
 import os
 import threading
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import TypeAdapter
 
 from fsm_llm import RoleCatalog
-from fsm_llm.agents import AgentConfig, ToolDefinition, ToolRegistry, create_agent
+from fsm_llm.agents import ToolDefinition, ToolRegistry, create_agent
 from fsm_llm.core.definitions.executable import Capability, scan_placeholders
 from fsm_llm.core.definitions.executable_instance import render_inputs
 from fsm_llm.core.executable_library import executable_path, executables_path
 from fsm_llm.core.fsm_library import LibraryError
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.executables import ExecutableNotFoundError, ExecutableRegistry
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
@@ -42,6 +45,7 @@ from ..constants import (
     TERMINAL_STATUSES,
 )
 from ..definitions import (
+    LaunchAgentRequest,
     StubToolConfig,
 )
 from ..exceptions import (
@@ -178,28 +182,45 @@ def _rendered_task(executable: Any, task: str) -> str:
     return str(render_inputs(executable.contract, {next(iter(names)): task})["task"])
 
 
+_LIMIT_CHECKS: dict[str, TypeAdapter[Any]] = {
+    name: TypeAdapter(Annotated[kind, LaunchAgentRequest.model_fields[name]])  # type: ignore[arg-type]
+    for name, kind in (("max_iterations", int), ("timeout_seconds", float))
+}
+
+
+def _check_limits(max_iterations: Any, timeout_seconds: Any) -> None:
+    """``ValueError`` (a pydantic ``ValidationError``) when a limit is outside the range of
+    ``LaunchAgentRequest``: one rule for the HTTP route and a direct call."""
+    _LIMIT_CHECKS["max_iterations"].validate_python(max_iterations)
+    _LIMIT_CHECKS["timeout_seconds"].validate_python(timeout_seconds)
+
+
 def _tools_used(tool_calls: Any) -> list[dict[str, Any]]:
-    """Tool name and redacted parameters for each traced tool call."""
+    """Tool name and redacted parameters for each traced tool call (the dumped ``ToolCall``
+    mappings of ``RunResult.detail["trace"]``)."""
     return [
         {
-            "tool_name": getattr(tc, "tool_name", ""),
-            "parameters": redact_context(getattr(tc, "parameters", None) or {}),
+            "tool_name": tc.get("tool_name", ""),
+            "parameters": redact_context(tc.get("parameters") or {}),
         }
         for tc in tool_calls or []
+        if isinstance(tc, Mapping)
     ]
 
 
-def _agent_result_fields(result: Any) -> dict[str, Any]:
-    """Answer and success of an ``AgentResult`` and, when it carries a trace,
-    its iteration count and redacted tool calls."""
-    fields: dict[str, Any] = {
-        "answer": getattr(result, "answer", ""),
-        "success": getattr(result, "success", False),
-    }
-    trace = getattr(result, "trace", None)
+# DECISION plan-2026-12-09T152531-f2de25c6/D-031
+# The result of an agent is a core `RunResult`: its facts are `answer`, `success`, `outputs` (the public
+# context) and `detail` (`trace` with the tool calls, `iterations_used`). Do NOT read them through
+# `getattr(result, "final_context" / "trace", ...)` with a default: a `RunResult` has neither, so the
+# default would hide the loss (an empty context, no tool events, no iteration count) with no error.
+def _agent_result_fields(result: RunResult) -> dict[str, Any]:
+    """Answer and success of a ``RunResult`` and, when its ``detail`` carries a trace, its
+    iteration count and redacted tool calls."""
+    fields: dict[str, Any] = {"answer": result.answer or "", "success": result.success}
+    trace = result.detail.get("trace")
     if trace:
-        fields["total_iterations"] = getattr(trace, "total_iterations", 0)
-        fields["tools_used"] = _tools_used(getattr(trace, "tool_calls", []))
+        fields["total_iterations"] = result.detail.get("iterations_used", 0)
+        fields["tools_used"] = _tools_used(trace.get("tool_calls"))
     return fields
 
 
@@ -351,7 +372,7 @@ class AgentsMixin(_InstanceSurface):
 
     # DECISION plan-2026-11-25T145435-659c07c3/D-009
     # The id is matched EXACTLY against the launchable rows (`create_agent` strips and lowercases, so a
-    # raw id is never forwarded) and `create_agent` gets only config, handlers, registry and, when due,
+    # raw id is never forwarded) and `create_agent` gets only the three settings, handlers, registry and, when due,
     # tools: no hitl, no initial_context, no llm_interface (no approver, no flagged stub, no grant).
     # Do NOT keep a class table or an alias for a class name, or echo the id outside `capped_line`.
     def launch_agent(
@@ -365,6 +386,9 @@ class AgentsMixin(_InstanceSurface):
         label: str = "",
     ) -> ManagedAgent:
         """Launch an agent in a background thread."""
+        # the two limits are checked by the one rule of the launch request, before anything is
+        # registered or evicted (an `Agent` would refuse them only inside the thread)
+        _check_limits(max_iterations, timeout_seconds)
         all_rows, executables = self._agent_catalog()
         rows = [r for r in all_rows if r["launchable"]]
         row = next((r for r in rows if r["id"] == agent_type), None)
@@ -396,11 +420,11 @@ class AgentsMixin(_InstanceSurface):
         instance_id = _new_instance_id()
         registry = _stub_registry(tools) if row["takes_tools"] and tools else None
         collector = self._new_collector()
-        config = AgentConfig(
-            model=resolve_model(model),
-            max_iterations=max_iterations,
-            timeout_seconds=timeout_seconds,
-        )
+        settings: dict[str, Any] = {
+            "model": resolve_model(model),
+            "max_iterations": max_iterations,
+            "timeout_seconds": timeout_seconds,
+        }
         managed = ManagedAgent(
             instance_id=instance_id,
             agent_type=agent_type,
@@ -425,7 +449,7 @@ class AgentsMixin(_InstanceSurface):
 
         thread = threading.Thread(
             target=self._run_agent,
-            args=(managed, config, registry, handlers, executables, run_task, roles),
+            args=(managed, settings, registry, handlers, executables, run_task, roles),
             name=f"agent-{instance_id}",
             daemon=True,
         )
@@ -468,7 +492,7 @@ class AgentsMixin(_InstanceSurface):
     def _run_agent(
         self,
         managed: ManagedAgent,
-        config: AgentConfig,
+        settings: dict[str, Any],
         tools: ToolRegistry | None,
         handlers: list[Any],
         executables: ExecutableRegistry,
@@ -487,7 +511,7 @@ class AgentsMixin(_InstanceSurface):
                 return
 
             kwargs: dict[str, Any] = {
-                "config": config,
+                **settings,
                 "handlers": handlers,
                 "registry": executables,
             }
@@ -527,7 +551,7 @@ class AgentsMixin(_InstanceSurface):
 
     def _emit_agent_run_events(self, managed: ManagedAgent, result: Any) -> None:
         """Iteration, tool-call and completed/failed events of a finished run,
-        read from ``result.trace`` (for metrics)."""
+        read from ``result.detail["trace"]`` (for metrics)."""
         fields = _agent_result_fields(result)
         instance_id, label = managed.instance_id, managed.label
         for i in range(fields.get("total_iterations", 0)):
@@ -666,8 +690,6 @@ class AgentsMixin(_InstanceSurface):
         result: dict[str, Any] = {
             "status": inst_status,
             **_agent_result_fields(inst_result),
-            "final_context": redact_context(
-                getattr(inst_result, "final_context", None) or {}
-            ),
+            "final_context": redact_context(inst_result.outputs),
         }
         return result

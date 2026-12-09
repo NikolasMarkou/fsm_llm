@@ -148,7 +148,9 @@ class TestTheGoldenFile:
         assert sorted(golden["g2"]) == sorted(cells.OLD_TYPES)
         for name, cell in golden["g2"].items():
             assert cell["id"] == cells.OLD_TYPES[name]
-            assert cell["class"].endswith(f".{name}")
+            # `create_agent` builds an `Agent` for a file id (plan f2de25c6 D-032): the class field was
+            # rewritten by hand, the FSM digest is the parent's
+            assert cell["class"] == "fsm_llm.agents.agent.Agent"
             assert len(cell["fsm_digest"]) == 64
 
     def test_g3_is_one_good_response_with_the_label_cut(self, golden):
@@ -176,7 +178,17 @@ class TestTheTreeEqualsTheGolden:
         assert cells.compare(golden["g2"], document["g2"]["new"], "/g2") == []
 
     def test_g2_the_old_way_is_still_the_same_agent(self, golden, document):
-        assert cells.compare(golden["g2"], document["g2"]["old"], "/g2") == []
+        # the old class called directly: the same FSM digest (its class is its own, not `Agent`)
+        def digests(cells_: dict[str, Any]) -> dict[str, Any]:
+            return {
+                n: {k: v for k, v in c.items() if k != "class"}
+                for n, c in cells_.items()
+            }
+
+        assert (
+            cells.compare(digests(golden["g2"]), digests(document["g2"]["old"]), "/g2")
+            == []
+        )
 
     def test_g3_the_one_drawing_path_did_not_move(self, golden, document):
         assert cells.compare(golden["g3"], document["g3"], "/g3") == []

@@ -65,7 +65,7 @@
  "src/fsm_llm/agents/semantic_memory.py": 4,
  "src/fsm_llm/agents/semantic_tools.py": 2,
  "src/fsm_llm/agents/summarization.py": 1,
- "src/fsm_llm/agents/swarm.py": 2,
+ "src/fsm_llm/agents/swarm.py": 1,
  "src/fsm_llm/agents/tool_registries.py": 2,
  "src/fsm_llm/agents/verified_react.py": 1,
  "src/fsm_llm/context/layout/base.py": 5,

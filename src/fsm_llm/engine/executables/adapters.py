@@ -6,7 +6,7 @@ whose identity carries both digests.
 
 Interface contract:
 
-- ``FsmBodyExecutable(envelope, *, tools=None, pins=None, approver=None)``: ``envelope`` is a parsed
+- ``FsmBodyExecutable(envelope, *, tools=None, pins=None, approver=None, roles=None)``: ``envelope`` is a parsed
   ``FsmEnvelope``, ``StrategyEnvelope`` or ``ProcedureEnvelope``; ``tools`` are the PRIVATE primitives of the
   executable (a ``ToolRegistry``, checked by ``check_tools``): what a ``call`` state of the body
   applies and nobody else is offered. Code binds them where it builds the executable, never a
@@ -15,7 +15,10 @@ Interface contract:
   object shaped like one, ``check_approver``) that decides the flagged tools a ``call`` state of the
   body applies in place: it is host authority bound to the EXECUTABLE, never a field of
   ``RunContext`` (a context carries no approver and no grant) and never read from the document, and
-  it is handed to the run's ``API(approver=)`` as is; ``pins`` is anything with ``pin(executable)``
+  it is handed to the run's ``API(approver=)`` as is; ``roles`` is the host's ``RoleCatalog`` (the
+  connections, tools and approvals behind the role names of the body), host authority bound to the
+  EXECUTABLE exactly as ``approver`` is, handed to ``API(roles=)`` as is (``None`` changes nothing);
+  ``pins`` is anything with ``pin(executable)``
   and ``unpin(executable)`` (the registry passes itself; used alone nothing is pinned). Header
   fields are read through (``id``, ``kind``, ``version``, ``contract``, ``requires``,
   ``capabilities``, ``lifecycle``); ``template_identity`` is computed once.
@@ -150,11 +153,13 @@ class FsmBodyExecutable:
         tools: Any = None,
         pins: PinSink | None = None,
         approver: Any = None,
+        roles: Any = None,
     ) -> None:
         self.envelope = envelope
         self.tools = check_tools(tools)
         self.pins = pins
         self.approver = check_approver(approver)
+        self.roles = roles
         self.template_identity: str = identity_of(envelope).template_identity or ""
 
     @property
@@ -317,6 +322,7 @@ class FsmInstance:
                 targets=context.registry,
                 tools=with_private_tools(owner.tools, context.registry, context.tools),
                 approver=owner.approver,
+                roles=owner.roles,
                 **(context.api_settings or {}),
             )
             hook = setup(api) if setup is not None else None

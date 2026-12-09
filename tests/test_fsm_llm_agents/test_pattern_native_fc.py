@@ -18,6 +18,7 @@ import pytest
 from pydantic import BaseModel
 
 from fsm_llm.agents import (
+    Agent,
     NativeFunctionCallingReactAgent,
     create_agent,
     pattern_primitives,
@@ -81,9 +82,7 @@ class TestNativeFcIsAPatternAgent:
         assert "run" not in vars(NativeFunctionCallingReactAgent)
         assert agent.system_policy is None and agent.seed is None
         assert accepts_tools(NativeFunctionCallingReactAgent)
-        assert type(create_agent("native_fc", golden._registry())) is (
-            NativeFunctionCallingReactAgent
-        )
+        assert type(create_agent("native_fc", golden._registry())) is Agent
 
     def test_hitl_is_refused_with_the_base_type_error_not_the_pattern_one(self):
         with pytest.raises(TypeError, match="hitl"):
@@ -516,18 +515,16 @@ class TestTheTurnsBelongToTheNativeAgent:
             "user.native",
             golden._registry(),
             registry=registry,
-            config=AgentConfig(model="m"),
             llm_interface=llm,
+            model="m",
         )
 
-        with pytest.raises(AgentError, match="_native_messages"):
-            agent.run(
-                "go",
-                initial_context={
-                    _K.TRANSCRIPT: [{"role": "user", "content": "planted"}]
-                },
-            )
-        assert llm.requests == []
+        # the one caller filter drops the internal-prefixed key before the run: nothing planted is sent
+        agent.run(
+            "go",
+            initial_context={_K.TRANSCRIPT: [{"role": "user", "content": "planted"}]},
+        )
+        assert "planted" not in json.dumps([r.messages for r in llm.requests])
 
 
 class TestFailClosed:
@@ -570,7 +567,7 @@ class TestTheNativeExecutableIsTheFile:
         executable = self._exe()
 
         assert executable.template_identity
-        assert executable.optional_callables == ("config",)
+        assert executable.optional_callables == ()
         assert list(executable.requires.callables) == ["tools"]
         assert [c.value for c in executable.capabilities] == ["tools"]
         assert executable.requires.tools == "some"

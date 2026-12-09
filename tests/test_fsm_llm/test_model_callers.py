@@ -14,6 +14,7 @@ import pytest
 
 from fsm_llm import Classifier, HierarchicalClassifier, ModelNotConfiguredError
 from fsm_llm.agents import (
+    Agent,
     AgentConfig,
     ReactAgent,
     ToolRegistry,
@@ -109,12 +110,12 @@ class TestAgentConfigRaisesWhenUnset:
 class TestInjectedInterfaceNeedsNoAgentModel:
     def test_create_agent_with_a_double_and_no_model(self, unset):
         agent = create_agent("react", [_noop], llm_interface=_Double())
-        assert isinstance(agent, ReactAgent)
+        assert isinstance(agent, Agent)
         assert agent.config.model
 
-    def test_create_agent_with_system_prompt_and_a_double(self, unset):
+    def test_create_agent_with_instructions_and_a_double(self, unset):
         agent = create_agent(
-            "react", [_noop], system_prompt="Be brief.", llm_interface=_Double()
+            "react", [_noop], instructions="Be brief.", llm_interface=_Double()
         )
         assert agent.config.instructions == "Be brief."
 

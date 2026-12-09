@@ -2440,7 +2440,7 @@ class TestApiRefusesSettingsBesideAnInjectedInterface:
             )
 
     def test_native_fc_seed_with_an_injected_interface_is_refused(self):
-        from fsm_llm.agents import AgentConfig, ToolRegistry, create_agent
+        from fsm_llm.agents import ToolRegistry, create_agent
 
         def echo(x: str) -> str:
             """Echo."""
@@ -2448,19 +2448,22 @@ class TestApiRefusesSettingsBesideAnInjectedInterface:
 
         registry = ToolRegistry()
         registry.register_function(echo, name="echo")
-        agent = create_agent(
-            "native_fc",
-            registry,
-            config=AgentConfig(model="gpt-4o-mini"),
-            seed=7,
-            llm_interface=LiteLLMInterface(model="gpt-4o-mini"),
-        )
-        # The provider binding is patched so a regression never sends.
+        # `Agent` refuses it at construction (the `BaseAgent` path refused it at the first run): the
+        # setting is the interface's, so it cannot be given beside one. The provider binding is patched
+        # so a regression never sends.
+        from fsm_llm.core.definitions import AgentError
+
         with (
             _Provider(_reply("done")) as provider,
-            pytest.raises(ValueError, match=r"\['seed'\]"),
+            pytest.raises(AgentError, match="seed"),
         ):
-            agent.run("hi")
+            create_agent(
+                "native_fc",
+                registry,
+                seed=7,
+                llm_interface=LiteLLMInterface(model="gpt-4o-mini"),
+                model="gpt-4o-mini",
+            )
         assert provider.calls == []
 
 

@@ -936,8 +936,9 @@ class TestSuccessContract:
         assert (result.success, result.stop_reason) == (False, "no_result")
 
     def test_swarm_handoff_cap_is_a_forced_stop(self):
-        from fsm_llm.agents.definitions import AgentResult
         from fsm_llm.agents.swarm import SwarmAgent
+        from fsm_llm.core.codes import Status
+        from fsm_llm.core.results import RunResult
 
         class _Handoff:
             """Always asks to hand off to the other agent."""
@@ -945,11 +946,12 @@ class TestSuccessContract:
             def __init__(self, target: str) -> None:
                 self.target = target
 
-            def run(self, task: str, initial_context: object = None) -> AgentResult:
-                return AgentResult(
+            def run(self, task: str, initial_context: object = None) -> RunResult:
+                return RunResult(
+                    status=Status.OK,
                     answer=f"to {self.target}",
-                    stop_reason="answered",
-                    final_context={"next_agent": self.target},
+                    outputs={"next_agent": self.target},
+                    detail={"stop_reason": "answered"},
                 )
 
         swarm = SwarmAgent(
@@ -960,7 +962,10 @@ class TestSuccessContract:
         result = swarm.run("ping")
 
         assert result.answer.startswith("to ")
-        assert (result.success, result.stop_reason) == (False, "max_iterations")
+        assert (result.success, result.detail["stop_reason"]) == (
+            False,
+            "max_iterations",
+        )
 
     def test_agent_server_exposes_stop_reason(self):
         pytest.importorskip("fastapi")
@@ -2647,8 +2652,8 @@ class TestGeneratedFieldsAreComposed:
 class _RecordingNode:
     """A swarm member that records each call and echoes its context.
 
-    Real agents return their initial context inside ``final_context``; this
-    one does too, plus ``outputs``. ``calls`` holds ``(task, initial_context)``.
+    Real agents return their initial context inside ``outputs`` (the public context of a
+    ``RunResult``); this one does too, plus ``self.outputs``. ``calls`` holds ``(task, initial_context)``.
     """
 
     def __init__(self, name: str, outputs: dict | None = None) -> None:
@@ -2657,14 +2662,16 @@ class _RecordingNode:
         self.calls: list[tuple[str, dict]] = []
 
     def run(self, task: str, initial_context: dict | None = None):
-        from fsm_llm.agents.definitions import AgentResult
+        from fsm_llm.core.codes import Status
+        from fsm_llm.core.results import RunResult
 
         context = dict(initial_context or {})
         self.calls.append((task, context))
-        return AgentResult(
+        return RunResult(
+            status=Status.OK,
             answer=f"{self.name} answer",
-            stop_reason="answered",
-            final_context={**context, f"from_{self.name}": True, **self.outputs},
+            outputs={**context, f"from_{self.name}": True, **self.outputs},
+            detail={"stop_reason": "answered"},
         )
 
 
@@ -2719,9 +2726,12 @@ class TestSwarmHandoff:
             max_handoffs=max_handoffs,
         ).run("t")
 
-        assert result.final_context["_swarm_handoff_count"] == max_handoffs
+        assert result.outputs["_swarm_handoff_count"] == max_handoffs
         assert len(a.calls) + len(b.calls) == max_handoffs + 1
-        assert (result.success, result.stop_reason) == (False, "max_iterations")
+        assert (result.success, result.detail["stop_reason"]) == (
+            False,
+            "max_iterations",
+        )
 
     def test_budget_not_spent_when_the_chain_ends(self):
         from fsm_llm.agents.swarm import SwarmAgent
@@ -2734,8 +2744,11 @@ class TestSwarmHandoff:
             max_handoffs=1,
         ).run("t")
 
-        assert (result.success, result.stop_reason) == (True, "answered")
-        assert result.final_context["_swarm_handoff_chain"] == ["a", "b"]
+        assert (result.success, result.detail["stop_reason"]) == (
+            True,
+            "answered",
+        )
+        assert result.outputs["_swarm_handoff_chain"] == ["a", "b"]
 
     def test_caller_next_agent_is_not_forwarded(self):
         # An echoing member would otherwise re-request the handoff every hop.
@@ -2748,7 +2761,10 @@ class TestSwarmHandoff:
 
         assert len(a.calls) == 1
         assert "next_agent" not in a.calls[0][1]
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert (result.success, result.detail["stop_reason"]) == (
+            True,
+            "answered",
+        )
 
     @pytest.mark.parametrize("bad", ["a string", ["list"], 7])
     def test_non_mapping_handoff_context_is_ignored_with_a_warning(self, bad):
@@ -2790,7 +2806,7 @@ class TestSwarmHandoff:
         assert b_context["account"] == "42"
         assert "final_answer" not in b_context
         assert "next_agent" not in b_context
-        assert result.final_context["_swarm_handoff_chain"] == ["a", "b"]
+        assert result.outputs["_swarm_handoff_chain"] == ["a", "b"]
 
 
 # Step 24 (API-01): the only evidence for the tool call is in the instructions.
@@ -2812,21 +2828,21 @@ class TestAgentInstructions:
     reach the prompts the model decides on, and silent states stay silent."""
 
     def _react(self, *args: object, **kwargs: object):
-        from fsm_llm.agents import AgentConfig, create_agent
+        from fsm_llm.agents import create_agent
 
         runs: list[str] = []
         llm = PromptGroundedLLM(facts=_POLICY_FACTS, default_response="Paris")
         agent = create_agent(
             *args,  # type: ignore[arg-type]
             tools=_lookup_registry(runs),
-            config=AgentConfig(max_iterations=6),
+            max_iterations=6,
             llm_interface=llm,
             **kwargs,
         )
         return runs, llm, agent.run("What is the capital of France?")
 
     def test_react_system_prompt_steers_the_tool_choice(self):
-        runs, llm, result = self._react("react", system_prompt=_POLICY)
+        runs, llm, result = self._react("react", instructions=_POLICY)
 
         assert runs == ["capital of France"]
         assert result.success
@@ -2846,7 +2862,7 @@ class TestAgentInstructions:
         rule = "House rule DR-9: cite one number per claim."
         llm = _TurnAwareLLM(_debate_derived(), responses={"conclude": _CONCLUDE_TEXT})
         agent = create_agent(
-            "debate", system_prompt=rule, num_rounds=1, llm_interface=llm
+            "debate", instructions=rule, max_rounds=1, llm_interface=llm
         )
         result = agent.run(_DEBATE_TASK)
 
@@ -3085,7 +3101,7 @@ class TestSuccessReflectsWhoConcluded:
         result = SwarmAgent(agents={"a": a}, entry_agent="a").run("t")  # type: ignore[dict-item]
 
         assert result.answer == "a answer"
-        assert (result.success, result.stop_reason) == (False, "no_result")
+        assert (result.success, result.detail["stop_reason"]) == (False, "no_result")
 
     # -- Framework keys are handler-only on every agent FSM --
 

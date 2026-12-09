@@ -23,7 +23,6 @@ import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar
-from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -35,7 +34,9 @@ from fsm_llm.agents.meta_builders.executables import (
     compile_workflow,
     default_registry,
 )
+from fsm_llm.core.codes import Status
 from fsm_llm.core.executable_library import executables_path
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.executables.directory import load_directory_registry
 from fsm_llm.monitor.definitions import SaveLibraryRequest, ValidateFSMRequest
 from fsm_llm.monitor.instance_manager import agent as agent_mod
@@ -115,7 +116,7 @@ class _Recorder:
 
     def run(self, task):
         type(self).runs.append(task)
-        return mock.Mock(success=True, answer="done", trace=None, final_context={})
+        return RunResult(status=Status.OK, answer="done")
 
 
 @pytest.fixture

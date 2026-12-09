@@ -5,8 +5,9 @@ Interface contract (a mixin of ``Agent``: it reads ``config``, ``tools``, ``enve
 ``_event_log``, ``_context`` and ``_api_kwargs`` the class sets):
 
 - ``_make_interface() -> LiteLLMInterface``: the interface of one run when none was given.
-- ``_run_context(ceiling) -> RunContext``: the ``RunContext`` of one run: the agent's settings over the cancel token
-  and the shared ledger of the context it was given.
+- ``_run_context(ceiling, graph_kwargs) -> RunContext``: the ``RunContext`` of one run: the agent's settings over the cancel token
+  and the shared ledger of the context it was given; *graph_kwargs* is the ONE ``graph_api_kwargs(agent)`` of the run (its
+  private registry and its catalog must be the same objects the run's ``API`` is given).
 - ``_create_api(fsm_def, *, with_extras=False) -> API``: an ``API`` for a FSM a private primitive runs of its own.
 - ``_refuse_prompt_cache_with_injected_interface()``: ``AgentError`` when ``enable_prompt_cache`` meets an injected
   ``llm_interface``.
@@ -22,7 +23,6 @@ from fsm_llm import API
 from fsm_llm.agents.base.helpers import _prompt_overflow_error, _with_instructions
 from fsm_llm.agents.constants import ErrorMessages
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.pattern_graph import graph_api_kwargs
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.engine.context import CancelToken, RunContext
@@ -78,7 +78,7 @@ class AgentRunContext:
             **extra,
         )
 
-    def _run_context(self, ceiling: int) -> RunContext:
+    def _run_context(self, ceiling: int, graph_kwargs: dict[str, Any]) -> RunContext:
         """The ``RunContext`` of one run: the agent's settings over the cancel token and the shared
         ledger of the context it was given."""
         host = self._context
@@ -92,7 +92,7 @@ class AgentRunContext:
         ) is not None:
             settings["handler_timeout"] = timeout
         # the registry the run's `API` serves: the agent's, a view of it, or a private one
-        tools = graph_api_kwargs(self).get("tools")  # type: ignore[arg-type]
+        tools = graph_kwargs.get("tools")
         return RunContext(
             llm_interface=self._interface,
             llm_factory=None if self._interface is not None else self._make_interface,

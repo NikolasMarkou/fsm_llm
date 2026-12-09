@@ -15,13 +15,12 @@ from typing import Any
 import pytest
 
 from fsm_llm.agents import (
-    AgentConfig,
     ChainStep,
     EvaluationResult,
     ToolRegistry,
     create_agent,
 )
-from fsm_llm.agents.definitions import AgentResult, MetaBuilderResult
+from fsm_llm.agents.definitions import MetaBuilderResult
 from fsm_llm.agents.semantic_memory import SemanticMemoryStore
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
@@ -33,6 +32,7 @@ from fsm_llm.core.definitions import (
     ResponseGenerationRequest,
     ResponseGenerationResponse,
 )
+from fsm_llm.core.results import RunResult
 from fsm_llm.llm import LLMInterface
 
 _TYPED_VALUES: dict[str, Any] = {
@@ -124,7 +124,7 @@ def _pattern_kwargs(pattern: str) -> dict[str, Any]:
             **tools,
             "memory": SemanticMemoryStore(embed_fn=_no_embedding),
         },
-        "debate": {"num_rounds": 1},
+        "debate": {"max_rounds": 1},
         "prompt_chain": {
             "chain": [
                 ChainStep(
@@ -197,15 +197,16 @@ class TestEveryPatternUsesItsInterface:
         llm = _EveryCallLLM()
         kwargs = _pattern_kwargs(pattern)
         tools = kwargs.pop("tools", None)
-        config = AgentConfig(model="scripted/model", max_iterations=3)
         if pattern == "meta_builder":
             from fsm_llm.agents.definitions import MetaBuilderConfig
 
-            config = MetaBuilderConfig(model="scripted/model")
-        agent = create_agent(pattern, tools, config=config, llm_interface=llm, **kwargs)
+            kwargs["config"] = MetaBuilderConfig(model="scripted/model")
+        else:
+            kwargs["max_iterations"] = 3
+        agent = create_agent(pattern, tools, llm_interface=llm, **kwargs)
 
         result = agent.run("Find the capital of France.")
 
-        assert isinstance(result, AgentResult | MetaBuilderResult)
+        assert isinstance(result, RunResult | MetaBuilderResult)
         assert reached == []
         assert llm.calls, f"{pattern} made no model call through its interface"

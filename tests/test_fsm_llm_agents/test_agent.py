@@ -16,6 +16,7 @@ import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import RESULT_DROPPED_CONTEXT_KEYS, ContextKeys
+from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.results import RunResult
@@ -101,9 +102,50 @@ class TestConstruction:
         with pytest.raises(AgentError):
             Agent("react", tools, llm_interface=ScriptedModel())
 
-    def test_roles_have_no_home(self) -> None:
-        with pytest.raises(TypeError, match="roles"):
-            Agent("react", _registry([]), llm_interface=ScriptedModel(), roles={})  # type: ignore[call-arg]
+    def test_a_role_catalog_serves_the_role_of_a_state_of_the_run(self) -> None:
+        """Plan f2de25c6 step 5.2 (D-030): ``roles=`` is the host's ``RoleCatalog``, handed to the run's
+        ``API`` through the executable (as ``hitl`` is). Red on the parent: ``roles`` was a ``TypeError``
+        and the monitor's ``create_agent(roles=)`` for a role-bearing file could not be built."""
+        from fsm_llm import RoleCatalog
+        from fsm_llm.agents import create_agent, pattern_files
+        from fsm_llm.engine.executables import ExecutableRegistry
+
+        doc = pattern_files.load_document("evaluator_optimizer")
+        doc["id"] = "user.roled"
+        fsm = doc["body"]["fsm"]
+        fsm["roles"] = {"writer": {"persona": "A careful writer", "model": "strong"}}
+        fsm["states"]["generate"]["role"] = "writer"
+        registry = ExecutableRegistry()
+        registry.add_document(doc)
+        strong, base = ScriptedModel(), ScriptedModel()
+        agent = create_agent(
+            "user.roled",
+            registry=registry,
+            llm_interface=base,
+            evaluation_fn=lambda output, ctx: EvaluationResult(passed=True, score=1.0),
+            roles=RoleCatalog({"strong": strong}),
+        )
+        result = agent.run("a question")
+        assert isinstance(result, RunResult)
+        assert strong.log, "the writer state spoke through the role's own connection"
+        assert base.log, "the other states kept the agent's interface"
+
+    def test_handlers_are_registered_on_the_run_api_before_the_lifecycle_ones(
+        self,
+    ) -> None:
+        """``handlers=`` (the monitor's event capture) reach the API of the run: a handler of the host sees
+        the turns of the agent."""
+        from fsm_llm import create_handler
+        from fsm_llm.handlers import HandlerTiming
+
+        seen: list[str] = []
+        handler = (
+            create_handler("watch")
+            .at(HandlerTiming.POST_PROCESSING)
+            .do(lambda ctx: seen.append("turn") or {})
+        )
+        _agent([], handlers=[handler]).run("find it")
+        assert seen, "the host's handler ran"
 
     def test_the_tools_of_a_context_are_refused(self) -> None:
         context = RunContext(tools=_registry([]))

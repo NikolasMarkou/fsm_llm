@@ -21,6 +21,7 @@ from fsm_llm.agents.constants import (
 from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult
 from fsm_llm.agents.exceptions import BuilderError, MetaValidationError
 from fsm_llm.agents.meta_prompts import repair_message
+from fsm_llm.aio import aoffload
 from fsm_llm.core.definitions import LLMResponseError
 from fsm_llm.core.verify.check import check_fsm, with_fix
 from fsm_llm.core.verify.roles import RoleFacts
@@ -37,6 +38,20 @@ _WORSE = (MetaBuildOutcome.INVALID, MetaBuildOutcome.MALFORMED)
 
 class RunMixin(_MetaBuilderSurface):
     """The single-shot API: ``run`` and the ``build`` step shared with the turn-by-turn session."""
+
+    async def arun(
+        self,
+        task: str,
+        initial_context: dict[str, Any] | None = None,
+        *,
+        artifact_type: ArtifactType | str | None = None,
+    ) -> MetaBuilderResult:
+        """``run`` on a worker thread (inline under ``run_sync``), so the executable awaits it like an
+        ``Agent``: a cancelled await returns at once and the build keeps running to its end (the cancel
+        hazard of every code-backed agent until Phase 5 rewrites the meta-builder)."""
+        return await aoffload(
+            self.run, task, initial_context, artifact_type=artifact_type
+        )
 
     def run(
         self,

@@ -32,7 +32,8 @@ from tests.test_fsm_llm_monitor.support import QuickAgent, _manager
 from tests.test_fsm_llm_monitor.test_agent_types import LAUNCHABLE, NOT_LAUNCHABLE
 
 _STUB = StubToolConfig(name="lookup", description="A stub.", stub_response="R")
-_ALLOWED = {"config", "handlers", "registry", "tools"}
+_SETTINGS = {"model", "max_iterations", "timeout_seconds"}
+_ALLOWED = {*_SETTINGS, "handlers", "registry", "tools"}
 _GOLDEN = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "agent_preview_golden.json").read_text(
         encoding="utf-8"
@@ -133,7 +134,7 @@ class TestParityWithTheOldTable:
 
 
 class TestTheKwargsOfCreateAgent:
-    """H1: exactly ``config``, ``handlers``, ``registry`` and, when due, ``tools``."""
+    """H1: exactly the three settings, ``handlers``, ``registry`` and, when due, ``tools``."""
 
     @pytest.mark.parametrize("agent_type", LAUNCHABLE)
     def test_the_key_set_is_the_allowed_one_for_every_id(self, agent_type, monkeypatch):
@@ -142,8 +143,14 @@ class TestTheKwargsOfCreateAgent:
         _launch(mgr, agent_type)
         ((pattern, kwargs),) = spy.calls
         assert pattern == agent_type
-        assert {"config", "handlers", "registry"} <= set(kwargs) <= _ALLOWED
-        for forbidden in ("hitl", "initial_context", "llm_interface", "system_prompt"):
+        assert {*_SETTINGS, "handlers", "registry"} <= set(kwargs) <= _ALLOWED
+        for forbidden in (
+            "hitl",
+            "initial_context",
+            "llm_interface",
+            "system_prompt",
+            "config",
+        ):
             assert forbidden not in kwargs
         assert kwargs["registry"] is mgr.executables
 
@@ -277,12 +284,7 @@ class TestTheIdIsMatchedExactly:
             if isinstance(node, ast.ImportFrom) and node.module == "fsm_llm.agents"
             for alias in node.names
         }
-        assert named == {
-            "AgentConfig",
-            "ToolDefinition",
-            "ToolRegistry",
-            "create_agent",
-        }
+        assert named == {"ToolDefinition", "ToolRegistry", "create_agent"}
 
 
 class TestTheModelIsResolvedFirst:
@@ -322,7 +324,7 @@ class TestUserFiles:
         mgr.attach_executables(registry)
         managed = _launch(mgr, "my_react", model="stub/double")
         assert managed.error is None and managed.status == "completed"
-        assert type(built[0]).__name__ == "PatternAgent"
+        assert type(built[0]).__name__ == "Agent"
 
     def test_a_user_file_that_is_not_listed_launchable_is_not_built(
         self, tmp_path, monkeypatch

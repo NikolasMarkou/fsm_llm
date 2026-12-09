@@ -387,6 +387,20 @@ def resolved_options(
     return out
 
 
+def file_callables(envelope: PatternEnvelope) -> tuple[str, ...]:
+    """The host callables a file names in its own ``requires.callables`` beyond ``tools`` and the keywords the
+    tables above already carry: a user file that wraps a host function (``evaluation_fn``) takes it by that name,
+    the way ``PatternExecutable`` hands the objects of a run (``()`` for a shipped file)."""
+    handled = {
+        *_TEXT_KEYWORDS.get(envelope.id, ()),
+        *_CALLABLE_KEYWORDS.get(envelope.id, ()),
+        *_DERIVING_KEYWORDS.get(envelope.id, ()),
+    }
+    return tuple(
+        n for n in envelope.requires.callables if n != "tools" and n not in handled
+    )
+
+
 def pattern_keywords(
     envelope: PatternEnvelope, keywords: Mapping[str, Any], given: Mapping[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -397,6 +411,7 @@ def pattern_keywords(
         *_TEXT_KEYWORDS.get(envelope.id, ()),
         *_CALLABLE_KEYWORDS.get(envelope.id, ()),
         *_DERIVING_KEYWORDS.get(envelope.id, ()),
+        *file_callables(envelope),
         *hook_keywords(envelope),
     )
     # a removed keyword that a plain `**` could swallow is refused by name, never dropped
@@ -452,6 +467,7 @@ def extra_callables(
     wraps as a tool and the objects its run hooks read (``memory``)."""
     names = (
         *_CALLABLE_KEYWORDS.get(envelope.id, ()),
+        *file_callables(envelope),
         *sorted(hook_callables(envelope.body.run.hooks)),
     )
     return {k: extras[k] for k in names if k in extras}

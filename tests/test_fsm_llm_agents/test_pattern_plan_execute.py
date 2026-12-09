@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import PlanExecuteAgent, create_agent
+from fsm_llm.agents import Agent, PlanExecuteAgent, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, Defaults
@@ -192,7 +192,7 @@ class TestPlanExecuteIsAPatternAgent:
         assert accepts_tools(PlanExecuteAgent)
         agent = PlanExecuteAgent(runs._tools())
         assert agent._agent_type == "plan_execute" and agent.max_replans == 2
-        assert type(create_agent("plan_execute", runs._tools())) is PlanExecuteAgent
+        assert type(create_agent("plan_execute", runs._tools())) is Agent
 
     def test_hitl_is_a_type_error_as_for_every_pattern_with_no_approval_path(self):
         with pytest.raises(TypeError, match="PlanExecuteAgent does not accept"):

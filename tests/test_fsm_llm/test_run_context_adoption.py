@@ -44,6 +44,10 @@ A tenth deliberate delta (plan e2f26d0e step 6.5, D-018 of that plan): `Reasonin
 
 An eleventh deliberate delta (plan e2f26d0e step 10.2, D-042 to D-044 of that plan): `ParallelReactAgent` is the graph file `patterns/parallel_react.json` (a `parallel` map over the model's tool calls and a private tool that records the batch), so `PG-agent` `parallel_react_ok` was rewritten in place from the tree and only that case: its events, requests and run loop steps are those of a graph run (`runs[0].max_steps` 56 and ten hooked steps against 15 and three), and `result.context_keys` gained `call_result` (the record call state, as in the `react` graph). The answer, the status, the stop reason, the iteration count and the tool calls are equal to the base.
 
+A twelfth deliberate delta (plan f2de25c6 step 5.1, D-029): the pattern executable has no ``config`` host object, so the refusal of ``max_steps`` no longer names it. One leaf of one case was edited by hand: `PG-adapters` `pattern_react_max_steps` `error.message` reads "max_steps is not a budget of an agent pattern: build the agent with max_iterations instead" where it read "... set AgentConfig.max_iterations (the 'config' callable) instead". The case is otherwise the parent's (the ValueError, the type, the step it is raised at).
+
+A thirteenth deliberate delta (plan f2de25c6 step 5.1, D-029, D-006): a pattern executable reports the public context of the run as ``outputs`` (it reported the structured output dumped, ``{}`` here). Two cases were rewritten in place from the tree, one leaf each: `PG-adapters` `pattern_react_ok` and `pattern_react_seconds`, ``result.outputs`` (ten keys: the public context of the scripted react run). A script compared the whole matrix and found every other leaf of both cases, and every other case, equal to the parent's.
+
 The file also holds one class per runner (the agent, the reasoning engine) and the cross-runner
 acceptance (step 8): ``TestOneLog``, ``TestOneCancel``, ``TestOneBudget``,
 ``TestOneBudgetOverARunLoop``, ``TestThreeThreadsOneLedger`` and ``TestNoGrant`` run an agent, a
@@ -593,6 +597,7 @@ class TestAgentUnderContext:
         import fsm_llm.agents.reasoning_react  # noqa: F401  (a subclass of BaseAgent)
         from fsm_llm import agents as A
         from fsm_llm.agents.base.agent import BaseAgent
+        from fsm_llm.agents.pattern_agent import PatternAgent
         from fsm_llm.agents.pattern_files import load_envelope
         from fsm_llm.engine.context import RunCancelledError, RunContext
         from tests import pattern_runs as pr
@@ -630,9 +635,7 @@ class TestAgentUnderContext:
                     t, **kw
                 ),
                 "ReasoningReactAgent": A.ReasoningReactAgent(t, **kw),
-                "PatternAgent": A.PatternAgent(
-                    load_envelope("summarize"), tools=t, **kw
-                ),
+                "PatternAgent": PatternAgent(load_envelope("summarize"), tools=t, **kw),
             }
 
         def concrete(cls: type) -> set[type]:

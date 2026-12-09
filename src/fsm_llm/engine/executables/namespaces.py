@@ -9,8 +9,9 @@ how a package such as ``fsm_llm.agents`` declares its built-ins without the engi
 ``HANDLERS`` (group ``fsm_llm.handlers``) maps a handler name an executable requires to its FACTORY
 (called once per run, never a built handler: per-run state is never in a registry);
 ``fsm_llm.agents.run_hooks`` registers its run hooks at import. ``PATTERN_AGENTS``
-(``pattern_agents``) maps a built-in pattern id to the agent class ``create_agent`` builds for it:
-the one class table, filled by ``fsm_llm.agents`` at import.
+(``pattern_agents``) maps a built-in pattern id to what ``create_agent`` calls with the caller's keywords
+(``Agent`` with the id bound for a file pattern, the class itself for ``swarm`` and ``meta_builder``):
+the one table of the ids, filled by ``fsm_llm.agents`` at import.
 
 Interface contract:
 
@@ -68,7 +69,7 @@ EXECUTABLE_SOURCES: NameRegistry[Callable[[], Iterable[Any]]] = NameRegistry(
 HANDLERS: NameRegistry[Callable[..., Any]] = NameRegistry(
     "handlers", entry_point_group="fsm_llm.handlers"
 )
-PATTERN_AGENTS: NameRegistry[type] = NameRegistry("pattern_agents")
+PATTERN_AGENTS: NameRegistry[Callable[..., Any]] = NameRegistry("pattern_agents")
 
 
 def namespace_resolver(

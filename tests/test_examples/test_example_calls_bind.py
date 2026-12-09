@@ -32,6 +32,7 @@ forwards anywhere else, and the litellm passthrough itself.
 from __future__ import annotations
 
 import ast
+import functools
 import importlib
 import inspect
 import typing
@@ -41,7 +42,7 @@ from typing import Any
 import pytest
 
 from fsm_llm import API
-from fsm_llm.agents import create_agent
+from fsm_llm.agents import Agent, create_agent
 from fsm_llm.agents.base import BaseAgent, reject_misplaced_kwargs
 from fsm_llm.constants import RESERVED_LLM_CALL_KWARGS
 from fsm_llm.engine.executables.namespaces import PATTERN_AGENTS
@@ -54,6 +55,42 @@ _API_FACTORIES = ("from_file", "from_definition")
 # A name assigned values of two different types in one scope.
 _AMBIGUOUS = object()
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _built_class(pattern: str | None) -> type | None:
+    """The class ``create_agent(pattern)`` builds: ``Agent`` for a file pattern (the table holds
+    ``functools.partial(Agent, id)``), its own class for ``swarm`` and ``meta_builder``, else None."""
+    build = PATTERN_AGENTS.get(pattern or "")
+    if isinstance(build, functools.partial):
+        return Agent
+    return build
+
+
+def _agent_keyword_problems(pattern: str, keywords: set[str]) -> list[str]:
+    """The keywords of a ``create_agent`` call that ``Agent`` would refuse by name: not a setting of
+    ``Agent`` and not an option or own keyword of the pattern's file (``pattern_keywords`` is what
+    ``Agent`` itself asks, so the example and the class cannot disagree)."""
+    from fsm_llm.agents.pattern_files import load_envelope
+    from fsm_llm.agents.pattern_inputs import pattern_keywords
+
+    own = set(inspect.signature(Agent).parameters)
+    extras = {name: None for name in keywords if name not in own}
+    if not extras:
+        return []
+    envelope = load_envelope("react" if pattern == "reasoning_react" else pattern)
+    if pattern == "reasoning_react":
+        extras = {k: v for k, v in extras.items() if k not in _REASONING_KEYWORDS}
+    try:
+        pattern_keywords(envelope, extras, {})
+    except TypeError as error:
+        text = str(error)
+        # a keyword the pattern requires and the call lacks is checked by the constructor itself
+        return [text] if "unexpected keyword" in text else []
+    return []
+
+
+#: the two keywords only the id ``reasoning_react`` takes (``Agent`` pops them before the file's check)
+_REASONING_KEYWORDS = {"reasoning_model", "reasoning_registry"}
 
 
 def _imported_names(tree: ast.AST, problems: list[str]) -> dict[str, Any]:
@@ -177,7 +214,7 @@ class _Checker:
             return self.returns[expr.func.id]
         target, _ = self._callee(expr.func, types, report=False)
         if target is create_agent:
-            return PATTERN_AGENTS.get(_literal_pattern(expr) or "")
+            return _built_class(_literal_pattern(expr))
         if inspect.isclass(target):
             return _package_class(target)
         try:
@@ -319,9 +356,14 @@ class _Checker:
         if _is_api_factory(target):
             return self._bind_and_forward(API, 0, leftover | {"fsm_definition"}, call)
         if target is create_agent:
-            pattern = PATTERN_AGENTS.get(_literal_pattern(call) or "")
+            pattern_id = _literal_pattern(call)
+            pattern = _built_class(pattern_id)
             if pattern is None:
                 return []
+            if pattern is Agent:
+                # `Agent` takes the options and own keywords of the file through `**pattern_kwargs`:
+                # the file says which ones exist (plan f2de25c6 step 5.1)
+                return _agent_keyword_problems(str(pattern_id), leftover)
             return self._bind_and_forward(pattern, 0, leftover, call)
         if inspect.isclass(target) and issubclass(target, BaseAgent):
             named = {
@@ -495,9 +537,16 @@ class TestExampleCallsBind:
                 "set them on AgentConfig",
             ),
             (
+                # an option the file does not declare (the old `num_rounds`): `Agent` takes the options of
+                # a file through `**pattern_kwargs`, so the check asks the file (plan f2de25c6 step 5.1)
                 "from fsm_llm.agents import create_agent\n"
-                "agent = create_agent('debate', model='m')\n",
-                "DebateAgent does not accept ['model']",
+                "agent = create_agent('debate', num_rounds=2)\n",
+                "unexpected keyword arguments ['num_rounds']",
+            ),
+            (
+                "from fsm_llm.agents import create_agent\n"
+                "agent = create_agent('react', [], config=None)\n",
+                "unexpected keyword arguments ['config']",
             ),
             (
                 "from fsm_llm.workflows import WorkflowEngine\n"
@@ -509,7 +558,7 @@ class TestExampleCallsBind:
                 "from fsm_llm.agents import create_agent\n"
                 "agent = create_agent('react')\nresult = agent.run('t')\n"
                 "result.no_such()\n",
-                "AgentResult has no attribute 'no_such'",
+                "RunResult has no attribute 'no_such'",
             ),
         ],
     )

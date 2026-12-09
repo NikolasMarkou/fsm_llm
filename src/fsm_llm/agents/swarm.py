@@ -8,20 +8,23 @@ agent returns no next_agent or the max handoff limit is reached.
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Mapping
 from typing import Any, ClassVar
 
-from fsm_llm.agents.constants import StopReason
-from fsm_llm.engine.context import RunCancelledError
+from fsm_llm.agents.constants import Defaults, StopReason
+from fsm_llm.aio import aoffload
+from fsm_llm.core.codes import Reason, Status, status_of_stop_reason
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.logging import logger
 from fsm_llm.memory import WorkingMemory
 from fsm_llm.tools import require_int_limit
 
-from .base import BaseAgent, pattern_run_output_keys, run_owned_keys
-from .definitions import AgentConfig, AgentResult, AgentTrace, model_or_placeholder
-from .exceptions import AgentTimeoutError, BudgetExhaustedError
+from .base import pattern_run_output_keys, run_owned_keys
+from .exceptions import AgentTimeoutError
+from .run_guards import RUN_ENDING_ERRORS, stopped_result
 
 # DECISION plan-2026-09-29T103145-06a5ec0a/D-045: per-hop routing outputs.
 # The swarm reads them from one agent's result and never forwards them: an
@@ -32,17 +35,21 @@ from .exceptions import AgentTimeoutError, BudgetExhaustedError
 _ROUTING_KEYS = frozenset({"next_agent", "handoff_context"})
 
 
-class SwarmAgent(BaseAgent):
+class SwarmAgent:
     """Emergent coordination pattern where agents hand off to each other.
 
-    Each agent in the swarm runs to completion, and its result is inspected
-    for a ``next_agent`` key in ``final_context``.  If present, the named
-    agent is run next on the original task, with the handoff message
-    (``handoff_message``, default: the previous answer) and the accumulated
-    context in its ``initial_context``. ``max_handoffs`` is the number of
-    handoffs allowed; a request past it stops the run (``success=False``,
-    ``max_iterations``). A handoff to a name not in the swarm stops it with
-    ``success=False``, ``no_result`` (the requested work never ran).
+    Each member is an ``Agent`` (or anything whose ``run`` returns a ``RunResult``); it runs to
+    completion, and its result is inspected for a ``next_agent`` key in ``outputs`` (the public
+    context of the run). If present, the named agent is run next on the original task, with the
+    handoff message (``handoff_message``, default: the previous answer) and the accumulated context
+    in its ``initial_context``. ``max_handoffs`` is the number of handoffs allowed; a request past it
+    stops the run (a forced stop, ``detail["stop_reason"] == "max_iterations"``). A handoff to a name
+    not in the swarm stops it with ``no_result`` (the requested work never ran). A member that does
+    not return a ``RunResult`` is a ``TypeError`` naming it: its ``next_agent`` could never be read.
+
+    ``run`` returns a core ``RunResult``; a stop of the swarm (``timeout_seconds`` spent, a member
+    that stopped on a budget or a cancel) is the value ``aborted/budget_spent`` or
+    ``aborted/cancelled``, never a raise.
 
     Nothing in the shipped patterns writes ``next_agent``: a member agent
     hands off only when its own code, a handler or a tool writes it into
@@ -51,6 +58,7 @@ class SwarmAgent(BaseAgent):
 
     Example::
 
+        from fsm_llm.agents import Agent
         from fsm_llm.agents.swarm import SwarmAgent
 
         swarm = SwarmAgent(
@@ -65,17 +73,27 @@ class SwarmAgent(BaseAgent):
     concurrent ``run()`` calls on one instance the last writer wins and the
     two keys may come from different runs. Nothing in ``run()`` reads them
     back; they exist for callers observing a shared ``WorkingMemory``.
+
+    # DECISION plan-2026-12-09T152531-f2de25c6/D-029
+    The members are ``Agent`` objects and the swarm keeps its Python loop over their ``run`` (D-008:
+    a Law 2 debt until the loop is a graph of frames); it is a plain class, with no ``BaseAgent``
+    and no ``AgentConfig`` (``timeout_seconds`` is its own keyword). ``arun`` runs the sync loop on
+    a worker thread (``aoffload``): a cancelled await leaves that thread running. Do NOT read a
+    member's ``final_context``, ``trace`` or ``structured_output`` (an ``Agent`` has none: the read
+    would find nothing and the handoff would be dropped silently), do NOT guess at a member that
+    returns another type, and do NOT raise a stop: it is a value (D-004).
     """
 
     takes_context: ClassVar[bool] = False  # runs member agents, owns no model
 
     def __init__(
         self,
-        agents: dict[str, BaseAgent],
+        agents: dict[str, Any],
         entry_agent: str,
         max_handoffs: int = 10,
         memory: WorkingMemory | None = None,
-        config: AgentConfig | None = None,
+        *,
+        timeout_seconds: float = Defaults.TIMEOUT_SECONDS,
     ) -> None:
         # DECISION plan-2026-11-06T093029-0068b055/D-012: no **api_kwargs. A swarm
         # builds no API (its members own theirs), so forwarded kwargs such as
@@ -83,11 +101,18 @@ class SwarmAgent(BaseAgent):
         # back, an alias or a raising stub; a mistyped name is a plain TypeError.
         # DECISION plan-2026-11-12T073150-d454fd62/D-025
         # A swarm owns no model: it builds no API and its members hold their
-        # own interfaces and configs. Do NOT build ``AgentConfig()`` here when
-        # no config is given: it would raise ``ModelNotConfiguredError`` for a
-        # swarm of members that each have an injected interface (review gate
-        # 1 sweep). The config is read for ``timeout_seconds`` only.
-        super().__init__(config=config or AgentConfig(model=model_or_placeholder()))
+        # own interfaces and settings. Do NOT ask for a model here: it would raise
+        # ``ModelNotConfiguredError`` for a swarm of members that each have an
+        # injected interface (review gate 1 sweep). The only setting is ``timeout_seconds``.
+        if (
+            isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds)
+            or timeout_seconds <= 0
+        ):
+            raise ValueError(
+                f"timeout_seconds must be a finite number above 0, got {timeout_seconds!r}"
+            )
         if not agents:
             raise ValueError("SwarmAgent requires at least one agent")
         if entry_agent not in agents:
@@ -95,16 +120,30 @@ class SwarmAgent(BaseAgent):
                 f"Entry agent '{entry_agent}' not found in agents. "
                 f"Available: {sorted(agents.keys())}"
             )
+        self.timeout_seconds = float(timeout_seconds)
         self._agents = dict(agents)
         self._entry_agent = entry_agent
         self._max_handoffs = require_int_limit("max_handoffs", max_handoffs, minimum=0)
         self._memory = memory if memory is not None else WorkingMemory()
 
+    def __call__(
+        self, task: str, initial_context: dict[str, Any] | None = None
+    ) -> RunResult:
+        """Callable shorthand: ``swarm("task")`` is ``swarm.run("task")``."""
+        return self.run(task, initial_context)
+
+    async def arun(
+        self, task: str, initial_context: dict[str, Any] | None = None
+    ) -> RunResult:
+        """The loop of ``run`` on a worker thread (inline under ``run_sync``): a cancelled await returns
+        at once and the loop keeps running to its end."""
+        return await aoffload(self.run, task, initial_context)
+
     def run(
         self,
         task: str,
         initial_context: dict[str, Any] | None = None,
-    ) -> AgentResult:
+    ) -> RunResult:
         """Run the swarm starting from the entry agent.
 
         The swarm loops: run agent -> check for handoff -> run next agent.
@@ -126,7 +165,7 @@ class SwarmAgent(BaseAgent):
         all_traces: list[dict[str, Any]] = []
         all_tool_calls: list[Any] = []
         iterations = 0
-        last_result: AgentResult | None = None
+        last_result: RunResult | None = None
         # Set when the handoff cap cut off a requested handoff (forced stop).
         capped = False
         unrouted = False
@@ -138,8 +177,8 @@ class SwarmAgent(BaseAgent):
         )
 
         while True:
-            if time.monotonic() - start_time > self.config.timeout_seconds:
-                raise AgentTimeoutError(self.config.timeout_seconds)
+            if time.monotonic() - start_time > self.timeout_seconds:
+                return stopped_result(AgentTimeoutError(self.timeout_seconds))
 
             agent = self._agents.get(current_agent_name)
             if agent is None:
@@ -161,18 +200,17 @@ class SwarmAgent(BaseAgent):
 
             try:
                 result = agent.run(task, initial_context=agent_context)
-                last_result = result
-            except (BudgetExhaustedError, AgentTimeoutError, RunCancelledError):
-                raise
+            except RUN_ENDING_ERRORS as e:
+                return stopped_result(e)
             except Exception as e:
                 logger.error(f"Agent '{current_agent_name}' failed: {e}")
-                return AgentResult(
-                    answer=f"Swarm failed at agent '{current_agent_name}': {e}",
-                    stop_reason=StopReason.NO_RESULT,
-                    trace=AgentTrace(
-                        tool_calls=all_tool_calls, total_iterations=iterations
-                    ),
-                    final_context={
+                return _swarm_result(
+                    f"Swarm failed at agent '{current_agent_name}': {e}",
+                    status_of_stop_reason(StopReason.NO_RESULT.value),
+                    StopReason.NO_RESULT,
+                    all_tool_calls,
+                    iterations,
+                    {
                         **context,
                         "_swarm_handoff_chain": handoff_chain,
                         "_swarm_handoff_count": handoff_count,
@@ -180,8 +218,21 @@ class SwarmAgent(BaseAgent):
                         "_swarm_error": str(e),
                     },
                 )
+            if not isinstance(result, RunResult):
+                raise TypeError(
+                    f"swarm member '{current_agent_name}' returned "
+                    f"{type(result).__name__}, not a RunResult: a member is an Agent "
+                    "(its next_agent could not be read from anything else)"
+                )
+            if result.status is Status.ABORTED and result.reason in (
+                Reason.BUDGET_SPENT,
+                Reason.CANCELLED,
+            ):
+                return result  # a member's stop ends the swarm, as its raise did
+            last_result = result
 
             # Record trace and accumulate tool calls from all agents
+            trace = result.detail.get("trace") or {}
             all_traces.append(
                 {
                     "agent": current_agent_name,
@@ -189,19 +240,19 @@ class SwarmAgent(BaseAgent):
                     "answer_preview": result.answer[:200] if result.answer else "",
                 }
             )
-            all_tool_calls.extend(result.trace.tool_calls)
-            iterations += result.trace.total_iterations
+            all_tool_calls.extend(trace.get("tool_calls") or [])
+            iterations += int(result.detail.get("iterations_used") or 0)
 
             # Check for handoff
-            next_agent = result.final_context.get("next_agent")
-            handoff_message = result.final_context.get("handoff_message")
+            next_agent = result.outputs.get("next_agent")
+            handoff_message = result.outputs.get("handoff_message")
             if handoff_message is None or handoff_message == agent_context.get(
                 "handoff_message"
             ):
                 # Absent, or the message this agent was handed echoed back
-                # through its final_context: the agent's own answer travels.
+                # through its outputs: the agent's own answer travels.
                 handoff_message = result.answer
-            handoff_context = result.final_context.get("handoff_context") or {}
+            handoff_context = result.outputs.get("handoff_context") or {}
 
             if not next_agent:
                 logger.info(
@@ -267,21 +318,17 @@ class SwarmAgent(BaseAgent):
 
         # Build final result from last agent
         if last_result is None:
-            return AgentResult(
-                answer="Swarm produced no results",
-                stop_reason=StopReason.NO_RESULT,
-                trace=AgentTrace(total_iterations=0),
-                final_context=context,
+            return _swarm_result(
+                "Swarm produced no results",
+                status_of_stop_reason(StopReason.NO_RESULT.value),
+                StopReason.NO_RESULT,
+                [],
+                0,
+                context,
             )
 
-        # Merge traces from all agents in the handoff chain (iterations are
-        # summed, not counted as agents run).
-        combined_trace = AgentTrace(
-            tool_calls=all_tool_calls, total_iterations=iterations
-        )
-
         final_context = {
-            **last_result.final_context,
+            **last_result.outputs,
             "_swarm_handoff_chain": handoff_chain,
             "_swarm_handoff_count": handoff_count,
             "_swarm_traces": all_traces,
@@ -289,31 +336,28 @@ class SwarmAgent(BaseAgent):
         }
 
         # A requested handoff the cap refused is a forced stop: the last
-        # answer ships with success=False (D-011). A handoff to an unknown
+        # answer ships with a status that is not ok (D-011). A handoff to an unknown
         # agent is no_result: the requested work never ran (D-051). Otherwise
-        # the last agent's own outcome is forwarded, status included, so a
-        # result with no stop_reason keeps its status.
-        outcome: dict[str, Any]
+        # the last agent's own outcome is forwarded, status included.
+        stop: Any
         if capped:
-            outcome = {"stop_reason": StopReason.MAX_ITERATIONS}
+            stop, outcome = StopReason.MAX_ITERATIONS, None
         elif unrouted:
-            outcome = {"stop_reason": StopReason.NO_RESULT}
+            stop, outcome = StopReason.NO_RESULT, None
         else:
-            outcome = {
-                "status": last_result.status,
-                "reason": last_result.reason,
-                "stop_reason": last_result.stop_reason,
-            }
-        return AgentResult(
-            answer=last_result.answer,
-            **outcome,
-            trace=combined_trace,
-            final_context=final_context,
-            structured_output=last_result.structured_output,
+            stop = last_result.detail.get("stop_reason")
+            outcome = (last_result.status, last_result.reason)
+        return _swarm_result(
+            last_result.answer or "",
+            outcome or status_of_stop_reason(stop.value),
+            stop,
+            all_tool_calls,
+            iterations,
+            final_context,
         )
 
     @property
-    def agents(self) -> dict[str, BaseAgent]:
+    def agents(self) -> dict[str, Any]:
         """Return the agent registry."""
         return dict(self._agents)
 
@@ -322,14 +366,39 @@ class SwarmAgent(BaseAgent):
         """Return the entry agent name."""
         return self._entry_agent
 
-    def add_agent(self, name: str, agent: BaseAgent) -> SwarmAgent:
+    def add_agent(self, name: str, agent: Any) -> SwarmAgent:
         """Add an agent to the swarm. Returns self for chaining."""
         self._agents[name] = agent
         return self
 
-    def _register_handlers(self, api: Any) -> None:
-        """No handler registration needed — swarm delegates to sub-agents."""
-        pass
+
+def _swarm_result(
+    answer: str,
+    outcome: tuple[Status, Reason | None],
+    stop_reason: StopReason | str | None,
+    tool_calls: list[Any],
+    iterations: int,
+    final_context: dict[str, Any],
+) -> RunResult:
+    """The ``RunResult`` of a swarm: *final_context* as ``outputs`` (the ``_swarm_*`` keys are
+    the swarm's own and ship unfiltered), the summed trace under ``detail`` with the keys an
+    ``Agent`` result has (``stop_reason``, ``iterations_used``, ``tools_used``, ``trace``)."""
+    status, reason = outcome
+    return RunResult(
+        status=status,
+        reason=reason,
+        answer=answer,
+        outputs=final_context,
+        detail={
+            "kind": "pattern",
+            "stop_reason": getattr(stop_reason, "value", stop_reason),
+            "iterations_used": iterations,
+            "tools_used": sorted(
+                {c["tool_name"] for c in tool_calls if isinstance(c, Mapping)}
+            ),
+            "trace": {"tool_calls": tool_calls, "total_iterations": iterations},
+        },
+    )
 
 
 def _without_routing_keys(context: dict[str, Any]) -> dict[str, Any]:

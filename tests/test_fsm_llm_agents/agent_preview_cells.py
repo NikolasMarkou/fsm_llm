@@ -144,17 +144,25 @@ def _has_file(pattern: str) -> bool:
     return pattern in PATTERN_ORDER
 
 
+def takes_tools(pattern: str) -> bool:
+    """Whether ``create_agent(pattern, tools)`` hands the tools on: the file claims some or reads them in
+    a private step (``OPTIONAL_TOOLS``); ``reasoning_react`` always; never ``swarm`` and ``meta_builder``."""
+    from fsm_llm.agents.pattern_files import load_envelope
+    from fsm_llm.agents.pattern_inputs import OPTIONAL_TOOLS
+
+    if pattern == "reasoning_react":
+        return True
+    if pattern in ("swarm", "meta_builder"):
+        return False
+    return load_envelope(pattern).requires.tools != "none" or pattern in OPTIONAL_TOOLS
+
+
 def real_agent(pattern: str, llm: Any) -> Any:
     """The real agent of an id, built by ``create_agent`` with the objects it needs and one stub tool."""
     from fsm_llm.agents import create_agent
-    from fsm_llm.agents.base.agent import accepts_tools
-    from fsm_llm.agents.definitions import AgentConfig, ChainStep, EvaluationResult
-    from fsm_llm.engine.executables.namespaces import PATTERN_AGENTS
+    from fsm_llm.agents.definitions import ChainStep, EvaluationResult
 
-    kwargs: dict[str, Any] = {
-        "config": AgentConfig(model="stub/double", max_iterations=4),
-        "llm_interface": llm,
-    }
+    kwargs: dict[str, Any] = {"max_iterations": 4, "llm_interface": llm}
     if pattern == "evaluator_optimizer":
         kwargs["evaluation_fn"] = lambda _o, _c: EvaluationResult(
             passed=True, score=1.0, feedback="ok"
@@ -172,12 +180,16 @@ def real_agent(pattern: str, llm: Any) -> Any:
             )
             for i in range(2)
         ]
-    tools = stub_registry() if accepts_tools(PATTERN_AGENTS.get(pattern)) else None
+    tools = stub_registry() if takes_tools(pattern) else None
     return create_agent(pattern, tools, **kwargs)
 
 
 def captured_fsm(agent: Any) -> dict[str, Any] | None:
-    """The FSM dict a run of *agent* hands to its API (the run stops there), or ``None``."""
+    """The FSM dict a run of *agent* hands to its API (the run stops there), or ``None``.
+
+    An ``Agent`` hands its dict to ``API.process_fsm_definition`` before the engine body builds the run's API;
+    a class of the old stack hands it to ``RunsMixin._create_api``."""
+    from fsm_llm import API
     from fsm_llm.agents.base.runs import RunsMixin
 
     seen: list[dict[str, Any]] = []
@@ -186,7 +198,14 @@ def captured_fsm(agent: Any) -> dict[str, Any] | None:
         seen.append(copy.deepcopy(fsm_def))
         raise _Captured
 
-    with mock.patch.object(RunsMixin, "_create_api", grab):
+    def grab_processed(fsm_def: dict[str, Any]) -> Any:
+        seen.append(copy.deepcopy(fsm_def))
+        raise _Captured
+
+    with (
+        mock.patch.object(RunsMixin, "_create_api", grab),
+        mock.patch.object(API, "process_fsm_definition", staticmethod(grab_processed)),
+    ):
         try:
             agent.run(TASK)
         except (_Captured, Exception):
@@ -266,8 +285,8 @@ def compute_g2() -> dict[str, Any]:
         if tools:
             kwargs["tools"] = stub_registry()
         old[name] = {"id": pattern, **_g2_cell(_old_class(name)(**kwargs))}
-        kwargs = {"config": config(), "llm_interface": _llm()}
-        # create_agent routes tools by the constructor: plan_execute and adapt take them, the rest of
+        kwargs = {"max_iterations": 4, "llm_interface": _llm()}
+        # create_agent routes tools by what the file takes: plan_execute and adapt take them, the rest of
         # the table's tool-based types too; debate and self_consistency get none, as the old launch
         new[name] = {
             "id": pattern,
@@ -419,7 +438,7 @@ def _mut_native_fc_three(doc: dict[str, Any]) -> dict[str, Any]:
 
 def _mut_class_swapped(doc: dict[str, Any]) -> dict[str, Any]:
     new = doc["g2"]["new"]
-    new["ReactAgent"]["class"] = new["ReflexionAgent"]["class"]
+    new["ReactAgent"]["class"] = "fsm_llm.agents.react.ReactAgent"
     return doc
 
 

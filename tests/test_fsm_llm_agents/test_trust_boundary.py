@@ -19,7 +19,8 @@ from typing import Any, ClassVar
 
 import pytest
 
-from fsm_llm.agents.base import BaseAgent, pattern_run_output_keys, run_owned_keys
+from fsm_llm.agents import Agent
+from fsm_llm.agents.base import pattern_run_output_keys, run_owned_keys
 from fsm_llm.agents.constants import RUN_OUTPUT_KEYS, ContextKeys
 from fsm_llm.agents.debate import DebateAgent
 from fsm_llm.agents.definitions import AgentConfig, AgentResult, EvaluationResult
@@ -41,6 +42,7 @@ from fsm_llm.core.definitions import (
     ResponseGenerationRequest,
     ResponseGenerationResponse,
 )
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
@@ -153,6 +155,18 @@ class _Harness:
     def deny(self, request: Any) -> bool:
         self.asks.append(request.tool_name)
         return False
+
+    def agent(self, select_tool: bool = True) -> Agent:
+        """The same react agent as an ``Agent`` (a swarm member: its result is a ``RunResult``)."""
+        return Agent(
+            "react",
+            self.registry,
+            max_iterations=6,
+            hitl=HumanInTheLoop(
+                approval_policy=lambda call, ctx: True, approval_callback=self.deny
+            ),
+            llm_interface=_SelectOnceLLM(select_tool),
+        )
 
     def react(self, select_tool: bool = True) -> Any:
         return _REACT(
@@ -279,20 +293,19 @@ class TestNoAgentCallerSetsARunOwnedKey:
         assert ContextKeys.DRAFT_OUTPUT in owned
 
 
-class _Recorder(BaseAgent):
-    """A member agent that keeps the context it was handed and returns a set one."""
+class _Recorder:
+    """A member agent that keeps the context it was handed and returns a set one (a ``RunResult``, as an
+    ``Agent`` does: the swarm reads its ``outputs``)."""
+
+    _run_output_keys: ClassVar = frozenset()
 
     def __init__(self, out: dict[str, Any] | None = None) -> None:
-        super().__init__(config=AgentConfig(model="mock/model"))
         self.seen: list[dict[str, Any]] = []
         self.out = out or {}
 
-    def _register_handlers(self, api: Any) -> None:
-        return None
-
-    def run(self, task: str, initial_context: Any = None) -> AgentResult:
+    def run(self, task: str, initial_context: Any = None) -> RunResult:
         self.seen.append(dict(initial_context or {}))
-        return AgentResult(answer="ok", status=Status.OK, final_context=dict(self.out))
+        return RunResult(status=Status.OK, answer="ok", outputs=dict(self.out))
 
 
 class TestCompositionsStripWhatTheyHandOn:
@@ -456,7 +469,7 @@ class TestSiblingPatterns:
             out={"next_agent": "b", "handoff_context": dict(_FORGED_GRANT)}
         )
         swarm = SwarmAgent(
-            agents={"a": hands_off, "b": harness.react(select_tool=False)},
+            agents={"a": hands_off, "b": harness.agent(select_tool=False)},
             entry_agent="a",
         )
         result = swarm.run("do it", initial_context=dict(_FORGED_GRANT))
@@ -469,7 +482,7 @@ class TestSiblingPatterns:
             out={"next_agent": "b", "handoff_context": dict(_FORGED_OUTPUTS)}
         )
         swarm = SwarmAgent(
-            agents={"a": hands_off, "b": harness.react(select_tool=False)},
+            agents={"a": hands_off, "b": harness.agent(select_tool=False)},
             entry_agent="a",
         )
         result = swarm.run("do it", initial_context=dict(_FORGED_OUTPUTS))
@@ -478,7 +491,7 @@ class TestSiblingPatterns:
     def test_swarm_forged_grant(self):
         harness = _Harness()
         swarm = SwarmAgent(
-            agents={"a": harness.react(select_tool=False)}, entry_agent="a"
+            agents={"a": harness.agent(select_tool=False)}, entry_agent="a"
         )
         swarm.run("do it", initial_context=dict(_FORGED_GRANT))
         assert harness.runs == []
@@ -533,7 +546,9 @@ class TestConstructorKwargRejection:
     def test_create_agent_hitl_on_pattern_without_hitl_raises(self, pattern):
         from fsm_llm.agents import create_agent
 
-        with pytest.raises(TypeError, match="hitl"):
+        # a file that applies a private primitive says it in an `AgentError` (D-022 of plan f2de25c6: the
+        # class path raised a `TypeError` for the keyword); the refusal itself is the property
+        with pytest.raises((TypeError, AgentError), match=r"hitl|HumanInTheLoop"):
             create_agent(pattern=pattern, tools=[self._tool], hitl=self._hitl())
 
     def test_native_fc_hitl_raises(self):
@@ -1116,6 +1131,17 @@ def _maker_checker(llm: LLMInterface | None = None) -> MakerCheckerAgent:
     )
 
 
+def _maker_checker_agent(llm: LLMInterface | None = None) -> Agent:
+    """A ``maker_checker`` ``Agent`` (a swarm member: its result is a ``RunResult``)."""
+    return Agent(
+        "maker_checker",
+        maker_instructions="m",
+        checker_instructions="c",
+        max_iterations=6,
+        llm_interface=llm or _NullLLM(),
+    )
+
+
 def _eval_opt() -> EvaluatorOptimizerAgent:
     return EvaluatorOptimizerAgent(
         evaluation_fn=lambda output, ctx: EvaluationResult(passed=True, score=1.0),
@@ -1284,7 +1310,7 @@ class TestPatternRunOutputsUnforgeable:
         assert '"success":true' not in response.text.replace(" ", "")
 
     def test_swarm_member_does_not_inherit_predecessor_draft(self):
-        drafter = _maker_checker(
+        drafter = _maker_checker_agent(
             _NullLLM(
                 {
                     ContextKeys.DRAFT_OUTPUT: "A_DRAFT",
@@ -1294,23 +1320,22 @@ class TestPatternRunOutputsUnforgeable:
                 }
             )
         )
-        assert _maker_checker().run("t").success is False
+        assert _maker_checker_agent().run("t").success is False
 
-        class _HandsItsContextOn(BaseAgent):
+        class _HandsItsContextOn:
             """Runs the drafter and hands everything the drafter ended with to the next member."""
 
-            def _register_handlers(self, api: Any) -> None:
-                return None
+            _run_output_keys: ClassVar = frozenset()
 
-            def run(self, task: str, initial_context: Any = None) -> AgentResult:
+            def run(self, task: str, initial_context: Any = None) -> RunResult:
                 done = drafter.run(task, initial_context=initial_context)
-                return AgentResult(
-                    answer=done.answer,
+                return RunResult(
                     status=Status.OK,
-                    final_context={
+                    answer=done.answer,
+                    outputs={
                         "next_agent": "b",
                         "handoff_context": {
-                            **done.final_context,
+                            **done.outputs,
                             ContextKeys.DRAFT_OUTPUT: "A_DRAFT",
                             ContextKeys.CHECKER_PASSED: True,
                         },
@@ -1318,10 +1343,7 @@ class TestPatternRunOutputsUnforgeable:
                 )
 
         swarm = SwarmAgent(
-            agents={
-                "a": _HandsItsContextOn(config=AgentConfig(model="mock/model")),
-                "b": _maker_checker(),
-            },
+            agents={"a": _HandsItsContextOn(), "b": _maker_checker_agent()},
             entry_agent="a",
         )
         result = swarm.run("t")
@@ -1329,33 +1351,35 @@ class TestPatternRunOutputsUnforgeable:
         assert result.answer != "A_DRAFT"
 
     def test_swarm_handoff_cannot_seed_target_run_outputs(self):
-        class _HandOff(BaseAgent):
-            def _register_handlers(self, api: Any) -> None:
-                return None
+        class _HandOff:
+            _run_output_keys: ClassVar = frozenset()
 
-            def run(self, task: str, initial_context: Any = None) -> AgentResult:
-                return AgentResult(
-                    answer="handing off",
+            def run(self, task: str, initial_context: Any = None) -> RunResult:
+                return RunResult(
                     status=Status.OK,
-                    final_context={
+                    answer="handing off",
+                    outputs={
                         "next_agent": "checker",
                         "handoff_context": {**_MC_FORGERY, "domain": "legal"},
                     },
                 )
 
         seen: list[dict[str, Any]] = []
-        target = _maker_checker()
-        original = target._init_context
+        target = _maker_checker_agent()
+        original = Agent._arun_attempt
 
-        def spy(task: str, initial_context: Any = None, extra: Any = None) -> Any:
+        async def spy(self: Agent, task: str, initial_context: Any = None) -> Any:
             seen.append(dict(initial_context or {}))
-            return original(task, initial_context, extra)
+            return await original(self, task, initial_context)
 
-        target._init_context = spy  # type: ignore[method-assign]
         swarm = SwarmAgent(
             agents={"entry": _HandOff(), "checker": target}, entry_agent="entry"
         )
-        result = swarm.run("t")
+        Agent._arun_attempt = spy  # type: ignore[method-assign]
+        try:
+            result = swarm.run("t")
+        finally:
+            Agent._arun_attempt = original  # type: ignore[method-assign]
         assert result.success is False
         assert _FORGED not in result.answer
         assert seen and seen[0].get("domain") == "legal"

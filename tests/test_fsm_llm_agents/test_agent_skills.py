@@ -17,6 +17,7 @@ from fsm_llm.agents import okf as agents_okf
 from fsm_llm.agents.agent_skills import SKILL_TOOL_DESCRIPTIONS, SKILL_TOOL_PARAMETERS
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.fsm_definitions import build_native_fc_fsm
+from fsm_llm.agents.fsm_definitions.native_fc import native_system_message
 from fsm_llm.agents.okf import _budget
 from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.agents.react import ReactAgent
@@ -42,6 +43,7 @@ from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolAnnotations, ToolCall
 from fsm_llm.tools.constants import Defaults as ToolDefaults
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
+from tests.test_fsm_llm_agents.agent_preview_cells import captured_fsm
 
 _TOOLS = ("skill_list", "skill_load", "skill_read")
 _MARKERS = ("namepwn-1", "DESCPWN-2", "BODYPWN-3", "FILEPWN-4", "TEXTPWN-5")
@@ -402,19 +404,19 @@ class TestReplyBudget:
 
 class TestInjection:
     def _surfaces(self, registry: ToolRegistry) -> dict[str, str]:
-        config = AgentConfig(model="mock/model")
-        react = create_agent("react", tools=registry, config=config)
-        native = create_agent("native_fc", tools=registry, config=config)
-        react_fsm = react._fsm_for_run("", None)
+        react = create_agent("react", tools=registry, model="mock/model")
+        native = create_agent("native_fc", tools=registry, model="mock/model")
+        react_fsm = captured_fsm(react) or {}
+        native_message = native_system_message(native.system_policy)
         native_fsm = build_native_fc_fsm(
-            registry.get_json_schemas(), instructions=native._system_message()
+            registry.get_json_schemas(), instructions=native_message
         )
         return {
             "prompt_description": registry.to_prompt_description(),
             "schemas": json.dumps(registry.get_json_schemas()),
             "constants": json.dumps([SKILL_TOOL_DESCRIPTIONS, SKILL_TOOL_PARAMETERS]),
             "react_instructions": react.config.instructions or "",
-            "native_instructions": native._system_message(),
+            "native_instructions": native_message,
             "react_fsm": json.dumps(react_fsm),
             "native_fsm": json.dumps(native_fsm),
             "personas": f"{react_fsm.get('persona')}{native_fsm.get('persona')}",
@@ -511,14 +513,13 @@ class TestEndToEnd:
             final_reply("The limit is 6218 KB."),
         )
         agent = create_agent(
-            "native_fc",
-            tools=registry,
-            config=AgentConfig(model="mock/model"),
-            llm_interface=llm,
+            "native_fc", tools=registry, llm_interface=llm, model="mock/model"
         )
         result = agent.run("What is the Zephyr gateway payload limit?")
         assert result.success is True and result.answer == "The limit is 6218 KB."
-        assert [c.tool_name for c in result.trace.tool_calls] == list(_TOOLS)
+        assert [c["tool_name"] for c in result.detail["trace"]["tool_calls"]] == list(
+            _TOOLS
+        )
         sent = {
             t["function"]["name"]: t["function"] for t in llm.requests[0].tools or []
         }

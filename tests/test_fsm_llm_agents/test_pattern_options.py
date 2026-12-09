@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from fsm_llm.agents import SemanticMemoryStore, create_agent
+from fsm_llm.agents import Agent, SemanticMemoryStore, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import Defaults
 from fsm_llm.agents.definitions import AgentConfig, config_with
@@ -62,9 +62,11 @@ def _verified(registry: ExecutableRegistry, doc_id: str, calls: list[str], **kw:
         doc_id,
         [lookup],
         registry=registry,
-        config=AgentConfig(model="m", max_iterations=5, verification_fn=never),
         llm_interface=runs.ScriptedModel("lookup"),
         **kw,
+        model="m",
+        max_iterations=5,
+        verification_fn=never,
     )
 
 
@@ -121,8 +123,8 @@ class TestAFileDefaultReachesTheHooks:
             "user.recall",
             [lookup],
             registry=registry,
-            config=runs._config(),
-            callables={"memory": _Store(embed_fn=lambda t: [1.0, 0.0])},
+            max_iterations=5,
+            memory=_Store(embed_fn=lambda t: [1.0, 0.0]),
             llm_interface=runs.ScriptedModel("lookup"),
         )
         agent.run("q")
@@ -186,9 +188,9 @@ class TestOptionsAreCheckedAtConstruction:
                 "user.mem",
                 [lookup],
                 registry=registry,
-                config=runs._config(),
+                max_iterations=5,
                 options={"nope": 1},
-                callables={"memory": _Store(embed_fn=lambda t: [1.0, 0.0])},
+                memory=_Store(embed_fn=lambda t: [1.0, 0.0]),
                 llm_interface=model,
             )
         assert model.log == [] and searched == []
@@ -201,9 +203,9 @@ class TestOptionsAreCheckedAtConstruction:
                 "user.mem",
                 [lookup],
                 registry=registry,
-                config=runs._config(),
+                max_iterations=5,
                 options={"recall_k": value},
-                callables={"memory": SemanticMemoryStore(embed_fn=lambda t: [1.0])},
+                memory=SemanticMemoryStore(embed_fn=lambda t: [1.0]),
                 llm_interface=runs.ScriptedModel("lookup"),
             )
 
@@ -214,25 +216,25 @@ class TestOptionsAreCheckedAtConstruction:
                 "user.mem",
                 [lookup],
                 registry=registry,
-                config=runs._config(),
+                max_iterations=5,
                 options={"recall_k": "SECRET-VALUE"},
-                callables={"memory": SemanticMemoryStore(embed_fn=lambda t: [1.0])},
+                memory=SemanticMemoryStore(embed_fn=lambda t: [1.0]),
                 llm_interface=runs.ScriptedModel("lookup"),
             )
         assert "SECRET-VALUE" not in str(caught.value)
 
-    def test_a_valid_option_still_builds_a_pattern_agent(self):
+    def test_a_valid_option_still_builds_an_agent(self):
         registry = _registry(self._doc())
         agent = create_agent(
             "user.mem",
             [lookup],
             registry=registry,
-            config=runs._config(),
+            max_iterations=5,
             options={"recall_k": 2},
-            callables={"memory": SemanticMemoryStore(embed_fn=lambda t: [1.0])},
+            memory=SemanticMemoryStore(embed_fn=lambda t: [1.0]),
             llm_interface=runs.ScriptedModel("lookup"),
         )
-        assert type(agent) is PatternAgent
+        assert type(agent) is Agent
         assert agent._options["recall_k"] == 2
 
 
@@ -246,8 +248,9 @@ class TestTheAgentConfigOptionsKeepTheirPrecedence:
             "code-review",
             [lookup],
             registry=registry,
-            config=AgentConfig(model="m", max_iterations=7),
             llm_interface=runs.ScriptedModel("lookup"),
+            model="m",
+            max_iterations=7,
         )
 
         assert agent.config.max_iterations == 7
@@ -258,8 +261,8 @@ class TestTheAgentConfigOptionsKeepTheirPrecedence:
             "code-review",
             [lookup],
             registry=_registry(),
-            config=AgentConfig(model="m"),
             llm_interface=runs.ScriptedModel("lookup"),
+            model="m",
         )
 
         assert agent.config.max_iterations == 5
@@ -270,9 +273,10 @@ class TestTheAgentConfigOptionsKeepTheirPrecedence:
             "code-review",
             [lookup],
             registry=_registry(),
-            config=AgentConfig(model="m", max_iterations=7),
             options={"max_iterations": 4},
             llm_interface=runs.ScriptedModel("lookup"),
+            model="m",
+            max_iterations=7,
         )
 
         assert agent.config.max_iterations == 4
@@ -286,7 +290,7 @@ class TestTheResolvedMappingIsTheAgentsOwn:
         agent = PatternAgent(
             envelope,
             tools=tools,
-            config=runs._config(),
+            max_iterations=5,
             llm_interface=runs.ScriptedModel(),
         )
         before = list(envelope.body.options["tool_schemas"])
@@ -305,15 +309,15 @@ class TestTheResolvedMappingIsTheAgentsOwn:
 
         agent = Thin(
             pf.load_envelope("prompt_chain"),
-            config=runs._config(),
+            max_iterations=5,
             llm_interface=runs.ScriptedModel(),
         )
 
         assert agent._options["max_iterations"] == 6
 
 
-class TestSystemPromptKeepsThePresetDefaults:
-    """``system_prompt=`` rebuilt the config through ``config_with``, which passed every field, so every
+class TestInstructionsKeepThePresetDefaults:
+    """``system_prompt=`` (now ``instructions=``) rebuilt the config through ``config_with``, which passed every field, so every
     field looked host-set and a preset's ``temperature`` and ``max_iterations`` defaults never applied
     (the p3 probe of the review: 0.3 and 5 became 0.5 and 10)."""
 
@@ -328,33 +332,30 @@ class TestSystemPromptKeepsThePresetDefaults:
         )
 
     def test_the_probe_with_and_without_system_prompt_agree(self):
-        plain = self._agent(config=AgentConfig(model="m"))
-        prompted = self._agent(config=AgentConfig(model="m"), system_prompt="Be terse.")
+        plain = self._agent(model="m")
+        prompted = self._agent(model="m", instructions="Be terse.")
 
         assert (plain.config.temperature, plain.config.max_iterations) == (0.3, 5)
         assert (prompted.config.temperature, prompted.config.max_iterations) == (0.3, 5)
         assert prompted.config.instructions == "Be terse."
 
     def test_no_config_at_all_and_a_system_prompt_still_gets_the_defaults(self):
-        agent = self._agent(system_prompt="Be terse.")
+        agent = self._agent(instructions="Be terse.")
 
         assert (agent.config.temperature, agent.config.max_iterations) == (0.3, 5)
 
     def test_the_hosts_own_fields_still_beat_the_default_with_a_system_prompt(self):
         agent = self._agent(
-            config=AgentConfig(model="m", max_iterations=7, temperature=0.9),
-            system_prompt="Be terse.",
+            model="m", max_iterations=7, temperature=0.9, instructions="Be terse."
         )
 
         assert (agent.config.temperature, agent.config.max_iterations) == (0.9, 7)
 
     def test_a_field_the_host_set_to_the_library_default_is_still_the_hosts(self):
-        agent = self._agent(
-            config=AgentConfig(model="m", max_iterations=AgentConfig().max_iterations),
-            system_prompt="Be terse.",
-        )
+        default = AgentConfig(model="m").max_iterations
+        agent = self._agent(model="m", max_iterations=default, instructions="Be terse.")
 
-        assert agent.config.max_iterations == AgentConfig().max_iterations
+        assert agent.config.max_iterations == default
 
     def test_config_with_keeps_what_the_host_set_and_adds_what_it_updates(self):
         base = AgentConfig(model="m", temperature=0.2)

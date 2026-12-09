@@ -45,7 +45,7 @@ Interface contract:
   gives the agent the interface, log, cancel token, shared budget and ``max_seconds`` of a
   ``RunContext`` and nothing else (never its ``tools``, ``callables`` or ``max_steps``: ``AgentError``
   or ``ValueError``); an explicit ``llm_interface=`` or ``event_log=`` wins. Refusals at construction
-  are ``AgentError`` (``TypeError`` for a keyword it does not take, such as ``roles=``).
+  are ``AgentError`` (``TypeError`` for a keyword it does not take, such as a ``config=``).
 - ``run(task, initial_context=None) -> RunResult`` is the sync name (``run_sync``) of ``arun``, the one
   body; ``__call__`` is ``run``. ``status`` follows the outcome rule (``status_of_stop_reason``);
   ``detail`` holds ``stop_reason``, ``iterations_used``, ``tools_used`` and ``trace`` (the dumped
@@ -61,7 +61,7 @@ Interface contract:
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from pydantic import BaseModel
@@ -99,6 +99,7 @@ from fsm_llm.agents.pattern_callables import (
     wrapped_callables,
 )
 from fsm_llm.agents.pattern_graph import (
+    graph_api_kwargs,
     graph_definition,
     graph_options,
     graph_run_output_keys,
@@ -245,6 +246,8 @@ class Agent(
         seed: int | None = None,
         auto_summarize_after: int | None = None,
         handler_timeout: float | None = None,
+        handlers: Sequence[Any] | None = None,
+        roles: Any = None,
         options: Mapping[str, Any] | None = None,
         **pattern_kwargs: Any,
     ) -> None:
@@ -372,6 +375,12 @@ class Agent(
             self._api_kwargs["handler_timeout"] = handler_timeout
         if seed is not None:
             self._api_kwargs["seed"] = seed
+        if handlers:
+            # the host's handlers (the monitor's event capture): registered on the run's API before the lifecycle ones
+            self._api_kwargs["handlers"] = list(handlers)
+        if roles is not None:
+            # the host's role catalog: handed to the run's API through the executable, as `hitl` is
+            self._api_kwargs["roles"] = roles
         if envelope.id == _NATIVE_FC:
             # standing instructions of the system message, read at run time; the answer parser of the primitives
             policy = extras.get("system_policy")
@@ -604,8 +613,14 @@ class Agent(
             _with_instructions(fsm, self.config.instructions)
         )
         record = {"options": dict(self._options), "variables": {}}
+        # once: the registry and the catalog the run's `API` is given are one pair
+        graph_kwargs = graph_api_kwargs(self)
         instance = FsmInstance(
-            FsmBodyExecutable(envelope, approver=self.hitl),
+            FsmBodyExecutable(
+                envelope,
+                approver=self.hitl,
+                roles=graph_kwargs.get("roles", self._api_kwargs.get("roles")),
+            ),
             definition,
             record,
             definition_digest(definition),
@@ -618,6 +633,8 @@ class Agent(
 
         def setup(api: API) -> Callable[[str, int], None]:
             holder["api"] = api
+            for handler in self._api_kwargs.get("handlers", ()):
+                api.register_handler(handler)
             self._register_lifecycle_handlers(api, agent_type)
             upkeep = graph_upkeep(api, envelope, hitl=self.hitl, scope=self._scope)
             hooked = iteration_hook(
@@ -649,7 +666,7 @@ class Agent(
         try:
             return await instance.arun(
                 {"task": task},
-                context=self._run_context(ceiling),
+                context=self._run_context(ceiling, graph_kwargs),
                 seed=self._seed(task, seeded),
                 setup=setup,
                 finish=finish,
