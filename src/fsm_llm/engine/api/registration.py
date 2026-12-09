@@ -1,8 +1,5 @@
 """Handler registration for ``API`` (``HandlerRegistrationMixin``): ``register_handler``,
-``register_handlers`` and ``create_handler``.
-
-Layer ``engine`` (plan 5a6a1f80, step 3): moved out of ``conversation.py`` to give the shell room;
-the method bodies are unchanged. Each one only forwards to ``self.handler_system``.
+``register_handlers`` and ``create_handler``, over ``self.handler_system``.
 """
 
 from __future__ import annotations

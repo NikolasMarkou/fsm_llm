@@ -1,8 +1,6 @@
 """The one Pass-1 seam of ``MessagePipeline`` (``Pass1Mixin``): extraction through the state's
-executor, then transition evaluation and execution. Shared by the sync and the stream turn.
-
-Layer ``engine`` (plan d454fd62, step 79): split out of the old ``fsm_llm.pipeline``; the
-method and function bodies are unchanged.
+executor, the context commit, transition evaluation and execution, then the new state's
+``after_transition``. Shared by the sync and the stream turn.
 """
 
 from __future__ import annotations

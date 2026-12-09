@@ -1,19 +1,13 @@
 """``ConversationExecutor`` and ``ConversationPass1``: the conversation kind's Pass 1.
 
-Layer ``engine`` (plan d454fd62, step 80, D-030). ``ConversationExecutor`` is what the registry
-holds for the ``conversation`` kind (and, as the passive fallback, for a kind nobody registered). It owns the
-conversation Pass-1 machinery: the field, bulk and classification extraction and the
-post-transition extraction, which were methods of ``MessagePipeline`` until step 80.
+``ConversationExecutor`` is what the registry holds for the ``conversation`` kind (and, as the
+passive fallback, for a kind nobody registered). It is a stateless singleton shared by every
+pipeline of the process, so it cannot hold a pipeline: each call builds a ``ConversationPass1``
+bound to the services of the calling pipeline and runs the method on it.
 
-The executor is a stateless singleton shared by every pipeline of the process (``executor_for``
-returns the same object), so it cannot hold the pipeline. Each call builds a ``ConversationPass1``
-bound to the services of the calling pipeline (``_PipelineServices``, the ``pipeline`` argument)
-and calls the same method bodies the pipeline used to carry. ``ConversationPass1`` holds nothing
-else, lives for one call and is not shared between threads.
-
-Interface contract (``ConversationPass1``): ``ConversationPass1(services)``; the private methods
-keep the names and signatures they had on the pipeline (the unit tests call them through this
-class); ``services`` is the pipeline (or a test double with the members of ``_PipelineServices``).
+Interface contract: ``ConversationPass1(services)``, where ``services`` is the pipeline (or a
+test double with the members of ``_PipelineServices``). It holds nothing else, lives for one
+call and is not shared between threads. The unit tests call its private methods.
 """
 
 from __future__ import annotations
@@ -43,10 +37,8 @@ class ConversationPass1(
 
 
 class ConversationExecutor(StateExecutor):
-    """The conversation kind: field, bulk and classification extraction.
-
-    Owns the machinery (``ConversationPass1``, built per call over the pipeline's services,
-    plan d454fd62 step 80, D-030); also the passive executor of a kind nobody registered.
+    """The conversation kind: field, bulk and classification extraction, and the re-extraction
+    after a transition. Also the executor of a kind nobody registered.
     """
 
     kind = "conversation"

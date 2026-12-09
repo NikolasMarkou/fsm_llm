@@ -1,10 +1,5 @@
-"""Data extraction of the conversation kind (``ConversationExtractionMixin``): the bulk-then-
-field-based Pass 1 extraction and the handler-only key set.
-
-Layer ``engine`` (plan d454fd62): split out of the old ``fsm_llm.pipeline`` at step 79 and moved
-here at step 80 (D-030), where the conversation executor owns it. The method and function bodies
-are unchanged except that a service of the pipeline is read as ``self._services.<name>`` (the
-``_PipelineServices`` protocol, ``engine/kinds/services.py``) instead of ``self.<name>``.
+"""Data extraction of the conversation kind (``ConversationExtractionMixin``): the Pass-1 body
+that combines the bulk, per-field and classification channels, and the keys closed to them.
 """
 
 from __future__ import annotations
@@ -36,26 +31,25 @@ class ConversationExtractionMixin(_ConversationSurface):
     """Pass 1 data extraction of the conversation kind."""
 
     def _handler_only_keys(self, instance: FSMInstance) -> frozenset[str]:
-        """Keys no extraction may write (D-033): the FSM author's
-        ``handler_only_keys`` plus the ``result_key`` of every llm state
-        (only that state's own llm call writes it, D-021) and of every
-        synthesize state (only its executor writes it, D-002 of plan 2cefeb61).
+        """Keys no field or bulk extraction may write: the FSM author's ``handler_only_keys`` plus
+        the ``result_key`` of every state whose kind has one (llm, synthesize, call), which only
+        that kind's executor writes.
 
-        The result keys come from the kind registry through ``handler_only_names``.
-        Resolved per instance through ``fsm_resolver`` so a stacked child uses
-        its own list, not the root's. Returns an empty set for the default.
+        Resolved per instance through ``fsm_resolver``, so a stacked child uses its own list, not
+        the root's. Empty for a definition with neither.
         """
         return handler_only_names(self._services.fsm_resolver(instance.fsm_id))
 
     def _classification_configs(
         self, state: State, instance: FSMInstance
     ) -> list[ClassificationExtractionConfig]:
-        """The classification entries of ``state`` that may run: those not named
-        like a framework ``result_key`` (completion or synthesize), which only its
-        own kind writes. The ONE filter of Pass 1, its retry loop and the
-        classification loop; the pass after a transition applies the same rule
-        (``post_transition.py``, where the decision is anchored). An author-listed
-        ``handler_only_keys`` entry stays classifiable. Returns a new list."""
+        """The classification entries of ``state`` that may run: those not named like a framework
+        ``result_key``, which only the executor of its state's kind writes. An author-listed
+        ``handler_only_keys`` entry stays classifiable.
+
+        The ONE filter of Pass 1, its retry loop and the pass after a transition (the decision is
+        anchored in ``post_transition.py``). Returns a new list.
+        """
         closed = result_key_names(self._services.fsm_resolver(instance.fsm_id))
         return [
             c
@@ -74,14 +68,14 @@ class ConversationExtractionMixin(_ConversationSurface):
     async def _aexecute_data_extraction(
         self, instance: FSMInstance, user_message: str | None, conversation_id: str
     ) -> DataExtractionResponse:
-        """Execute data extraction via per-field ``extract_field`` calls
-        and classification extractions (the conversation executor's ``extract``).
+        """The data extraction of the instance's current state (``ConversationExecutor.extract``).
 
-        Builds a unified list of ``FieldExtractionConfig`` from both
-        ``required_context_keys`` and explicit ``field_extractions``,
-        then extracts each field individually.  Also runs any
-        ``classification_extractions`` declared on the state.  Supports
-        multi-pass retry for missing required fields (up to ``extraction_retries``).
+        One ``extract_field`` call per unset field config, then the state's classification
+        extractions, then up to ``extraction_retries`` further passes over required fields still
+        missing. With ``extraction_instructions`` a bulk call is added: alone when the state has no
+        config (it only fills unset keys), else after the others, where it may also correct a value
+        the pipeline itself extracted earlier. Sets ``instance.last_extraction_response`` and
+        returns it; nothing is committed here.
         """
         log = logger.bind(conversation_id=conversation_id)
         log.debug("Executing field-based data extraction")

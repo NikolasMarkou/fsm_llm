@@ -1,10 +1,9 @@
 """The conversation reads and the end of a conversation for ``API`` (``LifecycleMixin``): the
-ended-conversation cache, the four getters, ``end_conversation``, ``list_active_conversations``
-and ``cleanup_stale_conversations``.
+ended-conversation cache, the getters, ``end_conversation``, ``list_active_conversations`` and
+``cleanup_stale_conversations``.
 
-Layer ``engine`` (plan d454fd62, step 81): split out of the old ``fsm_llm.api``; the method bodies
-are unchanged. The order in ``end_conversation`` (cache read, then the frames, then the bookkeeping
-drop under one ``_stack_lock`` hold) is the contract of the anchors below.
+The order in ``end_conversation`` (cache read, then the frames, then the bookkeeping drop under
+one ``_stack_lock`` hold) is the contract of the anchors below.
 """
 
 from __future__ import annotations

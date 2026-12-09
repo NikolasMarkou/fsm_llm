@@ -1,8 +1,6 @@
-"""IntentRouter: maps classified intents to handler functions.
+"""``IntentRouter``: maps classified intents to handler functions.
 
-Layer ``engine`` (plan 51fde95b, step 6.2): moved out of ``engine/classification.py``, a pure
-move that keeps the class body unchanged and the module under its size line. ``HandlerFn``
-stays defined in ``engine/classification.py``.
+``HandlerFn`` is defined in ``engine/classification.py``.
 """
 
 from __future__ import annotations

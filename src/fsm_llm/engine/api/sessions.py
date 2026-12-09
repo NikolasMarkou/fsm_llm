@@ -1,9 +1,7 @@
 """Session persistence of ``API`` (``SessionsMixin``): ``save_session``, ``load_session`` and
 ``restore_session`` with the ``WorkingMemory`` rebuild.
 
-Layer ``engine`` (plan d454fd62, step 81): split out of the old ``fsm_llm.api``; the method bodies
-are unchanged. ``restore_session`` takes no ``conv_lock`` (the anchors below name the seed call
-that does).
+``restore_session`` takes no ``conv_lock`` (the anchors below name the seed call that does).
 """
 
 from __future__ import annotations
@@ -150,10 +148,10 @@ class SessionsMixin(_ApiSurface):
         object) comes back as the placeholder ``"<redacted:TypeName>"``,
         not as its ``str()`` text.
 
-        Note: the ``fsm_id``-mismatch WARNING this method logs (D-011) is
-        only observable if the ``fsm_llm`` logger namespace has been
-        enabled -- ``logging.py`` calls ``logger.disable("fsm_llm")`` at
-        import time, so a caller must have called ``setup_logging()`` /
+        Note: the ``fsm_id``-mismatch WARNING this method logs is only
+        observable if the ``fsm_llm`` logger namespace has been enabled:
+        ``logging.py`` calls ``logger.disable("fsm_llm")`` at import time, so
+        a caller must have called ``setup_logging()`` /
         ``enable_debug_logging()`` (or otherwise re-enabled the namespace)
         before this WARNING is visible on any sink.
 
@@ -212,14 +210,13 @@ class SessionsMixin(_ApiSurface):
     ) -> str:
         """Start a conversation seeded from *state* and return its id: the ONE restore body.
 
-        Interface contract (callers: ``restore_session`` now, ``fork`` and ``resume``
-        next, plan 5a6a1f80): *state* is the saved or folded root session; *record*
-        takes the new conversation id and writes the lineage record (it runs inside the
-        teardown guard, so a raise ends the half-built conversation); *conversation_id*
-        keeps an id (``resume``) and is forwarded as ``_conversation_id`` only when
-        given. Returns the new id. Any exception after the start ends the conversation
-        (END handlers fire on purpose) and re-raises the original; an interrupt or a cancel
-        tears it down with no handler (D-010 below); a failed start raises as
+        Interface contract (callers: ``restore_session``, ``fork`` and ``resume``): *state* is the
+        saved or folded root session; *record* takes the new conversation id and writes the
+        lineage record (it runs inside the teardown guard, so a raise ends the half-built
+        conversation); *conversation_id* keeps an id (``resume``) and is forwarded as
+        ``_conversation_id`` only when given. Returns the new id. Any exception after the start
+        ends the conversation (END handlers fire on purpose) and re-raises the original; an
+        interrupt or a cancel tears it down with no handler; a failed start raises as
         ``start_conversation`` does and leaves nothing behind.
         """
         # Start conversation with saved context. H9: _suppress_start=True skips
@@ -366,9 +363,9 @@ class SessionsMixin(_ApiSurface):
         neither caller has run ``settle`` yet (a restore: ``start_conversation(_suppress_start=True)``,
         the seeds, the state set and the frame rebuild of ``fork`` and ``resume`` go through the
         manager only; the start record hop runs before the first ``settle`` of the start), so no
-        mark exists yet. A caller that one day pushes a call frame first must forget its
+        mark exists yet. A caller that pushes a call frame before this runs must forget its
         marks here. Calling the private ``FSMManager._cleanup_conversation_resources`` is on
-        purpose (D-010 of plan 0bcc06f1): it is the one cleanup that runs no handler.
+        purpose: it is the one cleanup that runs no handler.
         """
         with self._stack_lock:
             frame_ids = [
@@ -384,11 +381,12 @@ class SessionsMixin(_ApiSurface):
 
     def _restorable_internal(self, state: SessionState) -> dict[str, Any] | None:
         """The internal context entries a restore may seed: only the keys the RUNNING
-        definition's llm states declare (``declared_internal_keys``).
+        definition declares (``declared_internal_keys``: the keys of its llm states and, when
+        it counts visits, the visit counter, whose counts are checked again here).
 
-        Everything else a session carries under ``completion_context`` is refused, above all the
-        driver-only grant ``_approval_granted``: a forged log or snapshot must never hand a
-        restored conversation an approval (plan 21e6f00d D-009, a RED test pins it).
+        Everything else a session carries under ``completion_context`` is refused, above all an
+        approval-looking key such as ``_approval_granted``: a forged log or snapshot must never
+        hand a restored conversation an approval (a test pins it).
         """
         saved = state.metadata.get(METADATA_COMPLETION_CONTEXT)
         if not isinstance(saved, dict) or not saved:

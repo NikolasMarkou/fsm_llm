@@ -1,9 +1,7 @@
 """Reads, snapshots and the restore seed of ``FSMManager`` (``SnapshotsMixin``).
 
-Layer ``engine`` (plan d454fd62, step 78): split out of the old ``fsm_llm.fsm``; the
-method bodies are unchanged. ``_read_under_lock`` and ``_acquire_or_refuse`` are the
-one place a read takes ``conv_lock`` (the anchors below say why ``_lock`` is released
-first).
+``_read_under_lock`` and ``_acquire_or_refuse`` are the one place a read takes ``conv_lock``
+(the anchors below say why ``_lock`` is released first).
 """
 
 from __future__ import annotations
@@ -147,20 +145,20 @@ class SnapshotsMixin:
             lock at most ``END_CONVERSATION_LOCK_TIMEOUT_SECONDS`` (the end
             path); the default waits as long as the running turn takes.
           - Returns: whatever ``snapshot_fn`` returns.
-          - Failure: raises ``FSMError`` if the conversation is unknown, or if
-            its instance is present but its per-conversation lock is missing
-            (a broken create-together / remove-together invariant — L11), or
-            (``bounded`` only) if the lock is not acquired in time. Called on
-            the thread of an event loop while a task of that loop holds the
-            conversation, it raises ``ConversationBusyError`` at once (bounded
-            or not): waiting would block the loop that must release it.
+          - Failure: raises ``FSMError`` if the conversation is unknown, ended
+            while the call waited, has an instance but no per-conversation lock
+            (a broken invariant), or (``bounded`` only) if the lock is not
+            acquired in time. Called on the thread of an event loop while a task
+            of that loop holds the conversation, it raises
+            ``ConversationBusyError`` at once (bounded or not): waiting would
+            block the loop that must release it.
 
         HARD RULE: ``snapshot_fn`` runs while holding ``conv_lock`` and MUST do
         only fast in-memory work. It MUST NOT call ``resolve_state_definition`` /
         ``get_fsm_definition`` (a cache miss runs ``fsm_loader``, arbitrary and
         possibly slow code, and would hold ``conv_lock`` across it), nor anything
         that takes ``self._lock`` (a lock-order inversion). Resolve state OUTSIDE
-        this call, after it returns. See decisions.md D-005.
+        this call, after it returns.
         """
         # DECISION plan-2026-07-21T045419-9925aa3a/D-005
         # The write path acquires conv_lock while holding _lock (non-blocking), so
@@ -241,7 +239,7 @@ class SnapshotsMixin:
         ``{"user": {"_internal_note": "x"}}`` is filtered like its flat
         equivalent. Matched keys are DROPPED (not redacted). Recursion is
         bounded at ``MAX_CONTEXT_FILTER_DEPTH``; a container deeper than that is
-        dropped rather than returned unfiltered. See D-010.
+        dropped rather than returned unfiltered.
         """
         # Run the filter UNDER conv_lock: it rebuilds the whole structure, so a
         # single pass yields an independent, fully-filtered snapshot that a
@@ -308,8 +306,7 @@ class SnapshotsMixin:
 
     # DECISION plan-2026-09-20T114608-a8e47b88/D-005
     def get_conversation_snapshot(self, conversation_id: str) -> dict[str, Any]:
-        """Get one point-in-time-consistent read of everything ``save_session``
-        needs, under a SINGLE ``_read_under_lock`` hold.
+        """Everything ``save_session`` needs, read under ONE ``conv_lock`` hold.
 
         Interface contract:
           - Parameters: ``conversation_id`` (an active conversation).
@@ -328,39 +325,18 @@ class SnapshotsMixin:
           - Failure: same as ``_read_under_lock`` (``FSMError`` for an
             unknown conversation or a missing per-conversation lock).
 
-        Atomicity guarantee (why this method exists -- G2): every field
-        above is read from the SAME ``FSMInstance`` while holding its
-        ``conv_lock`` for the entire snapshot, so a concurrent turn can
-        neither complete nor partially mutate the instance between two of
-        these reads. Composing the equivalent result from separate calls
-        (``get_conversation_state`` + ``get_conversation_data`` + ...) each
-        acquire and release ``conv_lock`` independently, leaving a gap a
-        concurrent turn can land in and produce a torn combination -- e.g.
-        pre-transition state paired with post-transition data. See
-        decisions.md D-005 (this plan) / `_read_under_lock`'s own D-005
-        (plan-2026-07-21T045419-9925aa3a) for the underlying lock-order
-        invariant this method reuses unchanged.
+        Atomicity: do not compose this from separate getter calls. Each of those
+        takes and releases ``conv_lock`` on its own, so a turn can land between
+        them and give a torn pair (pre-transition state with post-transition
+        data).
 
-        Shallow-copy boundary (review-iter-1.md NOTE 7): this guarantee
-        covers the READ only, not deep isolation of every field afterward --
-        ``conversation_history`` (``Conversation.get_recent()``) and
-        ``working_memory`` (``WorkingMemory.to_dict()``) return a new outer
-        container whose NESTED mutable values still alias the live
-        instance's objects, so a caller that holds onto and later mutates
-        those nested values can still observe/cause a change after
-        ``conv_lock`` is released. Only ``context_data`` is genuinely
-        rebuilt end-to-end (via ``_strip_internal_mapping``). In practice
-        ``save_session`` only reads these fields once and serializes them
-        immediately, so this is a latent caveat for any FUTURE caller, not a
-        known bug in the current one.
+        The guarantee covers the READ only: ``conversation_history`` and
+        ``working_memory`` are new outer containers whose nested mutable values
+        still alias the live instance. Only ``context_data`` is rebuilt end to
+        end. A caller that keeps the result and mutates it must copy first.
 
-        Deliberately EXCLUDES stack depth: ``API.get_stack_depth`` reads
-        ``API.conversation_stacks`` under a *different* lock
-        (``API._stack_lock``), a structural property (which FSMs are
-        pushed) that does not change within a single turn's Pass-1/Pass-2
-        commit, so folding it in here would not close any tear and would
-        only pull an unrelated lock into this hold. It stays a separate,
-        non-atomic call, by design -- see plan.md's explicit scope note.
+        Stack depth is deliberately not included: it lives in the API under a
+        different lock and does not change within a turn.
         """
         return self._read_under_lock(conversation_id, snapshot_from_instance)
 
@@ -374,27 +350,25 @@ class SnapshotsMixin:
         working_memory: Any,
         internal_context: Mapping[str, Any] | None = None,
     ) -> None:
-        """Apply a restored session's seeds under ONE ``conv_lock`` hold.
+        """Apply a restored frame's seeds under ONE ``conv_lock`` hold.
 
         Interface contract:
           - Parameters: ``conversation_id`` (an active conversation, freshly
-            started by ``API.restore_session``); ``summary`` (set when not
-            ``None``); ``history`` (``{"user": ...}`` / ``{"system": ...}``
+            started by a restore, ``fork`` or ``resume``); ``summary`` (set when
+            not ``None``); ``history`` (``{"user": ...}`` / ``{"system": ...}``
             exchanges, appended in order); ``provenance`` (a shallow copy is
             stored under ``PROVENANCE_METADATA_KEY`` when not ``None``);
             ``working_memory`` (a built ``WorkingMemory``, assigned when not
             ``None``); ``internal_context`` (internal-prefixed context entries
-            written as they are when not ``None``: the CALLER vets the keys, only
-            ``API.restore_session`` calls this and passes just the names the
-            running definition's llm states declare, plan 21e6f00d D-009).
+            written as they are when not ``None``: the CALLER vets the keys and
+            passes only the names the frame's definition declares).
             ``None`` means "keep the fresh conversation's value".
           - Returns: None; mutates the instance in place.
           - Failure: same as ``_read_under_lock`` (``FSMError`` for an unknown
             conversation or a missing per-conversation lock).
 
-        The restore-side twin of ``get_conversation_snapshot``: it reuses
-        ``_read_under_lock`` (``_lock`` for the lookup only, released before
-        ``conv_lock``), so the seed body does in-memory work only.
+        The restore-side twin of ``get_conversation_snapshot``; the seed body does
+        in-memory work only.
         """
 
         def _seed(inst: FSMInstance) -> None:
@@ -428,17 +402,17 @@ class SnapshotsMixin:
             return conversation_id in self.instances
 
     def copy_raw_context_data(self, conversation_id: str) -> dict[str, Any] | None:
-        """A shallow copy of the UNFILTERED ``context.data`` (internal keys
-        included), taken under ``_lock`` only; ``None`` for an unknown
-        conversation. For explicit key requests that bypass the internal-key
-        filter (``API`` pop-context merge); never returned to a caller as-is.
+        """A shallow copy of the UNFILTERED ``context.data`` (internal and
+        secret-looking keys included), taken under ``_lock`` only; ``None`` for an
+        unknown conversation. For framework readers that need a key the caller-visible
+        views drop (``settle``, the pop-context merge, the agent patterns); do not
+        hand it to a user as it is.
 
         An unlocked point-in-time copy, on purpose: ``dict(data)`` of one dict is a
         single C call (no resize error, no torn dict), but a copy can land between two
-        writes of a running turn. It is NOT taken through ``_read_under_lock``: a timed
-        handler thread runs while the turn thread holds ``conv_lock`` and joins it, so
-        a handler reading through this API with a blocking ``conv_lock`` would deadlock
-        until its timeout."""
+        writes of a running turn. It is NOT taken through ``_read_under_lock``, so it
+        neither waits for a turn in flight nor raises for one.
+        """
         with self._lock:
             instance = self.instances.get(conversation_id)
             return None if instance is None else dict(instance.context.data)
@@ -458,8 +432,7 @@ class SnapshotsMixin:
         replaced, never mutated in place, so a returned snapshot stays stable.
 
         ``collected_data`` is the RAW context, internal-prefixed and secret-looking keys
-        included: the HITL gate needs the full context. A caller that shows it redacts it
-        first (the monitor snapshot does).
+        included. A caller that shows it redacts it first (the monitor snapshot does).
         """
         # Snapshot every mutable container (+ fsm_id/state_id and the debug-model
         # refs) in ONE pass under conv_lock, so collected_data / history / metadata

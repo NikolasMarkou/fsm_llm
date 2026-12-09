@@ -1,31 +1,30 @@
 """``CodeBackedExecutable``: the base of an executable whose body is Python code, not a document.
 
 A built-in agent pattern or ``reasoning.solve`` has no envelope to load: it is a class that builds
-and runs an object per run (roadmap E2.4; plan ace7a8c8 D-061). The package that owns the code
-subclasses this base and registers its instances through the ``executable_sources`` namespace, so
-the engine imports no L6 package. The base holds what every such executable shares and leaves one
-hook.
+and runs an object per run. The package that owns the code subclasses this base and registers its
+instances through the ``executable_sources`` namespace, so the engine imports no extension
+package. The base holds what every such executable shares and leaves one hook.
 
 Interface contract:
 
 - ``CodeBackedExecutable(*, id, kind, impl, contract, requires=None, capabilities=(),
   optional_inputs=(), optional_callables=(), version="1")``: ``impl`` is the dotted name of the
   code (a claim of the code revision, never of behaviour); ``lifecycle`` is always ``builtin``.
-  ``template_identity`` is ``canonical_digest({kind, id, version, impl, contract, fsm_llm version, requires})``: it
-  never depends on a caller's task (Principle 14). ``requires.callables`` names the host objects a
-  run REQUIRES, ``optional_callables`` those it reads when present, both looked up in
+  ``template_identity`` is ``canonical_digest({kind, id, version, impl, contract, fsm_llm version,
+  requires})``: it never depends on a caller's task. ``requires.callables`` names the host objects
+  a run REQUIRES, ``optional_callables`` those it reads when present, both looked up in
   ``RunContext.callables``; ``optional_inputs`` are input keys a caller may give beside the
   declared ones.
 - ``instantiate(options=None, variables=None) -> CodeBackedInstance``: any option or variable is
-  an ``InstantiationError`` (the body has none yet); the instance has ``instance_identity=None``
-  (a code-backed body has no static instance, the known limit of D-061) and an empty record.
+  an ``InstantiationError`` (the body has none); the instance has ``instance_identity=None``
+  (a code-backed body has no static instance, a known limit) and an empty record.
 - ``run(inputs, *, context=None)`` is ``run_sync`` over ``arun``; ``arun`` is the default
   instance's run. The instance checks, in order and before any model call: an input key that is
   neither declared nor optional, or that has an internal prefix, is a ``ValueError``; a missing
   declared input is ``failed/inputs_missing``; an unresolved ``requires.callables`` name raises
-  ``ExecutableError`` naming it; a set cancel token is ``aborted/cancelled``; a spent ``context.budget`` is ``aborted/budget_spent`` with
-  ``detail["shared_budget"]`` (plan 7efd5cb4 D-007). Then it awaits the
-  hook ``execute(inputs, objects, context, identity)`` (``objects`` is the resolved required
+  ``ExecutableError`` naming it; a set cancel token is ``aborted/cancelled``; a spent
+  ``context.budget`` is ``aborted/budget_spent`` with ``detail["shared_budget"]``. Then it awaits
+  the hook ``execute(inputs, objects, context, identity)`` (``objects`` is the resolved required
   names plus the present optional ones) and returns its ``RunResult``. What ``execute`` raises
   propagates unchanged.
 - A subclass implements ``execute`` and maps its own errors to results (``stopped`` builds one).

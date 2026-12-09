@@ -1,8 +1,8 @@
 """``FsmBodyExecutable``: one adapter for the ``fsm``, ``strategy`` and ``procedure`` kinds.
 
-All three kinds run an ``FSMDefinition`` the same way (roadmap 6.3, plan ace7a8c8 D-059): the
-adapter owns its own ``API`` and conversation tree, drives the body with the message-free
-step loop and reports a ``RunResult`` whose identity carries both digests.
+All three kinds run an ``FSMDefinition`` the same way: the adapter owns its own ``API`` and
+conversation tree, drives the body with the message-free step loop and reports a ``RunResult``
+whose identity carries both digests.
 
 Interface contract:
 
@@ -13,8 +13,8 @@ Interface contract:
   object shaped like one, ``check_approver``) that decides the flagged tools a ``call`` state of the
   body applies in place: it is host authority bound to the EXECUTABLE, never a field of
   ``RunContext`` (a context carries no approver and no grant) and never read from the document, and
-  it is handed to the run's ``API(approver=)`` as is (plan 31d45e86 step 10); ``pins`` is anything with ``pin(executable)`` and
-  ``unpin(executable)`` (the registry passes itself; used alone nothing is pinned). Header
+  it is handed to the run's ``API(approver=)`` as is; ``pins`` is anything with ``pin(executable)``
+  and ``unpin(executable)`` (the registry passes itself; used alone nothing is pinned). Header
   fields are read through (``id``, ``kind``, ``version``, ``contract``, ``requires``,
   ``capabilities``, ``lifecycle``); ``template_identity`` is computed once.
 - ``instantiate(options=None, variables=None) -> FsmInstance``: core ``instantiate_envelope``
@@ -25,26 +25,27 @@ Interface contract:
   ``run(inputs, *, context=None)`` and ``arun`` instantiate with no variables, then run.
 - ``FsmInstance.arun(inputs, *, context=None)`` is the one body; ``FsmInstance.run`` is
   ``run_sync`` over it. ``context`` defaults to a bare ``RunContext()``. Before any model call:
-  an input key the contract does not declare, or one with an internal prefix, is a
-  ``ValueError`` (after ``contract.input_templates`` are rendered from the arguments, D-033). The body is not handed a
+  ``contract.input_templates`` are rendered from the arguments, then an input key the contract
+  does not declare, or one with an internal prefix, is a ``ValueError``. The body is not handed a
   secret-named input, nor one under a result key of the body (``filter_frame_inputs``, one
-  WARNING); a declared input that is also a declared output or a handler-only key passes through. A
-  declared input that is missing or was dropped returns ``failed/inputs_missing``. Then the run takes
-  the interface of the context (or the API's own model resolution), its event log, the budget
-  (``max_steps`` defaults to ``DEFAULT_EXECUTABLE_MAX_STEPS``) and passes ``context.step_hook()``
-  as ``before_step`` (a ledger already spent refuses the run before the greeting, ``aborted/budget_spent``, plan 7efd5cb4 D-007):
-  the cancel token is checked, then ``context.budget`` charged, before every
-  step (a spent ledger adds ``detail["shared_budget"]``, plan 7efd5cb4 D-005). The run's own ``API`` is given ``targets=context.registry``, so a body holding a
-  ``call`` state resolves its target like a bare ``API(targets=)`` does (and, with no registry in
-  the context, is refused with ``MissingExecutorError`` when the run starts). Results: ``ok``; ``aborted/budget_spent`` (``RunBudgetExceededError``);
-  ``aborted/cancelled`` (the token); ``failed/provider_error`` (``LLMResponseError``) or ``failed/prompt_too_large``
-  (``PromptTooLargeError``, D-048 of plan 276ef57a);
-  ``failed/return_keys_missing`` (a declared output absent at the terminal state). When the last step
-  ended in a terminal state that declares a ``result`` (``State.result``, schema 5.0), the run reports
-  that ``status`` and ``reason`` instead of ``ok`` (the declared outputs and the answer are kept); a
-  terminal state with no ``result`` reports ``ok`` as before (plan 31d45e86 step 10). Anything else
-  propagates and an ``asyncio.CancelledError`` is never caught: the engine rolls the turn back
-  and the ``finally`` ends the conversation once. ``handle`` is the conversation id.
+  WARNING); a declared input that is also a declared output or a handler-only key passes through.
+  A declared input that is missing or was dropped returns ``failed/inputs_missing``. Then the run
+  takes the interface of the context (or the API's own model resolution), its event log, the
+  budget (``max_steps`` defaults to ``DEFAULT_EXECUTABLE_MAX_STEPS``) and passes
+  ``context.step_hook()`` as ``before_step``: the cancel token is checked, then
+  ``context.budget`` charged, before every step (a ledger already spent refuses the run before
+  the greeting, ``aborted/budget_spent``; a spent ledger adds ``detail["shared_budget"]``). The
+  run's own ``API`` is given ``targets=context.registry``, so a body holding a ``call`` state
+  resolves its target like a bare ``API(targets=)`` does (and, with no registry in the context,
+  is refused with ``MissingExecutorError`` when the run starts). Results: ``ok``;
+  ``aborted/budget_spent`` (``RunBudgetExceededError``); ``aborted/cancelled`` (the token);
+  ``failed/provider_error`` (``LLMResponseError``) or ``failed/prompt_too_large``
+  (``PromptTooLargeError``); ``failed/return_keys_missing`` (a declared output absent at the
+  terminal state). When the last step ended in a terminal state that declares a ``result``
+  (``State.result``), the run reports that ``status`` and ``reason`` instead of ``ok`` (the
+  declared outputs and the answer are kept). Anything else propagates and an
+  ``asyncio.CancelledError`` is never caught: the engine rolls the turn back and the ``finally``
+  ends the conversation once. ``handle`` is the conversation id.
 - Known limit: a body that needs a user message runs message-free steps until the step budget is
   spent and ends ``aborted/budget_spent`` (no stall detection).
 """

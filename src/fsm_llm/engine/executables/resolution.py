@@ -1,10 +1,8 @@
 """The target resolution of ``ExecutableRegistry`` (``ResolutionMixin``): ``resolve_target``,
 ``non_frame_kind``, ``set_alias`` and ``resolve``, with the ``Resolution`` record.
 
-Layer ``engine`` (plan 0bcc06f1, step 12): split out of ``registry.py`` in a pure move (the
-method bodies are unchanged, ``ast.dump`` equal) so the registry keeps its headroom under the
-module size cap. The contract of each method is in the docstring of ``registry``; the leaf
-``_lock`` rule (D-059 of plan ace7a8c8) is anchored there and binds ``set_alias`` too.
+The contract of each method is in the docstring of ``registry``; the leaf ``_lock`` rule is
+anchored there and binds ``set_alias`` too.
 """
 
 from __future__ import annotations
@@ -62,10 +60,11 @@ class ResolutionMixin:
     def resolve_target(
         self, target_id: str, *, conversation_id: str | None = None
     ) -> ResolvedTarget | None:
-        """The definition a ``call`` pushes for *target_id*, or ``None`` (see the module docstring).
+        """The definition a ``call`` pushes for *target_id*, or ``None`` (see the module docstring of
+        ``registry``).
 
         ``conversation_id`` is accepted for the ``TargetResolver`` Protocol; aliases and
-        experiments are not routed here (carried).
+        experiments are not routed here.
         """
         try:
             executable = self.get(target_id)
@@ -168,7 +167,7 @@ class ResolutionMixin:
         """The executable an alias (or a plain id) serves for one conversation.
 
         A pinned identity is returned as is and never rolls: a resumed conversation keeps what
-        it was served. No ``executable/resolve`` event is written (phase S).
+        it was served. No ``executable/resolve`` event is written here.
         """
         if pinned_template_identity is not None:
             return Resolution(

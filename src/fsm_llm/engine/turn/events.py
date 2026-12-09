@@ -1,32 +1,32 @@
-"""The pipeline's side of the event log: the executor and transition events (plan 21e6f00d).
+"""The pipeline's side of the event log: the executor, extraction and transition events.
 
-Layer ``engine`` (``turn``). Three module-level functions the Pass-1 seam calls, each one line at
-its call site so the anchored pipeline bodies stay as they are. With no turn scope bound (the log
-is off) each returns at once and builds nothing. They import ``core`` and ``runtime`` only: the
-pipeline cannot import ``engine/fsm/`` (the import contract), where the state blob lives.
+Module-level functions the Pass-1 seam calls, one line at each call site. With no turn scope
+bound (the log is off) each returns at once and builds nothing. They import ``core`` and
+``runtime`` only: the pipeline cannot import ``engine/fsm/`` (the import contract), where the
+state blob lives.
 
 Interface contract (callers: ``pass1.py`` and ``transitions.py``):
     - ``record_executor_start(state)`` and ``record_executor_result(state, response)`` append
       ``executor/start`` and ``executor/result``: ``kind`` (the registry name of the state's
-      kind: ``conversation``, ``llm``, ``synthesize``) and ``state`` (its id); the result
-      adds ``extracted_keys`` (the key NAMES of the extracted data, sorted, never a value) and
-      ``extraction_failed``. Written around the one dispatch seam of Pass 1 only, so the
-      re-extraction after a transition (``after_transition``) is not an executor event of its own.
-    - ``arecord_extraction`` (the blob and the line ONE lane job) and ``record_extraction_miss`` append ``extraction`` (``keys``, and
-      ``delta_ref`` at level ``values``) and ``extraction/miss`` (the declared keys still ``None``
-      after the Pass-1 commit): best effort, never an internal-prefixed or secret-looking key.
+      kind) and ``state`` (its id); the result adds ``extracted_keys`` (the key NAMES of the
+      extracted data, sorted, never a value) and ``extraction_failed``. Written around the one
+      dispatch seam of Pass 1 only, so the re-extraction after a transition is not an executor
+      event of its own.
+    - ``arecord_extraction`` (the blob and the line are ONE lane job) and
+      ``record_extraction_miss`` append ``extraction`` (``keys``, and ``delta_ref`` at level
+      ``values``) and ``extraction/miss`` (the declared keys still ``None`` after the Pass-1
+      commit): best effort, never an internal-prefixed or secret-looking key.
     - ``record_transition(state, evaluation, target, *, executed)`` appends ``transition``:
-      ``from_state``, ``to_state`` (``None`` when the turn stays), ``outcome`` (the evaluation's
-      ``deterministic``, ``ambiguous`` or ``blocked``), ``executed`` and, only when the log can
-      state it exactly, ``priority`` (an AMBIGUOUS tie: the tied priority; a DETERMINISTIC win:
-      the priority of the one edge to the target, omitted when several edges share the target
-      and the evaluation does not say which one passed) and ``candidates`` (the tied targets).
-    - Failure mode: a failing executor append raises ``EventLogError`` (``runtime.emit``);
-      the writer is poisoned, so the next checkpoint refuses the turn. The extraction pair
-      and ``transition`` never raise (a WARNING, ``warn_on_failure``): ``transition`` is written
-      AFTER the state moved, so a failed write must not fail a committed turn (D-009 of plan
-      8525c797); a speaking state still refuses at its next checkpoint, a silent one ships with
-      the line missing.
+      ``from_state``, ``to_state`` (``None`` when the turn stays), ``outcome`` (the
+      evaluation's ``deterministic``, ``ambiguous`` or ``blocked``), ``executed`` and, only when
+      the log can state it exactly, ``priority`` (an AMBIGUOUS tie: the tied priority; a
+      DETERMINISTIC win: the priority of the one edge to the target, omitted when several edges
+      share the target) and ``candidates`` (the tied targets).
+    - Failure mode: a failing executor append raises ``EventLogError`` (``runtime.emit``); the
+      writer is poisoned, so the next checkpoint refuses the turn. The extraction pair and
+      ``transition`` never raise (a WARNING): ``transition`` is written AFTER the state moved,
+      so a failed write must not fail a committed turn; a speaking state still refuses at its
+      next checkpoint, a silent one ships with the line missing.
 """
 
 from __future__ import annotations

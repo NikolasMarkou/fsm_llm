@@ -1,18 +1,16 @@
-"""
-Bridge between plain FSMs and Open Knowledge Format bundles.
+"""Bridge between plain FSMs and Open Knowledge Format bundles.
 
 ``create_okf_handler`` puts capped concept summaries of a bundle into a plain FSM's
 context. ``bundle_from_memory_entries`` (memory entries to an in-memory ``OKFBundle``) is
-defined in ``fsm_llm.okf.memory_export`` since step 95 of plan d454fd62 (D-042) and is
-still importable from here. The format itself (models, parser, loader, writer) is
-``fsm_llm.okf``, which this module imports by public names only; the text helpers
+defined in ``fsm_llm.okf.memory_export`` and importable from here too. The format itself
+(models, parser, loader, writer) is ``fsm_llm.okf``; the text helpers
 (``strip_unsafe_text``, ``capped_line``) are in ``fsm_llm.text``.
 OKF text is untrusted third-party prose: summaries are control-stripped and capped,
 and nothing a bundle names is executed.
 
-An engine module (the one engine module on OKF): it imports no subpackage, no provider
-SDK and no other engine module, and ``fsm_llm/__init__.py`` does not load it. Import it
-by name: ``from fsm_llm.engine.okf_bridge import ...``.
+The one engine module on OKF: it imports no subpackage, no provider SDK and no other engine
+module, and ``fsm_llm/__init__.py`` does not load it. Import it by name:
+``from fsm_llm.engine.okf_bridge import ...``.
 """
 
 from __future__ import annotations

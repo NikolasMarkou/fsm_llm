@@ -1,8 +1,5 @@
 """Pass 2 of ``MessagePipeline`` (``Pass2Mixin``): the reply from the post-transition state, the
-greeting, the stream variant and the response request builder.
-
-Layer ``engine`` (plan d454fd62, step 79): split out of the old ``fsm_llm.pipeline``; the
-method and function bodies are unchanged.
+greeting, the stream variant, the response request builder and the context scope rule.
 """
 
 from __future__ import annotations
@@ -448,27 +445,23 @@ class Pass2Mixin(_PipelineSurface):
         *,
         role: Role | None = None,
     ) -> dict[str, Any]:
-        """Filter context by state's context_scope if defined, then narrow it.
+        """Filter *context* by the state's ``context_scope``, then narrow it.
 
-        If the state has ``context_scope`` with ``read_keys``, keeps only the
-        keys listed. Missing keys are silently skipped (states may be entered
-        before all keys are populated). If ``context_scope`` is ``None``, the
+        A set ``read_keys`` (a non-empty list) keeps only the listed keys; a listed key that is
+        missing is skipped (a state may be entered before all keys are populated). With no scope the
         full context is kept.
 
-        ``role`` (the ``Role`` the state wears, ``MessagePipeline.role_for``; ``None`` is no
-        role) may narrow the scope further (plan 32019baf, step 12): a ``read_keys`` of the
-        role's ``context_scope`` that is set (a non-empty list: ``None`` and ``[]`` both mean
-        "not set", as on the state, see ``ContextScope``) is INTERSECTED with the state's when
-        both are set, and stands alone when only the role sets one. Two disjoint lists give an
-        empty read set: the prompts then see no key (they do not fall back to everything). A
-        role never widens what the state hides. ``write_keys`` has no runtime reader (it is
-        advisory), so nothing is computed for it, the role's included.
+        ``role`` (the ``Role`` the state wears, ``None`` for no role) may narrow further: a set
+        ``read_keys`` of the role's ``context_scope`` is INTERSECTED with the state's when both are
+        set, and stands alone when only the role sets one. ``None`` and ``[]`` both mean "not set"
+        (see ``ContextScope``), but two disjoint set lists give an empty read set, never a fall back
+        to everything. A role never widens what the state hides. ``write_keys`` is advisory and not
+        read here.
 
-        ``context_keys`` (a field's or a classification field's own list; ``None``
-        means no narrowing) is applied AFTER the scope and returns a new dict: the
-        intersection, so a ``context_keys`` entry can never expose a key
-        ``read_keys`` hides. With ``context_keys`` of ``None`` the scope-free
-        result is ``context`` itself, as before.
+        ``context_keys`` (a field's or a classification field's own list; ``None`` means no
+        narrowing) is applied AFTER the scope and returns a new dict, so it can never expose a key
+        ``read_keys`` hides. With no scope and no ``context_keys`` the result is ``context``
+        itself.
         """
         # The one scoping rule of the classifier call sites and of the field
         # extraction (read_keys first, context_keys narrows; D-047 of plan

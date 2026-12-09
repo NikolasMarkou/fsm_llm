@@ -1,10 +1,8 @@
 """The start path of ``FSMManager`` (``StartsMixin``): ``start_conversation``, its async body
 ``astart_conversation`` and the cleanup of a failed start.
 
-Layer ``engine`` (plan 0bcc06f1, step 9): split out of ``manager.py`` in a pure move (the
-method bodies are unchanged, ``ast.dump`` equal) so the shell keeps its headroom under the
-module size cap. The lock registration under ``_lock`` and the ``TurnGate`` anchor below are
-contracts of ``test_fsm_lock_order.py``.
+The lock registration under ``_lock`` and the ``TurnGate`` anchor below are contracts of
+``test_fsm_lock_order.py``.
 """
 
 from __future__ import annotations
@@ -109,16 +107,15 @@ class StartsMixin:
             initial_context: Optional initial context data.
             suppress_start: Resume path. When True the instance is created,
                 registered and internal-key-seeded exactly as normal, but the
-                START_CONVERSATION handler pass AND the Pass-2 greeting are
-                skipped, returning ``(conversation_id, "")``. Used by session
-                restore so resuming does not re-fire start-of-conversation side
-                effects or burn an LLM greeting. Default False keeps the normal
-                start path byte-for-byte unchanged.
-            conversation_id: Keep this id instead of minting a ``uuid4`` (the seam
-                ``API.resume`` uses, plan 5a6a1f80 D-008). It must pass
-                ``check_conversation_id`` (``EventPayloadError``, an ``FSMError``,
-                otherwise) and not be live in ``instances`` (``FSMError``): nothing is
-                registered when it is refused. Default ``None`` mints the id as always.
+                arrival effects of the initial state, the START_CONVERSATION
+                handler pass and the Pass-2 greeting are skipped, returning
+                ``(conversation_id, "")``. A restore, ``fork`` and ``resume`` use
+                it so they re-fire no start-of-conversation side effect and make no
+                greeting call.
+            conversation_id: Keep this id instead of minting a ``uuid4``. It must
+                pass ``check_conversation_id`` (``EventPayloadError``, an
+                ``FSMError``, otherwise) and not be live in ``instances``
+                (``FSMError``): nothing is registered when it is refused.
             nested: The conversation is a pushed frame of another one (``push_fsm``, a ``call``
                 or ``synthesize`` child, a frame ``fork`` or ``resume`` rebuilds): its terminal
                 reply is not the last of the conversation, so Pass 2 does not say it is

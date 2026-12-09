@@ -1,8 +1,6 @@
-"""The executor table, the per-instance map check and the lookup.
+"""The module table of executors, the check of an ``executors=`` argument and the lookup.
 
-Layer ``engine`` (plan d454fd62, step 80): split out of the old ``fsm_llm.executors``; the table,
-``register_executor``, ``check_executors`` and ``executor_for`` (with the D-026 anchor) are moved
-unchanged. Interface contract: the package docstring of ``fsm_llm.engine.kinds``.
+Interface contract: the package docstring of ``fsm_llm.engine.kinds``.
 """
 
 from __future__ import annotations
@@ -126,19 +124,17 @@ def executor_for(
 ) -> StateExecutor:
     """The executor of ``state``'s kind.
 
-    Interface contract (callers: the turn pipeline, three sites):
-        - Resolution order: the pipeline's own ``executors`` map for the
-          kind's name, then the module table for it, then the ``conversation``
-          entry of the same two tables in the same order (a kind with no
-          executor of its own, a runtime kind nobody registered, runs
-          as conversation, so an override of ``conversation``
-          in the per-instance map applies to it too), then the built-in
-          conversation executor.
-        - A kind whose spec says ``requires_executor`` has no such fallback: with no entry of
-          its own name in either table, ``MissingExecutorError`` (naming the state id, the kind
-          and the remedy). This is the one rule; ``_require_state_executors`` of ``engine/api``
-          asks it for every such state of a definition. ``synthesize`` sets the flag (plan baa37f40
-          D-041).
+    Interface contract:
+        - Resolution order: the pipeline's own ``executors`` map for the kind's name, then the
+          module table for it, then the ``conversation`` entry of the same two tables in the same
+          order, then the built-in conversation executor. So a kind with no executor of its own (a
+          runtime kind nobody registered) runs as conversation, and a per-instance override of
+          ``conversation`` applies to it too.
+        - A kind whose spec says ``requires_executor`` (``synthesize``) has no such fallback: with
+          no entry of its own name in either table it raises ``MissingExecutorError`` naming the
+          state id, the kind and the remedy. This is the one rule;
+          ``_require_state_executors`` of ``engine/api`` asks it for every such state of a
+          definition.
         - Raises nothing else; ``kind_of`` raises nothing for a state.
     """
     # DECISION plan-2026-11-12T073150-d454fd62/D-026

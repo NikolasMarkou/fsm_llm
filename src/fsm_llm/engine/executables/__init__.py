@@ -1,12 +1,12 @@
-"""Executables by id (roadmap Phase E2; plan ace7a8c8 D-059): the protocol, the FSM-body adapter,
-the registry with template retention, weighted aliases and the two namespaces.
+"""Executables by id: the protocol, the FSM-body adapter, the registry with template retention,
+weighted aliases and the executable namespaces.
 
 Imported by name (``from fsm_llm.engine.executables import ExecutableRegistry``);
 ``import fsm_llm`` loads none of it, and ``fsm_llm.engine.api`` and the engine packages below it
-import none of it (an import contract). It imports no L6 package: a package declares its
+import none of it (an import contract). It imports no extension package: a package declares its
 built-ins through the ``executable_sources`` namespace. The tool mount (``ToolExecutable``,
-``ToolMount``, plan 31d45e86 step 6) is imported by module, ``fsm_llm.engine.executables.primitives``,
-so this package keeps its pinned module set.
+``ToolMount``) is imported by module, ``fsm_llm.engine.executables.primitives``, so this package
+keeps its pinned module set.
 """
 
 from .adapters import FsmBodyExecutable, FsmInstance

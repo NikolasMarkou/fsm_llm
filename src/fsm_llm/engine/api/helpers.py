@@ -1,10 +1,9 @@
 """Module-level helpers the ``API`` mixins share: the error wrapping, the ended-cache read, the
-``handle_conversation_errors`` decorator, the classifier-interface check and ``llm_settings_for``.
+``handle_conversation_errors`` decorator, the checks a definition passes where it enters an
+``API``, the ``RunContext`` adoption and ``llm_settings_for``.
 
-Layer ``engine`` (plan d454fd62, step 81): split out of the old ``fsm_llm.api``; the function
-bodies are unchanged. The helpers that took the class (``api: API``) take ``_ApiSurface`` (the
-mypy-only declarations of ``surface.py``) because a mixin passes ``self``, which is not an ``API``;
-annotation only, a runtime no-op.
+A helper that reads the API takes ``_ApiSurface`` (the mypy-only declarations of
+``surface.py``) because a mixin passes ``self``, which is not typed as an ``API``.
 """
 
 from __future__ import annotations
@@ -67,7 +66,7 @@ def _read_or_ended(
     ``cache_key`` (``default`` when absent) only when the conversation is gone
     and an entry exists; otherwise it re-raises. ``has_conversation_ended`` keeps
     its own ladder: it answers ``False``, not an error, for a gone conversation
-    with no entry. A module function, not a method (07ad3f8c/D-021).
+    with no entry. A module function, not a method (see the anchor on ``_turn_errors``).
     """
     # DECISION plan-2026-09-22T080837-8b258a25/D-004
     # All four getters: busy re-raises first; any other error answers from
@@ -164,8 +163,8 @@ def _require_state_executors(
     state whose kind has ``KindSpec.requires_executor`` set, asks ``executor_for``, the one
     lookup rule, which raises ``MissingExecutorError`` naming the state id, the kind and the
     remedy when neither the map nor the module table holds an executor of the kind. Returns
-    ``None`` otherwise; ``synthesize`` is the one built-in kind that sets the flag (D-041 of plan
-    baa37f40), so a bare ``API`` refuses a definition holding a synthesize state.
+    ``None`` otherwise; ``synthesize`` is the one built-in kind that sets the flag, so a bare
+    ``API`` refuses a definition holding a synthesize state.
     Checked once per definition (construction, push, the frames of fork and resume) beside
     ``_require_classifier_interface``, instead of failing at the first turn; a bare
     ``FSMManager`` has no such site and fails at its first Pass 1 through ``executor_for``.
@@ -258,10 +257,9 @@ def _require_role_targets(
 ) -> None:
     """Refuse a role on a ``call`` state one of whose declared targets resolves to anything.
 
-    No call target serves a role: Tier B (a role served by a delegated pattern) was removed with
-    delegated mode (plan 984b4c50 D-003) and role frames do not exist yet, so a frame, a pattern
-    and a workflow target under a role are all refused here (``missing="role_target"``). A target
-    that resolves to nothing is not judged (the call ends ``failed/unknown_target`` at run time).
+    No call target serves a role, so a frame, a pattern and a workflow target under a role are
+    all refused (``missing="role_target"``). A target that resolves to nothing is not judged (the
+    call ends ``failed/unknown_target`` at run time).
     """
     if targets is None:
         return  # `_require_target_resolver` refuses the call state first
@@ -361,7 +359,10 @@ _CONTEXT_NAMES = "resolve_llm step_hook event_log registry cancel budget max_ste
 def adopt_run_context(
     context: Any, *, llm_interface: Any, event_log: Any, targets: Any
 ) -> tuple[Any, ...]:
-    """Check *context*; return the ``(llm_interface, event_log, targets)`` ``API`` uses (D-013)."""
+    """Check *context*; return the ``(llm_interface, event_log, targets)`` ``API`` uses: each
+    keyword, else what the context offers. ``TypeError`` for a context lacking a needed name,
+    ``ValueError`` when both supply one.
+    """
     if context is None:
         return llm_interface, event_log, targets
     called = ("resolve_llm", "step_hook")  # names the API calls: present is not enough
@@ -405,8 +406,9 @@ def adopt_context_tools(context: Any, tools: Any) -> Any:
     """The tool source ``API`` uses: the keyword, or the context's ``tools``; a clash is a ``ValueError``.
 
     Contract: read by NAME with a default (``getattr(context, "tools", None)``), so a context
-    written before ``tools`` (or a fake without it) offers none; ``None`` context returns *tools*.
-    One source: a context that offers tools beside a keyword refuses, as for the event log."""
+    without the attribute offers none; ``None`` context returns *tools*.
+    One source: a context that offers tools beside a keyword refuses, as for the event log.
+    """
     offered = None if context is None else getattr(context, "tools", None)
     if offered is not None and tools is not None:
         raise ValueError(

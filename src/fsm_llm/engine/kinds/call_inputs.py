@@ -1,42 +1,47 @@
 """The inputs of a child: read what a ``call`` state declares, filter what a child graph takes.
 
-Layer ``engine`` (plan 31d45e86, step 7, roadmap Phase 1.3). A call state declares ``inputs`` as
-a list of parent context key names (each handed over under its own name) or, since definition
-version 5.0, as a mapping ``{parameter: JsonLogic expression}`` or as a string naming the key
-that holds the whole argument object. The three sites that gather the
-inputs (``CallExecutor`` at the decision, ``settle`` at the push of a frame, ``settle_primitive``
-and the run of a primitive) all call ``call_inputs`` here, so there is one rule.
+A call state declares ``inputs`` as a list of parent context key names (each handed over under
+its own name), as a mapping ``{parameter: JsonLogic expression}``, or as a string naming the
+key that holds the whole argument object (the last two need definition version 5.0). Every site
+that gathers inputs (the decision of ``CallExecutor``, the push of a frame, the run of a
+primitive and the derivation after an approval ask) calls ``call_inputs``, so there is one
+rule.
 
 Interface contract:
 
 - ``call_inputs(config, data, *, copy_values=False) -> dict[str, Any] | None``: the values the
   target receives, keyed by parameter name, in declaration order; ``None`` when ANY value is
   missing. ``config`` is a ``CallStateConfig``; ``data`` the context data of the frame (internal
-  keys included: a gate and a ``set`` expression read the same mapping). The list form reads
-  ``data[name]`` (a missing or ``None`` value is a missing input, as it always was). The mapping
-  form evaluates each expression with the one evaluator ``core.expressions.evaluate_logic`` over
-  a COPY of ``data`` plus the ``visits`` overlay (``visits.<state_id>``, the counts as they are
-  now); an expression that yields ``None``, or that the evaluator refuses (a bad operand, the work
-  bound), is a missing input, and so is the redaction placeholder ``"<redacted>"`` for a parameter
-  whose NAME looks like a secret. The string form reads what ``{"var": <string>}`` reads: the
-  argument object. An absent or ``None`` object is no arguments (``{}``); anything but a mapping
-  whose keys are parameter names the mapping form could declare (public, non-reserved, secret-looking
-  allowed, at most ``ARRIVAL_MAX_KEYS``) is ``None``, and so is a redaction placeholder under a
-  secret-looking name; a ``None`` ENTRY is a value (the schema of a tool judges it). Nothing is
-  written and nothing is logged: the caller records the
-  refusal (``inputs_missing``), and the text of an evaluator error never reaches a record.
-  ``copy_values`` deep-copies each value (the push of a frame and the run of a primitive hand the
-  target a private copy; the decision records its own JSON-safe copy).
-- Never raises for a bad expression; ``copy_values`` raises what ``copy.deepcopy`` raises.
-- ``filter_frame_inputs(inputs, definition, *, outputs=(), declared_inputs=()) -> dict[str, Any]``:
-  the entries of ``inputs`` that a child GRAPH is handed, as a new dict (values not copied). Always
-  dropped: an internal-prefixed name, a secret-looking NAME (the value is not read), a result key of
-  ``definition`` (the callee) and the first dot segment of a dotted one. Also dropped, unless named
-  in ``declared_inputs`` (what the callee declares to take): a name in ``outputs`` (the child keys
-  that carry what the callee declares to return) and a name in ``definition.handler_only_keys``. One
-  WARNING names the dropped keys, never a value. Never raises. Used by the push of a ``call`` and of
-  a ``synthesize`` state, by ``FsmInstance.arun`` and by the ``run_procedure`` tool; not by
-  ``push_fsm`` or by the inputs of any other tool.
+  keys included: a gate and a ``set`` expression read the same mapping).
+
+  - List form: ``data[name]``; a missing or ``None`` value is a missing input.
+  - Mapping form: each expression is evaluated with ``core.expressions.evaluate_logic`` over a
+    COPY of ``data`` plus the ``visits`` overlay (``visits.<state_id>``, the counts as they are
+    now). A missing input: an expression that yields ``None`` or that the evaluator refuses,
+    and the redaction placeholder ``"<redacted>"`` for a parameter whose NAME looks like a
+    secret.
+  - String form: what ``{"var": <string>}`` reads, the argument object. An absent or ``None``
+    object is no arguments (``{}``). The result is ``None`` for anything but a mapping of at
+    most ``ARRIVAL_MAX_KEYS`` entries whose keys are parameter names the mapping form could
+    declare (public and non-reserved; a secret-looking name is allowed), and for a redaction
+    placeholder under a secret-looking name. A ``None`` ENTRY is a value (a tool's schema
+    judges it).
+
+  Nothing is written and nothing is logged: the caller records the refusal
+  (``inputs_missing``), and the text of an evaluator error never reaches a record.
+  ``copy_values`` deep-copies each value (the push of a frame and the run of a primitive hand
+  the target a private copy). Never raises for a bad expression; with ``copy_values`` it raises
+  what ``copy.deepcopy`` raises.
+- ``filter_frame_inputs(inputs, definition, *, outputs=(), declared_inputs=()) -> dict``: the
+  entries of ``inputs`` that a child GRAPH is handed, as a new dict (values not copied).
+  Always dropped: an internal-prefixed name, a secret-looking NAME (the value is not read), a
+  result key of ``definition`` (the callee) and the first dot segment of a dotted one. Also
+  dropped unless named in ``declared_inputs`` (what the callee declares to take): a name in
+  ``outputs`` (the child keys that carry what the callee declares to return) and a name in
+  ``definition.handler_only_keys``. One WARNING names the dropped keys, never a value. Never
+  raises. Used by the push of a ``call`` and of a ``synthesize`` state, by
+  ``FsmInstance.arun`` and by the ``run_procedure`` tool; not by ``push_fsm`` or by the
+  inputs of any other tool.
 """
 
 from __future__ import annotations

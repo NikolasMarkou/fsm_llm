@@ -1,71 +1,54 @@
 """The target resolver of the ``call`` kind: how a state names something to run by id.
 
-Layer ``engine`` (plan baa37f40, step 10, D-021, roadmap E3.2). The engine layers below
-``engine.executables`` and ``engine.context`` import neither (contract ``engine peers import no
-executables or run context`` of ``.importlinter``), so the call executor and settle reach a
-registry only through the ``TargetResolver`` Protocol defined here and injected as
-``API(targets=)`` (or, for the nested ``API`` of ``FsmInstance.arun``, as
-``RunContext.registry``). This module imports ``fsm_llm.core.definitions`` only.
+The engine layers below ``engine.executables`` and ``engine.context`` import neither
+(``.importlinter``), so the call executor and ``settle`` reach a registry only through the
+``TargetResolver`` Protocol defined here, injected as ``API(targets=)`` (or, for the nested
+``API`` of ``FsmInstance.arun``, as ``RunContext.registry``).
 
-Interface contract:
+Frame targets:
 
-- ``TargetResolver`` (a runtime-checkable Protocol): ``resolve_target(target_id, *,
-  conversation_id=None) -> ResolvedTarget | None``. ``None`` means "resolves to nothing" (an
-  unknown id, a kind the frame mode cannot push, a body that does not instantiate): the one
-  answer a caller maps to ``failed/unknown_target``. An implementation never raises for a
-  miss, never loads a module by the id, and keeps no instance. ``conversation_id`` is the
-  root conversation that asks, for a resolver that routes per conversation (the registry
-  does not yet).
-- ``ResolvedTarget(definition, template_identity, instance_identity, mode="frame", returns=None,
-  inputs=(), outputs=())``: frozen. ``definition`` is the ``FSMDefinition`` the stack pushes, unchanged (so its ``fsm_id``
-  is the recomputed digest a restore checks). ``template_identity`` is the digest of the
-  executable (``None`` when the resolver has none) and ``instance_identity`` the digest of this
-  instantiation. ``mode`` has ONE value, ``TARGET_MODE_FRAME``; any other raises ``ValueError``.
-  ``returns`` is the target's OWN output map (plan baa37f40 D-030): parent key to child key, the
-  shape of ``CallStateConfig.returns``; a strategy's ``results``. ``None`` when the target
-  declares none. A call that declares no ``returns`` merges every non-None child value of this
-  map; a declared ``returns`` is the whole rule. Stored as a read-only copy; a map that is not
-  ``str`` to ``str`` raises ``TypeError``. ``inputs`` and ``outputs`` are the
-  names the target's contract declares; one of ``outputs`` or of the child keys of ``returns`` that
-  is not in ``inputs`` is not handed to the child.
+- ``TargetResolver.resolve_target(target_id, *, conversation_id=None) -> ResolvedTarget |
+  None``. ``None`` means "resolves to nothing a frame can push" (an unknown id, a kind that is
+  never a frame, a body that does not instantiate). An implementation never raises for a miss,
+  never loads a module by the id and keeps no instance. ``conversation_id`` is the
+  conversation of the frame that asks, for a resolver that routes per conversation
+  (``ExecutableRegistry`` does not).
+- ``ResolvedTarget(definition, template_identity, instance_identity, mode="frame",
+  returns=None, inputs=(), outputs=())``: frozen. ``definition`` is the ``FSMDefinition`` the
+  stack pushes, unchanged (so its ``fsm_id`` is the digest a restore checks).
+  ``template_identity`` is the digest of the executable (``None`` when the resolver has none)
+  and ``instance_identity`` that of this instantiation. ``mode`` has ONE value,
+  ``TARGET_MODE_FRAME``; any other raises ``ValueError``. ``returns`` is the target's OWN
+  output map, parent key to child key (a strategy's ``results``), stored as a read-only copy
+  (``TypeError`` unless ``str`` to ``str``): a call that declares no ``returns`` merges every
+  non-None child value of this map, and a declared ``returns`` is the whole rule. ``inputs``
+  and ``outputs`` are the names the target's contract declares; one of ``outputs``, or of the
+  child keys of ``returns``, that is not in ``inputs`` is not handed to the child.
 - ``check_targets(value)``: ``None`` or an object with a callable ``resolve_target``, returned
-  as is; anything else raises ``TypeError``. The one check of ``API(targets=)``,
-  ``FSMManager(targets=)``, ``MessagePipeline(targets=)`` and ``RunContext(registry=)``.
+  as is, else ``TypeError``; the one check of ``targets=`` on ``API``, ``FSMManager`` and
+  ``MessagePipeline`` and of ``RunContext(registry=)``.
 
-Primitive mode (plan 31d45e86, step 6, D-018; the one namespace, D-003): a tool of a ``ToolRegistry`` is
-a target too. It is a SEPARATE answer, not a second mode of ``ResolvedTarget`` and not a wider
-return of ``resolve_target`` (the D-049 reasoning below: no existing ``TargetResolver`` is
-widened, no frame consumer ever holds a target with nothing to push).
+Primitive targets (a tool of a ``ToolRegistry``) are a SEPARATE answer, not a second mode of
+``ResolvedTarget``, so no frame consumer ever holds a target with nothing to push:
 
 - ``ResolvedPrimitive(name, template_identity, inputs, optional_inputs, requires_approval,
-  executable)``: frozen, the mode is the constant ``TARGET_MODE_PRIMITIVE``. ``inputs`` are the
+  executable)``: frozen, ``mode`` is the constant ``TARGET_MODE_PRIMITIVE``. ``inputs`` are the
   REQUIRED parameter names of the tool's schema, ``optional_inputs`` the others,
-  ``requires_approval`` is read from the tool definition (a claim here: the gate comes with the
-  call kind, steps 7 and 8), ``executable`` is the ``ToolExecutable`` that a mounted registry
-  answers with (``None`` from ``ToolTargets``, which has no registry).
-- ``PrimitiveResolver`` (a Protocol, one method): ``resolve_primitive(target_id, *,
-  conversation_id=None) -> ResolvedPrimitive | None``; ``None`` is "no such tool", never raises for
-  a miss, raises ``NameCollisionError`` for a name that is both a tool and an executable.
-  ``is_primitive_resolver(obj)`` is the class-level test (a mock is none).
-  ``engine.kinds.primitives`` holds the rest of the seam (``ToolSource``, ``ToolTargets``,
-  ``resolve_primitive``).
+  ``requires_approval`` is read from the tool definition, ``executable`` is the
+  ``ToolExecutable`` a mounted registry answers with (``None`` from ``ToolTargets``).
+- ``PrimitiveResolver.resolve_primitive(target_id, *, conversation_id=None) ->
+  ResolvedPrimitive | None``: ``None`` is "no such tool", never raises for a miss, raises
+  ``NameCollisionError`` for a name that is both a tool and an executable.
+  ``is_primitive_resolver(obj)`` is the class-level test (a mock is none). The rest of the
+  seam is ``engine.kinds.primitives``.
 
-Delegated mode is gone (plan 984b4c50 step 4, D-003): a code-backed ``pattern`` or ``workflow``
-has no FSM body to push, so a ``call`` state naming one is refused (``non_frame_kind`` names its kind,
-the call ends ``failed/push_failed``). Run such an executable through ``Executable.run``,
-``fsm-llm-run`` or the agents.
+Refused targets:
 
-- ``non_frame_kind(resolver, target_id) -> str | None``: ``"pattern"`` or ``"workflow"`` when the
-  resolver knows an executable of that id that is never a frame, else ``None``. Asked only when no
-  frame and no tool answered. The method is looked up on the CLASS of the resolver (a mock or a
-  ``__getattr__`` proxy answers ``None``) and a raising resolver answers ``None``: it never raises.
-
-- ``RoleBinding(name, role)``: frozen; the role a ``call`` state wears, with its name in the
-  definition's table. ``role_binding(state, table)`` is the one place a binding is made: it reads
-  ``state.role`` and looks the name up in the roles table of the PARENT's own definition, never in a
-  record; ``None`` for a state with no role, ``FSMError`` for a name the table lacks (cannot occur
-  after load). No target kind serves a role since delegated mode was removed (Tier B is gone until
-  role frames exist): a call that wears one is refused (``failed/push_failed``).
+- A code-backed ``pattern`` or ``workflow`` has no FSM body to push, so a ``call`` state naming
+  one ends ``failed/push_failed``. Run it through ``Executable.run``, ``fsm-llm-run`` or the
+  agents. ``non_frame_kind(resolver, target_id)`` names such a kind.
+- ``RoleBinding(name, role)`` and ``role_binding(state, table)``: the role a ``call`` state
+  wears. No call target serves a role, so such a call is refused (``failed/push_failed``).
 """
 
 from __future__ import annotations

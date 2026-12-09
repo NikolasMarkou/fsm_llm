@@ -1,8 +1,8 @@
 """``ExecutableRegistry``: serve executables by id, reload atomically, retain templates only.
 
 The registry holds the DOCUMENTS and code-backed executables of a process and hands out
-executables by ``(id, version)``, by template identity and through weighted aliases (roadmap
-E2.1, E2.2; plan ace7a8c8 D-059). It never holds an instance.
+executables by ``(id, version)``, by template identity and through weighted aliases. It never
+holds an instance.
 
 Interface contract:
 
@@ -12,7 +12,7 @@ Interface contract:
   namespaces.
 - ``add_document(data, *, variables=None, resolver=None) -> Executable``: core
   ``load_executable`` (a ``pattern`` document with no ``resolver`` resolves its handler
-  names through the ``HANDLERS`` namespace, D-013 of plan a555dcfe);
+  names through the ``HANDLERS`` namespace);
   an invalid document raises ``ExecutableError`` carrying every error,
   a duplicate ``(id, version)`` raises ``ExecutableCollisionError``. ``register(executable)``
   adds a code-backed entry under the same collision rule.
@@ -21,40 +21,38 @@ Interface contract:
   documents; a failing factory is reported by class name, an item whose ``extends`` cannot be
   read or that raises anything but an ``ExecutableError`` when it is added is reported by class
   name only, an ``ExecutableError`` raised when it is added is reported with its message (the
-  registry's own text), and none is raised. Within one
-  batch the items without ``extends`` are added first, then the preset items in rounds, each
-  bound to the entry the registry holds for its base id when it is added (D-015 of plan
-  0bcc06f1); presets whose base is nowhere in the batch or the registry are reported. A preset
-  is built when it is added and is not rebuilt when its base changes later, nor when another
-  item defines its base id after it was bound.
+  registry's own text), and none is raised. Within one batch the items without ``extends`` are
+  added first, then the preset items in rounds, each bound to the entry the registry holds for
+  its base id when it is added; presets whose base is nowhere in the batch or the registry are
+  reported. A preset is built when it is added and is not rebuilt when its base changes later,
+  nor when another item defines its base id after it was bound.
 - ``reload() -> ReloadReport``: re-reads the path sources. A file that fails keeps its previous
   entries (reported), a file that is gone drops out, memory entries stay, the first source in
   registration order wins a duplicate ``(id, version)`` (reported). A pass loads the files
   without ``extends`` first, then the preset files in rounds (a chain of files loads in any file
   order). A preset binds the entry the registry would serve for its base id among the entries
   known when it is bound: the entries the pass loaded so far, the memory entries and the kept
-  entry of a base file that FAILED HARD in the pass (unreadable or invalid: D-013 of plan
-  0bcc06f1), never from a file entry of the previous snapshot for a file that was removed,
-  replaced or is still waiting for its own base. The candidates go through ``_assemble`` and
-  the greatest-version rule of ``get`` (integer dotted tuples, a label that is not one only as the sole version, the first source
+  entry of a base file that FAILED HARD in the pass (unreadable or invalid), never from a file
+  entry of the previous snapshot for a file that was removed, replaced or is still waiting for
+  its own base. The candidates go through ``_assemble`` and the greatest-version rule of ``get``
+  (integer dotted tuples, a label that is not one only as the sole version, the first source
   winning one version, no id that differs only in case), so an entry the registry refuses among
   those known then is never the base. When a round loads nothing, every preset still waiting has
   no base the pass can bind (a cycle across files, a missing or deleted base, a base that is no
   pattern; a running registry may still serve that id from the kept entry of a failed file): each
-  is reported and keeps its previous entries, and none of them is offered as a base to another
-  (D-015). A preset does not wait for other files that define its base id and is never rebuilt
-  inside a pass, so it can stay on an entry the registry does not serve (D-016 of plan 0bcc06f1;
-  each layout is pinned by a row of ``TestDocumentedResidualsOfPresetBinding``): (1) in a running
-  registry, the file that served the base id waits for a missing base, fails at the stall and
-  keeps serving its previous entry while another file defines that id with a lower version or a
-  label the registry refuses beside it; (2) a preset file defines that id in a later round (a
-  greater version, the same version from an earlier file, a case variant, a label beside a
-  numeric version), also on the first load; (3) in a running registry, a base file fails hard and
-  an earlier-sorting preset file defines the same id and version in a later round, so the kept
-  entry bound in that reload is refused in it, and the next reload of the same files binds the
-  entry then served. In (1) and (2) every reload of unchanged files binds the same way. A
-  directory member that is not a regular file is reported and
-  not read.
+  is reported and keeps its previous entries, and none of them is offered as a base to another.
+  A preset does not wait for other files that define its base id and is never rebuilt inside a
+  pass, so it can stay on an entry the registry does not serve (each layout is pinned by a row of
+  ``TestDocumentedResidualsOfPresetBinding``): (1) in a running registry, the file that served
+  the base id waits for a missing base, fails at the stall and keeps serving its previous entry
+  while another file defines that id with a lower version or a label the registry refuses beside
+  it; (2) a preset file defines that id in a later round (a greater version, the same version
+  from an earlier file, a case variant, a label beside a numeric version), also on the first
+  load; (3) in a running registry, a base file fails hard and an earlier-sorting preset file
+  defines the same id and version in a later round, so the kept entry bound in that reload is
+  refused in it, and the next reload of the same files binds the entry then served. In (1) and
+  (2) every reload of unchanged files binds the same way. A directory member that is not a
+  regular file is reported and not read.
 - ``source_of(id) -> str | None``: the file label that serves *id* (``None`` for a registered or
   code-backed entry, so ``None`` and a missing id are not told apart: ask ``get`` first).
 - ``get(id, version=None)`` (greatest version by integer tuple; an unparseable label only as the
@@ -62,31 +60,29 @@ Interface contract:
   launchable=None)`` (sorted by id and version; ``launchable`` is false when ``requires.callables``
   is non-empty): ``ExecutableNotFoundError`` / ``ExecutableEvictedError`` on a miss.
 - ``resolve_target(target_id, *, conversation_id=None) -> ResolvedTarget | None``: the
-  ``TargetResolver`` of the ``call`` kind (``engine.kinds.targets``, plan baa37f40 D-021): the
-  greatest version of *target_id* instantiated with no variables, answered as its
-  ``FSMDefinition`` and both identities when the instance is an FSM body (kinds ``fsm``,
-  ``strategy``, ``procedure``) and, for a ``strategy``, its declared ``results`` as the target's own
-  output map (``ResolvedTarget.returns``, D-030 of plan baa37f40); ``None`` for a miss, a body
-  that does not instantiate, a code-backed kind (``pattern``) and, whatever its kind, an executable
-  whose ``requires.handlers`` is non-empty unless it is a built-in strategy with a host ``setup`` (a frame runs no
-  handler; plan a555dcfe D-010, D-014). Never raises for a miss, never loads a module
-  by the id and keeps no instance.
-- ``non_frame_kind(target_id) -> str | None``: ``"pattern"`` or ``"workflow"`` when the id names such
-  an executable (never a frame, and no longer run from a call state: delegated mode was removed,
-  plan 984b4c50 D-003), else ``None``; the call executor names it in the ``push_failed`` refusal
-  of a call to it. Never raises for a miss.
-- ``mount_tools(tools) -> ToolMount`` and ``resolve_primitive(target_id, *, conversation_id=None) ->
-  ResolvedPrimitive | None`` (plan 31d45e86 step 6, D-003: one namespace): a ``ToolRegistry`` is
-  mounted as a LAZY OVERLAY (``engine.executables.primitives``): ``get(id)`` answers a
-  ``ToolExecutable`` for a tool name the registry does not hold, from the live tool source, so a
-  tool registered later is found. A tool name that is not a valid executable id (leading ``_`` or
-  ``-``, or two tools that differ only in case) refuses the mount with a ``ValueError`` naming it,
-  and a name that is both a tool and a held executable (or differs only in case) raises
-  ``NameCollisionError`` at the mount, at ``register`` and at the next ``get`` (fail closed). One
-  source: mounting a different registry raises ``ValueError``; mounting the same one again is
-  a no-op. ``list`` does not show mounted tools, ``resolve_target`` answers ``None`` for one (a tool
-  is never a frame) and ``resolve_primitive`` is its answer. ``source_of`` and ``rebuild`` are
-  unchanged.
+  ``TargetResolver`` of the ``call`` kind (``engine.kinds.targets``): the greatest version of
+  *target_id* instantiated with no variables, answered as its ``FSMDefinition`` and both
+  identities when the instance is an FSM body (kinds ``fsm``, ``strategy``, ``procedure``) and,
+  for a ``strategy``, its declared ``results`` as the target's own output map
+  (``ResolvedTarget.returns``); ``None`` for a miss, a body that does not instantiate, a
+  code-backed kind (``pattern``) and, whatever its kind, an executable whose
+  ``requires.handlers`` is non-empty unless it is a built-in strategy with a host ``setup`` (a
+  frame runs no handler). Never raises for a miss, never loads a module by the id and keeps no
+  instance.
+- ``non_frame_kind(target_id) -> str | None``: ``"pattern"`` or ``"workflow"`` when the id names
+  such an executable (never a frame, and a ``call`` state cannot run it), else ``None``; the call
+  executor names it in the ``push_failed`` refusal of a call to it. Never raises for a miss.
+- ``mount_tools(tools) -> ToolMount`` and ``resolve_primitive(target_id, *, conversation_id=None)
+  -> ResolvedPrimitive | None``: a ``ToolRegistry`` is mounted as a LAZY OVERLAY
+  (``engine.executables.primitives``): ``get(id)`` answers a ``ToolExecutable`` for a tool name
+  the registry does not hold, from the live tool source, so a tool registered later is found. A
+  tool name that is not a valid executable id (leading ``_`` or ``-``, or two tools that differ
+  only in case) refuses the mount with a ``ValueError`` naming it, and a name that is both a tool
+  and a held executable (or differs only in case) raises ``NameCollisionError`` at the mount, at
+  ``register`` and at the next ``get`` (fail closed). One source: mounting a different registry
+  raises ``ValueError``; mounting the same one again is a no-op. ``list`` does not show mounted
+  tools, ``resolve_target`` answers ``None`` for one (a tool is never a frame) and
+  ``resolve_primitive`` is its answer. Mounting changes neither ``source_of`` nor ``rebuild``.
 - ``set_alias(name, routes, *, target=None)`` and ``resolve(name, *, experiment=None,
   conversation_id=None, pinned_template_identity=None) -> Resolution`` (see ``aliases``).
 - ``pin(executable)`` / ``unpin(executable)`` (counted, in memory): a pinned template survives
@@ -94,8 +90,7 @@ Interface contract:
   instance rebuilt from a logged record (``InstanceIdentityMismatchError`` on a tampered one).
 
 Concurrency: readers take no lock but one attribute read of an immutable snapshot, then one leaf
-lock to touch the retention LRU; ``reload`` swaps the snapshot under that one lock. Plan
-ace7a8c8 D-059.
+lock to touch the retention LRU; ``reload`` swaps the snapshot under that one lock.
 """
 
 from __future__ import annotations
@@ -295,8 +290,9 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
         return built
 
     def _base_envelope(self, id: str) -> PatternEnvelope | None:
-        """The template of the pattern *id* this registry holds, for a preset's ``extends``
-        (D-033); ``None`` for no such id, another kind or a code-backed pattern."""
+        """The template of the pattern *id* this registry holds, for a preset's ``extends``;
+        ``None`` for no such id, another kind or a code-backed pattern.
+        """
         return _as_base(self._snapshot.latest.get(id))
 
     @property

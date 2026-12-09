@@ -1,11 +1,8 @@
 """The push support of ``API`` (``PushSupportMixin``): the depth check, the initial context of a
 pushed child, and the cleanup of a failed push.
 
-Layer ``engine`` (plan 32019baf, step 3: a pure move out of ``stack.py``, which had come within the
-headroom of the module-size cap; method bodies, comments and ``# DECISION`` anchors are unchanged).
-``StackMixin`` (``stack.py``) inherits this class, so ``API`` has the same methods as before.
-``_stack_lock`` is the plain non-reentrant ``Lock`` of the API, never held across an ``FSMManager``
-call or an await.
+``StackMixin`` (``stack.py``) inherits this class. ``_stack_lock`` is the plain non-reentrant
+``Lock`` of the API, never held across an ``FSMManager`` call or an await.
 
 Interface contract (all private to the package; ``self`` is an ``API``):
 
@@ -114,11 +111,11 @@ class PushSupportMixin(_ApiSurface):
 
         Contract: the child *new_conversation_id* (if any) is ended through ``end_conversation``
         (its END handlers run, the push path), or, with ``run_end_handlers=False`` (the restore
-        rebuild of ``fork`` and ``resume`` after an interrupt, D-010 of plan 0bcc06f1), dropped
-        through ``FSMManager._cleanup_conversation_resources`` with no handler. Either way the
-        in-flight count of *pending_id* is released and the unreferenced temporary definitions
-        go, even when the cleanup of the child is itself interrupted (the interrupt then
-        propagates). Only an ``Exception`` of the end is swallowed.
+        rebuild of ``fork`` and ``resume`` after an interrupt), dropped through
+        ``FSMManager._cleanup_conversation_resources`` with no handler. Either way the in-flight
+        count of *pending_id* is released and the unreferenced temporary definitions go, even when
+        the cleanup of the child is itself interrupted (the interrupt then propagates). Only an
+        ``Exception`` of the end is swallowed.
         """
         # DECISION plan-2026-07-21T045419-9925aa3a/D-011
         # Do NOT unconditionally pop the temp definition of this push (`pending_id`)

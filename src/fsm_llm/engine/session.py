@@ -318,7 +318,7 @@ def session_state_from_projection(
 
 class EventLogSessionStore(SessionStore):
     """A read-only session store over an ``EventLog``: what a conversation looked like when the
-    process that wrote its log stopped (plan 21e6f00d, D-006).
+    process that wrote its log stopped.
 
     Resume with the existing verb: ``API(session_store=EventLogSessionStore(log))
     .restore_session(old_id)`` starts a NEW conversation seeded from the log of *old_id*.
@@ -331,14 +331,15 @@ class EventLogSessionStore(SessionStore):
         - ``load(id)``: the fold of the log of root conversation *id* (the state of its last
           committed turn, or the pre-turn state of an open one, frame 0 only), as a
           ``SessionState`` whose ``metadata`` holds ``pipeline_extracted`` (provenance),
-          ``completion_context`` (the transcript and response format values the log carried),
-          ``unknown_tool_calls`` (tool calls the log cannot resolve, never retried) and
-          ``last_seq`` (the last event the fold read); a key is absent when it is empty.
-          ``None`` when neither the log nor the legacy directory knows *id*. A corrupt log raises
-          ``LogCorruptError``; it is never skipped past. A log written at privacy level
-          ``shape`` (or a ``values`` log continued as ``shape``) raises ``LogPrivacyError`` (an
-          ``FSMError``): it holds no state, and "unknown id" would lie. An id outside the log's id rule raises
-          ``EventPayloadError`` unless a legacy directory can hold it.
+          ``completion_context`` (the internal values the log carried: transcript, response
+          format, visit counter), ``unknown_tool_calls`` (tool calls the log cannot resolve,
+          never retried) and ``last_seq`` (the last event the fold read); a key is absent when
+          it is empty. ``None`` when neither the log nor the legacy directory knows *id*. A
+          corrupt log raises ``LogCorruptError``; it is never skipped past. A log written at
+          privacy level ``shape`` (or a ``values`` log continued as ``shape``) raises
+          ``LogPrivacyError`` (an ``FSMError``): it holds no state, and "unknown id" would lie.
+          An id outside the log's id rule raises ``EventPayloadError`` unless a legacy directory
+          can hold it.
         - ``exists`` (a file of that id, no fold), ``list_sessions`` (the log ids and the
           legacy ids, sorted): reads.
         - ``save``: a documented no-op (the engine writes the log itself, ``API`` auto-save

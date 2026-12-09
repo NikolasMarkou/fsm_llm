@@ -1,10 +1,4 @@
-"""The declarations the mixins of ``MessagePipeline`` share (mypy only).
-
-Layer ``engine`` (plan d454fd62, step 79): split out of the old ``fsm_llm.pipeline``; the
-method and function bodies are unchanged. Step 80 moved the declarations of the conversation
-Pass-1 methods to ``engine/kinds/conversation/surface.py``; what is left is what the turn mixins
-share, which is also what ``engine/kinds/services.py`` (``_PipelineServices``) needs of this class.
-"""
+"""The declarations the mixins of ``MessagePipeline`` share (mypy only)."""
 
 from __future__ import annotations
 

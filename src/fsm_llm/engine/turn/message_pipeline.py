@@ -1,18 +1,13 @@
-"""MessagePipeline: The 2-pass message processing engine.
+"""``MessagePipeline``: the 2-pass message processing engine.
 
-Encapsulates all LLM-driven processing logic extracted from FSMManager:
-- Pass 1: Data extraction + transition evaluation + state transition
-- Pass 2: Response generation from final state
-- Handler execution bridge (deep-copy context, merge deltas)
+- Pass 1: data extraction, transition evaluation, state transition.
+- Pass 2: response generation from the final state.
+- The handler bridge (handlers get a deep copy of the context; their deltas are merged back).
 
-FSMManager delegates to this class for all message processing.
-The pipeline does not own instances or locks — those remain in FSMManager.
-
-Layer ``engine`` (plan d454fd62, step 79): the shell of the old ``fsm_llm.pipeline``: the
-constructor, ``get_state`` and the handler bridge ``execute_handlers``. Everything else is a
-mixin (``driver``, ``pass1``, ``transitions`` and ``pass2``); the method bodies are unchanged. The
-conversation kind's Pass-1 methods are not here since step 80: the conversation executor
-(``engine/kinds/conversation/``) owns them and reads this class through ``_PipelineServices``.
+``FSMManager`` delegates all message processing here; the pipeline owns no instance and no
+lock. This module holds the shell (constructor, ``get_state``, ``role_for``, ``llm_for``,
+``execute_handlers``); the rest are the mixins of this package. The conversation kind's Pass-1
+methods belong to its executor, which reads this class through ``_PipelineServices``.
 """
 
 from __future__ import annotations
@@ -148,18 +143,14 @@ class MessagePipeline(
     def role_for(self, instance: FSMInstance, state: State) -> Role | None:
         """The ``Role`` *state* wears in the definition of *instance*, or ``None``.
 
-        Interface contract: ``state`` is the current state of ``instance`` (the one
-        ``get_state`` returned). The table read is the instance's OWN definition, through
-        ``fsm_resolver(instance.fsm_id)``: a pushed child answers from ITS roles table, never
-        its parent's, so a role name means what the frame that holds the state says. A state
-        with no role returns ``None`` after one attribute test (no resolver call, no
-        allocation), which is the hot path of every definition that has no roles. A state of a
-        kind other than ``conversation`` returns ``None`` too, wearing a role or not: the Tier A
+        Interface contract: ``state`` is the current state of ``instance``. The table read is the
+        instance's OWN definition (``fsm_resolver(instance.fsm_id)``): a pushed child answers from
+        ITS roles table, never its parent's. A state with no role returns ``None`` after one
+        attribute test (no resolver call), the hot path of every definition without roles. A state
+        of a kind other than ``conversation`` returns ``None`` too, wearing a role or not: the
         overlay (persona, instructions, model, read scope) is the conversation kind's, and a
-        ``call`` state's role has no consumer (Tier B, the delegated run, was removed), so the reply it speaks itself gets none of
-        it (a kind is read through ``kind_of``, never a field). A role name
-        the table lacks cannot occur after load (the loader refuses it); if it does, ``FSMError``
-        names the state and the role and nothing falls back silently.
+        ``call`` state's role has no consumer. A role name the table lacks cannot occur after load;
+        if it does, ``FSMError`` names the state and the role and nothing falls back silently.
         """
         name = state.role
         if name is None:
@@ -182,24 +173,19 @@ class MessagePipeline(
         return role
 
     def llm_for(self, instance: FSMInstance, state: State) -> LLMInterface:
-        """The interface that serves the EXTRACTION and REPLY calls of *state* (a conversation
-        state: field and bulk extraction, the Ollama memo gate, the reply, the stream and the
-        greeting).
+        """The interface that serves the EXTRACTION and REPLY calls of *state* (field and bulk
+        extraction, the Ollama memo gate, the reply, the stream and the greeting).
 
-        Interface contract: returns ``self.llm_interface`` ITSELF (the same object, never a
-        wrapper or proxy) when the state has no role or its role names no model (a persona-only
-        role); else ``role_catalog.interface(role.model)``. A role that names a model while the
-        pipeline has no catalog cannot occur after ``API`` construction (``_require_roles``
-        refuses it); if it does, ``FSMError`` names the role (never a silent fallback to the
-        conversation's interface). Failures of the catalog (``MissingExecutorError`` for an
-        unknown name, ``FSMError`` for a failed factory) propagate unchanged.
+        Interface contract: returns ``self.llm_interface`` ITSELF (the same object, never a wrapper)
+        when ``role_for`` is ``None`` or the role names no model; else
+        ``role_catalog.interface(role.model)``. A role that names a model while the pipeline has no
+        catalog cannot occur after ``API`` construction (``_require_roles`` refuses it); if it does,
+        ``FSMError`` names the role, never a silent fallback. Failures of the catalog
+        (``MissingExecutorError`` for an unknown name, ``FSMError`` for a failed factory) propagate
+        unchanged.
 
-        Roles do not apply to the other kinds here: a ``llm`` or ``synthesize`` state
-        takes no role (the loader refuses it) and a ``call`` state's role is served by nothing
-        (Tier B was removed), so ``role_for`` is ``None`` for it and the reply that state speaks itself (a
-        ``call`` state with ``response_instructions``) is served by ``self.llm_interface``. Only the conversation executor and Pass 2
-        call this. The classifier and the tie-break are NOT routed through it: they keep the
-        conversation's own interface (944e2692 D-006).
+        Only the conversation executor and Pass 2 call this. The classifier and the tie-break keep
+        the conversation's own interface.
         """
         # DECISION plan-2026-12-04T145454-32019baf/D-014
         # the role's interface serves the EXTRACTION and REPLY calls only. The
@@ -231,15 +217,12 @@ class MessagePipeline(
         updated_keys: set[str] | None = None,
         error_context: dict[str, Any] | None = None,
     ) -> None:
-        """Execute handlers at specified timing point.
+        """Run the handlers of one timing point.
 
-        Everything after ``timing`` is keyword-only: the method lost its old
-        third positional parameter ``conversation_id``, and a positional caller
-        must fail loudly instead of binding it to ``current_state``.
-
-        Deep-copies instance context before passing to handlers, then merges
-        the delta dict back into the instance. A handler returning a key with
-        value ``None`` requests deletion of that key.
+        Handlers get a deep copy of the context; the delta they return is merged back into the
+        instance, a ``None`` value deleting its key (an ERROR delta is not merged). Everything after
+        ``timing`` is keyword-only, so a positional argument cannot silently bind to
+        ``current_state``.
         """
         # DECISION plan-2026-09-19T175721-21cd7f8e/D-022
         # Zero handlers at this timing: nothing can read or return a delta, so

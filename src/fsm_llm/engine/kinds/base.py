@@ -1,9 +1,7 @@
-"""``StateExecutor``: the base class of what a state's kind does in Pass 1 of a turn.
+"""``StateExecutor``, the base class of what a state's kind does in Pass 1 of a turn, and its
+two async-first bases.
 
-Layer ``engine`` (plan d454fd62, step 80): split out of the old ``fsm_llm.executors``; the class
-body is unchanged except that ``pipeline`` is typed ``_PipelineServices`` (the members of the
-turn pipeline an executor may use, ``services.py``) instead of ``Any``. The contract is the
-package docstring of ``fsm_llm.engine.kinds``.
+The contract is the package docstring of ``fsm_llm.engine.kinds``.
 """
 
 from __future__ import annotations
@@ -20,8 +18,9 @@ from .services import _PipelineServices
 
 
 class StateExecutor:
-    """What the turn pipeline calls for a state of one kind (see the module
-    docstring for the contract). Subclass it and register the instance."""
+    """What the turn pipeline calls for a state of one kind. Subclass it and register the
+    instance; the contract is the package docstring of ``fsm_llm.engine.kinds``.
+    """
 
     # The kind name this executor serves, read by the list form of ``executors=``
     # (``check_executors``): a list entry is registered under it. ``None`` on the base class: an
@@ -124,12 +123,12 @@ class StateExecutor:
         state: State,
         record: Mapping[str, Any],
     ) -> None:
-        """Settle pushed the child of ``state`` (plan baa37f40, D-023): nothing by default.
+        """``settle`` pushed the child of ``state``: nothing by default.
 
-        Called by ``engine/api/calls.py`` after a push succeeded, on the executor of the
-        parent state's kind. ``record`` is the running record the push applied. Informational:
-        what it returns and raises is not read, but a raise propagates out of the entry that
-        settled (the next entry finds the child already pushed and does not call it again).
+        Called by ``engine/api/calls.py`` after a push succeeded, on the executor of the parent
+        state's kind. ``record`` is the running record the push applied. Informational: what it
+        returns is not read, but a raise propagates out of the entry that settled (the next entry
+        finds the child already pushed and does not call it again).
         """
         return None
 
@@ -141,12 +140,12 @@ class StateExecutor:
         state: State,
         record: Mapping[str, Any],
     ) -> None:
-        """Settle popped the child of ``state`` and merged its outcome: nothing by default.
+        """``settle`` popped the child of ``state`` and merged its outcome: nothing by default.
 
-        Called after the pop, on the executor of the parent state's kind; ``record`` is the
-        FINAL record the pop wrote (``ok``, ``failed`` or ``aborted``). Informational, as
-        ``on_pushed``. It also runs once when the child's END handler raised after the
-        teardown (the frame is gone and the merge landed), just before that error is raised.
+        Called after the pop, on the executor of the parent state's kind; ``record`` is the FINAL
+        record the pop wrote (``ok``, ``failed`` or ``aborted``). Informational, as ``on_pushed``.
+        It also runs once when the child's END handler raised after the teardown (the frame is gone
+        and the merge landed), just before that error is raised.
         """
         return None
 
@@ -186,9 +185,9 @@ class AsyncExtractExecutor(StateExecutor):
     """A ``StateExecutor`` whose Pass 1 is its ``aextract``: ``extract`` is ``run_sync`` of it.
 
     Interface contract: a subclass defines ``aextract`` (the one body) and inherits the sync
-    ``extract`` that drives it with no event loop. A subclass with no ``aextract`` recurses
-    (the default ``aextract`` runs ``extract``). ``ConversationExecutor`` keeps its own sync
-    route (D-012 of plan f150ec28) and is not one.
+    ``extract`` that drives it with no event loop. A subclass with no ``aextract`` recurses (the
+    default ``aextract`` runs ``extract``). ``ConversationExecutor`` keeps its own sync route and
+    is not one.
     """
 
     def extract(
@@ -205,7 +204,8 @@ class AsyncExtractExecutor(StateExecutor):
 
 
 class AsyncExecutor(AsyncExtractExecutor):
-    """``AsyncExtractExecutor`` that also has an ``aafter_transition`` body (``call``, ``synthesize``).
+    """``AsyncExtractExecutor`` that also has an ``aafter_transition`` body (``call``,
+    ``synthesize``).
 
     Interface contract: a subclass defines ``aextract`` and ``aafter_transition``; the sync
     ``extract`` and ``after_transition`` are ``run_sync`` of them. A subclass with no

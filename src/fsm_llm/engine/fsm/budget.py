@@ -1,9 +1,9 @@
-"""The lifetime turn budget of one manager conversation and the one limit validator.
+"""The lifetime turn budget of one manager conversation and the limit validators.
 
-Layer ``engine`` (plan 5a6a1f80, step 7, roadmap row 1.7). ``FSMManager`` keeps one
-``TurnBudget`` per manager conversation id that was given a limit, so the root
-conversation and every pushed frame each have their own. ``TurnsMixin._enter_turn`` charges it
-(``engine/fsm/turns.py``); nothing else reads or writes it.
+``FSMManager`` keeps one ``TurnBudget`` per manager conversation id that was given a limit, so
+the root conversation and every pushed frame each have their own. Only
+``TurnsMixin._enter_turn`` charges it; ``FSMManager.turn_budget_spent`` and
+``turn_budget_steps`` read it.
 
 Interface contract:
     - ``TurnBudget(max_steps, max_seconds)``: the private record. ``started`` is the
@@ -14,11 +14,11 @@ Interface contract:
       and otherwise counts one turn. No lock of its own: the caller of ``_enter_turn`` holds the
       manager ``_lock``.
     - ``open_budget(max_steps, max_seconds) -> TurnBudget | None``: ``None`` when both limits are
-      ``None``, so a conversation with no limit has no record and nothing changes for it.
+      ``None``, so a conversation with no limit has no record.
     - ``check_turn_limits(max_steps, max_seconds)``: the validator of a lifetime limit, each
       ``None`` or valid (``ValueError`` otherwise).
-    - ``_check_run_budgets(max_steps, max_seconds)``: the validator of a per-call run budget
-      (moved here from ``engine/api/run.py``; the one definition of "a valid limit").
+    - ``_check_run_budgets(max_steps, max_seconds)``: the validator of a per-call run budget,
+      the one definition of "a valid limit".
     - ``_monotonic``: the clock of the seconds budget; a test binds a stand-in on this module.
 """
 

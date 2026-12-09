@@ -1,11 +1,10 @@
 """``TurnGate``: the per-conversation lock, owned by a ticket and not by a thread.
 
-Layer ``engine`` (plan f150ec28, step 1.2, roadmap row 1.5 part B). The ``threading.RLock`` it
-replaces is owned by a THREAD, so under asyncio every task of one loop looks like the same owner
-and a reader or ``end_conversation`` of a sibling task passes straight through a suspended turn.
-Here the owner is a ticket that rides in a ``ContextVar`` tuple: a thread, a child task, an
-``asyncio.to_thread`` worker and a ``copy_context().run`` thread (a handler or a tool thread)
-inherit it and re-enter; a sibling task and a plain ``Thread`` (empty Context) do not.
+A ``threading.RLock`` is owned by a THREAD, so under asyncio every task of one loop would look
+like the same owner. Here the owner is a ticket that rides in a ``ContextVar`` tuple: a thread,
+a child task, an ``asyncio.to_thread`` worker and a ``copy_context().run`` thread (a handler or
+a tool thread) inherit it and re-enter; a sibling task and a plain ``Thread`` (empty Context) do
+not.
 
 Interface contract:
     - ``TurnGate(conversation_id=None)``: the id only names the conversation in a refusal.
@@ -13,13 +12,12 @@ Interface contract:
       True. A second owner with ``blocking=False`` gets False at once and never waits. A blocking
       second owner on a plain thread waits for the holder to release, bounded by ``timeout`` when
       it is not negative (False on expiry). A blocking second owner on the thread of an event loop
-      whose holder is a task of that loop raises ``ConversationBusyError`` at once, whatever the
+      whose holder was taken on that loop raises ``ConversationBusyError`` at once, whatever the
       timeout: the wait could never end, the loop is what would release it. There is no async
       acquire: a turn that finds the gate held is refused by its caller. Waiting threads are
       served in arrival order and the LAST release hands the gate to the first of them directly
-      (it is never free in between), so the thread that just released cannot take it back
-      before a waiter ran: a lock released and retaken in a tight loop must not starve a reader
-      (the ``threading.RLock`` this replaces handed over at C level, without the GIL).
+      (it is never free in between), so the thread that just released cannot take it back before
+      a waiter ran: a lock released and retaken in a tight loop must not starve a reader.
     - ``release(ticket=None) -> None``: one hold. With no ticket it is the hold of the current
       Context. With the ticket ``current_ticket()`` returned after the ``acquire`` it works from
       any Context and any thread, so a stream's ``finally`` may run in an asyncgen finalizer.

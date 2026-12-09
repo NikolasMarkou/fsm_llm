@@ -1,8 +1,5 @@
 """Transition evaluation of ``MessagePipeline`` (``TransitionsMixin``): rule evaluation, the
-classifier tie-break on AMBIGUOUS, the classifier cache and the state transition.
-
-Layer ``engine`` (plan d454fd62, step 79): split out of the old ``fsm_llm.pipeline``; the
-method and function bodies are unchanged.
+classifier tie-break on AMBIGUOUS, the classifier cache and context, and the state transition.
 """
 
 from __future__ import annotations
@@ -166,36 +163,24 @@ class TransitionsMixin(_PipelineSurface):
     ) -> Classifier:
         """Return the cached ``Classifier`` for this exact configuration, or build it.
 
-        Contract: ``schema`` is the intent schema, ``prompt_config`` the
-        per-entry prompt override (or ``None``) and ``model`` a per-entry model
-        override (or ``None``). A ``model`` that is ``None`` or equal to the
-        conversation interface's ``model`` gives a classifier that sends
-        through ``self.llm_interface`` (a custom interface is honoured, its
-        meter counts the call). A ``model`` that differs gives a classifier
-        with its own interface for that model, built from the model name only
-        (no api_key, api_base or timeout of the conversation's interface is
-        inherited). Returns a classifier whose inputs are content-equal to the
-        arguments and, when it sends through the conversation's interface,
-        built over the interface object bound now; it never returns one built
-        for another schema, prompt config, model or interface. Cache misses
-        construct via the module-level ``Classifier`` symbol (so
-        ``patch("fsm_llm.engine.turn.transitions.Classifier")`` keeps observing construction)
-        and evict the oldest entry when the cache holds
-        ``MAX_CLASSIFIER_CACHE_SIZE`` entries. Raises ``ClassificationError``
-        (soft at both call sites) when the classifier would send through a
-        conversation interface that does not implement ``complete``; other
-        construction errors propagate to the caller unchanged.
+        Contract: ``schema`` is the intent schema, ``prompt_config`` the per-entry prompt override
+        (or ``None``) and ``model`` a per-entry model override (or ``None``). A ``model`` that is
+        ``None``, blank or equal to the conversation interface's ``model`` gives a classifier that
+        sends through ``self.llm_interface`` (a custom interface is honoured, its meter counts the
+        call). Any other ``model`` gives a classifier with its own interface built from the model
+        name only (no api_key, api_base or timeout of the conversation's interface is inherited).
+        The cache never returns a classifier built for another schema, prompt config, model or
+        interface object. A miss constructs through the module-level ``Classifier`` symbol (so
+        ``patch("fsm_llm.engine.turn.transitions.Classifier")`` keeps observing construction) and
+        evicts the oldest entry at ``MAX_CLASSIFIER_CACHE_SIZE``. Raises ``ClassificationError``
+        (soft at both call sites) when the classifier would send through a conversation interface
+        that does not implement ``complete``; other construction errors propagate unchanged.
 
-        Thread safety: a ``MessagePipeline`` is shared across conversations,
-        so the hit check, the construction, the eviction and the insert run
-        under ``self._classifier_cache_lock`` as one unit. The unlocked
-        version raced ``cache.pop(next(iter(cache)))`` against a concurrent
-        insert into ``RuntimeError: dictionary changed size during
-        iteration`` (reproduced by the iteration-1 review, W2, and pinned by
-        ``test_eviction_race_two_threads``). Holding the lock across
-        ``Classifier(...)`` is cheap: construction is pure CPU (prompt and
-        schema building, no network call), and it also removes the
-        double-construct on a shared miss.
+        Thread safety: a ``MessagePipeline`` is shared across conversations, so the hit check, the
+        construction, the eviction and the insert run under ``self._classifier_cache_lock`` as one
+        unit (the eviction raced a concurrent insert without it; pinned by
+        ``test_eviction_race_two_threads``). Construction is pure CPU, so holding the lock across it
+        is cheap and also prevents a double construction on a shared miss.
         """
         # DECISION plan-2026-10-01T093600-944e2692/D-006 (supersedes
         # 21cd7f8e/D-008 and the identity rule of 0d9c218e/D-001): the

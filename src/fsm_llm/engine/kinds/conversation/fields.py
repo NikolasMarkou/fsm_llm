@@ -1,11 +1,5 @@
-"""Field-based extraction of the conversation kind (``ConversationFieldsMixin``): the
-field configs of a state, the per-field extraction calls, the validation and the type
-coercers.
-
-Layer ``engine`` (plan d454fd62): split out of the old ``fsm_llm.pipeline`` at step 79 and moved
-here at step 80 (D-030), where the conversation executor owns it. The method and function bodies
-are unchanged except that a service of the pipeline is read as ``self._services.<name>`` (the
-``_PipelineServices`` protocol, ``engine/kinds/services.py``) instead of ``self.<name>``.
+"""Field-based extraction of the conversation kind (``ConversationFieldsMixin``): the field
+configs of a state, the per-field extraction calls, the validation and the type coercers.
 """
 
 from __future__ import annotations
@@ -122,16 +116,12 @@ class ConversationFieldsMixin(_ConversationSurface):
 
     @staticmethod
     def _build_field_configs_from_state(state: State) -> list[FieldExtractionConfig]:
-        """Convert a state's key-based fields to a FieldExtractionConfig list.
+        """The ``FieldExtractionConfig`` list of a state.
 
-        Translates ``required_context_keys`` + ``extraction_instructions``
-        into per-field configs so the pipeline can use the unified
-        ``extract_field`` primitive for all extraction.  Explicit
-        ``field_extractions`` on the state are appended after the
-        auto-generated ones. An llm state gets none: its Pass 1 is its
-        llm call, and the keys its transitions read (its own
-        ``result_key`` among them) are never minted into extractions. A
-        synthesize state gets none either: an executor writes its result key.
+        One config per key the state's kind mints (``KindSpec.minted_keys``), carrying the state's
+        ``extraction_instructions``, then the explicit ``field_extractions``, which win over a
+        minted config of the same name. A kind that mints nothing (llm and synthesize among them)
+        gets no config at all.
         """
         # The minting rule (which keys, in which order, minus classification-owned
         # keys, explicit field_extractions winning) lives in ONE place:
@@ -176,25 +166,21 @@ class ConversationFieldsMixin(_ConversationSurface):
         *,
         seed: dict[str, Any] | None = None,
     ) -> list[FieldExtractionResponse]:
-        """Execute targeted field extractions for a list of configs.
+        """Run one LLM call per field config and validate each result.
 
-        Runs one LLM call per field.  Each config specifies its own
-        instructions, dynamic context selection, and validation rules.
+        Each call sees the context the state may read (narrowed by the config's ``context_keys``)
+        plus the values already extracted in this run, so a dependent field can read an earlier one
+        (``tool_input`` sees ``tool_name``). A failed call is a WARNING and an invalid response,
+        never an exception.
 
-        Previously extracted values are added to the dynamic context
-        for subsequent extractions, enabling dependent field extraction
-        (e.g., tool_input can see that tool_name was already extracted).
+        ``user_message`` of ``None`` (no user message) gives the context-only prompt and stays
+        ``None`` on the request, never ``""``.
 
-        ``user_message`` of ``None`` (no user message) gives the context-only
-        prompt and stays ``None`` on the request, never ``""`` (D-044).
+        ``memo`` (``None`` disables it) maps ``(field_name, built prompt + "|" + message)`` to an
+        earlier NULL result; the caller passes one only for an Ollama interface.
 
-        ``memo`` (D-035, ``None`` = disabled) maps ``(field_name, built prompt
-        + "|" + message)`` to a previous NULL result; it is only ever handed an
-        Ollama interface's dict by ``_execute_data_extraction``.
-
-        ``seed`` is the field values an earlier pass of the same turn already
-        extracted (not yet committed to the context): the retry of the
-        still-missing fields starts from them, so a dependent field sees the
+        ``seed`` is the field values an earlier pass of the same turn already extracted (not yet
+        committed): the retry of a missing field starts from them, so a dependent field sees the
         value its first prompt saw. ``None`` starts empty.
         """
         log = logger.bind(conversation_id=conversation_id)

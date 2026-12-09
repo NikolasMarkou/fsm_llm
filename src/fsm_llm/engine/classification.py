@@ -57,9 +57,8 @@ HandlerFn = Callable[[str, dict[str, str | None]], Any]
 def _reasoning_text(value: Any) -> str:
     """A model-supplied ``reasoning`` as the required ``str`` field.
 
-    A ``str`` is returned as-is; ``null`` or any other type becomes ``""``
-    (audit D8: it used to raise a raw pydantic ``ValidationError`` out of
-    ``classify``). Never raises.
+    A ``str`` is returned as-is; ``null`` or any other type becomes ``""``, so a bad value never
+    leaves ``classify`` as a pydantic ``ValidationError``. Never raises.
     """
     return value if isinstance(value, str) else ""
 
@@ -67,9 +66,9 @@ def _reasoning_text(value: Any) -> str:
 def _confidence_of(raw: Any) -> float:
     """A model-supplied ``confidence`` as a clamped ``[0, 1]`` float.
 
-    ``NaN`` / ``±inf`` become 0.0 (so ``is_low_confidence`` fires, never 1.0,
-    D-001 in ``core.coerce.coerce_confidence``); a value ``float()`` cannot read
-    (``{...}``, ``null``, text) is warned about and becomes 0.0. Never raises.
+    ``NaN`` and infinities become 0.0 (so ``is_low_confidence`` fires, never 1.0; see
+    ``core.coerce.coerce_confidence``); a value ``float()`` cannot read (``{...}``, ``null``,
+    text) is warned about and becomes 0.0. Never raises.
     """
     try:
         return coerce_confidence(raw, 0.0)
@@ -93,7 +92,8 @@ def _entities_of(raw: Any) -> dict:
 # Do NOT add `llm` back as an alias or forward it, and do NOT replace this by a
 # generic unknown-kwarg check: litellm connection options are legitimate here.
 def _refuse_old_llm_keyword(owner: str, llm_kwargs: dict[str, Any]) -> None:
-    """Raise ``TypeError`` when ``llm_kwargs`` holds the removed keyword ``llm``.
+    """Raise ``TypeError`` when ``llm_kwargs`` holds the keyword ``llm``, which would otherwise be
+    swallowed: the parameter is ``llm_interface``.
 
     Interface contract (callers: ``Classifier.__init__`` and
     ``HierarchicalClassifier.__init__``):

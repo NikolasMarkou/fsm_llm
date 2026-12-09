@@ -1,96 +1,21 @@
-"""
-Enhanced API Module for FSM-LLM: Stateful Conversational AI
+"""``API``: the public conversation interface over ``FSMManager``.
 
-This module implements the main API interface for the FSM-LLM library, providing developers
-with a powerful framework for building stateful conversational AI applications. The enhanced
-implementation features a sophisticated 2-pass architecture that separates data extraction,
-transition evaluation, and response generation for improved conversation quality and consistency.
-
-Core Architecture
------------------
-The enhanced API implements a 2-pass processing model:
-
-1. **First Pass - Analysis & Transition**:
-   - Data extraction from user input using specialized prompts
-   - Transition evaluation using configurable logic
-   - State management and context updates
-
-2. **Second Pass - Response Generation**:
-   - Response generation based on new state and updated context
-   - Enhanced prompt building with rich context awareness
-   - Consistent, contextually-appropriate responses
-
-Key Features
-------------
-- **FSM Stacking**: Modular conversation design with push/pop FSM operations
-- **Enhanced Context Management**: Sophisticated context inheritance and merging strategies
-- **Flexible Handler System**: Extensible event-driven handler architecture
-- **Advanced Transition Logic**: JsonLogic-based conditional transitions with custom evaluators
-- **Multi-LLM Support**: Pluggable LLM interfaces with default LiteLLM integration
-- **Conversation Persistence**: Comprehensive conversation state and history management
-- **Error Handling**: Robust error handling with detailed logging and recovery mechanisms
-
-Usage Examples
---------------
-Basic conversation with single FSM:
+An ``API`` runs one FSM definition: it starts conversations, takes 2-pass turns (extraction and
+transition, then the reply), stacks sub-FSMs, saves, restores and forks sessions and registers
+handlers.
 
 .. code-block:: python
 
     from fsm_llm import API
 
-    # Initialize from FSM definition file
-    api = API.from_file("conversation_fsm.json", model="gpt-4")
+    api = API.from_file("conversation_fsm.json", model="provider/model-name")
+    conversation_id, greeting = api.start_conversation()
+    reply = api.converse("Hello there!", conversation_id)
 
-    # Start conversation
-    conversation_id, initial_response = api.start_conversation()
-    print(f"Bot: {initial_response}")
-
-    # Process user messages
-    response = api.converse("Hello there!", conversation_id)
-    print(f"Bot: {response}")
-
-Advanced FSM stacking for modular conversations:
-
-.. code-block:: python
-
-    # Start main conversation
-    conversation_id, response = api.start_conversation()
-
-    # Push specialized FSM for address collection
-    address_response = api.push_fsm(
-        conversation_id=conversation_id,
-        new_fsm_definition="address_collection_fsm.json",
-        shared_context_keys=["user_name", "email"],
-        preserve_history=True
-    )
-
-    # Collect address information...
-    # When done, pop back to main FSM
-    resume_response = api.pop_fsm(
-        conversation_id=conversation_id,
-        merge_strategy="update"  # Merge collected address data
-    )
-
-Custom handler integration:
-
-.. code-block:: python
-
-    # Create and register custom handler
-    validation_handler = (api.create_handler("AddressValidator")
-                         .at(HandlerTiming.POST_TRANSITION)
-                         .on_state("address_confirmation")
-                         .do(validate_address_function))
-
-    api.register_handler(validation_handler)
-
-Layer ``engine`` (plan d454fd62, step 81): this module is the shell of the old ``fsm_llm.api``:
-``API`` (the constructor, the factories, ``close``), composed of mixins: ``TurnEntriesMixin``
-(``turn_entries.py``: ``start_conversation``, ``converse``, ``advance`` and their streams, moved
-out at plan f150ec28 step 1.1 to make room for the async entries), ``RunMixin`` (``run.py``),
-``StackMixin`` (``stack.py``), ``LifecycleMixin`` (``lifecycle.py``), ``SessionsMixin``
-(``sessions.py``), ``HandlerRegistrationMixin`` (``registration.py``, moved out at plan
-5a6a1f80 step 3) and ``ForkMixin`` (``forks.py``, ``fork``, plan 5a6a1f80 step 4). The method
-bodies are unchanged.
+This module is the shell (the constructor, the factories, ``close``); the rest are mixins:
+``TurnEntriesMixin`` (``turn_entries.py``), ``RunMixin`` (``run.py``), ``StackMixin``
+(``stack.py``), ``LifecycleMixin`` (``lifecycle.py``), ``SessionsMixin`` (``sessions.py``),
+``HandlerRegistrationMixin`` (``registration.py``) and ``ForkMixin`` (``forks.py``).
 """
 
 from __future__ import annotations
@@ -216,8 +141,7 @@ class API(
         context: Any = None,
         **llm_kwargs,
     ):
-        """
-        Initialize API with the 2-pass architecture.
+        """Initialize API with the 2-pass architecture.
 
         Args:
             fsm_definition: FSM definition (object, dict, or file path)
@@ -249,49 +173,45 @@ class API(
                 carries, ``NameCollisionError`` for a kind named twice in a list. A
                 definition holding a state of a kind that requires an executor and has
                 none here or in the module table is refused with
-                ``MissingExecutorError`` (at construction, ``push_fsm`` and ``fork``).
-                Internal until the kind extension point is public.
+                ``MissingExecutorError`` (at construction, ``push_fsm``, ``fork`` and
+                ``resume``). The executor types are internal.
             targets: Optional ``TargetResolver`` (an object with
                 ``resolve_target(target_id, *, conversation_id=None)``, for example an
-                ``ExecutableRegistry``), keyword-only beside ``executors``: how a ``call``
-                state resolves its target id to a definition (plan baa37f40 D-021).
-                ``TypeError`` for a value with no callable ``resolve_target``. A definition
-                holding a state of a kind that resolves a target (``call``) and no resolver
+                ``ExecutableRegistry``), keyword-only: how a ``call`` state resolves its
+                target id to a definition. ``TypeError`` for a value with no callable
+                ``resolve_target``. A definition holding a ``call`` state and no resolver
                 here is refused with ``MissingExecutorError`` naming the resolver (at
-                construction, ``push_fsm`` and ``fork``). Internal until the kind
-                extension point is public.
-            roles: Optional ``RoleCatalog`` (``fsm_llm.RoleCatalog``), keyword-only beside
-                ``targets``: the host's connections, tools and approvals behind the names the
-                roles of a definition use (plan 32019baf). ``TypeError`` for a value that is
-                not a ``RoleCatalog``. A definition whose roles need a catalog and have none,
-                that name a connection, tool or approval the catalog lacks, that give a
-                flagged tool no approval, or that put a role on a ``call`` state whose target
-                resolves as a frame or a ``workflow``, is refused with ``MissingExecutorError``
-                (at construction, ``push_fsm`` and the frames of ``fork`` and ``resume``). A role
-                that sets only persona, instructions, scope or ``max_seconds`` needs no catalog.
-                Allowed beside ``llm_interface`` (it is not a setting of the API's own interface).
-            tools: Optional ``ToolRegistry``, keyword-only beside ``roles``: the primitives of the
-                one namespace (plan 31d45e86 step 6, D-003). A ``call`` state may name a tool by its
-                name, and the tool resolves to a ``ResolvedPrimitive`` (``engine.kinds.primitives``;
-                running it comes with the call form). With no ``targets`` the API gets a
-                one-purpose ``ToolTargets`` resolver, so a definition holding a ``call`` state is
-                accepted. ``TypeError`` for a value that is not a tool source. The catalog tools
-                of ``roles=`` are the same source: left unset, ``tools`` defaults to them; a
-                different registry beside ``roles=`` is a ``ValueError``. A tool name that is not
-                a valid executable id (a leading ``_`` or ``-``) cannot be named by a call state.
+                construction, ``push_fsm``, ``fork`` and ``resume``).
+            roles: Optional ``RoleCatalog`` (``fsm_llm.RoleCatalog``), keyword-only:
+                the host's connections, tools and approvals behind the names the roles of
+                a definition use. ``TypeError`` for a value that is not a ``RoleCatalog``.
+                A definition whose roles need a catalog and have none, that name a
+                connection, tool or approval the catalog lacks, that give a flagged tool
+                no approval, or that put a role on a ``call`` state whose target resolves
+                as a frame or a ``workflow``, is refused with ``MissingExecutorError``
+                (at construction, ``push_fsm`` and the frames of ``fork`` and ``resume``).
+                A role that sets only persona, instructions, scope or ``max_seconds``
+                needs no catalog. Allowed beside ``llm_interface``.
+            tools: Optional ``ToolRegistry``, keyword-only: a ``call`` state may name a
+                tool by its name and applies it in place (``engine/api/primitive_run.py``).
+                With no ``targets`` the API gets a one-purpose ``ToolTargets`` resolver, so
+                a definition holding a ``call`` state is accepted. ``TypeError`` for a
+                value that is not a tool source. The catalog tools of ``roles=`` are the
+                same source: left unset, ``tools`` defaults to them; a different registry
+                beside ``roles=`` is a ``ValueError``. A tool name that is not a valid
+                executable id (a leading ``_`` or ``-``) cannot be named by a call state.
             approver: Optional ``fsm_llm.policy.HumanInTheLoop`` (or an object with its four members:
                 ``requires_approval``, ``request_approval``, ``has_approval_policy``,
-                ``has_approval_callback``), keyword-only beside ``tools``: who decides a tool a ``call``
-                state applies in place (plan 31d45e86 step 8). A flagged tool (``requires_approval``)
-                runs only when the approver granted that exact call, asked after the turn committed
+                ``has_approval_callback``), keyword-only: who decides a tool a ``call`` state
+                applies in place. A flagged tool (``requires_approval``) runs only when the
+                approver granted that exact call, asked after the turn committed
                 (``engine/api/primitive_approval.py``); with no approver it ends
                 ``failed/approval_required``. A policy decides alone, as for the agents. Host
                 authority only: no document, role, option or context value can supply it or a
                 grant. ``TypeError`` for a value that is not shaped like one.
             event_log: Opt-in durable event log: an ``EventLog`` (shared, left
                 open by ``close``) or a directory path (the API owns the log and
-                closes it). Off by default, and then nothing changes. See
-                ``engine/api/events.py``.
+                closes it). Off by default. See ``engine/api/events.py``.
             max_steps: Default lifetime turn budget of the root conversation and of
                 every frame pushed on it (``FSMManager.start_conversation`` says what
                 counts); ``None`` (default) is no limit. A snapshot restore, a fork and
@@ -460,8 +380,8 @@ class API(
         """Process FSM definition input and return standardized format.
 
         ``fsm_id`` identifies WHAT the FSM is, never HOW it was constructed
-        or loaded -- restore_session's fsm_id-mismatch WARNING (D-011)
-        depends on this.
+        or loaded: the fsm_id-mismatch WARNING of ``restore_session`` depends
+        on this.
         """
         if isinstance(fsm_definition, FSMDefinition):
             fsm_def = fsm_definition

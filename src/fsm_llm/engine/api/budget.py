@@ -1,12 +1,11 @@
 """The lifetime turn budget on the ``API`` side: the defaults of an ``API`` and what each new
-conversation or frame is given (plan 5a6a1f80, step 7, roadmap row 1.7).
+conversation or frame is given.
 
-Layer ``engine``. The record, the charge and the validator live in ``engine/fsm/budget.py`` (a
-layer below: ``engine/fsm`` imports no ``API``); this module only decides WHICH limits a
-conversation starts with. These are MODULE-LEVEL functions taking the API, not methods called
-through ``self``, for the reason the module docstring of ``events.py`` gives (a ``self._helper()``
-call resolves to a ``Mock`` under the ``Mock(spec=API)`` unbound-self tests, so the default is read
-with ``getattr`` and a double without it counts as "no default").
+The record, the charge and the validator live in ``engine/fsm/budget.py`` (``engine/fsm``
+imports no ``API``); this module only decides WHICH limits a conversation starts with. These are
+MODULE-LEVEL functions taking the API, not methods called through ``self``: a ``self._helper()``
+call resolves to a ``Mock`` under the ``Mock(spec=API)`` unbound-self tests, so the default is
+read with ``getattr`` and a double without it counts as "no default".
 
 Interface contract:
     - The ``API`` default pair is not built here: ``API.__init__`` calls ``check_turn_limits``
@@ -14,13 +13,12 @@ Interface contract:
       ``self._turn_budget``, which ``budget_kwargs`` reads.
     - ``budget_kwargs(api, max_steps=None, max_seconds=None) -> dict``: the keyword arguments for
       ``FSMManager.start_conversation`` of a new conversation or pushed frame: an explicit
-      limit wins, otherwise the ``API`` default; a limit that is ``None`` is left OUT, so with no
-      default and no argument the manager is called exactly as before. Validates the explicit
-      values (``ValueError``) so a refusal happens before anything is registered. Fork, resume and
-      a snapshot restore call it with no argument: they start a FRESH budget from the API defaults
-      (a spent count is never carried, D-011 of the plan). A frame that a log restore rebuilds
-      passes the limits its push logged, so an explicit limit comes back (with a fresh count) and
-      the API default fills in only for a limit the frame never had.
+      limit wins, otherwise the ``API`` default; a limit that is ``None`` is left OUT. Validates
+      the explicit values (``ValueError``) so a refusal happens before anything is registered.
+      Fork, resume and a snapshot restore start a FRESH budget (a spent count is never carried):
+      the root takes the API defaults, and a frame that a log restore rebuilds passes the limits
+      its push logged, so an explicit limit comes back and the API default fills in only for a
+      limit the frame never had.
     - ``logged_limits(limits) -> dict``: the ``max_steps`` and ``max_seconds`` of a
       ``budget_kwargs`` result as the ``stack/push`` event carries them: a limit that is set and
       finite, nothing else (``None``, an absent key and ``inf`` mean no limit).

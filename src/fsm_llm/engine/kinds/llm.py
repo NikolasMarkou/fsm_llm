@@ -1,9 +1,7 @@
-"""``LLMExecutor``: the llm kind, Pass 1 is one ``LLMInterface.complete`` call.
+"""``LLMExecutor``: the llm kind. Pass 1 is one ``LLMInterface.complete`` call.
 
-Layer ``engine`` (plan d454fd62, step 80): split out of the old ``fsm_llm.executors``; the
-class and its D-021 and D-029 anchors are moved unchanged, except that ``pipeline`` is typed
-``_PipelineServices`` instead of ``Any``. Interface contract: the package docstring of
-``fsm_llm.engine.kinds`` (``StateExecutor``) and ``LLMExecutor.turn`` below.
+Interface contract: ``StateExecutor`` (the package docstring of ``fsm_llm.engine.kinds``) and
+``LLMExecutor.aturn``.
 """
 
 from __future__ import annotations
@@ -37,10 +35,9 @@ from .services import _PipelineServices
 
 
 class LLMExecutor(AsyncExtractExecutor):
-    """The llm kind: Pass 1 is one ``complete`` call (D-003 of plan
-    944e2692). No field, bulk or classification extraction runs beside it, and
-    arriving in an llm state runs no call until the next turn. Plan 31d45e86 D-021: this was
-    the ``completion`` kind and its executor ``CompletionExecutor`` until definition version 5.0."""
+    """The llm kind: Pass 1 is one ``complete`` call. No field, bulk or classification extraction
+    runs beside it, and arriving in an llm state makes no call until the next turn.
+    """
 
     # Why False: an llm state's data is its one typed result and is
     # committed as is (the D-021 anchor at the call site in ``engine/turn/pass1.py``,
@@ -102,21 +99,18 @@ class LLMExecutor(AsyncExtractExecutor):
     ) -> DataExtractionResponse:
         """Pass-1 work of an llm state: one ``complete`` call.
 
-        Contract: sends exactly ``[system(config.instructions)]`` (when set)
-        plus a copy of ``context[config.messages_key]`` (absent or ``None``:
-        empty), with ``config.tools`` or the response format read from
-        ``context[config.response_format_key]``. Returns the result
-        ``{kind, text, calls}`` under ``config.result_key``, or no data when
-        that key is already set (skip-if-set: no call). Never touches
+        Contract: sends exactly ``[system(config.instructions)]`` (when set) plus a copy of
+        ``context[config.messages_key]`` (absent or ``None``: empty), with ``config.tools`` or the
+        response format read from ``context[config.response_format_key]``. Returns the record of
+        ``_result_record`` under ``config.result_key``, or no data when that key is already set
+        (skip-if-set: no call). A cut reply is recorded on the instance. Never touches
         ``Conversation.exchanges`` or the transcript.
 
         Raises:
-            LLMResponseError: the transcript is not a paired list of chat
-                messages (or holds no user message on a tool turn), the
-                response format is missing or not a dict, the
-                interface does not implement ``complete``, or the provider
-                call failed. Nothing is committed, so the turn fails with the
-                context as it was.
+            LLMResponseError: the transcript is not a paired list of chat messages (or holds no
+                user message on a tool turn), the response format is missing or not a dict, the
+                request is invalid, the interface does not implement ``complete``, or the provider
+                call failed. Nothing is committed, so the turn fails with the context as it was.
         """
         log = logger.bind(conversation_id=conversation_id)
         data = instance.context.data
@@ -217,9 +211,8 @@ class LLMExecutor(AsyncExtractExecutor):
 
 
 def _result_record(state_id: str, reply: CompletionResponse) -> dict[str, Any]:
-    """The record an llm state writes to its ``result_key``: ``{kind, text, calls}`` first
-    (``finish_reason`` stays out), then the uniform form record of ``form_record`` (D-017 and
-    D-021 of plan 31d45e86).
+    """The record an llm state writes to its ``result_key``: ``{kind, text, calls}`` first, then
+    the uniform form record of ``form_record``. ``finish_reason`` stays out.
 
     Contract: ``state_id`` is the state that ran the call. ``calls`` and ``final`` are status
     ``ok`` with ``value`` the text (``final``, omitted when the text is ``None``) or a deep copy

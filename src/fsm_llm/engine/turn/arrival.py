@@ -1,38 +1,36 @@
-"""Arrival effects of ``MessagePipeline`` (``ArrivalMixin``): what happens when a state is entered.
+"""Arrival effects of ``MessagePipeline`` (``ArrivalMixin``): what happens when a state is
+entered.
 
-Layer ``engine`` (plan 31d45e86, step 4). A state of definition schema 5.0 may carry ``clear``
-(keys dropped on entry) and ``set`` (keys written from JsonLogic expressions), and the engine keeps
-a per-state visit counter that a gate or a ``set`` expression reads as ``visits.<state_id>``.
+A state of definition schema 5.0 may carry ``clear`` (keys dropped on entry) and ``set`` (keys
+written from JsonLogic expressions), and the engine keeps a per-state visit counter that a gate
+or a ``set`` expression reads as ``visits.<state_id>``.
 
-Interface contract: ``apply_arrival(instance, conversation_id)`` runs the effects of the state the
-instance is in NOW, in one fixed order: ``clear``, ``set`` (each expression is evaluated, in the
-order the definition lists them, by the one evaluator ``core.expressions`` over the merged context
-data plus the ``visits`` overlay, so a later expression sees an earlier one's value and the counts
-as they were BEFORE this arrival), then the visit increment. Callers: the state transition of a
-turn (``_execute_state_transition``, inside its rollback) and the start of a conversation
-(``FSMManager``, for the initial state, never for a restore, ``fork`` or ``resume``). Returns
-``None``. Raises ``TransitionEvaluationError`` (an ``FSMError``) when an expression cannot be
-evaluated or a write is refused (an internal, reserved or secret-looking key, a secret-looking
-value), and whatever a failing CONTEXT_UPDATE handler raises; the caller rolls its snapshot back,
-so a failed arrival is a failed transition. Nothing is written when an expression fails: the
-evaluation of every expression comes before the first write.
+Interface contract:
 
-A ``call`` or ``llm`` state entered by a TRANSITION starts a new call (plan b6b24aef D-011 and D-012;
-``blank_stale_record``, called by the state transition AFTER its POST_TRANSITION handlers): a
-record the state itself stamped on an earlier visit, at its result key, is set to ``None`` IN PLACE
-(the key keeps its slot, so a prompt that shows the context keeps its bytes; no handler is told: it is a
-framework key), so the executor decides again (an llm state asks the model again) and ``settle``
-applies the call again. It runs after the
-handlers so a handler that already cleared the key (the retry handlers of the reasoning engine) leaves
-nothing to blank and the run is what it was. A record of another state, an unstamped one and a record
-met by a turn that begins in the state (a start, a restore, a fork) are untouched. The visit counter
-is not read: it is kept only for a definition that reads it.
-
-Behaviour worth knowing: an expression that evaluates to ``None`` drops its key (the handler-delta
-convention: ``None`` is "unset"); a written value is a deep copy, never the object another key
-holds; CONTEXT_UPDATE handlers run once for the keys the effects wrote or dropped (as for a
-``call`` record on arrival); the counter is kept only for a definition that reads it
-(``definition_counts_visits``), under the internal key ``_visits``.
+- ``apply_arrival(instance, conversation_id)`` runs the effects of the state the instance is in
+  NOW, in one fixed order: ``clear``, ``set``, then the visit increment. The ``set``
+  expressions are evaluated in definition order by the one evaluator ``core.expressions`` over
+  the merged context data plus the ``visits`` overlay, so a later expression sees an earlier
+  one's value and the counts as they were BEFORE this arrival. Callers: the state transition of
+  a turn (inside its rollback) and the start of a conversation (``FSMManager``, for the initial
+  state, never for a restore, ``fork`` or ``resume``). Raises ``TransitionEvaluationError``
+  when an expression cannot be evaluated or a write is refused (an internal, reserved or
+  secret-looking key, a secret-looking value), and whatever a failing CONTEXT_UPDATE handler
+  raises; the caller rolls its snapshot back, so a failed arrival is a failed transition.
+  Every expression is evaluated before the first write, so a failing one writes nothing.
+- An expression that evaluates to ``None`` drops its key (``None`` is "unset", as in a handler
+  delta); a written value is a deep copy, never the object another key holds; CONTEXT_UPDATE
+  handlers run once for the keys the effects wrote or dropped; the counter is kept only for a
+  definition that reads it (``definition_counts_visits``), under the internal key ``_visits``.
+- ``blank_stale_record(instance, conversation_id)``: a ``call`` or ``llm`` state entered by a
+  TRANSITION starts a new call. The record the state itself stamped on an earlier visit is set
+  to ``None`` IN PLACE (the key keeps its slot, so a prompt that shows the context keeps its
+  bytes; no handler is told: it is a framework key), so the executor decides again (an llm
+  state asks the model again) and ``settle`` applies the call again. The state transition calls
+  it AFTER the POST_TRANSITION handlers, so a handler that already cleared the key leaves
+  nothing to blank. A record of another state, an unstamped one and a record met by a turn
+  that begins in the state (a start, a restore, a fork) are untouched. The visit counter is not
+  read.
 """
 
 from __future__ import annotations
@@ -88,9 +86,10 @@ class ArrivalMixin(_PipelineSurface):
     """``clear``, ``set`` and the visit counter of the state an instance has just entered."""
 
     def blank_stale_record(self, instance: FSMInstance, conversation_id: str) -> None:
-        """Start a new call: blank the record the call or llm state *instance* is in now stamped on an
-        earlier visit (see the module doc). A state of another kind, no record and a record of no
-        stamp or of another state are left alone. Never raises for a loaded state."""
+        """Start a new call: blank the record that the call or llm state *instance* is in now stamped
+        on an earlier visit (see the module docstring). A state of another kind, no record and a
+        record with no stamp or another state's are left alone. Never raises for a loaded state.
+        """
         state = self.get_state(instance, conversation_id)
         spec = kind_of(state)
         if spec.name not in (StateKindName.CALL.value, StateKindName.LLM.value):

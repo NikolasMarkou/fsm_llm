@@ -1,58 +1,55 @@
 """The primitive seam of the engine: a ``ToolRegistry`` as targets of the ``call`` kind.
 
-Layer ``engine`` (plan 31d45e86, step 6, D-003: tools and executables are ONE namespace). A tool
-is a primitive: a ``call`` state may name it by id like an executable. ``import fsm_llm`` loads
-this module, and it imports neither ``fsm_llm.tools`` nor ``fsm_llm.policy`` (the laziness pin of
-``tests/test_fsm_llm_regression/test_import_laziness.py``): a tool source is reached through the
-duck-typed ``ToolSource`` Protocol, the same seam as ``check_targets``. The mounting side (the
-``ToolExecutable`` and the overlay of ``ExecutableRegistry``) lives in ``engine.executables``,
-which the engine peers below it may not import.
+Tools and executables are ONE namespace: a tool is a primitive, and a ``call`` state names it
+by id like an executable. ``import fsm_llm`` loads this module, so it imports neither
+``fsm_llm.tools`` nor ``fsm_llm.policy`` (``test_import_laziness.py``): a tool source is
+reached through the duck-typed ``ToolSource`` Protocol. The mounting side (``ToolExecutable``
+and the overlay of ``ExecutableRegistry``) lives in ``engine.executables``, which the engine
+peers below it may not import.
 
 Interface contract:
 
-- ``ToolSource`` (a Protocol): the five members of a ``ToolRegistry`` this seam uses: ``get(name)``
-  (raises for an unknown name), ``list_tools()``, ``subset(names)``, ``execute(tool_call)`` and
-  ``name in source``. ``check_tools(value)``: ``None`` or an object with those callables, returned
-  as is; anything else raises ``TypeError``. The one check of ``API(tools=)``,
-  ``FSMManager(tools=)``, ``MessagePipeline(tools=)`` and ``RunContext(tools=)``.
-- ``check_approver(value)``: ``None`` or an object that provides the four members of a
+- ``ToolSource`` (a Protocol): the five members of a ``ToolRegistry`` this seam uses:
+  ``get(name)`` (raises for an unknown name), ``list_tools()``, ``subset(names)``,
+  ``execute(tool_call)`` and ``name in source``. ``check_tools(value)``: ``None`` or an object
+  with those callables, returned as is, else ``TypeError``; the one check of ``tools=`` on
+  ``API``, ``FSMManager``, ``MessagePipeline`` and ``RunContext``.
+- ``check_approver(value)``: ``None`` or an object with the four members of a
   ``fsm_llm.policy.HumanInTheLoop`` the call form reads (``requires_approval`` and
-  ``request_approval`` callables, ``has_approval_policy`` and ``has_approval_callback``), returned
-  as is; anything else raises ``TypeError``. The one check of ``API(approver=)`` (plan 31d45e86
-  step 8; deliberately not a ``RunContext`` field: an executable's context carries no approver): duck-typed, so ``import fsm_llm`` loads no
-  policy layer. The approver is host authority and never a context value: see
-  ``engine/api/primitive_approval.py``.
-- ``tools_for(tools, roles)``: the ONE source of a pipeline. ``tools`` checked; the catalog's own
-  registry (``roles.tools``) is the default when ``tools`` is ``None``; two DIFFERENT objects raise
-  ``ValueError`` (one source).
+  ``request_approval`` callables, ``has_approval_policy`` and ``has_approval_callback``),
+  returned as is, else ``TypeError``; the one check of ``API(approver=)``. The approver is host
+  authority, never a context value and deliberately not a ``RunContext`` field (an
+  executable's context carries no approver); see ``engine/api/primitive_approval.py``.
+- ``tools_for(tools, roles)``: the ONE source of a pipeline: ``tools``, else the catalog's own
+  registry (``roles.tools``); two DIFFERENT objects raise ``ValueError``.
 - ``tool_id_problem(name)``: ``None`` for a tool name that is also a valid executable id, else
-  the sentence that says why not (a leading ``_`` or ``-``, a character the id rule refuses, a
-  name over ``EXECUTABLE_ID_MAX_LENGTH``). ``mount_problems(tools)``: one sentence per tool of the
-  source that cannot be an executable id, plus one per pair that differs only in case (the
-  namespace is case-insensitive). ``describe_tool(definition) -> ToolShape`` (frozen: ``name``,
-  ``inputs``, ``optional_inputs``, ``requires_approval``, ``template_identity``) is the ONE reading
-  of a ``ToolDefinition`` as an executable contract; the template identity is the
-  ``canonical_digest`` of the definition's claims and ``fsm_llm`` version, never of the function.
-- ``primitive_of(tools, name) -> ResolvedPrimitive | None``: ``None`` for a name the source lacks
-  or a tool that cannot be an id; never raises for a miss.
-- ``ToolTargets(tools)``: a one-purpose resolver for a bare ``API(tools=)``. ``resolve_target`` is
-  always ``None`` (a tool is never a frame), ``resolve_primitive`` answers from the LIVE source (a
-  tool registered after construction is found), ``subset(names)`` is the narrowing op (a new
-  ``ToolTargets`` over ``ToolRegistry.subset``), ``tools`` the source.
-- ``targets_with_tools(targets, tools)``: ``targets`` when set, else ``ToolTargets(tools)`` when
-  *tools* is set, else ``None``. ``resolve_primitive(resolver, tools, name, *,
-  conversation_id=None)``: the answer of the resolver when it is a ``PrimitiveResolver`` and has
-  one, else of the source; ``None`` for no such tool; ``NameCollisionError`` (namespace
-  ``executables``) when the name is a tool AND the resolver also resolves it as a target. A
-  mounted ``ExecutableRegistry`` additionally refuses an id that differs only in case.
-- ``tool_source(resolver, tools)``: the source a primitive is RUN on: *tools* when set, else the
-  tools a mounted ``ExecutableRegistry`` resolver holds (``mounted_tools``), else ``None``.
-- ``primitive_input_problem(tools, name, values) -> str | None``: ``None`` when the input *values*
-  (parameter name to value) fit the parameter schema of the tool *name* (every required parameter
-  present; when the schema lists properties, no parameter outside them; each value of the declared
-  JSON ``type`` and, when listed, ``enum``), else one sentence naming the parameter and never the
-  value. ``None`` for a source that does not hold the tool (the run then fails closed by itself).
-  The check is made at the decision, so a value that cannot fit never reaches the tool.
+  the sentence that says why not. ``mount_problems(tools)``: one sentence per tool that cannot
+  be an executable id, plus one per pair that differs only in case (the namespace is
+  case-insensitive).
+- ``describe_tool(definition) -> ToolShape``: the ONE reading of a ``ToolDefinition`` as an
+  executable contract. The template identity is the ``canonical_digest`` of the definition's
+  claims and the ``fsm_llm`` version, never of the function.
+- ``primitive_of(tools, name) -> ResolvedPrimitive | None``: ``None`` for a name the source
+  lacks or a tool that cannot be an id; never raises for a miss.
+- ``ToolTargets(tools)``: the resolver of a bare ``API(tools=)``. ``resolve_target`` is always
+  ``None`` (a tool is never a frame), ``resolve_primitive`` answers from the LIVE source (a
+  tool registered after construction is found), ``subset(names)`` is a new ``ToolTargets``
+  over ``tools.subset``.
+- ``targets_with_tools(targets, tools)``: ``targets`` when set, else ``ToolTargets(tools)``
+  when *tools* is set, else ``None``.
+- ``resolve_primitive(resolver, tools, name, *, conversation_id=None)``: the answer of the
+  resolver when it is a ``PrimitiveResolver`` and has one, else of the source; ``None`` for no
+  such tool; ``NameCollisionError`` (namespace ``executables``) when the source's tool name is
+  also a target the resolver resolves. A mounted ``ExecutableRegistry`` additionally refuses an
+  id that differs only in case.
+- ``tool_source(resolver, tools)``: the source a primitive is RUN on: *tools*, else the tools a
+  mounted ``ExecutableRegistry`` resolver holds (``mounted_tools``), else ``None``.
+- ``primitive_input_problem(tools, name, values) -> str | None``: ``None`` when the input
+  *values* fit the parameter schema of the tool *name* (every required parameter present; no
+  parameter outside the listed properties, when it lists any; each value of the declared JSON
+  ``type`` and ``enum``), else one sentence naming the parameter and never the value. ``None``
+  for a source that does not hold the tool (the run then fails closed by itself). Checked at
+  the decision, so a value that cannot fit never reaches the tool.
 """
 
 from __future__ import annotations

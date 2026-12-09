@@ -1,11 +1,11 @@
 """``API.fork`` and ``API.resume`` (``ForkMixin``): a new conversation tree from the state of an
 old one at the end of its Nth turn, and the SAME tree continued after a crash or a close, both
-read from the event log (plan 5a6a1f80, steps 4 and 5, roadmap row 1.4).
+read from the event log.
 
-Layer ``engine``. The log is the only source; nothing is read from a live conversation. ``fork``
-takes no ``conv_lock`` and no writer lock and never writes the source log. ``resume`` takes the
-writer lock FIRST and writes the log it continues. Both rebuild the stack through the ONE restore
-body (``SessionsMixin._restore_conversation``) and ``_add_restored_frame``: ``resume`` is not a
+The log is the only source; nothing is read from a live conversation. ``fork`` takes no
+``conv_lock`` and no writer lock and never writes the source log. ``resume`` takes the writer
+lock FIRST and writes the log it continues. Both rebuild the stack through the ONE restore body
+(``SessionsMixin._restore_conversation``) and ``_add_restored_frame``: ``resume`` is not a
 second restore path.
 
 Interface contract:
@@ -22,7 +22,7 @@ Interface contract:
       logged). Any failure after the first conversation started ends everything built (as
       ``restore_session``) and releases every temporary definition; nothing stays registered.
     - The fork's own log is self-sufficient: a ``fork`` record with the root state and, per frame
-      above the root, a ``restored`` ``stack/push`` (D-006 of the plan), so a fork of a fork and a
+      above the root, a ``restored`` ``stack/push``, so a fork of a fork and a
       ``restore_session`` of it need no help from the source.
     - ``resume(conversation_id) -> (conversation_id, SessionState)``: the SAME id and the SAME log,
       the whole stack rebuilt with its own ids (root and frames keep them). Order: the id must not
@@ -38,9 +38,9 @@ Interface contract:
       (``has_conversation_ended``); an ended-conversation cache entry of the id is dropped. Needs
       an event log. Failure: ``FSMError`` (no log, no state, live id), ``LogLockedError``,
       ``LogCorruptError`` as ``fork``; any failure after the lock releases the writer and ends
-      what was built. A spent budget is not persisted (D-011): a rebuilt frame keeps the lifetime
+      what was built. A spent budget is not persisted: a rebuilt frame keeps the lifetime
       limits its push logged with a FRESH count, and the ``API`` default fills a limit it never had.
-    - ``event_log`` (property): the ``EventLog`` of this ``API`` or ``None``, read-only (row 1.13).
+    - ``event_log`` (property): the ``EventLog`` of this ``API`` or ``None``, read-only.
 """
 
 from __future__ import annotations

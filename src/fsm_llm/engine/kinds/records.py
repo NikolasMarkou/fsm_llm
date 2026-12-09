@@ -1,12 +1,9 @@
-"""Records and digests the kind executors write and the turn pipeline also reads: the
-provenance digests, the classification record and its soft-failure tuple, the agent-managed test,
-the JSON-native copy of a context snapshot.
+"""Records and digests that the kind executors write and the turn pipeline also reads: the
+provenance digests, the classification record and its soft-failure tuple, the agent-managed
+test and the JSON-native copy of a context snapshot.
 
-Layer ``engine`` (plan d454fd62, step 80, D-030): moved unchanged from ``engine/turn/records.py``
-(step 79), because the conversation executor (``engine/kinds/conversation/``) writes them and
-``engine/turn/`` (the Pass-1 seam and the transition code) reads some of them, and the kinds sit
-below the turn: a helper both need lives in the lower package. The helpers only the turn uses stay
-in ``engine/turn/records.py``.
+A helper both the executors and ``engine/turn/`` need lives here, in the lower package; a
+helper only the turn uses lives in ``engine/turn/records.py``.
 """
 
 from __future__ import annotations

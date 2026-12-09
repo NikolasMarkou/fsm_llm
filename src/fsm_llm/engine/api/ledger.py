@@ -1,13 +1,12 @@
 """The temp definition ledger of ``API``: the one cleanup of "these frames are gone" and the count
-of pushes in flight (plan 8525c797, steps 5 and 6).
+of pushes in flight.
 
-The count is ``register_pending_push`` and ``release_pending_push`` (bottom of the module). The
-cleanup: three exits drop frames from a conversation stack and each used to hand-write a part of the same
-bookkeeping: ``pop_fsm`` (``stack.py``), the refused branch of ``end_conversation`` (``lifecycle.py``)
-and the settle pop (``calls.py``, through ``pop_fsm``). ``release_dropped_frames`` is that
-bookkeeping, once.
+``release_dropped_frames`` is the one bookkeeping of every exit that drops frames from a
+conversation stack: ``pop_fsm`` (``stack.py``, which the settle pop goes through) and the refused
+branch of ``end_conversation`` (``lifecycle.py``). Do not hand-write a part of it at a call site.
+``register_pending_push`` and ``release_pending_push`` count the pushes in flight.
 
-Layer ``engine``; imports ``core.definitions`` (a type) and ``surface`` only.
+Imports ``core.definitions`` (a type) and ``surface`` only.
 """
 
 from __future__ import annotations

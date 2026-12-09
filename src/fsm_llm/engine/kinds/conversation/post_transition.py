@@ -1,10 +1,6 @@
-"""The post-transition extraction of the conversation kind (``ConversationPostTransitionMixin``):
-what the NEW state's conversation executor runs after a transition.
-
-Layer ``engine`` (plan d454fd62): split out of the old ``fsm_llm.pipeline`` at step 79 and moved
-here at step 80 (D-030), where the conversation executor owns it. The method and function bodies
-are unchanged except that a service of the pipeline is read as ``self._services.<name>`` (the
-``_PipelineServices`` protocol, ``engine/kinds/services.py``) instead of ``self.<name>``.
+"""The post-transition extraction of the conversation kind
+(``ConversationPostTransitionMixin``): what the NEW state's conversation executor runs after a
+transition.
 """
 
 from __future__ import annotations

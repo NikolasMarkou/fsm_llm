@@ -1,15 +1,8 @@
 """The turn entries of ``API`` (``TurnEntriesMixin``): ``start_conversation``, ``converse``,
-``advance`` and the two streams, with the two helpers every entry shares.
+``advance`` and the two streams, their async twins, and the two helpers every entry shares.
 
-Layer ``engine``. A pure move out of ``conversation.py`` (plan f150ec28, step 1.1): that module
-was at the size limit and the async entries of the same turns are added here beside their sync
-names. Each body is the old one; the only text changes are the type of the ``api`` parameter of
-``_auto_save_session`` (the mypy-only ``_ApiSurface``, as in the other mixins) and two em dashes
-of a docstring. ``API`` in ``conversation.py`` inherits the mixin, so ``API.converse`` is
-``TurnEntriesMixin.converse``.
-
-The module-level helpers stay module-level on purpose (anchor 07ad3f8c/D-021 below), and the
-streams stay lazy nested closures (anchor 4c63deac/D-002 below).
+The module-level helpers stay module-level on purpose, and the streams stay lazy nested closures
+(the anchors below say why).
 """
 
 from __future__ import annotations
@@ -75,7 +68,7 @@ def _with_greetings(
     Contract: ``before`` are the greetings of the START settle (a child pushed before the step
     ran) and ``after`` those of the END settle. ``reply`` unchanged when both are empty; else
     the greetings of ``before``, the non-empty reply and the greetings of ``after``, joined by
-    one newline (D-023 item 9, order of D-026 (4) of plan baa37f40). Never raises.
+    one newline. Never raises.
     """
     if not before and not after:
         return reply
@@ -140,7 +133,7 @@ def _open_stream(
     Contract: the id is resolved NOW (``ValueError`` if unknown), so a stream never iterated
     holds nothing. The generator streams ``fsm_manager.<manager_name>(id, *args)`` through
     ``acall_stream`` under the event log scope and saves the session in its ``finally``
-    (also when closed early). Module level on purpose: see the D-002 anchor below.
+    (also when closed early). Module level on purpose: see the anchor below.
     """
     with _turn_errors(doing, do):
         # D-014: _get_current_fsm_conversation_id already refreshed _last_accessed.

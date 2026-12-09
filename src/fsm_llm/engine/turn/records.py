@@ -1,10 +1,7 @@
 """Module-level records and helpers of the turn pipeline: the turn snapshot and record, the
-Pass-2 temperature, the transition-classification record, the silent-state test.
+Pass-2 temperature, the transition-classification record and the silent-state test.
 
-Layer ``engine`` (plan d454fd62, step 79): split out of the old ``fsm_llm.pipeline``; the
-method and function bodies are unchanged. Step 80 (D-030) moved the helpers the kind executors
-also use (provenance, classification record, agent-managed test, JSON-native copy) down to
-``engine/kinds/records.py``.
+Helpers the kind executors also use live in ``engine/kinds/records.py``.
 """
 
 from __future__ import annotations
@@ -72,27 +69,22 @@ _NOT_CAPTURED: Any = object()
 class _TurnSnapshot:
     """The in-memory instance state a failed turn rolls back (internal).
 
-    Interface contract: ``capture(instance, whole_turn=True)`` deep-copies
-    ``context.data`` and ``context.metadata`` and records ``current_state``; it
-    returns the snapshot. The whole-turn form (the default; ``whole_turn=False`` is the
-    per-transition snapshot, which keeps none of the following) also deep-copies
-    ``context.working_memory`` and keeps the three introspection records
-    ``last_extraction_response``,
-    ``last_transition_decision`` and ``last_response_generation`` (references:
-    a turn replaces them by assignment, never in place) and the conversation
-    history: a copy of ``exchanges`` and the ``summary`` as they stand at the
-    capture (the manager has already added the user message of a message turn).
-    A copy and not a length, because adding a reply trims the oldest exchanges
-    into the summary. ``restore(instance)`` puts them back: ``data`` and
-    ``metadata`` are cleared and refilled in place, ``working_memory``, the three
-    records and the history are rebound to the captured values (``exchanges``
-    refilled in place; all skipped when ``whole_turn=False``: the
-    per-transition rollback keeps the records the turn has already set and
-    touches no history), ``current_state`` is reassigned. A restore leaves that
-    user message in place: the manager arms pop it.
-    Neither call raises beyond what ``copy.deepcopy`` raises. The one list of
-    what a turn can roll back lives here; the callers keep their own try shapes
-    (07ad3f8c/D-007, D-025).
+    Interface contract: ``capture(instance, whole_turn=True)`` records ``current_state`` and
+    deep-copies ``context.data`` and ``context.metadata``. The whole-turn form (the default)
+    also deep-copies ``context.working_memory``, keeps the three introspection records
+    ``last_extraction_response``, ``last_transition_decision`` and ``last_response_generation``
+    (references: a turn replaces them by assignment, never in place) and the conversation
+    history: a copy of ``exchanges`` and the ``summary`` as they stand at the capture (the
+    manager has already added the user message of a message turn). A copy and not a length,
+    because adding a reply trims the oldest exchanges into the summary. ``whole_turn=False`` is
+    the per-transition snapshot, which keeps none of these, so its restore leaves the records
+    the turn has set and the history alone.
+
+    ``restore(instance)`` puts the captured values back: ``data``, ``metadata`` and
+    ``exchanges`` are refilled in place, the rest rebound, ``current_state`` reassigned. A
+    restore leaves the turn's user message in place: the manager arms pop it. Neither call
+    raises beyond what ``copy.deepcopy`` raises. The one list of what a turn can roll back
+    lives here; the callers keep their own try shapes.
     """
 
     state: str

@@ -1,13 +1,13 @@
 """``RoleCatalog``: the host's objects behind the names a role uses.
 
-Layer ``engine`` (plan 32019baf; design record ``docs/agents_in_fsm.md``, signatures in
-``docs/api_reference.md``). A definition holds NAMES (``Role.model``, ``Role.tools``,
-``Role.approval``) and a role authorizes nothing; the catalog is where authority lives, and it is
-host code. It gives a connection name an ``LLMInterface``, a tool name a definition in one
-``ToolRegistry`` (the superset a role may narrow) and an approval name a ``HumanInTheLoop``. The
-host hands it to ``API(roles=)``, ``FSMManager(roles=)`` or ``MessagePipeline(roles=)`` (checked
-by ``check_roles``); ``API`` refuses a definition it cannot serve by the rules of
-``core/verify/roles.py`` (``engine/api/helpers.py`` ``_require_roles``).
+Design record ``docs/agents_in_fsm.md``, signatures in ``docs/api_reference.md``. A definition
+holds NAMES (``Role.model``, ``Role.tools``, ``Role.approval``) and a role authorizes nothing;
+the catalog is where authority lives, and it is host code. It gives a connection name an
+``LLMInterface``, a tool name a definition in one ``ToolRegistry`` (the superset a role may
+narrow) and an approval name a ``HumanInTheLoop``. The host hands it to ``API(roles=)``,
+``FSMManager(roles=)`` or ``MessagePipeline(roles=)`` (checked by ``check_roles``); ``API``
+refuses a definition it cannot serve by the rules of ``core/verify/roles.py``
+(``engine/api/helpers.py`` ``_require_roles``).
 
 Interface contract:
 
@@ -37,7 +37,7 @@ Interface contract:
        "approvals": {"name": "flagged" | "policy" | "none"}}
 
   ``None`` is unannotated (not ``False``); ``tools`` is ``{}`` with no registry. The approval mode
-  is DERIVED from the object (D-010): a policy gives ``policy`` (the host's predicate decides),
+  is DERIVED from the object: a policy gives ``policy`` (the host's predicate decides),
   a callback and no policy ``flagged``, neither ``none``.
 - ``built_interfaces() -> tuple[LLMInterface, ...]``: the interfaces built so far, one per distinct
   OBJECT, in order of first use; a snapshot read under the leaf lock, never behind a factory.

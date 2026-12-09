@@ -1,61 +1,53 @@
 """The primitive part of ``settle``: apply a tool in place after the turn committed.
 
-Layer ``engine`` (plan 31d45e86, step 7, roadmap Phase 1.3a, D-002: the engine runs primitives
-through ``call``). The call executor (``engine/kinds/call.py``) DECIDES in Pass 1 or on arrival:
-for a target that is a tool it writes ``call_result = {status: running, mode: primitive, ...,
-request}`` as handler-only turn data, which rolls back with the turn, and runs nothing. What
-runs the tool is ``settle`` (``calls.py``), after the turn committed, and it hands the record to
-this module. No frame is pushed and nothing is popped.
+The call executor (``engine/kinds/call.py``) DECIDES in Pass 1 or on arrival: for a target that
+is a tool it writes a ``running`` record of ``mode: primitive`` as handler-only turn data,
+which rolls back with the turn, and runs nothing. ``settle`` (``calls.py``) hands that record
+to this module after the commit. No frame is pushed and nothing is popped.
 
 Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id):
 
 - ``is_primitive_running(record, state_id)``: whether a value at a call state's result key is a
-  ``running`` record of ``mode: primitive`` that belongs to the state (``record_belongs``).
-- ``settle_primitive(api, root_id, frames, state, config, data, refuse) -> bool``: for such a
-  record at the top frame. ``True`` when the stack or the record changed (always: it ends the call
-  with a FINAL record). The steps, in this order and with no ``await`` between the marker and the
-  start of the tool:
+  ``running`` primitive record of that state.
+- ``settle_primitive(api, root_id, frames, state, config, data, refuse) -> bool``: applies such
+  a record at the top frame. ``True`` when it ended the call with a FINAL record; ``False``
+  when the conversation moved on during an approval ask (nothing written, nothing run). In this
+  order:
 
-  1. A record that already carries ``started`` is one whose tool was started and whose end never
-     landed (a cancel, a crash, a restore of a snapshot taken mid-run): the call ends
+  1. A record that already carries ``started`` is one whose tool was started and whose end
+     never landed (a cancel, a crash, a restore of a snapshot taken mid-run): the call ends
      ``failed/run_lost`` and the tool is NEVER run again. The outcome of that run is unknown.
-  2. Everything below is derived again from the PARENT's own definition and context, never from
-     the record (D-023 of plan baa37f40): the target (``chosen_target``), the primitive
-     (``resolve_primitive``), the inputs (``call_inputs``, which evaluates the expressions of a
-     mapping), the role and the approval flag (``requires_approval`` of the tool). A state that wears a role, a name that is not a
-     tool now, a missing source and an input that is missing or
-     does not fit the tool's parameter schema end the call with their reason and run nothing.
-  3. ``review`` (approval, see ``primitive_approval.py``) judges the call: no approver and a flagged
-     tool end ``approval_required``, an approver may be asked, a ``no`` ends ``approval_denied`` and a
-     cancel token set before or during the ask ends ``cancelled``; nothing ran and no marker exists.
-  4. The ``started`` marker is written (``update_context``: the record plus ``started: true``).
-     It is the durable fact that the run began; a restore of a snapshot taken after it finds it.
+  2. Target, primitive, inputs, role and approval flag are derived again from the PARENT's own
+     definition and context, never from the record. A state that wears a role, a name that is
+     not a tool now, a missing source, or an input that is missing or does not fit the tool's
+     parameter schema ends the call with its reason and runs nothing.
+  3. ``review`` (``primitive_approval.py``), the one approval gate, judges the call. A refusal
+     ends it ``approval_required``, ``approval_denied`` or ``cancelled`` with no marker; a
+     granted call runs with ``gated=True`` on the inputs the grant was bound to.
+  4. The ``started`` marker is written (``update_context``: the record plus ``started: true``),
+     the durable fact that the run began. There is no ``await`` between the marker and the
+     start of the tool.
   5. The tool runs ONCE through ``ToolSource.execute`` on a worker thread (``aoffload``), under
      the turn scope of the root (``event_scope``), so the tool seam of ``ToolRegistry.execute``
-     writes ``tool/call`` (fsynced before the body of a side-effecting tool) and ``tool/result``;
-     there is no second event path. The tool's own ``timeout_seconds`` is the only bound
-     (``max_steps`` and ``max_seconds`` of the call do not apply to a primitive).
-  6. ONE ``update_context`` writes the declared ``returns`` and the final record. ``returns`` maps
-     a parent key to a child output, and the outputs of a primitive are ``value`` and
-     ``value.<field>`` (the rest of the name is one key of a dict result, not a path). A parent key
-     may be internal only as the ``messages_key`` of an llm state of the definition: it takes a list
-     alone, and the record of such a call holds no ``value``. A declared
-     entry naming another output, a tool that returned ``None``, a field path on a result that is
-     no dict, and a field that is absent or ``None`` end ``failed/return_keys_missing`` and merge
+     writes ``tool/call`` and ``tool/result``; there is no second event path. The tool's own
+     ``timeout_seconds`` is the only bound (``max_steps`` and ``max_seconds`` of the call do
+     not apply).
+  6. ONE ``update_context`` writes the declared ``returns`` and the final record. ``returns``
+     maps a parent key to an output, and the outputs of a primitive are ``value`` and
+     ``value.<field>`` (the rest of the name is one key of a dict result, not a path). A parent
+     key may be internal only as the ``messages_key`` of an llm state of the definition: it
+     takes a list alone, and the record of such a call holds no ``value``. A declared entry
+     naming another output, a tool that returned ``None``, a field of a result that is no dict
+     and a field that is absent or ``None`` end ``failed/return_keys_missing`` and merge
      nothing. A declared return takes the WHOLE JSON-safe value; one over
-     ``MAX_PRIMITIVE_RETURN_CHARS`` characters of JSON ends the call the same way, with one WARNING
-     naming the sizes. The record's ``value`` is cut to ``MAX_RETURN_VALUE_CHARS``
-     (``bounded_value``). A failed tool ends ``failed`` with ``tool_timeout`` (it stopped
-     waiting: the outcome is unknown), ``inputs_missing`` (the arguments did not bind) or
-     ``unexpected_error``; the exception text never reaches the record.
-- A ``CancelledError`` (or any ``BaseException``) in step 5 propagates and leaves the record
-  ``running`` with the marker: the next entry ends it ``failed/run_lost`` and the tool keeps
-  running on its worker thread (the cancel hazard); a late result is dropped.
-- Approval (plan 31d45e86 step 8): ``primitive_approval.review`` runs between the derivation of the
-  inputs and the marker and is the one gate. A call that needs no ask runs as before; a granted one runs
-  with ``gated=True`` on the inputs the grant was bound to; a refusal ends the call with its reason
-  (``approval_required``, ``approval_denied``, ``cancelled``) and writes no marker; a call whose state
-  moved on during the ask is dropped with nothing written (``False``).
+     ``MAX_PRIMITIVE_RETURN_CHARS`` characters of JSON ends the call the same way, with a
+     WARNING naming the sizes. The record's ``value`` is cut (``bounded_value``). A failed tool
+     ends ``failed`` with ``tool_timeout`` (the engine stopped waiting: the outcome is
+     unknown), ``inputs_missing`` (the arguments did not bind) or ``unexpected_error``; the
+     exception text never reaches the record.
+- A ``CancelledError`` (or any ``BaseException``) while the tool runs propagates and leaves the
+  record ``running`` with the marker: the next entry ends it ``failed/run_lost``, the tool
+  keeps running on its worker thread and a late result is dropped.
 """
 
 from __future__ import annotations

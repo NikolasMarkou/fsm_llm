@@ -1,15 +1,14 @@
 """The ``event_log`` opt-in of ``API``: setup, the turn scope, the stream scope, the start
-record, the release of a finished conversation and the close.
+record, the stack and restore records, the release of a finished conversation and the close.
 
-Layer ``engine`` (plan 21e6f00d, step 7). These are MODULE-LEVEL functions taking the API, not
-a mixin called through ``self``, on purpose: the D-021 anchor of plan 07ad3f8c
-in ``conversation.py`` records that a ``self._helper()`` call resolves to a ``Mock`` under the
-``Mock(spec=API)`` unbound-self tests, which would then bind a scope or fail. The log is read with
-``getattr(api, "_event_log", None)`` for the same reason (``_event_log`` is an instance attribute,
-so such a double does not have it and counts as "log off"). With no log every function returns
-at once and binds nothing.
+These are MODULE-LEVEL functions taking the API, not a mixin called through ``self``, on
+purpose: a ``self._helper()`` call resolves to a ``Mock`` under the ``Mock(spec=API)``
+unbound-self tests, which would then bind a scope or fail. The log is read with
+``getattr(api, "_event_log", None)`` for the same reason (``_event_log`` is an instance
+attribute, so such a double does not have it and counts as "log off"). With no log every
+function returns at once and binds nothing.
 
-Interface contract (callers: ``conversation.py`` and ``lifecycle.py``; *api* is an ``API``):
+Interface contract (callers: the other ``engine/api`` modules; *api* is an ``API``):
     - ``open_event_log(event_log) -> (log, owned)``: ``None`` keeps the log off; an ``EventLog`` is
       shared and left open by ``close``; a ``str`` or ``os.PathLike`` makes an ``EventLog`` the API
       OWNS and closes; anything else is ``TypeError``. ``API.__init__`` assigns the pair to
@@ -42,26 +41,27 @@ Interface contract (callers: ``conversation.py`` and ``lifecycle.py``; *api* is 
       frame; the shared no-op context with the log off.
     - ``record_push(api, conversation_id, child_id, fsm_id, definition, depth, *, return_context,
       shared_context_keys, preserve_history)`` and ``record_pop(api, conversation_id, child_id,
-      fsm_id, merge_strategy, merged_keys, depth, *, parent_id, read_parent_state=True)``: append ``stack/push``
-      (``child_conversation_id``, ``fsm_id``, ``depth``, ``definition_ref`` to the full definition
-      blob, ``state_ref`` of the child's post-greeting state, ``return_context_ref`` (through
-      ``filter_context``), ``shared_context_keys``, ``preserve_history`` and the frame's lifetime
-      limits ``max_steps`` and ``max_seconds`` when it has them, from ``api.budget.logged_limits``;
-      a restore rebuilds the frame with the same limits and a fresh count) and ``stack/pop``
-      (``child_conversation_id``, ``fsm_id``, ``merge_strategy``, ``merged_key_count``, ``depth``,
-      ``state_ref`` of the parent *parent_id* after the merge, left out when ``read_parent_state`` is
-      False: the busy-lower-frame refusal of ``end_conversation`` merges nothing and must not wait
-      for the turn that holds the parent) under the PARENT frame, after the
-      stack changed and outside ``_stack_lock``: ``runtime.stores.stack.fold_stack`` rebuilds the
-      stack from them. A failed write is a WARNING, not an error: the stack already changed and
-      cannot be undone, and the poisoned writer refuses the next checkpoint. An optional field
-      that cannot be built (a blob or a state read that fails) is left out with a WARNING and the
-      event is still written; the fold refuses a frame it cannot restore from what is missing
-      (D-005 of plan 5a6a1f80: the writes stay best effort, the fold detects the gap).
+      fsm_id, merge_strategy, merged_keys, depth, *, parent_id, read_parent_state=True)``: append
+      ``stack/push`` (``child_conversation_id``, ``fsm_id``, ``depth``, ``definition_ref`` to the
+      full definition blob, ``state_ref`` of the child's post-greeting state,
+      ``return_context_ref`` (through ``filter_context``), ``shared_context_keys``,
+      ``preserve_history`` and the frame's lifetime limits ``max_steps`` and ``max_seconds`` when
+      it has them, from ``api.budget.logged_limits``; a restore rebuilds the frame with the same
+      limits and a fresh count) and ``stack/pop`` (``child_conversation_id``, ``fsm_id``,
+      ``merge_strategy``, ``merged_key_count``, ``depth``, ``state_ref`` of the parent
+      *parent_id* after the merge, left out when ``read_parent_state`` is False: the
+      busy-lower-frame refusal of ``end_conversation`` merges nothing and must not wait for the
+      turn that holds the parent) under the PARENT frame, after the stack changed and outside
+      ``_stack_lock``: ``runtime.stores.stack.fold_stack`` rebuilds the stack from them. A failed
+      write is a WARNING, not an error: the stack already changed and cannot be undone, and the
+      poisoned writer refuses the next checkpoint. An optional field that cannot be built (a blob
+      or a state read that fails) is left out with a WARNING and the event is still written; the
+      fold refuses a frame it cannot restore from what is missing.
     - ``record_context_update(api, conversation_id, child_id, delta)``: appends ``context/record``
       (``source: "update_context"``, ``delta_ref`` to ``engine.events.delta_blob``, ``keys`` the
-      written key names; ``engine.events.record_delta`` does the write) after ``API.update_context`` wrote the delta. A failed write RAISES
-      (``EventLogError``): the memory changed and the log did not, and the caller must know.
+      written key names; ``engine.events.record_delta`` does the write) after
+      ``API.update_context`` wrote the delta. A failed write RAISES (``EventLogError``): the
+      memory changed and the log did not, and the caller must know.
     - ``record_restored(api, conversation_id, restored_from, last_seq)``: appends the
       ``context/record`` (``source: "restore"``, ``restored_from: {conversation_id, seq?}``) with the
       state after every seed of ``restore_session``; the first event of the new log
@@ -85,9 +85,9 @@ Interface contract (callers: ``conversation.py`` and ``lifecycle.py``; *api* is 
       could not resolve, also at the top frame, so the next fold reports none. Results come after
       the record, so a resume that fails leaves the calls unresolved to be reported again. A failed
       write RAISES and the restore's own teardown ends the half-resumed conversation.
-    - Level ``shape`` (``log.stores_values`` False, plan 5a6a1f80): ``record_push``, ``record_pop``
-      and ``record_restored_frame`` build no definition, return context or state blob and write
-      the names, ids, counts and flags only; a ``definition`` blob is stored with its
+    - Level ``shape`` (``log.stores_values`` False): ``record_push``, ``record_pop`` and
+      ``record_restored_frame`` build no definition, return context or state blob and write the
+      names, ids, counts and flags only; a ``definition`` blob is stored with its
       ``RedactionKind`` for the user's hook at level ``values``.
     - ``release_event_writer(api, conversation_id)``: closes the writer of a finished root
       conversation (no file descriptor or lock stays with it). ``close_event_log(api)``: closes an

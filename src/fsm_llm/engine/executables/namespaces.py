@@ -1,4 +1,4 @@
-"""The executable namespaces (roadmap E2.3, contract C10; plan ace7a8c8 D-059; plan a555dcfe D-013).
+"""The executable namespaces.
 
 ``EXECUTABLE_KINDS`` (entry-point group ``fsm_llm.executable_kinds``) maps a document ``kind`` to
 the adapter factory that turns a parsed envelope into an ``Executable``: ``fsm``, ``strategy`` and
@@ -7,10 +7,10 @@ under two names). ``EXECUTABLE_SOURCES`` (group ``fsm_llm.executable_sources``) 
 to a zero-argument factory returning an iterable of ``Executable`` objects or envelope documents:
 how a package such as ``fsm_llm.agents`` declares its built-ins without the engine importing it.
 ``HANDLERS`` (group ``fsm_llm.handlers``) maps a handler name an executable requires to its FACTORY
-(called once per run, never a built handler: per-run state is
-never in a registry); ``fsm_llm.agents.run_hooks`` registers its run hooks at import.
-``PATTERN_AGENTS`` (``pattern_agents``, plan a555dcfe D-030) maps a built-in pattern id to the agent
-class ``create_agent`` builds for it: the one class table, filled by ``fsm_llm.agents`` at import.
+(called once per run, never a built handler: per-run state is never in a registry);
+``fsm_llm.agents.run_hooks`` registers its run hooks at import. ``PATTERN_AGENTS``
+(``pattern_agents``) maps a built-in pattern id to the agent class ``create_agent`` builds for it:
+the one class table, filled by ``fsm_llm.agents`` at import.
 
 Interface contract:
 
@@ -24,9 +24,9 @@ Interface contract:
 - ``namespace_resolver(handlers=None)`` is the ``(category, name) -> bool`` that
   ``load_executable(resolver=)`` takes: ``handlers`` are answered by the ``HANDLERS`` namespace,
   any other category (tools, callables, executables) is not judged here and answers True.
-- No namespace has an entry in ``pyproject.toml`` yet (E2.3 proper): a source registers by
-  an explicit ``EXECUTABLE_SOURCES.register(name, factory)`` call. The registries are plain
-  module constants, listed by the namespace test of ``tests/test_fsm_llm/test_names.py``.
+- No namespace has an entry in ``pyproject.toml``: a source registers by an explicit
+  ``EXECUTABLE_SOURCES.register(name, factory)`` call. The registries are plain module constants,
+  listed by the namespace test of ``tests/test_fsm_llm/test_names.py``.
 """
 
 from __future__ import annotations

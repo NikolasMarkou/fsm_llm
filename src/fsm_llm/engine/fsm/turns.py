@@ -1,10 +1,9 @@
-"""The turn path of ``FSMManager`` (``TurnsMixin``): the turn guard, the locked turn
-(an ``async def`` body, the sync names drive it through ``run_sync``), the lazy locked stream
-and the ERROR handlers.
+"""The turn path of ``FSMManager`` (``TurnsMixin``): the turn guard, the locked turn (an
+``async def`` body, the sync names drive it through ``run_sync``), the lazy locked stream and
+the ERROR handlers.
 
-Layer ``engine`` (plan d454fd62, step 78): split out of the old ``fsm_llm.fsm``; the
-method bodies are unchanged. The ``_lock`` then ``conv_lock`` order and the lazy
-``conv_lock`` of the nested stream closure are the contracts of the anchors below.
+The ``_lock`` then ``conv_lock`` order and the lazy ``conv_lock`` of the nested stream closure
+are the contracts of the anchors below.
 """
 
 from __future__ import annotations
@@ -183,10 +182,10 @@ class TurnsMixin:
     def _handlers_out_of_turn(self, conversation_id: str) -> Iterator[None]:
         """Mark ``conversation_id`` while handlers run with no turn in flight.
 
-        Contract: wraps the handler dispatch of ``update_conversation_context`` and
-        ``end_conversation``, which hold the gate and have no ``_active_turns`` entry; while
-        the mark is set ``_enter_turn`` refuses a turn on the id (``FSMError``). Takes no lock.
-        A nested dispatch (an END handler that calls ``update_context``) finds the mark
+        Contract: wraps the handler dispatches that hold the gate and have no ``_active_turns``
+        entry (``update_conversation_context``, ``end_conversation`` and the END pass of a failed
+        start); while the mark is set ``_enter_turn`` refuses a turn on the id (``FSMError``). Takes
+        no lock. A nested dispatch (an END handler that calls ``update_context``) finds the mark
         already set and leaves it to the outer call: only the call that set it clears it.
         """
         outermost = conversation_id not in self._out_of_turn_handlers

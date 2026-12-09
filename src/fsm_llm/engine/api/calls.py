@@ -1,53 +1,53 @@
-"""``settle``: what applies the record of a call state after the turn.
+"""``settle``: what applies the record of a ``call`` or ``synthesize`` state after the turn.
 
-Layer ``engine`` (plan baa37f40, step 12, D-023, roadmap E3.2). The call executor
-(``engine/kinds/call.py``) only DECIDES in Pass 1: it writes ``call_result = {status: running,
-..., mode: frame, request}`` as handler-only turn data, which rolls back with the turn. Pushing
-and popping a frame is the stack's, and the stack belongs to ``API``, so ``settle`` runs in the
+The executor of such a state only DECIDES (in Pass 1, or on arrival in the state): it writes a
+``running`` record as handler-only turn data, which rolls back with the turn. Pushing and
+popping a frame is the stack's, and the stack belongs to ``API``, so ``settle`` runs in the
 turn entries (``turn_entries.py``) after the manager released the conversation: at the START
-and the END of ``aconverse`` and ``aadvance``, at the START and at the NORMAL end of a stream
-(never in a stream ``finally``: an abandoned stream defers to the next entry's start). The
-executor also writes the request ON ARRIVAL (D-026), so the end settle of the arriving turn
-pushes the child and the next message goes to it.
+and the END of ``aconverse`` and ``aadvance``, at the START and at the NORMAL end of a stream.
+Never in a stream ``finally``: an abandoned stream defers to the next entry's start. A request
+written on arrival is therefore pushed in the arriving turn, and the next message goes to the
+child.
 
 Interface contract:
 
 - ``settle(api, root_id) -> Settled``: idempotent. Returns the greetings of the children it
-  pushed (a ``list`` of text, empty when it pushed none; ``changed`` is true when a round
-  pushed, popped or wrote a record); the caller joins them to the reply of its step (D-023
-  item 9, D-026 (4): the START greetings before it, the END greetings after it). A stack with no frame whose definition holds a call state costs one list copy.
-  It takes no wait on the conversation gate: it reads frames through ``FSMManager.peek_turn``
-  (no conversation lock) and does NOTHING while a turn of the frame is in flight. It is not
-  wait-free: a pop (``pop_fsm``) can wait behind a lock a thread holds, up to 30 seconds, and
-  the event log writes it makes are synchronous. A second driver on the same root while
-  one is settling is refused with ``FSMError`` (the root mark, released in ``finally``).
-- Rule (a), the pop: the top frame T sits above a parent P whose current state is a call state
-  with a ``running`` record of ``mode == frame`` (or T is in ``CallMarks.ending``): when T has
-  ended (its state has no transition) or its own lifetime budget is spent, ``API.pop_fsm`` pops
-  it with ONE merge of the declared ``returns`` and the final record. Rule (b), the push: T's
-  state is a call state with such a record and nothing is above: the child is pushed.
-- A kind other than ``call`` (``synthesize``, plan baa37f40 step 20, D-038) is applied through its
-  executor: when ``StateExecutor.serves_requests`` is set settle asks it ``aplan_push`` (a ``PushPlan``,
-  the final record of a refusal, or ``None``), ``arefusal``, ``on_child_turn`` and ``aplan_pop`` (the
-  one merge), with plain values from ``engine/kinds/requests.py``; the stack, the marks, the push,
-  the pop and every cancel rule stay here. ``StateExecutor.watches_outage`` takes the provider-error
-  position at the push (``CallMarks.errors``). An executor that does not serve requests is left alone.
-- Never trusts the record (D-023): the target, the inputs and the budgets are read from the
-  PARENT frame's own definition and context. A forged public ``call_result`` cannot name a
-  target the state does not declare.
-- The pop merges ``config.returns`` when the call declares it (every entry required: a missing
-  one is ``failed/return_keys_missing``); when it declares none, the output map the PUSHED target
-  carries (``ResolvedTarget.returns``, a strategy's ``results``, D-030): every non-None child
-  value under its parent key, a key the child never wrote simply absent, a key that is
-  internal-prefixed, secret-looking, a result key of the parent or a parent `handler_only_keys`
-  entry the child did not write by a handler (D-044) dropped with a WARNING. A
-  target settle cannot prove after a restart (no mark, another definition now) merges nothing.
-- Errors: ``FSMError`` for a second driver and for a pop the manager refuses (the next settle
-  retries); an ``LLMResponseError`` of the child's greeting is the FINAL record
-  ``failed/provider_error`` (the push rolled itself back; D-026 (6)); a ``CancelledError`` and
-  any other ``BaseException`` propagate and leave the record ``running``, which the next entry
-  re-requests. The END settle of a turn entry runs inside ``_settle_after`` (``turn_entries.py``):
-  an ``Exception`` of it never loses the committed turn's reply (D-026 (5)).
+  pushed (empty when it pushed none); the caller joins them to the reply of its step, the START
+  greetings before it and the END greetings after it. A stack with no frame whose definition
+  holds a settled state costs one list copy. It takes no wait on the conversation gate: it
+  reads frames through ``FSMManager.peek_turn`` (no conversation lock) and does NOTHING while a
+  turn of the frame is in flight. It is not wait-free: a pop (``pop_fsm``) can wait behind a
+  lock a thread holds (up to ``END_CONVERSATION_LOCK_TIMEOUT_SECONDS``), and its event log
+  writes are synchronous. A second driver on a root that is being settled is refused with
+  ``FSMError`` (the root mark, released in ``finally``).
+- Pop: the top frame T sits above a parent whose current state holds a ``running`` frame record
+  (or T is in ``CallMarks.ending``). When T has ended (its state has no transition) or its
+  lifetime budget is spent, ``API.pop_fsm`` pops it with ONE merge of the declared ``returns``
+  and the final record.
+- Push: the state of T holds a ``running`` record of ``mode: frame``: the child is pushed.
+- On a ``call`` state, a ``running`` record of ``mode: primitive`` is applied in place
+  (``primitive_run.py``); one of any other mode ends ``failed/unknown_target``; a frame
+  request on a state that wears a role ends ``failed/push_failed``.
+- Another settled kind (``synthesize``) is applied through its executor, and only when
+  ``StateExecutor.serves_requests`` is set: ``aplan_push`` (a ``PushPlan``, the final record of
+  a refusal, or ``None``), ``arefusal``, ``on_child_turn`` and ``aplan_pop`` (the one merge),
+  with plain values from ``engine/kinds/requests.py``. The stack, the marks, the push, the pop
+  and every cancel rule stay here. ``StateExecutor.watches_outage`` takes the provider-error
+  position at the push (``CallMarks.errors``).
+- The record is never trusted: the target, the inputs and the budgets are read from the PARENT
+  frame's own definition and context, so a forged ``call_result`` cannot name a target the
+  state does not declare.
+- What the pop merges: ``config.returns`` when the call declares it (every entry required: a
+  missing one is ``failed/return_keys_missing``); else the output map of the pushed target
+  (``ResolvedTarget.returns``): every non-None child value under its parent key, without the
+  keys ``pop_outcome._mapped_returns`` refuses. A target that cannot be proven after a restart
+  (no mark, another definition now) merges nothing.
+- Errors: ``FSMError`` for a second driver. An error of ``pop_fsm`` propagates (the next
+  settle retries). An ``LLMResponseError`` of the child's greeting becomes a FINAL ``failed``
+  record with the reason of the error (the push rolled itself back). ``CancelledError`` and any
+  other ``BaseException`` propagate and leave the record ``running``, which the next entry
+  requests again. The END settle of a turn entry runs inside ``_settle_after``
+  (``turn_entries.py``): an ``Exception`` of it never loses the reply of the committed turn.
 """
 
 from __future__ import annotations
@@ -107,8 +107,8 @@ _MAX_ROUNDS = 4 * DEFAULT_MAX_STACK_DEPTH
 class Settled(list[str]):
     """The greetings ``settle`` collected (a ``list`` of text, empty when it pushed none).
 
-    ``changed`` is true when a round pushed a child, popped one or wrote a record: the entry
-    that called ``settle`` saves the session again only then (D-026).
+    ``changed`` is true when a round pushed a child, popped one or wrote a record: the entry that
+    called ``settle`` saves the session again only then.
     """
 
     changed: bool = False
@@ -116,15 +116,15 @@ class Settled(list[str]):
 
 @dataclass
 class CallMarks:
-    """What settle remembers in memory, guarded by ``API._stack_lock`` (never persisted).
+    """What ``settle`` remembers in memory, guarded by ``API._stack_lock`` and never persisted.
 
     ``settling``: root ids with a settle in progress (the one-driver mark). ``ending``: ids of
-    child frames whose returns are merged and whose end was refused, so the retry pops them
-    with no second merge. ``pushed``: child frame id to the ``ResolvedTarget`` settle pushed,
-    the source of the identities of the final record (D-027; never the public record).
-    ``errors``: child frame id to the reader of the provider errors made since its push, taken
-    only for an executor with ``watches_outage`` (D-038). ``signals``: child frame id to the reader of its event-log signals since its push,
-    taken beside ``errors`` and only with a log (plan c720601d D-012); read once, at its end.
+    child frames whose returns are merged and whose end was refused, so the retry pops them with
+    no second merge. ``pushed``: child frame id to the ``ResolvedTarget`` settle pushed, the
+    source of the identities of the final record (never the public record). ``errors``: child
+    frame id to the reader of the provider errors made since its push, taken only for an
+    executor with ``watches_outage``. ``signals``: child frame id to the reader of its event-log
+    signals since its push, taken beside ``errors`` and only with a log; read once, at its end.
     """
 
     settling: set[str] = field(default_factory=set)
@@ -199,8 +199,9 @@ def _settled_state(frame: FSMStackFrame, state_id: str) -> State | None:
 
 
 def _is_request(record: Any, state_id: str) -> TypeGuard[dict[str, Any]]:
-    """A ``running`` record of frame mode that belongs to the call state ``state_id`` (D-025):
-    the only record settle applies. A record another call state wrote is never applied."""
+    """A ``running`` record of frame mode that belongs to the state ``state_id``: the only record
+    settle pushes for. A record another state wrote is never applied.
+    """
     return (
         record_belongs(record, state_id)
         and record.get("status") == Status.RUNNING.value
@@ -457,7 +458,7 @@ async def _try_push_requested(
     state: State,
     greetings: list[str],
 ) -> bool:
-    """The push of a kind settle does not judge itself: its executor plans it (D-038)."""
+    """The push of a kind settle does not judge itself: its executor plans it."""
     top = frames[-1]
     executor = executor_for(state, api._executors)
     result_key = kind_of(state).result_key(state)

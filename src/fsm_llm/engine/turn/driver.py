@@ -1,9 +1,6 @@
-"""The turn drivers of ``MessagePipeline`` (``DriverMixin``): one turn or streamed turn (each an
-async body, the sync names are wrappers over it), for a message (``process``) or without one
-(``advance``).
-
-Layer ``engine`` (plan d454fd62, step 79): split out of the old ``fsm_llm.pipeline``; the
-method and function bodies are unchanged.
+"""The turn drivers of ``MessagePipeline`` (``DriverMixin``): one turn or streamed turn, for a
+message (``process``) or without one (``advance``). Each is an async body; the sync names are
+wrappers over it.
 """
 
 from __future__ import annotations
@@ -132,14 +129,14 @@ class DriverMixin(_PipelineSurface):
         self, instance: FSMInstance, user_message: str | None, conversation_id: str
     ) -> _TurnRecord:
         """Run one turn of the current state: the single turn body, an ``async def`` that
-        ``process`` and ``advance`` drive through ``run_sync`` (it has no sync name: the
-        anchors below name it).
+        ``process`` and ``advance`` drive through ``run_sync``.
 
-        Contract: ``user_message`` is the user's text, or ``None`` for a turn
-        with no user message. ``process`` is the entry for a message,
-        ``advance`` the entry for ``None``. Returns the ``_TurnRecord`` of a
-        successful turn; on failure the pre-turn snapshot is restored as
-        described below and the exception propagates.
+        Contract: ``user_message`` is the user's text, or ``None`` for a turn with no user message.
+        Returns the ``_TurnRecord`` of a successful turn; on failure the exception propagates after
+        a rollback. An ``Exception`` of the PRE_PROCESSING handlers, the POST_PROCESSING handlers
+        or Pass 2, and a cancel or an interrupt anywhere, restore the whole pre-turn snapshot. An
+        ``Exception`` of Pass 1 keeps what Pass 1 committed and restores only the two introspection
+        records.
         """
         # DECISION plan-2026-09-30T062855-07ad3f8c/D-007
         # One turn body for a message turn and a message-free step. Do NOT add
@@ -398,16 +395,12 @@ class DriverMixin(_PipelineSurface):
     async def _stream_turn(
         self, instance: FSMInstance, user_message: str | None, conversation_id: str
     ) -> AsyncGenerator[str, None]:
-        """Run one turn of the current state, streaming Pass 2: the single
-        stream turn body (an async generator; the sync stream is ``iterate_sync`` over it).
+        """Run one turn of the current state, streaming Pass 2: the single stream turn body (the sync
+        stream is ``iterate_sync`` over it).
 
-        Contract: ``user_message`` is the user's text, or ``None`` for a turn
-        with no user message. ``process_stream`` is the entry for a message,
-        ``advance_stream`` the entry for ``None``. Yields the reply chunks. On
-        an ``Exception``, a cancel, a ``KeyboardInterrupt`` or a ``SystemExit`` the
-        pre-turn snapshot is restored as described below and the exception
-        propagates; ``GeneratorExit`` restores nothing. The
-        entries wrap it in ``_logged_as`` (the logger context is bound per step).
+        Contract: ``user_message`` is the user's text, or ``None`` for a turn with no user message.
+        Yields the reply chunks. The rollback rules are those of ``_run_turn``; ``GeneratorExit``
+        (a consumer that stopped) restores nothing. The entries wrap it in ``_logged_as``.
         """
         # DECISION plan-2026-09-30T062855-07ad3f8c/D-025
         # One STREAM turn body for a message turn and a message-free step,

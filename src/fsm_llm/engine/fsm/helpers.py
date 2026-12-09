@@ -1,8 +1,5 @@
-"""Module-level helpers of ``FSMManager``: the caller-visible context filter, the
-logger-binding decorator, the turn-failure mapping and the conversation lookup.
-
-Layer ``engine`` (plan d454fd62, step 78): split out of the old ``fsm_llm.fsm``; the
-function bodies are unchanged.
+"""Module-level helpers of ``FSMManager``: the caller-visible context filter, the logger-binding
+decorator, the turn-failure mapping and the conversation lookup.
 """
 
 from __future__ import annotations
@@ -140,18 +137,16 @@ def _conversation_entry(
 ) -> tuple[FSMInstance, TurnGate | None]:
     """The instance and the per-conversation lock of ``conversation_id``.
 
-    Interface contract: the CALLER HOLDS ``manager._lock`` (the lookup reads
-    ``instances`` and ``_conversation_locks`` and takes no lock of its own, so
-    the ``_lock -> conv_lock`` order is the caller's). A module function, not a
-    method, so the nested ``_stream`` closure of ``_open_locked_stream`` can
-    use it without a ``self._helper`` dispatch (4c63deac/D-002). Raises
-    ``FSMError("Conversation <id> not found")`` for an unknown conversation.
-    ``missing_lock`` is what an instance with no lock means (a broken
-    create-together / remove-together invariant, L11), and each caller keeps
-    the policy it had: ``"raise"`` an ``FSMError`` (reads, ``update_conversation_context``),
-    ``"keyerror"`` a bare ``KeyError`` (the turn and stream bodies), ``"unlocked"``
-    returns ``None`` for the lock and the caller proceeds without it
-    (``set_conversation_state``, ``end_conversation``).
+    Interface contract: the CALLER HOLDS ``manager._lock`` (the lookup reads ``instances`` and
+    ``_conversation_locks`` and takes no lock of its own, so the ``_lock -> conv_lock`` order is
+    the caller's). A module function, not a method, so the nested ``_stream`` closure of
+    ``_open_locked_stream`` can use it without a ``self._helper`` dispatch. Raises
+    ``FSMError("Conversation <id> not found")`` for an unknown conversation. ``missing_lock`` says
+    what an instance with no lock means (the two are created and removed together, so this is a
+    broken invariant): ``"raise"`` an ``FSMError`` (reads, ``update_conversation_context``),
+    ``"keyerror"`` a bare ``KeyError`` (the turn and stream bodies), ``"unlocked"`` returns
+    ``None`` for the lock and the caller proceeds without it (``set_conversation_state``,
+    ``end_conversation``).
     """
     if conversation_id not in manager.instances:
         raise _not_found(conversation_id)
@@ -182,7 +177,7 @@ def _require_registered(
     (ended, or ended and started again under the id). Takes NO lock: ``end_conversation``
     removes the instance while it holds the gate, so a read here is ordered after the
     removal, and taking ``_lock`` under ``conv_lock`` would invert the ``_lock -> conv_lock``
-    order (D-005 of plan 9925aa3a).
+    order.
     """
     if manager.instances.get(conversation_id) is not instance:
         raise _not_found(conversation_id)

@@ -1,27 +1,28 @@
-"""The executable protocol and its errors (roadmap E2.1, contract C11; plan ace7a8c8 D-059).
+"""The executable protocol and its errors.
 
-An *executable* is anything that can be run by id under a ``RunContext``: an FSM-body
-document (``fsm``, ``strategy``, ``procedure`` kinds, served by ``FsmBodyExecutable``) or, later,
-a code-backed built-in. This module holds the two Protocols, the errors, one default and the two
-checks every adapter makes before a run (``check_input_keys``, ``require_callables``).
+An *executable* is anything that can be run by id under a ``RunContext``: an FSM-body document
+(``fsm``, ``strategy``, ``procedure`` kinds, served by ``FsmBodyExecutable``) or code
+(``CodeBackedExecutable`` and the adapters of other packages). This module holds the two
+Protocols, the errors, one default and the two checks every adapter makes before a run
+(``check_input_keys``, ``require_callables``).
 
 Interface contract:
 
 - ``Executable`` (a runtime-checkable Protocol): ``id``, ``kind``, ``version``, ``contract``,
   ``requires``, ``capabilities``, ``lifecycle``, ``template_identity`` (the digest of the
-  canonical envelope, ``None`` is never allowed here: a code-backed built-in states its own);
+  canonical envelope, never ``None``: a code-backed built-in states its own);
   ``instantiate(options=None, variables=None) -> Instance``; ``run(inputs, *, context)`` (the
   default instance's run, a sync name) and ``arun(inputs, *, context)`` (the one body).
 - ``Instance`` (a Protocol): ``record`` (the instantiation record, ``{"options", "variables"}``),
   ``instance_identity`` (``None`` when the body has no static instance), ``run`` and ``arun``
   as above. An instance is built per run and is never retained by a registry.
 - Both ``run`` and ``arun`` return a ``fsm_llm.core.results.RunResult`` and raise
-  ``ValueError`` for an input key the contract does not declare (before any model call).
+  ``ValueError`` for an input key the contract does not declare (before any model call). There
+  is no ``resume``.
 - Errors, all ``ExecutableError`` (``FSMError``, the root of ``core.definitions.executable``):
   ``ExecutableNotFoundError`` (no such id or version), ``ExecutableCollisionError`` (a duplicate
   ``(id, version)`` or alias clash), ``ExecutableKindError`` (a kind with no adapter),
   ``ExecutableEvictedError`` (a template identity is neither current nor retained; names it).
-  ``resume`` is carried to phase S.
 - ``check_input_keys(executable_id, inputs, allowed)``: ``ValueError`` for an input key not in
   *allowed* and for any key with an internal prefix (a caller input is data, never an engine key);
   ``require_callables(executable_id, required, registry)``: ``ExecutableError`` naming the

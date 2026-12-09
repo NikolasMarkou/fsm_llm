@@ -1,51 +1,49 @@
 """Approval inside the ``call`` form: the one gate of a tool a ``call`` state applies in place.
 
-Layer ``engine`` (plan 31d45e86, step 8, roadmap Phase 1.3b; contract in ``AGENTS.md``, "Approval
-of a primitive"). ``settle_primitive`` (``primitive_run.py``) asks ``review`` before it starts a
-tool. There is no second place that decides whether a tool may run.
+``settle_primitive`` (``primitive_run.py``) asks ``review`` before it starts a tool. There is no
+second place that decides whether such a tool may run (contract: ``AGENTS.md``, "Approval of a
+primitive").
 
 Interface contract (``api`` is an ``API``; the approver is ``API(approver=)``, a
-``fsm_llm.policy.HumanInTheLoop`` or anything shaped like one, ``engine.kinds.primitives.check_approver``):
+``fsm_llm.policy.HumanInTheLoop`` or anything shaped like one,
+``engine.kinds.primitives.check_approver``):
 
-- ``review(api, root_id, top, state, config, record, data, target, flagged, inputs) -> Review``.
-  ``flagged`` is ``requires_approval`` of the tool definition, ``inputs`` the resolved inputs
-  (``call_inputs``) and ``data`` the raw context both were read from. The verdict is a ``Review``:
+- ``review(api, root_id, top, state, config, record, data, target, flagged, inputs) ->
+  Review``. ``flagged`` is ``requires_approval`` of the tool definition, ``inputs`` the
+  resolved inputs and ``data`` the raw context both were read from. The verdict:
 
-  - ``Review.run`` (``inputs`` set): run the tool now. ``gated`` says an approver granted this exact
-    call (the tool then runs with ``gated=True``); ``inputs`` are the ones the grant was bound to.
-  - ``Review.refuse`` (``reason`` set): do not run it; write the final ``failed`` record with that
-    reason. ``approval_required``: nobody can decide (no approver, an approver with neither a policy
-    nor a callback, a policy or a callback that raised, inputs that cannot be digested);
-    ``approval_denied``: the approver said no (a strict ``True`` is the only yes; a timeout of the
-    approver is a denial); ``cancelled``: the run's cancel token was set before or during the ask.
-  - ``Review.stale``: the world moved on during the ask (another turn started, the state, the stack
+  - run (``inputs`` set): run the tool now. ``gated`` says an approver granted this exact call;
+    ``inputs`` are the ones the grant was bound to.
+  - refuse (``reason`` set): do not run it; write the final ``failed`` record with that reason.
+    ``approval_required``: nobody can decide (no approver, an approver with neither a policy
+    nor a callback, a policy or a callback that raised, inputs that cannot be digested).
+    ``approval_denied``: the approver said no (a strict ``True`` is the only yes; a timeout of
+    the approver is a denial). ``cancelled``: the run's cancel token was set before or during
+    the ask.
+  - stale: the conversation moved on during the ask (another turn started, the state, the stack
     or the record changed, or the inputs now resolve to another call): write NOTHING and run
     nothing; the next entry judges the state afresh and asks again if it must.
 
-  There is no ``await`` between the end of ``review`` and the ``started`` marker, and a call that
-  needs no ask (no approver and an unflagged tool, an approver that does not gate it) never
-  suspends in ``review``.
-- The decision which call is asked about (one predicate, as ``HitlGateMixin._approval_predicate``
-  of the agents): no approver and a flagged tool is ``approval_required``; with an approver that
-  has a POLICY the policy alone decides (it may gate an unflagged tool and it may let a flagged
-  one run, exactly as for the agents); with a callback and no policy the flag decides; an approver
-  with neither refuses a flagged tool and ignores an unflagged one. A gated call with no callback is
+  There is no ``await`` between the end of ``review`` and the ``started`` marker, and a call
+  that needs no ask never suspends in ``review``.
+- Which call is asked about: with no approver, a flagged tool is ``approval_required``; an
+  approver with a POLICY lets the policy alone decide (it may gate an unflagged tool and let a
+  flagged one run); with a callback and no policy the flag decides; an approver with neither
+  refuses a flagged tool and ignores an unflagged one. A gated call with no callback is
   ``approval_required``.
 - ``ApprovalGrant(digest)``: the in-memory token of ONE granted call. ``call_digest(tool,
   inputs, conversation_id, state_id)`` is the sha256 of their canonical JSON; ``redeem(digest)``
-  is true once, for the same digest only. A grant is made by ``review`` after the approver said
-  yes, redeemed by ``review`` against the call freshly derived from the context AFTER the ask, and
-  never stored: not in the context, not in the record, not in a snapshot, not in an event.
+  is true once, for the same digest only. ``review`` makes a grant after the approver said yes,
+  redeems it against the call derived again from the context AFTER the ask, and never stores
+  it: not in the context, the record, a snapshot or an event.
 
 The ask. The policy and the callback run on a worker thread (``aoffload``, so a human wait never
-blocks the loop) inside the turn scope of the root (``event_scope``), so ``HumanInTheLoop`` writes
-``approval/request`` and ``approval/outcome`` through the tool-observer seam, evidence only. The
-approver is handed COPIES of the call and the context (a callable that mutates them changes
-nothing the tool receives). It runs after the turn committed and outside the conversation gate;
-its wall time is not charged to the tool's timeout (the tool starts after it). A host's run loop
-``max_seconds`` still counts it unless the call state is in ``seconds_exempt_states``. What the
-approver is shown is what ``HumanInTheLoop.request_approval`` shows, raw parameters and a filtered
-context summary; nothing of it is added to a model prompt and the model never sees the ask.
+blocks the loop) inside the turn scope of the root, so ``HumanInTheLoop`` writes
+``approval/request`` and ``approval/outcome``, as evidence only. The approver is handed COPIES
+of the call and the context (a callable that mutates them changes nothing the tool receives). It
+runs after the turn committed and outside the conversation gate; its wall time is not charged to
+the tool's timeout. A run loop's ``max_seconds`` still counts it unless the call state is in
+``seconds_exempt_states``. Nothing of the ask enters a model prompt.
 """
 
 from __future__ import annotations

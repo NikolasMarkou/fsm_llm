@@ -1,11 +1,11 @@
-"""The engine's side of the event log: the state blob and the turn boundary (plan 21e6f00d).
+"""The engine's side of the event log: the state blob and the turn boundary.
 
-Layer ``engine``. ``FSMManager`` calls ``open_turn``, ``abegin_turn`` and ``aend_turn`` around every turn it
-runs (``engine/fsm/turns.py``), so the pipeline bodies and their anchors are not edited; the
-``API`` calls ``record_state`` for the records it writes out of any turn
-(``engine/api/events.py``). With no scope bound (``runtime.current_scope()`` is ``None``,
-the log is off) ``open_turn`` is one ``ContextVar`` read and returns ``None``, and ``aend_turn(None, ...)``
-returns at once: nothing is built, nothing is written.
+``FSMManager`` calls ``open_turn``, ``abegin_turn`` and ``aend_turn`` around every turn it runs
+(``engine/fsm/turns.py``), so the log's boundary is not in the pipeline; the ``API`` calls
+``record_state`` for the records it writes out of any turn (``engine/api/events.py``). With no
+scope bound (``runtime.current_scope()`` is ``None``, the log is off) ``open_turn`` is one
+``ContextVar`` read and returns ``None``, and ``aend_turn(None, ...)`` returns at once: nothing
+is built, nothing is written.
 
 Interface contract:
     - ``state_blob(instance, definition) -> dict``: the JSON-safe state of one conversation:
@@ -13,9 +13,9 @@ Interface contract:
       context through ``filter_context``, so secret-looking values are redacted),
       ``conversation_history`` and ``conversation_summary`` as they are,
       ``working_memory`` (buffers through ``filter_context``) and ``hidden_buffers``,
-      ``provenance``, and ``internal``: the completion transcript and response format values of
-      the definition's own llm states and NOTHING else (see the D-009 anchor). The
-      caller holds the instance's ``conv_lock`` or owns the instance.
+      ``provenance``, and ``internal``: the values of ``declared_internal_keys`` and NOTHING
+      else (see the anchor there). The caller holds the instance's ``conv_lock`` or owns the
+      instance.
     - ``open_turn(manager, conversation_id, message) -> TurnHandle | None``, ``abegin_turn(handle)``
       and ``aend_turn(handle, error_type)``: ``open_turn`` runs with ``conv_lock`` held, BEFORE
       the user message is added, and builds the pre-turn state blob ON THE LOOP (it reads the live
@@ -34,18 +34,17 @@ Interface contract:
       ``rolled_back`` when the end state blob equals the start one (same ``state_ref``, the blobs
       are content addressed) and ``abandoned`` when it does not (a partial Pass-1 commit that
       the pipeline keeps by contract). The compare covers the whole blob, history and summary
-      included, so a failed turn whose only surviving change is in the history (the trim of old
-      exchanges into the summary is deferred to the reply, so this needs a reply added before
-      a later failure; not reproduced) would read ``abandoned``: the label is state-faithful.
+      included, so a failed turn whose only surviving change is in the history would read
+      ``abandoned``: the label is state-faithful.
     - ``record_budget_spent(error)``: append one ``decision`` event (``kind: "budget_spent"``,
       ``budget``, ``limit``, ``steps_done`` and nothing else) for a turn the lifetime budget
       refused (``fsm.budget.TurnBudget``); no-op with no scope bound, a WARNING when the write
       fails, called by the turn path after the manager lock is released.
     - ``delta_blob(delta, definition) -> dict``: the log-safe form of an out-of-turn context write
       (``API.update_context``): ``{"context": ..., "internal": ...}``. ``context`` holds the
-      public keys through ``filter_context``; ``internal`` only the keys the definition's
-      llm states declare (the D-009 allow-list), nothing else; a ``None`` value stays
-      ``None`` (the write keeps the key with value ``None``).
+      public keys through ``filter_context``; ``internal`` only the keys of
+      ``declared_internal_keys``, nothing else; a ``None`` value stays ``None`` (the write keeps
+      the key with value ``None``).
     - ``record_delta(manager, scope, child_id, delta, *, source) -> int``: append the
       ``context/record`` of an out-of-turn write to conversation *child_id* under *scope*: ``source``,
       ``keys`` (the written key names, sorted) and ``delta_ref`` (the ``delta_blob`` of the
@@ -63,12 +62,12 @@ Interface contract:
       ``stack/push`` (the child's post-greeting state) and ``stack/pop`` (the parent's
       post-merge state) producers use it.
 
-Privacy (plan 5a6a1f80, row 1.11a): at level ``shape`` (``log.stores_values`` is False) no
-producer here STORES a blob. A turn keeps the DIGEST of its start and end state (``_ref``) so
-``rolled_back`` and ``abandoned`` stay distinct, and the digest is never written (the log drops
-every ``*_ref``); ``abegin_turn`` stores no user message, ``record_delta`` no delta. ``record_state``
-still BUILDS the state blob at ``shape`` (``_read_state_blob`` always runs ``state_blob``, once per
-start, restore, fork or resume) to read ``current_state`` from it, and then drops it. At level
+Privacy: at level ``shape`` (``log.stores_values`` is False) no producer here STORES a blob. A
+turn keeps the DIGEST of its start and end state (``_ref``) so ``rolled_back`` and
+``abandoned`` stay distinct, and the digest is never written (the log drops every ``*_ref``);
+``abegin_turn`` stores no user message, ``record_delta`` no delta. ``record_state`` still BUILDS
+the state blob at ``shape`` (``_read_state_blob`` always runs ``state_blob``, once per start,
+restore, fork or resume) to read ``current_state`` from it, and then drops it. At level
 ``values`` every blob is stored with its ``RedactionKind`` for the user's hook.
 
 Imports ``core``, ``runtime`` and ``engine.fsm.snapshots`` only; never the pipeline or the API.
@@ -136,11 +135,13 @@ class TurnHandle:
 
 
 def declared_internal_keys(definition: FSMDefinition) -> tuple[str, ...]:
-    """The internal context keys the definition's own states declare (transcript and format).
+    """The internal context keys the log and a restore may carry for *definition*: the
+    transcript and response format keys of its llm states, and the visit counter when the
+    definition counts visits.
 
     Read through the kind registry (``kind_of(state).config_field``), so the engine never
     names a kind config. Order is the definition's, duplicates dropped; empty for a definition
-    with no llm state.
+    with neither.
     """
     # DECISION plan-2026-11-17T100529-21e6f00d/D-009
     # The log carries internal keys ONLY by this allow-list, read from the running definition

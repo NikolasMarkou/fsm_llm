@@ -1,10 +1,5 @@
-"""Bulk extraction of the conversation kind (``ConversationBulkMixin``): the one call that
-extracts every field of a state from its extraction instructions.
-
-Layer ``engine`` (plan d454fd62): split out of the old ``fsm_llm.pipeline`` at step 79 and moved
-here at step 80 (D-030), where the conversation executor owns it. The method and function bodies
-are unchanged except that a service of the pipeline is read as ``self._services.<name>`` (the
-``_PipelineServices`` protocol, ``engine/kinds/services.py``) instead of ``self.<name>``.
+"""Bulk extraction of the conversation kind (``ConversationBulkMixin``): one call that extracts
+whatever a state's ``extraction_instructions`` describe.
 """
 
 from __future__ import annotations
@@ -54,28 +49,22 @@ class ConversationBulkMixin(_ConversationSurface):
         state: State,
         conversation_id: str,
     ) -> dict[str, Any]:
-        """Bulk-extract data when a state has extraction_instructions but no
-        explicit required_context_keys or field_extractions.
+        """One bulk call over the state's ``extraction_instructions``.
 
-        Uses a single LLM call with a simple prompt to extract whatever
-        data the instructions describe.  Returns a dict of extracted
-        key-value pairs (may be empty).
+        Returns the extracted key-value pairs (may be empty), without empty values and without the
+        keys this channel may not write: handler-only, internal-prefixed, secret-looking and the
+        agent marker.
 
-        ``user_message`` of ``None`` (a turn with no user message) builds the
-        prompt from the context the state may read and the recent
-        conversation instead of a message; the request carries ``None``
-        (the LLM layer sends the neutral instruction), never ``""`` (an empty
-        string is a message the user sent empty, D-044).
+        ``user_message`` of ``None`` (a turn with no user message) builds the prompt from the
+        context the state may read and the recent conversation; the request carries ``None`` (the
+        LLM layer sends the neutral instruction), never ``""``, which is a message the user sent
+        empty.
 
-        Failure: any exception from the call is swallowed here (a WARNING) and
-        the return is the ``_BulkFailed`` marker, so a turn goes on with
-        ``extraction_failed=True``. That includes the ``LLMResponseError`` that
-        ``extract_bulk_data`` raises for a reply cut off at ``max_tokens`` that
-        is not valid JSON: the turn does NOT fail. A cut reply that still
-        parses is committed as is. Neither case is recorded in the cut-off
-        record (``record_cut_off``): only Pass-2 replies, field extractions and
-        llm-state calls are (D-025); a bulk cut stays unflagged
-        (CHANGELOG Known open).
+        Failure: any exception from the call is a WARNING and the return is the ``_BulkFailed``
+        marker, so the turn goes on with ``extraction_failed=True``. That includes the
+        ``LLMResponseError`` for a reply cut off at ``max_tokens`` that is not valid JSON: the turn
+        does NOT fail. A cut reply that still parses is committed as is. Neither case enters the
+        cut-off record (``record_cut_off``).
         """
         log = logger.bind(conversation_id=conversation_id)
         prompt_context: dict[str, Any] | None = None

@@ -1,12 +1,11 @@
 """FSM stacking of ``API`` (``StackMixin``): ``push_fsm``, ``pop_fsm``, the context merge on pop,
-the top-of-stack resolver, and the two public stack types ``FSMStackFrame`` and ``ContextMergeStrategy``.
+the top-of-stack resolver, and the two public stack types ``FSMStackFrame`` and
+``ContextMergeStrategy``.
 
-Layer ``engine`` (plan d454fd62, step 81): split out of the old ``fsm_llm.api``; the method bodies
-are unchanged. ``_stack_lock`` is a plain non-reentrant ``Lock``, never held across an ``FSMManager``
-call or an await (the anchors below). ``apush_fsm`` is the one push body (plan baa37f40, step 9) and
-``push_fsm`` its ``run_sync`` wrapper. The depth check, the child's initial context and the cleanup
-of a failed push are ``PushSupportMixin`` (``push_support.py``, plan 32019baf step 3), which
-``StackMixin`` inherits.
+``_stack_lock`` is a plain non-reentrant ``Lock``, never held across an ``FSMManager`` call or
+an await (the anchors below). ``apush_fsm`` is the one push body and ``push_fsm`` its
+``run_sync`` wrapper. The depth check, the child's initial context and the cleanup of a failed
+push are ``PushSupportMixin`` (``push_support.py``), which ``StackMixin`` inherits.
 """
 
 from __future__ import annotations
@@ -276,7 +275,7 @@ class StackMixin(PushSupportMixin):
         On ``ConversationBusyError`` (ending the child was refused) the frame stays, but the
         parent may already hold the merged return keys; a retry merges again. An end that fails
         AFTER the teardown (an END handler raised) drops the frame, logs the pop and releases its
-        runs, marks and temp definitions, then raises that error.
+        call marks and temp definitions, then raises that error.
         """
         # DECISION plan_2026-05-29_d9092060/D-001 [STALE]
         # Narrow lock scope: snapshot frame references under _stack_lock, then release

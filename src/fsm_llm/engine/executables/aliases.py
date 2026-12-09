@@ -1,4 +1,4 @@
-"""Weighted aliases (roadmap E2.2): one name served by several versions, deterministically.
+"""Weighted aliases: one name served by several versions, deterministically.
 
 An alias maps a name to routes ``{version label or template identity: weight}``. Which route a
 conversation takes is a pure function of the experiment name and the conversation id, so an
@@ -14,13 +14,13 @@ Interface contract:
   violation is a ``ValueError``. The spec keeps the routes sorted by key.
 - ``is_template_identity(key)``: true for a 64-character lowercase hex string (a template
   identity); any other key is a version label.
-- ``pick_route(spec, experiment, conversation_id) -> str``: a one-route alias returns its key
-  with no seed; otherwise both seeds are required (``ValueError``: an unseeded roll would not be
-  reproducible). The draw is the first 64 bits of ``sha256(f"{experiment}:{conversation_id}")``
-  as a fraction of 2**64 scaled by the total weight over the cumulative weights of the sorted
-  routes. A zero-weight route is never picked.
+- ``pick_route(spec, experiment, conversation_id) -> str``: an alias with one route of positive
+  weight returns its key with no seed; otherwise both seeds are required (``ValueError``: an
+  unseeded roll would not be reproducible). The draw is the first 64 bits of
+  ``sha256(f"{experiment}:{conversation_id}")`` as a fraction of 2**64 scaled by the total weight
+  over the cumulative weights of the sorted routes. A zero-weight route is never picked.
 
-Plan ace7a8c8 D-059. Pure functions: no lock, no clock, no randomness.
+Pure functions: no lock, no clock, no randomness.
 """
 
 from __future__ import annotations

@@ -1,28 +1,23 @@
 """The records of a ``call`` (and ``synthesize``) state: shape, ownership, refusal and commit.
 
-Layer ``engine`` (plan 32019baf, step 16: a pure move out of ``call.py``, which had come within the
-headroom of the module-size cap; every body below is byte-identical to the one it replaces).
-``call.py`` (the ``CallExecutor``) decides WHAT a call state writes; this module holds the pieces
-that build, judge and commit a record. The names are importable from here only, never from
-``call.py`` (no shim).
+``call.py`` (``CallExecutor``) decides WHAT a call state writes; this module builds, judges
+and commits the record. Import these names from here, never through ``call.py``.
 
 Interface contract:
 
 - ``bounded_value(value)``: a JSON-safe copy of a value a primitive (a tool) returns, capped at
-  ``MAX_RETURN_VALUE_CHARS`` (8000: a text is cut with a marker, a larger container becomes a
-  one-line marker). It is what the RECORD of a primitive call holds (prompts show it); the
-  declared ``returns`` take the whole value, up to ``MAX_PRIMITIVE_RETURN_CHARS``.
-- ``record_belongs(record, state_id)``: whether a value at a call state's result key is a record of
-  ``state_id`` (the one ownership rule of the executor and of ``settle``).
-- ``is_own_record(record, state_id)``: whether a value at a call state's result key is a record
-  the state ITSELF stamped (an unstamped record is nobody's); the state transition blanks such a record (sets
-  it to ``None`` in place) when the state is entered again by a transition.
-- ``_identities(resolved)``: the ``template_identity`` and ``instance_identity`` keys of a record;
-  private to the ``engine.kinds`` package (``call.py`` reads it for the request writers).
-- ``record_response(result_key, record)``, ``final_record(...)``, ``refuse(...)``,
-  ``commit_arrival(...)``, ``chosen_target(config, data)``: the shared builders and the commit of
-  the executors of the kinds that resolve a target (``CallExecutor``, ``SynthesizeExecutor``) and
-  of ``settle``; each docstring below states its contract.
+  ``MAX_RETURN_VALUE_CHARS``. It is what the RECORD of a primitive call holds (prompts show
+  it); the declared ``returns`` take the whole value, up to ``MAX_PRIMITIVE_RETURN_CHARS``.
+- ``record_belongs(record, state_id)``: whether a value at a call state's result key is a
+  record of ``state_id``, the one ownership rule of the executor and of ``settle``.
+- ``is_own_record(record, state_id)``: whether it is a record the state ITSELF stamped (an
+  unstamped record is nobody's). A transition that enters the state again sets such a record to
+  ``None`` in place.
+- ``_identities(resolved)``: the ``template_identity`` and ``instance_identity`` keys of a
+  record; private to the ``engine.kinds`` package.
+- ``record_response``, ``final_record``, ``refuse``, ``commit_arrival``, ``chosen_target``:
+  the builders and the commit shared by ``CallExecutor``, ``SynthesizeExecutor`` and
+  ``settle``; each docstring states its contract.
 """
 
 from __future__ import annotations
@@ -69,7 +64,7 @@ __all__ = [
 
 
 def bounded_value(value: Any) -> Any:
-    """A JSON-safe copy of a value a primitive returns, capped (D-051).
+    """A JSON-safe copy of a value a primitive returns, capped.
 
     Contract: walked iteratively with a depth cap (never a recursive dump: a small Windows
     stack). A text over ``MAX_RETURN_VALUE_CHARS`` is cut there and ends with a marker; any
@@ -118,7 +113,8 @@ def is_own_record(record: Any, state_id: str) -> bool:
     """Whether *record* is a dict stamped ``state: state_id`` (the state's own earlier record).
 
     Contract: stricter than ``record_belongs``: a record with no stamp (a handler write, a seed,
-    an older snapshot) is not the state's own and is never blanked. Never raises."""
+    an older snapshot) is not the state's own and is never blanked. Never raises.
+    """
     return isinstance(record, dict) and record.get("state") == state_id
 
 
@@ -154,7 +150,8 @@ def final_record(
     """The FINAL record of a call: the projection the loader's sample results pin
     (``CALL_SAMPLES``) plus the ``state`` stamp (``record_belongs``).
 
-    Contract: the one builder of a final record, shared by the executor (a refusal) and by ``settle`` (a pop, a refusal); it copies nothing and checks nothing.
+    Contract: the one builder of a final record, shared by the executor (a refusal) and by
+    ``settle`` (a pop, a refusal); it copies nothing and checks nothing.
     """
     record = form_record(state_id, status, reason)
     # A call's final record keeps ``reason: null`` (an ``ok`` pop): the record is rendered into
@@ -197,13 +194,14 @@ def commit_arrival(
     committed: dict[str, Any],
     state_id: str,
 ) -> None:
-    """Commit the record an executor decided ON ARRIVAL at ``state_id`` (D-026 (1)).
+    """Commit the record an executor decided ON ARRIVAL at ``state_id``.
 
     Contract: the post-transition commit shape: ``committed`` (the extracted data of the
     decision, the one result key) is written to the context, then the CONTEXT_UPDATE handlers
     run for those keys; a handler that fails undoes only them (one WARNING naming the state).
     Shared by ``CallExecutor`` and ``SynthesizeExecutor``; the source state's
-    ``extraction_response`` is not touched."""
+    ``extraction_response`` is not touched.
+    """
     commit_with_key_rollback(
         instance.context,
         committed,

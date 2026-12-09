@@ -1,9 +1,7 @@
 """Bounded message-free runs of ``API`` (``RunMixin``): ``run_until_terminal`` and its stream, the
 budgets, the ``before_step`` hook rounds and the exempt-state check.
 
-Layer ``engine`` (plan d454fd62, step 81): split out of the old ``fsm_llm.api``; the function and
-method bodies are unchanged. The helpers that took the class (``api: _ApiSurface``) take ``_ApiSurface``
-(see ``helpers.py``). The D-027 anchor below says why the one round sequence lives here.
+The anchor below says why the one round sequence lives here.
 """
 
 from __future__ import annotations
@@ -97,7 +95,7 @@ async def _run_rounds(
     Contract: the caller runs exactly one step of ``conversation_id`` per
     yielded number and then asks for the next. Each round, in order: when
     the top of the FSM stack has ended, first let ``settle`` pop it when it is the
-    child of a call state (D-024; the round then starts again on the new top),
+    child of a call state (the round then starts again on the new top),
     then stop (normal return) unless it is a
     pushed frame (stack depth above 1) and ``before_step(n)``, called once
     for it, pops it (``_hook_popped_ended_frame``), in which case the round
@@ -502,7 +500,7 @@ class RunMixin(_ApiSurface):
         live conversation, checks every id against the definition at the top
         of its stack (``_check_exempt_states``). When that top has ended, the
         ids are checked only if it is a pushed frame and ``before_step`` is
-        given (the hook may pop it, D-052), against the frames below it; an
+        given (the hook may pop it), against the frames below it; an
         ended run that steps nothing is not checked, unless the top is a
         ``call`` or ``synthesize`` child that settle pops (``pops_ended_child``): the run
         goes on on the parent, so the ids are checked against the frames

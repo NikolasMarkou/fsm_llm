@@ -1,20 +1,19 @@
 """The pop side of ``settle``: what a popped child leaves for its parent.
 
-Layer ``engine`` (plan 32019baf, step 2: a pure move out of ``calls.py``, which had come within
-the headroom of the module-size cap). ``settle`` (``calls.py``) decides WHEN to pop; this module
-holds what it reads and merges at that moment.
+``settle`` (``calls.py``) decides WHEN to pop; this module holds what it reads and merges at
+that moment.
 
 Interface contract (every function is private to the package, called only by ``calls.py``):
 
-- ``_pushed_target(api, child, parent, target) -> ResolvedTarget | None``: what settle pushed as
-  ``child`` (the mark kept at the push, else the target derived again from the parent), ``None``
-  when it cannot be proven.
+- ``_pushed_target(api, child, parent, target) -> ResolvedTarget | None``: what settle pushed
+  as ``child`` (the mark kept at the push, else the target derived again from the parent),
+  ``None`` when it cannot be proven.
 - ``_child_view(api, child, state_id, *, ended, spent) -> ChildView``: the child frame as an
   executor may see it (copies and plain values only).
-- ``_outcome(...) -> dict[str, Any]``: the context the pop merges into the parent (the declared
-  returns only on ``ok``, and the final record under the result key).
-- ``_handler_written(definition) -> frozenset[str]`` and ``_mapped_returns(...) -> dict[str,
-  Any]``: the tolerant merge of a target's own output map (D-044).
+- ``_outcome(...) -> dict[str, Any]``: the context the pop merges into the parent (the returns
+  only on ``ok``, and the final record under the result key).
+- ``_handler_written(definition)`` and ``_mapped_returns(...)``: the tolerant merge of a
+  target's own output map.
 
 Nothing here raises for a bad record: a missing return is ``failed/return_keys_missing`` and a
 spent budget ``aborted/budget_spent``, both as data in the returned context.
@@ -49,9 +48,10 @@ def _pushed_target(
     parent: FSMStackFrame,
     target: str | None,
 ) -> ResolvedTarget | None:
-    """What settle pushed as ``child`` (D-027): the object kept at the push, else the target
-    derived AGAIN from the parent's own state and kept only when its definition is the one the
-    child frame runs (``fsm_id`` equal). Never read from the record."""
+    """What settle pushed as ``child``: the object kept at the push, else the target derived AGAIN
+    from the parent's own state and kept only when its definition is the one the child frame runs
+    (``fsm_id`` equal). Never read from the record.
+    """
     with api._stack_lock:
         kept = api._call_marks.pushed.get(child.conversation_id)
     if kept is not None or target is None or api._targets is None:
@@ -70,11 +70,12 @@ def _child_view(
     ended: bool,
     spent: str | None,
 ) -> ChildView:
-    """The child frame as an executor may see it: copies and plain values only (D-038). The
-    provider-error count is read here, from the reader taken at the push (``0`` for an
-    executor that did not ask for one, or after a restart that lost it); the event-log signals
-    are read ONCE, only when the child ended or spent its budget (``None`` otherwise, with the
-    log off, and after a restart or a fork that lost the reader: empty, never an error)."""
+    """The child frame as an executor may see it: copies and plain values only. The provider-error
+    count comes from the reader taken at the push (``0`` for an executor that did not ask for
+    one, or after a restart that lost it). The event-log signals are read ONCE, only when the
+    child ended or spent its budget (``None`` otherwise, with the log off, and after a restart or
+    a fork that lost the reader).
+    """
     with api._stack_lock:
         reader = api._call_marks.errors.get(child.conversation_id)
         watch = (
@@ -159,7 +160,8 @@ def _outcome(
 def _handler_written(definition: FSMDefinition) -> frozenset[str]:
     """The ``handler_only_keys`` of *definition* that no ``classification_extractions`` entry
     names: the listed keys only a handler (never a model) can write. A listed key stays
-    classifiable (plan 52ce5464 D-002), so a classified one is a model's value like any other."""
+    classifiable, so a classified one is a model's value like any other.
+    """
     classified = {
         extraction.field_name
         for state in definition.states.values()
@@ -184,11 +186,12 @@ def _mapped_returns(
     parent_owned: frozenset[str],
     child_handler_written: frozenset[str],
 ) -> dict[str, Any]:
-    """The tolerant merge of the target's own output map (D-030): every non-None child value
-    under its parent key. A parent key that is internal-prefixed, a secret-looking entry, the
-    call's own result key, or one the parent owns (``parent_owned``) with a child key no handler
-    wrote (``child_handler_written``) is dropped with one WARNING per key (the map is registry
-    text, never an engine key); a key the child never wrote is simply absent."""
+    """The tolerant merge of the target's own output map: every non-None child value under its
+    parent key. A parent key that is internal-prefixed, a secret-looking entry, the call's own
+    result key, or one the parent owns (``parent_owned``) with a child key no handler wrote
+    (``child_handler_written``) is dropped with one WARNING per key (the map is registry text,
+    never an engine key); a key the child never wrote is simply absent.
+    """
     merged: dict[str, Any] = {}
     for parent_key, child_key in mapping.items():
         value = child_data.get(child_key)

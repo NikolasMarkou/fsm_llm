@@ -2,17 +2,14 @@
 files of a path source are read and validated, a preset file binds its base from what the same
 pass loaded, and the entries a snapshot serves are assembled, first source wins. A preset is
 bound before the pass knows which entry the registry finally serves for its base id, and is
-never rebuilt inside the pass: the residual layouts are listed in the docstring of ``registry``
-(D-016 of plan 0bcc06f1).
+never rebuilt inside the pass: the residual layouts are listed in the docstring of ``registry``.
 
-Layer ``engine`` (plan 0bcc06f1, steps 12.1 and 13.5): split out of ``registry.py`` so the
-registry keeps its headroom under the module size cap and the whole reading logic sits in one
-module. It holds the file reading (``_members``, ``_read_document``), the two phases of a pass
+It holds the file reading (``_members``, ``_read_document``), the two phases of a pass
 (``_in_rounds``: every item without ``extends`` first, then the presets in rounds), the snapshot
 and its assembly (``_Snapshot``, ``_assemble``), and the methods ``load_sources``,
 ``_read_paths``, ``_build_file``, ``_staged_bases`` and ``_add_from_source``. The contract of
-each method is in the docstring of ``registry``; the leaf ``_lock`` rule (D-059 of plan
-ace7a8c8) is anchored there and binds these methods too.
+each method is in the docstring of ``registry``; the leaf ``_lock`` rule is anchored there and
+binds these methods too.
 """
 
 from __future__ import annotations
@@ -85,9 +82,8 @@ def _in_rounds(
     deferred; each round attempts the deferred presets in list order, so a chain resolves in
     any order. A round that settles nothing ends the loop: every preset still deferred has no
     base the pass can bind (a cycle, or no such item), each is attempted once for its own
-    problem and only then reported as failed, so no one of them is ever offered as a base to another
-    (D-013, D-015 of plan 0bcc06f1). Bounded: every round settles at least one item, else the
-    loop ends.
+    problem and only then reported as failed, so no one of them is ever offered as a base to
+    another. Bounded: every round settles at least one item, else the loop ends.
     """
     deferred: list[tuple[_T, str]] = []
     for item in items:
@@ -303,7 +299,7 @@ class ReadingMixin:
         refuses what it refuses and `_Snapshot.latest` picks the greatest version, so the base
         is the entry that `get` would serve among those known when a preset is bound; a
         definition of the id that a later round stages, or the kept entry of a file that only
-        fails at the stall, is not known then (D-016 of plan 0bcc06f1).
+        fails at the stall, is not known then.
         """
         at = {label: i for i, label in enumerate(order)}
         held: dict[
@@ -385,8 +381,9 @@ class ReadingMixin:
         refused: list[str],
     ) -> None:
         """Add the items one source produced in the phases of ``_in_rounds``: the plain items,
-        then the presets in rounds, each bound to what the registry holds for its base id
-        (D-015 of plan 0bcc06f1). Every read of an item sits inside the per-item guard."""
+        then the presets in rounds, each bound to what the registry holds for its base id.
+        Every read of an item sits inside the per-item guard.
+        """
         _in_rounds(
             produced,
             _extends_of,

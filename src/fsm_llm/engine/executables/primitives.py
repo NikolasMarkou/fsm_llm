@@ -1,10 +1,10 @@
-"""Tools as executables: ``ToolExecutable`` and ``ToolMount`` (the one namespace, D-003).
+"""Tools as executables: ``ToolExecutable`` and ``ToolMount`` (one namespace for both).
 
-Layer ``engine`` (plan 31d45e86, step 6, roadmap Phase 1.2). A ``ToolRegistry`` stays the store of
-primitives; ``ExecutableRegistry.mount_tools(tools)`` makes its tools reachable BY ID through the
-registry, so a tool and an executable share one namespace. The mount is a LAZY OVERLAY, not a
-copy: an id the registry does not hold is looked up in the live tool source (a tool registered
-after the mount is found), and the collision check is made again at that lookup.
+A ``ToolRegistry`` stays the store of primitives; ``ExecutableRegistry.mount_tools(tools)`` makes
+its tools reachable BY ID through the registry, so a tool and an executable share one namespace.
+The mount is a LAZY OVERLAY, not a copy: an id the registry does not hold is looked up in the live
+tool source (a tool registered after the mount is found), and the collision check is made again at
+that lookup.
 
 Interface contract:
 
@@ -19,9 +19,9 @@ Interface contract:
   timed out tool is ``failed/unexpected_error`` (``detail["tool_status"]`` is ``unknown`` for a
   timeout: the tool may still run). A tool that ``requires_approval`` is REFUSED here with
   ``failed/approval_required``: approval is decided in the ``call`` form only
-  (``engine/api/primitive_approval.py``, plan 31d45e86 step 8). This path takes no approver and no
-  grant (a ``RunContext`` has no approver), so it fails closed; do NOT add a grant parameter
-  here (a caller could then make one: the call form derives its own after the ask).
+  (``engine/api/primitive_approval.py``). This path takes no approver and no grant (a
+  ``RunContext`` has no approver), so it fails closed; do NOT add a grant parameter here (a
+  caller could then make one: the call form derives its own after the ask).
 - ``ToolMount(tools)``: ``tools`` the source, ``executable(name)`` the overlay answer (``None`` for
   a name that is not a mountable tool), ``clash(executable_id)`` the tool name that equals or
   differs only in case from an executable id, ``overlay(id, version, found, ids)`` the one lookup

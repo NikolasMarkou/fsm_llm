@@ -1,9 +1,8 @@
 """The declarations the mixins of ``ConversationPass1`` share (mypy only).
 
-Layer ``engine`` (plan d454fd62, step 80, D-030): the conversation half of the old
-``engine/turn/surface.py``. A class whose body is one ``if TYPE_CHECKING:`` block: the
-``_services`` attribute and the methods that one conversation mixin calls on another, so each mixin
-is checked against the declarations (a runtime no-op, the base is empty).
+A class whose body is one ``if TYPE_CHECKING:`` block: the ``_services`` attribute and the
+methods one conversation mixin calls on another, so each mixin is type-checked against them. At
+run time the base is empty.
 """
 
 from __future__ import annotations

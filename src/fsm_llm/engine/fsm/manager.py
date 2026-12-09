@@ -1,15 +1,12 @@
-"""
-FSMManager: Conversation lifecycle orchestrator for the 2-pass architecture.
+"""``FSMManager``: the conversation lifecycle of the 2-pass engine.
 
-Manages conversation instances, thread-safe locking, and FSM definition caching.
-Delegates all message processing to MessagePipeline.
+It owns the conversation instances, their per-conversation locks and the FSM definition cache,
+and delegates message processing to ``MessagePipeline``. Thread-safe per conversation (see
+docs/architecture.md).
 
-Thread-safe per-conversation. See docs/architecture.md for details.
-
-Layer ``engine`` (plan d454fd62, step 78): the shell of the old ``fsm_llm.fsm``: the
-constructor, the definition cache, end and context update. The start path is
-``StartsMixin`` (``starts.py``), the turn path is ``TurnsMixin`` (``turns.py``), the reads,
-snapshots and restore seed are ``SnapshotsMixin`` (``snapshots.py``).
+This module is the shell: the constructor, the definition cache, end and context update. The
+start path is ``StartsMixin`` (``starts.py``), the turn path ``TurnsMixin`` (``turns.py``), the
+reads, snapshots and restore seed ``SnapshotsMixin`` (``snapshots.py``).
 """
 
 from __future__ import annotations
@@ -95,21 +92,19 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     ):
         """Create the manager.
 
-        ``executors`` is a ``{kind_name: StateExecutor}`` map (or a list of executors, each
-        naming its ``kind``) for THIS manager's
-        pipeline only (it overrides the module table of ``engine/kinds/registry.py``; see
-        ``engine.kinds.check_executors``: ``TypeError`` for a bad value,
-        ``ValueError`` for an unknown kind name). Keyword-only, internal until
-        the kind extension point is public. ``targets`` is the ``TargetResolver`` of the
-        ``call`` kind (``engine.kinds.targets.check_targets``: ``TypeError`` for a value with no
-        callable ``resolve_target``), keyword-only, handed to the pipeline. ``roles`` is the
-        ``RoleCatalog`` behind the names of the roles of a definition (``engine.roles.check_roles``:
-        ``TypeError`` for any other value), keyword-only, handed to the pipeline; a bare manager
-        does not check a definition against it (``API`` does, at its entries). ``tools`` is a
-        ``ToolRegistry`` (``engine.kinds.primitives.check_tools``: ``TypeError`` for anything else),
-        keyword-only, handed to the pipeline: its tools are targets of a ``call`` state by name; with no
-        ``targets`` the pipeline gets a one-purpose ``ToolTargets``, and a different registry beside
-        ``roles=`` (whose catalog tools are the default source) is a ``ValueError``.
+        ``executors`` is a ``{kind_name: StateExecutor}`` map (or a list of executors, each naming
+        its ``kind``) for THIS manager's pipeline only; it overrides the module table of
+        ``engine/kinds/registry.py`` (``engine.kinds.check_executors``: ``TypeError`` for a bad
+        value, ``ValueError`` for an unknown kind name). ``targets`` is the ``TargetResolver`` of
+        the ``call`` kind (``engine.kinds.targets.check_targets``: ``TypeError`` for a value with no
+        callable ``resolve_target``). ``roles`` is the ``RoleCatalog`` behind the names of the roles
+        of a definition (``engine.roles.check_roles``: ``TypeError`` for any other value); a bare
+        manager does not check a definition against it (``API`` does, at its entries). ``tools`` is a
+        ``ToolRegistry`` (``engine.kinds.primitives.check_tools``: ``TypeError`` for anything else)
+        whose tools are targets of a ``call`` state by name; with no ``targets`` the pipeline gets a
+        one-purpose ``ToolTargets``, and a different registry beside ``roles=`` (whose catalog tools
+        are the default source) is a ``ValueError``. All four are keyword-only and handed to the
+        pipeline.
 
         ``handler_error_mode`` (default ``None``: ``continue``) configures the manager's own
         ``HandlerSystem``; a ``ValueError`` when given beside ``handler_system``, whose own mode
@@ -327,16 +322,11 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
     def resolve_state_definition(
         self, instance: FSMInstance, conversation_id: str | None = None
     ) -> State:
-        """Resolve the full ``State`` definition for an instance's current state.
+        """The full ``State`` of the instance's current state.
 
-        Internal-facing counterpart to ``API.get_current_state(conversation_id)
-        -> str``, which returns only the state ID string for public consumers.
-        This method returns the full ``State`` object (description, purpose,
-        transitions, etc.) and is used internally by ``FSMManager``/pipeline
-        code that needs more than the bare state ID. The two methods
-        deliberately have different names (this one was renamed from
-        ``get_current_state``) to avoid the same-name/incompatible-return-type
-        collision that previously existed between them.
+        ``API.get_current_state(conversation_id)`` returns only the state id; the two have
+        different names because their return types differ. A cache miss runs ``fsm_loader``, so
+        never call it under ``conv_lock`` for a read.
         """
         return self._pipeline.get_state(instance, conversation_id)
 
@@ -418,13 +408,12 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         """Drop the manager's records of one conversation, running no handler.
 
         Contract: under ``_lock`` it pops the instance, the per-conversation gate and the turn
-        budget of *conversation_id*; an unknown id is a no-op and nothing raises. It runs no
-        END handler, writes no log line and knows nothing of a call mark
-        (those belong to the API stack, see ``API.end_conversation``). Callers: the failed-start
-        arms of ``starts.py``, ``end_conversation`` after its handlers, and, on purpose, the
-        API's interrupt teardown of a half-restored conversation (``_abandon_half_restored``
-        and ``_rollback_push(run_end_handlers=False)``, D-010 of plan 0bcc06f1), which must
-        run no handler. Thread-safe.
+        budget of *conversation_id*; an unknown id is a no-op and nothing raises. It runs no END
+        handler, writes no log line and knows nothing of a call mark (those belong to the API stack,
+        see ``API.end_conversation``). Callers: the failed-start arms of ``starts.py``,
+        ``end_conversation`` after its handlers, and, on purpose, the API's interrupt teardown of a
+        half-restored conversation (``_abandon_half_restored`` and
+        ``_rollback_push(run_end_handlers=False)``), which must run no handler. Thread-safe.
         """
         with self._lock:
             self.instances.pop(conversation_id, None)

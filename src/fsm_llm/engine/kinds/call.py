@@ -1,66 +1,54 @@
-"""``CallExecutor``: the call kind, Pass 1 resolves a target and writes a request, no model call.
+"""``CallExecutor``: the call kind. Pass 1 resolves a target and writes a request, with no
+model call.
 
-Layer ``engine`` (plan baa37f40, step 11, D-022, roadmap E3.2). A state with ``State.call`` runs
-one target (an executable id) and merges its declared outputs. Pass 1 of such a state only
-DECIDES: it picks the target (the fixed ``target``, or the value of ``choose.key`` when it is in
-the closed list, else ``fallback``), resolves it through the pipeline's ``TargetResolver``, reads
-the declared ``inputs`` and either
+A state with ``State.call`` runs one target and merges its declared outputs. Pass 1 only
+DECIDES: it picks the target (the fixed ``target``, or the value of ``choose.key`` when it is
+in the closed list, else ``fallback``), resolves it through the pipeline's ``TargetResolver``,
+reads the declared ``inputs`` (``call_inputs.py``) and writes ONE extracted key,
+``{config.result_key: record}``:
 
-- refuses, with the FINAL record ``{status: failed, reason, target, template_identity,
-  instance_identity}`` (so the same turn's transition evaluation takes the failure edge), or
-- writes the request, the ``running`` record ``{status, target, template_identity,
+- a refusal: the FINAL record ``{status: failed, state, reason, target, template_identity,
+  instance_identity}``, so the transition evaluation of the same turn takes the failure edge;
+- or a request: the ``running`` record ``{status, state, target, template_identity,
   instance_identity, mode, request}``, as handler-only turn data.
 
-Both are the one extracted key ``{config.result_key: record}``. The executor makes no model call,
-holds no stack and imports neither ``engine.api``, ``engine.turn`` nor ``engine.fsm``: a record
-written in Pass 1 rolls back with the turn like every other write. What runs the request (the
-push, the pop, the merge of ``returns``) is ``engine/api/calls.py`` (``settle``), which takes the
-target, the inputs and the budgets from the parent's own definition and context, never from the
-record: ``request`` is evidence and the durable intent, not an instruction (D-022, D-023).
+The mode of a request:
 
-Delegated mode is gone (plan 984b4c50 step 4, D-003): a target that is a code-backed ``pattern`` or a
-``workflow`` has no frame to push, and nothing runs it off the turn any more. The decision refuses it
-(``failed/push_failed``, one WARNING naming the target and its kind: ``non_frame_kind`` of the resolver),
-and the same turn takes ``on_failure``. A ``call`` state that wears a ROLE is refused the same way
-(``failed/push_failed``): the role of a call served only a delegated pattern (Tier B), and role frames
-do not exist yet. A ``running`` record of ``mode: delegated`` (a forged one, a snapshot of an older
-version) is an unknown mode: ``settle`` ends it ``failed/unknown_target`` (``calls.py``).
+- ``frame``: the target has an FSM body. ``settle`` (``engine/api/calls.py``) pushes the child,
+  pops it and merges ``returns``.
+- ``primitive``: no frame answers the name and the pipeline's resolver or tool source does
+  (``resolve_primitive``). Pass 1 runs NOTHING; ``settle`` applies the tool after the commit
+  (``engine/api/primitive_run.py``), once the host's approver granted a call that needs it
+  (``primitive_approval.py``).
 
-Primitives (plan 31d45e86 step 7, D-019): when no frame answers a target and the pipeline's tool
-source or resolver does (``resolve_primitive``), ``_decide_primitive`` writes the ``running``
-request of ``mode: primitive`` (``write_primitive_request``) or a FINAL refusal (a role on the
-state, no source, an input that is missing or does not fit the tool's schema) and runs NOTHING:
-``settle`` applies the tool after the commit (``engine/api/primitive_run.py``), after the host's
-approver granted a call that needs it (``primitive_approval.py``, step 8). The declared inputs, a list of key names or a mapping of
-JsonLogic expressions, are read by ``call_inputs`` (``call_inputs.py``) at every site.
+Refused here: a code-backed ``pattern`` or ``workflow`` (it has no frame to push and nothing
+runs it from a call state: ``failed/push_failed`` with a WARNING naming the target and its
+kind) and a state that wears a ROLE (no call target serves one: ``failed/push_failed``).
 
-The record helpers (``bounded_value``, ``record_belongs``, ``record_response``, ``final_record``,
-``refuse``, ``commit_arrival``, ``chosen_target``) live in ``call_records.py`` (plan 32019baf step 16,
-a pure move) and are imported from there, never from this module.
+The executor makes no model call, holds no stack and imports neither ``engine.api``,
+``engine.turn`` nor ``engine.fsm``: a record written in Pass 1 rolls back with the turn like
+every other write. ``settle`` takes the target, the inputs and the budgets from the parent's
+own definition and context, never from the record: ``request`` is evidence and the durable
+intent, not an instruction.
+
+The record helpers live in ``call_records.py``; import them from there.
 
 Interface contract:
 
-- ``CallExecutor.extract`` / ``aextract(pipeline, instance, user_message, conversation_id,
-  state)``: the one Pass-1 body (``extract`` is ``run_sync`` over ``aextract``). Skip-if-set: a
-  non-None value at the result key (any status) returns no data and asks no resolver. A
-  pipeline with no resolver raises ``MissingExecutorError``; a state with no ``call`` config
-  raises ``FSMError``.
-- ``final_record(state_id, status, reason, target, template_identity, instance_identity)`` is the one
-  builder of a final record (the executor and ``settle``).
-- ``write_primitive_request(result_key, *, state_id, target, primitive, inputs)``: the primitive
-  twin (``mode: primitive``, no identity but the template one, no budgets).
+- ``CallExecutor.aextract(pipeline, instance, user_message, conversation_id, state)``: the one
+  Pass-1 body (``extract`` is ``run_sync`` over it). Skip-if-set: a value at the result key
+  that belongs to the state (``record_belongs``, any status) returns no data and asks no
+  resolver. A pipeline with no resolver raises ``MissingExecutorError``; a state with no
+  ``call`` config raises ``FSMError``.
 - ``write_call_request(result_key, *, state_id, target, resolved, inputs, max_steps,
-  max_seconds)`` and ``refuse(result_key, reason, *, state_id, target=None, resolved=None)``: the
-  shared body (the synthesize executor, plan baa37f40 step 20.2, reuses both, with
-  ``record_response`` and ``commit_arrival``). Each returns a ``DataExtractionResponse`` with
-  confidence 1.0 and exactly the result key. ``reason`` is a ``core.codes.Reason`` or its wire
-  string (``ValueError`` for another). ``request.inputs`` holds the values it is given, each
-  through ``runtime.to_jsonable`` and cut to a marker past ``_REQUEST_VALUE_MAX_CHARS``; the
-  value of a parameter whose NAME looks like a secret is ``"<redacted>"`` (the target still
-  gets the real value: settle reads the inputs again from the context).
-  ``record_response(result_key, record)`` wraps any record the same way;
-  ``commit_arrival(pipeline, instance, committed, state_id)`` is the post-transition commit of
-  a decision made ON ARRIVAL.
+  max_seconds)``: the frame request (``SynthesizeExecutor`` writes its request through it
+  too). ``write_primitive_request(result_key, *, state_id, target, primitive, inputs)``: the
+  primitive request (no instance identity, no budgets). Both return a
+  ``DataExtractionResponse`` with confidence 1.0 and exactly the result key.
+  ``request.inputs`` holds the given values, each through ``runtime.to_jsonable`` and replaced
+  by a marker past ``_REQUEST_VALUE_MAX_CHARS``; the value of a parameter whose NAME looks
+  like a secret is ``"<redacted>"`` (the target still gets the real value: ``settle`` reads
+  the inputs again from the context).
 """
 
 from __future__ import annotations
@@ -210,11 +198,13 @@ def _request_body(
     max_seconds: float | None,
 ) -> dict[str, Any]:
     """The ``request`` of a running record: the target, the declared inputs as recorded values
-    and the budgets of the call (evidence and durable intent, never an instruction to settle).
+    and the budgets of the call (evidence and durable intent, never an instruction to
+    ``settle``).
 
     A parameter with a secret-looking NAME is recorded as ``REDACTED``: the record is a context
     value that handlers, a session snapshot and the caller read, and it must not be a second
-    copy of a secret (plan 791517ca D-004; settle never reads it back)."""
+    copy of a secret. ``settle`` never reads it back.
+    """
     return {
         "target": target,
         "inputs": {
@@ -271,12 +261,11 @@ class CallExecutor(AsyncExecutor):
         previous_state: str | None,
         new_state: State,
     ) -> None:
-        """Decide ON ARRIVAL (D-026 (1)): the request or the refusal is written in the turn
-        that enters the call state, so the end-of-entry settle pushes the child in that turn
-        and the user's next message goes to it. The write is the post-transition commit shape
-        (the keys, then the CONTEXT_UPDATE handlers for them; a failed handler undoes only
-        them); the source state's ``extraction_response`` is not touched. A value at the key
-        that already belongs to the state (a revisit) is skipped, as in ``aextract``."""
+        """Decide ON ARRIVAL: the request or the refusal is written in the turn that enters the call
+        state, so the end-of-entry ``settle`` pushes the child in that turn and the user's next
+        message goes to it. The write is the post-transition commit shape (``commit_arrival``). A
+        value at the key that already belongs to the state is skipped, as in ``aextract``.
+        """
         config = new_state.call
         if config is None:
             raise FSMError(
@@ -402,15 +391,15 @@ class CallExecutor(AsyncExecutor):
         target: str,
         primitive: ResolvedPrimitive,
     ) -> DataExtractionResponse:
-        """The decision of a call whose target is a TOOL: a refusal, or the ``running`` request
-        of ``mode: primitive`` that ``settle`` applies after the commit (Pass 1 runs nothing).
+        """The decision of a call whose target is a TOOL: a refusal, or the ``running`` request of
+        ``mode: primitive`` that ``settle`` applies after the commit (Pass 1 runs nothing).
 
-        Refused here, with the FINAL record: a role on the state (a role is served by no
-        call target), a missing source to run it on, an input that is missing or does not
-        fit the tool's parameter schema (all ``inputs_missing``). Approval is NOT decided here: a
-        tool that requires approval writes the same request, and ``settle`` asks the host's approver
-        before the tool starts (``engine/api/primitive_approval.py``, plan 31d45e86 step 8); nothing
-        runs in Pass 1, so there is one place that decides."""
+        Refused here, with the FINAL record: a role on the state (``push_failed``), no source to run
+        the tool on (``unknown_target``), and an input that is missing or does not fit the tool's
+        parameter schema (``inputs_missing``). Approval is NOT decided here: a tool that requires it
+        writes the same request, and ``settle`` asks the host's approver before the tool starts
+        (``engine/api/primitive_approval.py``), so there is one place that decides.
+        """
         key = config.result_key
 
         def refused(reason: Reason) -> DataExtractionResponse:

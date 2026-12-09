@@ -1,78 +1,77 @@
-"""The run context (roadmap 1.14, contract C12): ``RunContext`` and ``CancelToken``.
+"""The run context: ``RunContext``, ``RunBudget`` and ``CancelToken``.
 
-One frozen value that a runner takes for a run: which model to call, where to log, how long
-to run, how to stop it, which host objects a code-backed pattern may use, and which run asked.
-Runners that take it: the FSM-body and code-backed executables of ``fsm_llm.engine.executables``,
-``BaseAgent(context=)`` (every agent class but ``SelfConsistencyAgent`` and ``SwarmAgent``),
-``ReasoningEngine(context=)``, ``WorkflowEngine(context=)`` with the workflow adapter, and
-``API(context=)``, which reads it by attribute only (it imports nothing of this module). Not
-under a context: ``ConversationStep``, the ``run_procedure`` tool and the monitor jobs.
+A ``RunContext`` is one frozen value that a runner takes for a run: which model to call, where
+to log, how long to run, how to stop it, which host objects a code-backed pattern may use, and
+which run asked. Runners that take it: the FSM-body and code-backed executables of
+``fsm_llm.engine.executables``, ``BaseAgent(context=)`` (every agent class but
+``SelfConsistencyAgent`` and ``SwarmAgent``), ``ReasoningEngine(context=)``,
+``WorkflowEngine(context=)`` with the workflow adapter, and ``API(context=)``, which reads it by
+attribute only (it imports nothing of this module). Not under a context: ``ConversationStep``,
+the ``run_procedure`` tool and the monitor jobs.
 
 Interface contract:
 
 - ``RunContext(llm_interface=None, llm_factory=None, event_log=None, max_steps=None,
   max_seconds=None, cancel=<a fresh CancelToken>, callables=None, parent=None,
-  registry=None, budget=None, instructions=None)``, all keyword or positional in that order, frozen, compared by identity. ``llm_interface`` and
-  ``llm_factory`` (a zero-argument callable returning an ``LLMInterface``) are refused
-  together, as ``API(llm_interface=...)`` refuses every other LLM setting beside it.
-  ``event_log`` is what ``API(event_log=)`` takes (an ``EventLog`` or a path). ``max_steps``
-  and ``max_seconds`` are the limits of ONE run (``None`` means no limit), validated by the
-  engine's own rule (``check_turn_limits``): an ``int`` of at least 1 and a number above 0,
-  never a ``bool``. ``callables`` is an optional ``NameRegistry`` holding the host objects of
-  code-backed patterns and workflow callables. ``parent`` is the reference (a conversation
-  or instance id) of the run that asked, or ``None``. ``registry`` is the ``TargetResolver``
-  (``engine.kinds.targets``: an ``ExecutableRegistry`` is one) that the ``API`` of a run is
-  given as ``targets=``, so a body holding a ``call`` state resolves its target the way a
-  bare ``API(targets=)`` does (plan baa37f40 D-021); ``None`` gives that ``API`` no resolver.
-  ``budget`` is a ``RunBudget`` (below) or ``None``. ``instructions`` is operator text (a ``str`` or
-  ``None``) that a pattern applies as a PREFIX of its own configuration's instructions: it is set by a host
-  only (the role of a ``call`` state used to set it: delegated mode was removed, plan 984b4c50 D-003),
-  never by a caller or a model.
-  A violation raises ``ValueError`` (or
-  ``TypeError`` for a wrong type of ``cancel``, ``callables``, ``registry`` and ``budget``)
-  at construction.
+  registry=None, budget=None, instructions=None, tools=None)``, all keyword or positional in that
+  order, frozen, compared by identity. ``llm_interface`` and ``llm_factory`` (a zero-argument
+  callable returning an ``LLMInterface``) are refused together. ``event_log`` is what
+  ``API(event_log=)`` takes (an ``EventLog`` or a path). ``max_steps`` and ``max_seconds`` are
+  the limits of ONE run (``None`` means no limit), validated by the engine's own rule
+  (``check_turn_limits``): an ``int`` of at least 1 and a number above 0, never a ``bool``.
+  ``callables`` is an optional ``NameRegistry`` holding the host objects of code-backed patterns
+  and workflow callables. ``parent`` is the reference (a conversation or instance id) of the run
+  that asked, or ``None``. ``registry`` is the ``TargetResolver`` (``engine.kinds.targets``: an
+  ``ExecutableRegistry`` is one) that the ``API`` of a run is given as ``targets=``, so a body
+  holding a ``call`` state resolves its target; ``None`` gives that ``API`` no resolver.
+  ``budget`` is a ``RunBudget`` (below) or ``None``. ``instructions`` is operator text (a
+  ``str`` or ``None``) that a pattern applies as a PREFIX of its own configuration's
+  instructions: a host sets it, never a caller or a model. ``tools`` is a tool source
+  (``engine.kinds.primitives``) for the ``call`` states of a run. A context holds no approver
+  and no approval grant. A violation raises ``ValueError`` or ``TypeError`` at construction.
 - ``resolve_llm()`` returns the interface, or calls the factory ONCE and returns its result
   (one call per run, nothing cached), or returns ``None`` (the run then resolves a model the
   way ``API`` does, from ``LLM_MODEL``).
-- ``derive(*, parent, max_steps=None, max_seconds=None, cancel=None, instructions=None)`` returns a child context
-  that shares the interface, factory, log, callables and registry, names ``parent`` (the
-  handle of the run that is asking, not blank) and narrows each limit that is given: a value
-  above the parent's own limit raises ``ValueError`` (a parent with no limit accepts any
-  valid one; ``None`` keeps the parent's, it never removes a limit). ``cancel=None`` shares the
-  parent's token (one cancel reaches every child); a ``CancelToken`` gives the child its OWN
-  token, so cancelling it leaves the parent's untouched (the token of a run a host starts, plan
-  baa37f40 D-049; the parent's cancel does not reach the child by itself: the host that made
-  the token sets it). A value that is not a ``CancelToken`` raises ``TypeError``. ``max_steps`` and
-  ``max_seconds`` are per run: a child's steps are not subtracted from the parent's. ``derive``
-  shares ``budget`` by reference (one ledger for a whole tree of runs).
+- ``derive(*, parent, max_steps=None, max_seconds=None, cancel=None, instructions=None)``
+  returns a child context with the same members, naming ``parent`` (the handle of the run that
+  is asking, not blank) and narrowing each limit that is given: a value above the parent's own
+  limit raises ``ValueError`` (a parent with no limit accepts any valid one; ``None`` keeps the
+  parent's, it never removes a limit). ``cancel=None`` shares the parent's token (one cancel
+  reaches every child); a ``CancelToken`` gives the child its OWN token, so cancelling it leaves
+  the parent's untouched (the parent's cancel does not reach the child by itself: the host that
+  made the token sets it). A value that is not a ``CancelToken`` raises ``TypeError``. Given
+  ``instructions`` are appended to the parent's. ``max_steps`` and ``max_seconds`` are per run: a
+  child's steps are not subtracted from the parent's. ``budget`` is shared by reference (one
+  ledger for a whole tree of runs).
 - ``RunBudget(max_steps=None, max_seconds=None)``: ONE ledger shared by every runner of a
-  context (plan 7efd5cb4). ``charge()`` counts one step or raises ``RunBudgetExceededError``
-  (the next after ``max_steps``, or once ``max_seconds`` passed since the FIRST charge, never
-  since construction), ``spent()`` names the budget that forbids the next charge or ``None``,
-  ``steps_taken`` counts, ``last_refusal`` is the error of the latest REFUSED charge (``None`` before
-  one). The unit is the loop step of the runner that charges it. A leaf lock guards the arithmetic only;
-  it is not the engine's ``TurnBudget``.
+  context. ``charge()`` counts one step or raises ``RunBudgetExceededError`` (the next after
+  ``max_steps``, or once ``max_seconds`` passed since the FIRST charge, never since
+  construction), ``spent()`` names the budget that forbids the next charge or ``None``,
+  ``steps_taken`` counts, ``last_refusal`` is the error of the latest REFUSED charge (``None``
+  before one). The unit is the loop step of the runner that charges it. A leaf lock guards the
+  arithmetic only; it is not the engine's ``TurnBudget``.
 - ``step_hook()`` returns a fresh ``before_step`` callable for ONE run: it raises
   ``RunCancelledError`` when the token is set, BEFORE it charges the ledger, and charges once per
   distinct step number, but never for the offer of an ended pushed frame (``EndedFrameOffer``).
   ``budget_spent()`` is ``budget.spent()`` or ``None`` (a fact before a run);
-  ``stopped_by_ledger(error)`` is the ``LedgerRefusal`` of THIS ledger that is the error or a cause
-  of it, else ``None`` (the one test of a ledger stop: a run's own limit never reads as one);
-  ``ledger_detail(error=None)`` is ``{"shared_budget": "steps" | "seconds"}`` for such a stop (no
-  error: when the ledger is spent now), else ``{}``, never by error text. ``adopt_into(kwargs)`` fills ``llm_interface`` and ``event_log`` of an API-keyword dict from the context where the caller set none (the agent and
-  the reasoning engine adopt a context through it; an explicit keyword wins). ``last_refusal()``
-  is the ledger's (``None`` with no ledger): a changed object across a run means a charge was REFUSED
-  meanwhile, which a spent ledger alone does not (D-011; on a shared ledger it may be another's).
+  ``stopped_by_ledger(error)`` is the ``LedgerRefusal`` of THIS ledger that is the error or a
+  cause of it, else ``None`` (the one test of a ledger stop: a run's own limit never reads as
+  one); ``ledger_detail(error=None)`` is ``{"shared_budget": "steps" | "seconds"}`` for such a
+  stop (no error: when the ledger is spent now), else ``{}``, never by error text.
+  ``adopt_into(kwargs)`` fills ``llm_interface`` and ``event_log`` of an API-keyword dict from
+  the context where the caller set none (the agent and the reasoning engine adopt a context
+  through it; an explicit keyword wins). ``last_refusal()`` is the ledger's (``None`` with no
+  ledger): a changed object across a run means a charge was REFUSED meanwhile, which a spent
+  ledger alone does not (on a shared ledger it may be another runner's).
 - ``CancelToken``: one thread-safe, set-once request. ``cancel()``, ``cancelled``,
   ``raise_if_cancelled()`` (raises ``RunCancelledError``, an ``FSMError``). A token is checked
   BETWEEN steps (``step_hook`` is what every runner above runs before each step); it never
   interrupts a model call, a human approval wait or a step that never yields (a reply in flight
-  is seen at the next check, roadmap 4.8), and it is not an ``asyncio`` cancel: a cancelled task still raises ``CancelledError`` and the engine rolls
-  its turn back whole (plan f150ec28 D-002).
+  is seen at the next check), and it is not an ``asyncio`` cancel: a cancelled task still raises
+  ``CancelledError`` and the engine rolls its turn back whole.
 
 Imported by name (``from fsm_llm.engine.context import RunContext``); ``fsm_llm/__init__.py``
-and ``engine/__init__.py`` import nothing of it (the laziness table pins that). Plan ace7a8c8
-D-058.
+and ``engine/__init__.py`` import nothing of it (the laziness table pins that).
 """
 
 from __future__ import annotations
