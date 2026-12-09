@@ -500,9 +500,8 @@ SYNTHESIZE = KindSpec(
 
 # Plan baa37f40 D-015 (roadmap E3.1): the `call` kind. The engine writes its result key
 # (a record with a `status`); the edges are judged by the same rule as a synthesize
-# state's, in the call wording. `requires_executor` stays False until the call executor
-# registers (step 11); `requires_targets` is True from step 10 (D-021): the target is
-# resolved through the `TargetResolver` an API is given.
+# state's, in the call wording. `requires_targets` is True (D-021): the target is resolved
+# through the `TargetResolver` an API is given.
 CALL = KindSpec(
     name=StateKindName.CALL.value,
     config_field="call",

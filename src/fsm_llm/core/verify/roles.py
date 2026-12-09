@@ -30,7 +30,6 @@ Interface contract:
   and ``tools`` ``None`` keeps the host's binding and is not judged. The errors set
   ``CheckFinding.role`` and ``.subject``, which ``API(roles=)`` reads to refuse the same
   defect (one rule, one code).
-- ``role_errors(name, role, facts)``: the error findings of ONE role, by the same rules.
 
 Codes: errors ``role-connection-unknown``, ``role-tool-unknown``, ``role-approval-unknown``,
 ``role-flagged-tool-no-approval`` and ``role-approval-without-tools`` (an approval gates only
@@ -70,7 +69,6 @@ __all__ = [
     "ToolFacts",
     "catalog_findings",
     "read_facts",
-    "role_errors",
     "unused_role_findings",
 ]
 
@@ -533,12 +531,3 @@ def catalog_findings(definition: Any, facts: object) -> list[CheckFinding]:
         found += _role_findings(name, role, catalog)
     found += _taint_findings(definition, catalog)
     return list(dict.fromkeys(found))
-
-
-def role_errors(name: str, role: Any, facts: object) -> list[CheckFinding]:
-    """The error findings of the one role *name* (see the module contract)."""
-    return [
-        finding
-        for finding in _role_findings(name, role, read_facts(facts))
-        if finding.severity == "error"
-    ]

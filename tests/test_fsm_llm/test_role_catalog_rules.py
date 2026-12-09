@@ -25,7 +25,6 @@ from fsm_llm.core.definitions.role import (
     ROLE_APPROVAL_MODE_NONE,
     ROLE_APPROVAL_MODE_POLICY,
     ROLE_TOOL_NAME_PATTERN,
-    Role,
 )
 from fsm_llm.core.verify.check import (
     _NOT_REPAIRED,
@@ -34,7 +33,7 @@ from fsm_llm.core.verify.check import (
     check_fsm,
 )
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.core.verify.roles import catalog_findings, read_facts, role_errors
+from fsm_llm.core.verify.roles import catalog_findings, read_facts
 from fsm_llm.engine.roles import RoleCatalog
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import ScriptedLLM
@@ -338,15 +337,6 @@ class TestUnknownNames:
     def test_an_unknown_approval_is_said_once_not_twice(self):
         assert _codes(_run(_one_role(approval="ghost"))) == ["role-approval-unknown"]
 
-    def test_the_run_time_rule_is_the_same_one(self):
-        """``role_errors`` (read again at Pass 1 and settle) carries the rule too."""
-        from fsm_llm.core.definitions import Role
-        from fsm_llm.core.verify.roles import role_errors
-
-        errors = role_errors("r", Role(approval="asks"), _catalog_facts())
-        assert [e.code for e in errors] == ["role-approval-without-tools"]
-        assert role_errors("r", Role(approval="asks", tools=[]), _catalog_facts()) == []
-
     def test_an_empty_catalog_refuses_every_name(self):
         report = _run(
             _one_role(model="fast", tools=["reader"], approval="asks"),
@@ -418,37 +408,6 @@ class TestFlaggedToolNoApproval:
         (line,) = report.repair_text().splitlines()
         assert line.startswith("role-flagged-tool-no-approval []: role 'r' holds tool")
         assert "set approval to a catalog approval" in line
-
-
-class TestRoleErrors:
-    """``role_errors`` is the one-role, error-only view of ``_role_findings`` that the run-time
-    check of a delegated role call reads (plan 32019baf step 16): the same rules and the same
-    order as ``catalog_findings``, so ``API(roles=)`` and the run cannot disagree."""
-
-    def test_it_returns_only_the_errors_of_the_one_role_in_the_rule_order(self):
-        role = Role(model="ghost", tools=["flagged", "sender"], approval="inert")
-        errors = role_errors("r", role, _catalog_facts())
-        assert [f.code for f in errors] == [
-            "role-connection-unknown",
-            "role-flagged-tool-no-approval",
-        ]
-        assert all(f.severity == "error" for f in errors)
-        assert all(f.role == "r" for f in errors)
-
-    def test_it_agrees_with_catalog_findings_on_the_errors(self):
-        body = _one_role(model="ghost", tools=["flagged", "nope"])
-        report = _run(body, _catalog_facts())
-        expected = [f.code for f in _role_findings(report) if f.severity == "error"]
-        role = Role(**body["roles"]["r"])
-        assert [f.code for f in role_errors("r", role, _catalog_facts())] == expected
-
-    def test_a_clean_role_has_none_and_a_warning_is_not_an_error(self):
-        assert role_errors("r", Role(tools=["reader"]), _catalog_facts()) == []
-        assert role_errors("r", Role(tools=["sender"]), _catalog_facts()) == []
-
-    def test_malformed_facts_raise_value_error(self):
-        with pytest.raises(ValueError):
-            role_errors("r", Role(tools=["reader"]), {"connections": []})
 
 
 class TestSideEffectUnapproved:

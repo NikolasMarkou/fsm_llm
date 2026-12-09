@@ -66,7 +66,7 @@ class Pass1Mixin(_PipelineSurface):
 
         # Step 2: Update context with extracted data
         if extraction_response.extracted_data:
-            # DECISION plan-2026-10-01T093600-944e2692/D-021: a completion
+            # DECISION plan-2026-10-01T093600-944e2692/D-021: an llm
             # state's data is its one typed result (validated public key,
             # JSON-native CompletionResponse dump) and is committed as is. Do
             # NOT run it through clean_context_keys: that drops None values
